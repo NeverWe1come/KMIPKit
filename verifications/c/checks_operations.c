@@ -2732,11 +2732,9 @@ static bool set_endpoint_role(session *s, const void *argument)
 static bool pkcs11_initialize(session *s, const void *argument)
 {
     (void)argument;
-    /* The number the PKCS#11 profile gives C_Initialize: not a value of
-     * KMIP, so the header has no constant for it. */
-    enum { C_INITIALIZE = 1 };
     kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
-    request.function = C_INITIALIZE;
+    /* 1: its place in CK_FUNCTION_LIST_3_0 (KMIP 2.1 section 11.38). */
+    request.function = KMIP_PKCS_11_FUNCTION_C_INITIALIZE;
     /* The version of the interface: what the profile sends (PKCS11-M-1). */
     static const uint8_t version[] = {1};
     request.input_parameters.data = version;

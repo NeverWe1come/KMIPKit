@@ -3174,6 +3174,389 @@ func (v Operation) String() string {
 	return hexadecimal(uint32(v))
 }
 
+// PKCS11Function is the KMIP *PKCS#11 Function* enumeration.
+type PKCS11Function uint32
+
+// The values of PKCS11Function.
+const (
+	// PKCS11FunctionCInitialize is *C_Initialize*.
+	PKCS11FunctionCInitialize PKCS11Function = 0x00000001
+	// PKCS11FunctionCFinalize is *C_Finalize*.
+	PKCS11FunctionCFinalize PKCS11Function = 0x00000002
+	// PKCS11FunctionCGetInfo is *C_GetInfo*.
+	PKCS11FunctionCGetInfo PKCS11Function = 0x00000003
+	// PKCS11FunctionCGetFunctionList is *C_GetFunctionList*.
+	PKCS11FunctionCGetFunctionList PKCS11Function = 0x00000004
+	// PKCS11FunctionCGetSlotList is *C_GetSlotList*.
+	PKCS11FunctionCGetSlotList PKCS11Function = 0x00000005
+	// PKCS11FunctionCGetSlotInfo is *C_GetSlotInfo*.
+	PKCS11FunctionCGetSlotInfo PKCS11Function = 0x00000006
+	// PKCS11FunctionCGetTokenInfo is *C_GetTokenInfo*.
+	PKCS11FunctionCGetTokenInfo PKCS11Function = 0x00000007
+	// PKCS11FunctionCGetMechanismList is *C_GetMechanismList*.
+	PKCS11FunctionCGetMechanismList PKCS11Function = 0x00000008
+	// PKCS11FunctionCGetMechanismInfo is *C_GetMechanismInfo*.
+	PKCS11FunctionCGetMechanismInfo PKCS11Function = 0x00000009
+	// PKCS11FunctionCInitToken is *C_InitToken*.
+	PKCS11FunctionCInitToken PKCS11Function = 0x0000000A
+	// PKCS11FunctionCInitPIN is *C_InitPIN*.
+	PKCS11FunctionCInitPIN PKCS11Function = 0x0000000B
+	// PKCS11FunctionCSetPIN is *C_SetPIN*.
+	PKCS11FunctionCSetPIN PKCS11Function = 0x0000000C
+	// PKCS11FunctionCOpenSession is *C_OpenSession*.
+	PKCS11FunctionCOpenSession PKCS11Function = 0x0000000D
+	// PKCS11FunctionCCloseSession is *C_CloseSession*.
+	PKCS11FunctionCCloseSession PKCS11Function = 0x0000000E
+	// PKCS11FunctionCCloseAllSessions is *C_CloseAllSessions*.
+	PKCS11FunctionCCloseAllSessions PKCS11Function = 0x0000000F
+	// PKCS11FunctionCGetSessionInfo is *C_GetSessionInfo*.
+	PKCS11FunctionCGetSessionInfo PKCS11Function = 0x00000010
+	// PKCS11FunctionCGetOperationState is *C_GetOperationState*.
+	PKCS11FunctionCGetOperationState PKCS11Function = 0x00000011
+	// PKCS11FunctionCSetOperationState is *C_SetOperationState*.
+	PKCS11FunctionCSetOperationState PKCS11Function = 0x00000012
+	// PKCS11FunctionCLogin is *C_Login*.
+	PKCS11FunctionCLogin PKCS11Function = 0x00000013
+	// PKCS11FunctionCLogout is *C_Logout*.
+	PKCS11FunctionCLogout PKCS11Function = 0x00000014
+	// PKCS11FunctionCCreateObject is *C_CreateObject*.
+	PKCS11FunctionCCreateObject PKCS11Function = 0x00000015
+	// PKCS11FunctionCCopyObject is *C_CopyObject*.
+	PKCS11FunctionCCopyObject PKCS11Function = 0x00000016
+	// PKCS11FunctionCDestroyObject is *C_DestroyObject*.
+	PKCS11FunctionCDestroyObject PKCS11Function = 0x00000017
+	// PKCS11FunctionCGetObjectSize is *C_GetObjectSize*.
+	PKCS11FunctionCGetObjectSize PKCS11Function = 0x00000018
+	// PKCS11FunctionCGetAttributeValue is *C_GetAttributeValue*.
+	PKCS11FunctionCGetAttributeValue PKCS11Function = 0x00000019
+	// PKCS11FunctionCSetAttributeValue is *C_SetAttributeValue*.
+	PKCS11FunctionCSetAttributeValue PKCS11Function = 0x0000001A
+	// PKCS11FunctionCFindObjectsInit is *C_FindObjectsInit*.
+	PKCS11FunctionCFindObjectsInit PKCS11Function = 0x0000001B
+	// PKCS11FunctionCFindObjects is *C_FindObjects*.
+	PKCS11FunctionCFindObjects PKCS11Function = 0x0000001C
+	// PKCS11FunctionCFindObjectsFinal is *C_FindObjectsFinal*.
+	PKCS11FunctionCFindObjectsFinal PKCS11Function = 0x0000001D
+	// PKCS11FunctionCEncryptInit is *C_EncryptInit*.
+	PKCS11FunctionCEncryptInit PKCS11Function = 0x0000001E
+	// PKCS11FunctionCEncrypt is *C_Encrypt*.
+	PKCS11FunctionCEncrypt PKCS11Function = 0x0000001F
+	// PKCS11FunctionCEncryptUpdate is *C_EncryptUpdate*.
+	PKCS11FunctionCEncryptUpdate PKCS11Function = 0x00000020
+	// PKCS11FunctionCEncryptFinal is *C_EncryptFinal*.
+	PKCS11FunctionCEncryptFinal PKCS11Function = 0x00000021
+	// PKCS11FunctionCDecryptInit is *C_DecryptInit*.
+	PKCS11FunctionCDecryptInit PKCS11Function = 0x00000022
+	// PKCS11FunctionCDecrypt is *C_Decrypt*.
+	PKCS11FunctionCDecrypt PKCS11Function = 0x00000023
+	// PKCS11FunctionCDecryptUpdate is *C_DecryptUpdate*.
+	PKCS11FunctionCDecryptUpdate PKCS11Function = 0x00000024
+	// PKCS11FunctionCDecryptFinal is *C_DecryptFinal*.
+	PKCS11FunctionCDecryptFinal PKCS11Function = 0x00000025
+	// PKCS11FunctionCDigestInit is *C_DigestInit*.
+	PKCS11FunctionCDigestInit PKCS11Function = 0x00000026
+	// PKCS11FunctionCDigest is *C_Digest*.
+	PKCS11FunctionCDigest PKCS11Function = 0x00000027
+	// PKCS11FunctionCDigestUpdate is *C_DigestUpdate*.
+	PKCS11FunctionCDigestUpdate PKCS11Function = 0x00000028
+	// PKCS11FunctionCDigestKey is *C_DigestKey*.
+	PKCS11FunctionCDigestKey PKCS11Function = 0x00000029
+	// PKCS11FunctionCDigestFinal is *C_DigestFinal*.
+	PKCS11FunctionCDigestFinal PKCS11Function = 0x0000002A
+	// PKCS11FunctionCSignInit is *C_SignInit*.
+	PKCS11FunctionCSignInit PKCS11Function = 0x0000002B
+	// PKCS11FunctionCSign is *C_Sign*.
+	PKCS11FunctionCSign PKCS11Function = 0x0000002C
+	// PKCS11FunctionCSignUpdate is *C_SignUpdate*.
+	PKCS11FunctionCSignUpdate PKCS11Function = 0x0000002D
+	// PKCS11FunctionCSignFinal is *C_SignFinal*.
+	PKCS11FunctionCSignFinal PKCS11Function = 0x0000002E
+	// PKCS11FunctionCSignRecoverInit is *C_SignRecoverInit*.
+	PKCS11FunctionCSignRecoverInit PKCS11Function = 0x0000002F
+	// PKCS11FunctionCSignRecover is *C_SignRecover*.
+	PKCS11FunctionCSignRecover PKCS11Function = 0x00000030
+	// PKCS11FunctionCVerifyInit is *C_VerifyInit*.
+	PKCS11FunctionCVerifyInit PKCS11Function = 0x00000031
+	// PKCS11FunctionCVerify is *C_Verify*.
+	PKCS11FunctionCVerify PKCS11Function = 0x00000032
+	// PKCS11FunctionCVerifyUpdate is *C_VerifyUpdate*.
+	PKCS11FunctionCVerifyUpdate PKCS11Function = 0x00000033
+	// PKCS11FunctionCVerifyFinal is *C_VerifyFinal*.
+	PKCS11FunctionCVerifyFinal PKCS11Function = 0x00000034
+	// PKCS11FunctionCVerifyRecoverInit is *C_VerifyRecoverInit*.
+	PKCS11FunctionCVerifyRecoverInit PKCS11Function = 0x00000035
+	// PKCS11FunctionCVerifyRecover is *C_VerifyRecover*.
+	PKCS11FunctionCVerifyRecover PKCS11Function = 0x00000036
+	// PKCS11FunctionCDigestEncryptUpdate is *C_DigestEncryptUpdate*.
+	PKCS11FunctionCDigestEncryptUpdate PKCS11Function = 0x00000037
+	// PKCS11FunctionCDecryptDigestUpdate is *C_DecryptDigestUpdate*.
+	PKCS11FunctionCDecryptDigestUpdate PKCS11Function = 0x00000038
+	// PKCS11FunctionCSignEncryptUpdate is *C_SignEncryptUpdate*.
+	PKCS11FunctionCSignEncryptUpdate PKCS11Function = 0x00000039
+	// PKCS11FunctionCDecryptVerifyUpdate is *C_DecryptVerifyUpdate*.
+	PKCS11FunctionCDecryptVerifyUpdate PKCS11Function = 0x0000003A
+	// PKCS11FunctionCGenerateKey is *C_GenerateKey*.
+	PKCS11FunctionCGenerateKey PKCS11Function = 0x0000003B
+	// PKCS11FunctionCGenerateKeyPair is *C_GenerateKeyPair*.
+	PKCS11FunctionCGenerateKeyPair PKCS11Function = 0x0000003C
+	// PKCS11FunctionCWrapKey is *C_WrapKey*.
+	PKCS11FunctionCWrapKey PKCS11Function = 0x0000003D
+	// PKCS11FunctionCUnwrapKey is *C_UnwrapKey*.
+	PKCS11FunctionCUnwrapKey PKCS11Function = 0x0000003E
+	// PKCS11FunctionCDeriveKey is *C_DeriveKey*.
+	PKCS11FunctionCDeriveKey PKCS11Function = 0x0000003F
+	// PKCS11FunctionCSeedRandom is *C_SeedRandom*.
+	PKCS11FunctionCSeedRandom PKCS11Function = 0x00000040
+	// PKCS11FunctionCGenerateRandom is *C_GenerateRandom*.
+	PKCS11FunctionCGenerateRandom PKCS11Function = 0x00000041
+	// PKCS11FunctionCGetFunctionStatus is *C_GetFunctionStatus*.
+	PKCS11FunctionCGetFunctionStatus PKCS11Function = 0x00000042
+	// PKCS11FunctionCCancelFunction is *C_CancelFunction*.
+	PKCS11FunctionCCancelFunction PKCS11Function = 0x00000043
+	// PKCS11FunctionCWaitForSlotEvent is *C_WaitForSlotEvent*.
+	PKCS11FunctionCWaitForSlotEvent PKCS11Function = 0x00000044
+	// PKCS11FunctionCGetInterfaceList is *C_GetInterfaceList*.
+	PKCS11FunctionCGetInterfaceList PKCS11Function = 0x00000045
+	// PKCS11FunctionCGetInterface is *C_GetInterface*.
+	PKCS11FunctionCGetInterface PKCS11Function = 0x00000046
+	// PKCS11FunctionCLoginUser is *C_LoginUser*.
+	PKCS11FunctionCLoginUser PKCS11Function = 0x00000047
+	// PKCS11FunctionCSessionCancel is *C_SessionCancel*.
+	PKCS11FunctionCSessionCancel PKCS11Function = 0x00000048
+	// PKCS11FunctionCMessageEncryptInit is *C_MessageEncryptInit*.
+	PKCS11FunctionCMessageEncryptInit PKCS11Function = 0x00000049
+	// PKCS11FunctionCEncryptMessage is *C_EncryptMessage*.
+	PKCS11FunctionCEncryptMessage PKCS11Function = 0x0000004A
+	// PKCS11FunctionCEncryptMessageBegin is *C_EncryptMessageBegin*.
+	PKCS11FunctionCEncryptMessageBegin PKCS11Function = 0x0000004B
+	// PKCS11FunctionCEncryptMessageNext is *C_EncryptMessageNext*.
+	PKCS11FunctionCEncryptMessageNext PKCS11Function = 0x0000004C
+	// PKCS11FunctionCMessageEncryptFinal is *C_MessageEncryptFinal*.
+	PKCS11FunctionCMessageEncryptFinal PKCS11Function = 0x0000004D
+	// PKCS11FunctionCMessageDecryptInit is *C_MessageDecryptInit*.
+	PKCS11FunctionCMessageDecryptInit PKCS11Function = 0x0000004E
+	// PKCS11FunctionCDecryptMessage is *C_DecryptMessage*.
+	PKCS11FunctionCDecryptMessage PKCS11Function = 0x0000004F
+	// PKCS11FunctionCDecryptMessageBegin is *C_DecryptMessageBegin*.
+	PKCS11FunctionCDecryptMessageBegin PKCS11Function = 0x00000050
+	// PKCS11FunctionCDecryptMessageNext is *C_DecryptMessageNext*.
+	PKCS11FunctionCDecryptMessageNext PKCS11Function = 0x00000051
+	// PKCS11FunctionCMessageDecryptFinal is *C_MessageDecryptFinal*.
+	PKCS11FunctionCMessageDecryptFinal PKCS11Function = 0x00000052
+	// PKCS11FunctionCMessageSignInit is *C_MessageSignInit*.
+	PKCS11FunctionCMessageSignInit PKCS11Function = 0x00000053
+	// PKCS11FunctionCSignMessage is *C_SignMessage*.
+	PKCS11FunctionCSignMessage PKCS11Function = 0x00000054
+	// PKCS11FunctionCSignMessageBegin is *C_SignMessageBegin*.
+	PKCS11FunctionCSignMessageBegin PKCS11Function = 0x00000055
+	// PKCS11FunctionCSignMessageNext is *C_SignMessageNext*.
+	PKCS11FunctionCSignMessageNext PKCS11Function = 0x00000056
+	// PKCS11FunctionCMessageSignFinal is *C_MessageSignFinal*.
+	PKCS11FunctionCMessageSignFinal PKCS11Function = 0x00000057
+	// PKCS11FunctionCMessageVerifyInit is *C_MessageVerifyInit*.
+	PKCS11FunctionCMessageVerifyInit PKCS11Function = 0x00000058
+	// PKCS11FunctionCVerifyMessage is *C_VerifyMessage*.
+	PKCS11FunctionCVerifyMessage PKCS11Function = 0x00000059
+	// PKCS11FunctionCVerifyMessageBegin is *C_VerifyMessageBegin*.
+	PKCS11FunctionCVerifyMessageBegin PKCS11Function = 0x0000005A
+	// PKCS11FunctionCVerifyMessageNext is *C_VerifyMessageNext*.
+	PKCS11FunctionCVerifyMessageNext PKCS11Function = 0x0000005B
+	// PKCS11FunctionCMessageVerifyFinal is *C_MessageVerifyFinal*.
+	PKCS11FunctionCMessageVerifyFinal PKCS11Function = 0x0000005C
+)
+
+// String returns the name the specification gives the value, or its
+// number in hexadecimal if it defines none.
+func (v PKCS11Function) String() string {
+	switch v {
+	case PKCS11FunctionCInitialize:
+		return "C_Initialize"
+	case PKCS11FunctionCFinalize:
+		return "C_Finalize"
+	case PKCS11FunctionCGetInfo:
+		return "C_GetInfo"
+	case PKCS11FunctionCGetFunctionList:
+		return "C_GetFunctionList"
+	case PKCS11FunctionCGetSlotList:
+		return "C_GetSlotList"
+	case PKCS11FunctionCGetSlotInfo:
+		return "C_GetSlotInfo"
+	case PKCS11FunctionCGetTokenInfo:
+		return "C_GetTokenInfo"
+	case PKCS11FunctionCGetMechanismList:
+		return "C_GetMechanismList"
+	case PKCS11FunctionCGetMechanismInfo:
+		return "C_GetMechanismInfo"
+	case PKCS11FunctionCInitToken:
+		return "C_InitToken"
+	case PKCS11FunctionCInitPIN:
+		return "C_InitPIN"
+	case PKCS11FunctionCSetPIN:
+		return "C_SetPIN"
+	case PKCS11FunctionCOpenSession:
+		return "C_OpenSession"
+	case PKCS11FunctionCCloseSession:
+		return "C_CloseSession"
+	case PKCS11FunctionCCloseAllSessions:
+		return "C_CloseAllSessions"
+	case PKCS11FunctionCGetSessionInfo:
+		return "C_GetSessionInfo"
+	case PKCS11FunctionCGetOperationState:
+		return "C_GetOperationState"
+	case PKCS11FunctionCSetOperationState:
+		return "C_SetOperationState"
+	case PKCS11FunctionCLogin:
+		return "C_Login"
+	case PKCS11FunctionCLogout:
+		return "C_Logout"
+	case PKCS11FunctionCCreateObject:
+		return "C_CreateObject"
+	case PKCS11FunctionCCopyObject:
+		return "C_CopyObject"
+	case PKCS11FunctionCDestroyObject:
+		return "C_DestroyObject"
+	case PKCS11FunctionCGetObjectSize:
+		return "C_GetObjectSize"
+	case PKCS11FunctionCGetAttributeValue:
+		return "C_GetAttributeValue"
+	case PKCS11FunctionCSetAttributeValue:
+		return "C_SetAttributeValue"
+	case PKCS11FunctionCFindObjectsInit:
+		return "C_FindObjectsInit"
+	case PKCS11FunctionCFindObjects:
+		return "C_FindObjects"
+	case PKCS11FunctionCFindObjectsFinal:
+		return "C_FindObjectsFinal"
+	case PKCS11FunctionCEncryptInit:
+		return "C_EncryptInit"
+	case PKCS11FunctionCEncrypt:
+		return "C_Encrypt"
+	case PKCS11FunctionCEncryptUpdate:
+		return "C_EncryptUpdate"
+	case PKCS11FunctionCEncryptFinal:
+		return "C_EncryptFinal"
+	case PKCS11FunctionCDecryptInit:
+		return "C_DecryptInit"
+	case PKCS11FunctionCDecrypt:
+		return "C_Decrypt"
+	case PKCS11FunctionCDecryptUpdate:
+		return "C_DecryptUpdate"
+	case PKCS11FunctionCDecryptFinal:
+		return "C_DecryptFinal"
+	case PKCS11FunctionCDigestInit:
+		return "C_DigestInit"
+	case PKCS11FunctionCDigest:
+		return "C_Digest"
+	case PKCS11FunctionCDigestUpdate:
+		return "C_DigestUpdate"
+	case PKCS11FunctionCDigestKey:
+		return "C_DigestKey"
+	case PKCS11FunctionCDigestFinal:
+		return "C_DigestFinal"
+	case PKCS11FunctionCSignInit:
+		return "C_SignInit"
+	case PKCS11FunctionCSign:
+		return "C_Sign"
+	case PKCS11FunctionCSignUpdate:
+		return "C_SignUpdate"
+	case PKCS11FunctionCSignFinal:
+		return "C_SignFinal"
+	case PKCS11FunctionCSignRecoverInit:
+		return "C_SignRecoverInit"
+	case PKCS11FunctionCSignRecover:
+		return "C_SignRecover"
+	case PKCS11FunctionCVerifyInit:
+		return "C_VerifyInit"
+	case PKCS11FunctionCVerify:
+		return "C_Verify"
+	case PKCS11FunctionCVerifyUpdate:
+		return "C_VerifyUpdate"
+	case PKCS11FunctionCVerifyFinal:
+		return "C_VerifyFinal"
+	case PKCS11FunctionCVerifyRecoverInit:
+		return "C_VerifyRecoverInit"
+	case PKCS11FunctionCVerifyRecover:
+		return "C_VerifyRecover"
+	case PKCS11FunctionCDigestEncryptUpdate:
+		return "C_DigestEncryptUpdate"
+	case PKCS11FunctionCDecryptDigestUpdate:
+		return "C_DecryptDigestUpdate"
+	case PKCS11FunctionCSignEncryptUpdate:
+		return "C_SignEncryptUpdate"
+	case PKCS11FunctionCDecryptVerifyUpdate:
+		return "C_DecryptVerifyUpdate"
+	case PKCS11FunctionCGenerateKey:
+		return "C_GenerateKey"
+	case PKCS11FunctionCGenerateKeyPair:
+		return "C_GenerateKeyPair"
+	case PKCS11FunctionCWrapKey:
+		return "C_WrapKey"
+	case PKCS11FunctionCUnwrapKey:
+		return "C_UnwrapKey"
+	case PKCS11FunctionCDeriveKey:
+		return "C_DeriveKey"
+	case PKCS11FunctionCSeedRandom:
+		return "C_SeedRandom"
+	case PKCS11FunctionCGenerateRandom:
+		return "C_GenerateRandom"
+	case PKCS11FunctionCGetFunctionStatus:
+		return "C_GetFunctionStatus"
+	case PKCS11FunctionCCancelFunction:
+		return "C_CancelFunction"
+	case PKCS11FunctionCWaitForSlotEvent:
+		return "C_WaitForSlotEvent"
+	case PKCS11FunctionCGetInterfaceList:
+		return "C_GetInterfaceList"
+	case PKCS11FunctionCGetInterface:
+		return "C_GetInterface"
+	case PKCS11FunctionCLoginUser:
+		return "C_LoginUser"
+	case PKCS11FunctionCSessionCancel:
+		return "C_SessionCancel"
+	case PKCS11FunctionCMessageEncryptInit:
+		return "C_MessageEncryptInit"
+	case PKCS11FunctionCEncryptMessage:
+		return "C_EncryptMessage"
+	case PKCS11FunctionCEncryptMessageBegin:
+		return "C_EncryptMessageBegin"
+	case PKCS11FunctionCEncryptMessageNext:
+		return "C_EncryptMessageNext"
+	case PKCS11FunctionCMessageEncryptFinal:
+		return "C_MessageEncryptFinal"
+	case PKCS11FunctionCMessageDecryptInit:
+		return "C_MessageDecryptInit"
+	case PKCS11FunctionCDecryptMessage:
+		return "C_DecryptMessage"
+	case PKCS11FunctionCDecryptMessageBegin:
+		return "C_DecryptMessageBegin"
+	case PKCS11FunctionCDecryptMessageNext:
+		return "C_DecryptMessageNext"
+	case PKCS11FunctionCMessageDecryptFinal:
+		return "C_MessageDecryptFinal"
+	case PKCS11FunctionCMessageSignInit:
+		return "C_MessageSignInit"
+	case PKCS11FunctionCSignMessage:
+		return "C_SignMessage"
+	case PKCS11FunctionCSignMessageBegin:
+		return "C_SignMessageBegin"
+	case PKCS11FunctionCSignMessageNext:
+		return "C_SignMessageNext"
+	case PKCS11FunctionCMessageSignFinal:
+		return "C_MessageSignFinal"
+	case PKCS11FunctionCMessageVerifyInit:
+		return "C_MessageVerifyInit"
+	case PKCS11FunctionCVerifyMessage:
+		return "C_VerifyMessage"
+	case PKCS11FunctionCVerifyMessageBegin:
+		return "C_VerifyMessageBegin"
+	case PKCS11FunctionCVerifyMessageNext:
+		return "C_VerifyMessageNext"
+	case PKCS11FunctionCMessageVerifyFinal:
+		return "C_MessageVerifyFinal"
+	}
+	return hexadecimal(uint32(v))
+}
+
 // PaddingMethod is the KMIP *Padding Method* enumeration.
 type PaddingMethod uint32
 

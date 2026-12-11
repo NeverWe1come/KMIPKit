@@ -113,6 +113,12 @@ impl MergedEntry {
     }
 }
 
+/// The table of the functions of PKCS#11, written from its header
+/// (spec/README.md).
+const PKCS11_FUNCTIONS: &str = "pkcs11-functions.csv";
+/// The name of the enumeration it makes.
+const PKCS11_FUNCTION: &str = "PKCS#11 Function";
+
 pub(crate) struct Spec {
     pub(crate) tags: Table,
     pub(crate) extension_tags: (u32, u32),
@@ -197,6 +203,21 @@ impl Spec {
                     return Err(format!("{ctx}: mask value is not a single bit"));
                 }
                 table_for(&mut masks, &row[0]).insert(vi, &ctx, value)?;
+            }
+        }
+
+        // *PKCS#11 Function*: KMIP numbers it by the place of the function in
+        // `CK_FUNCTION_LIST_3_0` of PKCS#11 (KMIP 2.1 §11.38), a table KMIP
+        // does not have. The same in every version (spec/README.md).
+        let path = spec_dir.join(PKCS11_FUNCTIONS);
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rows =
+            csv::read(&text, &["name", "value"]).map_err(|e| format!("{}: {e}", path.display()))?;
+        for (vi, version) in VERSIONS.iter().enumerate() {
+            for row in &rows {
+                let ctx = Row::new(version, PKCS11_FUNCTION, &row[0], &row[1], &mut corrections)?;
+                let value = parse_hex(&ctx, 8)?;
+                table_for(&mut enumerations, PKCS11_FUNCTION).insert(vi, &ctx, value)?;
             }
         }
 
@@ -612,6 +633,11 @@ fn generate_tag_values(spec: &Spec) -> Result<String, String> {
             .find(|(t, _)| *t == entry.name)
             .map_or(entry.name.as_str(), |(_, table)| *table);
         unused_overrides.remove(entry.name.as_str());
+        // KMIP has no names for the functions of PKCS#11: JSON and XML
+        // write them in hexadecimal (docs/codegen.md).
+        if table == PKCS11_FUNCTION {
+            continue;
+        }
         let line = if table == "Tag" {
             "Some(enumeration_names::<Tag>())".to_string()
         } else if spec.enumerations.contains_key(table) {

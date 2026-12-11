@@ -30,6 +30,8 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- `PKCS11Function`: the number of each function of PKCS#11 3.0 for
+  `PKCS11` (`PKCS11FunctionCInitialize` is 1).
 - Links in every version: `LinkAttribute`, `LinkTag` and `Item.Link`.
 - `ExchangeTimeout` of `CallOptions` and `Batch`: a time limit for one call
   or batch, instead of the connection's.

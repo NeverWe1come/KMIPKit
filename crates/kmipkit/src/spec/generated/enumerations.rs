@@ -2059,6 +2059,301 @@ impl Enumeration for Operation {
     }
 }
 
+/// The KMIP *PKCS#11 Function* enumeration.
+///
+/// Defined in KMIP 2.0, 2.1, 3.0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Pkcs11Function {
+    /// `C_Initialize` (KMIP 2.0, 2.1, 3.0).
+    CInitialize,
+    /// `C_Finalize` (KMIP 2.0, 2.1, 3.0).
+    CFinalize,
+    /// `C_GetInfo` (KMIP 2.0, 2.1, 3.0).
+    CGetInfo,
+    /// `C_GetFunctionList` (KMIP 2.0, 2.1, 3.0).
+    CGetFunctionList,
+    /// `C_GetSlotList` (KMIP 2.0, 2.1, 3.0).
+    CGetSlotList,
+    /// `C_GetSlotInfo` (KMIP 2.0, 2.1, 3.0).
+    CGetSlotInfo,
+    /// `C_GetTokenInfo` (KMIP 2.0, 2.1, 3.0).
+    CGetTokenInfo,
+    /// `C_GetMechanismList` (KMIP 2.0, 2.1, 3.0).
+    CGetMechanismList,
+    /// `C_GetMechanismInfo` (KMIP 2.0, 2.1, 3.0).
+    CGetMechanismInfo,
+    /// `C_InitToken` (KMIP 2.0, 2.1, 3.0).
+    CInitToken,
+    /// `C_InitPIN` (KMIP 2.0, 2.1, 3.0).
+    CInitPIN,
+    /// `C_SetPIN` (KMIP 2.0, 2.1, 3.0).
+    CSetPIN,
+    /// `C_OpenSession` (KMIP 2.0, 2.1, 3.0).
+    COpenSession,
+    /// `C_CloseSession` (KMIP 2.0, 2.1, 3.0).
+    CCloseSession,
+    /// `C_CloseAllSessions` (KMIP 2.0, 2.1, 3.0).
+    CCloseAllSessions,
+    /// `C_GetSessionInfo` (KMIP 2.0, 2.1, 3.0).
+    CGetSessionInfo,
+    /// `C_GetOperationState` (KMIP 2.0, 2.1, 3.0).
+    CGetOperationState,
+    /// `C_SetOperationState` (KMIP 2.0, 2.1, 3.0).
+    CSetOperationState,
+    /// `C_Login` (KMIP 2.0, 2.1, 3.0).
+    CLogin,
+    /// `C_Logout` (KMIP 2.0, 2.1, 3.0).
+    CLogout,
+    /// `C_CreateObject` (KMIP 2.0, 2.1, 3.0).
+    CCreateObject,
+    /// `C_CopyObject` (KMIP 2.0, 2.1, 3.0).
+    CCopyObject,
+    /// `C_DestroyObject` (KMIP 2.0, 2.1, 3.0).
+    CDestroyObject,
+    /// `C_GetObjectSize` (KMIP 2.0, 2.1, 3.0).
+    CGetObjectSize,
+    /// `C_GetAttributeValue` (KMIP 2.0, 2.1, 3.0).
+    CGetAttributeValue,
+    /// `C_SetAttributeValue` (KMIP 2.0, 2.1, 3.0).
+    CSetAttributeValue,
+    /// `C_FindObjectsInit` (KMIP 2.0, 2.1, 3.0).
+    CFindObjectsInit,
+    /// `C_FindObjects` (KMIP 2.0, 2.1, 3.0).
+    CFindObjects,
+    /// `C_FindObjectsFinal` (KMIP 2.0, 2.1, 3.0).
+    CFindObjectsFinal,
+    /// `C_EncryptInit` (KMIP 2.0, 2.1, 3.0).
+    CEncryptInit,
+    /// `C_Encrypt` (KMIP 2.0, 2.1, 3.0).
+    CEncrypt,
+    /// `C_EncryptUpdate` (KMIP 2.0, 2.1, 3.0).
+    CEncryptUpdate,
+    /// `C_EncryptFinal` (KMIP 2.0, 2.1, 3.0).
+    CEncryptFinal,
+    /// `C_DecryptInit` (KMIP 2.0, 2.1, 3.0).
+    CDecryptInit,
+    /// `C_Decrypt` (KMIP 2.0, 2.1, 3.0).
+    CDecrypt,
+    /// `C_DecryptUpdate` (KMIP 2.0, 2.1, 3.0).
+    CDecryptUpdate,
+    /// `C_DecryptFinal` (KMIP 2.0, 2.1, 3.0).
+    CDecryptFinal,
+    /// `C_DigestInit` (KMIP 2.0, 2.1, 3.0).
+    CDigestInit,
+    /// `C_Digest` (KMIP 2.0, 2.1, 3.0).
+    CDigest,
+    /// `C_DigestUpdate` (KMIP 2.0, 2.1, 3.0).
+    CDigestUpdate,
+    /// `C_DigestKey` (KMIP 2.0, 2.1, 3.0).
+    CDigestKey,
+    /// `C_DigestFinal` (KMIP 2.0, 2.1, 3.0).
+    CDigestFinal,
+    /// `C_SignInit` (KMIP 2.0, 2.1, 3.0).
+    CSignInit,
+    /// `C_Sign` (KMIP 2.0, 2.1, 3.0).
+    CSign,
+    /// `C_SignUpdate` (KMIP 2.0, 2.1, 3.0).
+    CSignUpdate,
+    /// `C_SignFinal` (KMIP 2.0, 2.1, 3.0).
+    CSignFinal,
+    /// `C_SignRecoverInit` (KMIP 2.0, 2.1, 3.0).
+    CSignRecoverInit,
+    /// `C_SignRecover` (KMIP 2.0, 2.1, 3.0).
+    CSignRecover,
+    /// `C_VerifyInit` (KMIP 2.0, 2.1, 3.0).
+    CVerifyInit,
+    /// `C_Verify` (KMIP 2.0, 2.1, 3.0).
+    CVerify,
+    /// `C_VerifyUpdate` (KMIP 2.0, 2.1, 3.0).
+    CVerifyUpdate,
+    /// `C_VerifyFinal` (KMIP 2.0, 2.1, 3.0).
+    CVerifyFinal,
+    /// `C_VerifyRecoverInit` (KMIP 2.0, 2.1, 3.0).
+    CVerifyRecoverInit,
+    /// `C_VerifyRecover` (KMIP 2.0, 2.1, 3.0).
+    CVerifyRecover,
+    /// `C_DigestEncryptUpdate` (KMIP 2.0, 2.1, 3.0).
+    CDigestEncryptUpdate,
+    /// `C_DecryptDigestUpdate` (KMIP 2.0, 2.1, 3.0).
+    CDecryptDigestUpdate,
+    /// `C_SignEncryptUpdate` (KMIP 2.0, 2.1, 3.0).
+    CSignEncryptUpdate,
+    /// `C_DecryptVerifyUpdate` (KMIP 2.0, 2.1, 3.0).
+    CDecryptVerifyUpdate,
+    /// `C_GenerateKey` (KMIP 2.0, 2.1, 3.0).
+    CGenerateKey,
+    /// `C_GenerateKeyPair` (KMIP 2.0, 2.1, 3.0).
+    CGenerateKeyPair,
+    /// `C_WrapKey` (KMIP 2.0, 2.1, 3.0).
+    CWrapKey,
+    /// `C_UnwrapKey` (KMIP 2.0, 2.1, 3.0).
+    CUnwrapKey,
+    /// `C_DeriveKey` (KMIP 2.0, 2.1, 3.0).
+    CDeriveKey,
+    /// `C_SeedRandom` (KMIP 2.0, 2.1, 3.0).
+    CSeedRandom,
+    /// `C_GenerateRandom` (KMIP 2.0, 2.1, 3.0).
+    CGenerateRandom,
+    /// `C_GetFunctionStatus` (KMIP 2.0, 2.1, 3.0).
+    CGetFunctionStatus,
+    /// `C_CancelFunction` (KMIP 2.0, 2.1, 3.0).
+    CCancelFunction,
+    /// `C_WaitForSlotEvent` (KMIP 2.0, 2.1, 3.0).
+    CWaitForSlotEvent,
+    /// `C_GetInterfaceList` (KMIP 2.0, 2.1, 3.0).
+    CGetInterfaceList,
+    /// `C_GetInterface` (KMIP 2.0, 2.1, 3.0).
+    CGetInterface,
+    /// `C_LoginUser` (KMIP 2.0, 2.1, 3.0).
+    CLoginUser,
+    /// `C_SessionCancel` (KMIP 2.0, 2.1, 3.0).
+    CSessionCancel,
+    /// `C_MessageEncryptInit` (KMIP 2.0, 2.1, 3.0).
+    CMessageEncryptInit,
+    /// `C_EncryptMessage` (KMIP 2.0, 2.1, 3.0).
+    CEncryptMessage,
+    /// `C_EncryptMessageBegin` (KMIP 2.0, 2.1, 3.0).
+    CEncryptMessageBegin,
+    /// `C_EncryptMessageNext` (KMIP 2.0, 2.1, 3.0).
+    CEncryptMessageNext,
+    /// `C_MessageEncryptFinal` (KMIP 2.0, 2.1, 3.0).
+    CMessageEncryptFinal,
+    /// `C_MessageDecryptInit` (KMIP 2.0, 2.1, 3.0).
+    CMessageDecryptInit,
+    /// `C_DecryptMessage` (KMIP 2.0, 2.1, 3.0).
+    CDecryptMessage,
+    /// `C_DecryptMessageBegin` (KMIP 2.0, 2.1, 3.0).
+    CDecryptMessageBegin,
+    /// `C_DecryptMessageNext` (KMIP 2.0, 2.1, 3.0).
+    CDecryptMessageNext,
+    /// `C_MessageDecryptFinal` (KMIP 2.0, 2.1, 3.0).
+    CMessageDecryptFinal,
+    /// `C_MessageSignInit` (KMIP 2.0, 2.1, 3.0).
+    CMessageSignInit,
+    /// `C_SignMessage` (KMIP 2.0, 2.1, 3.0).
+    CSignMessage,
+    /// `C_SignMessageBegin` (KMIP 2.0, 2.1, 3.0).
+    CSignMessageBegin,
+    /// `C_SignMessageNext` (KMIP 2.0, 2.1, 3.0).
+    CSignMessageNext,
+    /// `C_MessageSignFinal` (KMIP 2.0, 2.1, 3.0).
+    CMessageSignFinal,
+    /// `C_MessageVerifyInit` (KMIP 2.0, 2.1, 3.0).
+    CMessageVerifyInit,
+    /// `C_VerifyMessage` (KMIP 2.0, 2.1, 3.0).
+    CVerifyMessage,
+    /// `C_VerifyMessageBegin` (KMIP 2.0, 2.1, 3.0).
+    CVerifyMessageBegin,
+    /// `C_VerifyMessageNext` (KMIP 2.0, 2.1, 3.0).
+    CVerifyMessageNext,
+    /// `C_MessageVerifyFinal` (KMIP 2.0, 2.1, 3.0).
+    CMessageVerifyFinal,
+}
+
+impl Enumeration for Pkcs11Function {
+    const SPEC_NAME: &'static str = "PKCS#11 Function";
+    #[rustfmt::skip] // one line per specification row
+    const ENTRIES: &'static [Entry<Self>] = &[
+        Entry { item: Self::CInitialize, value: 0x0000_0001, name: "C_Initialize", wire_name: "C_Initialize", versions: VersionSet::ALL },
+        Entry { item: Self::CFinalize, value: 0x0000_0002, name: "C_Finalize", wire_name: "C_Finalize", versions: VersionSet::ALL },
+        Entry { item: Self::CGetInfo, value: 0x0000_0003, name: "C_GetInfo", wire_name: "C_GetInfo", versions: VersionSet::ALL },
+        Entry { item: Self::CGetFunctionList, value: 0x0000_0004, name: "C_GetFunctionList", wire_name: "C_GetFunctionList", versions: VersionSet::ALL },
+        Entry { item: Self::CGetSlotList, value: 0x0000_0005, name: "C_GetSlotList", wire_name: "C_GetSlotList", versions: VersionSet::ALL },
+        Entry { item: Self::CGetSlotInfo, value: 0x0000_0006, name: "C_GetSlotInfo", wire_name: "C_GetSlotInfo", versions: VersionSet::ALL },
+        Entry { item: Self::CGetTokenInfo, value: 0x0000_0007, name: "C_GetTokenInfo", wire_name: "C_GetTokenInfo", versions: VersionSet::ALL },
+        Entry { item: Self::CGetMechanismList, value: 0x0000_0008, name: "C_GetMechanismList", wire_name: "C_GetMechanismList", versions: VersionSet::ALL },
+        Entry { item: Self::CGetMechanismInfo, value: 0x0000_0009, name: "C_GetMechanismInfo", wire_name: "C_GetMechanismInfo", versions: VersionSet::ALL },
+        Entry { item: Self::CInitToken, value: 0x0000_000A, name: "C_InitToken", wire_name: "C_InitToken", versions: VersionSet::ALL },
+        Entry { item: Self::CInitPIN, value: 0x0000_000B, name: "C_InitPIN", wire_name: "C_InitPIN", versions: VersionSet::ALL },
+        Entry { item: Self::CSetPIN, value: 0x0000_000C, name: "C_SetPIN", wire_name: "C_SetPIN", versions: VersionSet::ALL },
+        Entry { item: Self::COpenSession, value: 0x0000_000D, name: "C_OpenSession", wire_name: "C_OpenSession", versions: VersionSet::ALL },
+        Entry { item: Self::CCloseSession, value: 0x0000_000E, name: "C_CloseSession", wire_name: "C_CloseSession", versions: VersionSet::ALL },
+        Entry { item: Self::CCloseAllSessions, value: 0x0000_000F, name: "C_CloseAllSessions", wire_name: "C_CloseAllSessions", versions: VersionSet::ALL },
+        Entry { item: Self::CGetSessionInfo, value: 0x0000_0010, name: "C_GetSessionInfo", wire_name: "C_GetSessionInfo", versions: VersionSet::ALL },
+        Entry { item: Self::CGetOperationState, value: 0x0000_0011, name: "C_GetOperationState", wire_name: "C_GetOperationState", versions: VersionSet::ALL },
+        Entry { item: Self::CSetOperationState, value: 0x0000_0012, name: "C_SetOperationState", wire_name: "C_SetOperationState", versions: VersionSet::ALL },
+        Entry { item: Self::CLogin, value: 0x0000_0013, name: "C_Login", wire_name: "C_Login", versions: VersionSet::ALL },
+        Entry { item: Self::CLogout, value: 0x0000_0014, name: "C_Logout", wire_name: "C_Logout", versions: VersionSet::ALL },
+        Entry { item: Self::CCreateObject, value: 0x0000_0015, name: "C_CreateObject", wire_name: "C_CreateObject", versions: VersionSet::ALL },
+        Entry { item: Self::CCopyObject, value: 0x0000_0016, name: "C_CopyObject", wire_name: "C_CopyObject", versions: VersionSet::ALL },
+        Entry { item: Self::CDestroyObject, value: 0x0000_0017, name: "C_DestroyObject", wire_name: "C_DestroyObject", versions: VersionSet::ALL },
+        Entry { item: Self::CGetObjectSize, value: 0x0000_0018, name: "C_GetObjectSize", wire_name: "C_GetObjectSize", versions: VersionSet::ALL },
+        Entry { item: Self::CGetAttributeValue, value: 0x0000_0019, name: "C_GetAttributeValue", wire_name: "C_GetAttributeValue", versions: VersionSet::ALL },
+        Entry { item: Self::CSetAttributeValue, value: 0x0000_001A, name: "C_SetAttributeValue", wire_name: "C_SetAttributeValue", versions: VersionSet::ALL },
+        Entry { item: Self::CFindObjectsInit, value: 0x0000_001B, name: "C_FindObjectsInit", wire_name: "C_FindObjectsInit", versions: VersionSet::ALL },
+        Entry { item: Self::CFindObjects, value: 0x0000_001C, name: "C_FindObjects", wire_name: "C_FindObjects", versions: VersionSet::ALL },
+        Entry { item: Self::CFindObjectsFinal, value: 0x0000_001D, name: "C_FindObjectsFinal", wire_name: "C_FindObjectsFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptInit, value: 0x0000_001E, name: "C_EncryptInit", wire_name: "C_EncryptInit", versions: VersionSet::ALL },
+        Entry { item: Self::CEncrypt, value: 0x0000_001F, name: "C_Encrypt", wire_name: "C_Encrypt", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptUpdate, value: 0x0000_0020, name: "C_EncryptUpdate", wire_name: "C_EncryptUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptFinal, value: 0x0000_0021, name: "C_EncryptFinal", wire_name: "C_EncryptFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptInit, value: 0x0000_0022, name: "C_DecryptInit", wire_name: "C_DecryptInit", versions: VersionSet::ALL },
+        Entry { item: Self::CDecrypt, value: 0x0000_0023, name: "C_Decrypt", wire_name: "C_Decrypt", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptUpdate, value: 0x0000_0024, name: "C_DecryptUpdate", wire_name: "C_DecryptUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptFinal, value: 0x0000_0025, name: "C_DecryptFinal", wire_name: "C_DecryptFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CDigestInit, value: 0x0000_0026, name: "C_DigestInit", wire_name: "C_DigestInit", versions: VersionSet::ALL },
+        Entry { item: Self::CDigest, value: 0x0000_0027, name: "C_Digest", wire_name: "C_Digest", versions: VersionSet::ALL },
+        Entry { item: Self::CDigestUpdate, value: 0x0000_0028, name: "C_DigestUpdate", wire_name: "C_DigestUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CDigestKey, value: 0x0000_0029, name: "C_DigestKey", wire_name: "C_DigestKey", versions: VersionSet::ALL },
+        Entry { item: Self::CDigestFinal, value: 0x0000_002A, name: "C_DigestFinal", wire_name: "C_DigestFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CSignInit, value: 0x0000_002B, name: "C_SignInit", wire_name: "C_SignInit", versions: VersionSet::ALL },
+        Entry { item: Self::CSign, value: 0x0000_002C, name: "C_Sign", wire_name: "C_Sign", versions: VersionSet::ALL },
+        Entry { item: Self::CSignUpdate, value: 0x0000_002D, name: "C_SignUpdate", wire_name: "C_SignUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CSignFinal, value: 0x0000_002E, name: "C_SignFinal", wire_name: "C_SignFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CSignRecoverInit, value: 0x0000_002F, name: "C_SignRecoverInit", wire_name: "C_SignRecoverInit", versions: VersionSet::ALL },
+        Entry { item: Self::CSignRecover, value: 0x0000_0030, name: "C_SignRecover", wire_name: "C_SignRecover", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyInit, value: 0x0000_0031, name: "C_VerifyInit", wire_name: "C_VerifyInit", versions: VersionSet::ALL },
+        Entry { item: Self::CVerify, value: 0x0000_0032, name: "C_Verify", wire_name: "C_Verify", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyUpdate, value: 0x0000_0033, name: "C_VerifyUpdate", wire_name: "C_VerifyUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyFinal, value: 0x0000_0034, name: "C_VerifyFinal", wire_name: "C_VerifyFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyRecoverInit, value: 0x0000_0035, name: "C_VerifyRecoverInit", wire_name: "C_VerifyRecoverInit", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyRecover, value: 0x0000_0036, name: "C_VerifyRecover", wire_name: "C_VerifyRecover", versions: VersionSet::ALL },
+        Entry { item: Self::CDigestEncryptUpdate, value: 0x0000_0037, name: "C_DigestEncryptUpdate", wire_name: "C_DigestEncryptUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptDigestUpdate, value: 0x0000_0038, name: "C_DecryptDigestUpdate", wire_name: "C_DecryptDigestUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CSignEncryptUpdate, value: 0x0000_0039, name: "C_SignEncryptUpdate", wire_name: "C_SignEncryptUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptVerifyUpdate, value: 0x0000_003A, name: "C_DecryptVerifyUpdate", wire_name: "C_DecryptVerifyUpdate", versions: VersionSet::ALL },
+        Entry { item: Self::CGenerateKey, value: 0x0000_003B, name: "C_GenerateKey", wire_name: "C_GenerateKey", versions: VersionSet::ALL },
+        Entry { item: Self::CGenerateKeyPair, value: 0x0000_003C, name: "C_GenerateKeyPair", wire_name: "C_GenerateKeyPair", versions: VersionSet::ALL },
+        Entry { item: Self::CWrapKey, value: 0x0000_003D, name: "C_WrapKey", wire_name: "C_WrapKey", versions: VersionSet::ALL },
+        Entry { item: Self::CUnwrapKey, value: 0x0000_003E, name: "C_UnwrapKey", wire_name: "C_UnwrapKey", versions: VersionSet::ALL },
+        Entry { item: Self::CDeriveKey, value: 0x0000_003F, name: "C_DeriveKey", wire_name: "C_DeriveKey", versions: VersionSet::ALL },
+        Entry { item: Self::CSeedRandom, value: 0x0000_0040, name: "C_SeedRandom", wire_name: "C_SeedRandom", versions: VersionSet::ALL },
+        Entry { item: Self::CGenerateRandom, value: 0x0000_0041, name: "C_GenerateRandom", wire_name: "C_GenerateRandom", versions: VersionSet::ALL },
+        Entry { item: Self::CGetFunctionStatus, value: 0x0000_0042, name: "C_GetFunctionStatus", wire_name: "C_GetFunctionStatus", versions: VersionSet::ALL },
+        Entry { item: Self::CCancelFunction, value: 0x0000_0043, name: "C_CancelFunction", wire_name: "C_CancelFunction", versions: VersionSet::ALL },
+        Entry { item: Self::CWaitForSlotEvent, value: 0x0000_0044, name: "C_WaitForSlotEvent", wire_name: "C_WaitForSlotEvent", versions: VersionSet::ALL },
+        Entry { item: Self::CGetInterfaceList, value: 0x0000_0045, name: "C_GetInterfaceList", wire_name: "C_GetInterfaceList", versions: VersionSet::ALL },
+        Entry { item: Self::CGetInterface, value: 0x0000_0046, name: "C_GetInterface", wire_name: "C_GetInterface", versions: VersionSet::ALL },
+        Entry { item: Self::CLoginUser, value: 0x0000_0047, name: "C_LoginUser", wire_name: "C_LoginUser", versions: VersionSet::ALL },
+        Entry { item: Self::CSessionCancel, value: 0x0000_0048, name: "C_SessionCancel", wire_name: "C_SessionCancel", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageEncryptInit, value: 0x0000_0049, name: "C_MessageEncryptInit", wire_name: "C_MessageEncryptInit", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptMessage, value: 0x0000_004A, name: "C_EncryptMessage", wire_name: "C_EncryptMessage", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptMessageBegin, value: 0x0000_004B, name: "C_EncryptMessageBegin", wire_name: "C_EncryptMessageBegin", versions: VersionSet::ALL },
+        Entry { item: Self::CEncryptMessageNext, value: 0x0000_004C, name: "C_EncryptMessageNext", wire_name: "C_EncryptMessageNext", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageEncryptFinal, value: 0x0000_004D, name: "C_MessageEncryptFinal", wire_name: "C_MessageEncryptFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageDecryptInit, value: 0x0000_004E, name: "C_MessageDecryptInit", wire_name: "C_MessageDecryptInit", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptMessage, value: 0x0000_004F, name: "C_DecryptMessage", wire_name: "C_DecryptMessage", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptMessageBegin, value: 0x0000_0050, name: "C_DecryptMessageBegin", wire_name: "C_DecryptMessageBegin", versions: VersionSet::ALL },
+        Entry { item: Self::CDecryptMessageNext, value: 0x0000_0051, name: "C_DecryptMessageNext", wire_name: "C_DecryptMessageNext", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageDecryptFinal, value: 0x0000_0052, name: "C_MessageDecryptFinal", wire_name: "C_MessageDecryptFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageSignInit, value: 0x0000_0053, name: "C_MessageSignInit", wire_name: "C_MessageSignInit", versions: VersionSet::ALL },
+        Entry { item: Self::CSignMessage, value: 0x0000_0054, name: "C_SignMessage", wire_name: "C_SignMessage", versions: VersionSet::ALL },
+        Entry { item: Self::CSignMessageBegin, value: 0x0000_0055, name: "C_SignMessageBegin", wire_name: "C_SignMessageBegin", versions: VersionSet::ALL },
+        Entry { item: Self::CSignMessageNext, value: 0x0000_0056, name: "C_SignMessageNext", wire_name: "C_SignMessageNext", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageSignFinal, value: 0x0000_0057, name: "C_MessageSignFinal", wire_name: "C_MessageSignFinal", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageVerifyInit, value: 0x0000_0058, name: "C_MessageVerifyInit", wire_name: "C_MessageVerifyInit", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyMessage, value: 0x0000_0059, name: "C_VerifyMessage", wire_name: "C_VerifyMessage", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyMessageBegin, value: 0x0000_005A, name: "C_VerifyMessageBegin", wire_name: "C_VerifyMessageBegin", versions: VersionSet::ALL },
+        Entry { item: Self::CVerifyMessageNext, value: 0x0000_005B, name: "C_VerifyMessageNext", wire_name: "C_VerifyMessageNext", versions: VersionSet::ALL },
+        Entry { item: Self::CMessageVerifyFinal, value: 0x0000_005C, name: "C_MessageVerifyFinal", wire_name: "C_MessageVerifyFinal", versions: VersionSet::ALL },
+    ];
+
+    fn entry(self) -> &'static Entry<Self> {
+        &Self::ENTRIES[self as usize]
+    }
+}
+
 /// The KMIP *Padding Method* enumeration.
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
@@ -3512,6 +3807,7 @@ mod tests {
         crate::spec::tests::check_enumeration::<super::ObjectGroupMember>();
         crate::spec::tests::check_enumeration::<super::ObjectType>();
         crate::spec::tests::check_enumeration::<super::Operation>();
+        crate::spec::tests::check_enumeration::<super::Pkcs11Function>();
         crate::spec::tests::check_enumeration::<super::PaddingMethod>();
         crate::spec::tests::check_enumeration::<super::ProcessingStage>();
         crate::spec::tests::check_enumeration::<super::ProfileName>();

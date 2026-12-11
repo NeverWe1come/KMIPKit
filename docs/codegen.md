@@ -149,7 +149,11 @@ on them; they are recorded for the encoding work:
   see [testing.md](testing.md#known-deviations).
 - PKCS#11 function and return-code names used by the PKCS#11 operation are
   defined by the PKCS#11 standard, not by KMIP, and are not in these tables.
-  Their values are written in hexadecimal.
+  Their values are written in hexadecimal in JSON and XML. The functions are
+  still constants of every language (`Pkcs11Function`), from
+  `spec/pkcs11-functions.csv`: KMIP numbers each by its place in
+  `CK_FUNCTION_LIST_3_0` (KMIP 2.1 §11.38), written from the `pkcs11f.h`
+  header of PKCS#11 3.0.
 - The *Tag Enumeration* table of KMIP 3.0 names tag `0x420192`
   *Derivation Object Link*, while its §4.35.5 says *Derivation Base Object
   Link*. The table name is used.

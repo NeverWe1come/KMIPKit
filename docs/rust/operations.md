@@ -269,7 +269,7 @@ client.cancel(correlation_value.clone());                         // Cancel
 client.process(correlation_value);                                // Process (2.1, 3.0)
 client.query_asynchronous_requests();                             // Query Asynchronous Requests (2.1, 3.0)
 client.set_endpoint_role(EndpointRole::Server);                   // Set Endpoint Role
-client.pkcs11(0);                                                 // PKCS#11; the number of the function in the profile
+client.pkcs11(1);                                                 // PKCS#11; 1 is C_Initialize (spec::Pkcs11Function)
 client.interop(InteropFunction::Begin, "TC-1");                   // Interop
 ```
 

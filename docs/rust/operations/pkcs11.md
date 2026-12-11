@@ -23,14 +23,15 @@ not read them.
 
 This calls `C_Initialize`, the first function of PKCS#11, and reads its return
 code. A function is named by its place in the list of functions of PKCS#11,
-which starts at 1.
+which starts at 1: `Pkcs11Function` has them all.
 
 ```rust
-const C_INITIALIZE: u32 = 1;
+use kmipkit::spec::{Enumeration, Pkcs11Function};
+
 const CKR_OK: u32 = 0;
 
 // Its parameter is one byte: the version of the encoding.
-let answer = client.pkcs11(C_INITIALIZE).input([1u8]).send()?;
+let answer = client.pkcs11(Pkcs11Function::CInitialize.value()).input([1u8]).send()?;
 if answer.return_code != CKR_OK {
     return Err(format!("C_Initialize returned {:#x}", answer.return_code).into());
 }
@@ -46,9 +47,14 @@ PKCS#11 the next calls belong. This reads the version of the module and ends
 the session.
 
 ```rust
-const C_INITIALIZE: u32 = 1;
-const C_FINALIZE: u32 = 2;
-const C_GET_INFO: u32 = 3;
+use kmipkit::spec::{Enumeration, Pkcs11Function};
+
+let [initialize, get_info, finalize] = [
+    Pkcs11Function::CInitialize,
+    Pkcs11Function::CGetInfo,
+    Pkcs11Function::CFinalize,
+]
+.map(Pkcs11Function::value);
 
 fn check(function: &str, return_code: u32) -> Result<(), String> {
     match return_code {
@@ -57,11 +63,11 @@ fn check(function: &str, return_code: u32) -> Result<(), String> {
     }
 }
 
-let started = client.pkcs11(C_INITIALIZE).input([1u8]).send()?;
+let started = client.pkcs11(initialize).input([1u8]).send()?;
 check("C_Initialize", started.return_code)?;
 let session = started.correlation_value.ok_or("no Correlation Value")?;
 
-let info = client.pkcs11(C_GET_INFO).correlation_value(session.clone()).send()?;
+let info = client.pkcs11(get_info).correlation_value(session.clone()).send()?;
 check("C_GetInfo", info.return_code)?;
 if let Some(output) = &info.output_parameters {
     // CK_INFO starts with the version of Cryptoki: two bytes.
@@ -70,7 +76,7 @@ if let Some(output) = &info.output_parameters {
     }
 }
 
-let ended = client.pkcs11(C_FINALIZE).correlation_value(session).send()?;
+let ended = client.pkcs11(finalize).correlation_value(session).send()?;
 check("C_Finalize", ended.return_code)?;
 ```
 

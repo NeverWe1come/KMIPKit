@@ -299,7 +299,7 @@ client.cancel(new CancelRequest().asynchronousCorrelationValue(correlation));   
 client.process(new ProcessRequest().asynchronousCorrelationValue(correlation)); // Process (2.1, 3.0)
 client.queryAsynchronousRequests(new QueryAsynchronousRequestsRequest());       // Query Asynchronous Requests (2.1, 3.0)
 client.setEndpointRole(new SetEndpointRoleRequest().endpointRole(EndpointRole.SERVER));    // Set Endpoint Role
-client.pkcs11(new Pkcs11Request().function(1));                                 // PKCS#11; the number of the function, from 1
+client.pkcs11(new Pkcs11Request().function(Pkcs11Function.C_INITIALIZE));       // PKCS#11; the number of the function, from 1
 client.interop(new InteropRequest()                                             // Interop
     .interopFunction(InteropFunction.BEGIN).interopIdentifier("TC-1"));
 ```

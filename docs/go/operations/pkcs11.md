@@ -26,7 +26,7 @@ Calls `C_Initialize` and looks at its return code.
 ```go
 func initialize(ctx context.Context, client *kmipkit.Client) ([]byte, error) {
 	answer, err := client.PKCS11(ctx, &kmipkit.PKCS11Request{
-		Function:        1,         // C_Initialize
+		Function:        uint32(kmipkit.PKCS11FunctionCInitialize),
 		InputParameters: []byte{1}, // the version of the encoding
 	})
 	if err != nil {
@@ -40,7 +40,7 @@ func initialize(ctx context.Context, client *kmipkit.Client) ([]byte, error) {
 ```
 
 The number of a function is its place in the function list of PKCS#11,
-counted from 1.
+counted from 1: the `PKCS11Function` constants have them all.
 
 ## Advanced example
 
@@ -49,12 +49,6 @@ answer. The module is finalized at the end, also when a call in between
 fails.
 
 ```go
-const ( // places in CK_FUNCTION_LIST
-	cInitialize = 1
-	cFinalize   = 2
-	cGetInfo    = 3
-)
-
 type pkcs11Session struct {
 	client      *kmipkit.Client
 	correlation []byte
@@ -77,14 +71,14 @@ func (s *pkcs11Session) call(ctx context.Context, function uint32, input []byte)
 
 func cryptokiVersion(ctx context.Context, client *kmipkit.Client) (version string, err error) {
 	session := &pkcs11Session{client: client}
-	if _, err := session.call(ctx, cInitialize, []byte{1}); err != nil {
+	if _, err := session.call(ctx, uint32(kmipkit.PKCS11FunctionCInitialize), []byte{1}); err != nil {
 		return "", err
 	}
 	defer func() {
-		_, finalErr := session.call(ctx, cFinalize, nil)
+		_, finalErr := session.call(ctx, uint32(kmipkit.PKCS11FunctionCFinalize), nil)
 		err = errors.Join(err, finalErr)
 	}()
-	info, err := session.call(ctx, cGetInfo, nil)
+	info, err := session.call(ctx, uint32(kmipkit.PKCS11FunctionCGetInfo), nil)
 	if err != nil {
 		return "", err
 	}

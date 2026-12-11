@@ -22,11 +22,11 @@ not read them.
 ## Basic example
 
 Calls `C_Initialize`, the first function of PKCS#11. Functions are numbered
-by their place in the list of PKCS#11, from 1.
+by their place in the list of PKCS#11, from 1: `Pkcs11Function` has them all.
 
 ```java
 Pkcs11Response initialized = client.pkcs11(new Pkcs11Request()
-    .function(1)                                  // C_Initialize
+    .function(Pkcs11Function.C_INITIALIZE)
     .inputParameters(new byte[] {1}));            // version 1 of how parameters are written
 if (initialized.returnCode() != 0) {              // 0 is CKR_OK
     System.out.printf("C_Initialize failed: 0x%08X%n", initialized.returnCode());
@@ -43,23 +43,20 @@ the server knows they go together.
 
 ```java
 static String cryptokiLibrary(Client client) {
-    final int initialize = 1;
-    final int finish = 2;                         // C_Finalize
-    final int getInfo = 3;
     Pkcs11Response start = checked("C_Initialize", client.pkcs11(new Pkcs11Request()
-        .function(initialize)
+        .function(Pkcs11Function.C_INITIALIZE)
         .inputParameters(new byte[] {1})));
     byte[] session = start.correlationValue();
     try {
         byte[] info = checked("C_GetInfo", client.pkcs11(new Pkcs11Request()
-            .function(getInfo)
+            .function(Pkcs11Function.C_GETINFO)
             .correlationValue(session))).outputParameters();
         // CK_INFO: the version in 2 bytes, then the maker in 32, with spaces.
         return "PKCS#11 " + info[0] + "." + info[1] + ", "
             + new String(info, 2, 32, StandardCharsets.UTF_8).strip();
     } finally {
         checked("C_Finalize", client.pkcs11(new Pkcs11Request()
-            .function(finish)
+            .function(Pkcs11Function.C_FINALIZE)
             .correlationValue(session)));
     }
 }

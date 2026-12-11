@@ -712,6 +712,7 @@ CONSTANT_PREFIXES: dict[str, str] = {
     "KMIP_ORIGIN_": "Origin",
     "KMIP_OTP_ALGORITHM_": "OtpAlgorithm",
     "KMIP_PADDING_METHOD_": "PaddingMethod",
+    "KMIP_PKCS_11_FUNCTION_": "Pkcs11Function",
     "KMIP_PROBE_EXIT_": "ProbeExit",
     "KMIP_PROBE_OUTCOME_": "ProbeOutcome",
     "KMIP_PROBE_REMAINS_": "ProbeRemains",

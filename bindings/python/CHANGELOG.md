@@ -32,6 +32,8 @@ of the package (docs/releases.md).
 
 ### Added
 
+- `constants.Pkcs11Function`: the number of each function of PKCS#11 3.0 for
+  `pkcs11` (`C_INITIALIZE` is 1).
 - Links in every version: `Item.link`, `Item.link_tag` and `Item.as_link`.
 - `exchange_timeout_ms` of `Call` and `Batch`: a time limit for one call or
   batch, instead of the connection's.

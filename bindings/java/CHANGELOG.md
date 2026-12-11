@@ -32,6 +32,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- `spec.Pkcs11Function`: the number of each function of PKCS#11 3.0 for
+  `pkcs11` (`C_INITIALIZE` is 1).
 - Links in every version: `Item.link`, `Item.linkTag` and `Item.asLink`.
 - `Call.exchangeTimeout` and `Batch.exchangeTimeout`: a time limit for one
   call or batch, instead of the connection's.

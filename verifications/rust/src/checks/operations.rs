@@ -2210,11 +2210,14 @@ fn unsupported(s: &mut Session) {
         "C_Initialize",
         "PKCS#11 (Function 1, C_Initialize)",
         |s| {
-            // The input is the version of the interface, 1: what the profile
-            // sends (PKCS11-M-1).
+            // C_Initialize is 1: its place in CK_FUNCTION_LIST_3_0 (KMIP
+            // 2.1 section 11.38). The input is the version of the interface,
+            // 1: what the profile sends (PKCS11-M-1).
             s.go("PKCS#11", |c| {
-                c.pkcs11(1)
-                    .with(|r| r.input_parameters = Some(vec![1].into()))
+                c.pkcs11(kmipkit::spec::Enumeration::value(
+                    kmipkit::spec::Pkcs11Function::CInitialize,
+                ))
+                .with(|r| r.input_parameters = Some(vec![1].into()))
             })
             .map(|_| ())
         },

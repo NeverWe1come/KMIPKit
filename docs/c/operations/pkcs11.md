@@ -25,11 +25,10 @@ Calls `C_Initialize` through the server. The return code of the function is
 in the answer, apart from the status of the call.
 
 ```c
-enum { C_INITIALIZE = 1 }; /* its place in CK_FUNCTION_LIST_3_0 */
 static const uint8_t encoding = 1; /* the version of the encoding of the parameters */
 
 kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
-request.function = C_INITIALIZE;
+request.function = KMIP_PKCS_11_FUNCTION_C_INITIALIZE; /* its place in CK_FUNCTION_LIST_3_0 */
 request.input_parameters.data = &encoding;
 request.input_parameters.len = 1;
 kmip_pkcs11_response answer = KMIP_PKCS11_RESPONSE_INIT;
@@ -46,9 +45,6 @@ The server ties the calls together with the *Correlation Value* of the first
 answer, which goes back in the others.
 
 ```c
-/* The place of each function in CK_FUNCTION_LIST_3_0. */
-enum { C_INITIALIZE = 1, C_FINALIZE = 2, C_GET_INFO = 3 };
-
 /* One call. KMIP_STATUS_OK says that it was made: look at `answer->return_code` too. */
 static kmip_status call(kmip_client *client, uint32_t function, kmip_bytes session,
                         kmip_pkcs11_response *answer, kmip_error **error)
@@ -56,7 +52,7 @@ static kmip_status call(kmip_client *client, uint32_t function, kmip_bytes sessi
     static const uint8_t encoding = 1;
     kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
     request.function = function;
-    if (function == C_INITIALIZE) { /* it takes the version of the encoding */
+    if (function == KMIP_PKCS_11_FUNCTION_C_INITIALIZE) { /* it takes the version of the encoding */
         request.input_parameters.data = &encoding;
         request.input_parameters.len = 1;
     }
@@ -70,16 +66,16 @@ static kmip_status module_information(kmip_client *client, kmip_error **error)
     kmip_pkcs11_response started = KMIP_PKCS11_RESPONSE_INIT;
     kmip_pkcs11_response information = KMIP_PKCS11_RESPONSE_INIT;
     kmip_pkcs11_response ended = KMIP_PKCS11_RESPONSE_INIT;
-    kmip_status status = call(client, C_INITIALIZE, none, &started, error);
+    kmip_status status = call(client, KMIP_PKCS_11_FUNCTION_C_INITIALIZE, none, &started, error);
     if (status == KMIP_STATUS_OK && started.return_code == 0) {
         kmip_bytes session = started.correlation_value; /* it lives in `started` */
-        status = call(client, C_GET_INFO, session, &information, error);
+        status = call(client, KMIP_PKCS_11_FUNCTION_C_GETINFO, session, &information, error);
         if (status == KMIP_STATUS_OK && information.return_code == 0) {
             /* CK_INFO, encoded as the profile says. */
             printf("%zu bytes of information\n", information.output_parameters.len);
         }
         /* Always, also if C_GetInfo failed; its error, if any, is the one that counts. */
-        kmip_status end = call(client, C_FINALIZE, session, &ended,
+        kmip_status end = call(client, KMIP_PKCS_11_FUNCTION_C_FINALIZE, session, &ended,
                                status == KMIP_STATUS_OK ? error : NULL);
         status = status == KMIP_STATUS_OK ? end : status;
     } else if (status == KMIP_STATUS_OK) {

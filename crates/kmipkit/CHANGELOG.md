@@ -16,6 +16,9 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `spec::Pkcs11Function`: the number of each function of PKCS#11 3.0 for
+  *PKCS#11* (`C_Initialize` is 1), written from the PKCS#11 header. JSON and
+  XML still write it in hexadecimal.
 - Links in every version: `Link::new(..).to_attribute(version)` writes a *Link*
   in KMIP 2.x and the attribute of its kind in 3.0; `Link::tag` and
   `Link::reference` say what to ask *Get Attributes* for; `Attribute::as_link`

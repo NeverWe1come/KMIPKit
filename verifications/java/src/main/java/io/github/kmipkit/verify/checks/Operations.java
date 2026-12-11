@@ -1783,11 +1783,11 @@ public final class Operations {
                 .object(Kit.symmetricKey(Kit.bytes(15, 16), CryptographicAlgorithm.AES, 128))));
         s.check(OP, "Set Endpoint Role", "the client asks to be the server", "Set Endpoint Role (Server)",
             Operations::setEndpointRole);
-        // The number the PKCS#11 profile gives C_Initialize: not a value of
-        // KMIP, so there is no constant for it. The input is the version of the
-        // interface: what the profile sends (PKCS11-M-1).
+        // C_Initialize is 1: its place in CK_FUNCTION_LIST_3_0 (KMIP 2.1
+        // §11.38). The input is the version of the interface: what the profile
+        // sends (PKCS11-M-1).
         s.check(OP, "PKCS#11", "C_Initialize", "PKCS#11 (Function 1, C_Initialize)",
-            x -> x.go("PKCS#11", new Pkcs11Request().function(1).inputParameters(new byte[] {1})));
+            x -> x.go("PKCS#11", new Pkcs11Request().function(io.github.kmipkit.spec.Pkcs11Function.C_INITIALIZE).inputParameters(new byte[] {1})));
         s.check(OP, "Interop", "Begin", "Interop (Begin, an identifier)", x -> x.go("Interop",
             new InteropRequest().interopFunction(InteropFunction.BEGIN).interopIdentifier("kmipkit-interop")));
         s.check(OP, "Re-Provision", "with a certificate request", "Re-Provision (Certificate Request: PKCS#10)",

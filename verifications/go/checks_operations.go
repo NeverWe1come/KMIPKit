@@ -2342,12 +2342,10 @@ func setEndpointRole(s *session) bool {
 }
 
 func pkcs11Initialize(s *session) bool {
-	// The number the PKCS#11 profile gives C_Initialize: not a value of
-	// KMIP, so the binding has no constant for it.
-	const cInitialize = 1
-	// The input is the version of the interface: what the profile sends
-	// (PKCS11-M-1).
-	return s.send("PKCS#11", &kmipkit.PKCS11Request{Function: cInitialize, InputParameters: []byte{1}}, &kmipkit.PKCS11Response{})
+	// C_Initialize is 1: its place in CK_FUNCTION_LIST_3_0 (KMIP 2.1
+	// section 11.38). The input is the version of the interface: what the
+	// profile sends (PKCS11-M-1).
+	return s.send("PKCS#11", &kmipkit.PKCS11Request{Function: uint32(kmipkit.PKCS11FunctionCInitialize), InputParameters: []byte{1}}, &kmipkit.PKCS11Response{})
 }
 
 func interopBegin(s *session) bool {

@@ -33,6 +33,8 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- `KMIP_PKCS_11_FUNCTION_*`: the number of each function of PKCS#11 3.0 for
+  `kmip_pkcs11` (`KMIP_PKCS_11_FUNCTION_C_INITIALIZE` is 1).
 - Links in every version: `kmip_item_link`, `kmip_link_tag`,
   `kmip_item_link_type` and `kmip_item_copy_linked_object`.
 - `exchange_timeout_ms` of `kmip_call`: a time limit for one call, or a batch

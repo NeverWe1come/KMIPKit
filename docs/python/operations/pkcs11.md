@@ -23,14 +23,15 @@ not read them.
 
 Calls `C_Initialize`, the first function of PKCS#11, and reads its return
 code. A function is given by its number, which is its place in the list of
-functions of PKCS#11.
+functions of PKCS#11: `Pkcs11Function` has them all.
 
 ```python
-C_INITIALIZE = 1
+from kmipkit.constants import Pkcs11Function
+
 CKR_OK = 0
 
 answer = client.pkcs11(
-    function=C_INITIALIZE,
+    function=Pkcs11Function.C_INITIALIZE,
     input_parameters=b"\x01",  # the version of the encoding of the parameters
 )
 if answer.return_code == CKR_OK:
@@ -48,7 +49,8 @@ server gives a *Correlation Value* in its first answer, and each call has to
 send back the last one it gave.
 
 ```python
-C_INITIALIZE, C_FINALIZE, C_GET_INFO = 1, 2, 3
+from kmipkit.constants import Pkcs11Function
+
 CKR_OK = 0
 
 
@@ -69,13 +71,13 @@ class Pkcs11Session:
 
 
 session = Pkcs11Session()
-session.call(C_INITIALIZE, b"\x01")  # the version of the encoding of the parameters
+session.call(Pkcs11Function.C_INITIALIZE, b"\x01")  # the version of the encoding of the parameters
 try:
-    info = session.call(C_GET_INFO)
+    info = session.call(Pkcs11Function.C_GETINFO)
     # CK_INFO: the version of PKCS#11 in two bytes, then 32 of manufacturer.
     print(f"PKCS#11 {info[0]}.{info[1]}", info[2:34].decode().rstrip())
 finally:
-    session.call(C_FINALIZE)
+    session.call(Pkcs11Function.C_FINALIZE)
 ```
 
 How the parameters of each function are encoded is in the PKCS#11 profile of

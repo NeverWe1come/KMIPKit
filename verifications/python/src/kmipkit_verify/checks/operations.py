@@ -34,6 +34,7 @@ from kmipkit.constants import (
     ObjectType,
     Operation,
     PaddingMethod,
+    Pkcs11Function,
     PutFunction,
     QueryFunction,
     RevocationReasonCode,
@@ -2712,12 +2713,10 @@ def set_endpoint_role(s: Session, argument: Any) -> bool:
 
 
 def pkcs11_initialize(s: Session, argument: Any) -> bool:
-    # The number the PKCS#11 profile gives C_Initialize: not a value of
-    # KMIP, so the library has no constant for it.
-    c_initialize = 1
-    # The input is the version of the interface: what the profile sends
-    # (PKCS11-M-1).
-    request = Pkcs11Request(function=c_initialize, input_parameters=b"\x01")
+    # C_Initialize is 1: its place in CK_FUNCTION_LIST_3_0 (KMIP 2.1
+    # section 11.38). The input is the version of the interface: what the
+    # profile sends (PKCS11-M-1).
+    request = Pkcs11Request(function=Pkcs11Function.C_INITIALIZE, input_parameters=b"\x01")
     return s.go("PKCS#11", request) is not None
 
 
