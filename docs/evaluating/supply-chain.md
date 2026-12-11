@@ -255,7 +255,7 @@ environment, not of a file
 
 | Environment | Secrets |
 |---|---|
-| `crates-io` | `CARGO_REGISTRY_TOKEN` (until crates.io's trusted publishing is set up for the crates) |
+| `crates-io` | None: crates.io's trusted publishing |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
 
 PyPI needs none: its job uses trusted publishing.

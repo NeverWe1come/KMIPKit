@@ -382,7 +382,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 
 | Package | Registry | Name there | Job | Environment | Authentication |
 |---|---|---|---|---|---|
-| `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | The secret `CARGO_REGISTRY_TOKEN` for the first release; then crates.io's trusted publishing ([crates.io](#cratesio)) |
+| `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | crates.io's trusted publishing: no secret ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
 | `probe` | crates.io | `kmipkit-probe`, not there yet | `crates-io` | `crates-io` | The first publish by hand ([how](#the-first-release-of-the-probe)); then as `rust` |
@@ -438,7 +438,7 @@ of that environment, after its approval.
 
 | Environment | Secrets |
 |---|---|
-| `crates-io` | `CARGO_REGISTRY_TOKEN`, for the first release only ([crates.io](#cratesio)) |
+| `crates-io` | None ([crates.io](#cratesio)) |
 | `pypi` | None ([PyPI](#pypi)) |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
 
@@ -464,7 +464,7 @@ and 0.1.0 of the probe on GitHub, run
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published with that token. | The first publish of `kmipkit-probe`, by hand ([how](#the-first-release-of-the-probe)). Trusted publishing for both crates, then the token deleted from the environment and revoked on crates.io ([crates.io](#cratesio)). |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published, with a token that was deleted and revoked on 2026-12-11; the trusted publisher of `kmipkit` (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`), set up that day and not used by a release yet. | The first publish of `kmipkit-probe`, by hand ([how](#the-first-release-of-the-probe)). Then its trusted publisher ([crates.io](#cratesio)). |
 | PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0, 0.2.0 and 0.3.0 uploaded and validated, published by Central. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0`, `v0.2.0` and `v0.3.0`. | |
@@ -492,8 +492,8 @@ every crate published on crates.io, with the settings of
 
 **How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
 environment when it is set; with crates.io's trusted publishing when it is
-not. The summary says which. The first publish needs the token, because
-crates.io configures trusted publishing only for a crate that exists. A
+not, as now. The summary says which. The first publish of a crate needs a
+token, because crates.io configures trusted publishing only for a crate that exists. A
 token whose pattern is `kmipkit` does not publish `kmipkit-probe`: either
 its pattern is `kmipkit*`, or both crates use trusted publishing.
 
@@ -508,8 +508,8 @@ Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
 3. Paste it as the secret `CARGO_REGISTRY_TOKEN` of the environment
    `crates-io`.
 
-After the first release, the move to trusted publishing, of `kmipkit` and
-then of `kmipkit-probe`:
+After the first release, the move to trusted publishing (done for `kmipkit`
+on 2026-12-11; of `kmipkit-probe`, step 1 once it is on crates.io):
 
 1. On crates.io, each crate, *Settings > Trusted Publishing >
    Add*, *GitHub*: *Repository owner* `NeverWe1come`, *Repository name*
