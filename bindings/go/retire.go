@@ -50,8 +50,10 @@ func WithState(state State) RetireOption {
 //     Only the state is read: an attribute of the answer that cannot be
 //     read is set aside (UnreadableAttributesKeep), whatever the options
 //     say;
-//  2. Revoke with reason (a RevocationReason{...}.Item()), only if the
-//     state is Active;
+//  2. only if the state is Active, Revoke with reason (a
+//     RevocationReason{...}.Item()); in KMIP 3.0, where Revoke always makes
+//     the object Compromised (§6.1.51), Deactivate unless reason is a
+//     compromise, with the message of reason or the name of its code;
 //  3. Destroy, whose response it returns.
 //
 // An object whose state the server does not give is destroyed without

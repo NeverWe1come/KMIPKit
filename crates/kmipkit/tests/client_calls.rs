@@ -922,9 +922,14 @@ fn the_test_server_carries_out_the_shortcuts_the_bindings_test() {
             message: None,
         };
         client.revoke(created.clone(), reason).send().unwrap();
+        // KMIP 3.0 makes whatever is revoked Compromised.
         assert_eq!(
             state(&mut client, &created),
-            Some(kmipkit::spec::State::Deactivated)
+            Some(if version == Version::V3_0 {
+                kmipkit::spec::State::Compromised
+            } else {
+                kmipkit::spec::State::Deactivated
+            })
         );
 
         // What it does not carry out, it reads and refuses.
@@ -992,5 +997,51 @@ fn retire_revokes_only_an_active_object_then_destroys_it() {
         .send()
         .unwrap();
     assert_eq!(operations(&sent), ["Revoke", "Destroy"]);
+    assert_eq!(server.0.lock().unwrap().stored(), 0);
+}
+
+/// KMIP 3.0 makes whatever is revoked Compromised, so an object that is not
+/// is deactivated.
+#[test]
+fn retire_deactivates_in_3_0_unless_the_reason_is_a_compromise() {
+    let server = Shared::new(&[Version::V3_0]);
+    let mut client = Client::over(server.clone(), Version::V3_0);
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&sent);
+    client.set_trace(move |event| {
+        if let kmipkit::client::Event::Request { message } = event {
+            seen.lock().unwrap().push(message.clone());
+        }
+    });
+    let mut retired_with = |reason: RevocationReason| -> Vec<String> {
+        let key = client.create_aes_key(128).send().unwrap().unique_identifier;
+        client.activate(&key).send().unwrap();
+        sent.lock().unwrap().clear();
+        client
+            .retire(&key, reason)
+            .state(kmipkit::spec::State::Active)
+            .send()
+            .unwrap();
+        std::mem::take(&mut *sent.lock().unwrap())
+    };
+
+    let superseded = retired_with(RevocationReason::new(RevocationReasonCode::Superseded));
+    assert!(
+        superseded[0].contains("Operation: Deactivate"),
+        "{superseded:?}"
+    );
+    assert!(superseded[0].contains("Superseded"), "{superseded:?}");
+    let told = retired_with(
+        RevocationReason::new(RevocationReasonCode::Superseded).message("the 2027 key is here"),
+    );
+    assert!(told[0].contains("the 2027 key is here"), "{told:?}");
+    for code in [
+        RevocationReasonCode::KeyCompromise,
+        RevocationReasonCode::CaCompromise,
+        RevocationReasonCode::AaCompromise,
+    ] {
+        let revoked = retired_with(RevocationReason::new(code));
+        assert!(revoked[0].contains("Operation: Revoke"), "{revoked:?}");
+    }
     assert_eq!(server.0.lock().unwrap().stored(), 0);
 }

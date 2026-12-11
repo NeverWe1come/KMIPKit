@@ -252,8 +252,11 @@ pub unsafe extern "C" fn kmip_register_request_set_object(
 ///    (`KMIP_STATE_*`; 0: read it). Only the state is read: an attribute
 ///    of the answer that cannot be read is set aside
 ///    (`KMIP_UNREADABLE_ATTRIBUTES_KEEP`) whatever the options say;
-/// 2. *Revoke* with `reason` (`kmip_item_revocation_reason`), only if the
-///    state is *Active*;
+/// 2. only if the state is *Active*, *Revoke* with `reason`
+///    (`kmip_item_revocation_reason`); in KMIP 3.0, where *Revoke* always
+///    makes the object Compromised (section 6.1.51), *Deactivate* unless
+///    `reason` is a compromise, with the message of `reason` or the name of
+///    its code;
 /// 3. *Destroy*, whose response fills `response`, from
 ///    `KMIP_DESTROY_RESPONSE_INIT` and freed with `kmip_response_free`.
 ///

@@ -3254,8 +3254,11 @@ final class Native {
      *    ({@code KMIP_STATE_*}; 0: read it). Only the state is read: an attribute
      *    of the answer that cannot be read is set aside
      *    ({@code KMIP_UNREADABLE_ATTRIBUTES_KEEP}) whatever the options say;
-     * 2. <em>Revoke</em> with {@code reason} ({@code kmip_item_revocation_reason}), only if the
-     *    state is <em>Active</em>;
+     * 2. only if the state is <em>Active</em>, <em>Revoke</em> with {@code reason}
+     *    ({@code kmip_item_revocation_reason}); in KMIP 3.0, where <em>Revoke</em> always
+     *    makes the object Compromised (section 6.1.51), <em>Deactivate</em> unless
+     *    {@code reason} is a compromise, with the message of {@code reason} or the name of
+     *    its code;
      * 3. <em>Destroy</em>, whose response fills {@code response}, from
      *    {@code KMIP_DESTROY_RESPONSE_INIT} and freed with {@code kmip_response_free}.
      *

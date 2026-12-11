@@ -19,6 +19,14 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Retiring an Active object over KMIP 3.0 marked it Compromised whatever the
+  reason was, because *Revoke* always does there. Now it is deactivated
+  (*Deactivate*), and revoked only if the reason is a compromise. KMIP 2.0 and
+  2.1 are as they were ([retiring an object](../../docs/shortcuts.md#retiring-an-object)).
+
+
 ### Added
 
 - The probe also looks at what no setting changes, and says what departs

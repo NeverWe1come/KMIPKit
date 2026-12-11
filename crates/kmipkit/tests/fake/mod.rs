@@ -62,12 +62,13 @@ use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
     ActivateRequest, ActivateResponse, AddAttributeRequest, AddAttributeResponse,
     AttributeReference, CertifyRequest, CertifyResponse, CreateKeyPairRequest,
-    CreateKeyPairResponse, CreateRequest, CreateResponse, Data, DecryptRequest, DecryptResponse,
-    DeleteAttributeRequest, DeleteAttributeResponse, DestroyRequest, DestroyResponse,
-    DiscoverVersionsRequest, DiscoverVersionsResponse, EncryptRequest, EncryptResponse,
-    GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse, LocateRequest,
-    LocateResponse, ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion,
-    QueryRequest, QueryResponse, RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse,
+    CreateKeyPairResponse, CreateRequest, CreateResponse, Data, DeactivateRequest,
+    DeactivateResponse, DecryptRequest, DecryptResponse, DeleteAttributeRequest,
+    DeleteAttributeResponse, DestroyRequest, DestroyResponse, DiscoverVersionsRequest,
+    DiscoverVersionsResponse, EncryptRequest, EncryptResponse, GetAttributesRequest,
+    GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse,
+    ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion, QueryRequest,
+    QueryResponse, RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse,
     ServerInformation, SetAttributeRequest, SetAttributeResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
@@ -321,6 +322,7 @@ impl FakeServer {
             Some(Operation::Locate) => self.locate(fields, version),
             Some(Operation::Activate) => self.activate(fields, version),
             Some(Operation::Revoke) => self.revoke(fields, version),
+            Some(Operation::Deactivate) => self.deactivate(fields, version),
             Some(Operation::Destroy) => self.destroy(fields, version),
             Some(Operation::AddAttribute) => self.add_attribute(fields, version),
             Some(Operation::SetAttribute) => self.set_attribute(fields, version),
@@ -623,18 +625,35 @@ impl FakeServer {
     fn revoke(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = RevokeRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        let compromised = request.revocation_reason.is_some_and(|reason| {
-            matches!(
-                reason.code.known(),
-                Some(RevocationReasonCode::KeyCompromise | RevocationReasonCode::CaCompromise)
-            )
-        });
+        // In 3.0 whatever the reason is; before, by the reason.
+        let compromised = version >= Version::V3_0
+            || request.revocation_reason.is_some_and(|reason| {
+                matches!(
+                    reason.code.known(),
+                    Some(RevocationReasonCode::KeyCompromise | RevocationReasonCode::CaCompromise)
+                )
+            });
         self.object_mut(&id)?.state = if compromised {
             State::Compromised
         } else {
             State::Deactivated
         };
         let response = RevokeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn deactivate(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = DeactivateRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(Some(request.unique_identifier))?;
+        self.object_mut(&id)?.state = State::Deactivated;
+        let response = DeactivateResponse {
             unique_identifier: id.into(),
             raw_ttlv: Default::default(),
             raw_json: Default::default(),

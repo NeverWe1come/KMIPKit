@@ -32,6 +32,11 @@ active: Cosmian's Re-Key leaves the old key Deactivated, and it can be
 destroyed without revoking it. `client.retire(&key, reason)` does the
 right thing in every state (below).
 
+**In KMIP 3.0, *Revoke* always makes the object Compromised**, whatever the
+reason (§6.1.51). To end the use of a key that is not compromised there is
+*Deactivate* (`client.deactivate(id)`), which 2.0 and 2.1 do not have. `client.retire(id, reason)`
+sends the one that is due in the version of the connection.
+
 Cosmian KMS 5.30.0 also refuses a *Get* of a Deactivated key, so of the
 old key after every Re-key: *Permission Denied*, `DENIED`. It is the
 server's policy, not the client's identity, and the error's hint says

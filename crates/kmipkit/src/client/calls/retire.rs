@@ -1,16 +1,19 @@
 //! Retiring an object: a convenience of this library over three operations
 //! of KMIP, not an operation of its own.
 
+use crate::Version;
 use crate::client::{CallOptions, Client, Error, UnreadableAttributes};
-use crate::protocol::attributes::{Attribute, RevocationReason};
+use crate::protocol::attributes::{Attribute, DeactivationReason, RevocationReason};
 use crate::protocol::operations::{
-    DestroyRequest, DestroyResponse, GetAttributesRequest, GetAttributesResponse, RevokeRequest,
+    DeactivateRequest, DestroyRequest, DestroyResponse, GetAttributesRequest,
+    GetAttributesResponse, RevokeRequest,
 };
 use crate::protocol::{Enumerated, Identifier};
-use crate::spec::{State, Tag};
+use crate::spec::{DeactivationReasonCode, RevocationReasonCode, State, Tag};
 
 impl Client {
-    /// Revokes the object if it is Active, then destroys it: what a program
+    /// Revokes (in KMIP 3.0, deactivates) the object if it is Active, then
+    /// destroys it: what a program
     /// does to take an object out of use whatever state it is in. A
     /// convenience of this library over standard operations, not an
     /// operation of KMIP.
@@ -27,7 +30,12 @@ impl Client {
     ///    the state ([`Retire::state`]). Only the state is read: an
     ///    attribute of the answer that cannot be read is set aside
     ///    ([`UnreadableAttributes::Keep`]) whatever the connection says;
-    /// 2. *Revoke* with `reason`, only if the state is *Active*;
+    /// 2. only if the state is *Active*, *Revoke* with `reason`; in KMIP
+    ///    3.0, where *Revoke* always makes the object Compromised (§6.1.51),
+    ///    *Deactivate* unless `reason` is a compromise (*Key Compromise*,
+    ///    *CA Compromise*, *AA Compromise*). KMIP has fewer reasons to
+    ///    deactivate than to revoke, so the code is *Unspecified* and the
+    ///    message, that of `reason` or, if it has none, the name of its code;
     /// 3. *Destroy*.
     ///
     /// An object whose state the server does not give is destroyed without
@@ -114,12 +122,35 @@ impl<'c, C> Retire<'c, C> {
         }
     }
 
-    fn revoke_request(&self) -> RevokeRequest {
-        RevokeRequest {
-            unique_identifier: Some(self.unique_identifier.clone()),
-            revocation_reason: Some(self.reason.clone()),
-            compromise_occurrence_date: None,
+    /// What takes an Active object out of use in this version.
+    fn ending(&self, version: Version) -> Ending {
+        let compromise = matches!(
+            self.reason.code,
+            Enumerated::Known(
+                RevocationReasonCode::KeyCompromise
+                    | RevocationReasonCode::CaCompromise
+                    | RevocationReasonCode::AaCompromise
+            )
+        );
+        if version < Version::V3_0 || compromise {
+            return Ending::Revoke(RevokeRequest {
+                unique_identifier: Some(self.unique_identifier.clone()),
+                revocation_reason: Some(self.reason.clone()),
+                compromise_occurrence_date: None,
+            });
         }
+        let message = self.reason.message.clone().or(match self.reason.code {
+            Enumerated::Known(RevocationReasonCode::Unspecified) => None,
+            code => Some(code.to_string()),
+        });
+        Ending::Deactivate(DeactivateRequest {
+            unique_identifier: self.unique_identifier.clone(),
+            deactivation_reason: Some(DeactivationReason {
+                code: DeactivationReasonCode::Unspecified.into(),
+                message,
+            }),
+            deactivation_date: None,
+        })
     }
 
     fn destroy_request(&self) -> DestroyRequest {
@@ -127,6 +158,12 @@ impl<'c, C> Retire<'c, C> {
             unique_identifier: Some(self.unique_identifier.clone()),
         }
     }
+}
+
+/// What takes an Active object out of use before it is destroyed.
+enum Ending {
+    Revoke(RevokeRequest),
+    Deactivate(DeactivateRequest),
 }
 
 /// The state among the attributes the server gave, if it gave it.
@@ -153,7 +190,10 @@ impl Retire<'_, Client> {
             ),
         };
         if state == Some(Enumerated::Known(State::Active)) {
-            self.client.send(&self.revoke_request())?;
+            match self.ending(self.client.version()) {
+                Ending::Revoke(request) => drop(self.client.send(&request)?),
+                Ending::Deactivate(request) => drop(self.client.send(&request)?),
+            }
         }
         self.client.send(&self.destroy_request())
     }
@@ -174,7 +214,10 @@ impl Retire<'_, crate::aio::Client> {
             ),
         };
         if state == Some(Enumerated::Known(State::Active)) {
-            self.client.send(&self.revoke_request()).await?;
+            match self.ending(self.client.version()) {
+                Ending::Revoke(request) => drop(self.client.send(&request).await?),
+                Ending::Deactivate(request) => drop(self.client.send(&request).await?),
+            }
         }
         self.client.send(&self.destroy_request()).await
     }

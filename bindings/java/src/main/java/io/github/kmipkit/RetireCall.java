@@ -20,7 +20,10 @@ import java.util.Objects;
  *     {@link #state(int)} gave it. Only the state is read: an attribute of
  *     the answer that cannot be read is set aside
  *     ({@link UnreadableAttributes#KEEP}) whatever the options say;</li>
- * <li><em>Revoke</em> with the reason, only if the state is <em>Active</em>;</li>
+ * <li>only if the state is <em>Active</em>, <em>Revoke</em> with the reason;
+ *     in KMIP 3.0, where <em>Revoke</em> always makes the object Compromised
+ *     (&sect;6.1.51), <em>Deactivate</em> unless the reason is a compromise,
+ *     with the message of the reason or the name of its code;</li>
  * <li><em>Destroy</em>, whose response {@link #send()} returns.</li>
  * </ol>
  *

@@ -122,6 +122,11 @@ be destroyed without revoking it. The *Revocation Reason* is an
 `kmip_item_revocation_reason` makes from its code and message
 ([structures from named fields](messages.md#structures-from-named-fields)).
 
+**In KMIP 3.0, *Revoke* always makes the object Compromised**, whatever the
+reason (§6.1.51). To end the use of a key that is not compromised there is
+*Deactivate* (`kmip_deactivate`), which 2.0 and 2.1 do not have. `kmip_retire`
+sends the one that is due in the version of the connection.
+
 `kmip_retire` does the right thing for each state: it reads the object's
 *State* (*Get Attributes*), revokes the object only if it is Active, and
 then destroys it. It is a convenience of this library over those standard

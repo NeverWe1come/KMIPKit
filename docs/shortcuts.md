@@ -87,7 +87,12 @@ KMIP. It sends, each in a message of its own:
 1. *Get Attributes* of the object's *State*, unless the program gives the
    state it knows. Only the state is read: an attribute of the answer the
    library cannot read is set aside, whatever the options say;
-2. *Revoke*, with the reason given, only if the state is *Active*;
+2. only if the state is *Active*, *Revoke* with the reason given. In KMIP
+   3.0 *Revoke* always makes the object Compromised (§6.1.51), so there it is
+   *Deactivate*, unless the reason is a compromise (*Key Compromise*, *CA
+   Compromise*, *AA Compromise*). KMIP has fewer reasons to deactivate than
+   to revoke: the code sent is *Unspecified*, and the message, that of the
+   reason or the name of its code (`Superseded`);
 3. *Destroy*, whose response it returns.
 
 An object whose state the server does not give is destroyed without
