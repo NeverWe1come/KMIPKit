@@ -42,8 +42,13 @@ codes are the same everywhere, so take it from the language you have:
 
 It is in every release after 0.2.0 of Python, Java, Go and C; until there is
 one, take it from the repository, with the line of Rust, or from a clone:
-`cargo run -p kmipkit-probe --` in the place of `kmipkit-probe`. The crate
-has not been published yet.
+`cargo run -p kmipkit-probe --` in the place of `kmipkit-probe`.
+
+`kmipkit-probe` is also a [package of its own](releases.md#each-package-has-its-own-version),
+not released yet. Its releases will have the program ready to run for Linux
+(x86-64 and arm64, with the system's OpenSSL 3), macOS and Windows (OpenSSL
+inside), for whoever has none of those languages, and the crate, for
+`cargo install --locked kmipkit-probe`.
 
 ## Running it
 

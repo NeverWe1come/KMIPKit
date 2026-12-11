@@ -10,7 +10,7 @@ is what they mean for a Java program.
 
 | | Today |
 |---|---|
-| Version | `0.2.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#five-packages-five-versions)). |
+| Version | `0.2.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#each-package-has-its-own-version)). |
 | Releases | 0.1.0, the first, then 0.2.0, tagged `java-v0.2.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
 | Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface of `main` can change from one commit to the next. |

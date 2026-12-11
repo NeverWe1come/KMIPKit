@@ -1,8 +1,8 @@
 name: Release
 
-# The tags and GitHub releases of the five packages: the Rust crate, the C
-# library, Java, Python and Go, each with its own version
-# (docs/releases.md; decision 0021).
+# The tags and GitHub releases of the six packages: the Rust crate, the C
+# library, Java, Python, Go and the profile probe, each with its own version
+# (docs/releases.md; decisions 0021 and 0033).
 #
 # By itself: when a workflow it waits for finishes on a push to main, to a
 # release/ or to a hotfix/ branch, and all of them (CI, Java, Python, Go,
@@ -13,7 +13,10 @@ name: Release
 # every such package; from release/<package>-X.Y.Z or
 # hotfix/<package>-X.Y.Z, only the package of its name, at the version of
 # its name (docs/branching.md; decisions 0026 and 0027). Nothing else is
-# started: the first release of a package is made by hand.
+# started: the first release of a package is made by hand, and a package
+# whose changelog has no dated section for its version is not released at
+# all, neither by itself nor by hand (a test of xtask runs the step `Decide`
+# to hold it).
 #
 # By hand (Actions > Release > Run workflow, or `gh workflow run
 # release.yml -f package=c -f publish=false`): builds the chosen packages
@@ -25,7 +28,9 @@ name: Release
 # GitHub release of a package is made, and only then (never in a dry run),
 # one job per registry publishes the files this run built for it:
 #
-#   crates-io      the crate kmipkit, to crates.io            environment crates-io
+#   crates-io      the crates kmipkit and kmipkit-probe, to
+#                  crates.io; the first publish of a crate is
+#                  made by hand                               environment crates-io
 #   pypi           the sdist and the wheels, to PyPI          environment pypi
 #   maven-central  the jars, signed, to Maven Central         environment maven-central
 #   go-proxy       nothing to publish: asks proxy.golang.org for the new
@@ -55,7 +60,7 @@ on:
       package:
         description: The package to build (and release, with publish)
         type: choice
-        options: [all, rust, c, java, python, go]
+        options: [all, rust, c, java, python, go, probe]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -207,7 +212,13 @@ jobs:
             echo "| Package | Version | Tag | Last released | |"
             echo "|---|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
-          while read -r package version tag; do
+          # `state` is `ready` when the changelog has the dated section of the
+          # version. Without it nothing is tagged, released or published. A
+          # hotfix/ branch cut from a tag before 2026-12-11 has an xtask that
+          # gives no state: it knows only the first five packages, and
+          # `release branch` above has checked the section.
+          while read -r package version tag state; do
+            state="${state:-ready}"
             versions+=("\"$package\":\"$version\"")
             prefix="${tag%"$version"}"
             released="$(git tag --list "${prefix}*" | sed "s|^${prefix}||" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)"
@@ -227,12 +238,20 @@ jobs:
               elif git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
                 what="built; already tagged"
                 build+=("$package")
+              elif [ "$PUBLISH" = true ] && [ "$state" != ready ]; then
+                what="not released: no section with a date for $version in its changelog"
+                if [ "$CHOSEN" = "$package" ]; then
+                  echo "::error::$package: no section with a date for $version in its changelog (## [$version] - YYYY-MM-DD): not released"
+                  exit 1
+                fi
               else
                 build+=("$package")
                 if [ "$PUBLISH" = true ]; then release+=("$package"); what="released"; else what="built (dry run)"; fi
               fi
             elif git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
               what="already tagged"
+            elif [ "$state" != ready ]; then
+              what="not released: no section with a date for $version in its changelog"
             elif [ -z "$last" ]; then
               what="never released: the first release is made by hand"
             elif [ -z "$only" ] && ! higher "$version" "$last"; then
@@ -254,8 +273,9 @@ jobs:
             fi
             echo "| $package | $version | \`$tag\` | ${last:-none} | $what |" >> "$GITHUB_STEP_SUMMARY"
           done < versions.txt
-          # The wheels carry the C library: it is built for them too.
-          if printf '%s\n' "${build[@]}" | grep -qx python && ! printf '%s\n' "${build[@]}" | grep -qx c; then
+          # The wheels carry the C library, and the jobs that build it build
+          # the probe's program too, on the same platforms.
+          if printf '%s\n' "${build[@]}" | grep -qxE 'python|probe' && ! printf '%s\n' "${build[@]}" | grep -qx c; then
             build+=(c)
           fi
           json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s"\n' "$@" | paste -sd, - | sed 's/^/[/;s/$/]/'; fi; }
@@ -299,7 +319,7 @@ jobs:
           fi
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
-          for package in rust c java python go; do
+          for package in rust c java python go probe; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
             # First how to install it and where the other languages are,
             # then its changelog section.
@@ -319,6 +339,7 @@ jobs:
                 java|go) echo "Needs \`kmipkit_c\` of ABI $abi, this release or a newer one of that ABI; at this commit the C library is $c_version: $c_release." ;;
                 python) echo "The wheels carry \`kmipkit_c\` $c_version (ABI $abi), built from this commit; the sdist needs a \`kmipkit_c\` of ABI $abi: $c_release." ;;
                 rust) echo "The C library and the bindings are released apart (docs/releases.md)." ;;
+                probe) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
               esac
             } >> "notes/$package.md"
           done
@@ -564,6 +585,63 @@ jobs:
             macos-*) cp "dist/kmipkit_c-$VERSION-$PLATFORM/lib/libkmipkit_c.dylib" wheel-lib/ ;;
             windows-*) cp "dist/kmipkit_c-$VERSION-$PLATFORM/bin/kmipkit_c.dll" wheel-lib/ ;;
           esac
+      # The program of the profile probe, for this platform: the system's
+      # OpenSSL on Linux, built in on macOS and Windows, as the library.
+      - name: "Linux, macOS: build the profile probe"
+        if: runner.os != 'Windows' && contains(fromJSON(needs.plan.outputs.build), 'probe')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+          options=()
+          if [ "$RUNNER_OS" = macOS ]; then options+=(--features vendored-openssl); fi
+          if [ -n "$RUST_TARGET" ]; then options+=(--target "$RUST_TARGET"); fi
+          cargo build --release --locked -p kmipkit-probe "${options[@]}"
+      - name: "Windows: build the profile probe"
+        if: runner.os == 'Windows' && contains(fromJSON(needs.plan.outputs.build), 'probe')
+        shell: pwsh
+        env:
+          OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+        run: cargo build --release --locked -p kmipkit-probe --features vendored-openssl
+      # The program is tried before it is packed: it plays back a recorded
+      # run, without a server, which ends with 0 only if it asks exactly what
+      # was recorded and decides every setting, and writes its two files.
+      - name: "The profile probe: try it and pack it"
+        if: contains(fromJSON(needs.plan.outputs.build), 'probe')
+        shell: bash
+        env:
+          PROBE_VERSION: ${{ fromJSON(needs.plan.outputs.versions).probe }}
+        run: |
+          set -euo pipefail
+          name="kmipkit-probe-$PROBE_VERSION-$PLATFORM"
+          program=kmipkit-probe
+          if [ "$RUNNER_OS" = Windows ]; then program=kmipkit-probe.exe; fi
+          mkdir -p "dist/$name" out-probe
+          cp "target/${RUST_TARGET:+$RUST_TARGET/}release/$program" "dist/$name/"
+          cp LICENSE crates/kmipkit-probe/README.md crates/kmipkit-probe/CHANGELOG.md "dist/$name/"
+          if [ "$RUST_TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "No Rosetta on this runner: the x86-64 program is built, not run."
+          else
+            "dist/$name/$program" --help > /dev/null
+            transcripts=crates/kmipkit-probe/tests/transcripts
+            mkdir -p "$RUNNER_TEMP/played"
+            "dist/$name/$program" --host localhost --vendor cosmian --run interop5300 --date 2026-12-10 \
+              --replay "$transcripts/cosmian-kms-5.30.0.jsonl" --out "$RUNNER_TEMP/played"
+            grep -q '^format: 1' "$RUNNER_TEMP/played/cosmian-kms-5.30.0-profile.yaml"
+            [ -s "$RUNNER_TEMP/played/cosmian-kms-5.30.0-report.md" ]
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a -tzip "../out-probe/$name.zip" "$name" > /dev/null)
+          else
+            tar -C dist -czf "out-probe/$name.tar.gz" "$name"
+          fi
+          ls -l out-probe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: contains(fromJSON(needs.plan.outputs.build), 'probe')
+        with:
+          name: release-probe-${{ matrix.platform }}
+          path: out-probe/
+          if-no-files-found: error
       - name: The platform of the wheel
         if: contains(fromJSON(needs.plan.outputs.build), 'python')
         shell: bash
@@ -614,6 +692,58 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-c-sbom
+          path: out/
+          if-no-files-found: error
+
+  # The crate of the profile probe and its SBOMs. Its programs are built by
+  # the jobs of the C library, which have the same platforms.
+  probe:
+    name: Profile probe
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.build), 'probe')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ fromJSON(needs.plan.outputs.versions).probe }}
+      RELEASE: ${{ needs.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      # cargo compiles what it packs. Released alone, against the `kmipkit`
+      # of crates.io, which is what its users get: if that one lacks
+      # something the probe uses, the release stops here, before any tag.
+      # Released with `kmipkit`, or in a dry run, against the one it packs
+      # next to it.
+      - name: Package the crate
+        run: |
+          set -euo pipefail
+          crates=(-p kmipkit -p kmipkit-probe)
+          if printf '%s' "$RELEASE" | grep -q '"probe"' && ! printf '%s' "$RELEASE" | grep -q '"rust"'; then
+            crates=(-p kmipkit-probe)
+          fi
+          cargo package "${crates[@]}" --locked
+      - name: SBOM
+        run: |
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+          mkdir -p out
+          cp "target/package/kmipkit-probe-$VERSION.crate" out/
+          for kind in system-openssl vendored-openssl; do
+            options=()
+            if [ "$kind" = vendored-openssl ]; then options=(--features vendored-openssl); fi
+            cargo cyclonedx --manifest-path crates/kmipkit-probe/Cargo.toml --format json --spec-version 1.5 \
+              "${options[@]}" --target all --override-filename "kmipkit-probe-$VERSION-$kind.cdx"
+            cp "crates/kmipkit-probe/kmipkit-probe-$VERSION-$kind.cdx.json" out/
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-probe
           path: out/
           if-no-files-found: error
 
@@ -742,7 +872,7 @@ jobs:
   # Tags and releases: only when something is to be released.
   publish:
     name: tag and release
-    needs: [plan, rust, c, c-sbom, java, python]
+    needs: [plan, rust, c, c-sbom, java, python, probe]
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       !contains(needs.*.result, 'failure')
@@ -771,7 +901,7 @@ jobs:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          for package in rust c java python go; do
+          for package in rust c java python go probe; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             mkdir -p "files/$package"
             case "$package" in
@@ -780,6 +910,8 @@ jobs:
                 cp artifacts/release-python/* "files/$package/"
                 # The SBOM of the library inside the wheels.
                 cp artifacts/release-c-sbom/*-vendored-openssl.cdx.json "files/$package/" ;;
+              # The crate and the SBOMs, and the program of each platform.
+              probe) cp artifacts/release-probe/* artifacts/release-probe-*/* "files/$package/" ;;
               go) continue ;;
               *) cp "artifacts/release-$package"/* "files/$package/" ;;
             esac
@@ -804,10 +936,10 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
-          declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [python]=python-v [go]=bindings/go/v)
-          declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [python]="Python" [go]="Go module")
+          declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [python]=python-v [go]=bindings/go/v [probe]=probe-v)
+          declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe")
           released=() failed=()
-          for package in rust c java python go; do
+          for package in rust c java python go probe; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
@@ -848,33 +980,39 @@ jobs:
   # nothing of the other registries. None runs in a dry run: `publish`
   # does not run then, and `released` is empty.
 
-  # crates.io: the crate `kmipkit`. cargo cannot upload a .crate made
-  # elsewhere: it packages the tagged commit again, and the job checks that
-  # what it packages is what the `rust` job made and attached to the
-  # release (cargo's archives are reproducible), before and after.
+  # crates.io: the crates `kmipkit` and `kmipkit-probe`, in that order (the
+  # probe needs the library), those of the two this run released. cargo
+  # cannot upload a .crate made elsewhere: it packages the tagged commit
+  # again, and the job checks that what it packages is what the jobs `rust`
+  # and `probe` made and attached to the release (cargo's archives are
+  # reproducible), before and after.
+  #
+  # A crate crates.io does not have yet is not published by this job: its
+  # first publish is made by hand (docs/releases.md, "crates.io"), and the
+  # job says so.
   #
   # Authentication: the secret CARGO_REGISTRY_TOKEN of the environment when
-  # it is set (the first publish: crates.io's trusted publishing needs the
-  # crate to exist); crates.io's trusted publishing when it is not. To move
-  # to the second, configure it on crates.io and delete the secret
-  # (docs/releases.md, "crates.io").
+  # it is set; crates.io's trusted publishing when it is not. To move to the
+  # second, configure it on crates.io for each crate and delete the secret.
   crates-io:
     name: crates.io
     needs: [plan, publish]
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
-      contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust')
+      (contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust') ||
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'probe'))
     runs-on: ubuntu-latest
     environment:
       name: crates-io
-      url: https://crates.io/crates/kmipkit/${{ fromJSON(needs.plan.outputs.versions).rust }}
+      url: https://crates.io/crates/${{ contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust') && 'kmipkit' || 'kmipkit-probe' }}
     permissions:
       contents: read
       # Trusted publishing: the token of GitHub's OIDC that crates.io
       # exchanges for one of its own, valid 30 minutes.
       id-token: write
     env:
-      VERSION: ${{ fromJSON(needs.plan.outputs.versions).rust }}
+      KMIPKIT: ${{ fromJSON(needs.plan.outputs.versions).rust }}
+      PROBE: ${{ fromJSON(needs.plan.outputs.versions).probe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -885,40 +1023,69 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(fromJSON(needs.publish.outputs.released), 'rust')
         with:
           name: release-rust
           path: ${{ runner.temp }}/released
-      # A version already there (a run started again) is left alone.
-      - name: Is it on crates.io already?
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(fromJSON(needs.publish.outputs.released), 'probe')
+        with:
+          name: release-probe
+          path: ${{ runner.temp }}/released
+      # Which to publish, as `<crate> <version>` lines: those this run
+      # released, without a version already there (a run started again) and
+      # without a crate crates.io does not know.
+      - name: What crates.io has already
         id: there
+        env:
+          RELEASED: ${{ needs.publish.outputs.released }}
         run: |
           set -euo pipefail
-          if curl -sSf https://index.crates.io/km/ip/kmipkit 2> /dev/null | jq -e --arg v "$VERSION" 'select(.vers == $v)' > /dev/null; then
-            echo "kmipkit $VERSION is on crates.io already: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "already=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "already=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: The crate is the one released
-        if: steps.there.outputs.already != 'true'
+          crates=()
+          if printf '%s' "$RELEASED" | grep -q '"rust"'; then crates+=("kmipkit $KMIPKIT"); fi
+          if printf '%s' "$RELEASED" | grep -q '"probe"'; then crates+=("kmipkit-probe $PROBE"); fi
+          : > "$RUNNER_TEMP/publish.txt"
+          for each in "${crates[@]}"; do
+            read -r crate version <<< "$each"
+            code="$(curl -sS --retry 3 -o "$RUNNER_TEMP/index" -w '%{http_code}' "https://index.crates.io/km/ip/$crate")"
+            case "$code" in
+              200)
+                if jq -e --arg v "$version" 'select(.vers == $v)' "$RUNNER_TEMP/index" > /dev/null; then
+                  echo "$crate $version is on crates.io already: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "$each" >> "$RUNNER_TEMP/publish.txt"
+                fi ;;
+              404)
+                echo "::warning::crates.io has no crate $crate yet: its first publish is made by hand (docs/releases.md, crates.io)"
+                echo "**$crate $version was not published**: crates.io has no such crate yet, and its first publish is made by hand (docs/releases.md, \"crates.io\")." >> "$GITHUB_STEP_SUMMARY" ;;
+              *) echo "::error::crates.io's index answered $code for $crate"; exit 1 ;;
+            esac
+          done
+          if [ -s "$RUNNER_TEMP/publish.txt" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
+      - name: The crates are the ones released
+        if: steps.there.outputs.publish == 'true'
         run: |
           set -euo pipefail
-          cargo package -p kmipkit --locked --no-verify
-          crate="kmipkit-$VERSION.crate"
-          if cmp -s "target/package/$crate" "$RUNNER_TEMP/released/$crate"; then
-            echo "target/package/$crate is the file of the release, byte for byte."
-          else
-            # Another cargo (a job started again later) may write the same
-            # files into another archive: the files are what must agree.
-            mkdir -p "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
-            tar -xzf "target/package/$crate" -C "$RUNNER_TEMP/here"
-            tar -xzf "$RUNNER_TEMP/released/$crate" -C "$RUNNER_TEMP/there"
-            diff -r "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
-            echo "::warning::$crate: the same files as the release's, in an archive that is not byte for byte the same"
-          fi
+          options=()
+          while read -r crate _; do options+=(-p "$crate"); done < "$RUNNER_TEMP/publish.txt"
+          cargo package "${options[@]}" --locked --no-verify
+          while read -r crate version; do
+            file="$crate-$version.crate"
+            if cmp -s "target/package/$file" "$RUNNER_TEMP/released/$file"; then
+              echo "target/package/$file is the file of the release, byte for byte."
+            else
+              # Another cargo (a job started again later) may write the same
+              # files into another archive: the files are what must agree.
+              mkdir -p "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
+              tar -xzf "target/package/$file" -C "$RUNNER_TEMP/here"
+              tar -xzf "$RUNNER_TEMP/released/$file" -C "$RUNNER_TEMP/there"
+              diff -r "$RUNNER_TEMP/here/$crate-$version" "$RUNNER_TEMP/there/$crate-$version"
+              echo "::warning::$file: the same files as the release's, in an archive that is not byte for byte the same"
+            fi
+          done < "$RUNNER_TEMP/publish.txt"
       - name: How to authenticate
         id: auth
-        if: steps.there.outputs.already != 'true'
+        if: steps.there.outputs.publish == 'true'
         env:
           TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
@@ -932,40 +1099,47 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: trusted
         if: steps.auth.outputs.with == 'trusted'
+      # One after the other: cargo waits until crates.io has the first
+      # before it ends, and the second needs it.
       - name: Publish
-        if: steps.there.outputs.already != 'true'
+        if: steps.there.outputs.publish == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.trusted.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish -p kmipkit --locked
+        run: |
+          set -euo pipefail
+          while read -r crate _; do
+            cargo publish -p "$crate" --locked < /dev/null
+          done < "$RUNNER_TEMP/publish.txt"
       # What crates.io serves is what the release has.
       - name: What crates.io has
-        if: steps.there.outputs.already != 'true'
+        if: steps.there.outputs.publish == 'true'
         env:
           WITH: ${{ steps.auth.outputs.with }}
         run: |
           set -euo pipefail
-          crate="kmipkit-$VERSION.crate"
-          for attempt in 1 2 3 4 5 6; do
-            if curl --proto '=https' --tlsv1.2 -sSfL -o "$RUNNER_TEMP/$crate" "https://static.crates.io/crates/kmipkit/$crate"; then break; fi
-            if [ "$attempt" = 6 ]; then echo "::error::crates.io does not serve $crate yet"; exit 1; fi
-            sleep 20
-          done
-          served="$(sha256sum "$RUNNER_TEMP/$crate" | cut -d ' ' -f 1)"
-          released="$(sha256sum "$RUNNER_TEMP/released/$crate" | cut -d ' ' -f 1)"
           case "$WITH" in token) how="the token of the environment" ;; *) how="trusted publishing" ;; esac
           {
             echo "## crates.io"
             echo
-            echo "Published [kmipkit $VERSION](https://crates.io/crates/kmipkit/$VERSION) ($how)."
+            echo "Published with $how:"
             echo
-            echo "| File | SHA-256 |"
-            echo "|---|---|"
-            echo "| served by crates.io | \`$served\` |"
-            echo "| attached to the release \`rust-v$VERSION\` | \`$released\` |"
+            echo "| Crate | SHA-256, served by crates.io | SHA-256, attached to the release |"
+            echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$served" != "$released" ]; then
-            echo "::warning::the crate on crates.io is not byte for byte the file of the release (the files inside were checked equal before publishing)"
-          fi
+          while read -r crate version; do
+            file="$crate-$version.crate"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --proto '=https' --tlsv1.2 -sSfL -o "$RUNNER_TEMP/$file" "https://static.crates.io/crates/$crate/$file"; then break; fi
+              if [ "$attempt" = 6 ]; then echo "::error::crates.io does not serve $file yet"; exit 1; fi
+              sleep 20
+            done
+            served="$(sha256sum "$RUNNER_TEMP/$file" | cut -d ' ' -f 1)"
+            released="$(sha256sum "$RUNNER_TEMP/released/$file" | cut -d ' ' -f 1)"
+            echo "| [$crate $version](https://crates.io/crates/$crate/$version) | \`$served\` | \`$released\` |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$served" != "$released" ]; then
+              echo "::warning::$crate on crates.io is not byte for byte the file of the release (the files inside were checked equal before publishing)"
+            fi
+          done < "$RUNNER_TEMP/publish.txt"
 
   # PyPI: the sdist and the wheels the `python` job made, with PyPI's
   # trusted publishing (no password) and an attestation (PEP 740) of each

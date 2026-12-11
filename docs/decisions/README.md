@@ -86,7 +86,11 @@ loaded at run time, and says how the server names itself in *Query*; the
 hints also say how to detect a server's profile.
 [0033](0033-the-profile-probe.md) amends
 [0031](0031-discovering-and-loading-server-profiles.md): the format of a
-profile file is settled (`format: 1`), and the hints name `kmipkit-probe`.
+profile file is settled (`format: 1`), and the hints name `kmipkit-probe`;
+and [0021](0021-versions-and-releases.md) and
+[0025](0025-publishing-to-registries.md): the probe is a sixth package, a
+version without a dated section in its changelog is never released, and the
+first publish of a crate is made by hand.
 
 ## By question
 

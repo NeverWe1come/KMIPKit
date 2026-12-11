@@ -37,6 +37,9 @@ logs:
 has every option, what the account needs, how each setting is measured and
 how to read the report. The crate is also a library: `kmipkit_probe::run`.
 
-It needs Rust 1.94 or later and OpenSSL with its headers, as `kmipkit` does.
+The crate needs Rust 1.94 or later and OpenSSL with its headers, as
+`kmipkit` does; with the feature `vendored-openssl` it compiles an OpenSSL
+in. The programs of the
+[releases](https://github.com/NeverWe1come/KMIPKit/releases) need no Rust.
 
 Licensed under the Apache License 2.0.

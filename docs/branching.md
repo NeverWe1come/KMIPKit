@@ -21,10 +21,10 @@ it; what a release is and how it is made, in [releases](releases.md).
 | `release/<name>` (any other name) | Stabilising a release of several packages: every package whose version is bumped on it | `main` | After the release, back into `main` | The maintainer; others by pull request |
 | `hotfix/<package>-X.Y.Z` | An urgent fix of a published version (a PATCH) | The tag of that version | After the release, back into `main`, or the fix goes to `main` apart | The maintainer; others by pull request |
 
-`<package>` is one of `rust`, `c`, `java`, `python`, `go`, and X.Y.Z the
+`<package>` is one of `rust`, `c`, `java`, `python`, `go`, `probe`, and X.Y.Z the
 version that package will have: `release/rust-0.2.0`, `hotfix/c-0.1.1`.
 The tags these lead to are the packages' own
-([releases](releases.md#five-packages-five-versions)): `rust-v0.2.0`,
+([releases](releases.md#each-package-has-its-own-version)): `rust-v0.2.0`,
 `c-v0.1.1`, `python-v0.1.1`, `bindings/go/v0.1.1`. `<name>` is free:
 `feature/locate-by-digest`, `fix/decode-crash`, `doc/branching`,
 `release/kmip-3.1`, `release/2027-03`.
@@ -132,7 +132,7 @@ flowchart LR
    branch is a freeze, and what is new goes to `main`, for the next
    version.
 3. **The release is its last commit**, as on `main`: the version bumped
-   to 0.2.0 in [the package's file](releases.md#five-packages-five-versions)
+   to 0.2.0 in [the package's file](releases.md#each-package-has-its-own-version)
    and the lines of *Unreleased* moved under `## [0.2.0] - <date>` in its
    changelog, nothing else. When CI, Java, Python, Go and Dependencies
    have passed on it, the release workflow makes the tag `rust-v0.2.0` and
@@ -344,6 +344,7 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
 | Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*` | Never moved, never deleted. | No one |
+| Tags `probe-v*` (the [profile probe](probe.md), not released yet) | None yet: the maintainer adds them to the rule above before its first release. | |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 

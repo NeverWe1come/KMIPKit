@@ -4,8 +4,9 @@ description = "Measures what a KMIP server needs beyond the standard, setting by
 readme = "README.md"
 keywords = ["kmip", "key-management", "kms", "interoperability"]
 categories = ["cryptography", "command-line-utilities"]
-# Its own version (docs/releases.md). The first publish to crates.io is
-# made by hand.
+# Its own version, and the `kmipkit` it needs is the one next to it
+# (docs/releases.md; `cargo xtask check` holds it). The first publish to
+# crates.io is made by hand.
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -31,6 +32,9 @@ default = ["command"]
 # The program `kmipkit-probe`. Without it the crate is the library alone,
 # which catches no signal.
 command = ["dep:signal-hook"]
+# OpenSSL compiled in from source, for a program that runs without the
+# system's (the released programs of macOS and Windows).
+vendored-openssl = ["openssl/vendored"]
 
 [[bin]]
 name = "kmipkit-probe"

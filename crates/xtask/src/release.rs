@@ -4,7 +4,9 @@
 //! changelog that becomes the notes of the release. `docs/releases.md` is
 //! the process; `docs/decisions/0021-versions-and-releases.md` the reasons.
 //!
-//! - `release versions`: one line per package, `<package> <version> <tag>`.
+//! - `release versions`: one line per package, `<package> <version> <tag>
+//!   <ready|unreleased>`: `ready` once the changelog has the dated section of
+//!   the version, without which the workflow releases nothing.
 //! - `release notes <package> [--or-unreleased]`: the section of the
 //!   package's changelog for its version (with `--or-unreleased`, the
 //!   *Unreleased* one if there is none: for a run that publishes nothing).
@@ -53,7 +55,7 @@ enum Source {
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 5] = [
+pub const PACKAGES: [Package; 6] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -85,7 +87,18 @@ pub const PACKAGES: [Package; 5] = [
         changelog: "bindings/go/CHANGELOG.md",
         source: Source::Line("bindings/go/version.go", "const ModuleVersion = "),
     },
+    // After `rust`: its crate needs that of the library.
+    Package {
+        name: "probe",
+        tag_prefix: "probe-v",
+        changelog: "crates/kmipkit-probe/CHANGELOG.md",
+        source: Source::Toml("crates/kmipkit-probe/Cargo.toml", "[package]"),
+    },
 ];
+
+/// What the manifest of the probe's crate says before the version of
+/// `kmipkit` it needs.
+const PROBE_NEEDS: &str = "kmipkit = { path = \"../kmipkit\", version = ";
 
 /// Other places that state the version of a package, which must agree.
 const ALSO: [(&str, &str, &str); 1] = [(
@@ -262,6 +275,40 @@ fn sections(text: &str) -> Vec<(String, String)> {
     found
 }
 
+/// Whether the changelog has the section of a release of `version`:
+/// `## [X.Y.Z] - YYYY-MM-DD`. What is under *Unreleased* is not released, and
+/// neither is a section with no date.
+fn dated(text: &str, version: &str) -> bool {
+    text.lines().any(|line| {
+        line.strip_prefix(&format!("## [{version}] - "))
+            .is_some_and(|date| {
+                let date = date.trim_end();
+                date.len() == 10
+                    && date.bytes().enumerate().all(|(at, byte)| match at {
+                        4 | 7 => byte == b'-',
+                        _ => byte.is_ascii_digit(),
+                    })
+            })
+    })
+}
+
+/// The lines of `release versions`: what the release workflow decides from.
+/// `ready` is the word without which it releases nothing of a package.
+fn versions(root: &Path) -> Result<String, String> {
+    let mut out = String::new();
+    for package in &PACKAGES {
+        let version = package.version(root)?;
+        let state = if dated(&read(root, package.changelog)?, &version) {
+            "ready"
+        } else {
+            "unreleased"
+        };
+        let tag = package.tag(&version);
+        out.push_str(&format!("{} {version} {tag} {state}\n", package.name));
+    }
+    Ok(out)
+}
+
 /// The notes of the release of `package` at its version.
 fn notes(root: &Path, package: &Package, or_unreleased: bool) -> Result<String, String> {
     let version = package.version(root)?;
@@ -326,6 +373,14 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
                 format!("https://pypi.org/project/kmipkit/{version}/"),
             )),
             guide: "docs/python/install.md",
+        },
+        "probe" => Install {
+            language: "The profile probe",
+            registry: Some((
+                "crates.io",
+                format!("https://crates.io/crates/kmipkit-probe/{version}"),
+            )),
+            guide: "docs/probe.md#installing-it",
         },
         _ => Install {
             language: "Go",
@@ -429,6 +484,14 @@ fn head(
             "```bash\npip install kmipkit=={version}\n```\n\nThe wheels (Linux, macOS, Windows) \
              carry the C library: nothing else to install.\n"
         )),
+        "probe" => out.push_str(&format!(
+            "Download the program of your platform below, \
+             `kmipkit-probe-{version}-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`, \
+             `macos-arm64`, `macos-x86_64`) or `kmipkit-probe-{version}-windows-x86_64.zip`, \
+             and run it from anywhere. Or, with Rust 1.94 or later and OpenSSL 3 with its \
+             headers:\n\n```bash\ncargo install --locked kmipkit-probe@{version}\n```\n\n\
+             The same command comes with KMIPKit in Python, Java and Go.\n"
+        )),
         _ => out.push_str(&format!(
             "```bash\ngo get github.com/{repo}/bindings/go@v{version}\n```\n\n`go get` fetches \
              the Go code only: it also needs `kmipkit_c` of ABI {abi}, {c_archives}, found \
@@ -436,8 +499,8 @@ fn head(
         )),
     }
     out.push_str(&format!(
-        "\nThe whole of it: [{}]({}).\n\n### The other languages\n\n\
-         | Language | Release | Registry |\n|---|---|---|\n",
+        "\nThe whole of it: [{}]({}).\n\n### The other packages\n\n\
+         | Package | Release | Registry |\n|---|---|---|\n",
         this.guide.split('#').next().unwrap_or(this.guide),
         blob(this.guide)
     ));
@@ -495,9 +558,25 @@ fn tagged(root: &Path, package: &Package) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
+/// Whether the probe's crate asks for the version of `kmipkit` next to it.
+/// It is written against that one: with an older number, what is published
+/// would accept a `kmipkit` that lacks what the probe uses.
+fn probe_needs(root: &Path) -> Result<(), String> {
+    let file = "crates/kmipkit-probe/Cargo.toml";
+    let version = PACKAGES[0].version(root)?;
+    match from_line(&read(root, file)?, PROBE_NEEDS) {
+        Some(needed) if needed == version => Ok(()),
+        needed => Err(format!(
+            "{file}: it needs kmipkit {}, and the one it is written against is {version}: \
+             write `{PROBE_NEEDS}\"{version}\"`",
+            needed.unwrap_or_else(|| "of no version".into())
+        )),
+    }
+}
+
 /// What is wrong with the versions and changelogs, one line each.
 pub fn problems(root: &Path) -> Vec<String> {
-    let mut found = Vec::new();
+    let mut found: Vec<String> = probe_needs(root).err().into_iter().collect();
     for package in &PACKAGES {
         let version = match package.version(root) {
             Ok(version) => version,
@@ -537,7 +616,7 @@ pub fn problems(root: &Path) -> Vec<String> {
         // section of its own: a version changed without one is caught here,
         // not when the release fails.
         let released = all.iter().any(|(name, _)| is_version(name));
-        if released && !all.iter().any(|(name, _)| *name == version) {
+        if released && !dated(&text, &version) {
             found.push(format!(
                 "{}: version {version} has no section `## [{version}] - <date>`",
                 package.changelog
@@ -557,10 +636,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
             if !found.is_empty() {
                 return Err(found.join("\n"));
             }
-            for package in &PACKAGES {
-                let version = package.version(root)?;
-                println!("{} {version} {}", package.name, package.tag(&version));
-            }
+            print!("{}", versions(root)?);
             Ok(())
         }
         Some("notes") => {
@@ -744,6 +820,223 @@ mod tests {
         let mut none = known("0.1.0");
         none[1].2.clear();
         assert_eq!(linked_releases("java", &none, &java).1, None);
+    }
+
+    #[test]
+    fn a_version_is_ready_once_its_section_has_a_date() {
+        let text = "# Changelog\n\n## [Unreleased]\n\n- b\n\n## [0.2.0] - 2027-01-02\n\n- a\n";
+        assert!(dated(text, "0.2.0"));
+        assert!(!dated(text, "0.1.0"));
+        assert!(!dated(text, "0.2"));
+        for heading in [
+            "## [Unreleased]",
+            "## [0.1.0]",
+            "## [0.1.0] - Unreleased",
+            "## [0.1.0] - 2027-1-2",
+            "## 0.1.0 - 2027-01-02",
+            "### [0.1.0] - 2027-01-02",
+            "- [0.1.0] - 2027-01-02",
+        ] {
+            assert!(!dated(heading, "0.1.0"), "{heading}");
+        }
+        // What the workflow reads: a word for each package, whatever it is.
+        for line in versions(&root()).unwrap().lines() {
+            let words: Vec<&str> = line.split(' ').collect();
+            assert_eq!(words.len(), 4, "{line}");
+            assert!(["ready", "unreleased"].contains(&words[3]), "{line}");
+        }
+    }
+
+    /// The step `Decide` of the release workflow, the script itself, with
+    /// the packages `lines` (`release versions`) and the tags `tags`. Gives
+    /// what it writes in its output, or its error.
+    #[cfg(target_os = "linux")]
+    fn decide(lines: &str, tags: &[&str], set: &[(&str, &str)]) -> Result<String, String> {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let workflow = fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
+        let step = workflow.split("      - name: Decide\n").nth(1).unwrap();
+        let script: String = step
+            .split("        run: |\n")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with("          "))
+            .map(|line| format!("{}\n", line.get(10..).unwrap_or_default()))
+            .collect();
+        let dir = tree("0.0.0", "");
+        let run = |program: &mut Command| {
+            let output = program.current_dir(&dir).output().unwrap();
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            (output.status.success(), text)
+        };
+        let git = |arguments: &[&str]| {
+            let (done, said) = run(Command::new("git").args(arguments));
+            assert!(done, "git {arguments:?}: {said}");
+        };
+        git(&["init", "-q"]);
+        let named = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+        git(&[&named[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
+        for tag in tags {
+            git(&["-c", "tag.gpgSign=false", "tag", tag]);
+        }
+        // `cargo xtask release versions` gives the lines of the test, and
+        // `release branch` what it says of hotfix/c-0.2.1.
+        let cargo = dir.join("bin/cargo");
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("lines"), lines).unwrap();
+        fs::write(
+            &cargo,
+            "#!/bin/sh\nif [ \"$3\" = versions ]; then cat lines; else echo hotfix c 0.2.1; fi\n",
+        )
+        .unwrap();
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(dir.join("output"), "").unwrap();
+        fs::write(dir.join("summary"), "").unwrap();
+        let path = format!(
+            "{}:{}",
+            dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let mut bash = Command::new("bash");
+        bash.args(["-e", "-c", &script])
+            .env("PATH", path)
+            .env("GITHUB_OUTPUT", dir.join("output"))
+            .env("GITHUB_STEP_SUMMARY", dir.join("summary"))
+            .env("SHA", "0000")
+            .env("EVENT", "workflow_run")
+            .env("RUN_BRANCH", "main")
+            .env("REF_NAME", "main")
+            .env("CHOSEN", "")
+            .env("PUBLISH", "")
+            .env("READY", "true");
+        for (name, value) in set {
+            bash.env(name, value);
+        }
+        let (done, said) = run(&mut bash);
+        let written = fs::read_to_string(dir.join("output")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        if done { Ok(written) } else { Err(said) }
+    }
+
+    /// The release workflow starts by itself on `main`. A package whose
+    /// changelog has no dated section for its version is never tagged,
+    /// released or published by it, neither by itself nor by hand.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_workflow_releases_nothing_without_a_dated_section() {
+        let tags = [
+            "rust-v0.2.0",
+            "c-v0.2.0",
+            "java-v0.2.0",
+            "python-v0.2.0",
+            "bindings/go/v0.2.0",
+        ];
+        let others = "rust 0.2.0 rust-v0.2.0 ready\nc 0.2.0 c-v0.2.0 ready\n\
+                      java 0.2.0 java-v0.2.0 ready\npython 0.2.0 python-v0.2.0 ready\n\
+                      go 0.2.0 bindings/go/v0.2.0 ready\n";
+        let nothing = "build=[]\nrelease=[]\npublish=false\n";
+        let unreleased = format!("{others}probe 0.1.0 probe-v0.1.0 unreleased\n");
+
+        // By itself, on a push to main: nothing, never released or not.
+        let found = decide(&unreleased, &tags, &[]).unwrap();
+        assert!(found.starts_with(nothing), "{found}");
+        let before = [&tags[..], &["probe-v0.0.9"]].concat();
+        let found = decide(&unreleased, &before, &[]).unwrap();
+        assert!(found.starts_with(nothing), "{found}");
+        // The workflow is that of main, and the tree may be older: a hotfix
+        // branch cut from a tag whose xtask gave no state. It is released.
+        let older = others.replace(" ready", "");
+        let older = older.replace("c 0.2.0 c-v0.2.0", "c 0.2.1 c-v0.2.1");
+        let hotfix = [("RUN_BRANCH", "hotfix/c-0.2.1")];
+        let found = decide(&older, &tags, &hotfix).unwrap();
+        assert!(
+            found.starts_with("build=[\"c\"]\nrelease=[\"c\"]\npublish=true\n"),
+            "{found}"
+        );
+
+        // By hand, with publish: all of them leaves it out, and the package
+        // by its name is an error.
+        let publish = [("EVENT", "workflow_dispatch"), ("PUBLISH", "true")];
+        let all = [&publish[..], &[("CHOSEN", "all")]].concat();
+        let found = decide(&unreleased, &tags, &all).unwrap();
+        assert!(found.contains("\nrelease=[]\npublish=false\n"), "{found}");
+        let probe = [&publish[..], &[("CHOSEN", "probe")]].concat();
+        let error = decide(&unreleased, &tags, &probe).unwrap_err();
+        assert!(error.contains("no section with a date"), "{error}");
+
+        // A dry run builds it, and releases nothing.
+        let dry = [
+            ("EVENT", "workflow_dispatch"),
+            ("PUBLISH", "false"),
+            ("CHOSEN", "probe"),
+        ];
+        let found = decide(&unreleased, &tags, &dry).unwrap();
+        assert!(
+            found.starts_with("build=[\"probe\",\"c\"]\nrelease=[]\npublish=false\n"),
+            "{found}"
+        );
+
+        // With its section, and never released: not by itself, but by hand.
+        let ready = format!("{others}probe 0.1.0 probe-v0.1.0 ready\n");
+        let found = decide(&ready, &tags, &[]).unwrap();
+        assert!(found.starts_with(nothing), "{found}");
+        let found = decide(&ready, &tags, &probe).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"probe\"]\npublish=true\n"),
+            "{found}"
+        );
+        // From then on, by itself, as the others.
+        let found = decide(&ready, &before, &[]).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"probe\"]\npublish=true\n"),
+            "{found}"
+        );
+        let next = ready.replace("rust 0.2.0 rust-v0.2.0", "rust 0.3.0 rust-v0.3.0");
+        let found = decide(&next, &before, &[]).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"rust\",\"probe\"]\npublish=true\n"),
+            "{found}"
+        );
+    }
+
+    /// Every package of `PACKAGES` is in each list of the release workflow.
+    #[test]
+    fn the_workflow_knows_every_package() {
+        let workflow = fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
+        let names = PACKAGES.map(|package| package.name);
+        assert!(workflow.contains(&format!("options: [all, {}]", names.join(", "))));
+        let loops = workflow
+            .lines()
+            .filter(|line| line.trim_start().starts_with("for package in "))
+            .inspect(|line| {
+                let listed = format!("for package in {}; do", names.join(" "));
+                assert_eq!(line.trim(), listed);
+            })
+            .count();
+        assert_eq!(loops, 3);
+        for package in &PACKAGES {
+            let tag = format!("[{}]={}", package.name, package.tag_prefix);
+            assert!(workflow.contains(&tag), "{tag}");
+        }
+    }
+
+    #[test]
+    fn the_probe_asks_for_the_library_next_to_it() {
+        assert_eq!(probe_needs(&root()), Ok(()));
+        let dir = tree("0.3.0", "");
+        fs::create_dir_all(dir.join("crates/kmipkit-probe")).unwrap();
+        let manifest = dir.join("crates/kmipkit-probe/Cargo.toml");
+        fs::write(&manifest, format!("{PROBE_NEEDS}\"0.2.0\" }}\n")).unwrap();
+        let error = probe_needs(&dir).unwrap_err();
+        assert!(error.contains("needs kmipkit 0.2.0"), "{error}");
+        fs::write(&manifest, format!("{PROBE_NEEDS}\"0.3.0\" }}\n")).unwrap();
+        assert_eq!(probe_needs(&dir), Ok(()));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A tree with the crate's manifest and changelog, as `check_branch`

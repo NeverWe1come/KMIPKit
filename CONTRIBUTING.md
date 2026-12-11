@@ -238,7 +238,9 @@ GitHub release, then publishes to the registries
    break. The version is in `crates/kmipkit/Cargo.toml`,
    `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
    `bindings/python/pyproject.toml` with `__version__` in
-   `src/kmipkit/__init__.py`, or `bindings/go/version.go`.
+   `src/kmipkit/__init__.py`, or `bindings/go/version.go`. A new version of
+   the crate `kmipkit` is also the one `crates/kmipkit-probe/Cargo.toml`
+   asks for.
 2. In its `CHANGELOG.md`, move the lines under *Unreleased* to
    `## [X.Y.Z] - YYYY-MM-DD`, and leave an empty *Unreleased*. For the
    crate and the Python package, the links of the page the registry shows
@@ -261,15 +263,17 @@ GitHub release, then publishes to the registries
 
 When CI, Java, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
-Then it publishes the crate to crates.io, the Python package to PyPI and
+A version without its dated section is never released. Then it publishes
+the crates to crates.io, the Python package to PyPI and
 the jar to Maven Central, each after the maintainer approves its job
 ([registries](docs/releases.md#registries)); the Go module needs only its
 tag. A dry run by hand,
 `gh workflow run release.yml -f package=all -f publish=false`, builds the
 files of a release and publishes nothing. The first release of a package,
-0.1.0 for each of the five, was started by hand
+0.1.0 for each of the first five, was started by hand
 (`gh workflow run release.yml --ref <branch> -f package=<package> -f publish=true`);
-a package released before is released by the workflow itself.
+a package released before is released by the workflow itself, and the
+profile probe has [steps of its own](docs/releases.md#the-first-release-of-the-probe).
 
 ## Documentation
 

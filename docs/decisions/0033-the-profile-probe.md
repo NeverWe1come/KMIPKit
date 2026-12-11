@@ -2,7 +2,9 @@
 
 **Status:** Accepted · 2026-12-10. Amends
 [0031](0031-discovering-and-loading-server-profiles.md). Amended 2026-12-11:
-the probe in every language
+the probe in every language, and a release package of its own (amends
+[0021](0021-versions-and-releases.md) and
+[0025](0025-publishing-to-registries.md))
 
 ## Context
 
@@ -148,3 +150,22 @@ in Java, Python and Go: as functions, and as the same command.
 
 What it costs: the release library is larger (on Linux x86-64, 11.2 MB where
 it was 10.0). Who does not want it builds the library without the feature.
+
+## Amendment, 2026-12-11: a release package of its own
+
+- **The sixth package**, `probe`, with its version, its tag `probe-vX.Y.Z`
+  and its changelog, as [0021](0021-versions-and-releases.md) says of the
+  others. Its releases have the crate and the program for each platform of
+  the C library, for people who have none of the languages.
+- **Adding it releases nothing.** A package whose changelog has no dated
+  section for its version is never tagged, released or published, by the
+  workflow alone or by a person who starts it. Before, only the absence of a
+  tag kept a new package back, and a run by hand of every package would have
+  released it. A test runs the workflow's decision, the script itself, with
+  each case.
+- **The first publish to crates.io is made by a person**, for any crate: the
+  job publishes new versions of crates that exist.
+- **The `kmipkit` it asks for is the one it is written against**: `cargo
+  xtask check` holds the number, and the job that packs the crate compiles
+  it against what crates.io has, so a release of the probe before that of
+  the library it needs stops before any tag.

@@ -12,6 +12,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The feature `vendored-openssl`: the program with OpenSSL compiled in, as
+  the released programs of macOS and Windows will be.
 - The command `kmipkit-probe`: measures the eleven settings of a server
   profile against a KMIP server, over TLS and HTTPS, in TTLV, JSON and XML,
   and writes the profile (`format: 1`) and a report of every request

@@ -22,6 +22,7 @@ body:
         - Java
         - Python
         - Go
+        - The profile probe (kmipkit-probe)
         - A verification battery (verifications/)
         - The documentation
     validations:

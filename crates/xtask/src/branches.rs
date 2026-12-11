@@ -679,7 +679,7 @@ mod tests {
             "release/..."
         )));
         assert!(text.contains(&format!("  {:<24} from fix/, dependabot/\n", "hotfix/...")));
-        assert!(text.contains("rust, c, java, python, go"));
+        assert!(text.contains("rust, c, java, python, go, probe"));
     }
 
     /// The commenting workflow cannot run this code: it has the table as

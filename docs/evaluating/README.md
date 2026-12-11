@@ -131,7 +131,8 @@ reading; nothing is a plan.
   times ([support](governance.md#support)).
 - **Releases.** Five packages, each with its own version, changelog and
   tag, built and published by CI; two releases of each so far, 0.1.0
-  and 0.2.0 ([releases](governance.md#releases-and-versions)).
+  and 0.2.0 ([releases](governance.md#releases-and-versions)). A sixth, the
+  profile probe, is not released yet.
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
   but its logs, if they are turned on

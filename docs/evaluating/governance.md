@@ -11,7 +11,7 @@ your data. Stated as it is.
 | Who maintains it? | One person, the owner of the repository. |
 | Is there an organisation behind it? | None is named. |
 | How long has it existed? | The history of the repository starts on 2026-12-07. |
-| Is there a release? | Two: 0.1.0, the first, and 0.2.0, of each of the five packages (each with its own version, changelog and tag, released by CI), published to crates.io, Maven Central and PyPI, the Go module by its tags, the C library on its GitHub releases. |
+| Is there a release? | Two: 0.1.0, the first, and 0.2.0, of each of five packages (each with its own version, changelog and tag, released by CI), published to crates.io, Maven Central and PyPI, the Go module by its tags, the C library on its GitHub releases. |
 | What compatibility is promised? | Semantic Versioning: while a package is 0.x, a PATCH never breaks and a MINOR may. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
 | What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
 | How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
@@ -121,7 +121,7 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 
 | | State |
 |---|---|
-| Versions | One per published package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`). All `0.2.0`. Semantic Versioning, by compatibility. |
+| Versions | One per published package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`), all `0.2.0`; and the profile probe (`probe-vX.Y.Z`), `0.1.0`, not released yet. Semantic Versioning, by compatibility. |
 | The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
 | Tags and releases | 0.1.0 and 0.2.0 of each package; the latest are `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package was started by hand, the later ones start by themselves. The release tags are protected: never moved or deleted. |
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |

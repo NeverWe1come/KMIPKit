@@ -12,13 +12,13 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.2.0`. |
+| Versions | Each published package has its own, all `0.2.0`. The [profile probe](probe.md), the sixth, is `0.1.0` and not released yet. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Two so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), started by itself from its release commit, as later ones do. |
 | Registries | Published with 0.1.0 and 0.2.0: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.2.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
-## Five packages, five versions
+## Each package has its own version
 
 | Package | What it is | Version in | Tag | Changelog |
 |---|---|---|---|---|
@@ -27,20 +27,21 @@ library handles the versions *of KMIP* is another page:
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
 | `go` | The module `github.com/NeverWe1come/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
+| `probe` | The [profile probe](probe.md): the crate and the program `kmipkit-probe`. Not released yet | [`crates/kmipkit-probe/Cargo.toml`](../crates/kmipkit-probe/Cargo.toml) | `probe-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-probe/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
 `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.2.0` looks
 for the tag `bindings/go/v0.2.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
-workspace's version and are never tagged. The [profile probe](probe.md)
-(`crates/kmipkit-probe`) has a version and a
-[changelog](../crates/kmipkit-probe/CHANGELOG.md) of its own, and is not
-released yet: it is installed from the repository.
+workspace's version and are never tagged.
 
-`cargo xtask release versions` prints the five, and `cargo xtask check`
-fails if Python's two versions differ or a released package's version has
-no section in its changelog.
+`cargo xtask release versions` prints them, with `ready` when the changelog
+has the dated section of the version and `unreleased` when it has not: the
+release workflow releases nothing that is not `ready`. `cargo xtask check`
+fails if Python's two versions differ, if a released package's version has
+no dated section in its changelog, or if the `kmipkit` that `kmipkit-probe`
+asks for is not the version next to it.
 
 ## What a version number says
 
@@ -121,7 +122,7 @@ several breaking commits between two releases share one new number.
 ## Which packages a change releases
 
 A change releases the package it changes, and no other: a fix in the Java
-binding is a PATCH of Java alone. Two cases need a second package:
+binding is a PATCH of Java alone. Three cases need a second package:
 
 - **A fix of the Rust core or of the C library that Python users need**:
   the wheels carry `kmipkit_c` inside them, so it is a release of the C
@@ -129,6 +130,11 @@ binding is a PATCH of Java alone. Two cases need a second package:
   again with it. (The Rust crate too, if the fix is in its code.)
 - **A new ABI**: the bindings are generated for one ABI. A C release with
   a new ABI is followed by a release of each binding generated for it.
+- **A change of the probe** reaches the users of Python through the wheels,
+  and those of Java, Go and C through the C library, which carry it: so a
+  release of `probe` is followed by one of `c` and `python` when they should
+  have it. A release of the Rust crate raises the `kmipkit` the probe asks
+  for (the check above), and the next release of `probe` takes it along.
 
 The jar and the Go module carry no native code: a fix of the library
 alone reaches their users through the C release.
@@ -157,8 +163,10 @@ SHA-256.
 | `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
 | `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
+| `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 
-The platforms of the C library and of the wheels:
+The platforms of the C library, of the wheels and of the program
+`kmipkit-probe`, which the same jobs build:
 
 | Platform | Built on | Runs on | Wheel tag |
 |---|---|---|---|
@@ -175,7 +183,8 @@ otherwise). `auditwheel` reads each Linux wheel, and the release stops
 unless it finds the wheel consistent with its `manylinux_2_34` tag: no
 glibc symbol newer than 2.34, no shared library that manylinux does not
 allow (as `libssl`). The x86-64 wheel for Linux is then installed in a
-fresh virtual environment and imported.
+fresh virtual environment and imported. The program `kmipkit-probe` plays a
+recorded run back, without a server, and must write its profile and report.
 
 ### OpenSSL in the prebuilt libraries
 
@@ -184,15 +193,15 @@ a prebuilt library has to take it from somewhere:
 
 | | OpenSSL | Why | What it costs |
 |---|---|---|---|
-| Linux archives | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
-| macOS and Windows archives | Built into the library (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
+| Linux archives, of `c` and of `probe` | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
+| macOS and Windows archives, of `c` and of `probe` | Built into the library or the program (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c` and of `kmipkit-probe` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
 | Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python package too. |
 
 A library built from source (`make install`, `cargo build`) links the
 system's OpenSSL unless `FEATURES="async probe vendored-openssl"` is given, on
 every system ([C building](c/building.md)). When OpenSSL publishes an
 advisory that affects TLS clients, the maintainer releases a PATCH of the
-C library and of the Python package with the fixed version.
+C library, of the Python package and of the probe with the fixed version.
 
 ## Checking a download
 
@@ -272,7 +281,7 @@ depends on its name:
 | `hotfix/<package>-X.Y.Z` | That package only, once at X.Y.Z; it may be below the package's last release (a fix of an older line). |
 
 1. In that commit, for each package to release: its version bumped by
-   SemVer (in [its file](#five-packages-five-versions); for Python, `pyproject.toml`
+   SemVer (in [its file](#each-package-has-its-own-version); for Python, `pyproject.toml`
    and `__version__` together), and the lines under *Unreleased* in its
    changelog moved under `## [X.Y.Z] - YYYY-MM-DD`, with an empty
    *Unreleased* left on top. For a C release, the ABI number if the
@@ -298,11 +307,18 @@ depends on its name:
    Central wait until the maintainer approves them (the run's page,
    *Review deployments*).
 
+**A package without the dated section of its version is not released**, by
+itself or by hand: what is under *Unreleased* is still being written. A run
+by hand for that package with `publish` is an error; with `package=all` it
+is left out; a dry run builds it. A test of `xtask` runs the workflow's own
+decision with each of these cases.
+
 **The first release of a package** is not made by itself (a package that
 has never been tagged is skipped, so that nothing is released by
 accident). It is made by hand, from `main` (or a `release/` branch),
-after step 2. That is how 0.1.0 of the five packages was made; a package
-added later is released the same way:
+after step 2. That is how 0.1.0 of the first five packages was made; a package
+added later is released the same way (the probe needs two steps more:
+[below](#the-first-release-of-the-probe)):
 
 ```sh
 # A dry run: builds everything and keeps the files as artifacts of the run.
@@ -321,6 +337,41 @@ publishes nothing to any registry; a run with `publish` publishes what it
 releases, so the package's registry is set up first
 ([Registries](#registries)).
 
+### The first release of the probe
+
+`kmipkit-probe` 0.1.0 is written against a `kmipkit` newer than the 0.2.0 of
+crates.io: packaged alone against that one, it does not compile, and the
+job *Profile probe* of the workflow stops there, before any tag. So:
+
+1. In the release commit, `kmipkit` takes its next version, with its section,
+   and `crates/kmipkit-probe/Cargo.toml` asks for that version; the
+   changelog of the probe gets `## [0.1.0] - YYYY-MM-DD`.
+2. The workflow releases the Rust crate by itself once that commit's
+   workflows pass, and its job publishes `kmipkit` after the approval.
+3. The maintainer starts the first release of the probe by hand, on that
+   commit: `gh workflow run release.yml --ref main -f package=probe -f publish=true`.
+   It makes the tag `probe-v0.1.0` and the GitHub release. The job of
+   crates.io publishes nothing: it says that crates.io has no such crate yet.
+4. The maintainer publishes the crate once, from a clean clone at that tag,
+   with a token of crates.io of the scope `publish-new` and the pattern
+   `kmipkit-probe`, made for this and revoked after:
+
+   ```sh
+   git clone --branch probe-v0.1.0 https://github.com/NeverWe1come/KMIPKit && cd KMIPKit
+   cargo publish -p kmipkit-probe --locked --dry-run     # packs it and compiles it
+   sha256sum target/package/kmipkit-probe-0.1.0.crate    # the one in the release's SHA256SUMS
+   cargo login                                           # asks for the token
+   cargo publish -p kmipkit-probe --locked
+   cargo logout
+   ```
+
+   (With another version of cargo than the workflow's `RUST_TOOLCHAIN` the
+   archive may differ with the same files in it.)
+5. On crates.io, trusted publishing for `kmipkit-probe`, with the same
+   values as for `kmipkit` ([below](#cratesio)).
+
+From then on `kmipkit-probe` is released as the others are.
+
 ## Registries
 
 When a package is released, the release workflow publishes it to its
@@ -333,6 +384,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | The secret `CARGO_REGISTRY_TOKEN` for the first release; then crates.io's trusted publishing ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
+| `probe` | crates.io | `kmipkit-probe`, not there yet | `crates-io` | `crates-io` | The first publish by hand ([how](#the-first-release-of-the-probe)); then as `rust` |
 | `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
 
@@ -346,8 +398,8 @@ anywhere (cargo takes no `.crate` file from a URL).
 
 ```mermaid
 flowchart LR
-  build["build: rust, c, java, python"] --> publish["publish: tags, GitHub releases"]
-  publish -->|rust released| crates["crates-io"]
+  build["build: rust, c, java, python, probe"] --> publish["publish: tags, GitHub releases"]
+  publish -->|rust or probe released| crates["crates-io"]
   publish -->|python released| pypi["pypi"]
   publish -->|java released| maven["maven-central"]
   publish -->|go released| proxy["go-proxy"]
@@ -411,29 +463,36 @@ the first, 0.1.0, was run
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`; `kmipkit` 0.1.0 and 0.2.0 published with that token. | Trusted publishing, then the token deleted from the environment and revoked on crates.io ([crates.io](#cratesio)). |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`; `kmipkit` 0.1.0 and 0.2.0 published with that token. | The first publish of `kmipkit-probe`, by hand ([how](#the-first-release-of-the-probe)). Trusted publishing for both crates, then the token deleted from the environment and revoked on crates.io ([crates.io](#cratesio)). |
 | PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 and 0.2.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 and 0.2.0 uploaded and validated, published by Central. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` and `v0.2.0`. | |
 
 ### crates.io
 
-The job checks out the tagged commit and runs `cargo package -p kmipkit
---locked`. cargo cannot upload a `.crate` made somewhere else, so the job
-checks that the one it makes is the one the `rust` job attached to the
-release: the same file byte for byte (cargo's archives are reproducible),
-or at least the same files inside, else it stops before publishing. Then
-`cargo publish -p kmipkit --locked`, and it downloads what crates.io serves
-and puts both SHA-256 in its summary. docs.rs builds the documentation of
+One job publishes the two crates, `kmipkit` first and then `kmipkit-probe`,
+which needs it: those of the two that the run released. A crate that
+crates.io does not have at all is not published, and the job says so: the
+first publish of a crate is made by hand, once.
+
+The job checks out the tagged commit and runs `cargo package --locked` for
+them. cargo cannot upload a `.crate` made somewhere else, so the job
+checks that the one it makes is the one the `rust` or the `probe` job
+attached to the release: the same file byte for byte (cargo's archives are
+reproducible), or at least the same files inside, else it stops before
+publishing. Then `cargo publish --locked`, one crate after the other, and it
+downloads what crates.io serves and puts both SHA-256 in its summary. docs.rs builds the documentation of
 every crate published on crates.io, with the settings of
 `[package.metadata.docs.rs]` in `crates/kmipkit/Cargo.toml`.
 
 **How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
 environment when it is set; with crates.io's trusted publishing when it is
 not. The summary says which. The first publish needs the token, because
-crates.io configures trusted publishing only for a crate that exists.
+crates.io configures trusted publishing only for a crate that exists. A
+token whose pattern is `kmipkit` does not publish `kmipkit-probe`: either
+its pattern is `kmipkit*`, or both crates use trusted publishing.
 
-Before the first release (done: [what is set up](#what-is-set-up)):
+Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
 
 1. On [crates.io](https://crates.io), sign in with the maintainer's GitHub
    account and verify the e-mail address (*Account Settings*): crates.io
@@ -444,9 +503,10 @@ Before the first release (done: [what is set up](#what-is-set-up)):
 3. Paste it as the secret `CARGO_REGISTRY_TOKEN` of the environment
    `crates-io`.
 
-After the first release, the move to trusted publishing:
+After the first release, the move to trusted publishing, of `kmipkit` and
+then of `kmipkit-probe`:
 
-1. On crates.io, the crate `kmipkit`, *Settings > Trusted Publishing >
+1. On crates.io, each crate, *Settings > Trusted Publishing >
    Add*, *GitHub*: *Repository owner* `NeverWe1come`, *Repository name*
    `KMIPKit`, *Workflow filename* `release.yml`, *Environment*
    `crates-io`.
