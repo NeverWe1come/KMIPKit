@@ -162,6 +162,10 @@ jobs:
         run: cargo test --workspace --locked
       - name: Test the library without the asynchronous client
         run: cargo test -p kmipkit --locked
+      # What each call uses of the stack of its caller, in the build a
+      # release has (docs/evaluating/stack.md); the debug one is above.
+      - name: Measure the stack
+        run: cargo test --release -p kmipkit-ffi --locked --test stack -- --nocapture --test-threads=1
 
   c:
     name: C / ${{ matrix.os }}
