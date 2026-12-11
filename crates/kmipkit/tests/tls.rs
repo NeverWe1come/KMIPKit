@@ -201,7 +201,10 @@ fn the_reason_of_a_transports_error_is_one_line_that_says_everything() {
     ] {
         let (_, message, detail) = reason(&TlsConfig::new().ca_file(name));
         assert!(message.contains(shown), "{message}");
-        assert!(message.ends_with("(it does not exist)"), "{message}");
+        // Windows takes the last three for names no file can have.
+        if cfg!(not(windows)) {
+            assert!(message.ends_with("(it does not exist)"), "{message}");
+        }
         assert!(!detail.contains("nonexistent"), "{detail}");
     }
 }

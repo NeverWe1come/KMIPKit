@@ -93,29 +93,27 @@ fn it_waits_for_the_function_replaced_and_not_for_the_new_one() {
     let context = address(&new);
     thread::spawn(move || {
         returned
-            .send(set(KMIP_LOG_INFO, Some(waits), context))
+            .send(set(KMIP_LOG_DEBUG, Some(waits), context))
             .unwrap();
     });
-    // The new one has a line already, whose call does not end; the old one
-    // has a call running, so `kmip_log_set` has not returned.
-    while unsafe { kmip_log_level() } != KMIP_LOG_INFO {}
-    let in_new = loop {
-        let thread = thread::spawn(line);
-        match (
-            new_is_in.recv_timeout(Duration::from_millis(50)),
-            old_is_in.try_recv(),
-        ) {
-            (Ok(()), _) => break thread,
-            // Before the change: it went to the old one.
-            (Err(_), _) => old_leave.send(()).unwrap(),
-        }
-        thread.join().unwrap();
-    };
-    let early = has_returned.recv_timeout(Duration::from_millis(100));
+    // The level is that of the new one as soon as it is the one set.
+    // SAFETY: it takes nothing.
+    while unsafe { kmip_log_level() } != KMIP_LOG_DEBUG {
+        thread::yield_now();
+    }
+    // The new one has a line, whose call does not end; the old one has a
+    // call running, so `kmip_log_set` has not returned.
+    let in_new = thread::spawn(line);
+    new_is_in.recv().unwrap();
+    assert!(
+        has_returned
+            .recv_timeout(Duration::from_millis(100))
+            .is_err(),
+        "kmip_log_set does not wait for the old one"
+    );
     old_leave.send(()).unwrap();
-    let status = early.or_else(|_| has_returned.recv_timeout(Duration::from_secs(10)));
     assert_eq!(
-        status,
+        has_returned.recv_timeout(Duration::from_secs(10)),
         Ok(KMIP_STATUS_OK),
         "kmip_log_set waits for the new one"
     );
