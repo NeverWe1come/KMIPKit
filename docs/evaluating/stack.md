@@ -120,7 +120,8 @@ a call uses more than three quarters of what the library makes ready on Windows:
 ## On Windows
 
 There each function of the library makes those 320 KB ready before it uses
-them, if the thread does not have them: a defect of the JDKs before 28 can
+them, if the thread does not have them, letting Windows grow the stack as any
+function does: a defect of the JDKs before 28 can
 leave a thread with 32 KB and no way to get more
 ([decision 0034](../decisions/0034-the-stack-of-the-callers-thread.md)). They
 count as memory of the process, once for each thread that calls.

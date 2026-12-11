@@ -53,6 +53,11 @@ mod windows {
     /// stack is over, or the guard of another runtime.
     const KEPT: usize = 64 << 10;
 
+    /// The pages of the guard of Windows for x64 and ARM64 in a thread nobody
+    /// asked more for: one that is given when it is touched, and two for the
+    /// handler of a stack overflow.
+    const GUARD: usize = 3 * PAGE;
+
     const MEM_COMMIT: u32 = 0x1000;
     const MEM_RESERVE: u32 = 0x2000;
     const PAGE_READWRITE: u32 = 0x04;
@@ -158,48 +163,60 @@ mod windows {
         if here <= low || here >= high {
             return; // a stack that is not the thread's: its owner's business
         }
-        let guard = PAGE + guaranteed().next_multiple_of(PAGE);
+        let guard = GUARD.max(PAGE + guaranteed().next_multiple_of(PAGE));
         let kept = KEPT.max(guard + 2 * PAGE);
         let limit = limit();
-        // Below the limit a healthy thread has the guard of Windows: a page,
-        // and those of the guarantee.
-        let mut below = limit;
-        while below > low
-            && limit - below < guard
-            && region(below - PAGE).is_some_and(|page| {
-                page.state == MEM_COMMIT && page.protect == PAGE_READWRITE | PAGE_GUARD
-            })
-        {
-            below -= PAGE;
-        }
+        // The guard of Windows is just below the limit. Its first pages may
+        // have been given already, by the system or by a JVM: what is left of
+        // it still makes the stack grow.
+        let own = limit.saturating_sub(guard).max(low);
+        let touch = guard_page(own, limit);
+        let top = if touch.is_some() { own } else { limit };
         let wanted = (here.saturating_sub(READY) & !(PAGE - 1)).max(low);
-        let floor = free_down_to(wanted.saturating_sub(kept).max(low), below, low);
+        let floor = free_down_to(wanted.saturating_sub(kept).max(low), top, low);
         let target = wanted.max(floor.saturating_add(kept));
         if target >= limit {
             return; // the stack is nearly over: the call has what is left
         }
-        if below < limit {
-            grow(target);
-        } else if target < here.saturating_sub(4 * PAGE) {
+        match touch {
+            Some(page) => grow(page, target),
             // Clear of the frames of this function and of those it calls.
-            repair(target, guard);
+            None if target < here.saturating_sub(4 * PAGE) => repair(target, guard),
+            None => {}
         }
     }
 
-    /// Grows the stack of a healthy thread as any function does that uses it:
-    /// touches the guard, and Windows gives the page, puts the guard below
-    /// and corrects the limit.
-    fn grow(target: usize) {
-        let mut limit = self::limit();
-        while limit > target {
+    /// The highest guard page from `own` up to `limit`, if the pages above it
+    /// are the thread's.
+    fn guard_page(own: usize, limit: usize) -> Option<usize> {
+        let mut page = limit;
+        while page > own {
+            page -= PAGE;
+            let region = region(page)?;
+            match (region.state, region.protect) {
+                (MEM_COMMIT, PAGE_READWRITE) => {}
+                (MEM_COMMIT, protect) if protect == PAGE_READWRITE | PAGE_GUARD => {
+                    return Some(page);
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// Grows the stack as any function does that uses it: touches the pages
+    /// from the guard down, one by one, and Windows gives each, puts the
+    /// guard below and corrects the limit.
+    fn grow(guard: usize, target: usize) {
+        let mut page = guard;
+        while page >= target {
             // SAFETY: the guard page of this thread's stack, which Windows
             // gives to whoever touches it.
-            unsafe { ((limit - PAGE) as *const u8).read_volatile() };
-            let now = self::limit();
-            if now >= limit {
+            unsafe { (page as *const u8).read_volatile() };
+            if limit() > page {
                 return;
             }
-            limit = now;
+            page -= PAGE;
         }
     }
 
@@ -303,9 +320,80 @@ mod windows {
             assert!(limit() > address, "Windows was told");
         }
 
-        fn in_a_thread(size: usize, work: impl FnOnce() + Send + 'static) {
-            let thread = thread::Builder::new().stack_size(size).spawn(work);
-            thread.unwrap().join().unwrap();
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateThread(
+                attributes: *const c_void,
+                stack: usize,
+                start: unsafe extern "system" fn(*mut c_void) -> u32,
+                parameter: *mut c_void,
+                flags: u32,
+                identifier: *mut u32,
+            ) -> *mut c_void;
+            fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x10000;
+
+        struct Work {
+            work: Option<Box<dyn FnOnce() + Send>>,
+            failed: Option<Box<dyn std::any::Any + Send>>,
+        }
+
+        unsafe extern "system" fn start(work: *mut c_void) -> u32 {
+            // SAFETY: what `bare_thread` gives, and waits for.
+            let work = unsafe { &mut *work.cast::<Work>() };
+            let does = std::panic::AssertUnwindSafe(work.work.take().unwrap());
+            work.failed = std::panic::catch_unwind(does).err();
+            0
+        }
+
+        /// A thread as a program in C makes it: that of Rust asks Windows to
+        /// keep some stack for itself.
+        fn bare_thread(size: usize, work: impl FnOnce() + Send + 'static) {
+            let mut work = Work {
+                work: Some(Box::new(work)),
+                failed: None,
+            };
+            // SAFETY: `work` is there until the thread has ended.
+            unsafe {
+                let thread = CreateThread(
+                    std::ptr::null(),
+                    size,
+                    start,
+                    (&raw mut work).cast(),
+                    STACK_SIZE_PARAM_IS_A_RESERVATION,
+                    std::ptr::null_mut(),
+                );
+                assert!(!thread.is_null());
+                assert_eq!(WaitForSingleObject(thread, u32::MAX), 0);
+                CloseHandle(thread);
+            }
+            if let Some(failed) = work.failed {
+                std::panic::resume_unwind(failed);
+            }
+        }
+
+        /// Does `work` in a thread of each kind with that stack, some times:
+        /// Windows does not leave the stack of each new thread alike.
+        fn in_a_thread(size: usize, work: impl Fn() + Clone + Send + 'static) {
+            for _ in 0..8 {
+                let thread = thread::Builder::new().stack_size(size).spawn(work.clone());
+                thread.unwrap().join().unwrap();
+                bare_thread(size, work.clone());
+            }
+        }
+
+        /// That the thread has the whole guard of Windows just below its
+        /// limit, and no other under it.
+        fn has_its_guard() {
+            let guard = GUARD.max(PAGE + guaranteed().next_multiple_of(PAGE));
+            let limit = limit();
+            assert_eq!(protection(limit), (MEM_COMMIT, PAGE_READWRITE));
+            for page in (limit - guard..limit).step_by(PAGE) {
+                assert_eq!(protection(page), GUARDED, "{page:x} of {limit:x}");
+            }
+            assert_ne!(protection(limit - guard - PAGE), GUARDED);
         }
 
         #[test]
@@ -314,10 +402,7 @@ mod windows {
                 ready();
                 let here = here();
                 assert!(limit() <= here - READY);
-                // As Windows leaves it: its guard, and nothing asked for
-                // below.
-                assert_eq!(protection(limit() - PAGE), GUARDED);
-                assert_eq!(protection(limit() - 2 * PAGE).0, MEM_RESERVE);
+                has_its_guard();
                 assert_eq!(
                     use_stack::<{ READY - (64 << 10) }>(),
                     (READY - (64 << 10)) / 1024
@@ -335,11 +420,8 @@ mod windows {
                 in_a_thread(2 << 20, move || {
                     as_the_jvm_does(below);
                     ready();
-                    let limit = limit();
-                    assert!(limit <= here() - READY);
-                    let (state, protect) = protection(limit);
-                    assert_eq!((state, protect), (MEM_COMMIT, PAGE_READWRITE));
-                    assert_eq!(protection(limit - PAGE), GUARDED);
+                    assert!(limit() <= here() - READY);
+                    has_its_guard();
                     assert_eq!(
                         use_stack::<{ READY - (64 << 10) }>(),
                         (READY - (64 << 10)) / 1024
@@ -397,7 +479,7 @@ mod windows {
                             ready();
                             assert!(limit() >= low + kept as usize);
                             assert!(limit() <= (here() - READY).max(low + (300 << 10)));
-                            assert_eq!(protection(limit() - PAGE), GUARDED);
+                            has_its_guard();
                             assert_eq!(use_stack::<{ 16 << 10 }>(), 16);
                         });
                     }

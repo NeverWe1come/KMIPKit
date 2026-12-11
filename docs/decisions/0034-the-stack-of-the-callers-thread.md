@@ -54,21 +54,45 @@ ordinary call and 106 KB for an answer in JSON 64 levels deep.
 - **Every function of the C ABI begins by making the stack below it ready**,
   on Windows (`crates/kmipkit-ffi/src/stack.rs`): 320 KB, 640 KB in a debug
   build. If the thread has them already, which it says itself (`StackLimit`),
-  that is a comparison. If not, the library commits them, puts a guard page
-  at the last one and touches it: Windows does then what it does whenever a
-  stack grows, puts the next guard below and corrects `StackLimit`. The
-  repair of JDK 28 rests on the same: it touches the pages and lets Windows
-  do it.
+  that is a comparison.
+- **A healthy stack grows as any stack grows.** If the thread has its guard
+  pages, the library touches the pages from the guard down, one by one, as
+  the compiler's own `__chkstk` does: Windows gives each, moves the guard and
+  corrects `StackLimit`. Nothing is asked of `VirtualAlloc`, and there is no
+  moment without a guard. The repair of JDK 28 rests on the same.
+- **Only a stack without its guard is repaired.** The library commits the
+  pages down to the last one and, with them, those that will be the next
+  guard, so that nothing is left to fail; then it puts a guard at the last
+  one and touches it, and Windows does the rest.
+- **It knows the guard of Windows from any other.** That of Windows is just
+  below `StackLimit`: three pages, or one more than what a program asked
+  Windows to keep for the handler of a stack overflow
+  (`SetThreadStackGuarantee`; Rust asks for 20 KB in its threads). Its
+  first pages may have been given already, in a new thread or by a JVM: what
+  is left of it still makes the stack grow. Any other guard, or page that is
+  neither the thread's nor free, is of somebody else, and the library stops
+  above it.
 - **It asks nothing of the program.** The option of the JVM that avoids the
   defect is no longer needed for this library.
-- **It stops above the end of the stack**: 64 KB over it, or over the pages a
-  JVM protects there to notice that its stack is over. A call made with less
+- **It stops above the end of the stack**: 64 KB over it, or over the pages
+  of somebody else (those a JVM protects to notice that its stack is over),
+  and more if the program asked Windows to keep more. A call made with less
   stack than that left has what is left, as before.
 - **A test holds every call to three quarters of what is made ready**, in
   each build and system of CI, and another reads answers 64 levels deep from
   Java, in the three encodings, in threads that the defect has reached.
 - **The probe keeps its own thread.** It must not be cut, and it costs
   nothing to keep both.
+
+The first version, never released, used `VirtualAlloc` in every thread. Two
+reviews from outside found what was wrong in it, and the tests that show it
+were written on Windows: it ended a healthy process (0xC00000FD, a stack
+overflow) whose program had asked Windows to keep part of a small stack, and it passed over a guard of another runtime.
+
+Measured again with the design above (Windows Server, 2026-12-11), with the
+thread damaged on purpose and answers of 64 levels: without the repair the
+process ended in 20 of 20 runs (JDK 22 and 25, debug and release), with it in
+0 of 20.
 
 ## Why not
 
@@ -90,7 +114,9 @@ ordinary call and 106 KB for an answer in JSON 64 levels deep.
 - On Windows, each thread that calls the library has 320 KB of its stack
   committed, in any language: memory that counts for the process, of the
   stack the thread had reserved already. The first call of a thread takes
-  some 40 to 60 microseconds more; the others, 4 to 6 nanoseconds in all for
+  some 120 microseconds more (page by page; it was some 50 with
+  `VirtualAlloc`, and the safer way is worth the difference once in each
+  thread); the others, 4 to 6 nanoseconds in all for
   the cheapest function, show no difference that repeats (measured on
   machines of GitHub).
 - It holds for any program whose thread arrives in that state, not only Java.
