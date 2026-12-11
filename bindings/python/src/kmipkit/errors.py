@@ -127,6 +127,13 @@ class KmipError(Exception):
             not be read (`InvalidResponse`), if the client was told to keep
             it (`keep_unread_answer`); None otherwise. It can hold secrets:
             it is in none of the other attributes, nor in `str` or `repr`.
+
+    A program can make one (a test, a layer of its own): `message` is taken
+    as it is. Without a `kind`, it is the one of the class
+    (`Status.TIMEOUT` for a `TimeoutFailure`; `Status.SERVER` for a
+    `KmipServerError`, `Status.INVALID_ARGUMENT` for a `KmipLibraryError` or
+    a `KmipError`). A `KmipServerError` of a kind of the library's, or a
+    `KmipLibraryError` of one of the server's, is a `ValueError`.
     """
 
     kind: Status
@@ -142,11 +149,14 @@ class KmipError(Exception):
     is_not_in_version: bool
     unread_answer: UnreadAnswer | None
 
+    #: The kind of an error a program makes without saying which.
+    _kind: ClassVar[Status] = Status.INVALID_ARGUMENT
+
     def __init__(
         self,
         message: str,
         *,
-        kind: int = Status.INVALID_ARGUMENT,
+        kind: int | None = None,
         hint: str | None = None,
         detail: str | None = None,
         result_status: int = 0,
@@ -159,10 +169,18 @@ class KmipError(Exception):
         unread_answer: UnreadAnswer | None = None,
     ) -> None:
         super().__init__(message)
+        if kind is None:
+            kind = self._kind
         try:
             self.kind = Status(kind)
         except ValueError:
             self.kind = Status.INTERNAL
+        of_the_server = isinstance(self, KmipServerError)
+        if (of_the_server or isinstance(self, KmipLibraryError)) and of_the_server != (
+            self.kind in _OF_THE_SERVER
+        ):
+            whose = "library, not of the server" if of_the_server else "server, not of the library"
+            raise ValueError(f"{self.kind.name} is an error of the {whose}")
         self.message = message
         self.hint = hint
         self.detail = detail
@@ -214,10 +232,7 @@ class KmipServerError(KmipError):
     a batch (`NotPerformed`). Its message starts with `KMIP server: ` and
     names the operation, the reason and the server's own words."""
 
-    @property
-    def origin(self) -> Origin:
-        """`Origin.SERVER`."""
-        return Origin.SERVER
+    _kind = Status.SERVER
 
 
 class ConfigurationError(KmipLibraryError):
@@ -310,6 +325,10 @@ _CLASSES: dict[Status, type[KmipError]] = {
     Status.INVALID_ARGUMENT: InvalidArgument,
     Status.INTERNAL: InternalError,
 }
+
+
+for _status, _class in _CLASSES.items():
+    _class._kind = _status
 
 
 def _text(value: bytes | None) -> str | None:

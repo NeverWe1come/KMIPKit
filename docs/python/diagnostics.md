@@ -199,7 +199,6 @@ kmipkit.disable_logging()
 
 <!-- python-output: guide#library-logs -->
 ```text
-INFO kmipkit.ffi conn=- call=- logs at info, set by the program, to the program's function
 INFO kmipkit.client conn=36 call=- connected to localhost:35975 over TLS in TTLV, KMIP 2.1
 ERROR kmipkit.client conn=36 call=3 call failed (server error, SERVER): KMIP server: Get refused (Item Not Found): "no object no-such-key"; hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 INFO kmipkit.client conn=36 call=- connection closed
@@ -228,7 +227,7 @@ INFO kmipkit.client conn=36 call=- connection closed
 - What the program sets wins over the environment. A value of
   `KMIPKIT_LOG` that is not a level leaves the logs off, and one line on
   the standard error says so. The environment is read once, when the
-  native library is first used.
+  native library is first used: not at all if `enable_logging` comes first.
 - Every line starts with `conn=N call=M`: the connection and the call it is
   about, so that the lines of one request can be told from those of
   another in a pool.
@@ -237,10 +236,14 @@ INFO kmipkit.client conn=36 call=- connection closed
   identifiers of objects: the logs are for developing and diagnosing, and
   a program in production leaves them off or at `error`.
 - The lines come on whatever thread is in the call. An exception a handler
-  raises goes where `logging` sends it and does not reach the call. Call
-  neither the library nor `enable_logging` from a handler: the call it is
-  about is still going on. The logs end on their own when the interpreter
-  does.
+  raises goes where `logging` sends it and does not reach the call. Do not
+  use the library from a handler: the call it is about is still going on.
+  Only `enable_logging` and `disable_logging` may be called there; the lines
+  other threads are writing are then not waited for. Anywhere else, they
+  return once no line is being written for what was set before, so do not
+  call them holding a lock a handler needs.
+- The logs end on their own when the interpreter does; turning them on after
+  that (a function of `atexit`, a daemon thread) does nothing.
 
 The same in every language: [the library's logs](../diagnostics.md#the-librarys-logs).
 

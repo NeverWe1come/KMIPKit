@@ -65,6 +65,13 @@ of the package (docs/releases.md).
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
+- A message, a hint and a detail are one line each, whatever the server
+  said: a control character in it is written as an escape (`\n`).
+- An error a program makes without a `kind` has that of its class
+  (`TimeoutFailure("...")` is of `Status.TIMEOUT`), where it was
+  `INVALID_ARGUMENT`; `KmipError("...")` still is. A `kind` that contradicts
+  the class, the server's in an error of the library or the reverse, is a
+  `ValueError`.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

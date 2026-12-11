@@ -154,7 +154,12 @@ detail: localhost:1: Connection refused (os error 111)
 - An error can be pickled, with all its attributes: it survives
   `multiprocessing` and `concurrent.futures.ProcessPoolExecutor`.
 - `KmipError(message, kind=..., ...)` can be raised by a program too (a
-  test double of a client, say); every attribute is a keyword.
+  test double of a client, say); every attribute is a keyword. Without a
+  `kind`, it is the one of the class: `TimeoutFailure("...")` is of
+  `Status.TIMEOUT`, `KmipServerError("...")` of `Status.SERVER`,
+  `KmipError("...")` of `Status.INVALID_ARGUMENT`. One that contradicts its
+  class, a server's error with a kind of the library's or the reverse, is a
+  `ValueError`.
 
 ## Was anything sent?
 

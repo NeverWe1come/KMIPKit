@@ -28,6 +28,7 @@ from kmipkit import (
     Pool,
     RevocationReason,
     _library,
+    _logs,
     errors,
 )
 from kmipkit.constants import CryptographicUsageMask, ResultReason, RevocationReasonCode, Status
@@ -98,6 +99,32 @@ def test_every_kind_has_the_origin_the_library_says(kind: Status) -> None:
     assert KmipError("made by a program", kind=kind).origin is expected
     assert issubclass(cls, KmipServerError) == (expected is Origin.SERVER)
     assert issubclass(cls, KmipLibraryError) == (expected is Origin.LIBRARY)
+
+
+def test_an_error_made_by_hand_does_not_contradict_itself() -> None:
+    # As a program written for 0.2.0 makes them.
+    assert KmipError("made here").kind is Status.INVALID_ARGUMENT
+    assert KmipError("made here", kind=Status.SERVER).origin is Origin.SERVER
+    assert kmipkit.ServerError("made here", kind=Status.SERVER).origin is Origin.SERVER
+    # Without a kind, that of the class.
+    for status, cls in errors._CLASSES.items():
+        assert cls("made here").kind is status
+    for cls, status in (
+        (KmipServerError, Status.SERVER),
+        (KmipLibraryError, Status.INVALID_ARGUMENT),
+    ):
+        made = cls("made here")
+        assert made.kind is status
+        assert isinstance(made, KmipServerError) == (made.origin is Origin.SERVER)
+    # A number that is not a kind is INTERNAL, the library's.
+    assert KmipError("made here", kind=999).kind is Status.INTERNAL
+
+    for cls in (KmipServerError, kmipkit.ServerError):
+        with pytest.raises(ValueError, match="TIMEOUT is an error of the library"):
+            cls("made here", kind=Status.TIMEOUT)
+    for cls in (KmipLibraryError, kmipkit.TimeoutFailure):
+        with pytest.raises(ValueError, match="SERVER is an error of the server"):
+            cls("made here", kind=Status.SERVER)
 
 
 def test_two_excepts_tell_the_origins_apart(servers: Servers) -> None:
@@ -246,6 +273,80 @@ def test_a_handler_that_raises_harms_nothing(servers: Servers, lines: Lines) -> 
     kmipkit.enable_logging("trace")
     with Client(options(servers)) as client:
         lifecycle(client)
+
+
+def test_a_line_of_a_newer_library_arrives(lines: Lines, monkeypatch: pytest.MonkeyPatch) -> None:
+    kmipkit.enable_logging("trace")
+    lines.records.clear()
+    _logs._line(None, 9, b"kmipkit::client", b"conn=- call=- more detailed than any")
+    _logs._line(None, 3, b"kmipkit_probe::run", b"conn=- call=- of another part")
+    assert [(r.name, r.levelno, r.getMessage()) for r in lines.records] == [
+        ("kmipkit.client", kmipkit.TRACE, "conn=- call=- more detailed than any"),
+        ("kmipkit", logging.INFO, "conn=- call=- of another part"),
+    ]
+
+    class Newer:
+        def kmip_log_level(self) -> int:
+            return 9
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_library, "lib", Newer)
+        assert kmipkit.logging_level() == kmipkit.TRACE
+
+
+def test_only_the_hint_of_a_failure_is_in_the_names_of_python() -> None:
+    failure = 'call failed: "kmip_locate"; hint: `kmip_locate`; hint: `kmip_get`'
+    assert _logs._in_python(1, failure) == (
+        'call failed: "kmip_locate"; hint: `Client.locate`; hint: `Client.get`'
+    )
+    other = 'loaded the profile "a; hint: kmip_locate"'
+    assert _logs._in_python(3, other) == other
+    assert _logs._in_python(1, "call failed: kmip_locate") == "call failed: kmip_locate"
+
+
+def test_a_handler_turns_the_logs_off_while_another_thread_does() -> None:
+    """In a process of its own: two that waited for each other would keep the
+    others of this one waiting."""
+    out, err = run("""
+import faulthandler, logging, threading, time, kmipkit
+faulthandler.dump_traceback_later(20, exit=True)
+entered = threading.Event()
+class TurnsOff(logging.Handler):
+    def emit(self, record):
+        if not entered.is_set():
+            entered.set()
+            time.sleep(0.3)
+            kmipkit.disable_logging()
+logging.getLogger("kmipkit").addHandler(TurnsOff())
+kmipkit.enable_logging("trace")
+def connect():
+    try:
+        kmipkit.Client(kmipkit.Options(host="localhost", port=1))
+    except kmipkit.KmipLibraryError:
+        pass
+working = threading.Thread(target=connect)
+working.start()
+entered.wait()
+kmipkit.disable_logging()
+working.join()
+print(kmipkit.logging_level())
+""")
+    assert (out, err) == (["None"], "")
+
+
+def test_the_logs_are_not_turned_on_once_the_interpreter_ends() -> None:
+    """What is registered before the logs are turned on runs after they are
+    turned off for the exit: nothing turns them on again."""
+    out, err = run("""
+import atexit, kmipkit
+def late():
+    kmipkit.enable_logging("trace")
+    print(kmipkit.logging_level())
+atexit.register(late)
+kmipkit.enable_logging("trace")
+print(kmipkit.logging_level())
+""")
+    assert (out, err) == (["5", "None"], "")
 
 
 PROGRAM = """
