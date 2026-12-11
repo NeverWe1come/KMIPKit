@@ -55,6 +55,15 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
     handler->on_query = on_query ? kmipkit_go_on_query : NULL;
 }
 
+/* How many lines this thread is giving to Go: a handler that calls the
+ * package back does it on the same thread. */
+static _Thread_local int giving_lines;
+
+int kmipkit_go_in_a_line(void)
+{
+    return giving_lines > 0;
+}
+
 void kmipkit_go_log_set(uint32_t level)
 {
     kmip_log_set(level, level == KMIP_LOG_OFF ? NULL : kmipkit_go_log, NULL);
@@ -63,7 +72,9 @@ void kmipkit_go_log_set(uint32_t level)
 void kmipkit_go_log(void *context, uint32_t level, const char *target, const char *text)
 {
     (void)context;
+    giving_lines++;
     goLog(level, (char *)target, (char *)text);
+    giving_lines--;
 }
 
 void kmipkit_go_trace(void *user, const kmip_event *event)

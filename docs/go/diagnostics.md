@@ -240,12 +240,13 @@ time=2026-12-10T21:30:12.117Z level=DEBUG msg="conn=1 call=3 request: Get in KMI
   pass too. That of `slog.Default()` is `slog.LevelInfo` unless the program
   sets another (`slog.SetLogLoggerLevel(slog.LevelDebug)`).
 - `kmipkit.DisableLogging()` turns the logs off: when it returns, no line
-  is being given to a logger. `kmipkit.LoggingLevel()` is the level in
-  force, and whether they are on.
+  is being given to a logger, and the lines that were in flight went to the
+  one they were for, never to `slog.Default()` if that is not it.
+  `kmipkit.LoggingLevel()` is the level in force, and whether they are on.
 - What the program sets wins over the environment. A value of
   `KMIPKIT_LOG` that is not a level leaves the logs off, and one line on
   the standard error says so. The environment is read once, when the
-  native library is first used.
+  native library is first used: not at all if `EnableLogging` comes first.
 - Each line has the part of the library that wrote it in the attribute
   `target` (`kmipkit::client`, `kmipkit::transport`, `kmipkit::pool`,
   `kmipkit::profiles`, `kmipkit::listener`, `kmipkit::ffi`), and starts
@@ -256,8 +257,12 @@ time=2026-12-10T21:30:12.117Z level=DEBUG msg="conn=1 call=3 request: Get in KMI
   identifiers of objects: the logs are for developing and diagnosing, and
   a program in production leaves them off or at `error`.
 - The handler is called inside the call the line is about, from any
-  goroutine or thread, so it must not use the package. A panic in it is
-  recovered and dropped.
+  goroutine or thread, so it must not use the package. Only
+  `EnableLogging` and `DisableLogging` may be called there (not from another
+  goroutine it waits for); the lines of other goroutines are then not waited
+  for. Anywhere else they wait for them, so do not call them holding a lock
+  the handler needs. A panic in the handler is recovered and dropped.
+- Nothing has to be turned off before the program ends.
 
 A trace is the program's, for one client, as events it can read field by
 field; the logs are the library's, for every client, as lines for a

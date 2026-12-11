@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
@@ -295,4 +296,109 @@ func TestTheEnvironmentTurnsTheLogsOn(t *testing.T) {
 		out+problems+string(written))
 	out, problems = run("KMIPKIT_LOG=loud")
 	expect(t, out == "child: INFO false true" && strings.Count(problems, "\n") == 1, out+problems)
+}
+
+// connecting fails to connect, again and again, until stop is closed: lines
+// of the logs without a server.
+func connecting(stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+			if client, err := kmipkit.Connect(&kmipkit.Options{Host: "localhost", Port: 1}); err == nil {
+				client.Close()
+			}
+		}
+	}
+}
+
+// Turning the logs on and off under lines in flight: they are for the logger
+// of the program, or for nobody, never for the default one.
+func TestALineInFlightIsNotForAnotherLogger(t *testing.T) {
+	defer kmipkit.DisableLogging()
+	others := &lineHandler{level: kmipkit.LevelTrace}
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	slog.SetDefault(slog.New(others))
+
+	stop := make(chan struct{})
+	var all sync.WaitGroup
+	for range 4 {
+		all.Add(1)
+		go func() { defer all.Done(); connecting(stop) }()
+	}
+	detailed, brief := &lineHandler{level: kmipkit.LevelTrace}, &lineHandler{level: kmipkit.LevelTrace}
+	for range 100 {
+		kmipkit.EnableLogging(kmipkit.LevelTrace, slog.New(detailed))
+		time.Sleep(time.Millisecond)
+		kmipkit.EnableLogging(slog.LevelError, slog.New(brief))
+		time.Sleep(time.Millisecond)
+		kmipkit.DisableLogging()
+	}
+	close(stop)
+	all.Wait()
+	levels, text := others.take()
+	expect(t, len(levels) == 0, "lines for the default logger: "+text)
+	levels, text = brief.take()
+	expect(t, levels[slog.LevelDebug] == 0 && levels[slog.LevelInfo] == 0, "lines nobody asked for: "+text)
+	levels, _ = detailed.take()
+	expect(t, levels[slog.LevelDebug] > 0, "the lines asked for")
+}
+
+// turnsOff turns the logs off from inside a line, once another goroutine is
+// changing them too.
+type turnsOff struct {
+	lineHandler
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (h *turnsOff) Handle(context.Context, slog.Record) error {
+	h.once.Do(func() {
+		close(h.entered)
+		time.Sleep(200 * time.Millisecond)
+		kmipkit.DisableLogging()
+	})
+	return nil
+}
+
+func TestAHandlerTurnsTheLogsOffWhileAnotherGoroutineDoes(t *testing.T) {
+	handler := &turnsOff{lineHandler: lineHandler{level: kmipkit.LevelTrace}, entered: make(chan struct{})}
+	kmipkit.EnableLogging(kmipkit.LevelTrace, slog.New(handler))
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { connecting(stop); close(done) }()
+	go func() {
+		<-handler.entered
+		kmipkit.DisableLogging()
+		close(stop)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the two wait for each other")
+	}
+	_, on := kmipkit.LoggingLevel()
+	expect(t, !on, "off")
+}
+
+// TestAProcessEndsWithLinesInFlight runs this test again in processes of
+// their own, which end while the library gives lines to Go: nothing to turn
+// off first, as Go's runtime lasts as long as the process.
+func TestAProcessEndsWithLinesInFlight(t *testing.T) {
+	if os.Getenv("KMIPKIT_END_CHILD") != "" {
+		kmipkit.EnableLogging(kmipkit.LevelTrace, slog.New(&lineHandler{level: kmipkit.LevelTrace}))
+		for range 4 {
+			go connecting(nil)
+		}
+		time.Sleep(50 * time.Millisecond)
+		os.Exit(0)
+	}
+	for range 10 {
+		command := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		command.Env = append(os.Environ(), "KMIPKIT_END_CHILD=1")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, output)
+		}
+	}
 }

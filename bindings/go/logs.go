@@ -35,11 +35,23 @@ var logLevels = []struct {
 	{C.KMIP_LOG_ERROR, slog.LevelError},
 }
 
+// A destination is where the lines go since a call of EnableLogging.
+type destination struct {
+	// logger is the program's, or nil for the default one.
+	logger *slog.Logger
+	// level is what was asked for: a line in flight from before, more
+	// detailed, is not for this logger.
+	level slog.Level
+}
+
 var (
-	// logging is held while the logs are turned on or off.
+	// logging is held while the logs are turned on or off, but by a handler
+	// that does it while it is given a line: whoever holds it may be waiting
+	// for that line.
 	logging sync.Mutex
-	// logger is where the lines go: the program's, or the default if nil.
-	logger atomic.Pointer[slog.Logger]
+	// lines is the last destination. Turning the logs off leaves it: the
+	// lines in flight are still for it, and for no other logger.
+	lines atomic.Pointer[destination]
 )
 
 // EnableLogging turns the library's logs on: each line, from level up, goes
@@ -64,7 +76,11 @@ var (
 // objects.
 //
 // The handler is called from any goroutine or thread that is in a call,
-// while that call goes on: it must not use this package.
+// while that call goes on: of this package it may use EnableLogging and
+// DisableLogging, which then do not wait for the lines of other goroutines,
+// and nothing else. Otherwise, when EnableLogging returns, no line is being
+// given to the logger there was before; do not call it holding a lock that a
+// handler needs.
 func EnableLogging(level slog.Level, to *slog.Logger) {
 	number := uint32(C.KMIP_LOG_OFF)
 	for _, known := range logLevels {
@@ -73,36 +89,51 @@ func EnableLogging(level slog.Level, to *slog.Logger) {
 			break
 		}
 	}
-	logging.Lock()
-	defer logging.Unlock()
-	logger.Store(to)
+	if C.kmipkit_go_in_a_line() == 0 {
+		logging.Lock()
+		defer logging.Unlock()
+	}
+	if number != C.KMIP_LOG_OFF {
+		lines.Store(&destination{logger: to, level: levelInGo(number)})
+	}
 	C.kmipkit_go_log_set(C.uint32_t(number))
 }
 
 // DisableLogging turns the library's logs off, whoever turned them on. When
-// it returns, no line is being given to a logger any more.
+// it returns, no line is being given to a logger any more (unless a handler
+// calls it while it is given a line).
 func DisableLogging() { EnableLogging(math.MaxInt, nil) }
 
 // LoggingLevel is the level the library's logs are at now, whoever set it
 // (the program, or KMIPKIT_LOG); false if they are off.
 func LoggingLevel() (slog.Level, bool) {
 	now := uint32(C.kmip_log_level())
+	if now == C.KMIP_LOG_OFF {
+		return 0, false
+	}
+	return levelInGo(now), true
+}
+
+// levelInGo is the level of a line; what is more detailed than any known is
+// LevelTrace.
+func levelInGo(number uint32) slog.Level {
 	for _, known := range logLevels {
-		if known.library == now {
-			return known.level, true
+		if known.library == number {
+			return known.level
 		}
 	}
-	return 0, false
+	return LevelTrace
 }
 
 // hintInLine is what comes before the hint in the line of a failure.
 const hintInLine = "; hint: "
 
-// lineInGo is a line of the logs with the hint at its end, if it has one,
-// in the names of Go; the rest as it is: it may be the server's words.
-func lineInGo(line string) string {
-	at := strings.LastIndex(line, hintInLine)
-	if at < 0 {
+// lineInGo is the line of a failure with its hint, if it has one, in the
+// names of Go; the rest as it is: it may be the server's words. The first
+// "; hint: " of such a line is the library's: it escapes those of the server.
+func lineInGo(level slog.Level, line string) string {
+	at := strings.Index(line, hintInLine)
+	if level != slog.LevelError || at < 0 {
 		return line
 	}
 	return line[:at] + inGo(line[at:])
@@ -112,13 +143,16 @@ func lineInGo(line string) string {
 func goLog(number C.uint32_t, target, text *C.char) {
 	// A handler that panics does not cross into the library.
 	defer func() { _ = recover() }()
-	level := LevelTrace
-	for _, known := range logLevels {
-		if known.library == uint32(number) {
-			level = known.level
-		}
+	writeLine(levelInGo(uint32(number)), goText(target), goText(text))
+}
+
+// writeLine gives a line to the logger the lines are for.
+func writeLine(level slog.Level, target, text string) {
+	where := lines.Load()
+	if where == nil || level < where.level {
+		return
 	}
-	to := logger.Load()
+	to := where.logger
 	if to == nil {
 		to = slog.Default()
 	}
@@ -127,7 +161,7 @@ func goLog(number C.uint32_t, target, text *C.char) {
 		return
 	}
 	// No source: the line is the library's, not this function's.
-	record := slog.NewRecord(time.Now(), level, lineInGo(goText(text)), 0)
-	record.AddAttrs(slog.String("target", goText(target)))
+	record := slog.NewRecord(time.Now(), level, lineInGo(level, text), 0)
+	record.AddAttrs(slog.String("target", target))
 	_ = to.Handler().Handle(ctx, record)
 }

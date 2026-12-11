@@ -48,6 +48,9 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
  * KMIP_LOG_OFF, no function. */
 void kmipkit_go_log_set(uint32_t level);
 
+/* Whether the calling thread is in the middle of giving a line to Go. */
+int kmipkit_go_in_a_line(void);
+
 void kmipkit_go_log(void *context, uint32_t level, const char *target, const char *text);
 
 void kmipkit_go_trace(void *user, const kmip_event *event);
