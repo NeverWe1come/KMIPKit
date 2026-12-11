@@ -6,28 +6,35 @@
 //!
 //! It catches no signal: whoever runs it does, and sets `stop`.
 
+use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{env, fs};
 
+use crate::files;
 use crate::options::{self, Cli, Command};
+use crate::output::for_terminal;
 use crate::{Exit, LedgerFile, Progress, Remains, Transcript};
 
 /// Writes a line on the standard output. A reader that went away
 /// (`kmipkit-probe | head`) does not end the run before its files are
-/// written.
+/// written. What the server or a ledger says is in some: no character of it
+/// acts on the terminal ([`for_terminal`]).
 macro_rules! say {
     ($($text:tt)*) => {{
-        let _ = writeln!(io::stdout(), $($text)*);
+        let _ = writeln!(io::stdout(), "{}", for_terminal(&format!($($text)*)));
     }};
 }
 
 /// The same on the standard error, where the problems go.
 macro_rules! complain {
     ($($text:tt)*) => {{
-        let _ = writeln!(io::stderr(), "kmipkit-probe: {}", format_args!($($text)*));
+        let _ = writeln!(
+            io::stderr(),
+            "kmipkit-probe: {}",
+            for_terminal(&format!($($text)*))
+        );
     }};
 }
 
@@ -39,7 +46,7 @@ macro_rules! complain {
 /// report is written. The cleanup itself does not end: with `--cleanup`, the
 /// run under way is finished and the next ones are left for another time.
 pub fn run(arguments: impl IntoIterator<Item = String>, stop: &Arc<AtomicBool>) -> i32 {
-    let command = match options::parse(arguments, |name| env::var(name).ok()) {
+    let command = match options::parse(arguments, |name| std::env::var(name).ok()) {
         Ok(command) => command,
         Err(error) => {
             complain!("{error}");
@@ -64,16 +71,21 @@ pub fn run(arguments: impl IntoIterator<Item = String>, stop: &Arc<AtomicBool>) 
 }
 
 fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
-    fs::create_dir_all(&cli.out).map_err(|error| format!("{}: {error}", cli.out.display()))?;
+    // Everything that can fail here does before anything is asked of the
+    // server.
+    fs::create_dir_all(&cli.out).map_err(|error| at(&cli.out, &error))?;
     if let Some(path) = &cli.replay {
-        let text =
-            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let text = fs::read_to_string(path).map_err(|error| at(path, &error))?;
         cli.options.replay =
             Some(Transcript::parse(&text).map_err(|error| format!("{}: {error}", path.display()))?);
     }
+    let transcript = match &cli.transcript {
+        Some(path) => Some((path.as_path(), new_transcript(path)?)),
+        None => None,
+    };
     let run = cli.run.clone().unwrap_or_else(crate::new_run_id);
     cli.options.run_id = Some(run.clone());
-    cli.options.record = cli.transcript.is_some();
+    cli.options.record = transcript.is_some();
     if cli.options.replay.is_none() {
         cli.options.ledger = Some(cli.out.join(crate::ledger_file(&run)));
     }
@@ -82,7 +94,7 @@ fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
     let shown = io::stderr().is_terminal();
     if shown {
         cli.options.progress = Some(Progress::new(|number, what| {
-            let what: String = what.chars().filter(|c| !c.is_control()).take(60).collect();
+            let what: String = for_terminal(what).chars().take(60).collect();
             let _ = write!(io::stderr(), "\r  request {number}: {what:<60}");
         }));
     }
@@ -93,19 +105,6 @@ fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
         let _ = write!(io::stderr(), "\r{:<80}\r", "");
     }
 
-    let name = slug(&format!(
-        "{} {}",
-        probe
-            .identity
-            .server_name
-            .clone()
-            .or_else(|| probe.identity.vendor_identification.clone())
-            .unwrap_or_default(),
-        probe.identity.server_version.clone().unwrap_or_default()
-    ));
-    let write = |file: &Path, text: &str| {
-        fs::write(file, text).map_err(|error| format!("{}: {error}", file.display()))
-    };
     for finding in &probe.findings {
         say!("  {:<22} {}", finding.setting, finding.outcome.describe());
     }
@@ -122,75 +121,126 @@ fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
             }
         );
     }
-    if let Some(profile) = &probe.profile {
-        let path = cli.out.join(format!("{name}-profile.yaml"));
-        write(&path, profile)?;
-        say!("profile written to {}", path.display());
+    // Every file is written, whatever happens to another.
+    let mut written = files::create_numbered(
+        &cli.out,
+        &slug(&format!(
+            "{} {}",
+            cli.options
+                .product
+                .as_deref()
+                .or(probe.identity.name())
+                .unwrap_or_default(),
+            cli.options
+                .product_version
+                .as_deref()
+                .or(probe.identity.server_version.as_deref())
+                .unwrap_or_default()
+        )),
+        &[
+            ("-profile.yaml", probe.profile.as_deref()),
+            ("-report.md", Some(&probe.report)),
+        ],
+    );
+    if let (Some((path, mut file)), Some(transcript)) = (transcript, &probe.transcript) {
+        let result = file.write_all(transcript.text().as_bytes());
+        written.push((path.to_path_buf(), result));
     }
-    let path = cli.out.join(format!("{name}-report.md"));
-    write(&path, &probe.report)?;
-    say!("report written to {}", path.display());
-    if let (Some(path), Some(transcript)) = (&cli.transcript, &probe.transcript) {
-        write(path, &transcript.text())?;
-        say!("transcript written to {}", path.display());
-    }
-    if let Some(mismatch) = &probe.replay_mismatch {
-        complain!("the run differs from the transcript: {mismatch}");
-        return Ok(Exit::Failed);
+    let mut exit = probe.exit;
+    for (path, result) in written {
+        let name = path.to_string_lossy();
+        let what = match &cli.transcript {
+            Some(transcript) if *transcript == path => "transcript",
+            _ if name.ends_with(".yaml") => "profile",
+            _ => "report",
+        };
+        match result {
+            Ok(()) => say!("{what} written to {}", path.display()),
+            Err(error) => {
+                complain!("{}", at(&path, &error));
+                exit = Exit::Failed;
+            }
+        }
     }
     for problem in &probe.problems {
         complain!("{problem}");
     }
-    Ok(probe.exit)
+    if let Some(mismatch) = &probe.replay_mismatch {
+        complain!("the run differs from the transcript: {mismatch}");
+        exit = Exit::Failed;
+    }
+    Ok(exit)
 }
 
+/// An error about the file at `path`.
+fn at(path: &Path, error: &io::Error) -> String {
+    format!("{}: {error}", path.display())
+}
+
+/// The file of the transcript, made before the run: for its owner alone,
+/// and never over one that is there.
+fn new_transcript(path: &Path) -> Result<File, String> {
+    files::create_private(path).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => format!(
+            "--transcript {}: it is there already, and is not written over",
+            path.display()
+        ),
+        _ => format!("--transcript {}: {error}", path.display()),
+    })
+}
+
+/// Cleans up the run `--run` names, or every run with a ledger in `--out`
+/// that does not say it left nothing. What fails with one does not keep the
+/// others from their cleanup.
 fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
+    let mut exit = Exit::Done;
     let mut ledgers = Vec::new();
-    match &cli.run {
-        Some(run) => {
-            let path = cli.out.join(crate::ledger_file(run));
-            let file = path.exists().then_some(path.as_path());
-            let ledger = LedgerFile::to_clean(file, Some(run))?;
-            ledgers.push((path, ledger));
+    if let Some(run) = &cli.run {
+        fs::create_dir_all(&cli.out).map_err(|error| at(&cli.out, &error))?;
+        let path = cli.out.join(crate::ledger_file(run));
+        let path = path.symlink_metadata().is_ok().then_some(path);
+        let ledger = LedgerFile::to_clean(path.as_deref(), Some(run))?;
+        ledgers.push((path, ledger));
+    } else {
+        let paths = ledgers_in(&cli.out)?;
+        if paths.is_empty() {
+            return Err(format!(
+                "no ledger (kmipkit-probe-<run>.ledger) in {}, so nothing was cleaned up; --out \
+                 says where the run wrote it, and --run ID looks for the objects of a run \
+                 without it",
+                cli.out.display()
+            ));
         }
-        None => {
-            let entries = fs::read_dir(&cli.out)
-                .map_err(|error| format!("{}: {error}", cli.out.display()))?;
-            let mut paths: Vec<PathBuf> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| {
-                            name.starts_with("kmipkit-probe-") && name.ends_with(".ledger")
-                        })
-                })
-                .collect();
-            paths.sort();
-            for path in paths {
-                let ledger = LedgerFile::read(&path)?;
+        for path in paths {
+            let ledger = LedgerFile::read(&path).and_then(|ledger| {
+                let name = crate::ledger_file(&ledger.run);
+                if path.file_name().and_then(|name| name.to_str()) == Some(&name) {
+                    Ok(ledger)
+                } else {
+                    Err(format!(
+                        "{}: it is the ledger of the run {}, whose name is {name}",
+                        path.display(),
+                        ledger.run
+                    ))
+                }
+            });
+            match ledger {
                 // A run whose own cleanup ended with nothing left needs none.
-                if !ledger.clean {
-                    ledgers.push((path, ledger));
+                Ok(ledger) if ledger.clean => {}
+                Ok(ledger) => ledgers.push((Some(path), ledger)),
+                Err(why) => {
+                    complain!("{why}");
+                    exit = Exit::Failed;
                 }
             }
-            if ledgers.is_empty() {
-                say!(
-                    "kmipkit-probe: every ledger in {} says its run left nothing; --run ID looks again",
-                    cli.out.display()
-                );
-                return Ok(Exit::Done);
-            }
+        }
+        if ledgers.is_empty() && exit == Exit::Done {
+            say!(
+                "kmipkit-probe: every ledger in {} says its run left nothing; --run ID looks again",
+                cli.out.display()
+            );
         }
     }
-    if ledgers.is_empty() {
-        return Err(format!(
-            "no ledger (kmipkit-probe-<run>.ledger) in {}; --run ID names the run",
-            cli.out.display()
-        ));
-    }
-    let mut exit = Exit::Done;
     for (path, ledger) in ledgers {
         if stop.load(Ordering::SeqCst) {
             complain!(
@@ -203,13 +253,12 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
         say!(
             "kmipkit-probe: cleanup of run {} ({})",
             ledger.run,
-            path.display()
+            path.as_ref().map_or_else(
+                || "without its ledger".to_string(),
+                |path| path.display().to_string()
+            )
         );
-        let cleanup = crate::finish(
-            &cli.options,
-            &ledger,
-            path.exists().then_some(path.as_path()),
-        );
+        let cleanup = crate::finish(&cli.options, &ledger, path.as_deref());
         for checked in &cleanup.objects {
             say!(
                 "  object {} ({}): {}",
@@ -221,17 +270,37 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
         for problem in &cleanup.problems {
             complain!("{problem}");
         }
-        let report = cli
-            .out
-            .join(format!("kmipkit-probe-{}-cleanup.md", ledger.run));
-        fs::write(&report, &cleanup.report)
-            .map_err(|error| format!("{}: {error}", report.display()))?;
-        say!("report written to {}", report.display());
         if cleanup.exit != Exit::Done {
             exit = Exit::Failed;
         }
+        let name = format!("kmipkit-probe-{}-cleanup", ledger.run);
+        let texts = [(".md", Some(cleanup.report.as_str()))];
+        for (path, result) in files::create_numbered(&cli.out, &name, &texts) {
+            match result {
+                Ok(()) => say!("report written to {}", path.display()),
+                Err(error) => {
+                    complain!("{}", at(&path, &error));
+                    exit = Exit::Failed;
+                }
+            }
+        }
     }
     Ok(exit)
+}
+
+/// The ledgers in `directory`, by name.
+fn ledgers_in(directory: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = fs::read_dir(directory).map_err(|error| at(directory, &error))?;
+    let mut paths = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|error| at(directory, &error))?.path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        if name.is_some_and(|n| n.starts_with("kmipkit-probe-") && n.ends_with(".ledger")) {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
 }
 
 /// A file name from what the server says of itself: letters, digits, dots

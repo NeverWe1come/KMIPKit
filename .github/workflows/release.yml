@@ -625,7 +625,7 @@ jobs:
             "dist/$name/$program" --help > /dev/null
             transcripts=crates/kmipkit-probe/tests/transcripts
             mkdir -p "$RUNNER_TEMP/played"
-            "dist/$name/$program" --host localhost --vendor cosmian --run interop5300 --date 2026-12-10 \
+            "dist/$name/$program" --host localhost --vendor cosmian --run interop5300 --date 2026-12-11 \
               --replay "$transcripts/cosmian-kms-5.30.0.jsonl" --out "$RUNNER_TEMP/played"
             grep -q '^format: 1' "$RUNNER_TEMP/played/cosmian-kms-5.30.0-profile.yaml"
             [ -s "$RUNNER_TEMP/played/cosmian-kms-5.30.0-report.md" ]

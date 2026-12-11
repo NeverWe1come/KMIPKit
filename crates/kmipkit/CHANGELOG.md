@@ -34,6 +34,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   reads `KMIPKIT_LOG` for a program that wants to honour it
   ([diagnostics](../../docs/rust/diagnostics.md#the-librarys-logs)). It
   brings the crate `log`, which has no dependency of its own.
+- `TlsConfig::expected_server_name()`: the name
+  `TlsConfig::with_server_name` set.
 - `client::Sent` has the `operation` of the refused request, which
   `Sent::with_operation` sets: the one the message of the error names.
 

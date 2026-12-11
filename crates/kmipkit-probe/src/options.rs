@@ -11,7 +11,7 @@ use kmipkit::Version;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::transport::tls::TlsConfig;
 
-use crate::objects::{RUN_ID_RULE, is_run_id};
+use crate::ledger::{RUN_ID_RULE, is_run_id};
 use crate::{Channel, Options};
 
 /// One option: its flag, the placeholder of its value (empty for a switch)
@@ -131,14 +131,15 @@ pub const FLAGS: &[Flag] = &[
     flag(
         "out",
         "DIR",
-        "Where the profile, the report and the ledger are written. Default: the current \
-         directory.",
+        "Where the profile, the report and the ledger are written, never over a file that is \
+         there. Default: the current directory.",
     ),
     flag(
         "cleanup",
         "",
         "Do not measure: destroy the objects of earlier runs that the ledgers in --out list \
-         (or of the run --run names), and nothing else.",
+         (or of the run --run names), and nothing else. One the server does not say is the \
+         run's is not touched, and is said.",
     ),
     flag(
         "run",
@@ -149,8 +150,8 @@ pub const FLAGS: &[Flag] = &[
     flag(
         "transcript",
         "FILE",
-        "Also write every exchange to FILE (no credential, no key material), to play the run \
-         back without the server.",
+        "Also write every exchange to FILE, which must not be there (no credential, no key \
+         material), to play the run back without the server.",
     ),
     flag(
         "replay",
@@ -239,7 +240,22 @@ pub fn parse(
             })
             .filter(|value| !value.is_empty())
     };
-    if option("help").is_some() {
+    // A flag says yes; a variable says which. An empty one is not set.
+    let switch = |name: &str| -> Result<bool, String> {
+        let Some(value) = option(name) else {
+            return Ok(false);
+        };
+        match value.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => Ok(true),
+            "0" | "false" | "no" | "off" => Ok(false),
+            _ => Err(format!(
+                "KMIPKIT_PROBE_{} is {value:?}: a switch is 1, true, yes or on, or 0, false, no \
+                 or off",
+                name.replace('-', "_").to_uppercase()
+            )),
+        }
+    };
+    if switch("help")? {
         return Ok(Command::Help(usage()));
     }
     let host = option("host").ok_or("--host is required (--help lists the options)")?;
@@ -274,11 +290,16 @@ pub fn parse(
                 options.versions.push(version);
             }
         }
+        if options.versions.is_empty() {
+            return Err("--versions names no version".into());
+        }
     }
     let port = |name: &str, default: u16| -> Result<u16, String> {
         option(name).map_or(Ok(default), |port| {
             port.parse()
-                .map_err(|_| format!("--{name} {port}: a port is a number from 1 to 65535"))
+                .ok()
+                .filter(|port| *port != 0)
+                .ok_or_else(|| format!("--{name} {port}: a port is a number from 1 to 65535"))
         })
     };
     options.tls_port = port("tls-port", 5696)?;
@@ -312,7 +333,7 @@ pub fn parse(
     if let Some(ciphers) = option("cipher-list") {
         tls = tls.cipher_list(ciphers);
     }
-    if option("insecure").is_some() {
+    if switch("insecure")? {
         tls = tls.insecure_skip_verification();
     }
     options.tls = tls;
@@ -328,7 +349,7 @@ pub fn parse(
     }
     options.product = option("product");
     options.product_version = option("product-version");
-    options.read_only = option("read-only").is_some();
+    options.read_only = switch("read-only")?;
     if let Some(date) = option("date") {
         if !crate::is_date(&date) {
             return Err(format!("--date {date}: YYYY-MM-DD"));
@@ -342,7 +363,7 @@ pub fn parse(
         return Err(format!("--run {run}: {RUN_ID_RULE}"));
     }
     options.run_id = run.clone();
-    options.command = command(&option);
+    options.command = command(&option, options.read_only);
     let cli = Cli {
         out: PathBuf::from(option("out").unwrap_or_else(|| ".".into())),
         transcript: option("transcript").map(PathBuf::from),
@@ -350,9 +371,18 @@ pub fn parse(
         run,
         options,
     };
-    if option("cleanup").is_some() {
+    if switch("cleanup")? {
         if cli.options.read_only {
             return Err("--cleanup destroys objects: it cannot be --read-only".into());
+        }
+        // It would otherwise act on the server of --host, which somebody who
+        // asks for a transcript to be played back does not expect.
+        if cli.replay.is_some() || cli.transcript.is_some() {
+            return Err(
+                "--cleanup talks to the server, and writes a report: it cannot be with \
+                        --replay or --transcript"
+                    .into(),
+            );
         }
         return Ok(Command::Cleanup(cli));
     }
@@ -361,7 +391,7 @@ pub fn parse(
 
 /// The options that say what was measured, as a command line: no files and
 /// no secrets, so that the report can show it.
-fn command(option: &dyn Fn(&str) -> Option<String>) -> String {
+fn command(option: &dyn Fn(&str) -> Option<String>, read_only: bool) -> String {
     let shown = [
         "host",
         "transports",
@@ -379,7 +409,7 @@ fn command(option: &dyn Fn(&str) -> Option<String>) -> String {
             parts.push(format!("--{name} {value}"));
         }
     }
-    if option("read-only").is_some() {
+    if read_only {
         parts.push("--read-only".into());
     }
     parts.join(" ")
@@ -395,7 +425,8 @@ pub fn usage() -> String {
          Usage: kmipkit-probe --host HOST [options]\n\
          \x20      kmipkit-probe --host HOST --cleanup [--out DIR | --run ID] [options]\n\n\
          Every option can also be given in the environment: --tls-port is \
-         KMIPKIT_PROBE_TLS_PORT, --password is KMIPKIT_PROBE_PASSWORD.\n\n\
+         KMIPKIT_PROBE_TLS_PORT, --password is KMIPKIT_PROBE_PASSWORD. A switch is then 1, \
+         true, yes or on, or 0, false, no or off.\n\n\
          Exit code: 0 every setting was decided; 2 something needs a person (no value of a \
          setting works, or channels disagree); 1 the run could not be done, or left an object \
          that can still be used.\n\n",
@@ -439,6 +470,47 @@ mod tests {
         );
     }
 
+    /// A switch in the environment says which: `0` is not yes, and what is
+    /// neither is said before anything is done.
+    #[test]
+    fn switches_of_the_environment() {
+        let with = |switch: &'static str, value: &'static str| {
+            parse(args("--host kms"), move |name| {
+                (name == format!("KMIPKIT_PROBE_{switch}")).then(|| value.to_string())
+            })
+        };
+        for yes in ["1", "true", "Yes", "ON"] {
+            assert!(matches!(with("HELP", yes), Ok(Command::Help(_))), "{yes}");
+            assert!(matches!(with("CLEANUP", yes), Ok(Command::Cleanup(_))));
+            let Ok(Command::Probe(cli)) = with("READ_ONLY", yes) else {
+                panic!("a probe");
+            };
+            assert!(cli.options.read_only);
+        }
+        for no in ["0", "False", "no", "off", ""] {
+            for switch in ["HELP", "CLEANUP", "READ_ONLY", "INSECURE"] {
+                let Ok(Command::Probe(cli)) = with(switch, no) else {
+                    panic!("{switch}={no}");
+                };
+                assert!(!cli.options.read_only);
+                let tls = format!("{:?}", cli.options.tls);
+                assert_eq!(tls, format!("{:?}", with_no_switch()), "{switch}={no}");
+            }
+        }
+        for switch in ["HELP", "CLEANUP", "READ_ONLY", "INSECURE"] {
+            let error = with(switch, "nope").unwrap_err();
+            assert!(error.contains(switch) && error.contains("nope"), "{error}");
+        }
+    }
+
+    /// The TLS of a command line without any switch.
+    fn with_no_switch() -> TlsConfig {
+        let Ok(Command::Probe(cli)) = parse(args("--host kms"), |_| None) else {
+            panic!("a probe");
+        };
+        cli.options.tls
+    }
+
     #[test]
     fn the_password_is_never_in_the_command() {
         let command = parse(
@@ -461,6 +533,13 @@ mod tests {
         assert!(wrong("--host kms --versions 1.4").contains("2.0, 2.1 and 3.0"));
         assert!(wrong("--host kms --vendor acme").contains("vendor tables"));
         assert!(wrong("--host kms --cleanup --read-only").contains("--read-only"));
+        for with in ["--replay t.jsonl", "--transcript t.jsonl"] {
+            assert!(wrong(&format!("--host kms --cleanup {with}")).contains("--replay"));
+        }
+        assert!(wrong("--host kms --tls-port 0").contains("from 1 to 65535"));
+        assert!(wrong("--host kms --https-port 65536").contains("from 1 to 65535"));
+        assert!(wrong("--host kms --versions ,").contains("no version"));
+        assert!(wrong("--host kms --insecure=no").contains("no value"));
         assert!(wrong("--host kms --run a-b").contains("letters and digits"));
         assert!(wrong("--host kms --cert c.pem").contains("go together"));
         assert!(matches!(

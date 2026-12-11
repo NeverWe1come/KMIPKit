@@ -668,19 +668,24 @@ fn a_ledger_whose_identifiers_are_of_others() {
     let (server, _, certificates) = started(&[Deviation::ActiveKeys]);
     owned_by_others(&server, &certificates);
     let before = server.state().live();
-    let id = before[0].split(':').next().unwrap();
-    let (tls_port, https_port) = (server.tls_port, server.https_port);
-    for (ports, reason) in [
-        (format!("{tls_port} {https_port}"), "with another name"),
-        ("5696 9998".to_string(), "against another server"),
+    let here = ledger_of(
+        &server,
+        &format!(
+            "name kmipkit-probe-ab12cd34-1\n\
+             object kmipkit-probe-ab12cd34-1 SymmetricKey \"{}\"\n",
+            first_of(&before)
+        ),
+    );
+    let port = server.tls_port.to_string();
+    for (text, reason) in [
+        (here.clone(), "it has another name"),
+        (here.replace(&port, "5696"), "against another server"),
+        (here.replace("/kmip", "/other"), "against another server"),
+        (here.replace("localhost", "kms"), "against another server"),
     ] {
         let directory = Directory::new("of-others");
         let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
-        let text = format!(
-            "kmipkit-probe ledger 1\nrun ab12cd34\nserver {HOST} {ports}\n\
-             name kmipkit-probe-ab12cd34-1\nobject kmipkit-probe-ab12cd34-1 \"{id}\"\n"
-        );
-        fs::write(&ledger, &text).unwrap();
+        private(&ledger, &text);
         let output = command(&server, &certificates, &directory.0)
             .arg("--cleanup")
             .output()
@@ -732,4 +737,487 @@ fn no_ledger_no_object() {
             assert_eq!(text, "the ledger of a run that was killed");
         }
     }
+}
+
+/// The ledger of a run of the command killed against `server`, with `lines`
+/// after its header.
+fn ledger_of(server: &Deviant, lines: &str) -> String {
+    let (tls, https) = (server.tls_port, server.https_port);
+    format!(
+        "kmipkit-probe ledger 2\nrun ab12cd34\nserver {{\"host\":\"{HOST}\",\
+         \"https_path\":\"/kmip\",\"https_port\":{https},\"server_name\":\"localhost\",\
+         \"tls_port\":{tls}}}\n{lines}"
+    )
+}
+
+/// Writes `text` in the file `path`, its owner's alone, as a ledger is.
+fn private(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+/// `--cleanup` with `arguments` in `directory`: its exit code, and what it
+/// said on both outputs.
+fn cleaned(
+    server: &Deviant,
+    certificates: &Certificates,
+    directory: &Path,
+    arguments: &[&str],
+) -> (Option<i32>, String) {
+    let output = command(server, certificates, directory)
+        .arg("--cleanup")
+        .args(arguments)
+        .output()
+        .unwrap();
+    let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
+    said.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code(), said)
+}
+
+/// The identifier of the first object of `before` ([`FakeServer::live`]).
+fn first_of(before: &[String]) -> String {
+    before[0].split(':').next().unwrap().to_string()
+}
+
+/// The answer to a request that makes an object names one that was there
+/// before: only its Name and its type are asked for. It is not activated,
+/// certified, read, revoked or destroyed, and the run says it is not its
+/// own. The object really made is found by its name where the server looks
+/// by it.
+#[test]
+fn an_answer_that_names_an_object_of_others() {
+    for deviation in [
+        Deviation::CreateNamesAnother,
+        Deviation::KeyPairNamesAnother,
+        Deviation::CertifyNamesAnother,
+    ] {
+        for nameless in [false, true] {
+            let mut deviations = Deviation::COSMIAN.to_vec();
+            deviations.push(deviation);
+            if nameless {
+                deviations.push(Deviation::LocateIgnoresNames);
+            }
+            let (server, mut options, certificates) = started(&deviations);
+            owned_by_others(&server, &certificates);
+            let before = server.state().live();
+            options.vendor = Some("cosmian".into());
+            let probe = kmipkit_probe::run(&options);
+            let what = format!("{deviation:?}, {nameless}: {}", probe.report);
+            assert!(server.untouched(&before), "{what}");
+            let id = first_of(&before);
+            for operation in [Operation::Activate, Operation::Certify, Operation::Get] {
+                let asked = server.asked_for(operation);
+                assert!(!asked.contains(&id), "{operation:?}, {what}");
+            }
+            assert!(
+                probe.objects.iter().all(|object| object.made.id != id),
+                "{what}"
+            );
+            let left = server.state().live().len() - before.len();
+            if left > 0 {
+                assert_eq!(probe.exit, Exit::Failed, "{what}");
+                assert!(!probe.lost.is_empty(), "{what}");
+            }
+            assert!(what.contains("another object's"), "{what}");
+        }
+    }
+}
+
+/// `--cleanup` destroys what the ledger lists only if the server says now
+/// that it has the name the ledger has: not when the server refuses to say
+/// it, nor when the object has none, nor when it is another kind of object.
+#[test]
+fn a_ledger_whose_objects_cannot_be_proved() {
+    let name = "kmipkit-probe-ab12cd34-1";
+    for (how, deviations, named, kind) in [
+        (
+            "refused",
+            vec![Deviation::NamesRefused],
+            name,
+            "SymmetricKey",
+        ),
+        ("no-name", vec![], "", "SymmetricKey"),
+        ("no-name-certificate", vec![], "", "Certificate"),
+        ("another-type", vec![], name, "PrivateKey"),
+    ] {
+        let (server, _, certificates) = started(&deviations);
+        server.create(&certificates, &[named]);
+        let before = server.state().live();
+        let id = first_of(&before);
+        let directory = Directory::new(&format!("unproved-{how}"));
+        let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        let text = ledger_of(
+            &server,
+            &format!(
+                "name kmipkit-probe-ab12cd34-1\n\
+                 object kmipkit-probe-ab12cd34-1 {kind} \"{id}\"\n"
+            ),
+        );
+        private(&ledger, &text);
+        let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+        assert!(server.untouched(&before), "{said}");
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("kmipkit-probe-ab12cd34-1"), "{said}");
+        assert!(said.contains("not touched"), "{said}");
+    }
+}
+
+/// The server does not destroy the key, does not give it (it cannot be
+/// exported) and says no State: the key is there and can be used, which is
+/// not the record of a destroyed one.
+#[test]
+fn a_key_that_was_not_destroyed_is_left() {
+    let (server, options, _) = started(&[
+        Deviation::ReadableAttributes,
+        Deviation::DestroyRefused,
+        Deviation::GetRefused,
+        Deviation::NoStates,
+    ]);
+    let probe = kmipkit_probe::run(&options);
+    assert_eq!(server.state().stored(), 1);
+    let remains = &probe.objects[0].remains;
+    assert!(matches!(remains, Remains::Left(_)), "{remains:?}");
+    assert_eq!(probe.exit, Exit::Failed);
+}
+
+/// A directory without a ledger: nothing was cleaned up, and the command
+/// does not say it was.
+#[test]
+fn a_cleanup_without_a_ledger() {
+    let (server, _, certificates) = started(&[]);
+    let directory = Directory::new("no-ledger");
+    let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("no ledger"), "{said}");
+}
+
+/// Four runs left an object, and the ledger of one is not one: that does not
+/// keep the others from their cleanup, and the command says it failed.
+#[test]
+fn a_ledger_that_fails_does_not_stop_the_others() {
+    let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+    let directory = Directory::new("several");
+    let runs = ["aa", "bb", "cc", "dd"];
+    for run in runs {
+        server.create(&certificates, &[&format!("kmipkit-probe-{run}-1")]);
+        let text = ledger_of(&server, &format!("name kmipkit-probe-{run}-1\n"));
+        let text = match run {
+            "aa" => "not a ledger".to_string(),
+            _ => text.replace("ab12cd34", run),
+        };
+        let name = format!("kmipkit-probe-{run}.ledger");
+        private(&directory.0.join(name), &text);
+    }
+    // A report that is there, which is not written over.
+    let report = directory.0.join("kmipkit-probe-bb-cleanup.md");
+    fs::write(&report, "of before").unwrap();
+    let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+    assert_eq!(fs::read_to_string(&report).unwrap(), "of before");
+    assert!(
+        report
+            .with_file_name("kmipkit-probe-bb-cleanup-2.md")
+            .exists()
+    );
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("not a ledger"), "{said}");
+    let live = server.state().live();
+    assert_eq!(live.len(), 1, "{said}");
+    assert!(live[0].contains("kmipkit-probe-aa-1"), "{live:?}");
+}
+
+/// `--run` and a directory that is not there yet: it is made, for the
+/// report.
+#[test]
+fn a_cleanup_of_a_run_in_a_new_directory() {
+    let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+    server.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
+    let directory = Directory::new("new");
+    let out = directory.0.join("a").join("b");
+    let out = out.to_str().unwrap();
+    let arguments = ["--run", "ab12cd34", "--out", out];
+    let (code, said) = cleaned(&server, &certificates, &directory.0, &arguments);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(server.state().stored(), 0);
+    assert!(
+        Path::new(out)
+            .join("kmipkit-probe-ab12cd34-cleanup.md")
+            .exists()
+    );
+}
+
+/// Two runs in one directory: the profile and the report of the first are
+/// as they were.
+#[test]
+fn a_second_run_keeps_the_files_of_the_first() {
+    let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+    let directory = Directory::new("twice");
+    let files = || {
+        let mut files: Vec<(String, String)> = fs::read_dir(&directory.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let name = path.to_string_lossy().into_owned();
+                name.ends_with(".md") || name.ends_with(".yaml")
+            })
+            .map(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, fs::read_to_string(path).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let run = |id: &str| {
+        let output = command(&server, &certificates, &directory.0)
+            .args(["--read-only", "--run", id, "--product-version", "5.30.0"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{said}");
+    };
+    run("first");
+    let first = files();
+    assert_eq!(first.len(), 2);
+    run("second");
+    let both = files();
+    assert_eq!(both.len(), 4);
+    for file in &first {
+        assert!(both.contains(file), "{}", file.0);
+    }
+    let names: Vec<&str> = both.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "cosmian-kms-5.30.0-2-profile.yaml",
+            "cosmian-kms-5.30.0-2-report.md",
+            "cosmian-kms-5.30.0-profile.yaml",
+            "cosmian-kms-5.30.0-report.md",
+        ]
+    );
+}
+
+/// A run killed at a server that reads JSON only in forms that are not the
+/// standard's: its cleanup reaches it.
+#[test]
+fn a_cleanup_where_the_standard_forms_are_not_read() {
+    let (server, _, certificates) = started(&[
+        Deviation::TagsInHexadecimal,
+        Deviation::StructureTypes,
+        Deviation::ReadableAttributes,
+    ]);
+    let directory = Directory::new("json-only");
+    server.lose(Operation::Get, Fault::Hold);
+    let json = ["--transports", "json-https"];
+    let mut child = command(&server, &certificates, &directory.0)
+        .args(json)
+        .spawn()
+        .unwrap();
+    // Killed once its key is there.
+    let start = Instant::now();
+    while server.state().stored() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(60), "no key");
+        thread::sleep(Duration::from_millis(2));
+    }
+    thread::sleep(Duration::from_millis(5));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let (code, said) = cleaned(&server, &certificates, &directory.0, &json);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(server.state().stored(), 0);
+}
+
+/// The reports cannot be written: every run is cleaned up, and the command
+/// says it failed.
+#[cfg(unix)]
+#[test]
+fn a_report_that_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+    let directory = Directory::new("read-only-directory");
+    // Where the certificates of the command are.
+    let files = Directory::new("read-only-files");
+    for run in ["aa", "bb"] {
+        server.create(&certificates, &[&format!("kmipkit-probe-{run}-1")]);
+        let text = ledger_of(&server, &format!("name kmipkit-probe-{run}-1\n"));
+        let name = format!("kmipkit-probe-{run}.ledger");
+        private(&directory.0.join(name), &text.replace("ab12cd34", run));
+    }
+    let mode = |mode| fs::set_permissions(&directory.0, fs::Permissions::from_mode(mode));
+    mode(0o500).unwrap();
+    let out = directory.0.to_str().unwrap();
+    let (code, said) = cleaned(&server, &certificates, &files.0, &["--out", out]);
+    mode(0o700).unwrap();
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(server.state().stored(), 0, "{said}");
+    assert!(said.contains("-cleanup.md"), "{said}");
+}
+
+/// A ledger that others can write, or that is not where its run wrote it, is
+/// not read.
+#[test]
+fn a_ledger_that_is_not_as_its_run_left_it() {
+    let (server, _, certificates) = started(&[]);
+    let text = ledger_of(&server, "name kmipkit-probe-ab12cd34-1\n");
+    let directory = Directory::new("renamed");
+    let ledger = directory.0.join("kmipkit-probe-other.ledger");
+    private(&ledger, &text);
+    let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("the ledger of the run ab12cd34"), "{said}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let own = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        fs::rename(&ledger, &own).unwrap();
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o666)).unwrap();
+        for arguments in [&[] as &[&str], &["--run", "ab12cd34"]] {
+            let (code, said) = cleaned(&server, &certificates, &directory.0, arguments);
+            assert_eq!(code, Some(1), "{said}");
+            assert!(said.contains("others than its owner"), "{said}");
+        }
+    }
+    assert!(!server.operations().contains(&Operation::Locate));
+}
+
+/// The certificates of a run that was killed at a server that keeps no name
+/// of them, as Cosmian KMS does not: each is proved by the subject the probe
+/// gave it. One with the subject of another is not touched.
+#[test]
+fn a_cleanup_of_certificates_without_names() {
+    for swapped in [false, true] {
+        let (server, _, certificates) = started(Deviation::COSMIAN);
+        owned_by_others(&server, &certificates);
+        let before = server.state().live();
+        let directory = Directory::new(&format!("certificates-{swapped}"));
+        // Killed at the first Destroy of its cleanup.
+        server.lose(Operation::Destroy, Fault::Hold);
+        let mut child = command(&server, &certificates, &directory.0)
+            .args(["--vendor", "cosmian", "--run", "ab12cd34"])
+            .spawn()
+            .unwrap();
+        until_lost(&server, &mut child);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        if swapped {
+            let text = fs::read_to_string(&ledger).unwrap();
+            // The identifiers of the two certificates, exchanged.
+            let id = |n: usize| {
+                let start = format!("object kmipkit-probe-ab12cd34-{n} Certificate ");
+                let mut lines = text.lines();
+                lines.find_map(|line| line.strip_prefix(&start)).unwrap()
+            };
+            let (first, second) = (id(4), id(6));
+            let text = text.replace(first, "FIRST").replace(second, first);
+            private(&ledger, &text.replace("FIRST", second));
+        }
+        let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+        assert!(server.untouched(&before), "{said}");
+        let left = server.state().live().len() - before.len();
+        if swapped {
+            assert_eq!((code, left), (Some(1), 2), "{said}");
+            assert!(said.contains("not the subject the probe gives"), "{said}");
+        } else {
+            assert_eq!((code, left), (Some(0), 0), "{said}");
+        }
+    }
+}
+
+/// Every answer is about another object than its request (the server acts on
+/// the one that was named): the client refuses each, so what an answer says
+/// of another object is never taken for what the server says of the probe's.
+#[test]
+fn an_answer_about_another_object() {
+    let certificates = Certificates::new();
+    let server = servers::serve_other_identifier(&certificates);
+    let mut options = Options::new(HOST);
+    options.tls_port = server.port;
+    options.channels = vec![kmipkit_probe::Channel::TtlvTls];
+    options.tls = tls(&certificates);
+    options.run_id = Some("ab12cd34".into());
+    let probe = kmipkit_probe::run(&options);
+    let asked = |what: &str| {
+        let line = probe.report.lines().find(|line| line.contains(what));
+        line.unwrap_or_else(|| panic!("{what}: {}", probe.report))
+    };
+    for what in [
+        "Get Attributes (the object Create answered",
+        "Get Attributes (the probe's own key",
+        "| Destroy (",
+    ] {
+        let line = asked(what);
+        assert!(
+            line.contains("the server's answer is about the object"),
+            "{line}"
+        );
+    }
+    // It is gone because the server then says so, not for that answer.
+    assert_eq!(probe.objects[0].remains, Remains::Nothing);
+    assert_eq!(server.state.lock().unwrap().stored(), 0);
+}
+
+/// The run is told to stop while the items of the vendor are measured: what
+/// was not measured is not said to fail, and no name is asked for after.
+#[test]
+fn a_run_stopped_while_it_certifies() {
+    let (server, mut options, certificates) = started(Deviation::COSMIAN);
+    owned_by_others(&server, &certificates);
+    let before = server.state().live();
+    let stop = Arc::new(AtomicBool::new(false));
+    options.stop = Some(Arc::clone(&stop));
+    options.vendor = Some("cosmian".into());
+    let directory = Directory::new("certifies");
+    let ledger = directory.0.join("a.ledger");
+    options.ledger = Some(ledger.clone());
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    options.progress = Some(Progress::new(move |_, what| {
+        if what.starts_with("Certify") && count.fetch_add(1, Ordering::SeqCst) == 1 {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }));
+    let probe = kmipkit_probe::run(&options);
+    assert_eq!(server.state().live(), before, "{}", probe.report);
+    let outcome = outcome(&probe, "extension_names");
+    assert!(matches!(outcome, Outcome::NotProbed(_)), "{outcome:?}");
+    // The key, the pair, the control and the one it was about to ask for.
+    let text = fs::read_to_string(&ledger).unwrap();
+    assert_eq!(text.matches("\nname ").count(), 5, "{text}");
+    assert!(text.ends_with("clean\n"), "{text}");
+}
+
+/// The transcript of a run is its owner's alone, and is not written over
+/// another file.
+#[test]
+fn a_transcript_is_a_new_file() {
+    let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+    let directory = Directory::new("transcript");
+    let path = directory.0.join("t.jsonl");
+    let run = || {
+        command(&server, &certificates, &directory.0)
+            .args(["--read-only", "--transcript", path.to_str().unwrap()])
+            .output()
+            .unwrap()
+    };
+    let output = run();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.lines().count() > 10);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let asked = server.operations().len();
+    let output = run();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(said.contains("is there already"), "{said}");
+    assert_eq!(server.operations().len(), asked);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }

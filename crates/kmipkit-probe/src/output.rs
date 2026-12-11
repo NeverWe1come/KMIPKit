@@ -20,6 +20,11 @@ use crate::{Exit, Finding, Identity, Options, State};
 /// The version of the probe, in what it writes.
 const PROBE: &str = concat!("kmipkit-probe ", env!("CARGO_PKG_VERSION"));
 
+/// The most characters of a text of the server in a profile: a name, and a
+/// line of what was found.
+const MAX_NAME: usize = 100;
+const MAX_LINE: usize = 300;
+
 /// The most request numbers a note lists.
 const MAX_NUMBERS: usize = 12;
 
@@ -51,11 +56,9 @@ pub(crate) fn profile(
     let product = options
         .product
         .clone()
-        .or_else(|| identity.server_name.clone())
-        .or_else(|| identity.product_name.clone())
-        .or_else(|| identity.vendor_identification.clone())
+        .or_else(|| identity.name().map(str::to_string))
         .ok_or("the server did not say its name in its answer to Query; give it with --product")?;
-    let product = one_line(&product);
+    let product = cut(&one_line(&product), MAX_NAME);
     if !product.chars().any(|c| c.is_ascii_alphanumeric()) {
         return Err(format!(
             "the product's name {product:?} has no ASCII letter or digit; give one with --product"
@@ -87,9 +90,13 @@ pub(crate) fn profile(
     if let Some(vendor) = &options.vendor {
         let _ = writeln!(yaml, "vendor: {}", vendor.to_lowercase());
     }
+    // What it identifies is compared with what the server says: a name that
+    // is not written as it is identifies nothing.
+    let exact = |text: &str| one_line(text) == text && text.chars().count() <= MAX_NAME;
     if let Some(vendor_identification) = &identity.vendor_identification
-        && !vendor_identification.is_empty()
         && options.product.is_none()
+        && exact(vendor_identification)
+        && identity.server_name.as_deref().is_none_or(exact)
     {
         yaml.push_str("identifies:\n");
         let _ = writeln!(
@@ -97,9 +104,7 @@ pub(crate) fn profile(
             "  vendor_identification: {}",
             quoted(vendor_identification)
         );
-        if let Some(name) = &identity.server_name
-            && !name.is_empty()
-        {
+        if let Some(name) = &identity.server_name {
             let _ = writeln!(yaml, "  server_name: {}", quoted(name));
         }
         yaml.push_str("  version_from: server_version\n");
@@ -196,7 +201,7 @@ fn reason(knob: Knob, finding: &Finding, session: &Session) -> String {
                     _ => true,
                 })
                 .take(4)
-                .cloned()
+                .map(|line| cut(line, MAX_LINE))
                 .collect();
             text.push_str(&shown.join("; "));
             text.push('.');
@@ -213,7 +218,7 @@ fn reason(knob: Knob, finding: &Finding, session: &Session) -> String {
                 .iter()
                 .filter(|line| line.contains(": needs "))
                 .take(3)
-                .cloned()
+                .map(|line| cut(line, MAX_LINE))
                 .collect();
             text.push_str(&examples.join("; "));
             // An example: the same request in both forms, answered
@@ -289,13 +294,49 @@ fn is_version(text: &str) -> bool {
         })
 }
 
+/// Whether `c` breaks a line, or changes how the rest of a text is shown:
+/// a control character, a line or paragraph separator, or one that changes
+/// the direction of the text (what is read would not be what is there).
+fn acts(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}' | '\u{2029}' | '\u{061C}' | '\u{200E}' | '\u{200F}'
+                | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// `text` for a terminal: on one line, and nothing in it acts on the
+/// terminal; what would is written as Rust escapes it (`\u{1b}`).
+pub(crate) fn for_terminal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if acts(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// `text` on one line, without control characters.
 fn one_line(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if acts(c) { ' ' } else { c })
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// `text`, at most `most` characters of it.
+fn cut(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(most).collect();
+    cut.push('…');
+    cut
 }
 
 /// `text` as a double-quoted YAML scalar.
@@ -327,7 +368,7 @@ pub(crate) fn escape(text: &str, max: usize) -> String {
             break;
         }
         match c {
-            c if c.is_control() => out.push(' '),
+            c if acts(c) => out.push(' '),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '&' => out.push_str("&amp;"),
@@ -362,17 +403,12 @@ pub(crate) struct Run<'a> {
 pub(crate) fn report(run: &Run<'_>) -> String {
     let mut md = String::new();
     let identity = run.identity;
-    let name = identity
-        .server_name
-        .clone()
-        .or_else(|| identity.product_name.clone())
-        .or_else(|| identity.vendor_identification.clone())
-        .unwrap_or_else(|| "a KMIP server".into());
+    let name = identity.name().unwrap_or("a KMIP server");
     let version = identity.server_version.clone().unwrap_or_default();
     let _ = writeln!(
         md,
         "# What {} {} needs beyond KMIP\n",
-        escape(&name, 80),
+        escape(name, 80),
         escape(&version, 40)
     );
     let _ = writeln!(
@@ -388,7 +424,8 @@ pub(crate) fn report(run: &Run<'_>) -> String {
         if run.options.command.is_empty() {
             "By a program, through the library".to_string()
         } else {
-            format!("Command: `{}`", run.options.command.replace('`', "'"))
+            let command = one_line(&run.options.command).replace('`', "'");
+            format!("Command: `{command}`")
         }
     );
     let _ = writeln!(
@@ -750,4 +787,23 @@ pub(crate) fn refused_cleanup_report(run: &str, why: &str) -> String {
         escape(run, 40),
         escape(why, 600)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A text of the server acts neither on a terminal nor on a line of the
+    /// profile or the report.
+    #[test]
+    fn a_text_of_the_server_is_only_text() {
+        let text = "a\u{1b}[2Jb\u{2028}c\u{202e}d\ne";
+        let shown = for_terminal(text);
+        assert_eq!(shown, "a\\u{1b}[2Jb\\u{2028}c\\u{202e}d\\u{a}e");
+        assert_eq!(for_terminal("what it is: “x”"), "what it is: “x”");
+        assert_eq!(one_line(text), "a [2Jb c d e");
+        assert!(!escape(text, 100).chars().any(acts));
+        assert_eq!(cut("abc", 3), "abc");
+        assert_eq!(cut("abcd", 3), "abc…");
+    }
 }

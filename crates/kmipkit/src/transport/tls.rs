@@ -264,6 +264,12 @@ impl TlsConfig {
         self
     }
 
+    /// The name given to [`server_name`](TlsConfig::server_name), if one
+    /// was.
+    pub fn expected_server_name(&self) -> Option<&str> {
+        self.server_name.as_deref()
+    }
+
     /// Accepts any server certificate. The connection is then encrypted but
     /// not authenticated: anyone able to intercept it can read and change
     /// every message. Only for tests against servers with throwaway

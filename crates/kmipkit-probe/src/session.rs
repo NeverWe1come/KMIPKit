@@ -2,19 +2,20 @@
 //! request sent on them, numbered: the number is what a profile's note and
 //! the report give as the evidence of what was decided.
 
-use std::collections::BTreeMap;
+use std::any::Any;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kmipkit::client::{CallOptions, Settings};
 use kmipkit::protocol::credential::Credential;
-use kmipkit::protocol::operations::Operation;
+use kmipkit::protocol::operations::{LocateResponse, Operation};
 use kmipkit::spec::ResultReason;
 use kmipkit::transport;
 use kmipkit::vendors::Vendor;
 use kmipkit::{Client, Error, Version};
 
-use crate::wire::{Channel, Link};
+use crate::wire::{Channel, Link, without_quotes};
 
 /// What the server made of one request, as far as the probe cares.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,10 +141,11 @@ fn is_closed(kind: std::io::ErrorKind) -> bool {
 /// What the client's error says, and its technical detail: a report says
 /// where in the answer the problem is.
 fn with_detail(error: &Error) -> String {
-    match error.detail() {
+    let said = match error.detail() {
         Some(detail) => format!("{error} ({detail})"),
         None => error.to_string(),
-    }
+    };
+    without_quotes("", &said)
 }
 
 /// What is called before each request of the measuring, with its number and
@@ -187,6 +189,8 @@ pub(crate) struct Session {
     vendor: Option<&'static Vendor>,
     clients: BTreeMap<(Channel, Version), Client>,
     pub log: Vec<Logged>,
+    /// Every identifier a *Locate* gave.
+    seen: HashSet<String>,
     stop: Option<Arc<AtomicBool>>,
     progress: Option<Progress>,
     interrupted: bool,
@@ -206,6 +210,7 @@ impl Session {
             vendor,
             clients: BTreeMap::new(),
             log: Vec::new(),
+            seen: HashSet::new(),
             stop,
             progress,
             interrupted: false,
@@ -221,6 +226,20 @@ impl Session {
             self.interrupted = stop.load(Ordering::SeqCst);
         }
         self.interrupted
+    }
+
+    /// Whether *Locate* has given the identifier `id`: an object made after
+    /// that does not have it.
+    pub fn has_seen(&self, id: &str) -> bool {
+        self.seen.contains(id)
+    }
+
+    /// Keeps the identifiers of `response`, if it is one to *Locate*.
+    fn see(&mut self, response: &dyn Any) {
+        if let Some(found) = response.downcast_ref::<LocateResponse>() {
+            let given = found.unique_identifiers.iter().map(ToString::to_string);
+            self.seen.extend(given);
+        }
     }
 
     fn tell(&self, number: usize, what: &str) {
@@ -242,7 +261,7 @@ impl Session {
     /// error. `what` and `forms` are for the report. Unless `cleanup`, no
     /// request leaves once the run was told to stop.
     #[allow(clippy::too_many_arguments)]
-    pub fn send<O: Operation>(
+    pub fn send<O: Operation<Response: 'static>>(
         &mut self,
         channel: Channel,
         version: Version,
@@ -263,6 +282,9 @@ impl Session {
         } else {
             self.exchange(channel, version, request, settings)
         };
+        if let Ok(response) = &result {
+            self.see(response);
+        }
         let answer = match &result {
             Ok(_) => Answer::Done,
             Err(error) => answer_of(error),
@@ -281,7 +303,7 @@ impl Session {
     /// Sends `first` and `second` in one message, as [`send`](Session::send)
     /// sends one request: the answer to the second.
     #[allow(clippy::too_many_arguments)]
-    pub fn send_pair<A: Operation, B: Operation>(
+    pub fn send_pair<A: Operation<Response: 'static>, B: Operation>(
         &mut self,
         channel: Channel,
         version: Version,
@@ -298,12 +320,18 @@ impl Session {
                 "the run was interrupted".into(),
             )))
         } else {
-            self.client(channel, version).and_then(|client| {
+            let sent = self.client(channel, version).and_then(|client| {
                 let mut batch = client.batch().settings(settings);
-                batch.add(first)?;
-                let receipt = batch.add(second)?;
+                let one = batch.add(first)?;
+                let other = batch.add(second)?;
                 let results = batch.send()?;
-                results.get(&receipt)
+                Ok((results.get(&one), results.get(&other)))
+            });
+            sent.and_then(|(one, other)| {
+                if let Ok(response) = &one {
+                    self.see(response);
+                }
+                other
             })
         };
         if let Err(error) = &result

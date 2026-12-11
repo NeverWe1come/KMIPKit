@@ -1,6 +1,8 @@
 //! A minimal KMIP server for tests, written with the same `protocol` types
 //! as the client: it keeps objects in memory, each with its attributes and
-//! its state, and answers Create (of symmetric keys), Register, Get, Get
+//! its state, and answers Create (of symmetric keys), Create Key Pair (whose
+//! keys are not real ones), Certify (a certificate nobody could verify, with
+//! the subject of Cosmian's *Certificate Attributes*), Register, Get, Get
 //! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
 //! Delete Attribute, Encrypt, Decrypt, Discover Versions and Query. Any
 //! other operation is refused with *Operation Not Supported*.
@@ -56,10 +58,11 @@ use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
 };
-use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
     ActivateRequest, ActivateResponse, AddAttributeRequest, AddAttributeResponse,
-    AttributeReference, CreateRequest, CreateResponse, Data, DecryptRequest, DecryptResponse,
+    AttributeReference, CertifyRequest, CertifyResponse, CreateKeyPairRequest,
+    CreateKeyPairResponse, CreateRequest, CreateResponse, Data, DecryptRequest, DecryptResponse,
     DeleteAttributeRequest, DeleteAttributeResponse, DestroyRequest, DestroyResponse,
     DiscoverVersionsRequest, DiscoverVersionsResponse, EncryptRequest, EncryptResponse,
     GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse, LocateRequest,
@@ -69,8 +72,8 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec::{
-    BatchErrorContinuationOption, CryptographicAlgorithm, Operation, QueryFunction, ResultReason,
-    ResultStatus, RevocationReasonCode, State, Tag,
+    BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, Operation,
+    QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, TagId, Ttlv, Value};
@@ -110,6 +113,16 @@ pub struct FakeServer {
     /// Whether it refuses *Get Attributes* when the *Name* is asked for.
     /// False by default.
     pub refuses_names: bool,
+    /// The operation that makes objects whose answer names another object
+    /// instead: the oldest the server has. None by default.
+    pub misnames: Option<Operation>,
+    /// Whether the *Name* of a certificate is kept. True by default; Cosmian
+    /// KMS 5.30.0 keeps none.
+    pub names_certificates: bool,
+    /// The operations it refuses (*Permission Denied*), whatever the object.
+    pub refuses: Vec<Operation>,
+    /// Whether it says the *State* of an object. True by default.
+    pub says_states: bool,
     objects: HashMap<String, Stored>,
     /// How many objects were made (created or registered): each one's
     /// identifier, and the byte the key of a created one repeats.
@@ -188,6 +201,10 @@ impl FakeServer {
             active_keys: false,
             locates_names: NameSearch::Exact,
             refuses_names: false,
+            misnames: None,
+            names_certificates: true,
+            refuses: Vec::new(),
+            says_states: true,
             objects: HashMap::new(),
             created: 0,
             placeholder: None,
@@ -284,7 +301,13 @@ impl FakeServer {
     fn result(&mut self, item: &RequestBatchItem, version: Version) -> ResponseBatchItem {
         let fields = &item.payload;
         let payload = match item.operation.known() {
+            Some(operation) if self.refuses.contains(&operation) => Err((
+                ResultReason::PermissionDenied,
+                format!("{operation:?} is not for you"),
+            )),
             Some(Operation::Create) => self.create(fields, version),
+            Some(Operation::CreateKeyPair) => self.create_key_pair(fields, version),
+            Some(Operation::Certify) => self.certify(fields, version),
             Some(Operation::Register) => self.register(fields, version),
             Some(Operation::Get) => self.get(fields, version),
             Some(Operation::GetAttributes) => self.get_attributes(fields, version),
@@ -329,9 +352,96 @@ impl FakeServer {
         let key = vec![(self.created + 1).to_le_bytes()[0]; length as usize / 8];
         let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
         let id = self.store(ManagedObject::SymmetricKey(key), request.attributes);
+        let id = self.named_for(Operation::Create, id);
         let response = CreateResponse {
             object_type: request.object_type,
             unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// The identifier the answer of `operation`, which made the object `id`,
+    /// gives: that one, unless told otherwise ([`FakeServer::misnames`]).
+    fn named_for(&self, operation: Operation, id: String) -> String {
+        if self.misnames != Some(operation) {
+            return id;
+        }
+        let oldest = self.objects.iter().min_by_key(|(_, stored)| stored.number);
+        oldest.map_or(id, |(oldest, _)| oldest.clone())
+    }
+
+    /// Two keys that are not a pair nor of any algorithm: what a test looks
+    /// at is their attributes.
+    fn create_key_pair(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = CreateKeyPairRequest::decode(fields, version).map_err(invalid)?;
+        let mut ids = Vec::new();
+        for (own, private) in [
+            (request.private_key_attributes, true),
+            (request.public_key_attributes, false),
+        ] {
+            let mut attributes = request.common_attributes.clone().unwrap_or_default();
+            attributes.extend(own.unwrap_or_default());
+            let key = KeyBlock::raw(vec![9; 32], CryptographicAlgorithm::Rsa, 2048);
+            let object = if private {
+                ManagedObject::PrivateKey(key)
+            } else {
+                ManagedObject::PublicKey(key)
+            };
+            ids.push(self.store(object, attributes));
+        }
+        let public = ids.pop().expect("two keys");
+        let private = ids.pop().expect("two keys");
+        let response = CreateKeyPairResponse {
+            private_key_unique_identifier: self.named_for(Operation::CreateKeyPair, private).into(),
+            public_key_unique_identifier: public.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn certify(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = CertifyRequest::decode(fields, version).map_err(invalid)?;
+        let key = self.target(request.unique_identifier)?;
+        self.object(&key)?;
+        let mut attributes = request.attributes.unwrap_or_default();
+        let subject = attributes
+            .iter()
+            .find_map(|attribute| match attribute {
+                Attribute::Other(item) => Some(item.clone()),
+                _ => None,
+            })
+            .map_or_else(Vec::new, |item| match &item.value {
+                Value::Structure(fields) => fields.clone(),
+                _ => Vec::new(),
+            });
+        // As Cosmian KMS 5.30.0 says it.
+        if subject.is_empty() {
+            return Err((
+                ResultReason::InvalidField,
+                "Certify from Subject: the subject name is not found in the attributes".into(),
+            ));
+        }
+        let has_name = |attribute: &Attribute| matches!(attribute, Attribute::Name(_));
+        if !self.names_certificates {
+            attributes.retain(|attribute| !has_name(attribute));
+        }
+        attributes.retain(|attribute| !matches!(attribute, Attribute::Other(_)));
+        let certificate = Certificate {
+            certificate_type: CertificateType::X509.into(),
+            certificate_value: certificate_of(&subject),
+        };
+        let id = self.store(ManagedObject::Certificate(certificate), attributes);
+        let response = CertifyResponse {
+            unique_identifier: self.named_for(Operation::Certify, id).into(),
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
@@ -382,7 +492,10 @@ impl FakeServer {
         if self.sends_unreadable_attribute {
             attributes.push(Attribute::Other(unreadable_attribute(&id)));
         }
-        let all = stored.all_attributes();
+        let mut all = stored.all_attributes();
+        if !self.says_states {
+            all.retain(|attribute| !matches!(attribute, Attribute::State(_)));
+        }
         for reference in &request.attribute_references {
             if let AttributeReference::Standard(tag) = reference
                 && tag.known() == Some(Tag::CryptographicLength)
@@ -732,6 +845,8 @@ impl FakeServer {
         if asked(QueryFunction::QueryOperations) {
             response.operations = [
                 Operation::Create,
+                Operation::CreateKeyPair,
+                Operation::Certify,
                 Operation::Register,
                 Operation::Get,
                 Operation::GetAttributes,
@@ -800,6 +915,36 @@ pub fn unreadable_attribute(id: &str) -> Ttlv {
         Tag::ShortUniqueIdentifier,
         Value::TextString(format!("short-{id}")),
     )
+}
+
+/// A certificate with the common name and the organization of `subject`, the
+/// fields of Cosmian's *Certificate Attributes*, signed by a key of its own.
+fn certificate_of(subject: &[Ttlv]) -> Vec<u8> {
+    use openssl::{asn1::Asn1Time, ec, hash::MessageDigest, nid::Nid, pkey::PKey, x509};
+    let mut name = x509::X509NameBuilder::new().unwrap();
+    for (tag, entry) in [
+        (Tag::CertificateSubjectCn, Nid::COMMONNAME),
+        (Tag::CertificateSubjectO, Nid::ORGANIZATIONNAME),
+    ] {
+        for field in subject.iter().filter(|field| field.tag == tag) {
+            if let Value::TextString(text) = &field.value {
+                name.append_entry_by_nid(entry, text).unwrap();
+            }
+        }
+    }
+    let name = name.build();
+    let group = ec::EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+    let key = PKey::from_ec_key(ec::EcKey::generate(&group).unwrap()).unwrap();
+    let mut certificate = x509::X509::builder().unwrap();
+    certificate.set_version(2).unwrap();
+    certificate.set_subject_name(&name).unwrap();
+    certificate.set_issuer_name(&name).unwrap();
+    certificate.set_pubkey(&key).unwrap();
+    let day = |days| Asn1Time::days_from_now(days).unwrap();
+    certificate.set_not_before(&day(0)).unwrap();
+    certificate.set_not_after(&day(1)).unwrap();
+    certificate.sign(&key, MessageDigest::sha256()).unwrap();
+    certificate.build().to_der().unwrap()
 }
 
 /// Whether `reference` names `attribute`: a standard reference (or one with

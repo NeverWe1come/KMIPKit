@@ -574,9 +574,35 @@ fn probe_needs(root: &Path) -> Result<(), String> {
     }
 }
 
-/// What is wrong with the versions and changelogs, one line each.
+/// The copies of the repository's LICENSE that go in what is published: a
+/// package is only what is under its own directory. (The jar takes the
+/// repository's, and the archive of the C library too.)
+const LICENSES: [&str; 4] = [
+    "crates/kmipkit/LICENSE",
+    "crates/kmipkit-probe/LICENSE",
+    "bindings/python/LICENSE",
+    "bindings/go/LICENSE",
+];
+
+/// What is wrong with the copies of the licence, one line each.
+fn licenses(root: &Path) -> Vec<String> {
+    let of_the_repository = match read(root, "LICENSE") {
+        Ok(text) => text,
+        Err(problem) => return vec![problem],
+    };
+    let copies = LICENSES.iter().map(|file| match read(root, file) {
+        Ok(text) if text == of_the_repository => None,
+        Ok(_) => Some(format!("{file}: it is not the LICENSE of the repository")),
+        Err(problem) => Some(problem),
+    });
+    copies.flatten().collect()
+}
+
+/// What is wrong with the versions, the changelogs and the licences, one
+/// line each.
 pub fn problems(root: &Path) -> Vec<String> {
     let mut found: Vec<String> = probe_needs(root).err().into_iter().collect();
+    found.extend(licenses(root));
     for package in &PACKAGES {
         let version = match package.version(root) {
             Ok(version) => version,
@@ -1127,6 +1153,18 @@ mod tests {
             "{error}"
         );
         fs::remove_dir_all(unsectioned).unwrap();
+    }
+
+    #[test]
+    fn every_package_has_the_licence() {
+        assert_eq!(licenses(&root()), Vec::<String>::new());
+        let other = tree("0.1.0", "# Changelog\n");
+        fs::write(other.join("LICENSE"), "the terms").unwrap();
+        fs::write(other.join("crates/kmipkit/LICENSE"), "other terms").unwrap();
+        let found = licenses(&other);
+        assert_eq!(found.len(), LICENSES.len(), "{found:?}");
+        assert!(found[0].contains("not the LICENSE"), "{found:?}");
+        fs::remove_dir_all(other).unwrap();
     }
 
     #[test]

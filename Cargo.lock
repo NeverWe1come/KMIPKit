@@ -243,6 +243,7 @@ version = "0.1.0"
 dependencies = [
  "kmipkit",
  "log",
+ "nix",
  "openssl",
  "serde_json",
  "signal-hook",

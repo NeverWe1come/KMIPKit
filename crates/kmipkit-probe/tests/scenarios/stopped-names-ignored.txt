@@ -6,7 +6,7 @@ run	ab12cd34
 problem	the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed
 problem	no profile was written: the run did not finish
 identity	cosmian	Cosmian KMS		5.30.0
-finding	tag_names	5		JSON/HTTPS 2.1: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#15); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#16)	not probed: JSON/HTTPS 2.1: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#15); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#16)		JSON/HTTPS 2.1: not probed: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#15); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#16)
+finding	tag_names	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
 finding	enumeration_names	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
 finding	mask_names	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
 finding	extension_names	5		no vendor was named (--vendor)	not probed: no vendor was named (--vendor)		

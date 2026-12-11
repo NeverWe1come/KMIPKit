@@ -24,16 +24,26 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   error, a panic, Ctrl-C and SIGTERM; and checks with the server that they
   cannot be used. `--read-only` makes none. `--cleanup` finishes a run that
   was killed, from its ledger or its identifier.
-- Nobody else's objects are touched: what *Locate* finds by name is
-  destroyed only if the server looks by name (asked first for a name no
-  object has) and says that the object has that name and no other. A name
-  whose object cannot be found or proved is reported as one that may be
-  left (`Probe::lost`, `Cleanup::lost`), with exit code 1.
-- No object is made whose name could not be written in the ledger first. A
-  ledger that is there is never written over, and one of another server is
-  refused.
+- Nobody else's objects are touched. Before anything else is done with the
+  identifier a creating answer gave, the server is asked for the name and
+  the type of that object; one that a *Locate* showed, or that another
+  answer gave, is not taken for the run's. What *Locate* finds by name, and
+  what a ledger says is the run's, is destroyed only if the server says that
+  the object has that name, no other, and the type that was made (or, for a
+  certificate without a name, the subject the probe gave it). A name whose
+  object cannot be found or proved is reported as one that may be left
+  (`Probe::lost`, `Cleanup::lost`), with exit code 1.
+- No object is made whose name could not be written in the ledger first. The
+  ledger also has the channel, the version and the settings that worked, so
+  that a cleanup reaches a server that does not read the standard forms. A
+  ledger of another server is refused, and on Unix one that is a symbolic
+  link, that another user owns, or that others can write.
+- No file of an earlier run is written over: the profile and the report
+  take a number if theirs is there, and a ledger or a transcript that is
+  there is refused. A ledger and a transcript are their owner's alone.
 - `--transcript` and `--replay`: a run recorded, without credentials or key
-  material, and played back without the server.
+  material, and played back without the server. An answer that cannot be
+  read, which might have a key, is left out.
 - The library: `run`, `cleanup`, `cleanup_run`, `Options`, `Probe`, `Cleanup`, `Finding`,
   `Outcome`, `LedgerFile`, `Lost`; and `command::run`, the whole command from
   its arguments, which the commands of the other languages run too. The

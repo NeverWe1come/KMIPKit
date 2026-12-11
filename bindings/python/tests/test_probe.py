@@ -369,7 +369,7 @@ def test_the_command_writes_the_files_of_every_language(servers: Servers, tmp_pa
     expected = tmp_path / "expected"
     expected.mkdir()
     servers.replay(expected)
-    arguments = [*REPLAYED, "--date", "2026-12-10", "--replay", str(TRANSCRIPT)]
+    arguments = [*REPLAYED, "--date", "2026-12-11", "--replay", str(TRANSCRIPT)]
     printed = subprocess.run(
         [*COMMAND, *arguments], cwd=tmp_path, capture_output=True, timeout=120, check=False
     )

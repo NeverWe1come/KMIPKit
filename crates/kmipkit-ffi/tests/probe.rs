@@ -214,7 +214,7 @@ fn the_example_that_calls_the_probe() {
 fn the_command_writes_the_files_of_every_language() {
     let ground = Ground::new("probe-replay", "examples/kmipkit_probe.c");
     let transcript = Path::new(PROBE).join("transcripts/cosmian-kms-5.30.0.jsonl");
-    let arguments = "--host localhost --vendor cosmian --run interop5300 --date 2026-12-10";
+    let arguments = "--host localhost --vendor cosmian --run interop5300 --date 2026-12-11";
     printed(
         ground
             .command()

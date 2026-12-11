@@ -289,7 +289,7 @@ class ProbeTest {
             throws IOException, InterruptedException {
         assertEquals("replayed", TestServer.get().ask("replay " + expected));
         Process replay = java(directory, "io.github.kmipkit.Probe", List.of("--host", "localhost",
-            "--vendor", "cosmian", "--run", "interop5300", "--date", "2026-12-10",
+            "--vendor", "cosmian", "--run", "interop5300", "--date", "2026-12-11",
             "--replay", TESTS.resolve("transcripts/cosmian-kms-5.30.0.jsonl").toString())).start();
         String said = output(replay);
         assertEquals(0, replay.exitValue(), said);

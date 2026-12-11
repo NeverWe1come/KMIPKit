@@ -9,20 +9,23 @@
 //! the client makes of that, so a transcript played back gives the same
 //! decisions.
 //!
-//! A transcript never holds a credential nor key material: the
+//! A transcript never holds a credential nor key material. The
 //! *Authentication* of every request is taken out before it is written (and
-//! before a request is compared with one played back), and the bytes of
-//! every *Key Material* of an answer are written as zeros.
+//! before a request is compared with one played back). Every Byte String and
+//! Big Integer, whatever its tag, is written as zeros, but those known to be
+//! public; and so is everything inside the items that hold secrets
+//! ([`SECRET`]). What cannot be read cannot be seen to be harmless: such an
+//! answer is left out, and the transcript says so.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use kmipkit::codec::{self, Naming};
-use kmipkit::spec::Tag;
+use kmipkit::spec::{Enumeration as _, Tag};
 use kmipkit::transport::https::HttpsTransport;
 use kmipkit::transport::tls::{TlsConfig, TlsTransport};
-use kmipkit::transport::{self, Encoding, Received, Transport, UnreadAnswer};
-use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::transport::{self, Encoding, Received, Transport};
+use kmipkit::ttlv::{self, Limits, Ttlv, Value};
 use serde_json::{Value as Json, json};
 
 /// One way of talking to the server: a transport and the encoding of its
@@ -318,6 +321,7 @@ fn replay(mode: &mut Mode, expected: &Json) -> Result<Json, transport::Error> {
             map.remove("error");
             map.remove("ttlv");
             map.remove("text");
+            map.remove("omitted");
         }
         asked
     };
@@ -354,9 +358,15 @@ impl Recorded {
             let mut entry = exchange_entry(self.channel, naming, request);
             match result {
                 Ok(received) => {
-                    entry["ttlv"] = Json::String(hex(&redact_response(&received.ttlv)));
+                    match without_secrets(&received.ttlv) {
+                        Some(ttlv) => entry["ttlv"] = Json::String(hex(&ttlv)),
+                        None => entry["omitted"] = OMITTED.into(),
+                    }
                     if let Some((_, text)) = &received.text {
-                        entry["text"] = Json::String(redact_text(self.channel, text));
+                        match text_without_secrets(self.channel, naming, text) {
+                            Some(text) => entry["text"] = Json::String(text),
+                            None => entry["omitted"] = OMITTED.into(),
+                        }
                     }
                 }
                 Err(error) => entry["error"] = error_to_json(error),
@@ -445,7 +455,7 @@ impl Transport for Played {
 fn exchange_entry(channel: Channel, naming: Option<&Naming>, request: &[u8]) -> Json {
     let mut entry = json!({
         "send": channel.key(),
-        "request": hex(&redact_request(request)),
+        "request": without_secrets(request).map(|request| hex(&request)),
     });
     if let Some(naming) = naming {
         entry["naming"] = Json::String(naming_text(naming));
@@ -481,68 +491,125 @@ pub(crate) fn naming_text(naming: &Naming) -> String {
     parts.join(",")
 }
 
-/// The request without its *Authentication*: what the transcript keeps
-/// and what a request played back is compared on.
-fn redact_request(request: &[u8]) -> Vec<u8> {
-    let Ok(mut tree) = ttlv::decode(request) else {
-        return request.to_vec();
-    };
-    if let Value::Structure(items) = &mut tree.value {
-        for item in items.iter_mut() {
-            if item.tag.known() == Some(Tag::RequestHeader)
-                && let Value::Structure(fields) = &mut item.value
-            {
+/// What an entry says when an answer, or its text, could not be read.
+const OMITTED: &str = "it could not be read, so it may have a key: it is not kept";
+
+/// The items that hold a secret, or whose parts may: nothing inside one is
+/// kept.
+const SECRET: [Tag; 9] = [
+    Tag::Authentication,
+    Tag::Credential,
+    Tag::CredentialValue,
+    Tag::Password,
+    Tag::KeyValue,
+    Tag::KeyMaterial,
+    Tag::OpaqueDataValue,
+    Tag::Data,
+    Tag::OneTimePassword,
+];
+
+/// The items whose bytes are public and that the probe reads: a certificate,
+/// and the number of a request in its message.
+const PUBLIC: [Tag; 2] = [Tag::CertificateValue, Tag::UniqueBatchItemId];
+
+/// The message `bytes` without anything that may be secret, or `None` if it
+/// cannot be read.
+fn without_secrets(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut tree = ttlv::decode(bytes).ok()?;
+    hide_secrets(&mut tree);
+    ttlv::encode(&tree).ok()
+}
+
+/// Takes the *Authentication* out of a message, and everything that may be
+/// secret out of the rest.
+fn hide_secrets(message: &mut Ttlv) {
+    if let Value::Structure(parts) = &mut message.value {
+        for part in parts.iter_mut() {
+            if let Value::Structure(fields) = &mut part.value {
                 fields.retain(|field| field.tag.known() != Some(Tag::Authentication));
             }
         }
     }
-    ttlv::encode(&tree).unwrap_or_else(|_| request.to_vec())
+    hide(message, false);
 }
 
-/// The answer with the bytes of every *Key Material* written as zeros.
-fn redact_response(response: &[u8]) -> Vec<u8> {
-    let Ok(mut tree) = ttlv::decode(response) else {
-        return response.to_vec();
-    };
-    zero_key_material(&mut tree, false);
-    ttlv::encode(&tree).unwrap_or_else(|_| response.to_vec())
-}
-
-fn zero_key_material(item: &mut Ttlv, inside: bool) {
-    let inside = inside || item.tag.known() == Some(Tag::KeyMaterial);
+/// Writes as zeros every Byte String and Big Integer of `item` but those of
+/// [`PUBLIC`], and every value inside one of [`SECRET`], or `inside`.
+fn hide(item: &mut Ttlv, inside: bool) {
+    let tag = item.tag.known();
+    let is = |tags: &[Tag]| tag.is_some_and(|tag| tags.contains(&tag));
+    let inside = inside || is(&SECRET);
+    let public = is(&PUBLIC) && !inside;
     match &mut item.value {
         Value::Structure(children) => {
             for child in children.iter_mut() {
-                zero_key_material(child, inside);
+                hide(child, inside);
             }
         }
-        Value::ByteString(bytes) | Value::BigInteger(bytes) if inside => bytes.fill(0),
+        Value::ByteString(bytes) | Value::BigInteger(bytes) if !public => bytes.fill(0),
+        Value::TextString(text) | Value::Identifier(text) if inside => {
+            *text = "(hidden)".into();
+        }
+        Value::Integer(number) if inside => *number = 0,
+        Value::LongInteger(number) if inside => *number = 0,
         _ => {}
     }
 }
 
-/// The text of an answer in JSON or XML, with its key material written as
-/// zeros as in its TTLV; as it arrived when there is none.
-fn redact_text(channel: Channel, text: &[u8]) -> String {
-    let as_text = String::from_utf8_lossy(text).into_owned();
-    let decoded = match channel.encoding() {
-        Encoding::Json => codec::json::decode(&as_text),
-        Encoding::Xml => codec::xml::decode(&as_text),
-        _ => return as_text,
-    };
-    let Ok(tree) = decoded else {
-        return as_text;
-    };
-    let mut redacted = tree.clone();
-    zero_key_material(&mut redacted, false);
-    if redacted == tree {
-        return as_text;
+/// The text of an answer in JSON or XML: as it arrived if it has nothing
+/// that may be secret, and else written again without it; `None` if it
+/// cannot be read with the names of its exchange.
+fn text_without_secrets(channel: Channel, naming: Option<&Naming>, text: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(text).ok()?;
+    let limits = Limits::default();
+    let mut naming = naming.cloned().unwrap_or_default();
+    naming.strict_reading = false;
+    let is_json = channel.encoding() == Encoding::Json;
+    let tree = if is_json {
+        codec::json::decode_naming(text, &limits, &naming)
+    } else {
+        codec::xml::decode_naming(text, &limits, &naming)
     }
-    let encoded = match channel.encoding() {
-        Encoding::Json => codec::json::encode(&redacted),
-        _ => codec::xml::encode(&redacted),
-    };
-    encoded.unwrap_or_default()
+    .ok()?;
+    let mut hidden = tree.clone();
+    hide_secrets(&mut hidden);
+    if hidden == tree {
+        return Some(text.to_string());
+    }
+    if is_json {
+        codec::json::encode_naming(&hidden, &naming)
+    } else {
+        codec::xml::encode_naming(&hidden, &naming)
+    }
+    .ok()
+}
+
+/// What an error says (`said`) of an answer, without the values it quotes if
+/// it is about an item that holds a secret, which `about` or itself names.
+/// (It never quotes a Byte String or a Big Integer; a key written with
+/// another type it might.)
+pub(crate) fn without_quotes(about: &str, said: &str) -> String {
+    let secret = |tag: &Tag| [about, said].iter().any(|t| t.contains(tag.wire_name()));
+    if !SECRET.iter().any(secret) {
+        return said.to_string();
+    }
+    let mut out = String::new();
+    let (mut quoted, mut escaped) = (false, false);
+    for c in said.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => {
+                if !quoted {
+                    out.push_str("(hidden)");
+                }
+                quoted = !quoted;
+            }
+            _ if !quoted => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn error_to_json(error: &transport::Error) -> Json {
@@ -558,13 +625,11 @@ fn error_to_json(error: &transport::Error) -> Json {
             json!({ "kind": "framing", "message": error.to_string() })
         }
         transport::Error::Encoding(message) => json!({ "kind": "encoding", "message": message }),
-        transport::Error::DecodeText { error, answer, .. } => json!({
+        // Not the answer: it could not be read, and may have a key.
+        transport::Error::DecodeText { error, .. } => json!({
             "kind": "decode_text",
             "path": error.path,
-            "message": error.message,
-            "answer": answer
-                .as_ref()
-                .map(|answer| String::from_utf8_lossy(answer.bytes()).into_owned()),
+            "message": without_quotes(&error.path, &error.message),
         }),
         transport::Error::Http(message) => json!({ "kind": "http", "message": message }),
         other => json!({ "kind": "other", "message": other.to_string() }),
@@ -586,6 +651,8 @@ fn error_from_json(error: &Json, encoding: Encoding) -> transport::Error {
                 "ConnectionRefused" => std::io::ErrorKind::ConnectionRefused,
                 "TimedOut" => std::io::ErrorKind::TimedOut,
                 "ConnectionReset" => std::io::ErrorKind::ConnectionReset,
+                "ConnectionAborted" => std::io::ErrorKind::ConnectionAborted,
+                "BrokenPipe" => std::io::ErrorKind::BrokenPipe,
                 "UnexpectedEof" => std::io::ErrorKind::UnexpectedEof,
                 _ => std::io::ErrorKind::Other,
             };
@@ -596,10 +663,7 @@ fn error_from_json(error: &Json, encoding: Encoding) -> transport::Error {
         "decode_text" => transport::Error::DecodeText {
             encoding,
             error: codec::Error::new(text("path"), text("message")),
-            answer: error
-                .get("answer")
-                .and_then(Json::as_str)
-                .map(|answer| UnreadAnswer::new(encoding, answer.as_bytes())),
+            answer: None,
         },
         "http" => transport::Error::Http(text("message")),
         // Framing and anything else: a failure of the connection, which is
@@ -679,21 +743,130 @@ mod tests {
         assert_eq!(link.transcript().unwrap().len(), 2);
     }
 
+    /// A message of an answer with `payload`.
+    fn answer(payload: Vec<Ttlv>) -> Ttlv {
+        let payload = Ttlv::structure(Tag::ResponsePayload, payload);
+        let item = Ttlv::structure(Tag::BatchItem, vec![payload]);
+        Ttlv::structure(Tag::ResponseMessage, vec![item])
+    }
+
+    const KEY: &str = "a key that nobody may see";
+
+    /// The places a key or a password can be in a message.
+    fn secrets() -> Vec<Ttlv> {
+        let bytes = || Value::ByteString(KEY.as_bytes().to_vec());
+        let text = || Value::TextString(KEY.into());
+        let inside = |tag: Tag, value: Value| {
+            let material = Ttlv::new(tag, value);
+            Ttlv::structure(Tag::KeyValue, vec![material])
+        };
+        vec![
+            inside(Tag::KeyMaterial, bytes()),
+            inside(Tag::KeyMaterial, text()),
+            inside(
+                Tag::KeyMaterial,
+                Value::Structure(vec![Ttlv::new(
+                    Tag::Modulus,
+                    Value::BigInteger(KEY.as_bytes()[..24].to_vec()),
+                )]),
+            ),
+            Ttlv::new(Tag::OpaqueDataValue, bytes()),
+            Ttlv::new(Tag::Data, bytes()),
+            Ttlv::new(Tag::Password, text()),
+            Ttlv::structure(Tag::CredentialValue, vec![Ttlv::new(Tag::Username, text())]),
+            // Bytes nobody said anything of.
+            Ttlv::new(Tag::IvCounterNonce, bytes()),
+        ]
+    }
+
+    fn has_the_key(written: &str) -> bool {
+        let lower = written.to_lowercase();
+        let start = &KEY[..20];
+        lower.contains(start) || lower.contains(&hex(start.as_bytes()))
+    }
+
     #[test]
-    fn key_material_is_written_as_zeros() {
-        let tree = Ttlv::structure(
-            Tag::KeyBlock,
-            vec![Ttlv::structure(
-                Tag::KeyValue,
-                vec![Ttlv::structure(
-                    Tag::KeyMaterial,
-                    vec![Ttlv::new(Tag::Modulus, Value::BigInteger(vec![7; 8]))],
-                )],
-            )],
-        );
-        let bytes = ttlv::encode(&tree).unwrap();
-        let redacted = ttlv::decode(&redact_response(&bytes)).unwrap();
-        let text = format!("{redacted:?}");
-        assert!(!text.contains('7'), "{text}");
+    fn no_secret_is_kept() {
+        for secret in secrets() {
+            let message = answer(vec![secret.clone()]);
+            let bytes = ttlv::encode(&message).unwrap();
+            assert!(has_the_key(&hex(&bytes)));
+            let kept = hex(&without_secrets(&bytes).unwrap());
+            assert!(!has_the_key(&kept), "{secret:?}");
+            for (channel, text) in [
+                (Channel::JsonHttps, codec::json::encode(&message).unwrap()),
+                (Channel::XmlHttps, codec::xml::encode(&message).unwrap()),
+            ] {
+                let kept = text_without_secrets(channel, None, text.as_bytes()).unwrap();
+                assert!(!has_the_key(&kept), "{kept}");
+                // With a name the reader does not know, as that of an item
+                // of a vendor.
+                let unread = text.replace("ResponsePayload", "SomethingElse");
+                let kept = text_without_secrets(channel, None, unread.as_bytes());
+                assert_eq!(kept, None);
+            }
+            // Cut short, or not TTLV at all.
+            assert_eq!(without_secrets(&bytes[..bytes.len() - 8]), None);
+            assert_eq!(without_secrets(KEY.as_bytes()), None);
+        }
+    }
+
+    /// What has nothing to hide is kept as it arrived, and a certificate is
+    /// public.
+    #[test]
+    fn the_rest_is_kept() {
+        let message = answer(vec![
+            Ttlv::new(Tag::UniqueIdentifier, Value::TextString("id 1".into())),
+            Ttlv::new(Tag::CertificateValue, Value::ByteString(vec![7; 8])),
+        ]);
+        let bytes = ttlv::encode(&message).unwrap();
+        assert_eq!(without_secrets(&bytes).unwrap(), bytes);
+        let text = format!(" {}", codec::json::encode(&message).unwrap());
+        let kept = text_without_secrets(Channel::JsonHttps, None, text.as_bytes());
+        assert_eq!(kept.unwrap(), text);
+    }
+
+    /// An answer that could not be read is not in the transcript, and what
+    /// the error says of it has no key written with another type.
+    #[test]
+    fn an_answer_that_is_not_read_is_not_kept() {
+        let key = "QUJDREVGR0hJSktMTU5PUA==";
+        let text = format!(r#"{{"tag":"KeyMaterial","type":"Integer","value":"{key}"}}"#);
+        let error = codec::json::decode(&text).unwrap_err();
+        assert!(error.to_string().contains(key), "{error}");
+        let entry = error_to_json(&transport::Error::DecodeText {
+            encoding: Encoding::Json,
+            error: error.clone(),
+            answer: Some(transport::UnreadAnswer::new(
+                Encoding::Json,
+                text.as_bytes(),
+            )),
+        });
+        assert!(!entry.to_string().contains(key), "{entry}");
+        let said = without_quotes("", &error.to_string());
+        assert!(!said.contains(key), "{said}");
+        assert!(said.starts_with("KeyMaterial"), "{said}");
+        let other = "UniqueIdentifier: invalid \"7\"";
+        assert_eq!(without_quotes("", other), other);
+    }
+
+    /// Every way a connection ends is played back as it was.
+    #[test]
+    fn an_error_is_played_back() {
+        use std::io::ErrorKind;
+        for kind in [
+            ErrorKind::ConnectionRefused,
+            ErrorKind::ConnectionReset,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::BrokenPipe,
+            ErrorKind::UnexpectedEof,
+            ErrorKind::TimedOut,
+        ] {
+            let entry = error_to_json(&transport::Error::Io(kind.into()));
+            let transport::Error::Io(error) = error_from_json(&entry, Encoding::Ttlv) else {
+                panic!("{entry}");
+            };
+            assert_eq!(error.kind(), kind);
+        }
     }
 }

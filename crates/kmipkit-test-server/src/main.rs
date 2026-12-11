@@ -199,7 +199,7 @@ fn replay(directory: &Path) {
         env!("CARGO_MANIFEST_DIR"),
         "/../kmipkit-probe/tests/transcripts/cosmian-kms-5.30.0.jsonl"
     );
-    let arguments = "--host localhost --vendor cosmian --run interop5300 --date 2026-12-10";
+    let arguments = "--host localhost --vendor cosmian --run interop5300 --date 2026-12-11";
     let arguments = arguments.split(' ').map(str::to_string);
     let Ok(options::Command::Probe(cli)) = options::parse(arguments, |_| None) else {
         panic!("the options of a run");

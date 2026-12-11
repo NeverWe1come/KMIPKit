@@ -336,7 +336,7 @@ func TestProbeCommandWritesTheFilesOfEveryLanguage(t *testing.T) {
 		t.Fatal(answer)
 	}
 	command := exec.Command(program, "--host", "localhost", "--vendor", "cosmian",
-		"--run", "interop5300", "--date", "2026-12-10", "--replay", transcript)
+		"--run", "interop5300", "--date", "2026-12-11", "--replay", transcript)
 	command.Dir = directory
 	if said, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, said)

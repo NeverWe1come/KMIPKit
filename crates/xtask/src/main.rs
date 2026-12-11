@@ -224,7 +224,7 @@ fn check() -> ExitCode {
     }
     if !releases.is_empty() {
         failed.push(format!(
-            "{} problem(s) of versions and changelogs",
+            "{} problem(s) of versions, changelogs and licences",
             releases.len()
         ));
     }
@@ -251,7 +251,7 @@ fn check() -> ExitCode {
     if failed.is_empty() {
         println!(
             "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed; \
-             versions and changelogs agree; the catalogues of the verifications agree; \
+             versions, changelogs and licences agree; the catalogues of the verifications agree; \
              the supply chain page agrees with Cargo.lock; the texts of the library are ASCII)"
         );
         ExitCode::SUCCESS

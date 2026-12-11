@@ -21,18 +21,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
+use kmipkit::codec::{Naming, json, xml};
 use kmipkit::protocol::message::{RequestMessage, ResponseHeader, ResponseMessage};
 use kmipkit::spec::{Enumeration, Operation, ResultReason, Tag};
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsTransport;
 use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Version};
 use openssl::ssl::SslVersion;
 use serde_json::Value as Json;
 
 use crate::certificates::Certificates;
 use crate::fake::{FakeServer, NOW, NameSearch, failure};
-use crate::servers::{Request, from_ttlv, read_message, read_request, to_ttlv};
+use crate::servers::{Request, from_ttlv, read_message, read_request};
 
 /// One way the server departs from KMIP, or is stricter than it asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,11 +79,30 @@ pub enum Deviation {
     LocateByPrefix,
     /// Refuses *Get Attributes* when the *Name* is asked for.
     NamesRefused,
+    /// Ignores the items of a vendor written in hexadecimal in JSON, as if
+    /// they were not there.
+    JsonExtensionsByName,
+    /// Ignores the items of a vendor written by name in XML.
+    XmlExtensionsInHexadecimal,
+    /// Keeps no *Name* of a certificate.
+    NamelessCertificates,
+    /// The answer to *Create* names another object, the oldest there.
+    CreateNamesAnother,
+    /// The answer to *Create Key Pair* names it as the private key.
+    KeyPairNamesAnother,
+    /// The answer to *Certify* names it.
+    CertifyNamesAnother,
+    /// Refuses *Destroy* and *Revoke*.
+    DestroyRefused,
+    /// Refuses *Get*, as one whose keys cannot be exported.
+    GetRefused,
+    /// Does not say the *State* of an object.
+    NoStates,
 }
 
 impl Deviation {
     /// Every one, with its name on the command line of the test server.
-    pub const ALL: [(&'static str, Deviation); 17] = [
+    pub const ALL: [(&'static str, Deviation); 26] = [
         ("masks-as-numbers", Deviation::MasksAsNumbers),
         ("no-masks", Deviation::NoMasks),
         ("no-underscores", Deviation::NoUnderscores),
@@ -99,11 +120,22 @@ impl Deviation {
         ("locate-ignores-names", Deviation::LocateIgnoresNames),
         ("locate-by-prefix", Deviation::LocateByPrefix),
         ("names-refused", Deviation::NamesRefused),
+        ("json-extensions-by-name", Deviation::JsonExtensionsByName),
+        (
+            "xml-extensions-in-hexadecimal",
+            Deviation::XmlExtensionsInHexadecimal,
+        ),
+        ("nameless-certificates", Deviation::NamelessCertificates),
+        ("create-names-another", Deviation::CreateNamesAnother),
+        ("key-pair-names-another", Deviation::KeyPairNamesAnother),
+        ("certify-names-another", Deviation::CertifyNamesAnother),
+        ("destroy-refused", Deviation::DestroyRefused),
+        ("get-refused", Deviation::GetRefused),
+        ("no-states", Deviation::NoStates),
     ];
 
     /// Those of Cosmian KMS 5.30.0
-    /// (docs/interop/cosmian-kms-5.30.0-discrepancies.md), but for its own
-    /// items. It makes its symmetric keys pre-active; with
+    /// (docs/interop/cosmian-kms-5.30.0-discrepancies.md). It makes its symmetric keys pre-active; with
     /// [`Deviation::ActiveKeys`] the cleanup must revoke, as it must for
     /// the key pairs the probe activates there.
     pub const COSMIAN: &'static [Deviation] = &[
@@ -114,6 +146,8 @@ impl Deviation {
         Deviation::NoXml,
         Deviation::KeepsRecords,
         Deviation::ActiveKeys,
+        Deviation::JsonExtensionsByName,
+        Deviation::NamelessCertificates,
     ];
 
     /// The deviations `list` names, separated by commas; `cosmian` is
@@ -172,6 +206,21 @@ impl Deviant {
         server.keeps_records = has(Deviation::KeepsRecords);
         server.active_keys = has(Deviation::ActiveKeys);
         server.refuses_names = has(Deviation::NamesRefused);
+        server.names_certificates = !has(Deviation::NamelessCertificates);
+        server.says_states = !has(Deviation::NoStates);
+        server.misnames = [
+            (Deviation::CreateNamesAnother, Operation::Create),
+            (Deviation::KeyPairNamesAnother, Operation::CreateKeyPair),
+            (Deviation::CertifyNamesAnother, Operation::Certify),
+        ]
+        .into_iter()
+        .find_map(|(deviation, operation)| has(deviation).then_some(operation));
+        if has(Deviation::DestroyRefused) {
+            server.refuses = vec![Operation::Destroy, Operation::Revoke];
+        }
+        if has(Deviation::GetRefused) {
+            server.refuses.push(Operation::Get);
+        }
         if has(Deviation::LocateIgnoresNames) {
             server.locates_names = NameSearch::Ignored;
         } else if has(Deviation::LocateByPrefix) {
@@ -428,11 +477,11 @@ impl Shared {
         if encoding == Encoding::Xml && self.has(Deviation::NoXml) {
             return Err("422 Unprocessable Entity");
         }
-        let message = to_ttlv(encoding, &request.body).ok_or("400 Bad Request")?;
         if encoding == Encoding::Ttlv {
-            return Ok(self.answer(&message));
+            return Ok(self.answer(&request.body));
         }
         let text = String::from_utf8(request.body.clone()).map_err(|_| "400 Bad Request")?;
+        let message = self.read(encoding, &text).ok_or("400 Bad Request")?;
         let answer = match self.refuses(encoding, &text) {
             Some(why) => Some(self.refusal(&message, why)),
             None => self.answer(&message),
@@ -445,6 +494,30 @@ impl Shared {
                 body
             }
         }))
+    }
+
+    /// A request in JSON or XML as TTLV, with the names of Cosmian's items
+    /// understood, and without those the deviations ignore.
+    fn read(&self, encoding: Encoding, text: &str) -> Option<Vec<u8>> {
+        let mut names = Naming::default();
+        names.vendors = vec![&cosmian::VENDOR];
+        let limits = ttlv::Limits::default();
+        let tree = match encoding {
+            Encoding::Json => json::decode_naming(text, &limits, &names),
+            _ => xml::decode_naming(text, &limits, &names),
+        };
+        let mut tree = tree.ok()?;
+        let hexadecimal = items(encoding, text)
+            .iter()
+            .any(|item| item.tag.starts_with("0x54"));
+        let ignored = match encoding {
+            Encoding::Json => hexadecimal && self.has(Deviation::JsonExtensionsByName),
+            _ => !hexadecimal && self.has(Deviation::XmlExtensionsInHexadecimal),
+        };
+        if ignored {
+            without_extensions(&mut tree);
+        }
+        ttlv::encode(&tree).ok()
     }
 
     /// Why the deviations refuse the form of a request, if one does.
@@ -544,6 +617,14 @@ impl Shared {
             batch_items: items.collect(),
         };
         ttlv::encode(&response.encode().expect("valid response")).expect("encodable response")
+    }
+}
+
+/// Takes out of `item` every item of a vendor.
+fn without_extensions(item: &mut Ttlv) {
+    if let Value::Structure(fields) = &mut item.value {
+        fields.retain(|field| !field.tag.is_extension());
+        fields.iter_mut().for_each(without_extensions);
     }
 }
 

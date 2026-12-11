@@ -214,8 +214,9 @@ impl<'a> Measure<'a> {
     /// The forms in which the server reads a whole message over `channel`, a
     /// channel in JSON or XML where it answered in no version when asked in
     /// the standard ones: those of the settings that change every message,
-    /// the fewest changes first. `None` if it answers in none of them.
-    pub fn opening(&mut self, channel: Channel, version: Version) -> Option<Choice> {
+    /// the fewest changes first, and the first of `versions` it answers in
+    /// them. `None` if it answers in none of them.
+    pub fn opening(&mut self, channel: Channel, versions: &[Version]) -> Option<(Version, Choice)> {
         let knobs: Vec<Knob> = [
             Knob::TagNames,
             Knob::EnumerationNames,
@@ -235,9 +236,9 @@ impl<'a> Measure<'a> {
                     choice = choice.with(*knob, knob.values()[1]);
                 }
             }
-            let asked = self.negotiate(channel, &[version], choice);
-            if asked.iter().any(|asked| asked.answer == Answer::Done) {
-                return Some(choice);
+            let asked = self.negotiate(channel, versions, choice);
+            if let Some(agreed) = asked.iter().find(|asked| asked.answer == Answer::Done) {
+                return Some((agreed.version, choice));
             }
         }
         None
@@ -299,7 +300,9 @@ impl<'a> Measure<'a> {
                 self.run,
                 self.object.as_deref(),
             );
-            if !matches!(again, Answer::Unreadable(_)) {
+            // A connection that failed or a request that was not sent shows
+            // nothing of how the answer is written.
+            if matches!(again, Answer::Done | Answer::Refused { .. }) {
                 self.loose.push(Loose {
                     channel,
                     version,
@@ -317,7 +320,8 @@ impl<'a> Measure<'a> {
 
     /// Whether every request of `knob`'s corpus works over `channel` in
     /// `version` with `choice`, and the numbers of the requests; `None`
-    /// when TTLV answered none of them in a way they can be compared with.
+    /// when TTLV answered none of them in a way they can be compared with,
+    /// or the run was told to stop meanwhile.
     fn works(
         &mut self,
         channel: Channel,
@@ -329,7 +333,11 @@ impl<'a> Measure<'a> {
         let mut numbers = Vec::new();
         let mut compared = 0;
         let mut uninformative = Vec::new();
+        const INTERRUPTED: &str = "the run was interrupted";
         for case in Case::of(knob) {
+            if self.session.interrupted() {
+                return Err(INTERRUPTED.into());
+            }
             let Some((control_number, control)) = self.control(version, *case) else {
                 return Err("no channel in TTLV to compare with".into());
             };
@@ -343,6 +351,9 @@ impl<'a> Measure<'a> {
             }
             compared += 1;
             let (sent, answer) = self.send(channel, version, *case, choice);
+            if matches!(answer, Answer::NotSent(_)) && self.session.interrupted() {
+                return Err(INTERRUPTED.into());
+            }
             numbers.push(control_number);
             numbers.extend(sent);
             if answer.signature() != control.signature() {
@@ -425,53 +436,18 @@ impl<'a> Measure<'a> {
                 break;
             }
         }
-        // A setting no value of which works alone: with each value of each
-        // other setting, kept only if its requests then work and those of
-        // no other setting stop working.
-        let mut pairs = Vec::new();
-        for knob in knobs.clone() {
-            if results.get(&knob).map(|r| &r.outcome) != Some(&CellOutcome::NoValue) {
-                continue;
-            }
-            'pairs: for other in knobs.iter().filter(|other| **other != knob) {
-                for w in other.values() {
-                    if w == baseline.get(*other) {
-                        continue;
-                    }
-                    for v in knob.values() {
-                        let candidate = baseline.with(knob, v).with(*other, w);
-                        let mut every = true;
-                        for each in &knobs {
-                            let worked = results.get(each).is_some_and(|found| {
-                                matches!(
-                                    found.outcome,
-                                    CellOutcome::Standard | CellOutcome::Needs(_)
-                                )
-                            });
-                            match self.works(channel, version, *each, candidate) {
-                                Ok((true, _)) => {}
-                                _ if *each != knob && !worked => {}
-                                _ => {
-                                    every = false;
-                                    break;
-                                }
-                            }
-                        }
-                        if every {
-                            baseline = candidate;
-                            pairs.push(format!(
-                                "{}: {} works only together with {}: {}",
-                                knob.name(),
-                                v.value(),
-                                other.name(),
-                                w.value()
-                            ));
-                            break 'pairs;
-                        }
-                    }
-                }
-            }
-        }
+        // A setting no value of which works alone: together with another.
+        let with = |wanted: fn(&CellOutcome) -> bool| -> Vec<Knob> {
+            let found = results.iter().filter(|(_, found)| wanted(&found.outcome));
+            found.map(|(knob, _)| *knob).collect()
+        };
+        let worked =
+            with(|outcome| matches!(outcome, CellOutcome::Standard | CellOutcome::Needs(_)));
+        let missing = with(|outcome| *outcome == CellOutcome::NoValue);
+        let (found, pairs) = in_pairs(&knobs, worked, &missing, baseline, |knob, choice| {
+            matches!(self.works(channel, version, knob, choice), Ok((true, _)))
+        });
+        baseline = found;
         if !pairs.is_empty() {
             for knob in &knobs {
                 let mut found = self.evaluate(channel, version, *knob, baseline);
@@ -556,6 +532,49 @@ impl<'a> Measure<'a> {
         };
         (first, answer, Some((second, again)))
     }
+}
+
+/// For each setting of `missing`, no value of which works alone, the first
+/// of its values that works together with another value of another setting
+/// of `knobs`: the choice with all the pairs found, and each in words. A
+/// pair is taken only if the requests of every setting of `worked` still
+/// work with it, and those of a setting an earlier pair was taken for.
+/// `works` says whether those of a setting do with a choice.
+fn in_pairs(
+    knobs: &[Knob],
+    mut worked: Vec<Knob>,
+    missing: &[Knob],
+    mut choice: Choice,
+    mut works: impl FnMut(Knob, Choice) -> bool,
+) -> (Choice, Vec<String>) {
+    let mut pairs = Vec::new();
+    for knob in missing.iter().copied() {
+        let candidates = knobs
+            .iter()
+            .filter(|other| **other != knob)
+            .flat_map(|other| other.values().map(|value| (*other, value)))
+            .filter(|(other, value)| *value != choice.get(*other))
+            .flat_map(|(other, with)| knob.values().map(|value| (value, other, with)));
+        for (value, other, with) in candidates {
+            let candidate = choice.with(knob, value).with(other, with);
+            let mut needed = knobs
+                .iter()
+                .filter(|each| **each == knob || worked.contains(each));
+            if needed.all(|each| works(*each, candidate)) {
+                choice = candidate;
+                worked.push(knob);
+                pairs.push(format!(
+                    "{}: {} works only together with {}: {}",
+                    knob.name(),
+                    value.value(),
+                    other.name(),
+                    with.value()
+                ));
+                break;
+            }
+        }
+    }
+    (choice, pairs)
 }
 
 /// What the cells found for one setting of how a request is written, put
@@ -677,4 +696,40 @@ pub(crate) fn numbers_text(numbers: &[usize]) -> String {
         .map(|n| format!("#{n}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two settings that each need another: the pair found for the second
+    /// does not undo the one found for the first.
+    #[test]
+    fn a_pair_does_not_undo_another() {
+        let (tags, enumerations, masks) = (Knob::TagNames, Knob::EnumerationNames, Knob::MaskNames);
+        let knobs = [tags, enumerations, masks, Knob::StructureTypes];
+        let other = |knob: Knob, choice: Choice| choice.get(knob) == knob.values()[1];
+        // The tags need the types written; the enumerations need the masks as
+        // numbers, or, before that in the order, the tags by name.
+        let works = |knob: Knob, choice: Choice| match knob {
+            Knob::TagNames => other(tags, choice) && other(Knob::StructureTypes, choice),
+            Knob::EnumerationNames => {
+                other(enumerations, choice) && (!other(tags, choice) || other(masks, choice))
+            }
+            _ => true,
+        };
+        // As they are after the first pair: the types are no longer omitted.
+        let start = Choice::standard();
+        let (found, pairs) = in_pairs(
+            &knobs,
+            vec![masks, Knob::StructureTypes],
+            &[tags, enumerations],
+            start,
+            works,
+        );
+        assert_eq!(pairs.len(), 2, "{pairs:?}");
+        for knob in knobs {
+            assert!(works(knob, found), "{knob:?}: {pairs:?}");
+        }
+    }
 }

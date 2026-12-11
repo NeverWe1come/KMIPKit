@@ -50,7 +50,9 @@
 
 mod cases;
 pub mod command;
+mod files;
 mod knobs;
+mod ledger;
 mod method;
 mod objects;
 pub mod options;
@@ -74,14 +76,14 @@ use kmipkit::spec::QueryFunction;
 use kmipkit::transport::tls::TlsConfig;
 
 use crate::knobs::{Choice, Knob};
+use crate::ledger::{Ledger, RUN_ID_RULE, is_run_id, server_text};
 use crate::method::{Asked, Cell, Measure};
-use crate::objects::{Cleaned, Ledger, Place, RUN_ID_RULE, ToClean, is_run_id};
+use crate::objects::{Cleaned, Place, ToClean};
 use crate::session::{Answer, Session};
 
+pub use crate::ledger::{LedgerFile, MAX_OBJECTS, is_probe_name, ledger_file};
 pub use crate::method::Outcome;
-pub use crate::objects::{
-    Checked, LedgerFile, Lost, MAX_OBJECTS, Made, Remains, is_probe_name, ledger_file,
-};
+pub use crate::objects::{Checked, Lost, Made, Remains};
 pub use crate::session::Progress;
 pub use crate::wire::{Channel, Transcript};
 
@@ -177,6 +179,15 @@ impl Options {
         self.check().map(drop)
     }
 
+    /// The versions to ask for: every one, unless told.
+    fn asked_versions(&self) -> Vec<Version> {
+        if self.versions.is_empty() {
+            Version::ALL.to_vec()
+        } else {
+            self.versions.clone()
+        }
+    }
+
     /// The same, and the tables of the vendor, if one is named.
     fn check(&self) -> Result<Option<&'static kmipkit::vendors::Vendor>, String> {
         if let Some(run) = &self.run_id
@@ -243,6 +254,17 @@ pub struct Identity {
     pub product_name: Option<String>,
     /// *Server Version*.
     pub server_version: Option<String>,
+}
+
+impl Identity {
+    /// What the server calls itself: its *Server Name*, or else its *Product
+    /// Name*, or else its *Vendor Identification*.
+    pub fn name(&self) -> Option<&str> {
+        self.server_name
+            .as_deref()
+            .or(self.product_name.as_deref())
+            .or(self.vendor_identification.as_deref())
+    }
 }
 
 /// The result of a run.
@@ -358,7 +380,7 @@ pub fn run(options: &Options) -> Probe {
         options.stop.clone(),
         options.progress.clone(),
     );
-    let server = server(options);
+    let server = server_text(&address(options));
     // A run that makes nothing needs none.
     let file = options
         .ledger
@@ -406,6 +428,7 @@ pub fn run(options: &Options) -> Probe {
                 run: &run,
                 objects: &ledger.objects,
                 from_file: false,
+                foreign: &ledger.foreign,
                 asked: &ledger.unanswered(),
                 possible: &[],
             },
@@ -434,10 +457,11 @@ pub fn run(options: &Options) -> Probe {
     if interrupted {
         problems.push("the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed".into());
     }
-    if state
-        .reached
-        .as_ref()
-        .is_some_and(|r| r.usable().is_empty())
+    if !interrupted
+        && state
+            .reached
+            .as_ref()
+            .is_some_and(|r| r.usable().is_empty())
     {
         problems.push(
             "the server answered Discover Versions on no channel: nothing was measured".into(),
@@ -547,17 +571,17 @@ fn measure(
     vendor: Option<&'static kmipkit::vendors::Vendor>,
     state: &mut State,
 ) {
-    let versions: Vec<Version> = if options.versions.is_empty() {
-        Version::ALL.to_vec()
-    } else {
-        options.versions.clone()
-    };
+    let versions = options.asked_versions();
     let mut measure = Measure::new(session, run, None);
 
     // Which channels answer, in which versions: Discover Versions in each,
     // newest first, as the library negotiates.
     let mut asked = Vec::new();
     for channel in &options.channels {
+        // A connection may take long to open, or to fail.
+        if measure.session.interrupted() {
+            break;
+        }
         let answers = measure
             .session
             .opens(*channel)
@@ -569,27 +593,27 @@ fn measure(
         opened: Vec::new(),
     };
     // A channel in JSON or XML that answered nothing: perhaps it does not
-    // speak it, perhaps it reads no message in the standard forms.
+    // speak it, perhaps it reads no message in the standard forms. It is
+    // asked in the version TTLV agreed on, or, without one, in each.
     let agreed = [Channel::TtlvTls, Channel::TtlvHttps]
         .into_iter()
         .find_map(|channel| reached.versions(channel).first().copied());
-    if let Some(agreed) = agreed {
-        for at in 0..reached.asked.len() {
-            let (channel, Ok(_)) = &reached.asked[at] else {
-                continue;
-            };
-            let channel = *channel;
-            if !channel.is_text() || !reached.versions(channel).is_empty() {
-                continue;
-            }
-            let Some(choice) = measure.opening(channel, agreed) else {
-                continue;
-            };
-            reached.opened.push((channel, choice));
-            let again = measure.negotiate(channel, &versions, choice);
-            if let (_, Ok(asked)) = &mut reached.asked[at] {
-                asked.extend(again);
-            }
+    let candidates = agreed.map_or_else(|| versions.clone(), |agreed| vec![agreed]);
+    for at in 0..reached.asked.len() {
+        let (channel, Ok(_)) = &reached.asked[at] else {
+            continue;
+        };
+        let channel = *channel;
+        if !channel.is_text() || !reached.versions(channel).is_empty() {
+            continue;
+        }
+        let Some((_, choice)) = measure.opening(channel, &candidates) else {
+            continue;
+        };
+        reached.opened.push((channel, choice));
+        let again = measure.negotiate(channel, &versions, choice);
+        if let (_, Ok(asked)) = &mut reached.asked[at] {
+            asked.extend(again);
         }
     }
     let usable = reached.usable();
@@ -619,20 +643,16 @@ fn measure(
         false,
     );
     if let Ok(answer) = answer {
+        let said = |text: Option<&String>| {
+            let text = text?.trim();
+            (!text.is_empty()).then(|| text.to_string())
+        };
+        let information = answer.server_information.as_ref();
         state.identity = Identity {
-            vendor_identification: answer.vendor_identification.map(|v| v.trim().to_string()),
-            server_name: answer
-                .server_information
-                .as_ref()
-                .and_then(|i| i.server_name.as_ref().map(|v| v.trim().to_string())),
-            product_name: answer
-                .server_information
-                .as_ref()
-                .and_then(|i| i.product_name.as_ref().map(|v| v.trim().to_string())),
-            server_version: answer
-                .server_information
-                .as_ref()
-                .and_then(|i| i.server_version.as_ref().map(|v| v.trim().to_string())),
+            vendor_identification: said(answer.vendor_identification.as_ref()),
+            server_name: said(information.and_then(|i| i.server_name.as_ref())),
+            product_name: said(information.and_then(|i| i.product_name.as_ref())),
+            server_version: said(information.and_then(|i| i.server_version.as_ref())),
         };
     }
 
@@ -851,7 +871,10 @@ fn make_object(
         return None;
     }
     let place = state.place?;
-    match objects::make_key(measure.session, place, ledger) {
+    let made = ledger
+        .place(place)
+        .and_then(|()| objects::make_key(measure.session, place, ledger));
+    match made {
         Ok((id, name)) => {
             measure.object = Some(name);
             Some(id)
@@ -865,7 +888,9 @@ fn make_object(
 
 /// `negotiation`, from the answers to *Discover Versions*: the default is
 /// needed when, on some channel, an answer that cannot be read came before
-/// the first version the server answered in.
+/// the first version the server answered in. On a channel that reads no
+/// message in the standard forms, only the answers to messages in the forms
+/// it reads say anything of the version.
 fn negotiation(reached: &Reached) -> Finding {
     let mut details = Vec::new();
     let mut evidence = Vec::new();
@@ -876,6 +901,7 @@ fn negotiation(reached: &Reached) -> Finding {
             continue;
         };
         let mut before_agreed = true;
+        let forms = reached.forms(*channel).forms(*channel);
         for each in asked {
             evidence.push(each.number);
             details.push(format!(
@@ -895,6 +921,9 @@ fn negotiation(reached: &Reached) -> Finding {
                     format!("; it lists {}", each.listed.join(", "))
                 }
             ));
+            if each.forms != forms {
+                continue;
+            }
             if each.answer == Answer::Done {
                 any = true;
                 before_agreed = false;
@@ -919,19 +948,34 @@ fn negotiation(reached: &Reached) -> Finding {
 }
 
 /// Destroys the objects `ledger` lists and checks what remains: for a run
-/// that was killed before its cleanup. It acts only on objects whose
-/// identifier the server gave to the run (unless the server says now that
-/// the object has another name), and on those the server says have the name
-/// of one the run asked for. A ledger of a run against another server is
-/// refused: its identifiers may be of other objects here.
+/// that was killed before its cleanup. It acts only on objects the server
+/// says now are the probe's: with the name the ledger has for them, or, for
+/// a certificate the server keeps no name of, with the subject the probe
+/// gives. One that cannot be proved is not touched, and is in
+/// [`Cleanup::lost`]. A ledger of a run against another server is refused:
+/// its identifiers may be of other objects here.
 pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
-    let here = server(options);
-    if !ledger.server.is_empty() && ledger.server != here {
-        let problem = format!(
-            "the ledger is of a run against another server (host and ports: {}; here: {here}), so \
-             nothing was asked of this one",
-            ledger.server
-        );
+    let here = server_text(&address(options));
+    // Compared as what they say, not as they are written.
+    let same = |one: &str, other: &str| {
+        let read = |text| serde_json::from_str::<serde_json::Value>(text).ok();
+        read(one).is_some() && read(one) == read(other)
+    };
+    // Only a run known by its identifier alone has no server, and then it
+    // has no identifiers of objects either.
+    let refused = if ledger.server.is_empty() {
+        (!ledger.objects.is_empty())
+            .then(|| "the ledger does not say against which server its run was".to_string())
+    } else {
+        (!same(&ledger.server, &here)).then(|| {
+            format!(
+                "the ledger is of a run against another server ({}; here: {here})",
+                ledger.server
+            )
+        })
+    };
+    if let Some(why) = refused {
+        let problem = format!("{why}, so nothing was asked of this one");
         return Cleanup {
             run: ledger.run.clone(),
             exit: Exit::Failed,
@@ -941,51 +985,12 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             problems: vec![problem],
         };
     }
-    let link = link(options);
-    let mut session = Session::new(link, options.credential.clone(), None, None, None);
-    let versions: Vec<Version> = if options.versions.is_empty() {
-        Version::ALL.to_vec()
-    } else {
-        options.versions.clone()
-    };
-    // The first channel that answers, TTLV first.
-    let mut order = options.channels.clone();
-    order.sort_by_key(|channel| channel.is_text());
-    let mut place = None;
-    let mut tried = Vec::new();
-    for channel in order {
-        let mut measure = Measure::new(&mut session, &ledger.run, None);
-        if let Err(why) = measure.session.opens(channel) {
-            tried.push(format!("{}: {why}", channel.label()));
-            continue;
-        }
-        let asked = measure.negotiate(channel, &versions, Choice::standard());
-        if let Some(agreed) = asked.iter().find(|asked| asked.answer == Answer::Done) {
-            place = Some(Place {
-                channel,
-                version: agreed.version,
-                choice: Choice::standard().with(
-                    Knob::TextReading,
-                    Setting::TextReading(TextReading::Lenient),
-                ),
-            });
-            break;
-        }
-        tried.push(format!("{}: no version answered", channel.label()));
-    }
-    let made: Vec<Made> = ledger
-        .objects
-        .iter()
-        .map(|(id, name)| Made {
-            id: id.clone(),
-            name: name.clone(),
-            what: "listed in the ledger".into(),
-        })
-        .collect();
+    let mut session = Session::new(link(options), options.credential.clone(), None, None, None);
+    let (place, tried) = reach(options, ledger, &mut session);
     let asked: Vec<String> = ledger
         .names
         .iter()
-        .filter(|name| !made.iter().any(|made| made.name == **name))
+        .filter(|name| !ledger.objects.iter().any(|made| made.name == **name))
         .cloned()
         .collect();
     let Cleaned {
@@ -998,8 +1003,9 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             place,
             &ToClean {
                 run: &ledger.run,
-                objects: &made,
+                objects: &ledger.objects,
                 from_file: true,
+                foreign: &[],
                 asked: &asked,
                 possible: &ledger.possible,
             },
@@ -1074,19 +1080,80 @@ fn finish(options: &Options, ledger: &LedgerFile, path: Option<&Path>) -> Cleanu
     done
 }
 
-/// The server of `options`, as a ledger names it.
-fn server(options: &Options) -> String {
-    objects::server_name(&options.host, options.tls_port, options.https_port)
+/// Where a cleanup can ask the server: the place the run made its objects
+/// at, if the server still answers there; else the first channel that
+/// answers in the standard forms, TTLV first; else the first in JSON or XML
+/// that answers in others. And what was said where none did.
+fn reach(
+    options: &Options,
+    ledger: &LedgerFile,
+    session: &mut Session,
+) -> (Option<Place>, Vec<String>) {
+    let versions = options.asked_versions();
+    let lenient = |choice: Choice| {
+        choice.with(
+            Knob::TextReading,
+            Setting::TextReading(TextReading::Lenient),
+        )
+    };
+    let mut tried = Vec::new();
+    let mut measure = Measure::new(session, &ledger.run, None);
+    let mut order = options.channels.clone();
+    order.sort_by_key(|channel| channel.is_text());
+    // What to try: the channel, the versions and the forms.
+    let recorded = ledger
+        .place
+        .filter(|place| order.contains(&place.channel) && versions.contains(&place.version))
+        .map(|place| (place.channel, vec![place.version], place.choice));
+    let standard = order
+        .iter()
+        .map(|channel| (*channel, versions.clone(), Choice::standard()));
+    let mut opened = Vec::new();
+    for (channel, versions, choice) in recorded.into_iter().chain(standard) {
+        if let Err(why) = measure.session.opens(channel) {
+            tried.push(format!("{}: {why}", channel.label()));
+            continue;
+        }
+        let asked = measure.negotiate(channel, &versions, choice);
+        if let Some(agreed) = asked.iter().find(|asked| asked.answer == Answer::Done) {
+            let place = Place {
+                channel,
+                version: agreed.version,
+                choice: lenient(choice),
+            };
+            return (Some(place), tried);
+        }
+        tried.push(format!("{}: no version answered", channel.label()));
+        if channel.is_text() && !opened.contains(&channel) {
+            opened.push(channel);
+        }
+    }
+    for channel in opened {
+        if let Some((version, choice)) = measure.opening(channel, &versions) {
+            let place = Place {
+                channel,
+                version,
+                choice: lenient(choice),
+            };
+            return (Some(place), tried);
+        }
+    }
+    (None, tried)
 }
 
-fn link(options: &Options) -> wire::Link {
-    let address = wire::Address {
+/// Where the server of `options` is.
+fn address(options: &Options) -> wire::Address {
+    wire::Address {
         host: options.host.clone(),
         tls_port: options.tls_port,
         https_port: options.https_port,
         https_path: options.https_path.clone(),
         tls: options.tls.clone(),
-    };
+    }
+}
+
+fn link(options: &Options) -> wire::Link {
+    let address = address(options);
     match &options.replay {
         Some(transcript) => wire::Link::replay(address, transcript.clone()),
         None => wire::Link::live(address, options.record),
@@ -1181,6 +1248,43 @@ mod tests {
         assert!(!is_probe_name("kmipkit-probe-1a2b3c4d"));
         assert!(!is_probe_name("kmipkit-interop-1"));
         assert!(!is_probe_name("kmipkit-probe--1"));
+    }
+
+    /// What is asked in the standard forms of a channel that does not read
+    /// them says nothing of the version: only what is asked in those it does.
+    #[test]
+    fn negotiation_is_judged_in_the_forms_the_channel_reads() {
+        let asked = |version, forms: &str, answer| Asked {
+            version,
+            number: 1,
+            forms: forms.into(),
+            answer,
+            listed: Vec::new(),
+        };
+        let unreadable = || Answer::Unreadable("not KMIP".into());
+        let choice = Choice::standard().with(Knob::XmlNamespace, Knob::XmlNamespace.values()[1]);
+        let forms = choice.forms(Channel::XmlHttps);
+        let refused = Answer::Refused {
+            reason: "Unsupported Protocol Version".into(),
+            message: String::new(),
+        };
+        let reached = |of_3_0: Answer| Reached {
+            asked: vec![(
+                Channel::XmlHttps,
+                Ok(vec![
+                    asked(Version::V3_0, "standard", unreadable()),
+                    asked(Version::V2_1, "standard", unreadable()),
+                    asked(Version::V3_0, &forms, of_3_0),
+                    asked(Version::V2_1, &forms, Answer::Done),
+                ]),
+            )],
+            opened: vec![(Channel::XmlHttps, choice)],
+        };
+        let found = negotiation(&reached(refused));
+        assert_eq!(found.outcome, Outcome::StandardWorks);
+        assert_eq!(found.details.len(), 4);
+        let found = negotiation(&reached(unreadable()));
+        assert_eq!(found.outcome, Outcome::Needs("unreadable_is_refusal"));
     }
 
     #[test]
