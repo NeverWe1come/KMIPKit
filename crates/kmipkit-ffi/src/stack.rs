@@ -16,10 +16,11 @@
 //! and one with a large frame writes zeros over frames in use. The JVM leaves
 //! as little as 32 KB; the calls of this library need up to some 110 KB
 //! (`docs/evaluating/stack.md`). So every function of the ABI begins with
-//! `ready`, which commits the pages the call may need and puts a guard at
-//! the last one: touched, Windows itself puts the next guard below and
-//! corrects `StackLimit`, as whenever a stack grows. It is no matter of KMIP:
-//! nothing that is sent changes.
+//! `ready`. In a healthy thread it touches the pages the call may need, one
+//! by one, and Windows gives them, as whenever a stack grows. Where the guard
+//! is missing it commits them itself and puts a guard at the last one:
+//! touched, Windows puts the next one below and corrects `StackLimit`. It is
+//! no matter of KMIP: nothing that is sent changes.
 
 /// How much stack a call finds ready below it: more than any call uses with
 /// the deepest messages the limits allow (`tests/stack.rs` measures it). The
@@ -47,8 +48,9 @@ mod windows {
     use super::READY;
 
     const PAGE: usize = 4096;
-    /// Left untouched above the end of the stack, and above the pages a JVM
-    /// protects there to notice that its stack is over.
+    /// Left untouched above the end of the stack, and above any page that is
+    /// neither the thread's nor free: those a JVM protects to notice that its
+    /// stack is over, or the guard of another runtime.
     const KEPT: usize = 64 << 10;
 
     const MEM_COMMIT: u32 = 0x1000;
@@ -79,6 +81,7 @@ mod windows {
             protect: u32,
         ) -> *mut c_void;
         fn VirtualQuery(address: *const c_void, region: *mut Region, length: usize) -> usize;
+        fn SetThreadStackGuarantee(bytes: *mut u32) -> i32;
     }
 
     /// `StackLimit` of the running thread: the lowest page Windows has given
@@ -101,8 +104,8 @@ mod windows {
         let mark = 0u8;
         let here = &raw const mark as usize;
         // The thread has every page from its limit up, whatever the JVM did.
-        if here.wrapping_sub(READY) < limit() {
-            prepare(here);
+        if here.saturating_sub(READY) < limit() {
+            prepare();
         }
     }
 
@@ -113,30 +116,104 @@ mod windows {
         !unsafe { VirtualAlloc(address as *mut c_void, size, MEM_COMMIT, protect) }.is_null()
     }
 
+    /// The pages that begin at `address` and are alike, up to where they end.
+    /// `None` if Windows does not say.
+    fn region(address: usize) -> Option<Region> {
+        let mut region = Region {
+            base: 0,
+            allocation: 0,
+            allocation_protect: 0,
+            partition: 0,
+            size: 0,
+            state: 0,
+            protect: 0,
+            kind: 0,
+        };
+        // SAFETY: a place for the answer and its size.
+        let told =
+            unsafe { VirtualQuery(address as *const c_void, &mut region, size_of::<Region>()) };
+        (told != 0 && region.size != 0).then_some(region)
+    }
+
+    /// The stack a program asked Windows to keep for the handler of a stack
+    /// overflow (`SetThreadStackGuarantee`): Windows ends a thread that
+    /// touches its guard with less than this below.
+    fn guaranteed() -> usize {
+        let mut bytes = 0;
+        // SAFETY: a place for a number; 0 asks and changes nothing.
+        match unsafe { SetThreadStackGuarantee(&mut bytes) } {
+            0 => 0,
+            _ => bytes as usize,
+        }
+    }
+
     #[cold]
     #[inline(never)]
-    fn prepare(here: usize) {
+    fn prepare() {
+        let mark = 0u8;
+        let here = &raw const mark as usize;
         let (mut low, mut high) = (0, 0);
         // SAFETY: two places for two addresses.
         unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
         if here <= low || here >= high {
             return; // a stack that is not the thread's: its owner's business
         }
-        // Clear of the frame of this function and of those it calls.
-        let frame = here & !(PAGE - 1);
-        let clear = frame.saturating_sub(2 * PAGE);
-        let Some(first) = limit().min(clear).checked_sub(PAGE) else {
-            return;
-        };
+        let guard = PAGE + guaranteed().next_multiple_of(PAGE);
+        let kept = KEPT.max(guard + 2 * PAGE);
+        let limit = limit();
+        // Below the limit a healthy thread has the guard of Windows: a page,
+        // and those of the guarantee.
+        let mut below = limit;
+        while below > low
+            && limit - below < guard
+            && region(below - PAGE).is_some_and(|page| {
+                page.state == MEM_COMMIT && page.protect == PAGE_READWRITE | PAGE_GUARD
+            })
+        {
+            below -= PAGE;
+        }
         let wanted = (here.saturating_sub(READY) & !(PAGE - 1)).max(low);
-        let target = wanted.max(lowest(first, low, wanted).saturating_add(KEPT));
-        if target >= clear || target >= limit() {
+        let floor = free_down_to(wanted.saturating_sub(kept).max(low), below, low);
+        let target = wanted.max(floor.saturating_add(kept));
+        if target >= limit {
             return; // the stack is nearly over: the call has what is left
         }
-        // Every page down to the target, whoever gave them, and a guard
-        // there, the one the JVM may have removed. Touched, it is Windows
-        // that puts the next guard below it and corrects the limit.
-        if commit(target, frame - target, PAGE_READWRITE)
+        if below < limit {
+            grow(target);
+        } else if target < here.saturating_sub(4 * PAGE) {
+            // Clear of the frames of this function and of those it calls.
+            repair(target, guard);
+        }
+    }
+
+    /// Grows the stack of a healthy thread as any function does that uses it:
+    /// touches the guard, and Windows gives the page, puts the guard below
+    /// and corrects the limit.
+    fn grow(target: usize) {
+        let mut limit = self::limit();
+        while limit > target {
+            // SAFETY: the guard page of this thread's stack, which Windows
+            // gives to whoever touches it.
+            unsafe { ((limit - PAGE) as *const u8).read_volatile() };
+            let now = self::limit();
+            if now >= limit {
+                return;
+            }
+            limit = now;
+        }
+    }
+
+    /// Gives a thread that has no guard the pages down to `target` and a
+    /// guard there.
+    fn repair(target: usize, guard: usize) {
+        let Some(size) = limit().checked_sub(target) else {
+            return;
+        };
+        // With the pages that will be the next guard, so that nothing is
+        // left to fail when this one is touched. If the second step fails
+        // the thread is as it was, without a guard, and has more stack.
+        if commit(target - guard, guard + size, PAGE_READWRITE)
+            && target < limit()
             && commit(target, PAGE, PAGE_READWRITE | PAGE_GUARD)
         {
             // SAFETY: a page of this thread's stack, committed just now.
@@ -144,63 +221,62 @@ mod windows {
         }
     }
 
-    /// The lowest address of the stack that can be used, going down from
-    /// `first` and no further than it takes to reach `wanted`: pages the
-    /// thread has, or that nobody has asked for. The pages a JVM protects at
-    /// the end of its stack are neither.
-    fn lowest(first: usize, low: usize, wanted: usize) -> usize {
-        let mut lowest = first + PAGE;
-        let mut at = first;
-        loop {
-            let mut region = Region {
-                base: 0,
-                allocation: 0,
-                allocation_protect: 0,
-                partition: 0,
-                size: 0,
-                state: 0,
-                protect: 0,
-                kind: 0,
+    /// How far down from `top`, and no further than `floor`, every page of the
+    /// stack is the thread's or one that nobody has asked for. A guard is
+    /// neither, whoever put it: that of Windows is above `top`.
+    fn free_down_to(floor: usize, top: usize, low: usize) -> usize {
+        let mut free = floor;
+        let mut at = floor;
+        while at < top {
+            let Some(region) = region(at) else {
+                return top;
             };
-            // SAFETY: a place for the answer and its size.
-            let told =
-                unsafe { VirtualQuery(at as *const c_void, &mut region, size_of::<Region>()) };
-            if told == 0 || region.allocation != low {
-                return lowest;
+            at = region.base + region.size;
+            let usable = region.allocation == low
+                && matches!(
+                    (region.state, region.protect),
+                    (MEM_RESERVE, _) | (MEM_COMMIT, PAGE_READWRITE)
+                );
+            if !usable {
+                free = at;
             }
-            match (region.state, region.protect) {
-                (MEM_RESERVE, _) | (MEM_COMMIT, PAGE_READWRITE) => lowest = region.base,
-                // The guard of Windows has pages nobody asked for below; that
-                // of a JVM does not, and is not passed.
-                (MEM_COMMIT, protect) if protect == PAGE_READWRITE | PAGE_GUARD => {}
-                _ => return lowest,
-            }
-            if region.base <= low || region.base.saturating_add(KEPT) <= wanted {
-                return lowest;
-            }
-            at = region.base - PAGE;
         }
+        free.min(top)
     }
 
     #[cfg(test)]
     mod tests {
-        use std::mem::MaybeUninit;
         use std::thread;
 
         use super::*;
 
+        const GUARDED: (u32, u32) = (MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD);
+
         fn protection(address: usize) -> (u32, u32) {
-            let mut region = MaybeUninit::<Region>::zeroed();
-            // SAFETY: as in `lowest`; zero is a valid region.
-            let region = unsafe {
-                VirtualQuery(
-                    address as *const c_void,
-                    region.as_mut_ptr(),
-                    size_of::<Region>(),
-                );
-                region.assume_init()
-            };
+            let region = region(address).unwrap();
             (region.state, region.protect)
+        }
+
+        /// The two ends of the stack.
+        fn ends() -> (usize, usize) {
+            let (mut low, mut high) = (0, 0);
+            // SAFETY: as in `prepare`.
+            unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+            (low, high)
+        }
+
+        /// Makes the stack ready at every depth, a kilobyte at a time, down
+        /// to `end`.
+        #[inline(never)]
+        fn ready_all_the_way_down(end: usize) -> usize {
+            let mut bytes = [1u8; 1024];
+            std::hint::black_box(&mut bytes);
+            ready();
+            let below = match here() > end {
+                true => ready_all_the_way_down(end),
+                false => 0,
+            };
+            below + usize::from(std::hint::black_box(&bytes)[7])
         }
 
         /// Uses `SIZE` bytes of stack, every page of it.
@@ -220,9 +296,7 @@ mod windows {
         fn as_the_jvm_does(below: usize) {
             let mark = 0u8;
             let here = std::hint::black_box(&raw const mark) as usize;
-            let (mut low, mut high) = (0, 0);
-            // SAFETY: as in `prepare`.
-            unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+            let (_, high) = ends();
             let address = (here - below) & !(PAGE - 1);
             assert!(address < limit(), "the thread has that stack already");
             assert!(commit(address, high - address, PAGE_READWRITE));
@@ -240,6 +314,10 @@ mod windows {
                 ready();
                 let here = here();
                 assert!(limit() <= here - READY);
+                // As Windows leaves it: its guard, and nothing asked for
+                // below.
+                assert_eq!(protection(limit() - PAGE), GUARDED);
+                assert_eq!(protection(limit() - 2 * PAGE).0, MEM_RESERVE);
                 assert_eq!(
                     use_stack::<{ READY - (64 << 10) }>(),
                     (READY - (64 << 10)) / 1024
@@ -261,8 +339,7 @@ mod windows {
                     assert!(limit <= here() - READY);
                     let (state, protect) = protection(limit);
                     assert_eq!((state, protect), (MEM_COMMIT, PAGE_READWRITE));
-                    let guard = protection(limit - PAGE);
-                    assert_eq!(guard, (MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD));
+                    assert_eq!(protection(limit - PAGE), GUARDED);
                     assert_eq!(
                         use_stack::<{ READY - (64 << 10) }>(),
                         (READY - (64 << 10)) / 1024
@@ -276,28 +353,95 @@ mod windows {
         #[test]
         fn a_stack_that_is_nearly_over_is_left_as_it_is() {
             in_a_thread(128 << 10, || {
-                let (mut low, mut high) = (0, 0);
-                // SAFETY: as in `prepare`.
-                unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+                let (low, _) = ends();
                 ready();
                 assert!(limit() >= low + KEPT);
                 assert_eq!(use_stack::<{ 16 << 10 }>(), 16);
             });
         }
 
+        /// At every depth of a stack, down to where little of it is left, in
+        /// a healthy thread and in one without its guard.
+        #[test]
+        fn a_stack_can_be_made_ready_until_it_is_over() {
+            for size in [128 << 10, 256 << 10, READY + (64 << 10)] {
+                for damaged in [false, true] {
+                    in_a_thread(size, move || {
+                        let (low, _) = ends();
+                        if damaged {
+                            as_the_jvm_does(48 << 10);
+                        }
+                        assert!(ready_all_the_way_down(low + (40 << 10)) > 40);
+                        assert!(limit() > low);
+                    });
+                }
+            }
+        }
+
+        /// Windows ends a thread that touches its guard with less stack below
+        /// than the program asked it to keep.
+        #[test]
+        fn the_stack_a_program_asked_windows_to_keep_is_left() {
+            for kept in [16 << 10, 64 << 10, 128 << 10, 200 << 10] {
+                for size in [384 << 10, READY, 2 << 20] {
+                    for damaged in [false, true] {
+                        in_a_thread(size, move || {
+                            let (low, _) = ends();
+                            let mut bytes = kept;
+                            // SAFETY: a place for a number.
+                            assert_ne!(unsafe { SetThreadStackGuarantee(&mut bytes) }, 0);
+                            assert!(guaranteed() >= kept as usize);
+                            if damaged {
+                                as_the_jvm_does(48 << 10);
+                            }
+                            ready();
+                            assert!(limit() >= low + kept as usize);
+                            assert!(limit() <= (here() - READY).max(low + (300 << 10)));
+                            assert_eq!(protection(limit() - PAGE), GUARDED);
+                            assert_eq!(use_stack::<{ 16 << 10 }>(), 16);
+                        });
+                    }
+                }
+            }
+        }
+
+        /// A guard somewhere in the stack, with pages nobody asked for below:
+        /// that of a runtime that gives its code less than the whole stack.
+        #[test]
+        fn the_guard_of_another_runtime_is_not_passed() {
+            for pages in [1, 4] {
+                for damaged in [false, true] {
+                    in_a_thread(READY + (64 << 10), move || {
+                        let (low, _) = ends();
+                        let (zone, end) = (low + (128 << 10), low + (128 << 10) + pages * PAGE);
+                        assert!(commit(zone, end - zone, PAGE_READWRITE | PAGE_GUARD));
+                        if damaged {
+                            as_the_jvm_does(48 << 10);
+                        }
+                        let before = limit();
+                        ready();
+                        for page in (zone..end).step_by(PAGE) {
+                            assert_eq!(protection(page), GUARDED);
+                        }
+                        assert_eq!(protection(zone - PAGE).0, MEM_RESERVE);
+                        assert!(limit() >= end + KEPT);
+                        assert!(limit() < before);
+                    });
+                }
+            }
+        }
+
         #[test]
         fn the_pages_a_jvm_protects_are_not_touched() {
             in_a_thread(256 << 10, || {
-                let (mut low, mut high) = (0, 0);
-                // SAFETY: as in `prepare`.
-                unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+                let (low, _) = ends();
                 // As a JVM does, at the very end of the stack.
-                let (zone, guarded) = (4 * PAGE, PAGE_READWRITE | PAGE_GUARD);
-                assert!(commit(low, zone, guarded));
+                let zone = 4 * PAGE;
+                assert!(commit(low, zone, PAGE_READWRITE | PAGE_GUARD));
                 as_the_jvm_does(32 << 10);
                 let before = limit();
                 ready();
-                assert_eq!(protection(low), (MEM_COMMIT, guarded));
+                assert_eq!(protection(low), GUARDED);
                 assert!(limit() >= low + zone + KEPT);
                 assert!(limit() < before);
             });
