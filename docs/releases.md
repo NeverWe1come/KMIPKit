@@ -341,8 +341,8 @@ releases, so the package's registry is set up first
 
 `kmipkit-probe` 0.1.0 is written against a `kmipkit` newer than the 0.2.0 of
 crates.io: packaged alone against that one, it does not compile, and the
-job *Profile probe* of the workflow stops there, before any tag. So:
-(Steps 1 to 3 were done on 2026-12-11; 4 and 5 are still to do.)
+job *Profile probe* of the workflow stops there, before any tag.
+It was done so on 2026-12-11:
 
 1. In the release commit, `kmipkit` takes its next version, with its section,
    and `crates/kmipkit-probe/Cargo.toml` asks for that version; the
@@ -385,7 +385,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | crates.io's trusted publishing: no secret ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
-| `probe` | crates.io | `kmipkit-probe`, not there yet | `crates-io` | `crates-io` | The first publish by hand ([how](#the-first-release-of-the-probe)); then as `rust` |
+| `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
 | `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
 
@@ -464,7 +464,7 @@ and 0.1.0 of the probe on GitHub, run
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published, with a token that was deleted and revoked on 2026-12-11; the trusted publisher of `kmipkit` (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`), set up that day and not used by a release yet. | The first publish of `kmipkit-probe`, by hand ([how](#the-first-release-of-the-probe)). Then its trusted publisher ([crates.io](#cratesio)). |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published, with a token that was deleted and revoked on 2026-12-11; `kmipkit-probe` 0.1.0 published by hand that day; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`), set up that day and not used by a release yet. | Nothing. |
 | PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0, 0.2.0 and 0.3.0 uploaded and validated, published by Central. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0`, `v0.2.0` and `v0.3.0`. | |
@@ -508,8 +508,8 @@ Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
 3. Paste it as the secret `CARGO_REGISTRY_TOKEN` of the environment
    `crates-io`.
 
-After the first release, the move to trusted publishing (done for `kmipkit`
-on 2026-12-11; of `kmipkit-probe`, step 1 once it is on crates.io):
+After the first release, the move to trusted publishing (done for
+both on 2026-12-11):
 
 1. On crates.io, each crate, *Settings > Trusted Publishing >
    Add*, *GitHub*: *Repository owner* `NeverWe1come`, *Repository name*

@@ -39,7 +39,7 @@ codes are the same everywhere, so take it from the language you have:
 | Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library. |
 | Go | `go install github.com/NeverWe1come/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
 | C | [the C library](c/building.md), and the example [`kmipkit_probe.c`](c/probe.md#the-command), compiled | `./kmipkit_probe` | The C library. |
-| Rust | `cargo install --git https://github.com/NeverWe1come/KMIPKit --locked kmipkit-probe` | `kmipkit-probe` | Rust, and OpenSSL with its headers ([platforms](platforms.md)). |
+| Rust | `cargo install --locked kmipkit-probe` ([crates.io](https://crates.io/crates/kmipkit-probe)) | `kmipkit-probe` | Rust, and OpenSSL with its headers ([platforms](platforms.md)). |
 
 It is in every release from 0.3.0 on of Python, Java, Go and C. From a clone,
 `cargo run -p kmipkit-probe --` takes the place of `kmipkit-probe`.
@@ -471,14 +471,14 @@ In all of them:
 
 ### From Rust
 
-Add the crate. It is not on crates.io yet, so it comes from the repository,
-and `kmipkit` must come from there too, so that both are the same crate:
+Add the crate, from [crates.io](https://crates.io/crates/kmipkit-probe), next
+to `kmipkit`:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
+kmipkit = "0.3"
 # Without the feature `command`: the library alone, which catches no signal.
-kmipkit-probe = { git = "https://github.com/NeverWe1come/KMIPKit", default-features = false }
+kmipkit-probe = { version = "0.1", default-features = false }
 ```
 
 ```rust,ignore
