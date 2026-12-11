@@ -36,7 +36,7 @@ message or from Cosmian's sources and not isolated by a check of its own.
 
 ## Headline
 
-578 checks in each of six configurations (3468 in total). Every check is tried
+583 checks in each of six configurations (3498 in total). Every check is tried
 **the standard way** (KMIPKit as it is by default, strictly what KMIP says)
 and, if that does not pass, **the flexible way**: with the library's options
 to adapt to a server turned on (`EnumerationNames::Hexadecimal`,

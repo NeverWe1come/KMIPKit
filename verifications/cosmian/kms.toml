@@ -1,0 +1,36 @@
+# Cosmian KMS 5.30.0 for the verification battery: mounted at
+# /etc/cosmian/kms.toml (the path COSMIAN_KMS_CONF gives). The certificates
+# are those certs.sh makes, mounted at /etc/cosmian/certs.
+
+# With a client certificate, the user is its Common Name.
+default_username = "admin"
+force_default_username = false
+
+kms_public_url = "https://localhost:9998"
+
+[db]
+database_type = "sqlite"
+sqlite_path = "/data"
+clear_database = false
+
+# Shared by the socket server (5696) and the HTTP server (9998).
+# clients_ca_cert_file turns on client certificates, without which the
+# socket server does not start.
+[tls]
+tls_cert_file = "/etc/cosmian/certs/server.crt"
+tls_key_file = "/etc/cosmian/certs/server.key"
+clients_ca_cert_file = "/etc/cosmian/certs/ca.crt"
+
+# KMIP in TTLV straight over TLS, on the IANA port.
+[socket_server]
+socket_server_start = true
+socket_server_port = 5696
+socket_server_hostname = "0.0.0.0"
+
+# KMIP in TTLV and JSON over HTTPS, POST to /kmip.
+[http]
+port = 9998
+hostname = "0.0.0.0"
+
+[logging]
+rust_log = "info"

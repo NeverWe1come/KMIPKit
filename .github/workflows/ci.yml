@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The history, for the changelogs (cargo xtask changelog).
+          fetch-depth: 0
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
@@ -54,6 +56,19 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - name: Repository rules
         run: cargo xtask check
+      # Every package whose code changed has a line more in its changelog:
+      # since the commit before the push, or the base of the pull request.
+      - name: The changelogs say what changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          since=${BASE:-$BEFORE}
+          if [ -z "$since" ] || [ "$since" = 0000000000000000000000000000000000000000 ]; then
+            echo "nothing to compare with"
+            exit 0
+          fi
+          cargo xtask changelog --since "$since"
       - name: Generated code is up to date
         run: cargo xtask codegen --check
       - name: The C ABI is the one the Rust source generates

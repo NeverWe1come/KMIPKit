@@ -105,8 +105,8 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
 }
 
 /// The Markdown files of the repository that are pages of the site: those
-/// git knows of or would add, but not the templates of `.github` nor the
-/// sidebar itself. Sorted, with `/` between components.
+/// git knows of or would add, but not the templates of `.github`, the
+/// instructions of `.claude` for Claude Code, nor the sidebar itself. Sorted, with `/` between components.
 fn markdown_files(root: &Path) -> Result<Vec<String>, String> {
     let output = Command::new("git")
         .args([
@@ -132,7 +132,11 @@ fn markdown_files(root: &Path) -> Result<Vec<String>, String> {
     let mut pages: BTreeSet<String> = BTreeSet::new();
     for path in listed.split('\0').filter(|p| !p.is_empty()) {
         // A file deleted but not yet committed is still listed.
-        if path.starts_with(".github/") || path == summary || !root.join(path).is_file() {
+        if path.starts_with(".github/")
+            || path.starts_with(".claude/")
+            || path == summary
+            || !root.join(path).is_file()
+        {
             continue;
         }
         pages.insert(path.to_string());

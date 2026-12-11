@@ -1,0 +1,43 @@
+#!/bin/sh
+# start.sh DIR: Cosmian KMS 5.30.0 in a container named cosmian-kms, with
+# the certificates of certs.sh in DIR (made if not there), on
+# 127.0.0.1:5696 (TTLV over TLS) and 127.0.0.1:9998 (HTTPS). It waits until
+# both answer. `docker rm -f cosmian-kms` removes it, with what it stored.
+#
+# KMIPKIT_START_UNLESS=HOST:PORT: do not start it if something answers
+# there (another server under test that must not run at the same time).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+certs=$1
+image=ghcr.io/cosmian/kms:5.30.0@sha256:6536c6976bb4429a45f12495dd596315cb2e7f6e760b1958cd406a9fb157a8d9
+
+answers() {
+    timeout 3 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null
+}
+
+if [ -n "${KMIPKIT_START_UNLESS:-}" ]; then
+    if answers "${KMIPKIT_START_UNLESS%:*}" "${KMIPKIT_START_UNLESS##*:}"; then
+        echo "$KMIPKIT_START_UNLESS answers: stop that server before this one" >&2
+        exit 1
+    fi
+fi
+[ -e "$certs/ca.crt" ] || "$here/certs.sh" "$certs"
+
+docker run -d --name cosmian-kms \
+    -p 127.0.0.1:5696:5696 -p 127.0.0.1:9998:9998 \
+    -e COSMIAN_KMS_CONF=/etc/cosmian/kms.toml \
+    -v "$here/kms.toml:/etc/cosmian/kms.toml:ro" \
+    -v "$(cd "$certs" && pwd):/etc/cosmian/certs:ro" \
+    "$image" >/dev/null
+
+tries=0
+until answers 127.0.0.1 5696 && answers 127.0.0.1 9998; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+        echo "Cosmian KMS did not start:" >&2
+        docker logs cosmian-kms 2>&1 | tail -20 >&2
+        exit 1
+    fi
+    sleep 2
+done
+echo "Cosmian KMS answers on 127.0.0.1:5696 and 127.0.0.1:9998"

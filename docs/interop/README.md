@@ -16,8 +16,8 @@ Two servers have been verified so far.
 | When | 2026-12-07 to 2026-12-11 |
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
-| Checks | 578 in each of the six configurations: 3468 |
-| Pass | 2431: 1684 with the library as it is by default, and 747 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
+| Checks | 583 in each of the six configurations: 3498 |
+| Pass | 2461: 1714 with the library as it is by default, and 747 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
 | Do not pass | 1037. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
 | Defects of the library found | None that contradicts the standard |
 

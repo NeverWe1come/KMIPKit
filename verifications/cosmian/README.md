@@ -1,0 +1,37 @@
+# Cosmian KMS for the verification battery
+
+Cosmian KMS 5.30.0 in a container, set up as the published report of it
+([`docs/interop/cosmian-kms-5.30.0-results.md`](../../docs/interop/cosmian-kms-5.30.0-results.md))
+was made: KMIP in TTLV over TLS on port 5696, and in TTLV and JSON over
+HTTPS on port 9998, both with client certificates.
+
+| File | What it is |
+|---|---|
+| `start.sh DIR` | Starts the container `cosmian-kms` (the image pinned by its digest) and waits until both ports answer. Makes the certificates in `DIR` first if they are not there. With `KMIPKIT_START_UNLESS=HOST:PORT`, it does not start if something answers there: another server under test that must not run at the same time. |
+| `certs.sh DIR` | A certificate authority, a certificate for `localhost` and a client certificate (Common Name `kmipkit`), valid 30 days. Test keys, made fresh. |
+| `kms.toml` | The server's settings. |
+
+```bash
+C=~/.cache/kmipkit-cosmian-certs
+verifications/cosmian/start.sh $C
+cargo xtask verify --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian --name cosmian-kms-5.30.0 \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims
+docker rm -f cosmian-kms
+```
+
+The workflow `interop.yml` runs that every night: the five programs must
+say the same of every check, and the summary of the Rust report must be
+the published one. When a change is meant to move it (a check added, a
+fix of the library), the report is made again in the same commit:
+
+```bash
+cargo run -p kmipkit-verify -- --host localhost --ca $C/ca.crt --cert $C/client.crt \
+    --key $C/client.key --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian --name cosmian-kms-5.30.0 \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims --output docs/interop
+```
+
+Each `start.sh` begins with an empty database; `docker rm -f cosmian-kms`
+throws it away.

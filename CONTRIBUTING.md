@@ -135,7 +135,10 @@ be accepted.
   must pass [`deny.toml`](deny.toml). The bindings have none.
 - **A change says what it changes for users.** A change to a published
   package (the crate, the C library, Java, Python, Go, the probe) adds its line under
-  *Unreleased* in that package's `CHANGELOG.md`, in the same commit. A
+  *Unreleased* in that package's `CHANGELOG.md`, in the same commit
+  (`cargo xtask changelog --since <rev>` finds the packages whose code
+  changed and whose changelog did not; a commit whose change needs no line
+  says `Changelog: none` in its message). A
   change that breaks the binary interface of the C library (see
   [`docs/releases.md`](docs/releases.md#the-abi-of-the-c-library)) says so
   there, and the next C release gets a new `KMIP_ABI_VERSION`.
@@ -183,6 +186,19 @@ new setting, with the standard as its default (see
 
 Run these before committing; CI runs the same commands.
 
+A hook of git runs the repository rules, the generated files and the
+documentation of the crates before each push, the checks CI most often
+fails on; turn it on once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Who works with Claude Code gets the project's settings in `.claude/`: a hook
+that refuses a commit without its sign-off and `git add -A` (files are added
+by name), and `/release-review`, the review of a release by a second model
+before it is published.
+
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -191,6 +207,7 @@ cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D w
 cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features kmipkit/tokio --locked
 cargo xtask check
+cargo xtask changelog --since origin/main
 cargo xtask codegen --check
 cargo xtask ffi --check
 cargo xtask doc-examples --check

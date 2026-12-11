@@ -234,11 +234,15 @@ The documents of a verified server are kept in `docs/interop/`:
 - [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
   what the library could change for this server, and what to report instead.
 
-To generate the first again (a few minutes; 578 checks in each of six
-configurations):
+To generate the first again (a minute or two; 583 checks in each of six
+configurations), with the server in a container
+([`verifications/cosmian`](../verifications/cosmian/README.md)); the
+workflow `interop.yml` does the same every night, in the five languages,
+and fails if the summary is not the published one:
 
 ```bash
-C=/path/to/cosmian-kms/certs
+C=~/.cache/kmipkit-cosmian-certs
+verifications/cosmian/start.sh $C
 cargo run -p kmipkit-verify -- --host localhost \
     --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
     --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
@@ -250,8 +254,8 @@ The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c`
 (built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (of 3468
-checks, 1684 pass the standard way and 747 more only the flexible way: over
+both give the same numbers in each of the six configurations (of 3498
+checks, 1714 pass the standard way and 747 more only the flexible way: over
 JSON the library writes masks by name by default, which this server
 refuses, and its profile writes numbers); the reports are the same line for
 line, but for how some notes print a value.

@@ -1,0 +1,88 @@
+name: Interop
+
+# The five verification programs (verifications/) against Cosmian KMS
+# 5.30.0 in a container, every night and when asked: that they say the same
+# of every check (cargo xtask verify), and that the summary of the Rust
+# report is the one published in docs/interop/cosmian-kms-5.30.0-results.md.
+# A difference is a change of the library, of a battery or of the server to
+# look at; when it is meant, the published report is made again
+# (verifications/cosmian/README.md). The reports are an artifact of the run.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 3 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cosmian:
+    name: five batteries / Cosmian KMS 5.30.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          # Maven Central answers 429 to runners at times (java.yml).
+          cache: maven # zizmor: ignore[cache-poisoning] nothing here is published
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Start Cosmian KMS
+        run: verifications/cosmian/start.sh "$RUNNER_TEMP/certs"
+      - name: Install the Python battery
+        working-directory: verifications/python
+        run: |
+          uv venv --python 3.10
+          uv pip install --require-hashes --only-binary :all: -r requirements.txt
+          uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python # NOSONAR
+      - name: Run the five and compare what they say
+        run: |
+          certs="$RUNNER_TEMP/certs"
+          cargo xtask verify --output "$RUNNER_TEMP/verify" \
+            --host localhost --ca "$certs/ca.crt" --cert "$certs/client.crt" --key "$certs/client.key" \
+            --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+            --vendor cosmian --name cosmian-kms-5.30.0 \
+            --claims verifications/claims/cosmian-kms-5.30.0.claims
+      - name: The summary is the one published
+        run: |
+          summary() {
+            awk '/^## Summary/ { on = 1; next } on && /^\| / { print } on && /^#/ { exit }' "$1"
+          }
+          published=docs/interop/cosmian-kms-5.30.0-results.md
+          measured="$RUNNER_TEMP/verify/rust/cosmian-kms-5.30.0-results.md"
+          if ! diff <(summary "$published") <(summary "$measured"); then
+            echo "::error::the summary of the Rust report is not the published one (above: < published, > tonight)"
+            exit 1
+          fi
+      - name: The server's log
+        if: failure()
+        run: docker logs cosmian-kms 2>&1 | tail -200
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-cosmian-kms-5.30.0
+          path: ${{ runner.temp }}/verify
+          if-no-files-found: ignore
+          retention-days: 30

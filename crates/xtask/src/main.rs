@@ -43,6 +43,8 @@
 //! - `verify [--languages LIST] [--build-only] OPTIONS`: builds the
 //!   verification programs of every language, runs them one after another
 //!   against a server and compares what they say (`verify.rs`).
+//! - `changelog --since <rev>`: every package whose shipped code changed
+//!   since `<rev>` has a line more in its changelog (`changelog.rs`).
 //! - `site`: builds the website of the documentation in `target/site/book`
 //!   and fails on a link that leads nowhere (see `docs/website/README.md`).
 
@@ -53,6 +55,7 @@ use std::{env, fs};
 mod abi;
 mod ascii;
 mod branches;
+mod changelog;
 mod codegen;
 mod csv;
 mod doc_examples;
@@ -127,6 +130,7 @@ fn main() -> ExitCode {
         )),
         Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("verify") => report(verify::run(&repo_root(), &args[1..])),
+        Some("changelog") => report(changelog::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
             print_help();
             ExitCode::SUCCESS
@@ -164,6 +168,7 @@ fn print_help() {
          branches check --head <branch> --base <branch>\n                           \
          whether a pull request from <head> into <base> is allowed by the branch model\n  \
          branches rules           the branch names a pull request may come from, and where each may go\n  \
+         changelog --since <rev>  every package whose code changed since <rev> has a line more in its changelog\n  \
          site                     build the website of the documentation in target/site/book, checking every link\n  \
          verify [--languages LIST] [--build-only] OPTIONS\n                           \
          build the verification programs of every language, run them against a server and compare what they say\n  \

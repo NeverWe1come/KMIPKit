@@ -1,0 +1,57 @@
+---
+name: release-review
+description: Before a release of KMIPKit is published, a second review of the code by another model (Antigravity, gemini-4-neon-xhigh), read-only, of the diff since the package's previous tag. Use when a release is being prepared, or when asked for /release-review.
+---
+
+# Review before a release
+
+Publishing cannot be undone, so before it the code goes to a model other
+than the one that wrote it. This prepares and runs that review, and checks
+what it finds before anything is fixed.
+
+## Arguments
+
+The packages being released, as their tag prefixes: `rust`, `c`, `java`,
+`python`, `bindings/go`, `probe` (docs/releases.md). None given: every
+package with lines under *Unreleased* in its `CHANGELOG.md`.
+
+## Steps
+
+1. **The range.** For each package, its previous tag:
+   `git tag --list '<prefix>-v*' --sort=-v:refname | head -1` (for Go,
+   `bindings/go/v*`). The review covers `<tag>..HEAD`. Several packages:
+   the oldest of their tags, so the whole change is seen once.
+
+2. **The model is still there.** `agy models` must
+   list `gemini-4-neon-xhigh`. If it does not, stop and ask which model to
+   use: do not pick another one silently.
+
+3. **The prompt**, written to `~/.cache/kmipkit-plans/review-prompt.md`:
+   - what KMIPKit is (a KMIP client in Rust with a C ABI and Java, Python
+     and Go bindings) and that KMIP 2.0, 2.1 and 3.0 are what it speaks;
+   - the range, and `git diff --stat <range>` so it knows the size;
+   - what to look for: correctness bugs, memory and thread safety at the C
+     ABI and in the bindings, secrets that could leak (keys, passwords in
+     errors or logs), departures from the KMIP specification (the specs are
+     in `../KMIP-Docs`), and anything one language does that the others do
+     not;
+   - that it must not change any file, and must give for each finding the
+     file, the line and a concrete way it fails.
+
+4. **The run**, read-only, from the root of the repository:
+
+   ```bash
+   agy -p --model gemini-4-neon-xhigh --mode plan --sandbox --print-timeout 0 \
+       "$(cat ~/.cache/kmipkit-plans/review-prompt.md)" > ~/.cache/kmipkit-plans/review.md
+   ```
+
+   It can take a long time: run it in the background and wait for it.
+   Afterwards `git status` must show nothing it changed.
+
+5. **Verify every finding** against the code before believing it: many are
+   wrong. Keep the ones that hold, with the evidence, and say which were
+   discarded and why.
+
+6. **Report** to Víctor, in Spanish: what was reviewed (range, size), the
+   findings that hold, most severe first, and a proposal for each. Fix
+   nothing before he says so; the release waits for him.

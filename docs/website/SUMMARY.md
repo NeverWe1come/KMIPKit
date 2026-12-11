@@ -559,6 +559,7 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [Java](../../verifications/java/README.md)
   - [Python](../../verifications/python/README.md)
   - [Go](../../verifications/go/README.md)
+  - [Cosmian KMS in a container](../../verifications/cosmian/README.md)
 
 # Others
 

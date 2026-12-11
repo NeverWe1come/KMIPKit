@@ -153,6 +153,13 @@ it, and removes them with *Destroy* or, where that is refused, *Obliterate*.
 One that neither removes is in that list: take it out yourself, because it
 could let somebody in.
 
+## Every night
+
+The workflow `interop.yml` runs the five programs against Cosmian KMS
+5.30.0 in a container ([`cosmian/`](cosmian/README.md)): they must say the
+same of every check, and the summary of the Rust report must be the one
+published in `docs/interop/`.
+
 ## The connection
 
 The table *Connection* is about how the server is reached, not about a

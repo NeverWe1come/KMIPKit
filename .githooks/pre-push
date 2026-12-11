@@ -1,0 +1,44 @@
+#!/bin/sh
+# pre-push: the checks the CI would fail on, run before the push instead of
+# after it. Turn it on once per clone:
+#
+#     git config core.hooksPath .githooks
+#
+# It builds only xtask and the documentation of the Rust crates: a minute or
+# two. `git push --no-verify` skips it.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+# What is pushed: from the remote branch to the local one, for each ref.
+remote_name=$1
+zero=0000000000000000000000000000000000000000
+since=
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue
+    if [ "$remote_sha" = "$zero" ]; then
+        since=$(git merge-base "$local_sha" "$remote_name/main" 2>/dev/null || true)
+    else
+        since=$remote_sha
+    fi
+done
+
+# On a machine that limits builds to one at a time, wait for the others.
+run() {
+    if [ -e "$HOME/.cache/kmipkit-build.lock" ] && command -v flock >/dev/null; then
+        flock "$HOME/.cache/kmipkit-build.lock" "$@"
+    else
+        "$@"
+    fi
+}
+
+echo "pre-push: the repository rules and the generated files"
+run cargo xtask check
+for generator in codegen ffi java python go doc-examples operation-pages; do
+    run cargo xtask "$generator" --check
+done
+if [ -n "$since" ]; then
+    run cargo xtask changelog --since "$since"
+fi
+echo "pre-push: the documentation of the crates, as the CI builds it"
+RUSTDOCFLAGS="-D warnings" run cargo doc --workspace --no-deps --features kmipkit/tokio --locked --quiet
+echo "pre-push: ok"
