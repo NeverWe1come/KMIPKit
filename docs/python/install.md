@@ -104,9 +104,10 @@ and, because Python does not look for the DLLs a library needs in `PATH`,
 loads the library).
 
 `cargo build -p kmipkit-ffi --release --no-default-features` builds a
-library without its asynchronous pool. The package loads it as well; only
-`AsyncPool` then raises `RuntimeError`
-(`the KMIPKit library was built without its asynchronous pool`).
+library without its asynchronous pool and [the probe](probe.md). The package
+loads it as well; only `AsyncPool` and `kmipkit.probe` then raise
+`RuntimeError` (`the KMIPKit library was built without its asynchronous
+pool`).
 
 ## Installing the package
 

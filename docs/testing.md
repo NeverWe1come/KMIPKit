@@ -207,13 +207,16 @@ version), `'acme|Acme KMS|1.0.0'` (an unknown product) and
 `crates/kmipkit/tests/profile-files/example-kms.yaml`, which they load at
 run time). The Rust tests set the same on `FakeServer::identity`.
 
-With `--deviant LIST`, it starts one more server, over TLS and over HTTPS,
-that departs from KMIP in the ways of the list (`masks-as-numbers`...; or
-`cosmian`, those of Cosmian KMS 5.30.0 that the profile sets something
-for), and prints
-`deviant <tls port> <https port>`. A line `deviant` on its standard input
-is answered with how many objects it has and how many records of destroyed
-ones. In the Rust tests it is `Deviant`, in
+For the tests of the probe it also takes orders, one a line on its standard
+input, and answers each with a line:
+
+| Order | What it does | Answer |
+|---|---|---|
+| `probe WORDS` | Starts a server, over TLS and over HTTPS, that departs from KMIP in the ways `WORDS` says: those of the line `server` of a scenario ([below](#the-profile-probe)). | `probe <tls port> <https port>` |
+| `state <tls port>` | Says what that server holds: whether the objects that were there before are as they were, how many objects of the probe can still be used, how many records of destroyed ones there are, and the operations it was asked for. | `state <untouched or TOUCHED> <live> <records> <operations>` |
+| `replay DIRECTORY` | Plays back the transcript of Cosmian KMS with the Rust library and writes `profile.yaml` and `report.md` in the directory, for the command of each language to be compared with. | `replayed` |
+
+In the Rust tests the server is `Deviant`, in
 `crates/kmipkit/tests/deviant/mod.rs`, with the list of departures.
 
 ## The profile probe
@@ -221,6 +224,10 @@ ones. In the Rust tests it is `Deviant`, in
 `crates/kmipkit-probe/tests/` runs [`kmipkit-probe`](probe.md) with no real
 server:
 
+- **`scenarios.rs`** and `scenarios/`: how a run must end against each kind
+  of server, one file per case, [with its format](../crates/kmipkit-probe/tests/scenarios/README.md).
+  The tests of the probe in Rust, C, Java, Python and Go read the same
+  files.
 - **`imitated.rs`**, against the server above. With the departures of
   Cosmian KMS the probe must write the built-in profile of Cosmian KMS
   (but `extension_names`, which needs a server that certifies); with none,

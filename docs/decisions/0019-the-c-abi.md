@@ -129,5 +129,6 @@ Three shapes were considered:
   installed, so that the tests and the examples keep using the one in
   `target/` by its path.
 - The header is valid C99 and C++11, and declares nothing of the
-  asynchronous pool when `KMIP_NO_ASYNC` is defined, for a library built
-  without it. Both are tested by compiling.
+  asynchronous pool when `KMIP_NO_ASYNC` is defined, nor of the probe when
+  `KMIP_NO_PROBE` is, for a library built without them. All are tested by
+  compiling.

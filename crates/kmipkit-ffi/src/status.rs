@@ -612,7 +612,9 @@ mod tests {
     /// (after `use` lines and comments), or hands everything to another
     /// function that is (`unsafe { kmip_...(...) }`, or `launch` and `ask`
     /// of `aio.rs`, which are). A panic never reaches C, and a function
-    /// added without a guard fails here.
+    /// added without a guard fails here. The exception is
+    /// `kmip_probe_stop_now`, for signal handlers: the guard may start the
+    /// logger, which a handler must not, and one atomic write cannot panic.
     #[test]
     fn every_function_of_the_abi_catches_a_panic() {
         const EXPORTED: &str = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn ";
@@ -642,7 +644,7 @@ mod tests {
                     .join(" ");
                 let guarded = GUARDS.iter().any(|guard| first.starts_with(guard))
                     || DELEGATES.iter().any(|delegate| first.starts_with(delegate));
-                if !guarded {
+                if !guarded && name != "kmip_probe_stop_now" {
                     unguarded.push(name.to_string());
                 }
             }

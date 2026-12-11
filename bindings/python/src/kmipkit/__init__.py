@@ -46,6 +46,10 @@ What is where:
     UnreadAnswer         An answer that could not be read, kept in its
                          error for diagnosis when asked (keep_unread_answer).
     Handler, Listener    Answering what a server sends (Put, Notify, Query).
+    kmipkit.probe        Measure what a server needs beyond the standard and
+                         write its profile: probe.run(ProbeOptions(...)), and
+                         the command kmipkit-probe. It leaves nothing on the
+                         server that can be used.
     kmipkit.constants    Every tag, enumeration and mask of the specification.
     kmipkit.operations   The request and response class of every operation.
     kmipkit.vendors      What each product the library knows adds to KMIP.
@@ -62,6 +66,9 @@ from __future__ import annotations
 # `kmipkit.vendors` is there as soon as `kmipkit` is imported, as a hint
 # names it (`kmipkit.vendors.Cosmian.CertificateAttributes`).
 from . import vendors as vendors
+
+# `kmipkit.probe` too, as its functions are named: `kmipkit.probe.run`.
+from . import probe as probe  # isort: skip
 from ._core import Call, DataSource, Id, Receipt, Request, Response, Settings
 from ._library import load_library
 from ._logs import TRACE, disable_logging, enable_logging, logging_level
@@ -119,6 +126,15 @@ from .item import (
     vendor_products,
     vendor_tag,
     vendor_value,
+)
+from .probe import (
+    ProbeFinding,
+    ProbeInterrupted,
+    ProbeLost,
+    ProbeObject,
+    ProbeOptions,
+    ProbeResult,
+    ProbeStop,
 )
 from .serve import Connection, Handler, Listener, ListenerOptions, Refusal, respond
 from .structures import (
@@ -181,6 +197,13 @@ __all__ = [
     "Pool",
     "PoolTimeout",
     "PrivateKey",
+    "ProbeFinding",
+    "ProbeInterrupted",
+    "ProbeLost",
+    "ProbeObject",
+    "ProbeOptions",
+    "ProbeResult",
+    "ProbeStop",
     "Profile",
     "ProfileEntry",
     "ProfileIdentity",

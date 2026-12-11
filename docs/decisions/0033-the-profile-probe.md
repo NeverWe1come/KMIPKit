@@ -102,8 +102,8 @@ written.
 - One more crate with its own version (0.1.0) and changelog, and three more
   packages in `Cargo.lock` (`signal-hook` and the two it brings). None is
   in the library.
-- The test server can depart from KMIP on request (`--deviant`), also for
-  the tests of the bindings.
+- The test server can depart from KMIP on request, also for the tests of
+  the bindings ([testing](../testing.md#the-profile-probe)).
 - The Rust verification takes a profile (`--profile FILE`), so that what
   the probe wrote can be tried on everything KMIP defines.
 - A server that ignores what it does not understand, without refusing it,

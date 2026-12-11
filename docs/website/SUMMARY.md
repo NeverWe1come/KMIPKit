@@ -94,6 +94,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [Batches and asynchronous operations](../python/batches.md)
   - [Threads, pools and asynchronous code](../python/concurrency.md)
   - [Answering the server](../python/server-requests.md)
+  - [The probe](../python/probe.md)
   - [Vendor extensions](../python/vendors.md)
   - [Diagnostics](../python/diagnostics.md)
   - [Errors](../python/errors.md)
@@ -141,6 +142,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [The format of a server profile](../profiles/format.md)
 - [The profile probe](../probe.md)
   - [The package's README](../../crates/kmipkit-probe/README.md)
+  - [The scenarios of its tests](../../crates/kmipkit-probe/tests/scenarios/README.md)
   - [Changelog](../../crates/kmipkit-probe/CHANGELOG.md)
 - [Interoperability](../interop.md)
 

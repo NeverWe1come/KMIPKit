@@ -91,6 +91,31 @@ class Servers:
         assert stored == "stored"
         return int(count)
 
+    def _ask(self, line: str) -> str:
+        assert self.process.stdin is not None and self.process.stdout is not None
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+        return self.process.stdout.readline().rstrip("\n")
+
+    def probe(self, words: str) -> tuple[int, int]:
+        """Starts a server that departs from KMIP as `words` say (the line
+        `server` of a scenario of the probe): its TLS and HTTPS ports."""
+        started, tls, https = self._ask(f"probe {words}").split()
+        assert started == "probe"
+        return int(tls), int(https)
+
+    def state(self, tls_port: int) -> str:
+        """What one of those servers holds: `untouched`, how many objects
+        can be used, how many records of destroyed ones, what was asked."""
+        answer = self._ask(f"state {tls_port}")
+        assert answer.startswith("state ")
+        return answer.removeprefix("state ")
+
+    def replay(self, directory: Path) -> None:
+        """Writes in `directory` the `profile.yaml` and the `report.md` the
+        Rust library gives for the transcript of Cosmian KMS."""
+        assert self._ask(f"replay {directory}") == "replayed"
+
 
 def test_server() -> Path:
     """The program of the test servers: the one `KMIPKIT_TEST_SERVER` names,

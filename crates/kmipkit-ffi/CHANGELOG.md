@@ -34,7 +34,8 @@ says so, and the heading of the release gives the new number.
   context)` gives each line to a function of the program, or to the
   standard error with a null function; `kmip_log_level()` says the level in
   force. Without changing the program, `KMIPKIT_LOG=debug` writes them to
-  the standard error, or to the file of `KMIPKIT_LOG_FILE`. They never
+  the standard error, or to the file of `KMIPKIT_LOG_FILE`. The
+  asynchronous pool logs its TLS and HTTPS as a client does. They never
   carry a key, a password or data
   ([diagnostics](../../docs/c/diagnostics.md#the-librarys-logs)).
 - The [profile probe](../../docs/c/probe.md): `kmip_probe_run` measures what
@@ -64,6 +65,10 @@ says so, and the heading of the release gives the new number.
   and after.
 - The library's own words are ASCII everywhere: a duration in a trace's
   text or a message is written `226.454us`, where it was `226.454µs`.
+- The hints that said a profile can be written for a server the library has
+  none for now name the program that writes it, `kmipkit-probe`.
+- The format of a profile file is settled: a file with `format: 1` will be
+  read the same way by every later version.
 
 ## [0.2.0] - 2026-12-10
 

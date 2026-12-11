@@ -323,6 +323,7 @@ Python.
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](python/batches.md) | [`batch.py`](../bindings/python/examples/batch.py) |
 | Use the server from several threads | [Threads and asyncio: a pool](python/concurrency.md#several-threads-a-pool) | [`pool.py`](../bindings/python/examples/pool.py) |
 | Use it from `asyncio` | [Threads and asyncio: the asynchronous pool](python/concurrency.md#asyncio-the-asynchronous-pool) | [`async_pool.py`](../bindings/python/examples/async_pool.py) |
+| Measure what a server needs beyond the standard, and write its profile: `kmipkit.probe` and the command `kmipkit-probe` | [The probe](python/probe.md) | [`probe.py`](../bindings/python/examples/probe.py) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, serve several servers, stop a listener | [Answering the server](python/server-requests.md), [stopping](python/server-requests.md#more-than-one-server-and-stopping) | [`listener.py`](../bindings/python/examples/listener.py) |
 | Use what a product adds to KMIP | [Vendor extensions](python/vendors.md) | [`certificate.py`](../bindings/python/examples/certificate.py) |
 | Find out why something fails; see an answer that cannot be read | [Diagnostics](python/diagnostics.md), [the library's logs](python/diagnostics.md#the-librarys-logs), [an answer that cannot be read](python/diagnostics.md#an-answer-that-cannot-be-read), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |

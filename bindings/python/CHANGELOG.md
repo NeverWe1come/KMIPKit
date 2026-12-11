@@ -35,8 +35,20 @@ of the package (docs/releases.md).
   `disable_logging()` turns them off, `logging_level()` says the level in
   force and `kmipkit.TRACE` is the most detailed. Without changing the
   program, `KMIPKIT_LOG=debug` writes them to the standard error and
-  `KMIPKIT_LOG_FILE` to a file. They never carry a key, a password or data
+  `KMIPKIT_LOG_FILE` to a file. An `AsyncPool` logs its TLS and HTTPS as a
+  `Client` does. They never carry a key, a password or data
   (docs/python/diagnostics.md, "The library's logs").
+
+- The [profile probe](../../docs/python/probe.md): `kmipkit.probe.run`
+  measures what a server needs beyond the standard and gives its profile
+  and a report (`ProbeOptions`, `ProbeResult` with `ProbeFinding`,
+  `ProbeObject` and `ProbeLost`); `probe.cleanup` finishes a run that was
+  killed. It leaves nothing of its own on the server that can be used,
+  however the run ends: Ctrl-C cleans up before it raises
+  `ProbeInterrupted`, and `ProbeStop.now()` stops a run from another thread.
+  `examples/probe.py`.
+- The command `kmipkit-probe`, the same as in every language, which
+  installing the package brings.
 
 ### Changed
 
@@ -54,6 +66,10 @@ of the package (docs/releases.md).
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
+- The hints that said a profile can be written for a server the library has
+  none for now name the program that writes it, `kmipkit-probe`.
+- The format of a profile file is settled: a file with `format: 1` will be
+  read the same way by every later version.
 
 ## [0.2.0] - 2026-12-10
 

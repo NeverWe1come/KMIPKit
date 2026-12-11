@@ -37,7 +37,8 @@ native library alone is a release of the C library, not of the jar.
   `Kmip.disableLogging()` turns them off and `Kmip.loggingLevel()` says the
   level in force. Without changing the program, `KMIPKIT_LOG=debug` or
   `-Dkmipkit.log=debug` writes them to the standard error, and
-  `KMIPKIT_LOG_FILE` to a file. They never carry a key, a password or data
+  `KMIPKIT_LOG_FILE` to a file. An `AsyncPool` logs its TLS and HTTPS as a
+  `Client` does. They never carry a key, a password or data
   (docs/java/diagnostics.md, "The library's logs").
 
 ### Changed
@@ -54,6 +55,10 @@ native library alone is a release of the C library, not of the jar.
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
+- The hints that said a profile can be written for a server the library has
+  none for now name the program that writes it, `kmipkit-probe`.
+- The format of a profile file is settled: a file with `format: 1` will be
+  read the same way by every later version.
 
 ## [0.2.0] - 2026-12-10
 

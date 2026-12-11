@@ -438,6 +438,11 @@ its `size` set.
 | `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query` | [The handler](server-requests.md#the-handler) |
 | `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [Tracing every exchange](diagnostics.md#tracing-every-exchange) |
 
+## The probe
+
+`kmip_probe_options`, from `KMIP_PROBE_OPTIONS_INIT`, is what a run of the
+probe is asked: [its fields and their defaults](probe.md#the-options).
+
 ## What is not a setting
 
 The same things as in every language

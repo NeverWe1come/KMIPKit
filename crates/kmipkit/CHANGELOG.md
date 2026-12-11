@@ -27,8 +27,9 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   the problem is.
 - The library's logs, written to the `log` facade with the targets
   `kmipkit::client`, `transport`, `pool`, `profiles` and `listener`, from
-  `error` to `trace`; every line starts with `conn=N call=M`. They never
-  carry a key, a password or data. The crate installs no logger. The module
+  `error` to `trace`; every line starts with `conn=N call=M`. The
+  asynchronous client logs its TLS and HTTPS as the blocking one does. They
+  never carry a key, a password or data. The crate installs no logger. The module
   `kmipkit::logging` has the names of the targets and `env_level()`, which
   reads `KMIPKIT_LOG` for a program that wants to honour it
   ([diagnostics](../../docs/rust/diagnostics.md#the-librarys-logs)). It

@@ -29,6 +29,10 @@ classifiers = [
 # None: the binding is the standard library's ctypes and the C library.
 dependencies = []
 
+# The command of the probe (docs/probe.md): all of it is in the library.
+[project.scripts]
+kmipkit-probe = "kmipkit.probe:main"
+
 # Shown on PyPI, as README.md's links are: at the tag of this version
 # (`python-vX.Y.Z`), so that they say what the release says. A release
 # changes the tag here and in README.md with the version.

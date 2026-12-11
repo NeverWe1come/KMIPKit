@@ -525,6 +525,10 @@ LIBRARY_ENUMERATIONS = [
     constants.IdKind,
     constants.DataKind,
     constants.VersionFrom,
+    constants.ProbeTransport,
+    constants.ProbeExit,
+    constants.ProbeOutcome,
+    constants.ProbeRemains,
 ]
 
 GENERATED_METHODS = (operations.Operations, operations.AsyncOperations, operations.BatchOperations)
