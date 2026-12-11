@@ -5,7 +5,7 @@ have left when it calls, from any language. The calls run in the thread that
 makes them, except those of the [probe](../probe.md) and what an asynchronous
 pool does in its own.
 
-In short, for the release build: an ordinary call uses less than 30 KB, and an
+In short, for the release build: an ordinary call uses less than 40 KB, and an
 answer as deep as the default `max_depth` allows (64 levels of structures),
 106 KB. A thread that calls the library should have 320 KB free: that is
 enough for the deepest message a program can allow (128 levels, 194 KB), with
