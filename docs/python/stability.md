@@ -46,6 +46,7 @@ reads or writes memory wrongly; nothing can check that.
 | What | Why it can be relied on |
 |---|---|
 | The numbers of `Status` and the exception class of each | The kinds of error of the library, never renumbered ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test checks that every class is in [the exceptions](errors.md). |
+| Which kind comes from where (`error.origin`, and whether the class is under `KmipServerError` or `KmipLibraryError`) | Part of the interface, as the numbers are ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). |
 | The names and numbers of `kmipkit.constants` | KMIP's, generated from the tables of the specification and named as it names them. They change only if the specification does (KMIP 3.0 is still a draft at OASIS). |
 | The names of the operations and fields | The specification's, in snake case; the methods are those of the Rust library. |
 | What is sent by default | What KMIP says. What a particular server needs is a setting, off by default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
@@ -55,9 +56,9 @@ reads or writes memory wrongly; nothing can check that.
 
 The public interface is what `kmipkit`, `kmipkit.constants`,
 `kmipkit.operations`, `kmipkit.structures`, `kmipkit.vendors`,
-`kmipkit.errors` and `kmipkit.aio` export (their `__all__`), and what this guide describes. The modules whose
+`kmipkit.errors`, `kmipkit.aio` and `kmipkit.probe` export (their `__all__`), and what this guide describes. The modules whose
 name starts with `_` (`_ffi`, `_library`, `_convert`, `_values`, `_life`,
-`_names`, `_core`, `_shortcuts`, `_vendor_cosmian`) are not part of it, nor is anything else with a leading
+`_names`, `_core`, `_logs`, `_shortcuts`, `_vendor_cosmian`) are not part of it, nor is anything else with a leading
 `_`.
 
 ## What can change

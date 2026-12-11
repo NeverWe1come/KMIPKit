@@ -176,7 +176,8 @@ without its secrets. The logs are off by default, and cost nothing then.
 **Without touching the program**, the environment variable `KMIPKIT_LOG`
 turns them on, to the standard error, or to the file `KMIPKIT_LOG_FILE`
 names (appended to, and readable by its owner only). The system property
-`kmipkit.log` does the same for one JVM, to the standard error:
+`kmipkit.log` does the same for one JVM, always to the standard error: it
+wins over both variables.
 
 ```bash
 KMIPKIT_LOG=debug java -jar my-program.jar

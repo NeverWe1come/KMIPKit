@@ -46,7 +46,7 @@ does; the hint is often the answer
 | `... does not exist in KMIP 2.1`, `the server speaks no KMIP version this client does` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
 | `Invalid Message` or another refusal over JSON or XML that works over TTLV, a hint that names `MaskNames` or a profile | [The server does not read a form of JSON or XML](#the-server-does-not-read-a-form-of-json-or-xml) |
-| `the server's answer is not KMIP in JSON`, `the server's answer cannot be read`, `UnreadAttributes` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `the server's answer is not KMIP in JSON`, `the server's answer is not valid TTLV`, `the server's answer has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `the server's answer is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `no server connected to the listener in time` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |

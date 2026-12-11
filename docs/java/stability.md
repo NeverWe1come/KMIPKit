@@ -33,6 +33,7 @@ labels), since the jar in the local Maven repository does not carry it.
 | What | Why it can be relied on |
 |---|---|
 | The number of each `ErrorKind` (`kind.number()`) | A number is never changed or used again; a new kind gets the next one ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test of the library holds the list, and the Java enum is generated from the C header. |
+| Which kind comes from where (`origin()`, and whether the exception is a `KmipServerException` or a `KmipLibraryException`) | Part of the interface, as the numbers are ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). |
 | The constants of `io.github.kmipkit.spec` | Tags, enumerations and masks are generated from the tables of the specification, named as it names them ([codegen.md](../codegen.md)). A value never changes: it is the specification's number. |
 | What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
 | The oldest Java | 22: the build refuses an older JDK (the enforcer rule of `pom.xml`), and CI runs every test on 22 and on 25 ([where it is tested](install.md#where-it-is-tested)). |

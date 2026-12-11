@@ -43,7 +43,7 @@ with `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`
 | The first request waits and then fails, `the server did not answer in time`, `the other end closed the connection`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `the server speaks no KMIP version this client does` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
-| `INVALID_RESPONSE`: `the server's answer is not KMIP in JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `INVALID_RESPONSE`: `the server's answer is not KMIP in JSON`, `the server's answer has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `INVALID_RESPONSE`: `the server's answer is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `INVALID_ARGUMENT`: `the profile of ... was not prepared for ...`, `this library has no profile for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
@@ -456,8 +456,8 @@ which is the same for every language; how to read it in code is in
 The kind `INVALID_RESPONSE`: the answer is not what KMIP defines for that
 request, and the server may have done what was asked. The message says
 which: `the server's answer is not KMIP in JSON: ...` (or XML) for a message
-that arrived whole but is not KMIP in its encoding, `the response has
-attributes that are not as KMIP defines them (...)` for a response that
+that arrived whole but is not KMIP in its encoding, `the server's answer
+has attributes that are not as KMIP defines them (...)` for a response that
 would be valid without them.
 
 1. Turn on [a trace](diagnostics.md#tracing-every-exchange) and look at

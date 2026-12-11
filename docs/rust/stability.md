@@ -80,7 +80,8 @@ from its constructor or `default()` and changed field by field:
 
 | Type | What may be added |
 |---|---|
-| `kmipkit::Error`, `kmipkit::ErrorKind` | A variant; a kind, with the next number. |
+| `kmipkit::Error`, `kmipkit::ErrorKind`, `kmipkit::Origin` | A variant; a kind, with the next number; an origin. |
+| `client::Sent` (made with `Sent::new`) | Something more of how a refused request was written. |
 | `kmipkit::client::Event` | An event of the trace. |
 | `kmipkit::transport::Error` | A way for an exchange to fail (`ListenerClosed` was one). |
 | `protocol::Error`, `codec::Error` (made with `codec::Error::new`), `profiles::{Error, LoadError}` | A failure; a field. |
@@ -130,7 +131,8 @@ always built.
 
 No type of `openssl`, `tokio`, `serde_json` or `roxmltree` appears in the
 public interface, so a new major version of one of them does not change it.
-The exception is `zeroize`: `Secret<T>` asks `T: zeroize::Zeroize`.
+The exceptions are `zeroize`, as `Secret<T>` asks `T: zeroize::Zeroize`, and
+`log`, whose `LevelFilter` is how `kmipkit::logging` gives a level.
 
 What the crate brings into a build, and how that is kept small, is in
 [supply chain](../evaluating/supply-chain.md#the-dependency-tree).

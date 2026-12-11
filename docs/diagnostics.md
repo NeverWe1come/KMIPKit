@@ -325,7 +325,7 @@ time in UTC before each line that goes to the standard error or a file:
 |---|---|---|
 | Rust | Any logger of the `log` facade: `env_logger`, `tracing` with `tracing-log`... (`RUST_LOG=kmipkit=debug` with `env_logger`). The crate never installs one. | Its logger's own (`RUST_LOG`). `kmipkit::logging::env_level()` reads `KMIPKIT_LOG` for a program that wants to honour it too. |
 | C | `kmip_log_set(KMIP_LOG_DEBUG, function, context)`; a null function writes to the standard error. | `KMIPKIT_LOG=debug`, and `KMIPKIT_LOG_FILE=<path>` for a file. |
-| Java | `Kmip.enableLogging(System.Logger.Level.DEBUG)`: to the `System.Logger` named `io.github.kmipkit`. | `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`; `KMIPKIT_LOG_FILE`. |
+| Java | `Kmip.enableLogging(System.Logger.Level.DEBUG)`: to the `System.Logger` named `io.github.kmipkit`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. Or `-Dkmipkit.log=debug`, for one JVM: it wins over both variables and always writes to the standard error. |
 | Python | `kmipkit.enable_logging(logging.DEBUG)`: to the logger `kmipkit` and its children (`kmipkit.client`...). | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | Go | `kmipkit.EnableLogging(slog.LevelDebug, logger)`: to a `*slog.Logger`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | The programs [`kmipkit-probe`](probe.md) and [`kmipkit-verify`](../verifications/rust/README.md) | | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
@@ -334,7 +334,8 @@ time in UTC before each line that goes to the standard error or a file:
 in any case. The native library reads it, and `KMIPKIT_LOG_FILE`, once,
 when it is first used (the two programs, when they start), and writes to the standard error or appends to the
 file, which it creates readable by its owner only. A value that is not a
-level leaves the logs off and says so in one line on the standard error.
+level leaves the logs off and says so in one line on the standard error
+(in Java's property, it leaves them as the variable says).
 **What the program sets wins** over the environment.
 
 **What a line never carries**: keys, passwords, plaintext, ciphertext, or

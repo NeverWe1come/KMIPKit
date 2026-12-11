@@ -396,7 +396,8 @@ have performed the request.
   ([errors](errors.md#an-answer-that-cannot-be-read)). It can hold
   secrets: only while diagnosing.
 - An answer that starts like a KMIP message and then is not TTLV that can
-  be read (`the response is not valid TTLV: ...`) gives only an offset;
+  be read says `the server's answer is not valid TTLV`, and
+  `kmip_error_detail` says at which byte and why;
   `keep_unread_answer` keeps its bytes, and
   `kmip_error_unread_answer_text` gives them in hexadecimal.
 - An attribute the library cannot read makes the whole response fail by
