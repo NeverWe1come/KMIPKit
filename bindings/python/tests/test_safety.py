@@ -769,7 +769,9 @@ def test_an_async_pool_collected_on_its_own_thread(servers: Servers) -> None:
             import asyncio, weakref
             from kmipkit import _convert, aio
             real_free = aio._free_holding
+            freeing = threading.Event()
             def spy(handle, trace):
+                freeing.set()
                 real_free(handle, trace)
                 # Late on purpose: the exit must wait for the free. The
                 # collector runs on the pool's thread, which Python did not
@@ -796,6 +798,11 @@ def test_an_async_pool_collected_on_its_own_thread(servers: Servers) -> None:
                 del pool, task
                 return gone
             gone = asyncio.run(main())
+            # Both are waited for, as their order depends on the version of
+            # Python: with 3.10 `gone()` is None a moment before the thread
+            # that frees is started (a program that ends in between leaves
+            # the pool to the end of the process), with 3.15 after it.
+            freeing.wait(30)
             for _ in range(600):
                 if gone() is None:
                     break
