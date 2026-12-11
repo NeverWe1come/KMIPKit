@@ -25,8 +25,8 @@ There is no bug bounty and no fixed disclosure timetable.
 
 | Package | Supported |
 |---|---|
-| Each of the five (Rust, C, Java, Python, Go) | Its latest release: 0.2.0 |
-| The profile probe (`kmipkit-probe`) | Not released yet: what is on `main` |
+| Each of the five (Rust, C, Java, Python, Go) | Its latest release: 0.3.0 |
+| The profile probe (`kmipkit-probe`) | Its latest release: 0.1.0 |
 
 The latest release of each package gets security fixes, as a PATCH
 released as soon as it is ready, from `main` or from a `hotfix/` branch

@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "kmipkit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "log",
  "openssl",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "kmipkit-ffi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kmipkit",
  "kmipkit-probe",

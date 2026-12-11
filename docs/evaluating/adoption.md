@@ -32,8 +32,8 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something mature and supported today.** There are two
-  releases, 0.1.0 and 0.2.0, both of 2026-12-10: next to no release
+- **You need something mature and supported today.** There are three
+  releases, 0.1.0 to 0.3.0, of 2026-12-10 and 2026-12-11: next to no release
   history, an interface that may still change while the version is 0.x, and one maintainer
   ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.

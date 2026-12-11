@@ -10,15 +10,15 @@ is what they mean for a Java program.
 
 | | Today |
 |---|---|
-| Version | `0.2.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#each-package-has-its-own-version)). |
-| Releases | 0.1.0, the first, then 0.2.0, tagged `java-v0.2.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
+| Version | `0.3.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#each-package-has-its-own-version)). |
+| Releases | 0.1.0, 0.3.0 and 0.3.0, tagged `java-v0.3.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
 | Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface of `main` can change from one commit to the next. |
 | The jar and the native library | Two files, released apart. The jar is generated for one ABI of the C library (`Abi.ABI_VERSION`, `1`) and refuses a library of another when it loads it (`-Dkmipkit.library.checkAbi=false` turns that off). They work together when they have the same ABI and the library is the release the jar was generated against or newer ([the library and the jar](install.md#the-library-and-the-jar)). |
 
 A jar built from a clone says the version of its `pom.xml`, which stays
 the last release's until the next release is prepared: a build of `main`
-after 0.2.0 also says `0.2.0`. For such a build, the commit it was built
+after 0.3.0 also says `0.3.0`. For such a build, the commit it was built
 from is what tells it apart from the release:
 
 ```bash
@@ -124,19 +124,19 @@ static String advice(KmipException error) {
 
 ## Upgrading from one release to another
 
-From 0.1.0 to 0.2.0 nothing was removed or renamed: a program that
-compiled against the jar of 0.1.0 compiles against that of 0.2.0 as it
-is. Run it with the native library 0.2.0 (`c-v0.2.0`) or newer: with the
-library 0.1.0 the new methods, such as `detectProfile()`, throw
+From 0.2.0 to 0.3.0 nothing was removed or renamed: a program that
+compiled against the jar of 0.2.0 compiles against that of 0.3.0 as it
+is. Run it with the native library 0.3.0 (`c-v0.3.0`) or newer: with an
+older one the new methods, such as `Kmip.enableLogging`, throw
 `UnsupportedOperationException`. What changed in behaviour is under
 *Changed* and *Fixed* in the
-[changelog](../../bindings/java/CHANGELOG.md):
-`ClientOptions.exchangeTimeout` left unset is now 120 seconds, where it
-was no bound (a negative duration still sets none); a host with a port
-fails at once with `CONFIGURATION`; a `maxDepth` above 128 is taken as
-128; `Item.describe()` and `Item.toString()` write a control character
-in a text escaped. From one release to the next, its section of the
-changelog says what a MINOR changed or removed, and how to move.
+[changelog](../../bindings/java/CHANGELOG.md), and one change may need
+work: **the text of every error is new**, so a program that looks for
+words in `getMessage()` or `toString()` has to decide by the class,
+`kind()` and `resultReason()` instead. Also, a TLS handshake that takes
+too long is of kind `TIMEOUT`, where it was `TLS`. From one release to the
+next, its section of the changelog says what a MINOR changed or removed,
+and how to move.
 
 1. Read the changelog of the Java binding between the two versions, and
    that of the C library if its release changes too.

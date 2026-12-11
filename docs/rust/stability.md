@@ -10,13 +10,13 @@ is what they mean for a Rust program.
 
 | | Today |
 |---|---|
-| Version | `0.2.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
-| Releases | 0.1.0, the first, then 0.2.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
+| Version | `0.3.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
+| Releases | 0.1.0, 0.3.0 and 0.3.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
 | Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
 
 A program that takes the crate from crates.io has a version:
-`kmipkit = "0.2"` takes the PATCH releases of 0.2 and no MINOR, and
+`kmipkit = "0.3"` takes the PATCH releases of 0.3 and no MINOR, and
 `Cargo.lock` records the one it has. A program that takes what is on
 `main` and not released yet, as a `git` dependency or from a clone by path
 ([installation](install.md#from-git)), has a commit instead.
@@ -146,23 +146,22 @@ failing in the middle of a build.
 
 ## Upgrading from one version to another
 
-There is no migration guide, and from 0.1.0 to 0.2.0 none is needed:
-nothing was removed or renamed, and what was added to a type is to one
-that is `#[non_exhaustive]`, so a program that built with 0.1.0 builds
-with 0.2.0 as it is. What changed in behaviour is under *Changed* and
-*Fixed* in the changelog: `exchange_timeout` is 120 seconds by default,
-where it was no bound (`exchange_timeout(None)` still sets none); a host
-with a port fails at once with a `Configuration` error; a `max_depth`
-above `Limits::DEEPEST` (128) is taken as 128; `codec::describe` writes
-a control character in a text escaped. From one release to the next,
-the changelog says what a MINOR changed or removed, under *Changed* and
-*Removed*. To move:
+There is no migration guide. From 0.2.0 to 0.3.0 nothing was removed or
+renamed, and what was added to a type is to one that is
+`#[non_exhaustive]`, so a program that built with 0.2.0 builds with 0.3.0
+as it is. What changed in behaviour is under *Changed* and *Fixed* in the
+changelog, and one change may need work: **the text of every error is
+new**, so a program that looks for words in it has to decide by
+`kind()` and the result reason instead. Also, a TLS handshake that takes
+too long is of kind `Timeout`, where it was `Tls`, and the port 0 is
+refused. From one release to the next, the changelog says what a MINOR
+changed or removed, under *Changed* and *Removed*. To move:
 
 1. Read the changelog's sections between the version you have and the one
    you move to. From one commit of `main` to another, read
    `git log <old>..<new> -- crates/kmipkit` instead: the commit messages
    say what changed.
-2. Change the version in `Cargo.toml` (`kmipkit = "0.2"`), or the commit,
+2. Change the version in `Cargo.toml` (`kmipkit = "0.3"`), or the commit,
    and write down which.
 3. Build. The compiler finds what was renamed. What it cannot find is a
    change of behaviour, and those are the commits to read: a default, what

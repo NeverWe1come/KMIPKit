@@ -37,20 +37,20 @@ are in [`examples`](examples/README.md).
 
 ## Installing
 
-The jar is on Maven Central as `io.github.kmipkit:kmipkit:0.2.0`
-(released as `java-v0.2.0`: [releases](../../docs/releases.md#maven-central)):
+The jar is on Maven Central as `io.github.kmipkit:kmipkit:0.3.0`
+(released as `java-v0.3.0`: [releases](../../docs/releases.md#maven-central)):
 
 ```xml
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
 It carries no native code. The native library comes from the archive of
-the C release `c-v0.2.0` for the platform,
-`kmipkit_c-0.2.0-<platform>.tar.gz` (`.zip` on Windows), or is built from
+the C release `c-v0.3.0` for the platform,
+`kmipkit_c-0.3.0-<platform>.tar.gz` (`.zip` on Windows), or is built from
 source
 ([installing](../../docs/java/install.md#in-a-maven-or-gradle-project)).
 
@@ -64,7 +64,7 @@ what the library does
 
 For a server the library has no profile for, `Probe.run`, or the command in
 the jar (`java -jar`), measures what it needs and writes its profile
-([the probe](../../docs/java/probe.md)). It is in every release after 0.2.0.
+([the probe](../../docs/java/probe.md)). It is in every release from 0.3.0 on.
 
 ## Building
 
@@ -91,7 +91,7 @@ names the file), or where the system's loader looks, and is started with
 
 ```bash
 java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=/opt/kmipkit/libkmipkit_c.so \
-    -cp kmipkit-0.2.0.jar:app.jar app.Main
+    -cp kmipkit-0.3.0.jar:app.jar app.Main
 ```
 
 [Installing and running](../../docs/java/install.md) has the details: the
@@ -108,7 +108,7 @@ the module path, what to ship, the systems tested.
 | `src/test/java` | The tests: what the C ABI's own test (`crates/kmipkit-ffi/tests/c/abi.c`) does, in Java, and the checks that the examples and the guide say what the binding does. |
 | `examples` | One program per task. |
 
-Licence: Apache-2.0. Version 0.2.0, the second release, after 0.1.0
+Licence: Apache-2.0. Version 0.3.0, the third release
 ([stability](../../docs/java/stability.md), [changelog](CHANGELOG.md)). The
 jar needs a native library of the ABI it was generated for
 (`Abi.ABI_VERSION`, 1), and refuses one of another when it loads it.

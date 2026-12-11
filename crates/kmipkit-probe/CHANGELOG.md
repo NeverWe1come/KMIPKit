@@ -10,6 +10,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 
 - The feature `vendored-openssl`: the program with OpenSSL compiled in, as
@@ -55,3 +57,6 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 - `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` turn the library's logs on, as in a
   program over the C library: off by default, to the standard error or to a
   file ([guide](../../docs/probe.md#running-it)).
+
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/probe-v0.1.0...HEAD
+[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/probe-v0.1.0

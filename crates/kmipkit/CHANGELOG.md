@@ -14,6 +14,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - Where an error comes from: `Error::origin()`, `ErrorKind::origin()`,
@@ -533,6 +535,7 @@ a MINOR release may change the interface
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.2.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.3.0...HEAD
+[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.3.0
 [0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.1.0

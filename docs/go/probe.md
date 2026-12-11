@@ -28,7 +28,7 @@ kmipkit-probe --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
 ```
 
-It is in every release after 0.2.0. From a clone, `go install
+It is in every release from 0.3.0 on. From a clone, `go install
 ./cmd/kmipkit-probe` in `bindings/go`.
 
 Its [options](../probe.md#options), its files, its output and its exit codes

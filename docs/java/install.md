@@ -7,16 +7,16 @@ Two things make up the binding, and a program needs both:
 
 | | What | Where it comes from |
 |---|---|---|
-| `kmipkit-0.2.0.jar` | The Java classes. No dependency: the module `java.base` only. | Maven Central, as `io.github.kmipkit:kmipkit:0.2.0` ([in a Maven or Gradle project](#in-a-maven-or-gradle-project)); or built with `mvn install` in `bindings/java` ([building from source](#building-from-source)) |
-| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | The archive of the C release for the platform, `kmipkit_c-0.2.0-<platform>.tar.gz` (`.zip` on Windows) ([from a release's files](#from-a-releases-files)); or built with `cargo build -p kmipkit-ffi` |
+| `kmipkit-0.3.0.jar` | The Java classes. No dependency: the module `java.base` only. | Maven Central, as `io.github.kmipkit:kmipkit:0.3.0` ([in a Maven or Gradle project](#in-a-maven-or-gradle-project)); or built with `mvn install` in `bindings/java` ([building from source](#building-from-source)) |
+| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | The archive of the C release for the platform, `kmipkit_c-0.3.0-<platform>.tar.gz` (`.zip` on Windows) ([from a release's files](#from-a-releases-files)); or built with `cargo build -p kmipkit-ffi` |
 
 The jar does not carry the native library. They are two files, and the JVM
 is told where the second one is. They are released apart, each with its
 own version: the jar needs a library of the binary interface it was
 generated for (its ABI, `Kmip.abiVersion()`), see
 [the library and the jar](#the-library-and-the-jar). The first release of
-each was 0.1.0, the latest is 0.2.0: the jar is tagged `java-v0.2.0`, the
-library `c-v0.2.0`, both of ABI 1.
+each was 0.1.0, the latest is 0.3.0: the jar is tagged `java-v0.3.0`, the
+library `c-v0.3.0`, both of ABI 1.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Maven:
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
@@ -88,7 +88,7 @@ plugins { application }
 
 repositories { mavenCentral() }
 
-dependencies { implementation("io.github.kmipkit:kmipkit:0.2.0") }
+dependencies { implementation("io.github.kmipkit:kmipkit:0.3.0") }
 
 val kmipkitFlags = listOf(
     "--enable-native-access=ALL-UNNAMED",
@@ -146,11 +146,11 @@ that **file**:
 | Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.2.0/kmipkit_c-0.2.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.2.0-linux-x86_64.tar.gz
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/kmipkit_c-0.3.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz
 java --enable-native-access=ALL-UNNAMED \
-     -Dkmipkit.library.path=$PWD/kmipkit_c-0.2.0-linux-x86_64/lib/libkmipkit_c.so \
-     -cp kmipkit-0.2.0.jar:app.jar app.Main
+     -Dkmipkit.library.path=$PWD/kmipkit_c-0.3.0-linux-x86_64/lib/libkmipkit_c.so \
+     -cp kmipkit-0.3.0.jar:app.jar app.Main
 ```
 
 `-Dkmipkit.library.path` names the file, not its directory
@@ -168,8 +168,8 @@ Maven or Gradle without Maven Central, put them in the local Maven
 repository:
 
 ```bash
-mvn install:install-file -Dfile=kmipkit-0.2.0.jar -DpomFile=kmipkit-0.2.0.pom \
-    -Dsources=kmipkit-0.2.0-sources.jar -Djavadoc=kmipkit-0.2.0-javadoc.jar
+mvn install:install-file -Dfile=kmipkit-0.3.0.jar -DpomFile=kmipkit-0.3.0.pom \
+    -Dsources=kmipkit-0.3.0-sources.jar -Djavadoc=kmipkit-0.3.0-javadoc.jar
 ```
 
 The project then depends on `io.github.kmipkit:kmipkit` as in
@@ -193,13 +193,13 @@ mvn -q -f bindings/java/pom.xml install -DskipTests
 
 `mvn install` compiles the classes, makes three jars in
 `bindings/java/target/` and copies them to the local Maven repository
-(`~/.m2/repository/io/github/kmipkit/kmipkit/0.2.0/`):
+(`~/.m2/repository/io/github/kmipkit/kmipkit/0.3.0/`):
 
 | File | What |
 |---|---|
-| `kmipkit-0.2.0.jar` | The library. |
-| `kmipkit-0.2.0-sources.jar` | Its sources, for the IDE. |
-| `kmipkit-0.2.0-javadoc.jar` | Its Javadoc, for the IDE. |
+| `kmipkit-0.3.0.jar` | The library. |
+| `kmipkit-0.3.0-sources.jar` | Its sources, for the IDE. |
+| `kmipkit-0.3.0-javadoc.jar` | Its Javadoc, for the IDE. |
 
 `-DskipTests` skips the tests of the binding, which need the debug build of
 the native library and of the test server
@@ -222,7 +222,7 @@ The binding calls native code, which Java treats as a *restricted*
 operation: the JVM wants to be told that the program allows it.
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.2.0.jar:app.jar app.Main
+java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.3.0.jar:app.jar app.Main
 ```
 
 | The jar is on | Flag |
@@ -239,7 +239,7 @@ standard error the first time the library is used:
 
 ```text
 WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called
-WARNING: java.lang.foreign.SymbolLookup::libraryLookup has been called by io.github.kmipkit.Library in an unnamed module (file:/app/lib/kmipkit-0.2.0.jar)
+WARNING: java.lang.foreign.SymbolLookup::libraryLookup has been called by io.github.kmipkit.Library in an unnamed module (file:/app/lib/kmipkit-0.3.0.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
 WARNING: Restricted methods will be blocked in a future release unless native access is enabled
 ```
@@ -249,9 +249,9 @@ and later can be told to refuse already, which is what that future looks
 like:
 
 ```text
-$ java --illegal-native-access=deny -cp kmipkit-0.2.0.jar:app.jar app.Main
+$ java --illegal-native-access=deny -cp kmipkit-0.3.0.jar:app.jar app.Main
 Exception in thread "main" java.lang.UnsatisfiedLinkError: native access is denied to KMIPKit: start Java with --enable-native-access=ALL-UNNAMED, or =io.github.kmipkit for a jar on the module path (docs/java/install.md#native-access)
-Caused by: java.lang.IllegalCallerException: Illegal native access from an unnamed module (file:/app/lib/kmipkit-0.2.0.jar)
+Caused by: java.lang.IllegalCallerException: Illegal native access from an unnamed module (file:/app/lib/kmipkit-0.3.0.jar)
 ```
 
 So: give the flag now, wherever the JVM is started.
@@ -263,7 +263,7 @@ So: give the flag now, wherever the JVM is started.
 | Something that hides the command line | The environment variable `JDK_JAVA_OPTIONS`, which the `java` launcher reads. |
 | Maven Surefire, Gradle | `argLine`, `jvmArgs`: [above](#in-a-maven-or-gradle-project). |
 
-The manifest of `kmipkit-0.2.0.jar` has `Enable-Native-Access: ALL-UNNAMED`
+The manifest of `kmipkit-0.3.0.jar` has `Enable-Native-Access: ALL-UNNAMED`
 too, but Java reads that attribute only from the jar given to `java -jar`:
 it serves the command of the jar ([the probe](probe.md#the-command)), and for
 a library on the class path it changes nothing.
@@ -311,7 +311,7 @@ system property `kmipkit.library.checkAbi` is `false`
 A jar and a library work together when they have the same ABI and the
 library is the release the jar was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). The jar of
-`java-v0.2.0` and the library of `c-v0.2.0` are such a pair, and so are a
+`java-v0.3.0` and the library of `c-v0.3.0` are such a pair, and so are a
 jar and a library built from the same commit. An older
 library of the same ABI may lack a function the jar has: calling it
 throws `UnsupportedOperationException`.
@@ -323,7 +323,7 @@ The jar has no `module-info`: it is an automatic module named
 program writes `requires io.github.kmipkit;` and is started like this:
 
 ```bash
-java --module-path kmipkit-0.2.0.jar:app.jar \
+java --module-path kmipkit-0.3.0.jar:app.jar \
      --enable-native-access=io.github.kmipkit \
      -Dkmipkit.library.path=/opt/app/lib/libkmipkit_c.so \
      --module app/app.Main
@@ -338,7 +338,7 @@ automatic modules.
 
 | | |
 |---|---|
-| `kmipkit-0.2.0.jar` | With the program's other jars. |
+| `kmipkit-0.3.0.jar` | With the program's other jars. |
 | The native library | One build per system and processor the program runs on, of the jar's ABI: from the same commit as the jar, or a release of `kmipkit_c` of that ABI, the one the jar was generated against or newer ([the library and the jar](#the-library-and-the-jar)). |
 | OpenSSL 3 | Installed on the machine or in the image; it is not inside a library built from source or a Linux archive of a release. The macOS and Windows archives carry it. |
 | The two flags | `--enable-native-access` and, unless the library is on the system's path, `-Dkmipkit.library.path`. |

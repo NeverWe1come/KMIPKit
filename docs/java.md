@@ -31,7 +31,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
 | **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.2.0, the second release (after 0.1.0): on Maven Central as `io.github.kmipkit:kmipkit:0.2.0`, tagged `java-v0.2.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.2.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
+| **State** | Version 0.3.0, the third release: on Maven Central as `io.github.kmipkit:kmipkit:0.3.0`, tagged `java-v0.3.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.3.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -46,26 +46,26 @@ release for your platform. Maven:
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
-Gradle: `implementation("io.github.kmipkit:kmipkit:0.2.0")`, with
+Gradle: `implementation("io.github.kmipkit:kmipkit:0.3.0")`, with
 `repositories { mavenCentral() }`
 ([both, with the JVM flags](java/install.md#in-a-maven-or-gradle-project)).
 
 The jar has no native code. The library is one file of the archive
-`kmipkit_c-0.2.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
-release [`c-v0.2.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0),
+`kmipkit_c-0.3.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
+release [`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0),
 for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
 `windows-x86_64`; the JVM is given that file and allowed native access:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.2.0/kmipkit_c-0.2.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.2.0-linux-x86_64.tar.gz
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/kmipkit_c-0.3.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz
 java --enable-native-access=ALL-UNNAMED \
-     -Dkmipkit.library.path=$PWD/kmipkit_c-0.2.0-linux-x86_64/lib/libkmipkit_c.so \
-     -cp kmipkit-0.2.0.jar:app.jar app.Main
+     -Dkmipkit.library.path=$PWD/kmipkit_c-0.3.0-linux-x86_64/lib/libkmipkit_c.so \
+     -cp kmipkit-0.3.0.jar:app.jar app.Main
 ```
 
 The Linux library links to the system's OpenSSL 3; the macOS and Windows
@@ -78,7 +78,7 @@ with Rust, a JDK (22 or later) and Maven (3.9 or later) installed,
 git clone https://github.com/NeverWe1come/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
-mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.2.0.jar, and into ~/.m2
+mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.3.0.jar, and into ~/.m2
 ```
 
 If the build does not find OpenSSL, see
@@ -119,7 +119,7 @@ import java.util.Arrays;
  *
  * <pre>
  * KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
- *     java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.2.0.jar Quickstart.java
+ *     java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.3.0.jar Quickstart.java
  * </pre>
  *
  * <p>With a server this library has a profile for, name it in KMIP_PROFILE,
@@ -224,7 +224,7 @@ export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=target/release/libkmipkit_c.so \
-     -cp bindings/java/target/kmipkit-0.2.0.jar \
+     -cp bindings/java/target/kmipkit-0.3.0.jar \
      bindings/java/examples/Quickstart.java
 ```
 
@@ -289,7 +289,7 @@ the local Maven repository:
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
@@ -424,8 +424,8 @@ The Javadoc is the reference to search: every operation is a method of
 `Shortcuts`, the classes it returns), every request and response a class of
 `io.github.kmipkit`, every tag, enumeration and mask of the specification a
 constant of `io.github.kmipkit.spec`. It is published with the jar, as
-`kmipkit-0.2.0-javadoc.jar` on Maven Central (and in the GitHub release
-`java-v0.2.0`), which an IDE attaches by itself, as it does the sources
+`kmipkit-0.3.0-javadoc.jar` on Maven Central (and in the GitHub release
+`java-v0.3.0`), which an IDE attaches by itself, as it does the sources
 jar. The project hosts no Javadoc web site. To read it in a browser, build
 it from a clone and open `bindings/java/target/reports/apidocs/index.html`:
 

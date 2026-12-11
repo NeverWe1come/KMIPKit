@@ -27,8 +27,8 @@ reading; nothing is a plan.
   Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
-  cases; young in every other way. Version 0.2.0, the second release
-  (0.1.0 was the first, the same day), history since 2026-12-07, one
+  cases; young in every other way. Version 0.3.0, the third release
+  (0.1.0 and 0.2.0 were the day before), history since 2026-12-07, one
   real server tested (Cosmian KMS 5.30.0).
   While the version is 0.x, a MINOR release may change the interface
   ([stability](governance.md#stability)).
@@ -130,10 +130,10 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** Five packages, each with its own version, changelog and
-  tag, built and published by CI; two releases of each so far, 0.1.0
-  and 0.2.0 ([releases](governance.md#releases-and-versions)). A sixth, the
-  profile probe, is not released yet.
+- **Releases.** Six packages, each with its own version, changelog and
+  tag, built and published by CI; three releases of five of them so far,
+  0.1.0, 0.2.0 and 0.3.0, and one, 0.1.0, of the sixth, the profile probe
+  ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
   but its logs, if they are turned on, and the files of the probe, if it is
@@ -150,8 +150,8 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag | Two: 0.1.0 and 0.2.0 of each package, tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0` for the latest. No release history beyond those two, both of 2026-12-10. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with 0.1.0 and 0.2.0: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
+| A release, a tag | Three of each of the first five packages: 0.1.0, 0.2.0 and 0.3.0, tags `rust-v0.3.0`, `c-v0.3.0`, `java-v0.3.0`, `python-v0.3.0`, `bindings/go/v0.3.0` for the latest; one of the profile probe, `probe-v0.1.0`. No release history beyond those, all of 2026-12-10 and 2026-12-11. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
 | Signed artifacts, checksums, an SBOM, SLSA provenance | Every release has `SHA256SUMS`, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. No SLSA level is claimed. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet beyond a check of branch names on pull requests. [Governance](governance.md#how-changes-are-made) |

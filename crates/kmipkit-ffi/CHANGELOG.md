@@ -19,6 +19,8 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - Where an error comes from: `kmip_error_origin` and `kmip_status_origin`
@@ -467,6 +469,7 @@ server, Cosmian KMS 5.30.0.
   rpath, so the program is linked with `-Wl,-rpath,<archive>/lib`
   (docs/c/building.md).
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/c-v0.2.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/c-v0.3.0...HEAD
+[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0
 [0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0

@@ -26,7 +26,7 @@ java -jar kmipkit-VERSION.jar --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
 ```
 
-It is in every release after 0.2.0. The jar needs nothing else, and
+It is in every release from 0.3.0 on. The jar needs nothing else, and
 `java -jar` no flag: its manifest allows the native access. On a class path
 it is the class `io.github.kmipkit.Probe`.
 

@@ -25,7 +25,7 @@ kmipkit-probe --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
 ```
 
-It is in every release after 0.2.0. The wheel has the library inside, so
+It is in every release from 0.3.0 on. The wheel has the library inside, so
 nothing else is needed; with the sdist or a clone, `KMIPKIT_LIBRARY` names
 the library, as for the package ([how the library is
 found](install.md#how-the-library-is-found)).

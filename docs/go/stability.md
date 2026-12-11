@@ -10,16 +10,16 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | `0.2.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.2.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.2.0`: [install](install.md#installing)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.2.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
-| Releases | 0.1.0, the first, then 0.2.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
+| Version | `0.3.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.3.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0`: [install](install.md#installing)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.3.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Releases | 0.1.0, 0.3.0 and 0.3.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
 | Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next: a commit that is not tagged promises nothing. |
 | The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
 A program that uses a release has its version in `go.mod`
-(`github.com/NeverWe1come/KMIPKit/bindings/go v0.2.0`), and runs with a
-`kmipkit_c` of its ABI: the C release its notes name (`c-v0.2.0` for
-0.2.0), or a newer one of that ABI. A program that uses a commit that is
+(`github.com/NeverWe1come/KMIPKit/bindings/go v0.3.0`), and runs with a
+`kmipkit_c` of its ABI: the C release its notes name (`c-v0.3.0` for
+0.3.0), or a newer one of that ABI. A program that uses a commit that is
 not released has a pseudo-version in `go.mod` instead, and needs the
 native library built from that same commit:
 
@@ -107,17 +107,16 @@ func advice(err error) string {
 
 ## Upgrading from one version to another
 
-There is no migration guide, and from 0.1.0 to 0.2.0 none is needed:
-nothing was removed or renamed, so a program that built with 0.1.0
-builds with 0.2.0 as it is. It needs the native library 0.2.0 (`c-v0.2.0`)
-or newer, as the module 0.2.0 calls functions the library 0.1.0 does not
-have. What changed in behaviour is under *Changed* and *Fixed* in the
-changelog: `Options.ExchangeTimeout` left at 0 is now 120 seconds, where
-it was no bound (a negative duration still sets none); a host with a port
-fails at once with `StatusConfiguration`; a `MaxDepth` above 128 is taken
-as 128; `Item.String` writes a control character in a text escaped. The
-changelog of each release says what it changed or removed, under
-*Changed* and *Removed*. To move:
+There is no migration guide. From 0.2.0 to 0.3.0 nothing was removed or
+renamed, so a program that built with 0.2.0 builds with 0.3.0 as it is. It
+needs the native library 0.3.0 (`c-v0.3.0`) or newer, as the module 0.3.0
+calls functions the older ones do not have. What changed in behaviour is
+under *Changed* in the changelog, and one change may need work: **the text
+of every error is new**, so a program that looks for words in it has to
+decide by `Kind` and `ResultReason` instead. Also, a TLS handshake that
+takes too long is `StatusTimeout`, where it was `StatusTLS`. The changelog
+of each release says what it changed or removed, under *Changed* and
+*Removed*. To move:
 
 1. Read the changelog's sections between the two versions; to follow
    commits that are not released, `git log <old>..<new> -- bindings/go
