@@ -10,7 +10,7 @@
 use std::ffi::{CString, c_char, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 
 use kmipkit::transport::tls::TlsConfig;
@@ -290,17 +290,14 @@ fn in_its_own_thread<T>(
     told: Option<&Told>,
     work: impl FnOnce(Option<Progress>) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    let (ask, asked) = mpsc::channel::<(usize, String)>();
-    let (answer, answered) = mpsc::channel::<()>();
+    let (ask, asked) = mpsc::channel::<(usize, String, mpsc::Sender<()>)>();
     let progress = told.map(|_| {
-        let ends = Mutex::new((ask, answered));
         Progress::new(move |number, what| {
-            if let Ok(ends) = ends.lock()
-                && ends.0.send((number, what.to_owned())).is_ok()
-            {
+            let (answer, answered) = mpsc::channel();
+            if ask.send((number, what.to_owned(), answer)).is_ok() {
                 // The request waits for the program: it may have told the
-                // probe to stop.
-                let _ = ends.1.recv();
+                // probe to stop. No lock is held meanwhile.
+                let _ = answered.recv();
             }
         })
     });
@@ -315,7 +312,7 @@ fn in_its_own_thread<T>(
             })
             .map_err(|error| Failure::argument(format!("cannot start the probe: {error}")))?;
         // Until the probe is over and its `Progress` with it.
-        for (number, what) in asked {
+        for (number, what, answer) in asked {
             if let Some(told) = told {
                 told.tell(number, &what);
             }

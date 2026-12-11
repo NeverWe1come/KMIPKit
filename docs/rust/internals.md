@@ -66,6 +66,8 @@ covers and where it lives, are in [testing.md](../testing.md#levels):
   HTTPS on the loopback interface (`tests/servers/`);
 - `tests/s2c.rs`: the listener, and answering a server;
 - `tests/logs.rs`: the library's logs, and that no secret is in them;
+- `tests/program_functions.rs`: no function of the program is called with a
+  lock of the library held;
 - `tests/profile_files.rs`, `profile_files_limit.rs` and
   `profile_identify.rs`: profiles loaded from files, and which one a server
   needs;

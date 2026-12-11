@@ -252,7 +252,10 @@ impl Link {
                 Err(error) => Err(error),
             };
         }
+        // Connecting writes lines of the logs, for a function of the program.
+        drop(mode);
         let opened = self.connect(channel);
+        let mut mode = self.mode.lock().unwrap_or_else(|e| e.into_inner());
         if let Mode::Recording(transcript) = &mut *mode {
             let mut entry = json!({ "open": channel.key() });
             if let Err(error) = &opened {
@@ -633,6 +636,47 @@ mod tests {
         assert_eq!(hex(&bytes), "0001abff");
         assert_eq!(unhex("0001abff").unwrap(), bytes);
         assert!(unhex("abc").is_none());
+    }
+
+    /// Opening a connection writes lines of the logs, which go to a function
+    /// of the program's: the link is not locked then.
+    #[test]
+    fn no_line_is_written_with_the_link_locked() {
+        type Line = (Arc<Mutex<Mode>>, Vec<bool>);
+        static LOOKED: Mutex<Option<Line>> = Mutex::new(None);
+        struct Looks;
+        impl log::Log for Looks {
+            fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+                true
+            }
+            fn log(&self, _: &log::Record<'_>) {
+                if let Some((mode, free)) = LOOKED.lock().unwrap().as_mut() {
+                    free.push(mode.try_lock().is_ok());
+                }
+            }
+            fn flush(&self) {}
+        }
+        log::set_logger(&Looks).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+
+        let link = Link::live(
+            Address {
+                host: "localhost".to_owned(),
+                tls_port: 1,
+                https_port: 1,
+                https_path: "/kmip".to_owned(),
+                tls: TlsConfig::default(),
+            },
+            true,
+        );
+        *LOOKED.lock().unwrap() = Some((Arc::clone(&link.mode), Vec::new()));
+        for channel in [Channel::TtlvTls, Channel::JsonHttps] {
+            assert!(link.open(channel).is_err(), "nothing listens on port 1");
+        }
+        let (_, free) = LOOKED.lock().unwrap().take().unwrap();
+        assert!(free.len() > 1, "no line was written");
+        assert!(free.iter().all(|free| *free), "{free:?}");
+        assert_eq!(link.transcript().unwrap().len(), 2);
     }
 
     #[test]

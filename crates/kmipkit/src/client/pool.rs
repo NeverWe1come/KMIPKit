@@ -108,7 +108,10 @@ impl Pool {
         let mut state = self.lock();
         let builder = loop {
             match self.next(&mut state) {
-                Next::Idle(client) => return Ok(self.lend(*client)),
+                Next::Idle(client) => {
+                    drop(state);
+                    return Ok(self.lend(*client));
+                }
                 Next::Open(builder) => break *builder,
                 Next::Full => {
                     let returned = &self.shared.returned;
@@ -116,6 +119,7 @@ impl Pool {
                         None => returned.wait(state),
                         Some(wait) => {
                             let Some(left) = wait.checked_sub(started.elapsed()) else {
+                                drop(state);
                                 log_line_of!(
                                     warn,
                                     logging::POOL,
@@ -145,13 +149,11 @@ impl Pool {
     /// Like [`get`](Pool::get), without waiting: `None` if every connection
     /// is in use and the pool is at its size.
     pub fn try_get(&self) -> Option<Result<PooledClient, Error>> {
-        let mut state = self.lock();
-        match self.next(&mut state) {
+        // The lock is let go of at once: lending and opening log.
+        let next = self.next(&mut self.lock());
+        match next {
             Next::Idle(client) => Some(Ok(self.lend(*client))),
-            Next::Open(builder) => {
-                drop(state);
-                Some(self.open(*builder))
-            }
+            Next::Open(builder) => Some(self.open(*builder)),
             Next::Full => None,
         }
     }
@@ -206,6 +208,9 @@ impl Pool {
         client_core::of_builder(&self.shared.builder, version)
     }
 
+    /// The state of the pool, for a moment: no function of the program (its
+    /// logger, its trace) is called while it is held, since it may use the
+    /// pool, or wait for a thread that does.
     fn lock(&self) -> MutexGuard<'_, State> {
         // The state is counters and a list: it is consistent even if a
         // thread panicked while holding it.

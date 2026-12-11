@@ -33,6 +33,8 @@ static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
     known: Vec::new(),
 });
 
+/// The loaded profiles, for a moment: no function of the program (its
+/// logger) is called while they are held.
 fn registry() -> MutexGuard<'static, Registry> {
     // Nothing in it is left half-changed by a panic: a table is pushed
     // whole.
@@ -258,6 +260,7 @@ fn load(text: &str, path: Option<&Path>) -> Result<&'static Table, Error> {
     let known: &'static [ProductVersion] = Box::leak(known.into_boxed_slice());
     registry.known.retain(|(name, _)| *name != table.name);
     registry.known.push((table.name, known));
+    drop(registry);
     crate::logging::log_line!(
         info,
         crate::logging::PROFILES,
