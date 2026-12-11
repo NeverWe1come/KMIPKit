@@ -9,8 +9,9 @@
 
 use std::ffi::{CString, c_char, c_void};
 use std::ptr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit_probe::{
@@ -71,8 +72,9 @@ pub const KMIP_PROBE_REMAINS_LEFT: u32 = 4;
 
 /// Told of each request of the measuring before it is sent: the `user` of
 /// the options, the number of the request and what it asks in a few words,
-/// text that lives only during the call. Called by the thread that runs the
-/// probe. Not called for the cleanup, which nothing stops.
+/// text that lives only during the call. Called by the thread that called
+/// `kmip_probe_run`, and the request waits until it returns. Not called for
+/// the cleanup, which nothing stops.
 pub type kmip_probe_progress = Option<unsafe extern "C" fn(*mut c_void, u64, *const c_char)>;
 
 /// What stops a probe from another thread, or from a signal handler: made
@@ -234,17 +236,18 @@ pub struct kmip_probe_result {
     _owner: kmip_owner,
 }
 
+/// The stack of the thread of a probe: many times what it uses.
+const STACK: usize = 2 << 20;
+
+/// What of that stack is taken from the system before the thread does
+/// anything else.
+const TAKEN: usize = 512 << 10;
+
 /// The program's progress function, with what it wants back.
 struct Told {
     function: unsafe extern "C" fn(*mut c_void, u64, *const c_char),
     user: *mut c_void,
 }
-
-// SAFETY: the function is called only by the thread that runs the probe, in
-// the call it was given to.
-unsafe impl Send for Told {}
-// SAFETY: as above.
-unsafe impl Sync for Told {}
 
 impl Told {
     fn tell(&self, number: usize, what: &str) {
@@ -252,6 +255,82 @@ impl Told {
         // SAFETY: a function of the program and its `user` (kmipkit.h).
         unsafe { (self.function)(self.user, number as u64, what.as_ptr()) };
     }
+}
+
+/// What one thread leaves to another while it waits for it: the pointers of
+/// the program, which are not `Send`.
+struct Across<T>(T);
+
+// SAFETY: only `in_its_own_thread` makes one. The thread that gave it does
+// nothing with it until the other has ended, so they never use it at once.
+unsafe impl<T> Send for Across<T> {}
+
+impl<T> Across<T> {
+    fn take(self) -> T {
+        self.0
+    }
+}
+
+/// Does `work` in a thread of the library's own while the caller's waits and
+/// makes the calls of `told`, which the progress given to `work` asks for.
+/// A whole call is done there, with the reading of the options and the making
+/// of the result: the caller's thread uses next to no stack.
+///
+/// A probe that the end of the process cuts leaves its objects on the
+/// server, so it does not trust the stack of a thread it did not make.
+///
+/// INTEROP 2026-12-11 -- JDK 22 to 27 on Windows (JDK-8394484, repaired in
+/// JDK 28): compiled Java code can leave its thread with no more than 32 KB
+/// of stack for a native function, whatever the size of the stack, and the
+/// process ends without a word (0xC0000005) if the function needs more. A
+/// probe needs some 35 KB. No Java runs in the thread made here but that of a
+/// logger, for which [`take_stack`] leaves the stack ready. It is no matter
+/// of KMIP: nothing that is sent changes.
+fn in_its_own_thread<T>(
+    told: Option<&Told>,
+    work: impl FnOnce(Option<Progress>) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let (ask, asked) = mpsc::channel::<(usize, String)>();
+    let (answer, answered) = mpsc::channel::<()>();
+    let progress = told.map(|_| {
+        let ends = Mutex::new((ask, answered));
+        Progress::new(move |number, what| {
+            if let Ok(ends) = ends.lock()
+                && ends.0.send((number, what.to_owned())).is_ok()
+            {
+                // The request waits for the program: it may have told the
+                // probe to stop.
+                let _ = ends.1.recv();
+            }
+        })
+    });
+    let work = Across(work);
+    thread::scope(|scope| {
+        let thread = thread::Builder::new()
+            .name("kmipkit-probe".to_owned())
+            .stack_size(STACK)
+            .spawn_scoped(scope, move || {
+                take_stack();
+                Across(work.take()(progress))
+            })
+            .map_err(|error| Failure::argument(format!("cannot start the probe: {error}")))?;
+        // Until the probe is over and its `Progress` with it.
+        for (number, what) in asked {
+            if let Some(told) = told {
+                told.tell(number, &what);
+            }
+            let _ = answer.send(());
+        }
+        thread.join().map_err(|_| Failure::Panicked)?.take()
+    })
+}
+
+/// Makes the running thread have [`TAKEN`] bytes of its stack from now on:
+/// a system that gives it page by page gives them here.
+#[inline(never)]
+fn take_stack() {
+    let mut pages = std::mem::MaybeUninit::<[u8; TAKEN]>::uninit();
+    std::hint::black_box(pages.as_mut_ptr());
 }
 
 /// The fields of a connection that are not a probe's, by name, if set.
@@ -287,7 +366,22 @@ fn not_of_a_probe(options: &kmip_options) -> Option<&'static str> {
     set.into_iter().find(|(set, _)| *set).map(|(_, name)| name)
 }
 
-/// The options of the program, in the types of the probe.
+/// The progress function of the options, if any.
+///
+/// # Safety
+/// `options` is null or points to a `kmip_probe_options` that keeps the
+/// rules of the header.
+unsafe fn told(options: *const kmip_probe_options) -> Result<Option<Told>, Failure> {
+    // SAFETY: the caller's promise.
+    let options: kmip_probe_options = unsafe { memory::sized(options) }?;
+    Ok(options.progress.map(|function| Told {
+        function,
+        user: options.progress_user,
+    }))
+}
+
+/// The options of the program, in the types of the probe, without the
+/// progress function.
 ///
 /// # Safety
 /// `options` is null or points to a `kmip_probe_options` that keeps the
@@ -356,13 +450,6 @@ unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
             Transcript::parse(&transcript)
                 .map_err(|why| Failure::argument(format!("replay: {why}")))?,
         );
-    }
-    if let Some(function) = options.progress {
-        let told = Told {
-            function,
-            user: options.progress_user,
-        };
-        read.progress = Some(Progress::new(move |number, what| told.tell(number, what)));
     }
     // SAFETY: null or a stop of this library, not freed yet (kmipkit.h).
     read.stop = unsafe { options.stop.as_ref() }.map(|stop| Arc::clone(&stop.0));
@@ -589,11 +676,16 @@ pub unsafe extern "C" fn kmip_probe_run(
     guard(error, || {
         place_for(result)?;
         // SAFETY: the caller's promise (kmipkit.h).
-        let options = unsafe { read(options) }?;
-        let probe = kmip_probe_result::of_run(&kmipkit_probe::run(&options));
-        // SAFETY: the caller gave a place for one pointer (kmipkit.h).
-        unsafe { result.write(Box::into_raw(Box::new(probe))) };
-        Ok(())
+        let told = unsafe { told(options) }?;
+        in_its_own_thread(told.as_ref(), |progress| {
+            // SAFETY: the same.
+            let mut options = unsafe { read(options) }?;
+            options.progress = progress;
+            let probe = kmip_probe_result::of_run(&kmipkit_probe::run(&options));
+            // SAFETY: the caller gave a place for one pointer (kmipkit.h).
+            unsafe { result.write(Box::into_raw(Box::new(probe))) };
+            Ok(())
+        })
     })
 }
 
@@ -612,18 +704,20 @@ pub unsafe extern "C" fn kmip_probe_cleanup(
 ) -> kmip_status {
     guard(error, || {
         place_for(result)?;
-        // SAFETY: the caller's promise (kmipkit.h).
-        let options = unsafe { read(options) }?;
-        if options.read_only {
-            return Err(Failure::argument(
-                "a cleanup destroys objects: it cannot be read_only",
-            ));
-        }
-        let cleanup = kmipkit_probe::cleanup_run(&options).map_err(Failure::argument)?;
-        let done = kmip_probe_result::of_cleanup(&cleanup);
-        // SAFETY: the caller gave a place for one pointer (kmipkit.h).
-        unsafe { result.write(Box::into_raw(Box::new(done))) };
-        Ok(())
+        in_its_own_thread(None, |_| {
+            // SAFETY: the caller's promise (kmipkit.h).
+            let options = unsafe { read(options) }?;
+            if options.read_only {
+                return Err(Failure::argument(
+                    "a cleanup destroys objects: it cannot be read_only",
+                ));
+            }
+            let cleanup = kmipkit_probe::cleanup_run(&options).map_err(Failure::argument)?;
+            let done = kmip_probe_result::of_cleanup(&cleanup);
+            // SAFETY: the caller gave a place for one pointer (kmipkit.h).
+            unsafe { result.write(Box::into_raw(Box::new(done))) };
+            Ok(())
+        })
     })
 }
 
@@ -665,7 +759,7 @@ pub unsafe extern "C" fn kmip_probe_command(
             .map_err(|failure| failure.at("arguments"))?;
         // SAFETY: null or a stop of this library, not freed yet (kmipkit.h).
         let stop = unsafe { stop.as_ref() }.map_or_else(Arc::default, |stop| Arc::clone(&stop.0));
-        let code = kmipkit_probe::command::run(arguments, &stop);
+        let code = in_its_own_thread(None, |_| Ok(kmipkit_probe::command::run(arguments, &stop)))?;
         // SAFETY: a place of the caller, checked above.
         unsafe { exit_code.write(code) };
         Ok(())

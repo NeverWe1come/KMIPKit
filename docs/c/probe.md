@@ -47,7 +47,9 @@ if (kmip_probe_run(&options, &result, &error) != KMIP_STATUS_OK) {
 
 It opens its own connections, so it takes options and not a `kmip_client`,
 and lasts from some seconds to minutes. Other threads can use the library
-meanwhile.
+meanwhile. The probe works in a thread of the library's own, with a stack of
+its own, while the thread that called waits: a caller with a small stack
+cannot cut it.
 
 **What is an error.** Only options that cannot be
 (`KMIP_STATUS_INVALID_ARGUMENT`, before anything is sent). A setting the
@@ -72,7 +74,7 @@ results: `kmip_probe_result_exit` says how it ended and
 | `read_only` | Send nothing that creates or changes anything. | Objects are made where a setting needs one, and destroyed. |
 | `record` | Keep every exchange, without credentials or key material, for `kmip_probe_result_transcript`. | Not kept. |
 | `replay` | A transcript to play back instead of talking to a server, with the `run` and the `date` of its run. | Talk to the server. |
-| `progress`, `progress_user` | A function (`kmip_probe_progress`) told each request before it is sent: its number and what it asks. It is called by the thread that called `kmip_probe_run`. | Nobody is told. |
+| `progress`, `progress_user` | A function (`kmip_probe_progress`) told each request before it is sent: its number and what it asks. It is called by the thread that called `kmip_probe_run`, and the request waits until it returns. | Nobody is told. |
 | `stop` | A `kmip_probe_stop` ([below](#stopping-it)). | Nothing stops it. |
 
 ### The result

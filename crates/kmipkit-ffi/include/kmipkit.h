@@ -3950,8 +3950,9 @@ void kmip_detected_free(kmip_detected *detected);
 /**
  * Told of each request of the measuring before it is sent: the `user` of
  * the options, the number of the request and what it asks in a few words,
- * text that lives only during the call. Called by the thread that runs the
- * probe. Not called for the cleanup, which nothing stops.
+ * text that lives only during the call. Called by the thread that called
+ * `kmip_probe_run`, and the request waits until it returns. Not called for
+ * the cleanup, which nothing stops.
  */
 typedef void (*kmip_probe_progress)(void *, uint64_t, const char *);
 

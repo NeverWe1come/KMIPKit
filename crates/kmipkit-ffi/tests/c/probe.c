@@ -314,12 +314,15 @@ struct meeting {
     pthread_cond_t met;
     bool measuring;
     kmip_probe_stop *stop;
+    /* The thread that calls kmip_probe_run: the one that is told. */
+    pthread_t caller;
 };
 
 static void measuring(void *user, uint64_t number, const char *what)
 {
     (void)what;
     struct meeting *meeting = user;
+    CHECK(pthread_equal(pthread_self(), meeting->caller));
     if (number == 40) {
         pthread_mutex_lock(&meeting->lock);
         meeting->measuring = true;
@@ -357,7 +360,8 @@ static int stop_from_a_thread(char **arguments)
     options.tls_port = (uint16_t)atoi(arguments[0]);
     options.https_port = (uint16_t)atoi(arguments[1]);
     struct meeting meeting = {
-        PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false, kmip_probe_stop_new()};
+        PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false, kmip_probe_stop_new(),
+        pthread_self()};
     options.stop = meeting.stop;
     options.progress = measuring;
     options.progress_user = &meeting;

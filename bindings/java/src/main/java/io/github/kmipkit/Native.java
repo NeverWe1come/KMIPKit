@@ -3972,8 +3972,9 @@ final class Native {
     /**
      * Told of each request of the measuring before it is sent: the {@code user} of
      * the options, the number of the request and what it asks in a few words,
-     * text that lives only during the call. Called by the thread that runs the
-     * probe. Not called for the cleanup, which nothing stops.
+     * text that lives only during the call. Called by the thread that called
+     * {@code kmip_probe_run}, and the request waits until it returns. Not called for
+     * the cleanup, which nothing stops.
      */
     static final FunctionDescriptor KMIP_PROBE_PROGRESS =
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG, ADDRESS);

@@ -44,7 +44,8 @@ says so, and the heading of the release gives the new number.
   `kmip_probe_stop_now` stops one from another thread or a signal handler;
   `kmip_probe_command` is the whole command `kmipkit-probe`. It leaves
   nothing of its own on the server that can be used, however the run ends.
-  Examples: `probe.c` and `kmipkit_probe.c`.
+  It works in a thread of the library's own, so the stack of the thread that
+  calls does not matter. Examples: `probe.c` and `kmipkit_probe.c`.
 - The feature `probe` of the crate, on by default, is what brings it: a
   library built without it (`make FEATURES=async`) has no `kmip_probe_*`
   function, and a program for it defines `KMIP_NO_PROBE`. The default of

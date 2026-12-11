@@ -147,8 +147,9 @@ What the project does so that the third does not happen:
 - The tests of the C ABI run under the address and undefined-behaviour
   sanitizers on Linux and macOS ([testing.md](../testing.md)).
 
-What it cannot rule out: a defect in OpenSSL, and **a native library that
-does not agree with the jar**. When it loads the library, the jar checks
+What it cannot rule out: a defect in OpenSSL, one of the JVM itself ([on
+Windows there is one before JDK 28](troubleshooting.md#on-windows-without-a-report)),
+and **a native library that does not agree with the jar**. When it loads the library, the jar checks
 its binary interface: a library of another ABI is refused
 ([troubleshooting](troubleshooting.md#the-library-has-another-abi)), unless
 `-Dkmipkit.library.checkAbi=false` turns the check off. A function that is

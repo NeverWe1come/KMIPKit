@@ -138,5 +138,13 @@ in Java, Python and Go: as functions, and as the same command.
   and how it must be left, and every language must give that text. Every
   command, given the same transcript, must write the same bytes.
 
+- **It works in a thread of the library's own**, and the thread that called
+  waits and makes the calls of the progress function. A JVM before 28 on
+  Windows can leave a thread 32 KB of stack for native code (JDK-8394484) and
+  ends without a word when it needs more; the probe needs 35 KB, so a run in
+  the caller's thread could be cut with its objects on the server. Committing
+  that stack from the binding instead was tried and made it worse: native
+  code then writes over what the thread has in use.
+
 What it costs: the release library is larger (on Linux x86-64, 11.2 MB where
 it was 10.0). Who does not want it builds the library without the feature.

@@ -651,6 +651,34 @@ frames* and *Java frames* are the two halves of the stack: the Java frames
 show which method of the binding was called (`io.github.kmipkit.Client...`).
 A core dump is written only if the system allows it (`ulimit -c unlimited`).
 
+### On Windows, without a report
+
+A JVM that ends on Windows with the exit code -1073741819 (0xC0000005) and
+prints nothing, with no `hs_err` file, may have met a defect of the JDK,
+[JDK-8394484](https://bugs.openjdk.org/browse/JDK-8394484): compiled Java
+code can leave a thread with 32 KB of stack for native functions, whatever
+the size of its stack, and the process ends if one needs more. The JDKs
+before 28 have it, on Windows only, with any native library.
+
+What the binding does about it, and what is left:
+
+- The [probe](probe.md), which needs more than that and must not be cut,
+  works in a thread of the library's own, which the defect does not reach.
+- The other calls run in the thread that makes them. None has been seen to
+  fail for this, in the tests or in thousands of connections made to look for
+  it, but an answer in JSON nested some 25 levels deep needs more than 32 KB,
+  and nothing in the binding prevents the defect there. KMIP's own answers
+  are far less deep.
+
+The JVM's option `-XX:StackShadowPages=38` avoids it: the JVM then keeps 152 KB
+for native functions, enough for an answer as deep as
+[`maxDepth`](settings.md) allows by default. Use it on Windows with a JDK
+before 28, or use JDK 28:
+
+```bash
+java -XX:StackShadowPages=38 --enable-native-access=ALL-UNNAMED -jar app.jar
+```
+
 ## What to send in a report
 
 The issue tracker of the repository is where to report. Say:
