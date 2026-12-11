@@ -1,7 +1,7 @@
 //! How much of the caller's stack the calls of the C ABI use.
 //!
-//! Each call runs in a new thread. Just before it, the stack below is
-//! written with a pattern; just after it, the lowest byte that changed says
+//! The calls of each test run in a thread of its own. Just before one, the
+//! stack below is written with a pattern; just after it, the lowest byte that changed says
 //! how deep the call went, whatever it called: this library, OpenSSL or the
 //! system. `docs/evaluating/stack.md` has the table this file prints:
 //!

@@ -16,9 +16,10 @@
 //! and one with a large frame writes zeros over frames in use. The JVM leaves
 //! as little as 32 KB; the calls of this library need up to some 110 KB
 //! (`docs/evaluating/stack.md`). So every function of the ABI begins with
-//! [`ready`], which commits the pages the call may need and puts a guard at
+//! `ready`, which commits the pages the call may need and puts a guard at
 //! the last one: touched, Windows itself puts the next guard below and
-//! corrects `StackLimit`, as whenever a stack grows. It is no matter of KMIP: nothing that is sent changes.
+//! corrects `StackLimit`, as whenever a stack grows. It is no matter of KMIP:
+//! nothing that is sent changes.
 
 /// How much stack a call finds ready below it: more than any call uses with
 /// the deepest messages the limits allow (`tests/stack.rs` measures it). The

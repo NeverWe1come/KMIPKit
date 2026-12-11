@@ -44,6 +44,9 @@ In KB (1024 bytes), release build.
 | Send without waiting | 26 | 27 |
 | Connect and Get on the thread of the pool | 34 | 36 |
 
+On macOS (arm64, in CI) the most is 38 KB, for a name that does not exist; the
+answer in JSON of 64 levels below takes 95 KB there.
+
 "Get" includes the reading of the answer into the structure of C and its
 release. The last row is what the pool's thread uses, not the caller's.
 
