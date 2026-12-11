@@ -8,7 +8,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The library's logs in Java: each line the C library writes, given to the
@@ -29,7 +29,23 @@ final class Logs {
     /** What comes before the hint in the line of a failure. */
     private static final String HINT = "; hint: ";
 
-    private static final AtomicBoolean HOOKED = new AtomicBoolean();
+    /**
+     * How long the end of the JVM waits for the lines being given to a
+     * logger: one may be what ends it, and would wait for itself.
+     */
+    private static final long LAST_LINES_MS = 2_000;
+
+    /**
+     * Held while the logs are turned on or off, but by a logger that does it
+     * while it is given a line: whoever holds it may be waiting for that line.
+     */
+    private static final ReentrantLock SETTING = new ReentrantLock();
+
+    /** Whether the JVM's end turns the logs off. */
+    private static volatile boolean hooked;
+
+    /** Whether the JVM is ending: the library is not to call Java any more. */
+    private static volatile boolean ended;
 
     private Logs() {}
 
@@ -57,30 +73,34 @@ final class Logs {
             System.Logger logger = System.getLogger(loggerName(Read.cText(target)));
             System.Logger.Level of = level(level);
             if (logger.isLoggable(of)) {
-                logger.log(of, inJava(Read.cText(text)));
+                logger.log(of, inJava(level, Read.cText(text)));
             }
         });
     }
 
     /**
-     * A line with the hint at its end, if it has one, in the names of Java;
-     * the rest as it is: it may be the server's words.
+     * The line of a failure with its hint, if it has one, in the names of
+     * Java; the rest as it is: it may be the server's words. The first
+     * {@code "; hint: "} of such a line is the library's: it escapes those of
+     * the server.
      */
-    static String inJava(String line) {
-        int hint = line.lastIndexOf(HINT);
+    static String inJava(int level, String line) {
+        int hint = level == Abi.LOG_ERROR ? line.indexOf(HINT) : -1;
         return hint < 0 ? line : line.substring(0, hint) + CNames.translate(line.substring(hint));
     }
 
     /** {@code kmipkit::client} is {@code io.github.kmipkit.client}. */
     static String loggerName(String target) {
-        if (target == null || !target.startsWith("kmipkit")) {
+        if (target == null || !target.equals("kmipkit") && !target.startsWith("kmipkit::")) {
             return LOGGER;
         }
         return LOGGER + target.substring("kmipkit".length()).replace("::", ".");
     }
 
-    private static System.Logger.Level level(int level) {
+    /** The level of a line; what is more detailed than any known is a trace. */
+    static System.Logger.Level level(int level) {
         return switch (level) {
+            case Abi.LOG_OFF -> System.Logger.Level.OFF;
             case Abi.LOG_ERROR -> System.Logger.Level.ERROR;
             case Abi.LOG_WARN -> System.Logger.Level.WARNING;
             case Abi.LOG_INFO -> System.Logger.Level.INFO;
@@ -120,22 +140,61 @@ final class Logs {
             disable();
             return;
         }
-        // Before the program ends, the library stops calling Java.
-        if (HOOKED.compareAndSet(false, true)) {
-            Runtime.getRuntime().addShutdownHook(new Thread(Logs::quiet, "kmipkit-logs-off"));
-        }
-        set(number, Function.STUB);
+        setting(() -> {
+            if (!hooked && !ended) {
+                try {
+                    Runtime.getRuntime().addShutdownHook(new Thread(Logs::quiet, "kmipkit-logs-off"));
+                    hooked = true;
+                } catch (IllegalStateException ending) {
+                    ended = true;
+                }
+            }
+            if (ended) {
+                return;
+            }
+            set(number, Function.STUB);
+            // A logger does this without the lock: the JVM may have begun to
+            // end, and turned the logs off, just before.
+            if (ended) {
+                set(Abi.LOG_OFF, MemorySegment.NULL);
+            }
+        });
     }
 
     static void disable() {
-        set(Abi.LOG_OFF, MemorySegment.NULL);
+        setting(() -> set(Abi.LOG_OFF, MemorySegment.NULL));
     }
 
-    private static void quiet() {
+    /** One at a time, but for a logger in the middle of a line. */
+    private static void setting(Runnable change) {
+        if (Upcalls.inside()) {
+            change.run();
+            return;
+        }
+        SETTING.lock();
         try {
-            Native.kmip_log_set(Abi.LOG_OFF, MemorySegment.NULL, MemorySegment.NULL);
-        } catch (Throwable ignored) {
-            // The library may not be usable: then it calls nothing either.
+            change.run();
+        } finally {
+            SETTING.unlock();
+        }
+    }
+
+    /** Before the program ends, the library stops calling Java, for good. */
+    private static void quiet() {
+        ended = true;
+        Thread off = new Thread(() -> {
+            try {
+                disable();
+            } catch (Throwable ignored) {
+                // The library may not be usable: then it calls nothing either.
+            }
+        }, "kmipkit-logs-quiet");
+        off.setDaemon(true);
+        off.start();
+        try {
+            off.join(LAST_LINES_MS);
+        } catch (InterruptedException hurried) {
+            Thread.currentThread().interrupt();
         }
     }
 

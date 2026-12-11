@@ -64,6 +64,8 @@ native library alone is a release of the C library, not of the jar.
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
+- A message, a hint and a detail are one line each, whatever the server
+  said: a control character in it is written as an escape (`\n`).
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

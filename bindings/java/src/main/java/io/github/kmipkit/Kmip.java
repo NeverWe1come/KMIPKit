@@ -58,6 +58,12 @@ public final class Kmip {
      * passwords, the data of cryptographic operations); it does carry host
      * names and the identifiers and names of objects (docs/diagnostics.md).
      *
+     * <p>When it returns, no line is being written any more for what was set
+     * before. A logger may call it, or {@link #disableLogging()}, while it
+     * is given a line: then it does not wait for the lines of other threads.
+     * Do not call it holding a lock that a logger needs. When the JVM is
+     * ending the logs are off, and this does nothing.
+     *
      * @param level the most detailed level to log: {@code ERROR},
      *     {@code WARNING}, {@code INFO}, {@code DEBUG}, {@code TRACE}
      *     ({@code ALL} is {@code TRACE}; {@code OFF} turns them off)
@@ -68,7 +74,8 @@ public final class Kmip {
 
     /**
      * Turns the library's logs off, whoever turned them on. When it returns,
-     * no line is being given to a logger any more.
+     * no line is being given to a logger any more (unless a logger calls it
+     * while it is given a line).
      */
     public static void disableLogging() {
         Logs.disable();
@@ -82,14 +89,7 @@ public final class Kmip {
      * @return the level
      */
     public static System.Logger.Level loggingLevel() {
-        return switch (Native.kmip_log_level()) {
-            case Abi.LOG_ERROR -> System.Logger.Level.ERROR;
-            case Abi.LOG_WARN -> System.Logger.Level.WARNING;
-            case Abi.LOG_INFO -> System.Logger.Level.INFO;
-            case Abi.LOG_DEBUG -> System.Logger.Level.DEBUG;
-            case Abi.LOG_TRACE -> System.Logger.Level.TRACE;
-            default -> System.Logger.Level.OFF;
-        };
+        return Logs.level(Native.kmip_log_level());
     }
 
     /**

@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ResultReason;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import java.io.IOException;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +24,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -249,6 +254,148 @@ class OriginAndLogsTest {
         }
     }
 
+    @Test
+    void anErrorOfWhichOnlyTheStatusIsKnownSaysWhereItComesFrom() {
+        KmipException refused = KmipException.lent(ErrorKind.SERVER.number(), MemorySegment.NULL);
+        assertEquals("KMIP server: SERVER", refused.getMessage());
+        assertTrue(refused instanceof KmipServerException);
+        assertEquals("KMIPKit: TIMEOUT",
+            KmipException.lent(ErrorKind.TIMEOUT.number(), MemorySegment.NULL).getMessage());
+    }
+
+    @Test
+    void everyLoggerIsUnderThatOfTheLibrary() {
+        assertEquals("io.github.kmipkit.client", Logs.loggerName("kmipkit::client"));
+        assertEquals("io.github.kmipkit", Logs.loggerName("kmipkit"));
+        assertEquals("io.github.kmipkit", Logs.loggerName("kmipkit_probe::run"));
+        assertEquals("io.github.kmipkit", Logs.loggerName(null));
+        assertEquals(System.Logger.Level.TRACE, Logs.level(9), "a level of a newer library");
+    }
+
+    @Test
+    void onlyTheHintOfAFailureIsInTheNamesOfJava() {
+        assertEquals("failed: \"kmip_locate\"; hint: `Client.locate`; hint: `Client.get`",
+            Logs.inJava(Abi.LOG_ERROR, "failed: \"kmip_locate\"; hint: `kmip_locate`; hint: `kmip_get`"));
+        String other = "loaded the profile \"a; hint: kmip_locate\"";
+        assertEquals(other, Logs.inJava(Abi.LOG_INFO, other));
+    }
+
+    /** Fails to connect: lines of the logs without a server. */
+    private static void connect() {
+        try {
+            Client.connect(new ClientOptions().host("localhost").port(1)).close();
+        } catch (KmipLibraryException expected) {
+            // Nothing listens on port 1.
+        }
+    }
+
+    /** A handler of java.util.logging for one line, and no more. */
+    private static void onTheFirstLine(Runnable what) {
+        Logger logger = Logger.getLogger(Logs.LOGGER);
+        logger.setLevel(Level.ALL);
+        logger.setUseParentHandlers(false);
+        AtomicBoolean done = new AtomicBoolean();
+        logger.addHandler(new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (done.compareAndSet(false, true)) {
+                    what.run();
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        });
+    }
+
+    /** A logger turns the logs off in a line, while another thread does too. */
+    public static final class TurnsOff {
+        private TurnsOff() {}
+
+        public static void main(String[] arguments) throws InterruptedException {
+            CountDownLatch entered = new CountDownLatch(1);
+            onTheFirstLine(() -> {
+                entered.countDown();
+                pause(300);
+                Kmip.disableLogging();
+            });
+            Kmip.enableLogging(System.Logger.Level.TRACE);
+            Thread working = Thread.ofPlatform().start(OriginAndLogsTest::connect);
+            entered.await();
+            Kmip.disableLogging();
+            working.join();
+            System.out.println(Kmip.loggingLevel());
+        }
+    }
+
+    /** Turns the logs on again once the JVM has begun to end. */
+    public static final class TurnsOnLate {
+        private TurnsOnLate() {}
+
+        public static void main(String[] arguments) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                pause(500);
+                Kmip.enableLogging(System.Logger.Level.TRACE);
+                System.out.println(Kmip.loggingLevel());
+            }));
+            Kmip.enableLogging(System.Logger.Level.TRACE);
+            System.out.println(Kmip.loggingLevel());
+        }
+    }
+
+    /** Turns the logs on for the first time once the JVM has begun to end. */
+    public static final class TurnsOnLast {
+        private TurnsOnLast() {}
+
+        public static void main(String[] arguments) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                Kmip.enableLogging(System.Logger.Level.TRACE);
+                Kmip.enableLogging(System.Logger.Level.INFO);
+                System.out.println(Kmip.loggingLevel());
+            }));
+        }
+    }
+
+    /** A logger ends the JVM in the middle of a line. */
+    public static final class Exits {
+        private Exits() {}
+
+        public static void main(String[] arguments) {
+            onTheFirstLine(() -> System.exit(0));
+            Kmip.enableLogging(System.Logger.Level.TRACE);
+            connect();
+            System.out.println("not reached");
+        }
+    }
+
+    private static void pause(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void aLoggerTurnsThemOffWhileAnotherThreadDoes(@TempDir Path directory) throws Exception {
+        assertEquals(List.of("OFF"), java(TurnsOff.class, null, Map.of(), directory).out().lines().toList());
+    }
+
+    @Test
+    void theyAreNotTurnedOnOnceTheJvmEnds(@TempDir Path directory) throws Exception {
+        assertEquals(List.of("TRACE", "OFF"),
+            java(TurnsOnLate.class, null, Map.of(), directory).out().lines().toList());
+        assertEquals(List.of("OFF"), java(TurnsOnLast.class, null, Map.of(), directory).out().lines().toList());
+    }
+
+    @Test
+    void aLoggerThatEndsTheJvmDoesNotWaitForItself(@TempDir Path directory) throws Exception {
+        assertEquals("", java(Exits.class, null, Map.of(), directory).out());
+    }
+
     /** A Java of its own, for what is read once: prints the level, then fails to connect. */
     public static final class Probe {
         private Probe() {}
@@ -267,6 +414,12 @@ class OriginAndLogsTest {
 
     private static Printed probe(String property, Map<String, String> environment, Path directory)
             throws IOException, InterruptedException {
+        return java(Probe.class, property, environment, directory);
+    }
+
+    private static Printed java(
+            Class<?> program, String property, Map<String, String> environment, Path directory)
+            throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of(
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "--enable-native-access=ALL-UNNAMED"));
@@ -277,7 +430,7 @@ class OriginAndLogsTest {
         if (property != null) {
             command.add("-D" + Logs.PROPERTY + "=" + property);
         }
-        command.addAll(List.of("-classpath", System.getProperty("java.class.path"), Probe.class.getName()));
+        command.addAll(List.of("-classpath", System.getProperty("java.class.path"), program.getName()));
         Path out = directory.resolve("out.txt");
         Path err = directory.resolve("err.txt");
         ProcessBuilder builder = new ProcessBuilder(command)
@@ -285,7 +438,12 @@ class OriginAndLogsTest {
         builder.environment().remove("KMIPKIT_LOG");
         builder.environment().remove("KMIPKIT_LOG_FILE");
         builder.environment().putAll(environment);
-        assertEquals(0, builder.start().waitFor(), () -> read(err));
+        Process process = builder.start();
+        if (!process.waitFor(60, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail(program.getSimpleName() + " does not end: " + read(out) + read(err));
+        }
+        assertEquals(0, process.exitValue(), () -> read(err));
         return new Printed(read(out), read(err));
     }
 

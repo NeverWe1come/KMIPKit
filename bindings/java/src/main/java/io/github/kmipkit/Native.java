@@ -381,17 +381,29 @@ final class Native {
      * is off.
      *
      * What a program says here wins over the environment ({@code KMIPKIT_LOG},
-     * {@code KMIPKIT_LOG_FILE}), which the library reads once, when it is first
-     * used. The logs are for developing and diagnosing a program; one in
-     * production leaves them off. They never carry a secret (keys, passwords,
-     * the data of cryptographic operations), but they do carry host names,
-     * object identifiers and names.
+     * {@code KMIPKIT_LOG_FILE}), which the library reads once, when it is first used
+     * (asking its version does not count): a program that calls this first has
+     * nothing of the environment's. The logs are for developing and diagnosing
+     * a program; one in production leaves them off. They never carry a secret
+     * (keys, passwords, the data of cryptographic operations), but they do
+     * carry host names, object identifiers and names.
      *
-     * {@code function} may be called from any thread, also from several at once,
-     * and must return. When this returns, the function given before is no
-     * longer called, and no call of it is still running (but one of this very
-     * thread, if {@code kmip_log_set} is called from it): its {@code context} can then be
-     * freed. A line the function itself makes the library log is dropped.
+     * {@code function} may be called from any thread, also from several at once, and
+     * must return. The library holds no lock of its own during a call. It is not
+     * called by {@code kmip_log_set} itself: its first line is of what the library
+     * does next. A line the function itself makes the library log is dropped.
+     *
+     * <strong>When {@code context} can be freed.</strong> When this returns, the functions given
+     * before are called no more and none of their calls is still running, so
+     * their contexts can be freed. It waits for those calls, so the caller holds
+     * no lock that {@code function} takes; it does not wait for calls of the function
+     * it sets.
+     *
+     * Called from inside {@code function}, also by several threads at once, it changes
+     * the logs the same, but waits for nobody: the functions given before are
+     * not called again, and calls of them may still be running, this one among
+     * them. Their contexts can be freed once a later {@code kmip_log_set}, called from
+     * outside, returns.
      *
      * Returns {@code KMIP_STATUS_INVALID_ARGUMENT} for a level that is not one of
      * the six, and changes nothing then.
@@ -3930,7 +3942,8 @@ final class Native {
      * with it, the level of the line ({@code KMIP_LOG_ERROR} to {@code KMIP_LOG_TRACE}),
      * its target ({@code "kmipkit::client"}...) and its text, both lent for the call
      * only. It may be called from any thread, also from several at once, and
-     * must return: it must not unwind into the library.
+     * must return: it must not unwind into the library. {@code kmip_log_set} says
+     * until when {@code context} is used.
      */
     static final FunctionDescriptor KMIP_LOG_FUNCTION =
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);

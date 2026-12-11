@@ -101,6 +101,9 @@ public class KmipException extends RuntimeException {
     /** What the message of every error of the library starts with. */
     static final String LIBRARY_PREFIX = "KMIPKit: ";
 
+    /** And that of every error of the server. */
+    private static final String SERVER_PREFIX = "KMIP server: ";
+
     KmipException(int status, MemorySegment error) {
         super(inJava(status, message(status, error)));
         this.kind = ErrorKind.of(status);
@@ -157,7 +160,8 @@ public class KmipException extends RuntimeException {
             return message;
         }
         String name = Read.cText(Native.kmip_status_name(status));
-        return name != null ? name : "status " + status;
+        return (Native.kmip_status_origin(status) == Abi.ORIGIN_SERVER ? SERVER_PREFIX : LIBRARY_PREFIX)
+            + (name != null ? name : "status " + status);
     }
 
     /**

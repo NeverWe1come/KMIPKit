@@ -223,11 +223,14 @@ own date and format.)
   `io.github.kmipkit`.
 - `Kmip.disableLogging()` turns the logs off: when it returns, no line is
   being given to a logger. `Kmip.loggingLevel()` is the level in force
-  (`OFF` if they are off).
+  (`OFF` if they are off). The end of the JVM turns them off too, waiting at
+  most two seconds for the lines being written; turning them on after that
+  (a shutdown hook, another thread) does nothing.
 - What the program sets wins over the property, and the property over
   `KMIPKIT_LOG`. A value that is not a level leaves the logs off, and one
-  line on the standard error says so. Both are read once, when the native
-  library is loaded.
+  line on the standard error says so. The property is read once, when the
+  native library is loaded, and the variables when it is first used: not at
+  all if the property is there or `enableLogging` comes first.
 - Every line starts with `conn=N call=M`: the connection and the call it is
   about, so that the lines of one request can be told from those of
   another in a pool.
@@ -236,8 +239,11 @@ own date and format.)
   identifiers of objects: the logs are for developing and diagnosing, and
   a program in production leaves them off or at `error`.
 - The logger is called inside the call the line is about, on its thread or
-  on the library's, so a handler must not use the binding. What it throws
-  is dropped.
+  on the library's, so a handler must not use the binding. Only
+  `enableLogging` and `disableLogging` may be called there; the lines of
+  other threads are then not waited for. Anywhere else they wait for them,
+  so do not call them holding a lock the handler needs. What a handler
+  throws is dropped.
 
 A trace is the program's, for one client, as events it can read field by
 field; the logs are the library's, for every client, as lines for a
