@@ -119,7 +119,8 @@ by the C program below, not fuzzed.
 
 **The Rust library has no `unsafe` code**, and cannot gain any by
 accident: `unsafe_code = "forbid"` in the workspace's `Cargo.toml` makes it
-a compile error in `kmipkit`, in the tools and in the verification program.
+a compile error in `kmipkit`, in the probe, in the tools and in the
+verification program.
 Its memory safety is the compiler's, plus that of its dependencies.
 
 **One crate allows it: `crates/kmipkit-ffi`, the C ABI.** A C interface is
@@ -127,7 +128,7 @@ pointers, so it cannot be otherwise. What bounds the risk there:
 
 - It adds no behaviour. Each of its functions converts what C gives into
   the Rust types, calls the library and converts the answer back
-  ([decision 0019](../decisions/0019-the-c-abi.md)). About 13,000 lines
+  ([decision 0019](../decisions/0019-the-c-abi.md)). About 14,000 lines
   of code, blank lines and comments left out; 6,600 of them, in
   `src/generated.rs`, generated from the Rust source by `cargo xtask ffi`.
 - The contract is short and stated once, at the top of the header: seven

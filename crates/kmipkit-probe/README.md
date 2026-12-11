@@ -30,8 +30,8 @@ logs:
 | Exit code | Means |
 |---|---|
 | 0 | Every setting was decided or says why it was not probed. |
-| 2 | Something needs a person: no value of a setting works, or two channels need different ones. |
-| 1 | The run could not be done, or an object of its own may be left. |
+| 2 | Something needs a person: no value of a setting works, two channels need different ones, or no profile could be written. |
+| 1 | The run could not be done or was interrupted, or an object of its own may be left. |
 
 [The guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md)
 has every option, what the account needs, how each setting is measured and

@@ -201,5 +201,6 @@ which works only on a server that looks objects up by name and says the
 of the server: their names start with `kmipkit-probe-`.
 
 The ledger is the only file `Probe` and `ProbeCleanup` write. The run needs a
-path where there is no file yet, and if it cannot write there, it makes no
-object. Once nothing is left the file can be deleted; the library does not.
+path where there is no file yet: if it cannot make the file, it measures
+nothing and ends with `ProbeExitFailed`. Once nothing is left the file can be
+deleted; the library does not.

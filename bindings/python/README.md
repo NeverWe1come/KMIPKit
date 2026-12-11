@@ -89,6 +89,10 @@ that is not released, from a clone or from Git:
   or a `KmipLibraryError` (no answer to act on), both `KmipError`, with a
   hint. `KMIPKIT_LOG=debug`, or `kmipkit.enable_logging()`, shows what the
   library does.
+- [The probe](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python/probe.md):
+  for a server the library has no profile for, the command `kmipkit-probe`,
+  or `kmipkit.probe.run`, measures what it needs and writes its profile. It
+  is in every release after 0.2.0.
 - [The examples](https://github.com/NeverWe1come/KMIPKit/blob/python-v0.2.0/bindings/python/examples/README.md): one complete program per task.
 - `help(kmipkit)` and the docstrings: every request and response class says
   what each field is.

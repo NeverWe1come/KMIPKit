@@ -68,6 +68,10 @@ answered, and refused) or of the library (`kmipkit.ErrLibrary`: no answer
 to act on), with a hint of what may fix it. `KMIPKIT_LOG=debug`, or
 `kmipkit.EnableLogging`, shows what the library does.
 
+For a server the library has no profile for, `kmipkit.Probe`, or the command
+`cmd/kmipkit-probe`, measures what it needs and writes its profile
+([the probe](../../docs/go/probe.md)). It is in every release after 0.2.0.
+
 The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the
 reference of every type and function.

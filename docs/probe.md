@@ -86,6 +86,10 @@ that is the name in its certificate): `localhost` is tried in IPv6 first, and
 Windows takes some two seconds to say that nobody listens there, each time
 the probe connects.
 
+The two files are named after what the server says of itself (`kmip-server`
+if it says nothing), whatever `--product` says. A second run in the same
+directory writes over them: give each server its own `--out`.
+
 To send nothing that creates or changes anything, add `--read-only`. All
 but two settings are measured the same.
 
@@ -200,9 +204,10 @@ is cleaning up, which [Java](java/probe.md#the-command) ignores) cannot
 finish. The probe writes each name in a **ledger**
 before it asks for the object, and the identifier as soon as it has it:
 `kmipkit-probe-<run>.ledger`, in the directory of `--out`. If the ledger
-cannot be made, or a line of it cannot be written, the probe makes no
-object from then on and the exit code is 1. It never writes over a ledger
-that is there. `--read-only` writes none. To finish:
+cannot be made, nothing is measured; if a line of it cannot be written, the
+probe makes no object from then on. The exit code is 1 in both cases. It
+never writes over a ledger that is there. `--read-only` writes none. To
+finish:
 
 ```bash
 kmipkit-probe --cleanup --host kms.example.com \
@@ -210,7 +215,8 @@ kmipkit-probe --cleanup --host kms.example.com \
 ```
 
 destroys what the ledgers of that directory list, checks it as above, and
-writes a report. Ledgers of runs that ended clean are passed over. If the
+writes a report, `kmipkit-probe-<run>-cleanup.md`. Ledgers of runs that
+ended clean are passed over. If the
 server says now that an object of the ledger has another name, its
 identifier is of somebody else's object: it is not touched, and the report
 says so. The ledger has the host and the ports of its run, and `--cleanup`
@@ -354,7 +360,9 @@ differ. To try yours all the same, give it another name with `--product`.
 
 Those of the connection are the ones of `kmipkit-verify`. Each can be given
 in the environment too: `--tls-port` is `KMIPKIT_PROBE_TLS_PORT`. A flag
-wins.
+wins. An option without a value is on when its variable has any text, so
+`KMIPKIT_PROBE_INSECURE=0` turns `--insecure` **on**: leave the variable out
+to have it off.
 
 | Option | What it is |
 |---|---|
@@ -380,7 +388,7 @@ the profile and the report as values:
 
 | Language | Measure | Finish a run that was killed | How it is stopped |
 |---|---|---|---|
-| Rust | `kmipkit_probe::run(&options)` | `kmipkit_probe::cleanup` | The flag `Options::stop` |
+| [Rust](#from-rust) | `kmipkit_probe::run` | `kmipkit_probe::cleanup_run` | The flag `Options::stop` |
 | [C](c/probe.md) | `kmip_probe_run` | `kmip_probe_cleanup` | `kmip_probe_stop_now`, from any thread or a signal handler |
 | [Java](java/probe.md) | `Probe.run` | `Probe.cleanup` | `Thread.interrupt()`, and the end of the JVM |
 | [Python](python/probe.md) | `kmipkit.probe.run` | `kmipkit.probe.cleanup` | Ctrl-C (`KeyboardInterrupt`), or a `ProbeStop` |
@@ -397,7 +405,50 @@ In all of them:
   of the run, if the program knows it, finds it again.
 - A function of the program's can be told each request before it is sent.
 
-The reference of Rust is `cargo doc -p kmipkit-probe --open`.
+### From Rust
+
+Add the crate. It is not on crates.io yet, so it comes from the repository,
+and `kmipkit` must come from there too, so that both are the same crate:
+
+```toml
+[dependencies]
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
+# Without the feature `command`: the library alone, which catches no signal.
+kmipkit-probe = { git = "https://github.com/NeverWe1come/KMIPKit", default-features = false }
+```
+
+```rust,ignore
+// Ignored by the check of the examples: it builds without `kmipkit-probe`.
+use kmipkit::transport::tls::TlsConfig;
+use kmipkit_probe::{Exit, Options};
+
+let mut options = Options::new("kms.example.com");
+options.tls = TlsConfig::new()
+    .ca_file("ca.pem")
+    .identity_files("client.pem", "client.key");
+options.ledger = Some("kmipkit-probe.ledger".into());
+
+let probe = kmipkit_probe::run(&options);
+for finding in &probe.findings {
+    println!("{}: {}", finding.setting, finding.outcome.describe());
+}
+if let Some(profile) = &probe.profile {
+    std::fs::write("profile.yaml", profile)?;
+}
+std::fs::write("report.md", &probe.report)?;
+if probe.exit != Exit::Done {
+    for problem in &probe.problems {
+        eprintln!("{problem}");
+    }
+}
+```
+
+`run` never fails: what went wrong is in `exit`
+([the exit codes of the command](#running-it)) and `problems`. To finish a
+run that was killed, call `kmipkit_probe::cleanup_run` with the same options
+and the same `ledger`: it destroys what the ledger lists, and writes in it
+when nothing is left. The reference is `cargo doc -p kmipkit-probe --open`,
+in a clone.
 
 ### What can change
 

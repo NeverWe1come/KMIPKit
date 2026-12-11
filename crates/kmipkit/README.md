@@ -120,6 +120,11 @@ if let Err(error) = client.get(&id).send() {
 | [Stability](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.2.0/docs/rust/stability.md) | What can be relied on today and what can change. |
 | [The reference of every type](https://docs.rs/kmipkit) | On docs.rs, built for every version published, with every feature. |
 
+For a server the library has no profile for,
+[`kmipkit-probe`](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md),
+a program and a crate of its own, measures what it needs and writes its
+profile.
+
 The same library is used from C, Java, Python and Go: see the
 [repository](https://github.com/NeverWe1come/KMIPKit).
 

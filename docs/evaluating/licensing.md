@@ -50,7 +50,7 @@ What a reviewer will notice, said here first:
 ## The licences of the dependencies
 
 The crates a program links when it uses the library, with the asynchronous
-client and profile files included (the 30 of [the dependency tree](supply-chain.md#the-native-library-of-c-java-python-and-go),
+client and profile files included (the 31 of [the dependency tree](supply-chain.md#the-native-library-of-c-java-python-and-go),
 on Linux):
 
 ```bash

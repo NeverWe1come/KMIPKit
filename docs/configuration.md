@@ -170,7 +170,7 @@ listener writes to the same place
 | C `kmip_log_set`, Python `enable_logging`, Go `EnableLogging`, Java `Kmip.enableLogging`; in Rust, the logger the program installs for the `log` facade | off | The level of the lines (`error`, `warn`, `info`, `debug`, `trace`) and where they go: a function of the program, or its language's own logging. |
 | `KMIPKIT_LOG`, in the environment | off | The same level, for a program in any language but Rust that says nothing of it, and for `kmipkit-probe` and `kmipkit-verify`: the lines go to the standard error. Read once, when the C library is first used. A value that is not a level leaves the logs off and says so on the standard error. |
 | `KMIPKIT_LOG_FILE`, in the environment | the standard error | The file the lines of `KMIPKIT_LOG` are appended to; it is created readable by its owner only. |
-| `-Dkmipkit.log`, in Java | off | As `KMIPKIT_LOG`, for one JVM, to the standard error; it wins over the variable. |
+| `-Dkmipkit.log`, in Java | off | As `KMIPKIT_LOG`, for one JVM, always to the standard error: it wins over both variables, `KMIPKIT_LOG_FILE` included. |
 
 What the program sets wins over the environment. They are off by default
 because they are for developing and diagnosing: they carry no secret, but
@@ -180,9 +180,12 @@ they do carry host names and the identifiers and names of objects
 Unless its logs are turned on, the library writes nothing anywhere by
 itself: no standard output, no standard error, no file. The one exception
 is the message of a panic (a defect), which Rust's panic hook prints on
-standard error. It reads the certificate files it is given and, in the C
-library, the two environment variables above; no other: the examples read
-`KMIP_HOST` and its like, the library does not.
+standard error. (The [probe](probe.md) writes its ledger where the program
+says, and its command its files and what it prints.) The library reads the
+certificate and profile files it is given and, in the C library, the two
+environment variables above; no other but, in the command of the probe,
+`KMIPKIT_PROBE_*`: the examples read `KMIP_HOST` and its like, the library
+does not.
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the system's
 authorities.
 

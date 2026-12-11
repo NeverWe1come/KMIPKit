@@ -193,10 +193,13 @@ it against yours before deciding: one command, a report
 - **Files.** It reads the certificate, key and PKCS#12 files the program
   names, and the profile files it is told to load
   ([profiles](../profiles.md)), and no others. It writes none, but the one
-  `KMIPKIT_LOG_FILE` names for its logs, if they are turned on.
+  `KMIPKIT_LOG_FILE` names for its logs, if they are turned on, and, when a
+  program runs [the probe](../probe.md), its ledger where the program says
+  (its command writes the profile and the report too, in `--out`).
 - **Environment.** The Rust library reads no environment variable by
   itself. The C library, and every language through it, reads `KMIPKIT_LOG`
-  and `KMIPKIT_LOG_FILE`, which turn its logs on. The
+  and `KMIPKIT_LOG_FILE`, which turn its logs on; the command of the probe,
+  its options, from `KMIPKIT_PROBE_*`. The
   bindings read what they document to find the native library (for
   example `KMIPKIT_LIBRARY` in Python).
 - **Logs.** Off by default; turned on by the program or by `KMIPKIT_LOG`,
@@ -206,8 +209,10 @@ it against yours before deciding: one command, a report
   material ([security](security.md#who-it-defends-against)).
 
 These can be checked in the source: all network and file access of the
-library is in `crates/kmipkit/src/transport/`, but for the reading of a
-profile file, in `crates/kmipkit/src/profiles/loaded.rs`.
+Rust library is in `crates/kmipkit/src/transport/`, but for the reading of a
+profile file, in `crates/kmipkit/src/profiles/loaded.rs`. The C library adds
+the file of the logs (`crates/kmipkit-probe/src/logs/`, which it shares) and
+the files of the probe (`crates/kmipkit-probe/src/`).
 
 The verification programs are different by purpose: they talk to the
 server you point them at and write a report in the directory you choose.

@@ -86,7 +86,8 @@ ABI number: within one ABI,
 
 **Structures start with their size.** Every request, `kmip_options`,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
-`kmip_retry`, `kmip_vendor` (each element of a list of them too) and the
+`kmip_retry`, `kmip_vendor` (each element of a list of them too),
+`kmip_probe_options` and the
 structures of functions, `kmip_transport` and `kmip_handler`, has `size`
 as its first field, set by its `_INIT` macro. The library
 reads only as many bytes as `size` says and takes the rest as zero, and
@@ -102,7 +103,8 @@ does not write past the end of the shorter structure of a program
 compiled before. A `size` of 0 (what `= {0}` leaves) or one too small for
 what must be written is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and
 nothing is written; for a response, nothing is sent either. The structures the library makes and lends,
-`kmip_event` and `kmip_profile_entry` (and a response given to a
+`kmip_event`, `kmip_profile_entry`, `kmip_probe_finding`,
+`kmip_probe_object` and `kmip_probe_lost` (and a response given to a
 completion), have their `size` set by the library (and `kmip_profile_identity`,
 which the program starts from `KMIP_PROFILE_IDENTITY_INIT` and the library
 fills as a response): a program reads a
@@ -120,23 +122,24 @@ no name for.
 **Events can be added.** A trace function should ignore a `kind` it does
 not know.
 
-**The asynchronous pool and the probe are optional.** A library built without it has
-none of the `kmip_async_*` functions, and a program that includes the
-header then defines `KMIP_NO_ASYNC`
-([building](building.md#without-the-asynchronous-pool-or-the-probe)). The
-same with the probe, `kmip_probe_*` and `KMIP_NO_PROBE`.
+**The asynchronous pool and the probe are optional.** A library built
+without the first has none of the `kmip_async_*` functions, and a program
+that includes the header then defines `KMIP_NO_ASYNC`; without the second,
+none of `kmip_probe_*`, and the program defines `KMIP_NO_PROBE`
+([building](building.md#without-the-asynchronous-pool-or-the-probe)).
+
+**The format of a server profile file is settled**: a file with `format: 1`
+will be read the same way by every later version
+([format](../profiles/format.md)). A new format would not be a change of
+the ABI number: the functions stay.
+
+**The texts of the probe are for people.** Of what [the probe](probe.md)
+gives, decide by the numbers of an outcome, of what remains and of the
+exit, and by the names in `setting` and `value`. Its texts, its report and
+what its command prints change between versions
+([what can change](../probe.md#what-can-change)).
 
 ## What is not protected today
-
-The format of a server profile file is settled: a file with `format: 1`
-will be read the same way by every later version
-([format](../profiles/format.md)).
-
-Of what [the probe](probe.md) gives, decide by the numbers of an outcome, of what
-remains and of the exit, and the names in `setting` and `value`. Its
-texts, its report and what its command prints are for people, and change
-between versions ([what can change](../probe.md#what-can-change)).
-A new format would not be a change of the ABI number: the functions stay.
 
 Two things do not have what the structures above have:
 

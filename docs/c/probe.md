@@ -190,8 +190,9 @@ the *Name* of each. Without either, the objects have to be found with the
 tools of the server: their names start with `kmipkit-probe-`.
 
 The ledger is the only file the library writes. The run needs a path where
-there is no file yet, and if it cannot write there, it makes no object. Once
-nothing is left the file can be deleted; the library does not.
+there is no file yet: if it cannot make the file, it measures nothing and
+ends with `KMIP_PROBE_EXIT_FAILED`. Once nothing is left the file can be deleted;
+the library does not.
 
 ## The command
 

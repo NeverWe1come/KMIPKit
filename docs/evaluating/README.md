@@ -136,7 +136,8 @@ reading; nothing is a plan.
   profile probe, is not released yet.
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
-  but its logs, if they are turned on
+  but its logs, if they are turned on, and the files of the probe, if it is
+  run
   ([privacy](governance.md#privacy-and-telemetry)).
 - **Known to work with.** One server product, with a report in this
   repository of every difference found; a program to produce the same report for yours

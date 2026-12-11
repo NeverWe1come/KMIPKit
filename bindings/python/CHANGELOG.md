@@ -38,7 +38,6 @@ of the package (docs/releases.md).
   `KMIPKIT_LOG_FILE` to a file. An `AsyncPool` logs its TLS and HTTPS as a
   `Client` does. They never carry a key, a password or data
   (docs/python/diagnostics.md, "The library's logs").
-
 - The [profile probe](../../docs/python/probe.md): `kmipkit.probe.run`
   measures what a server needs beyond the standard and gives its profile
   and a report (`ProbeOptions`, `ProbeResult` with `ProbeFinding`,

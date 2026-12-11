@@ -194,9 +194,10 @@ What makes this easy with KMIPKit:
   is yours to erase; see [secrets.md](../secrets.md).)
 - **Errors reduce to a number**: thirteen kinds, the same in every language
   ([diagnostics.md](../diagnostics.md#error-kinds)).
-- **A client is a plain value**, or a pool that lends one. No global
-  state, no initialisation call, no background thread unless you use the
-  asynchronous pool from C or a binding.
+- **A client is a plain value**, or a pool that lends one. No
+  initialisation call, no background thread unless you use the
+  asynchronous pool from C or a binding, and nothing global but where the
+  logs go and the profiles loaded from files.
 
 The same wrapper in the other languages is a class or a struct around
 their `Client`; their guides show the calls.
@@ -217,7 +218,7 @@ What you would have to change, and what you would not:
 | **Your code** | The type behind your interface, if you made one; otherwise every place that calls the library. The calls map one to one to KMIP operations, so they translate to any client that has them. |
 | **Options you turned on for a server** (`EnumerationNames`, `UnreadableAttributes`, vendor tables) | They compensate for what your server does differently from the standard. Another client will meet the same server: the report of what it does differently ([`docs/interop/`](../interop/README.md), or your own run of the verification) is what you take with you. |
 | **Your build** | Remove the native library and, if nothing else uses it, OpenSSL. |
-| **Data formats, files, services** | None to migrate. The library writes no file and runs no service. |
+| **Data formats, files, services** | None to migrate. The library keeps nothing in files and runs no service. A server profile you made is a YAML file in [an open format](../profiles/format.md). |
 
 And the other way of leaving, if the project stops: the licence lets you
 keep the code and change it, and the repository has everything needed to

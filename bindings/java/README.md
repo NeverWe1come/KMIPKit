@@ -62,6 +62,10 @@ with a hint of what may fix it
 what the library does
 ([its logs](../../docs/java/diagnostics.md#the-librarys-logs)).
 
+For a server the library has no profile for, `Probe.run`, or the command in
+the jar (`java -jar`), measures what it needs and writes its profile
+([the probe](../../docs/java/probe.md)). It is in every release after 0.2.0.
+
 ## Building
 
 From a clone of the repository, with Rust, OpenSSL 3 and its headers, a

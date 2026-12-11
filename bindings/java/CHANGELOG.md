@@ -40,7 +40,6 @@ native library alone is a release of the C library, not of the jar.
   `KMIPKIT_LOG_FILE` to a file. An `AsyncPool` logs its TLS and HTTPS as a
   `Client` does. They never carry a key, a password or data
   (docs/java/diagnostics.md, "The library's logs").
-
 - The [profile probe](../../docs/java/probe.md): `Probe.run` measures what a
   server needs beyond the standard and gives its profile and a report
   (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and

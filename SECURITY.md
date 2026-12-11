@@ -55,8 +55,8 @@ In scope, in the code of this repository and in the files a release ships:
 - anything in the build, the generated code or the workflows that would
   let someone else change what is built;
 - a known vulnerability of OpenSSL in a file a release ships with OpenSSL
-  built in: the macOS and Windows archives of the C library and every
-  Python wheel. There the OpenSSL is the project's to update, with a new
+  built in: the macOS and Windows archives of the C library and of the
+  probe, and every Python wheel. There the OpenSSL is the project's to update, with a new
   release of each package that carries it
   ([OpenSSL in the prebuilt libraries](docs/releases.md#openssl-in-the-prebuilt-libraries),
   [what is supported](docs/releases.md#what-is-supported)).

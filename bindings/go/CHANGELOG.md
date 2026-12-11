@@ -37,7 +37,6 @@ its shared library: the notes of each release say which release of
   `KMIPKIT_LOG_FILE` to a file. An `AsyncPool` logs its TLS and HTTPS as a
   `Client` does. They never carry a key, a password or data
   (docs/go/diagnostics.md, "The library's logs").
-
 - The [profile probe](../../docs/go/probe.md): `Probe` measures what a
   server needs beyond the standard and gives its profile and a report
   (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and
