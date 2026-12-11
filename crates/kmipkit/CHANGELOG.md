@@ -71,6 +71,17 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
+- A TLS handshake that takes longer than it may says so, in the blocking
+  client and in the asynchronous one: `KMIPKit: could not connect to
+  kms.example.com:5696 in time`, of kind `Timeout`, and
+  `Error::nothing_was_sent()` is true. The blocking one gave an error of
+  kind `Tls` (`transport::Error::Handshake`) with the words `a nonblocking
+  read call would have blocked`. `nothing_was_sent()` is now true of every
+  connection that could not be opened. A listener says the same of a server
+  that connects and does not finish its handshake, which is still a
+  `transport::Error::Handshake`.
+- The port 0 is refused (`ErrorKind::Configuration`): nothing can listen
+  there, and the error was a connection refused.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`
   ([docs/probe.md](../../docs/probe.md)).

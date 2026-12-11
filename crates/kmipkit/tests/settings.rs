@@ -304,8 +304,9 @@ mod asynchronous {
 
         // The timeout of the builder.
         let started = Instant::now();
+        let silent_port = silent_server();
         let silent = Client::builder("localhost")
-            .port(silent_server())
+            .port(silent_port)
             .tls(certificates.config())
             .timeout(Some(Duration::from_millis(300)))
             .version(Version::V2_1)
@@ -315,9 +316,12 @@ mod asynchronous {
             .unwrap_err();
         assert_eq!(
             silent.to_string(),
-            "KMIPKit: the server did not answer in time"
+            format!("KMIPKit: could not connect to localhost:{silent_port} in time")
         );
-        assert!(silent.detail().unwrap().contains("timed out"), "{silent:?}");
+        assert!(
+            silent.detail().unwrap().contains("did not end in time"),
+            "{silent:?}"
+        );
         assert!(started.elapsed() < Duration::from_secs(5));
 
         // Operations added to those sent again, and the largest response.

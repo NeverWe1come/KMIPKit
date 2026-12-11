@@ -98,15 +98,28 @@ public final class Options {
             }
             GIVEN.put(flag.name, value);
         }
-        // Whatever is wrong with a switch is said before anything is done.
+        // Whatever is wrong with a port or a switch is said before anything is
+        // done.
         for (Flag flag : FLAGS) {
             String value = valueOf(flag.name);
+            if (flag.value.equals("PORT") && value != null && !value.isEmpty() && !isPort(value)) {
+                return "--" + flag.name + " " + value + ": a port is a number from 1 to 65535";
+            }
             if (flag.value.isEmpty() && value != null && !value.isEmpty() && switchValue(value) == null) {
                 return variable(flag.name) + " is \"" + value
                     + "\": a switch is 1, true, yes or on, or 0, false, no or off";
             }
         }
         return null;
+    }
+
+    private static boolean isPort(String value) {
+        try {
+            int port = Integer.parseInt(value);
+            return port >= 1 && port <= 65535;
+        } catch (NumberFormatException notOne) {
+            return false;
+        }
     }
 
     /** What the value of a switch says; null if it says nothing. */

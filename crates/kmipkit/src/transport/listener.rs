@@ -54,7 +54,9 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
 use zeroize::Zeroizing;
 
 use super::https::{DEFAULT_PATH, Rest, read_line};
-use super::tls::{Identity, Pem, handshake_failure, trust_store};
+use super::tls::{
+    HANDSHAKE_IN_TIME, Identity, Pem, handshake_failure, handshake_timed_out, trust_store,
+};
 use super::{Encoding, Error, Responder};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -390,7 +392,13 @@ impl Listener {
         let stream = self
             .acceptor
             .accept(super::tls::Socket::new(tcp))
-            .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
+            .map_err(|e| {
+                // Not the timeout of `accept`: a server did connect.
+                Error::Handshake(match handshake_timed_out(&e) {
+                    true => HANDSHAKE_IN_TIME.into(),
+                    false => handshake_failure(&e),
+                })
+            })?;
         crate::logging::log_line_of!(
             debug,
             crate::logging::LISTENER,

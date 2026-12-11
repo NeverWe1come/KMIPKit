@@ -72,6 +72,11 @@ of the package (docs/releases.md).
   `INVALID_ARGUMENT`; `KmipError("...")` still is. A `kind` that contradicts
   the class, the server's in an error of the library or the reverse, is a
   `ValueError`.
+- A TLS handshake that takes longer than it may says so: `KMIPKit: could not
+  connect to kms.example.com:5696 in time`, a `TimeoutFailure`, and
+  `nothing_was_sent` is true, as it is now of every connection that could
+  not be opened. It was a `TlsError`, with the words `a nonblocking read
+  call would have blocked`.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

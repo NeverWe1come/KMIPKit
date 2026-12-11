@@ -199,6 +199,7 @@ async fn open_once(
     port: u16,
     config: &TlsConfig,
 ) -> Result<SslStream<TcpStream>, Error> {
+    super::tls::check_address(host, port)?;
     let session = config.session(host)?;
     let timeout = config.time_allowed();
     let tcp = connect_tcp(host, port, config.time_to_connect()).await?;
@@ -210,7 +211,10 @@ async fn open_once(
         None => handshake.await,
         Some(limit) => match tokio::time::timeout(limit, handshake).await {
             Ok(done) => done,
-            Err(_) => return Err(Error::Io(io::ErrorKind::TimedOut.into())),
+            Err(_) => {
+                let error = super::tls::no_handshake_in_time();
+                return Err(super::opening(host, port, error));
+            }
         },
     };
     done.map_err(|e| Error::Handshake(with_verification(&e, stream.ssl().verify_result())))?;

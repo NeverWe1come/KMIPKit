@@ -401,6 +401,12 @@ impl fmt::Display for Opening {
     }
 }
 
+/// Whether an I/O error was met while the connection was being opened, so
+/// that no request was written.
+pub(crate) fn is_opening(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<Opening>())
+}
+
 impl std::error::Error for Opening {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.error)

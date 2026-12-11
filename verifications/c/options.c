@@ -84,6 +84,7 @@ static int flag_index(const char *name, size_t length)
 }
 
 static char *variable(const char *name);
+static bool is_port(const char *value);
 static int switch_value(const char *value);
 static const char *value_of(int index);
 
@@ -122,8 +123,13 @@ char *options_parse(int count, char **arguments)
         free(given[index]);
         given[index] = copy_text(value);
     }
-    /* Whatever is wrong with a switch is said before anything is done. */
+    /* Whatever is wrong with a port or a switch is said before anything is
+     * done. */
     for (size_t i = 0; i < FLAG_COUNT; i++) {
+        const char *port = strcmp(FLAGS[i].value, "PORT") == 0 ? value_of((int)i) : NULL;
+        if (port != NULL && !is_port(port)) {
+            return format_text("--%s %s: a port is a number from 1 to 65535", FLAGS[i].name, port);
+        }
         const char *value = FLAGS[i].value[0] == '\0' ? value_of((int)i) : NULL;
         if (value != NULL && switch_value(value) < 0) {
             char *name = variable(FLAGS[i].name);
@@ -147,6 +153,13 @@ static char *variable(const char *name)
         text_add_bytes(&variable, &upper, 1);
     }
     return variable.data;
+}
+
+static bool is_port(const char *value)
+{
+    size_t digits = strspn(value, "0123456789");
+    unsigned long port = strtoul(value, NULL, 10);
+    return digits != 0 && value[digits] == '\0' && port >= 1 && port <= 65535;
 }
 
 /* What the value of a switch says: 1 yes, 0 no, -1 nothing. */

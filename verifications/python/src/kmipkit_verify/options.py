@@ -103,6 +103,10 @@ def parse(arguments: list[str]) -> None:
         else:
             raise OptionError(f"--{name} needs a value")
         _given[name] = value
+    for name, placeholder, _ in FLAGS:
+        port = _value_of(name) if placeholder == "PORT" else None
+        if port and not (port.isascii() and port.isdigit() and 0 < int(port) <= 65535):
+            raise OptionError(f"--{name} {port}: a port is a number from 1 to 65535")
     # Whatever is wrong with a switch is said before anything is done.
     for name in _SWITCHES:
         value = _value_of(name)

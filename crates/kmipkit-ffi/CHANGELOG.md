@@ -72,6 +72,12 @@ says so, and the heading of the release gives the new number.
   said: a control character in it is written as an escape (`\n`).
 - In the events of a trace, only the hint is rewritten with the names of C:
   the server's words are as they came.
+- A TLS handshake that takes longer than it may says so: `KMIPKit: could not
+  connect to kms.example.com:5696 in time`, with `KMIP_STATUS_TIMEOUT`, and
+  `kmip_error_nothing_was_sent` is true, as it is now of every connection
+  that could not be opened. It was `KMIP_STATUS_TLS`, with the words `a
+  nonblocking read
+  call would have blocked`.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

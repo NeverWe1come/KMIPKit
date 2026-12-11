@@ -365,7 +365,7 @@ impl TlsConfig {
     }
 
     fn open_once(&self, host: &str, port: u16) -> Result<SslStream<Socket>, Error> {
-        check_host(host)?;
+        check_address(host, port)?;
         let connector = self.connector()?;
         let tcp = connect_tcp(host, port, self.time_to_connect())?;
         tcp.set_read_timeout(self.timeout)?;
@@ -375,9 +375,13 @@ impl TlsConfig {
         settings.set_verify_hostname(self.verify);
         let name = self.peer_name(host);
         lines::handshaking(host, port, name, self.verify);
-        let stream = settings
-            .connect(name, Socket::new(tcp))
-            .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
+        let stream =
+            settings.connect(name, Socket::new(tcp)).map_err(|e| {
+                match handshake_timed_out(&e) {
+                    true => super::opening(host, port, no_handshake_in_time()),
+                    false => Error::Handshake(handshake_failure(&e)),
+                }
+            })?;
         lines::handshaken(host, port, stream.ssl());
         Ok(stream)
     }
@@ -549,6 +553,30 @@ pub(super) fn handshake_failure<S>(error: &HandshakeError<S>) -> String {
         HandshakeError::Failure(stream) | HandshakeError::WouldBlock(stream) => {
             with_verification(stream.error(), stream.ssl().verify_result())
         }
+    }
+}
+
+/// What a handshake that had not ended when its time had passed fails with.
+pub(super) fn no_handshake_in_time() -> Error {
+    Error::Io(io::Error::new(io::ErrorKind::TimedOut, HANDSHAKE_IN_TIME))
+}
+
+/// What is said of it.
+pub(super) const HANDSHAKE_IN_TIME: &str = "the TLS handshake did not end in time";
+
+/// Whether a handshake failed because a read or a write of it took longer
+/// than the socket was told to wait. OpenSSL says then that the call "would
+/// have blocked", in the words of a socket that does not wait.
+pub(super) fn handshake_timed_out<S>(error: &HandshakeError<S>) -> bool {
+    match error {
+        HandshakeError::SetupFailure(_) => false,
+        HandshakeError::WouldBlock(_) => true,
+        HandshakeError::Failure(stream) => stream.error().io_error().is_some_and(|error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            )
+        }),
     }
 }
 
@@ -1058,6 +1086,18 @@ impl Write for Socket {
 
 /// What the error of a host [`check_host`] refuses says, after the host.
 pub(crate) const NOT_A_HOST: &str = "is not a host name";
+
+/// [`check_host`], and that the port is one: nothing can listen on 0, which
+/// asks the system to choose one.
+pub(super) fn check_address(host: &str, port: u16) -> Result<(), Error> {
+    check_host(host)?;
+    if port == 0 {
+        return Err(Error::Configuration(
+            "the port is 0: a port is a number from 1 to 65535".into(),
+        ));
+    }
+    Ok(())
+}
 
 /// Checks that `host` is what a connection can be opened to, and what the
 /// name of the server's certificate and the `Host` of an HTTP request are

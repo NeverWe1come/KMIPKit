@@ -457,6 +457,23 @@ fn accept_can_give_up_after_a_time_and_accept_again() {
     assert!(debug.contains("accept_timeout: None"), "{debug}");
 }
 
+/// Something connects and says nothing: not the timeout of `accept`, and not
+/// in the words of a socket that does not wait.
+#[test]
+fn a_handshake_that_does_not_end() {
+    let certificates = Certificates::new();
+    let config = listener_config(&certificates).timeout(Some(Duration::from_millis(200)));
+    let listener = Listener::bind("127.0.0.1:0", &config).unwrap();
+    let silent = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let error = listener.accept().unwrap_err();
+    assert!(!listener::is_accept_timeout(&error), "{error:?}");
+    assert!(
+        matches!(&error, transport::Error::Handshake(why) if why.contains("did not end in time")),
+        "{error:?}"
+    );
+    drop(silent);
+}
+
 #[test]
 fn closing_the_listener_interrupts_an_accept_that_waits() {
     let certificates = Certificates::new();

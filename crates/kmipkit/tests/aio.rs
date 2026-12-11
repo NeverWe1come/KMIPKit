@@ -19,7 +19,7 @@ use kmipkit::client::{ClientBuilder, Connection, Event, Retry};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::transport::Encoding;
-use kmipkit::{Error, Version};
+use kmipkit::{Error, ErrorKind, Version};
 use servers::{Reply, Server, serve, serve_https, serve_text};
 
 fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
@@ -246,13 +246,32 @@ async fn a_server_that_does_not_answer_is_a_timeout() {
         .await
         .unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
+    assert_eq!(error.kind(), ErrorKind::Timeout);
+    assert!(error.nothing_was_sent());
     assert_eq!(
         error.to_string(),
-        "KMIPKit: the server did not answer in time"
+        format!("KMIPKit: could not connect to localhost:{port} in time")
     );
-    assert!(error.detail().unwrap().contains("timed out"), "{error:?}");
+    let detail = error.detail().unwrap();
+    assert!(
+        detail.contains("the TLS handshake did not end in time"),
+        "{detail}"
+    );
     assert!(started.elapsed() < Duration::from_secs(5));
     drop(listener);
+}
+
+#[tokio::test]
+async fn no_server_listens_on_port_0() {
+    let certificates = Certificates::new();
+    let error = Client::builder("localhost")
+        .port(0)
+        .tls(certificates.config())
+        .connect_async()
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Configuration, "{error:?}");
+    assert!(error.to_string().contains("the port is 0"), "{error}");
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 #!/bin/sh
-# check-options.sh PROGRAM [ARGUMENTS...]: the switches of a battery, which
-# are the same in every language. In the environment a switch says which: 0
+# check-options.sh PROGRAM [ARGUMENTS...]: the switches and the ports of a
+# battery, which are the same in every language. In the environment a switch says which: 0
 # is not yes, and what is neither is an error said before anything is done.
 # There is no server: nothing here connects to one but to fail.
 set -u
@@ -35,5 +35,11 @@ for switch in HELP INSECURE VERBOSE; do
         env "KMIPKIT_INTEROP_$switch=nope" "$@" --host 127.0.0.1 --tls-port 1
 done
 try 1 "takes no value" "$@" --insecure=no
-[ "$failed" = 0 ] && echo "the switches are read as they must be"
+for port in 0 65536 -1 x; do
+    try 1 "--tls-port $port: a port is a number from 1 to 65535" \
+        "$@" --host 127.0.0.1 --tls-port "$port"
+done
+try 1 "--https-port 0: a port is a number from 1 to 65535" \
+    env KMIPKIT_INTEROP_HTTPS_PORT=0 "$@" --host 127.0.0.1
+[ "$failed" = 0 ] && echo "the options are read as they must be"
 exit "$failed"

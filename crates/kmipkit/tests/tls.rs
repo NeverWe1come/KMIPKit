@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use certificates::Certificates;
 use fake::FakeServer;
+use kmipkit::transport::https::HttpsTransport;
 use kmipkit::transport::tls::{TlsConfig, TlsTransport};
 use kmipkit::transport::{self, Transport};
 use kmipkit::{Client, Error, Version, ttlv};
@@ -420,11 +421,32 @@ fn a_silent_server_times_out() {
     let config = TlsConfig::new().timeout(Some(Duration::from_millis(300)));
     let started = Instant::now();
     let result = TlsTransport::connect("localhost", port, &config);
-    assert!(
-        matches!(result, Err(transport::Error::Handshake(_))),
-        "{result:?}"
-    );
     assert!(started.elapsed() < Duration::from_secs(5));
+    let error = kmipkit::Error::from(result.unwrap_err());
+    assert_eq!(error.kind(), kmipkit::ErrorKind::Timeout, "{error:?}");
+    assert!(error.nothing_was_sent());
+    assert_eq!(
+        error.to_string(),
+        format!("KMIPKit: could not connect to localhost:{port} in time")
+    );
+    let detail = error.detail().unwrap();
+    assert!(
+        detail.contains("the TLS handshake did not end in time"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn no_server_listens_on_port_0() {
+    let config = TlsConfig::new();
+    let over_tls = TlsTransport::connect("localhost", 0, &config).unwrap_err();
+    let over_https = HttpsTransport::connect("localhost", 0, &config).unwrap_err();
+    for error in [over_tls, over_https] {
+        assert!(
+            matches!(&error, transport::Error::Configuration(why) if why.contains("the port is 0")),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]

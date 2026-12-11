@@ -167,6 +167,16 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(), String> 
     GIVEN
         .set(given)
         .map_err(|_| "the command line was read twice".to_string())?;
+    for flag in FLAGS.iter().filter(|flag| flag.value == "PORT") {
+        if let Some(port) = value_of(flag.name)
+            && !port.parse::<u16>().is_ok_and(|port| port != 0)
+        {
+            return Err(format!(
+                "--{} {port}: a port is a number from 1 to 65535",
+                flag.name
+            ));
+        }
+    }
     // Whatever is wrong with a switch is said before anything is done.
     for flag in FLAGS.iter().filter(|flag| flag.value.is_empty()) {
         if let Some(value) = value_of(flag.name) {

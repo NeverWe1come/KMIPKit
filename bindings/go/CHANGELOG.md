@@ -64,6 +64,11 @@ its shared library: the notes of each release say which release of
   where it was `226.454µs`.
 - A message, a hint and a detail are one line each, whatever the server
   said: a control character in it is written as an escape (`\n`).
+- A TLS handshake that takes longer than it may says so: `KMIPKit: could not
+  connect to kms.example.com:5696 in time`, of kind `StatusTimeout`, and
+  `NothingWasSent` is true, as it is now of every connection that could
+  not be opened. It was `StatusTLS`, with the words `a nonblocking read
+  call would have blocked`.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

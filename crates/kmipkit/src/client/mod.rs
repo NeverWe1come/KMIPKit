@@ -521,10 +521,12 @@ impl Error {
     ///
     /// It is what [`ErrorKind::nothing_was_sent`] says of the kind, and
     /// also true of a connection that could not be opened at all: nothing
-    /// listened at the address (*connection refused*) or the name of the
-    /// host has no address; and of a client made by [`Client::over`] whose
-    /// connection an earlier failure closed. A connection that timed out or was lost may
-    /// have carried the request, so those are false.
+    /// listened at the address (*connection refused*), the name of the
+    /// host has no address, or connecting or the TLS handshake took longer
+    /// than it may; and of a client made by [`Client::over`] whose
+    /// connection an earlier failure closed. A connection that was open and
+    /// timed out or was lost may have carried the request, so those are
+    /// false.
     ///
     /// ```
     /// use std::io;
@@ -675,7 +677,8 @@ fn never_connected(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    ) || core::is_connection_lost(error)
+    ) || transport::is_opening(error)
+        || core::is_connection_lost(error)
 }
 
 /// The hint of a response that is not KMIP in the connection's JSON or XML.

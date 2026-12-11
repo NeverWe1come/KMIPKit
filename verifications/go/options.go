@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -92,8 +93,14 @@ func parseOptions(arguments []string) error {
 		}
 		given[f.name] = value
 	}
-	// Whatever is wrong with a switch is said before anything is done.
+	// Whatever is wrong with a port or a switch is said before anything is
+	// done.
 	for _, f := range flags {
+		if value := valueOf(f.name); f.value == "PORT" && value != "" {
+			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
+				return fmt.Errorf("--%s %s: a port is a number from 1 to 65535", f.name, value)
+			}
+		}
 		if value := valueOf(f.name); f.value == "" && value != "" {
 			if _, ok := switchValue(value); !ok {
 				return fmt.Errorf("%s is %q: a switch is 1, true, yes or on, or 0, false, no or off",
