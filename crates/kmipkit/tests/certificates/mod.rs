@@ -12,6 +12,7 @@ use openssl::ec::{EcGroup, EcKey};
 use openssl::hash::MessageDigest;
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
+use openssl::rsa::Rsa;
 use openssl::ssl::{SslAcceptor, SslAcceptorBuilder, SslMethod, SslVerifyMode, SslVersion};
 use openssl::x509::extension::{
     AuthorityKeyIdentifier, BasicConstraints, SubjectAlternativeName, SubjectKeyIdentifier,
@@ -65,6 +66,18 @@ impl Identity {
 pub fn identity(name: &str, issuer: Option<&Identity>, dns: Option<&str>) -> Identity {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
     let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
+    certified(key, name, issuer, dns, issuer.is_none())
+}
+
+/// A certificate for `key`, as [`identity`] makes one; `authority` says
+/// whether it may sign others.
+fn certified(
+    key: PKey<Private>,
+    name: &str,
+    issuer: Option<&Identity>,
+    dns: Option<&str>,
+    authority: bool,
+) -> Identity {
     let mut subject = X509NameBuilder::new().unwrap();
     subject.append_entry_by_text("CN", name).unwrap();
     let subject = subject.build();
@@ -105,6 +118,13 @@ pub fn identity(name: &str, issuer: Option<&Identity>, dns: Option<&str>) -> Ide
                 .build(&context)
                 .unwrap();
             builder.append_extension(signer).unwrap();
+            if authority {
+                let may_sign = BasicConstraints::new().critical().ca().build().unwrap();
+                builder.append_extension(may_sign).unwrap();
+                let context = builder.x509v3_context(Some(&issuer.certificate), None);
+                let own_key = SubjectKeyIdentifier::new().build(&context).unwrap();
+                builder.append_extension(own_key).unwrap();
+            }
             builder.sign(&issuer.key, MessageDigest::sha256()).unwrap();
         }
         None => {
@@ -129,6 +149,9 @@ pub struct Certificates {
     pub authority: Identity,
     pub server: Identity,
     pub client: Identity,
+    /// The authority between `authority` and the other two, if there is
+    /// one: each side sends it after its own certificate.
+    pub intermediate: Option<Identity>,
 }
 
 impl Certificates {
@@ -138,14 +161,39 @@ impl Certificates {
             server: identity("server", Some(&authority), Some("localhost")),
             client: identity("client", Some(&authority), None),
             authority,
+            intermediate: None,
         }
+    }
+
+    /// The same with RSA keys (3072 bits) and an authority in between: each
+    /// side verifies a chain of three.
+    pub fn rsa_chain() -> Certificates {
+        let key = || PKey::from_rsa(Rsa::generate(3072).unwrap()).unwrap();
+        let authority = certified(key(), "Test root CA", None, None, true);
+        let between = certified(key(), "Test issuing CA", Some(&authority), None, true);
+        Certificates {
+            server: certified(key(), "server", Some(&between), Some("localhost"), false),
+            client: certified(key(), "client", Some(&between), None, false),
+            authority,
+            intermediate: Some(between),
+        }
+    }
+
+    /// The certificate of the client in PEM, followed by the one that
+    /// signed it if that is not the authority.
+    pub fn client_pem(&self) -> Vec<u8> {
+        let mut pem = self.client.certificate_pem();
+        if let Some(between) = &self.intermediate {
+            pem.extend(between.certificate_pem());
+        }
+        pem
     }
 
     /// Settings that trust the authority and present the client certificate.
     pub fn config(&self) -> TlsConfig {
         TlsConfig::new()
             .ca_pem(self.authority.certificate_pem())
-            .identity_pem(self.client.certificate_pem(), self.client.key_pem())
+            .identity_pem(self.client_pem(), self.client.key_pem())
             .timeout(Some(Duration::from_secs(10)))
     }
 }
@@ -160,6 +208,11 @@ impl Certificates {
         acceptor.set_max_proto_version(Some(tls)).unwrap();
         acceptor.set_certificate(&self.server.certificate).unwrap();
         acceptor.set_private_key(&self.server.key).unwrap();
+        if let Some(between) = &self.intermediate {
+            acceptor
+                .add_extra_chain_cert(between.certificate.clone())
+                .unwrap();
+        }
         acceptor
             .cert_store_mut()
             .add_cert(self.authority.certificate.clone())

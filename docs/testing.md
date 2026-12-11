@@ -207,11 +207,12 @@ version), `'acme|Acme KMS|1.0.0'` (an unknown product) and
 `crates/kmipkit/tests/profile-files/example-kms.yaml`, which they load at
 run time). The Rust tests set the same on `FakeServer::identity`.
 
-For the tests of the probe it also takes orders, one a line on its standard
-input, and answers each with a line:
+It also takes orders, one a line on its standard input, and answers each
+with a line. The last three are for the tests of the probe:
 
 | Order | What it does | Answer |
 |---|---|---|
+| `deep LEVELS` | Starts a server over HTTPS whose every answer has that many levels of structures, in the encoding of the request (`servers::serve_deep`): what the tests of the [stack of the caller's thread](evaluating/stack.md) ask. | `deep <port>` |
 | `probe WORDS` | Starts a server, over TLS and over HTTPS, that departs from KMIP in the ways `WORDS` says: those of the line `server` of a scenario ([below](#the-profile-probe)). | `probe <tls port> <https port>` |
 | `state <tls port>` | Says what that server holds: whether the objects that were there before are as they were, how many objects of the probe can still be used, how many records of destroyed ones there are, and the operations it was asked for. | `state <untouched or TOUCHED> <live> <records> <operations>` |
 | `replay DIRECTORY` | Plays back the transcript of Cosmian KMS with the Rust library and writes `profile.yaml` and `report.md` in the directory, for the command of each language to be compared with. | `replayed` |

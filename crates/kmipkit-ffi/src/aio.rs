@@ -303,6 +303,8 @@ pub unsafe extern "C" fn kmip_async_pool_new(
         let thread = thread::Builder::new()
             .name("kmipkit-async".into())
             .spawn(move || {
+                // The program's functions run here, those of Java too.
+                crate::stack::ready();
                 // Until the pool is freed; an error is the sender dropped.
                 let _ = runtime.block_on(stopped);
             })

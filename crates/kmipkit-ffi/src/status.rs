@@ -331,6 +331,19 @@ pub(crate) fn in_c(hint: &str) -> String {
 /// The message of `KMIP_STATUS_INTERNAL`.
 const PANICKED: &str = "the library panicked: this is a defect, report it";
 
+/// What every function of the ABI does: its body, with the caller's stack
+/// ready ([`crate::stack`]) and no panic out of it. The body has a frame of
+/// its own, so that nothing large is on the stack before that.
+fn run<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+    #[inline(never)]
+    fn within<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+        crate::logs::init();
+        catch_unwind(AssertUnwindSafe(body))
+    }
+    crate::stack::ready();
+    within(body)
+}
+
 /// Runs the body of a function of the ABI: turns its failure into a status
 /// and an error object, and a panic into `KMIP_STATUS_INTERNAL`, so that nothing
 /// unwinds into C.
@@ -338,8 +351,7 @@ pub(crate) fn guard(
     error: *mut *mut kmip_error,
     body: impl FnOnce() -> Result<(), Failure>,
 ) -> kmip_status {
-    crate::logs::init();
-    let details = match catch_unwind(AssertUnwindSafe(body)) {
+    let details = match run(body) {
         Ok(Ok(())) => return KMIP_STATUS_OK,
         Ok(Err(failure)) => failure.into_error(),
         Err(_) => Failure::Panicked.into_error(),
@@ -354,11 +366,7 @@ pub(crate) fn guard(
 
 /// The same for a function that returns a pointer: null if it failed.
 pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T {
-    crate::logs::init();
-    catch_unwind(AssertUnwindSafe(body))
-        .ok()
-        .flatten()
-        .unwrap_or(ptr::null_mut())
+    run(body).ok().flatten().unwrap_or(ptr::null_mut())
 }
 
 /// The same for a function that returns a value but no status (a getter, a
@@ -366,8 +374,7 @@ pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T 
 /// if it panicked, which is what the function returns when it is given
 /// nothing to work on (0, `false`, null, no bytes).
 pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-    crate::logs::init();
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
+    run(body).unwrap_or(fallback)
 }
 
 /// The same for a function that returns nothing (a `_free`, the setters of
@@ -375,10 +382,9 @@ pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
 /// it had not done yet is not done: a `_free` that panicked leaves the rest
 /// of its object unfreed, never freed twice.
 pub(crate) fn guard_void(body: impl FnOnce()) {
-    crate::logs::init();
     // The panic was told to the hook (on standard error, by default); the
     // caller has no status to read.
-    let _ = catch_unwind(AssertUnwindSafe(body));
+    let _ = run(body);
 }
 
 fn details<'a>(error: *const kmip_error) -> Option<&'a kmip_error> {

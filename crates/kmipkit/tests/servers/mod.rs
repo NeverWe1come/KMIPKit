@@ -142,15 +142,34 @@ pub fn from_ttlv(encoding: Encoding, message: Vec<u8>) -> Vec<u8> {
 /// Starts an HTTPS KMIP server on a free loopback port. It serves
 /// connections one after another until the test process ends.
 pub fn serve_https(certificates: &Certificates, reply: Reply) -> (u16, Seen) {
+    let server = FakeServer::new(&[Version::V3_0, Version::V2_1]);
+    serve_https_as(certificates, reply, server)
+}
+
+/// Starts an HTTPS server as [`serve_https`] whose every answer has
+/// `levels` levels ([`FakeServer::levels`]), in the encoding of the request.
+pub fn serve_deep(certificates: &Certificates, levels: usize) -> u16 {
+    let mut server = FakeServer::new(&[Version::V2_1]);
+    server.levels = levels;
+    serve_https_as(certificates, Reply::KeepAlive, server).0
+}
+
+fn serve_https_as(
+    certificates: &Certificates,
+    reply: Reply,
+    mut server: FakeServer,
+) -> (u16, Seen) {
     let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Seen::default();
     let log = seen.clone();
     thread::spawn(move || {
-        let mut server = FakeServer::new(&[Version::V3_0, Version::V2_1]);
         for (connection, tcp) in listener.incoming().enumerate() {
-            let Ok(stream) = acceptor.accept(tcp.unwrap()) else {
+            let tcp = tcp.unwrap();
+            // An answer is two writes: not to wait for the first to be seen.
+            let _ = tcp.set_nodelay(true);
+            let Ok(stream) = acceptor.accept(tcp) else {
                 continue;
             };
             let mut stream = BufReader::new(stream);

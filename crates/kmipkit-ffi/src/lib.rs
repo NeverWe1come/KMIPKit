@@ -40,5 +40,6 @@ pub mod operations;
 pub mod probe;
 pub mod serve;
 pub mod shortcuts;
+pub mod stack;
 pub mod status;
 pub mod structures;

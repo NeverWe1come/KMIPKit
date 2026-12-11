@@ -73,7 +73,7 @@ use kmipkit::spec::{
     ResultStatus, RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::{self, Transport};
-use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 
 /// The time stamp of every response: 2001-01-01T00:00:00Z.
 pub const NOW: i64 = 978_307_200;
@@ -93,6 +93,10 @@ pub struct FakeServer {
     /// Whether Get Attributes sends the attribute that is not as KMIP
     /// defines it (see the module): true by default.
     pub sends_unreadable_attribute: bool,
+    /// How many levels every answer has: with more than its own (zero is
+    /// none), each successful payload ends with an item of a vendor
+    /// ([`nested`]) that reaches them.
+    pub levels: usize,
     /// Whether a destroyed object leaves a record: its attributes, in the
     /// state *Destroyed*, and nothing to get (*Object Destroyed*). False by
     /// default: nothing is left of it.
@@ -179,6 +183,7 @@ impl FakeServer {
             vendor_identification: None,
             server_information: None,
             sends_unreadable_attribute: true,
+            levels: 0,
             keeps_records: false,
             active_keys: false,
             locates_names: NameSearch::Exact,
@@ -245,6 +250,10 @@ impl FakeServer {
                     let mut result = self.result(item, version);
                     result.unique_batch_item_id = item.unique_batch_item_id.clone();
                     let failed = !result.is_success();
+                    // A payload is the third level of a message.
+                    if let (Some(payload), 4..) = (&mut result.payload, self.levels) {
+                        payload.push(nested(self.levels - 3));
+                    }
                     results.push(result);
                     if failed && stops {
                         break;
@@ -772,6 +781,15 @@ impl FakeServer {
         };
         response.encode(version).map_err(invalid)
     }
+}
+
+/// An item of a vendor with `levels` levels: structures one inside another
+/// and, in the deepest, an Integer.
+pub fn nested(levels: usize) -> Ttlv {
+    let tag = TagId::new(0x54_0001).expect("a tag of the range of extensions");
+    (1..levels).fold(Ttlv::new(tag, Value::Integer(7)), |inner, _| {
+        Ttlv::structure(tag, vec![inner])
+    })
 }
 
 /// The attribute of the answer to Get Attributes that is not as KMIP

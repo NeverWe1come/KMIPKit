@@ -54,6 +54,11 @@
 //! the tests of detecting a server's profile send to. The first server
 //! answers *Query* without saying who it is.
 //!
+//! The line `deep <levels>` on its standard input starts a server over
+//! HTTPS whose every answer has `levels` levels of structures, in the
+//! encoding of the request (`servers::serve_deep`), and is answered with
+//! `deep <port>`: what the tests of the stack of the caller's thread ask.
+//!
 //! Three more lines on its standard input are for the tests of the probe
 //! (`kmipkit-probe`), in every language the same
 //! (`crates/kmipkit-probe/tests/scenarios/README.md`). `probe <server>`
@@ -172,6 +177,12 @@ fn main() {
             Some(("replay", directory)) => {
                 replay(Path::new(directory));
                 "replayed".to_string()
+            }
+            Some(("deep", levels)) => {
+                let levels = levels
+                    .parse()
+                    .unwrap_or_else(|_| panic!("not a number: {levels}"));
+                format!("deep {}", servers::serve_deep(&certificates, levels))
             }
             _ => format!("stored {}", server.state.lock().unwrap().stored()),
         };
