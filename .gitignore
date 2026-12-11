@@ -30,3 +30,6 @@ rustc-ice-*.txt
 fuzz/corpus/
 fuzz/artifacts/
 fuzz/coverage/
+
+# Compiled Python.
+__pycache__/
