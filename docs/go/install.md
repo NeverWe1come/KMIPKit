@@ -306,8 +306,10 @@ that a failure says which one did not hold.
 |---|---|---|
 | `kmipkit_manual` | Leaves out `#cgo pkg-config: kmipkit`: `CGO_CFLAGS` and `CGO_LDFLAGS` say where the header and the library are. | No pkg-config (Windows), a build system that knows the paths, a static link. |
 | `kmipkit_no_async` | Leaves out `AsyncPool`, `Pending` and everything that uses the `kmip_async_*` functions. | The library was built without its asynchronous pool: `cargo build -p kmipkit-ffi --no-default-features`, or `make install FEATURES=""`. Such a library has no tokio in it. |
+| `kmipkit_no_probe` | Leaves out `Probe`, `ProbeCleanup`, `ProbeCommand` and the command `kmipkit-probe` ([the probe](probe.md)). | The library was built without the probe: the same two ways, or `FEATURES=async`. |
 
-Built with `kmipkit_no_async`, a program that names `kmipkit.AsyncPool` does
+A library built with `--no-default-features` needs both tags: `-tags
+kmipkit_no_async,kmipkit_no_probe`. Built with `kmipkit_no_async`, a program that names `kmipkit.AsyncPool` does
 not compile; one that does not is the same. The other way round (the tag
 missing for a library without the pool) fails when linking, with
 `undefined reference to kmip_async_pool_new`. CI builds and vets the package

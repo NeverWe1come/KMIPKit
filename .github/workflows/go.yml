@@ -55,13 +55,13 @@ jobs:
           make -C bindings/go
           export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
           (cd verifications/go && go vet ./...)
-      # The library without the asynchronous pool, and the package with the
-      # tag that leaves it out.
-      - name: go vet without the asynchronous pool
+      # The library without the asynchronous pool and the probe, and the
+      # package with the tags that leave them out.
+      - name: go vet without the asynchronous pool and the probe
         run: |
           cargo build -p kmipkit-ffi --locked --no-default-features
           export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
-          (cd bindings/go && go vet -tags kmipkit_no_async ./... && go build -tags kmipkit_no_async ./...)
+          (cd bindings/go && go vet -tags kmipkit_no_async,kmipkit_no_probe ./... && go build -tags kmipkit_no_async,kmipkit_no_probe ./...)
 
   test:
     name: test / ${{ matrix.os }} / Go ${{ matrix.go }}

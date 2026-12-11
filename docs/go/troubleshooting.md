@@ -123,7 +123,9 @@ A native library built without its asynchronous pool
 `kmipkit_no_async` links to them: the link fails with undefined references
 to `kmip_async_pool_new` and its neighbours. Build with `-tags
 kmipkit_no_async`, or use a library with the pool
-([build tags](install.md#the-build-tags)).
+([build tags](install.md#the-build-tags)). It is the same with the probe:
+undefined references to `kmip_probe_run` and its neighbours, and the tag
+`kmipkit_no_probe`.
 
 ## The build cache kept the old flags
 

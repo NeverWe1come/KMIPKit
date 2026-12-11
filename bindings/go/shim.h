@@ -84,4 +84,11 @@ void kmipkit_go_batch_completion(void *user, kmip_status status,
                                  const kmip_batch_results *results, const kmip_error *error);
 #endif
 
+#ifndef KMIP_NO_PROBE
+/* options->progress and options->progress_user: the run of handle. */
+void kmipkit_go_probe_progress_of(kmip_probe_options *options, uintptr_t handle);
+
+void kmipkit_go_probe_progress(void *user, uint64_t number, const char *what);
+#endif
+
 #endif /* KMIPKIT_GO_SHIM_H */

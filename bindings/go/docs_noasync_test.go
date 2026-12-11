@@ -4,4 +4,4 @@ package kmipkit_test
 
 // Built without the asynchronous pool, the guide's Go (which uses it)
 // cannot compile: TestDocumentationCompiles is skipped.
-func init() { docsAsync = false }
+func init() { docsGo = false }

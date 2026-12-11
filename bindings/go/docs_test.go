@@ -62,9 +62,10 @@ import (
 // repository is the root of the repository, from bindings/go.
 var repository = filepath.Join("..", "..")
 
-// docsAsync is false when the package is built without the asynchronous
-// pool (docs_noasync_test.go): the guide's Go then cannot compile.
-var docsAsync = true
+// docsGo is false when the package is built without the asynchronous pool
+// or the probe (docs_noasync_test.go, docs_noprobe_test.go): the guide's Go
+// then cannot compile.
+var docsGo = true
 
 // docPages are the pages of the binding's documentation, relative to the
 // repository, with / on every system.
@@ -199,8 +200,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
@@ -219,8 +222,10 @@ var (
 	_ = slog.Default
 	_ = net.JoinHostPort
 	_ = os.Exit
+	_ = signal.Notify
 	_ = strings.Cut
 	_ sync.Mutex
+	_ = syscall.SIGTERM
 	_ = time.Now
 	_ = kmipkit.Connect
 )
@@ -230,8 +235,8 @@ var (
 // vet: each page is a package of its own (two pages may declare the same
 // name), and each block declarations of it (functions, types).
 func TestDocumentationCompiles(t *testing.T) {
-	if !docsAsync {
-		t.Skip("the guide uses the asynchronous pool, which this build leaves out")
+	if !docsGo {
+		t.Skip("the guide uses the asynchronous pool and the probe, and this build leaves one out")
 	}
 	binding, err := filepath.Abs(".")
 	if err != nil {

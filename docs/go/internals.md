@@ -19,14 +19,16 @@ bindings/go/
   kmipkit.go, abi.go, version.go, options.go, profiles.go, detect.go,
   client.go, pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
   structures.go, shortcuts.go, retire.go, retire_async.go, vendors.go,
-  memory.go, callbacks.go, names.go, hints.go, logs.go
+  probe.go, memory.go, callbacks.go, names.go, hints.go, logs.go
                                 written by hand
   link_pkgconfig.go             #cgo pkg-config: kmipkit (left out by the tag kmipkit_manual)
   noasync.go                    what replaces async.go under the tag kmipkit_no_async
+  noprobe.go                    what replaces probe.go under the tag kmipkit_no_probe
   nocgo.go                      built only without cgo: stops the build with "kmipkit needs cgo"
   shim.c, shim.h                the C side of the functions the library calls back
   *_test.go                     the tests; example_test.go holds the examples of go doc
   examples/                     one program per task
+  cmd/kmipkit-probe/            the command kmipkit-probe
 ```
 
 ## What is generated
@@ -108,6 +110,7 @@ it are skipped when it cannot be built or found (`server_test.go`).
 | Tests | What they check |
 |---|---|
 | `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own (closed once an exchange fails, and every later call failing with `StatusConnection`), a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
+| `probe_test.go` | The probe against servers that depart from KMIP: each [scenario](../testing.md#the-profile-probe) gives what every language gives; whatever ends the run (its end, the end of the context, Ctrl-C, SIGTERM, `kill -9` and then `--cleanup`), the server is as it was; the command writes byte for byte the files of the Rust library. |
 | `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
 | `detect_test.go`, `detect_async_test.go` | Detecting the profile of a server, against the servers started with `--identity`: a known product at a known version gives its profile and changes no setting of the connection; a newer version gives none, only the nearest older one; an unknown product, and the first server, which says nothing of itself, give no product; `IdentifyProfile` on an answer to *Query* of a client and of an `AsyncPool`, and on one with a value no C structure could hold where it reads nothing; `AsyncPool.DetectProfile`, and with a context already done. Loading the example profile file (`crates/kmipkit/tests/profile-files/example-kms.yaml`): found by `FindProfile`, listed once by `Profiles` after the built-in ones, not `BuiltIn`, the same when loaded again from the file or its text, detected on its server and used there; a refused text names the line and the key; a file that is not there; `Source`, `BuiltIn` and `Identifies` of a built-in profile. |
 | `shortcuts_test.go`, `shortcuts_async_test.go` | Every shortcut builds the request the request form builds, as a Go value and as the message it sends; each is sent to the test server ([where they are tested](shortcuts.md#where-they-are-tested)); every start of [shortcuts.md](../shortcuts.md) marked "all" is in the package; an option given to a request it does not refine does not compile; the methods of the shortcuts, `Go`, `ValidateRequest` and `PreviewRequest` of an `AsyncPool`. |

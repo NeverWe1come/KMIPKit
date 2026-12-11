@@ -117,6 +117,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [Batches and asynchronous operations](../go/batches.md)
   - [Threads, pools and asynchronous code](../go/concurrency.md)
   - [Answering the server](../go/server-requests.md)
+  - [The probe](../go/probe.md)
   - [Vendor extensions](../go/vendors.md)
   - [Diagnostics](../go/diagnostics.md)
   - [Errors](../go/errors.md)

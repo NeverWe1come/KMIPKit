@@ -148,3 +148,16 @@ void kmipkit_go_batch_completion(void *user, kmip_status status,
                       (kmip_error *)error);
 }
 #endif
+
+#ifndef KMIP_NO_PROBE
+void kmipkit_go_probe_progress_of(kmip_probe_options *options, uintptr_t handle)
+{
+    options->progress = kmipkit_go_probe_progress;
+    options->progress_user = (void *)handle;
+}
+
+void kmipkit_go_probe_progress(void *user, uint64_t number, const char *what)
+{
+    goProbeProgress((uintptr_t)user, number, (char *)what);
+}
+#endif

@@ -38,6 +38,17 @@ its shared library: the notes of each release say which release of
   `Client` does. They never carry a key, a password or data
   (docs/go/diagnostics.md, "The library's logs").
 
+- The [profile probe](../../docs/go/probe.md): `Probe` measures what a
+  server needs beyond the standard and gives its profile and a report
+  (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and
+  `ProbeLost`); `ProbeCleanup` finishes a run that was killed. It leaves
+  nothing of its own on the server that can be used, however the run ends:
+  the end of the context cleans up before `Probe` returns, with both the
+  result and the context's error. `examples/probe`.
+- The command `cmd/kmipkit-probe`, the same as in every language, and
+  `ProbeCommand` to run it inside a program.
+- The build tag `kmipkit_no_probe`, for a library built without the probe.
+
 ### Changed
 
 - The text of every error. `Message` starts with where the error comes

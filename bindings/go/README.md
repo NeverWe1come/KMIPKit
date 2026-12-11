@@ -112,7 +112,7 @@ make test                      # go test: needs cargo for the tests against the 
 make examples                  # the examples, in ./bin
 export PKG_CONFIG_PATH=$PWD/.pkgconfig
 go test -race ./... && gofmt -l . && go vet ./...
-go vet -tags kmipkit_no_async ./...      # the package without the asynchronous pool
+go vet -tags kmipkit_no_async,kmipkit_no_probe ./...   # the package without the optional parts
 cargo xtask go --check                   # the generated files are up to date
 ```
 

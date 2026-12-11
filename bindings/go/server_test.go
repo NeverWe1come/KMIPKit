@@ -235,6 +235,21 @@ func (s *testServer) stored() int {
 	return n
 }
 
+// ask sends a line to the test server and gives its answer.
+func (s *testServer) ask(t *testing.T, line string) string {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := io.WriteString(s.in, line+"\n"); err != nil {
+		t.Fatalf("%s: %v", line, err)
+	}
+	answer, err := s.out.ReadString('\n')
+	if err != nil {
+		t.Fatalf("%s: %v", line, err)
+	}
+	return strings.TrimRight(answer, "\r\n")
+}
+
 func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }
 
 // options are those of the TLS server, KMIP 2.1.
