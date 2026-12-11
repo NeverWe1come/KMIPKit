@@ -22,6 +22,13 @@ look for one thing: how to do this operation, here.
 2. **Each language has the same four groups**: *Introduction*, *Basic*,
    *Operations* and *Advanced*. The profiles, the probe, batches, pools and
    answering a server are in *Advanced*: nobody needs them to start.
+   *Advanced* is for what a program can do with the library, not for how
+   the library is made (2026-12-11): what is safe, what is stable and the
+   internals of each language are a fifth group, *Guarantees and
+   internals*, and the pages common to every language about security and
+   design are under *Others*, in *Security* and *How it is made*. The
+   servers the library has been run against have a part of the menu of
+   their own, *Tested KMS servers*, with a page for each.
 3. **Each operation has a page in each language**, with a basic and an
    advanced example, its fields and what can go wrong. This is true of what
    the client sends and of what the server sends.

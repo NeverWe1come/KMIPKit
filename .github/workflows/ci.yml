@@ -73,6 +73,8 @@ jobs:
         run: cargo xtask codegen --check
       - name: The C ABI is the one the Rust source generates
         run: cargo xtask ffi --check
+      - name: The pages of the tested servers have the tables of their reports
+        run: cargo xtask server-pages --check
       - name: The examples of the documentation are the ones compiled
         run: cargo xtask doc-examples --check
       - name: Every operation has its page, with its examples, in every language

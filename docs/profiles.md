@@ -6,6 +6,10 @@ says unless it is told otherwise, and keeps what each known server needs in
 a **profile**: the settings that make the client work with one product at
 one version, each with the reason.
 
+The examples of this page use the profile of Cosmian KMS 5.30.0 because it
+was the first one written. Nothing here is particular to it: any profile,
+built in or loaded from a file, is used the same way.
+
 - [Three levels](#three-levels): the call, the connection, the profile, the
   standard.
 - [Profiles](#profiles): which exist, how to choose one, and what an unknown
@@ -156,9 +160,15 @@ connection opens.
 
 ## Profiles
 
-| Function | Product | Versions known | Vendor tables | Measured |
+The profiles built into the library:
+
+| Function | Product | Versions known | Vendor tables | What it sets, and the server measured |
 |---|---|---|---|---|
-| `profiles::cosmian_kms(version)` | Cosmian KMS | 5.30.0 | `vendors::cosmian` | [results](interop/cosmian-kms-5.30.0-results.md), [discrepancies](interop/cosmian-kms-5.30.0-discrepancies.md) |
+| `profiles::cosmian_kms(version)` | Cosmian KMS | 5.30.0 | `vendors::cosmian` | [Cosmian KMS 5.30.0](interop/cosmian-kms-5.30.0.md#its-profile) |
+
+A server that is not in the table gets its profile from a file
+([loading one](#loading-a-profile-at-run-time)), which
+[the probe](#making-a-profile-with-the-probe) writes.
 
 `profiles::find(product, version)` finds one by the product's name, in any
 case (`"Cosmian KMS"`), or by its name, in lower case with `_` between
@@ -185,24 +195,8 @@ their type where they are used ([vendors.md](vendors.md)). It may name its
 product's vendor tables: the connection is then told the product, as
 `.vendor(..)` would, so that their names are read in JSON and XML.
 
-### Cosmian KMS 5.30.0
-
-[`profiles/cosmian-kms/profile.yaml`](../profiles/cosmian-kms/profile.yaml).
-The server is recognised by the *Vendor Identification* `cosmian` and the
-*Server Name* `Cosmian KMS` of its answer to *Query*, and its version by
-the *Server Version* (`5.30.0`). Every row has the date, what the
-setting changes, what the server does, what the standard says and the test;
-`Profile::entries` gives them to a program, and so does every language
-([in each language](#in-each-language)).
-
-| Setting | Value | Why |
-|---|---|---|
-| `mask_names` | `Number` | Over JSON the server refuses a mask written with names (K2 of the [discrepancies](interop/cosmian-kms-5.30.0-discrepancies.md)). |
-| `enumeration_names` | `Hexadecimal` | Over JSON it does not read the names with an underscore (`SHA_256`, D1) nor `IDPlaceholder` as an identifier (D2). |
-| `extension_names` | `ByName` | *Certify* reads its own *Certificate Attributes* only by name (D5). The profile also declares the product (`vendors::cosmian` at 5.30.0). |
-| `unreadable_attributes` | `Keep` | Its answers to *Get Attributes* and *Export* have attributes not as KMIP defines them (D6, D7, D9). |
-| `text_reading` | `Lenient` | It writes `SHA256` and `Invalid_Message` (K3). The default already; the profile says it so that the default may change. |
-| `negotiation` | `UnreadableIsRefusal` | It answers KMIP 3.0 in the 2.x layout (K1). The default already, as above. |
+What each profile sets, and why, is on the page of its server
+([tested KMS servers](interop/README.md)).
 
 ## Detecting the profile of a server
 
@@ -324,7 +318,7 @@ The KMIP Profiles (2.1 §5.4 for XML, §5.5 for JSON) allow two forms of
 these; a server must read both. The default is the form of KMIP's own
 examples and test cases.
 
-| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+| Point | Standard default | Setting | Per call | Example: the profile of Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | Tags of KMIP (§5.4.1.3, §5.5.1.3) | by name: `"ActivationDate"` | `tag_names`: `TagNames::Hexadecimal` writes `"0x420001"`, in XML `<TTLV tag="0x420001" ...>` | yes | — |
 | Enumeration values (§5.4.1.6.7, §5.5.1.6.7) | by name: `"SymmetricKey"` | `enumeration_names`: `EnumerationNames::Hexadecimal` writes `"0x00000002"` | yes | `Hexadecimal` |
@@ -351,7 +345,7 @@ What allows two forms and is not a setting, and why:
 
 Whatever the settings say, every form the Profiles define is read.
 
-| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+| Point | Standard default | Setting | Per call | Example: the profile of Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | A name that differs from KMIP's only in underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x0000008`, as in the Profiles' own example of a mask) | read: neither can mean something else | `text_reading`: `TextReading::Strict` reads only the forms the Profiles define | yes | `Lenient` |
 | An attribute not as KMIP defines it (a Text String where KMIP says Byte String, an attribute of another version) | the response fails: it is not KMIP | `unreadable_attributes`: `UnreadableAttributes::Keep` reads the rest and keeps those as they arrived, in `unread_attributes`; a raw send is never changed ([below](#what-a-raw-send-gives)) | yes | `Keep` |
@@ -366,7 +360,7 @@ Not a point where servers differ either: KMIP says it, and a server that
 follows KMIP never trips it. It is carried by the same levels so that a
 server known to differ can be told apart:
 
-| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+| Point | Standard default | Setting | Per call | Example: the profile of Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | The response to an operation on one object (Get, Activate, Destroy, Encrypt...) names another object than its request did | the call fails with `Error::IdentifierMismatch` (kind `InvalidResponse`); in a batch, that request's result | `identifier_check`: `IdentifierCheck::Off` does not compare | yes, and per batch | — (not yet checked against it) |
 
@@ -377,7 +371,7 @@ No profile sets it ([decision 0029](decisions/0029-a-response-names-the-object-o
 Not a point where servers differ, but carried by the same levels, so that
 a call can ask for it alone:
 
-| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+| Point | Standard default | Setting | Per call | Example: the profile of Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | An answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) | nothing of it is kept: the error says what is wrong and where | `keep_unread_answer(bytes)`: keeps its start, up to 1 MiB, for `Error::unread_answer` ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)) | yes, and per batch | — |
 
@@ -420,7 +414,7 @@ the same request shows what the server answered.
 
 ### How the version is agreed
 
-| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+| Point | Standard default | Setting | Per call | Example: the profile of Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | The versions the client may agree on | 2.0, 2.1 and 3.0, the newest first | `versions([..])`, or `version(v)` without asking | no: the version is agreed once, for the connection | — |
 | An answer to *Discover Versions* that cannot be read | a refusal of the version it was asked in: the next is tried | `negotiation`: `Negotiation::OnlyRefusals` ends the agreement with that error | no, as above | `UnreadableIsRefusal` |
@@ -488,9 +482,10 @@ it at run time and, once contributed, the library, which builds it in.
    and its table) and the JSON Schema, with the same checks as the loader.
    The pull request has the report of the probe; tests of the settings
    it uses that run without the server, if the existing ones do not cover
-   them; the table of [Profiles](#profiles) and a section like
-   [Cosmian KMS 5.30.0](#cosmian-kms-5300); and the rows of
-   [interop.md](interop.md#servers-tested).
+   them; the table of [Profiles](#profiles); the page of the server among
+   the [tested KMS servers](interop/README.md), with what the profile sets
+   ([an example](interop/cosmian-kms-5.30.0.md#its-profile)); and the rows
+   of [interop.md](interop.md#servers-tested).
 
 A server that needs something no setting does is a reason for a new
 setting, with the standard as its default, not for code that asks which

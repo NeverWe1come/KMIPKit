@@ -63,7 +63,8 @@ client.
 
 ### Advanced, in every language
 
-What is the same in every language is written once, in the pages below;
+What a program can do with the library beyond the basic, which is the same
+in every language, is written once, in the pages below;
 each language's guide has the code, and its own page for each topic. Where
 these pages name a setting or a type, they use the Rust name, and each
 guide says how its language spells it.
@@ -75,9 +76,7 @@ guide says how its language spells it.
 | [configuration.md](configuration.md) | Every setting of a client, its default and when to change it. |
 | [connections.md](connections.md) | What happens when a connection drops, what is sent again and what never is, pools, threads, asynchronous code. |
 | [diagnostics.md](diagnostics.md) | Why something fails: whether the server refused or the library had no answer, the thirteen kinds of error, hints, validating and previewing a request, traces, the library's logs (`KMIPKIT_LOG`). |
-| [secrets.md](secrets.md) | What is erased from memory and when, and what is not. |
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
-| [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |
 | [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server; where it is in each language. |
@@ -103,7 +102,7 @@ keeps it. The guides above say how to use them; these list everything.
 |---|---|
 | [adding-a-server.md](adding-a-server.md) | The whole way, if it is a server KMIPKit does not know: preparing it, the probe, the verification, reading what they say. |
 | [`verifications/`](../verifications/README.md) | The program that tries everything KMIP defines against a server and writes a report. One command. |
-| [interop/](interop/README.md) | The reports of the servers verified so far: Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0. |
+| [Tested KMS servers](interop/README.md) | A page for each server KMIPKit has been run against, [Cosmian KMS 5.30.0](interop/cosmian-kms-5.30.0.md) and [Utimaco ESKM 8.50.0](interop/utimaco-eskm-8.50.0.md): what works with it, table by table, its profile, and the analysis of every difference. |
 | [interop.md](interop.md) | Quick tests of the library against a real server, and the record of each server tested. |
 
 ## I am evaluating it
@@ -115,6 +114,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [evaluating/](evaluating/README.md) | **Start here.** Each reviewer's question answered in a few lines, with the evidence, and the list of what does not exist. |
 | [evaluating/adoption.md](evaluating/adoption.md) | Scope and non-goals, when not to use it, how to wrap it, how to leave. |
 | [evaluating/security.md](evaluating/security.md) | Threat model, what is parsed from the network, fuzzing, `unsafe`, what CI checks. |
+| [secrets.md](secrets.md) | What is erased from memory and when, and what is not. |
 | [evaluating/stack.md](evaluating/stack.md) | How much of the caller's stack each call uses, measured, and how. |
 | [evaluating/supply-chain.md](evaluating/supply-chain.md) | The dependency tree and why each crate; what each binding adds; building and verifying. |
 | [evaluating/licensing.md](evaluating/licensing.md) | Apache-2.0, the dependencies' licences, third-party content, cryptography. |
@@ -143,6 +143,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [interop.md](interop.md) | You test against a real server, or write code for one. |
 | [releases.md](releases.md) | You make a release, or change a version or the C ABI. |
 | [decisions/](decisions/README.md) | You wonder *why* something is done a certain way. |
+| [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
 
 ## The documents that define KMIP
 

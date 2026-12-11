@@ -24,7 +24,9 @@ docker rm -f cosmian-kms
 The workflow `interop.yml` runs that every night: the five programs must
 say the same of every check, and the summary of the Rust report must be
 the published one. When a change is meant to move it (a check added, a
-fix of the library), the report is made again in the same commit:
+fix of the library), the report is made again in the same commit, and
+`cargo xtask server-pages` copies its tables into
+[the page of the server](../../docs/interop/cosmian-kms-5.30.0.md):
 
 ```bash
 cargo run -p kmipkit-verify -- --host 127.0.0.1 --server-name localhost --ca $C/ca.crt --cert $C/client.crt \

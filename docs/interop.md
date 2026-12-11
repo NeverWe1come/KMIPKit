@@ -173,7 +173,7 @@ accommodates it is decided afterwards.
 | 2026-12-10 | Cosmian KMS 5.30.0, measured by `kmipkit-probe` 0.1.0 (`--vendor cosmian`) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | The same six settings as `profiles/cosmian-kms/profile.yaml`. Its five other settings: four work as the standard says, and `xml_namespace` cannot be measured without XML. [What was left on the server](probe.md#what-kmip-cannot-erase): the records of the six objects, *Destroyed*. |
 
 | 2026-12-11 | Utimaco ESKM 8.50.0 (virtual appliance, mutual TLS), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | One setting needed, in 2.0 and 2.1: `unreadable_attributes: keep` (the server sends *Object Class*, an attribute of 3.0). The record of its one object is left, *Destroyed*. |
-| 2026-12-11 | Utimaco ESKM 8.50.0, the complete verification in Rust, C, Java, Python and Go | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 339, 360 and 358 of 575 checks pass, the same in the five languages. [Report and analysis](interop/README.md#utimaco-eskm-8500). The server offers no KMIP over HTTPS, JSON or XML. |
+| 2026-12-11 | Utimaco ESKM 8.50.0, the complete verification in Rust, C, Java, Python and Go | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 339, 360 and 358 of 575 checks pass, the same in the five languages. [Report and analysis](interop/utimaco-eskm-8.50.0.md). The server offers no KMIP over HTTPS, JSON or XML. |
 
 No other server has been tested.
 
