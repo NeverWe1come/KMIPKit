@@ -57,11 +57,14 @@ jobs:
           uv venv --python 3.10
           uv pip install --require-hashes --only-binary :all: -r requirements.txt
           uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python # NOSONAR
+      # By its IPv4 address: the container listens on no other, and a name
+      # with an IPv6 address too would have the IPv6 check tried, which the
+      # published report does not have.
       - name: Run the five and compare what they say
         run: |
           certs="$RUNNER_TEMP/certs"
           cargo xtask verify --output "$RUNNER_TEMP/verify" \
-            --host localhost --ca "$certs/ca.crt" --cert "$certs/client.crt" --key "$certs/client.key" \
+            --host 127.0.0.1 --server-name localhost --ca "$certs/ca.crt" --cert "$certs/client.crt" --key "$certs/client.key" \
             --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
             --vendor cosmian --name cosmian-kms-5.30.0 \
             --claims verifications/claims/cosmian-kms-5.30.0.claims

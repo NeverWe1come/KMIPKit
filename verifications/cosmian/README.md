@@ -14,7 +14,7 @@ HTTPS on port 9998, both with client certificates.
 ```bash
 C=~/.cache/kmipkit-cosmian-certs
 verifications/cosmian/start.sh $C
-cargo xtask verify --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+cargo xtask verify --host 127.0.0.1 --server-name localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
     --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
     --vendor cosmian --name cosmian-kms-5.30.0 \
     --claims verifications/claims/cosmian-kms-5.30.0.claims
@@ -27,11 +27,15 @@ the published one. When a change is meant to move it (a check added, a
 fix of the library), the report is made again in the same commit:
 
 ```bash
-cargo run -p kmipkit-verify -- --host localhost --ca $C/ca.crt --cert $C/client.crt \
+cargo run -p kmipkit-verify -- --host 127.0.0.1 --server-name localhost --ca $C/ca.crt --cert $C/client.crt \
     --key $C/client.key --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
     --vendor cosmian --name cosmian-kms-5.30.0 \
     --claims verifications/claims/cosmian-kms-5.30.0.claims --output docs/interop
 ```
+
+The server is reached by `127.0.0.1`, the only address the container
+listens on: by `localhost`, a system where that name also has `::1` would
+try the IPv6 check, and the summary would not be the published one.
 
 Each `start.sh` begins with an empty database; `docker rm -f cosmian-kms`
 throws it away.
