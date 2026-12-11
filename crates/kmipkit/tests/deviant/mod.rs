@@ -350,20 +350,26 @@ impl Scenario {
 type Stream = openssl::ssl::SslStream<std::net::TcpStream>;
 
 /// A TLS listener on a free loopback port, each connection on a thread of
-/// its own: the port.
+/// its own: the port. Also on `::1` where it can: a program that connects to
+/// `localhost` tries it first, and Windows takes two seconds to say that
+/// nothing listens, in each of the hundred connections of a run.
 fn listen(certificates: &Certificates, serve: impl Fn(Stream) + Clone + Send + 'static) -> u16 {
-    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || {
-        for connection in listener.incoming() {
-            let Ok(Ok(stream)) = connection.map(|tcp| acceptor.accept(tcp)) else {
-                continue;
-            };
-            let serve = serve.clone();
-            thread::spawn(move || serve(stream));
-        }
-    });
+    let listeners = [Some(listener), TcpListener::bind(("::1", port)).ok()];
+    for listener in listeners.into_iter().flatten() {
+        let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+        let serve = serve.clone();
+        thread::spawn(move || {
+            for connection in listener.incoming() {
+                let Ok(Ok(stream)) = connection.map(|tcp| acceptor.accept(tcp)) else {
+                    continue;
+                };
+                let serve = serve.clone();
+                thread::spawn(move || serve(stream));
+            }
+        });
+    }
     port
 }
 

@@ -388,9 +388,9 @@ contexts](concurrency.md#what-blocks-in-c) says which calls and how to keep
 the number of threads bounded.
 
 Sizes, measured on Linux x86-64 with Go 1.27.5 and the release library of
-`make install`, for the quickstart: 4.0 MB linked with the shared library
-(a Go program that prints a line is 2.4 MB), plus the 9.9 MB of
-the shared library to ship next to it; 17.6 MB with the library linked
+`make install`, for the quickstart: 5.4 MB linked with the shared library
+(a Go program that prints a line is 2.4 MB), plus the 11.2 MB of
+the shared library to ship next to it; 20.4 MB with the library linked
 statically. The library holds the client, the tables of the specification
 and, unless built without it, the tokio runtime of the asynchronous pool;
 OpenSSL stays a shared library of the system.

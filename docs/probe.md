@@ -75,6 +75,12 @@ profile written to probe/cosmian-kms-5.30.0-profile.yaml
 report written to probe/cosmian-kms-5.30.0-report.md
 ```
 
+On Windows, a server of the same machine that listens only in IPv4 is
+measured much faster as `--host 127.0.0.1` (with `--server-name localhost` if
+that is the name in its certificate): `localhost` is tried in IPv6 first, and
+Windows takes some two seconds to say that nobody listens there, each time
+the probe connects.
+
 To send nothing that creates or changes anything, add `--read-only`. All
 but two settings are measured the same.
 
