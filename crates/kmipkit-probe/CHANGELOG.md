@@ -10,6 +10,31 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The probe also looks at what no setting changes, and says what departs
+  from KMIP: `Probe::observations`, with `Observation` and `Verdict`. Each *Query
+  Function*, the operations the server lists against those it has, its
+  versions, several operations in one message, the attributes it writes
+  otherwise. It creates and changes nothing, and does not change how a run
+  ends.
+- `Options::product_vendor` (`--product-vendor` in the command): who makes the product, for a
+  server that does not say it.
+
+### Changed
+
+- The probe measures nothing of a server that does not say its name, its
+  version (`major.minor.patch`) or its vendor until they are given: the run
+  fails at once and says which option gives each. Before, it took the
+  vendor's name for the product's, and a missing version ended the run with
+  code 2 after measuring.
+- `Identity::name` no longer falls back on the *Vendor Identification*.
+
+### Fixed
+
+- A profile whose product, version or vendor were given by hand no longer
+  says `version_from: server_version`: it has no `identifies`.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

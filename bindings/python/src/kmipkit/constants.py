@@ -78,6 +78,7 @@ __all__ = [
     "ProbeOutcome",
     "ProbeRemains",
     "ProbeTransport",
+    "ProbeVerdict",
     "ProcessingStage",
     "ProfileName",
     "ProtectionLevel",
@@ -497,6 +498,19 @@ class ProbeRemains(IntEnum):
     #: The object can still be used, or the server did not say that it cannot:
     #: `kmip_probe_cleanup` tries again.
     LEFT = 0x4
+
+class ProbeVerdict(IntEnum):
+    """What KMIP says of something the probe saw of the server."""
+
+    #: What was seen is as KMIP says.
+    AS_STANDARD = 0x1
+    #: It departs from KMIP, and no setting changes it.
+    DEVIATES = 0x2
+    #: The server does not have it and says so, as KMIP allows.
+    NOT_SUPPORTED = 0x3
+    #: The answer does not tell: a permission that is missing, a connection
+    #: that failed.
+    UNCLEAR = 0x4
 
 class VersionFrom(IntEnum):
     """Where a profile reads the version of its product in a server's answer to

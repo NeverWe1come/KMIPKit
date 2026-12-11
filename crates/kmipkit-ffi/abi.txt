@@ -61,6 +61,10 @@ number KMIP_PROBE_TRANSPORT_JSON_HTTPS 3
 number KMIP_PROBE_TRANSPORT_TTLV_HTTPS 2
 number KMIP_PROBE_TRANSPORT_TTLV_TLS 1
 number KMIP_PROBE_TRANSPORT_XML_HTTPS 4
+number KMIP_PROBE_VERDICT_AS_STANDARD 1
+number KMIP_PROBE_VERDICT_DEVIATES 2
+number KMIP_PROBE_VERDICT_NOT_SUPPORTED 3
+number KMIP_PROBE_VERDICT_UNCLEAR 4
 number KMIP_SERVE_END_CLOSED 1
 number KMIP_SERVE_END_ROLES_RESTORED 2
 number KMIP_STATUS_CONFIGURATION 1
@@ -1178,6 +1182,14 @@ struct-sized kmip_probe_object
     const char * destroyed
     uint32_t remains
     const char * remains_text
+struct-sized kmip_probe_observation
+    size_t size
+    const char * subject
+    uint32_t transport
+    uint32_t version
+    uint32_t verdict
+    const char * text
+    kmip_u32_list evidence
 struct-sized kmip_probe_options
     size_t size
     const kmip_options * connection
@@ -1196,6 +1208,7 @@ struct-sized kmip_probe_options
     kmip_probe_progress progress
     void * progress_user
     const kmip_probe_stop * stop
+    const char * product_vendor
 function-type kmip_probe_progress(void *, uint64_t, const char *) -> void
 opaque kmip_probe_result
 function kmip_probe_result_exit(const kmip_probe_result *) -> uint32_t
@@ -1206,6 +1219,8 @@ function kmip_probe_result_lost_at(const kmip_probe_result *, size_t) -> const k
 function kmip_probe_result_lost_count(const kmip_probe_result *) -> size_t
 function kmip_probe_result_object_at(const kmip_probe_result *, size_t) -> const kmip_probe_object *
 function kmip_probe_result_object_count(const kmip_probe_result *) -> size_t
+function kmip_probe_result_observation_at(const kmip_probe_result *, size_t) -> const kmip_probe_observation *
+function kmip_probe_result_observation_count(const kmip_probe_result *) -> size_t
 function kmip_probe_result_problem_at(const kmip_probe_result *, size_t) -> const char *
 function kmip_probe_result_problem_count(const kmip_probe_result *) -> size_t
 function kmip_probe_result_product_name(const kmip_probe_result *) -> const char *

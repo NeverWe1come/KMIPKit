@@ -114,13 +114,20 @@ pub const FLAGS: &[Flag] = &[
     flag(
         "product",
         "NAME",
-        "The product's name in the profile. Default: the Server Name of its answer to Query.",
+        "The product's name in the profile. Default: the Server Name of its answer to Query, \
+         or else the Product Name. Required when it says neither.",
     ),
     flag(
         "product-version",
         "X.Y.Z",
         "The product's version in the profile. Default: the Server Version of its answer to \
-         Query.",
+         Query. Required when it says none, or one that is not X.Y.Z.",
+    ),
+    flag(
+        "product-vendor",
+        "NAME",
+        "Who makes the product. Default: the Vendor Identification of its answer to Query. \
+         Required when it says none. It is not --vendor, which names tables of KMIPKit.",
     ),
     flag(
         "read-only",
@@ -349,6 +356,7 @@ pub fn parse(
     }
     options.product = option("product");
     options.product_version = option("product-version");
+    options.product_vendor = option("product-vendor");
     options.read_only = switch("read-only")?;
     if let Some(date) = option("date") {
         if !crate::is_date(&date) {
@@ -402,6 +410,7 @@ fn command(option: &dyn Fn(&str) -> Option<String>, read_only: bool) -> String {
         "vendor",
         "product",
         "product-version",
+        "product-vendor",
     ];
     let mut parts = vec!["kmipkit-probe".to_string()];
     for name in shown {
@@ -428,8 +437,9 @@ pub fn usage() -> String {
          KMIPKIT_PROBE_TLS_PORT, --password is KMIPKIT_PROBE_PASSWORD. A switch is then 1, \
          true, yes or on, or 0, false, no or off.\n\n\
          Exit code: 0 every setting was decided; 2 something needs a person (no value of a \
-         setting works, or channels disagree); 1 the run could not be done, or left an object \
-         that can still be used.\n\n",
+         setting works, or channels disagree); 1 the run could not be done (nothing says the \
+         product's name, version or vendor, among others), or left an object that can still be \
+         used.\n\n",
     );
     for flag in FLAGS {
         let left = if flag.value.is_empty() {

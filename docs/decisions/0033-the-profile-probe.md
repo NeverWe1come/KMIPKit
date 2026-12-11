@@ -216,3 +216,29 @@ moment; in Go a goroutine watches the context.
   xtask check` holds the number, and the job that packs the crate compiles
   it against what crates.io has, so a release of the probe before that of
   the library it needs stops before any tag.
+
+## Amendment, 2026-12-11: a server that does not say what it is, and what no setting changes
+
+KMIP requires of a server no more than its *Vendor Identification*, and some
+give nothing else. The probe took the vendor's name for the product's, ended
+with code 2 after measuring everything, and, when the version was given by
+hand, wrote `version_from: server_version` in a profile whose server gives
+none. And it said nothing of an answer to *Query* that no client can read.
+
+- **The name, the version and the vendor are required before anything is
+  measured.** They are asked for in every version and channel; what is
+  missing has to be given (`--product`, `--product-version`,
+  `--product-vendor`), or the run fails with code 1, at once. A profile of
+  nobody's is worth nothing, and whoever runs the probe can read the version
+  on the server's own pages. The vendor is never taken for the product.
+- **`identifies` is written only when all of it came from the server.** A
+  profile given any of it by hand could not be detected, or would be by
+  mistake (every product of that vendor).
+- **The probe also looks at what no setting changes** (an *observation*):
+  each *Query Function*, the operations, the versions, the batch, the
+  attributes. It reads, and creates and changes nothing. It does not touch
+  the exit code, which is about the settings: nearly every server departs
+  from KMIP somewhere, and a code that is always 2 says nothing.
+- **It does not take the place of the verification.** What each operation
+  does with real objects needs hundreds of objects of every kind; the probe
+  makes one key.

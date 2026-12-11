@@ -108,6 +108,11 @@ class ProbeTest {
                 found.text(), found.evidence().stream().map(String::valueOf).collect(Collectors.joining(",")),
                 String.join(" / ", found.details())));
         }
+        for (ProbeObservation seen : result.observations()) {
+            out.append(line("observation", seen.subject(), seen.transport().number(), seen.version(),
+                seen.verdict().number(),
+                seen.evidence().stream().map(String::valueOf).collect(Collectors.joining(",")), seen.text()));
+        }
         for (ProbeObject object : result.objects()) {
             out.append(line("object", object.uniqueIdentifier(), object.name(), object.kind(),
                 object.remains().number(), object.remainsText(), object.destroyed()));
@@ -143,6 +148,9 @@ class ProbeTest {
             String[] parts = line.split(" ", 2);
             switch (parts[0]) {
                 case "vendor" -> options.vendor(parts[1]);
+                case "product" -> options.product(parts[1]);
+                case "product-version" -> options.productVersion(parts[1]);
+                case "product-vendor" -> options.productVendor(parts[1]);
                 case "read-only" -> options.readOnly(true);
                 case "transports" -> options.transports(Arrays.stream(parts[1].split(","))
                     .map(number -> ProbeTransport.of(Integer.parseInt(number))).toArray(ProbeTransport[]::new));

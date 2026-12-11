@@ -85,13 +85,20 @@ func canonical(result *kmipkit.ProbeResult, state string) string {
 	}
 	line("identity", result.VendorIdentification, result.ServerName, result.ProductName,
 		result.ServerVersion)
-	for _, found := range result.Findings {
-		evidence := make([]string, 0, len(found.Evidence))
-		for _, number := range found.Evidence {
-			evidence = append(evidence, strconv.Itoa(int(number)))
+	numbers := func(evidence []uint32) string {
+		var texts []string
+		for _, number := range evidence {
+			texts = append(texts, strconv.Itoa(int(number)))
 		}
+		return strings.Join(texts, ",")
+	}
+	for _, found := range result.Findings {
 		line("finding", found.Setting, uint32(found.Outcome), found.Value, found.Why, found.Text,
-			strings.Join(evidence, ","), strings.Join(found.Details, " / "))
+			numbers(found.Evidence), strings.Join(found.Details, " / "))
+	}
+	for _, seen := range result.Observations {
+		line("observation", seen.Subject, uint32(seen.Transport), seen.Version, uint32(seen.Verdict),
+			numbers(seen.Evidence), seen.Text)
 	}
 	for _, object := range result.Objects {
 		line("object", object.UniqueIdentifier, object.Name, object.Kind, uint32(object.Remains),
@@ -133,6 +140,12 @@ func TestEveryScenarioOfTheProbe(t *testing.T) {
 				switch name {
 				case "vendor":
 					options.Vendor = value
+				case "product":
+					options.Product = value
+				case "product-version":
+					options.ProductVersion = value
+				case "product-vendor":
+					options.ProductVendor = value
 				case "read-only":
 					options.ReadOnly = true
 				case "transports":

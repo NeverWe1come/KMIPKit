@@ -21,7 +21,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use certificates::Certificates;
 use deviant::Deviant;
-use kmipkit_probe::{Channel, Checked, Exit, Finding, Lost, Options, Outcome, Progress, Remains};
+use kmipkit_probe::{
+    Channel, Checked, Exit, Finding, Lost, Observation, Options, Outcome, Progress, Remains,
+    Verdict,
+};
 
 const RUN: &str = "ab12cd34";
 
@@ -63,6 +66,9 @@ fn given(asked: &str) -> String {
                 scenario = Some(Deviant::scenario(&certificates, words).expect("a server"));
             }
             ("vendor", name) => options.vendor = Some(name.into()),
+            ("product", name) => options.product = Some(name.into()),
+            ("product-version", version) => options.product_version = Some(version.into()),
+            ("product-vendor", name) => options.product_vendor = Some(name.into()),
             ("read-only", "") => options.read_only = true,
             ("transports", numbers) => {
                 options.channels = numbers
@@ -115,6 +121,9 @@ fn given(asked: &str) -> String {
         for finding in &probe.findings {
             found(&mut text, finding);
         }
+        for seen in &probe.observations {
+            observed(&mut text, seen);
+        }
         ends(&mut text, &probe.objects, &probe.lost);
         profile = probe.profile;
     }
@@ -158,6 +167,28 @@ fn found(text: &mut String, finding: &Finding) {
         finding.outcome.describe(),
         evidence.join(","),
         finding.details.join(" / ")
+    )
+    .unwrap();
+}
+
+fn observed(text: &mut String, seen: &Observation) {
+    let number = match seen.verdict {
+        Verdict::AsStandard => 1,
+        Verdict::Deviates => 2,
+        Verdict::NotSupported => 3,
+        Verdict::Unclear => 4,
+        other => panic!("{other:?}"),
+    };
+    let channel = Channel::ALL.iter().position(|c| *c == seen.channel);
+    let evidence: Vec<String> = seen.evidence.iter().map(usize::to_string).collect();
+    writeln!(
+        text,
+        "observation\t{}\t{}\t{}\t{number}\t{}\t{}",
+        seen.subject,
+        channel.unwrap() + 1,
+        seen.version,
+        evidence.join(","),
+        seen.text
     )
     .unwrap();
 }

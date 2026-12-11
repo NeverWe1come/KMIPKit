@@ -14,6 +14,7 @@ use kmipkit::profiles;
 use crate::knobs::Knob;
 use crate::method::{Outcome, numbers_text};
 use crate::objects::{Checked, Lost, Remains};
+use crate::observe::{Observation, Verdict};
 use crate::session::{Logged, Session};
 use crate::{Exit, Finding, Identity, Options, State};
 
@@ -39,6 +40,80 @@ pub(crate) fn rows(findings: &[Finding]) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+fn product_of(options: &Options, identity: &Identity) -> String {
+    let given = options.product.as_deref().or(identity.name());
+    given.unwrap_or_default().to_string()
+}
+
+fn version_of(options: &Options, identity: &Identity) -> String {
+    let said = identity.server_version.as_deref();
+    let given = options.product_version.as_deref().or(said);
+    given.unwrap_or_default().trim().to_string()
+}
+
+/// What neither the server nor the options say of the product, each with
+/// the option that says it: its name, its version, its vendor. Empty when
+/// a profile can be written.
+pub(crate) fn unidentified(options: &Options, identity: &Identity) -> Vec<String> {
+    let mut missing = Vec::new();
+    let product = cut(&one_line(&product_of(options, identity)), MAX_NAME);
+    if product.trim().is_empty() {
+        missing.push(
+            "the server does not say its name (Server Name, Product Name) in any answer to \
+             Query: give it with --product"
+                .to_string(),
+        );
+    } else if !product.chars().any(|c| c.is_ascii_alphanumeric()) {
+        missing.push(format!(
+            "the product's name {product:?} has no ASCII letter or digit: give one with --product"
+        ));
+    }
+    let version = version_of(options, identity);
+    if version.is_empty() {
+        missing.push(
+            "the server does not say its version (Server Version) in any answer to Query: give \
+             it with --product-version"
+                .to_string(),
+        );
+    } else if !is_version(&version) {
+        missing.push(format!(
+            "the product's version {:?} is not major.minor.patch: give it with --product-version",
+            cut(&one_line(&version), MAX_NAME)
+        ));
+    }
+    let vendor = options.product_vendor.as_deref();
+    if vendor
+        .or(identity.vendor_identification.as_deref())
+        .is_none_or(|vendor| vendor.trim().is_empty())
+    {
+        missing.push(
+            "the server does not say who makes it (Vendor Identification) in any answer to \
+             Query: give it with --product-vendor"
+                .to_string(),
+        );
+    }
+    missing
+}
+
+/// What the options say of the product instead of the server, for the
+/// source of the profile.
+fn by_hand(options: &Options) -> String {
+    let given: Vec<String> = [
+        ("the product", &options.product),
+        ("its version", &options.product_version),
+        ("its vendor", &options.product_vendor),
+    ]
+    .into_iter()
+    .filter_map(|(what, given)| Some((what, given.as_deref()?)))
+    .map(|(what, given)| format!("{what} ({})", cut(&one_line(given), MAX_NAME)))
+    .collect();
+    if given.is_empty() {
+        String::new()
+    } else {
+        format!("; given by hand: {}", given.join(", "))
+    }
+}
+
 /// The profile, or why it cannot be written.
 pub(crate) fn profile(
     options: &Options,
@@ -53,28 +128,11 @@ pub(crate) fn profile(
     if reached.usable().is_empty() {
         return Err("no channel answered".into());
     }
-    let product = options
-        .product
-        .clone()
-        .or_else(|| identity.name().map(str::to_string))
-        .ok_or("the server did not say its name in its answer to Query; give it with --product")?;
-    let product = cut(&one_line(&product), MAX_NAME);
-    if !product.chars().any(|c| c.is_ascii_alphanumeric()) {
-        return Err(format!(
-            "the product's name {product:?} has no ASCII letter or digit; give one with --product"
-        ));
+    if let Some(missing) = unidentified(options, identity).into_iter().next() {
+        return Err(missing);
     }
-    let version = options
-        .product_version
-        .clone()
-        .or_else(|| identity.server_version.clone())
-        .ok_or("the server did not say its version in its answer to Query; give it with --product-version")?;
-    if !is_version(&version) {
-        return Err(format!(
-            "the server's version {:?} is not major.minor.patch; give it with --product-version",
-            one_line(&version)
-        ));
-    }
+    let product = cut(&one_line(&product_of(options, identity)), MAX_NAME);
+    let version = version_of(options, identity);
 
     let mut yaml = String::new();
     let _ = writeln!(
@@ -90,13 +148,16 @@ pub(crate) fn profile(
     if let Some(vendor) = &options.vendor {
         let _ = writeln!(yaml, "vendor: {}", vendor.to_lowercase());
     }
-    // What it identifies is compared with what the server says: a name that
-    // is not written as it is identifies nothing.
+    // What it identifies is compared with what the server says, its version
+    // included: a name that is not written as it is identifies nothing, and
+    // neither does a product whose name or version were given by hand.
     let exact = |text: &str| one_line(text) == text && text.chars().count() <= MAX_NAME;
     if let Some(vendor_identification) = &identity.vendor_identification
         && options.product.is_none()
+        && options.product_version.is_none()
+        && options.product_vendor.is_none()
         && exact(vendor_identification)
-        && identity.server_name.as_deref().is_none_or(exact)
+        && identity.name().is_some_and(exact)
     {
         yaml.push_str("identifies:\n");
         let _ = writeln!(
@@ -106,6 +167,8 @@ pub(crate) fn profile(
         );
         if let Some(name) = &identity.server_name {
             let _ = writeln!(yaml, "  server_name: {}", quoted(name));
+        } else if let Some(name) = &identity.product_name {
+            let _ = writeln!(yaml, "  product_name: {}", quoted(name));
         }
         yaml.push_str("  version_from: server_version\n");
     }
@@ -124,8 +187,9 @@ pub(crate) fn profile(
         .collect();
     let _ = writeln!(
         yaml,
-        "source: >-\n  {PROBE}, run {run} of {date}: {}; its report lists every request",
-        channels.join(", ")
+        "source: >-\n  {PROBE}, run {run} of {date}: {}; its report lists every request{}",
+        channels.join(", "),
+        prose(&by_hand(options))
     );
     let rows = rows(findings);
     if rows.is_empty() {
@@ -321,7 +385,7 @@ pub(crate) fn for_terminal(text: &str) -> String {
 }
 
 /// `text` on one line, without control characters.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.chars()
         .map(|c| if acts(c) { ' ' } else { c })
         .collect::<String>()
@@ -330,7 +394,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// `text`, at most `most` characters of it.
-fn cut(text: &str, most: usize) -> String {
+pub(crate) fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_string();
     }
@@ -391,6 +455,7 @@ pub(crate) struct Run<'a> {
     pub problems: &'a [String],
     pub identity: &'a Identity,
     pub findings: &'a [Finding],
+    pub observations: &'a [Observation],
     pub objects: &'a [Checked],
     pub lost: &'a [Lost],
     pub by_name: &'a str,
@@ -403,12 +468,15 @@ pub(crate) struct Run<'a> {
 pub(crate) fn report(run: &Run<'_>) -> String {
     let mut md = String::new();
     let identity = run.identity;
-    let name = identity.name().unwrap_or("a KMIP server");
-    let version = identity.server_version.clone().unwrap_or_default();
+    let name = match product_of(run.options, identity) {
+        name if name.is_empty() => "a KMIP server".to_string(),
+        name => name,
+    };
+    let version = version_of(run.options, identity);
     let _ = writeln!(
         md,
         "# What {} {} needs beyond KMIP\n",
-        escape(name, 80),
+        escape(&name, 80),
         escape(&version, 40)
     );
     let _ = writeln!(
@@ -463,30 +531,9 @@ pub(crate) fn report(run: &Run<'_>) -> String {
     }
     compare(&mut md, run);
 
-    md.push_str("## The settings\n\n");
-    md.push_str("| Setting | Outcome | In the profile | Requests |\n|---|---|---|---|\n");
-    for finding in run.findings {
-        let value = match finding.outcome {
-            Outcome::Needs(value) => format!("`{value}`"),
-            _ => "—".into(),
-        };
-        let _ = writeln!(
-            md,
-            "| `{}` | {} | {} | {} |",
-            finding.setting,
-            escape(&finding.outcome.describe(), 300),
-            value,
-            short_numbers(&finding.evidence)
-        );
+    if !run.findings.is_empty() {
+        settings(&mut md, run.findings);
     }
-    md.push('\n');
-    md.push_str(
-        "Standard works: the form of KMIP's own examples was read everywhere it was tried. \
-         Needs: the server needs the other value, which worked everywhere it was tried. \
-         No value works: a deviation no setting covers. Conflict: channels or versions need \
-         different values. Not observed: no answer needed anything but the standard (a setting \
-         of reading). Not probed: not measured, and why.\n\n",
-    );
     for finding in run.findings {
         if finding.details.is_empty() {
             continue;
@@ -530,6 +577,8 @@ pub(crate) fn report(run: &Run<'_>) -> String {
         );
     }
 
+    observed(&mut md, run.observations);
+
     objects_section(
         &mut md,
         run.objects,
@@ -542,6 +591,34 @@ pub(crate) fn report(run: &Run<'_>) -> String {
     md.push_str("## Every request\n\n");
     requests(&mut md, &run.session.log);
     md
+}
+
+/// The table of the settings, and what its words mean.
+fn settings(md: &mut String, findings: &[Finding]) {
+    md.push_str("## The settings\n\n");
+    md.push_str("| Setting | Outcome | In the profile | Requests |\n|---|---|---|---|\n");
+    for finding in findings {
+        let value = match finding.outcome {
+            Outcome::Needs(value) => format!("`{value}`"),
+            _ => "—".into(),
+        };
+        let _ = writeln!(
+            md,
+            "| `{}` | {} | {} | {} |",
+            finding.setting,
+            escape(&finding.outcome.describe(), 300),
+            value,
+            short_numbers(&finding.evidence)
+        );
+    }
+    md.push('\n');
+    md.push_str(
+        "Standard works: the form of KMIP's own examples was read everywhere it was tried. \
+         Needs: the server needs the other value, which worked everywhere it was tried. \
+         No value works: a deviation no setting covers. Conflict: channels or versions need \
+         different values. Not observed: no answer needed anything but the standard (a setting \
+         of reading). Not probed: not measured, and why.\n\n",
+    );
 }
 
 /// The comparison with the profile the library has for the server, if it
@@ -610,6 +687,54 @@ fn compare(md: &mut String, run: &Run<'_>) {
     }
     if same {
         md.push_str("- the same settings.\n");
+    }
+    md.push('\n');
+}
+
+/// What was seen that no setting changes: first what departs from KMIP.
+fn observed(md: &mut String, observations: &[Observation]) {
+    if observations.is_empty() {
+        return;
+    }
+    md.push_str(
+        "## What else was seen\n\n\
+         No setting changes any of this, so it does not change the exit code: what departs from \
+         KMIP is for the program to avoid, or for the server's maker. The batteries of \
+         `verifications/` measure what each operation does; this only says which there are.\n\n",
+    );
+    let deviating = observations
+        .iter()
+        .filter(|o| o.verdict == Verdict::Deviates);
+    if deviating.clone().next().is_none() {
+        md.push_str("Nothing of it departs from KMIP.\n\n");
+    } else {
+        md.push_str("**It departs from KMIP in:**\n\n");
+        for o in deviating {
+            let _ = writeln!(
+                md,
+                "- {} ({}, KMIP {}): {}",
+                escape(&o.subject, 100),
+                o.channel.label(),
+                o.version,
+                escape(&o.text, 600)
+            );
+        }
+        md.push('\n');
+    }
+    md.push_str(
+        "| What | Channel | KMIP | Verdict | Seen | Requests |\n|---|---|---|---|---|---|\n",
+    );
+    for o in observations {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {} | {} | {} | {} |",
+            escape(&o.subject, 100),
+            o.channel.label(),
+            o.version,
+            o.verdict.describe(),
+            escape(&o.text, 2000),
+            short_numbers(&o.evidence)
+        );
     }
     md.push('\n');
 }

@@ -22,6 +22,7 @@ use kmipkit::Version;
 use kmipkit::client::{TextReading, UnreadableAttributes};
 use kmipkit::profiles::Setting;
 use kmipkit::protocol::operations::{DiscoverVersionsRequest, GetAttributesRequest};
+use kmipkit::ttlv::Ttlv;
 
 use crate::cases::Case;
 use crate::knobs::{Choice, Knob};
@@ -480,7 +481,7 @@ impl<'a> Measure<'a> {
         version: Version,
         id: &str,
         choice: Choice,
-    ) -> (usize, Answer, Option<(usize, Answer)>) {
+    ) -> (usize, Answer, Option<(usize, Answer)>, Vec<Ttlv>) {
         let request = GetAttributesRequest {
             unique_identifier: Some(id.to_string().into()),
             attribute_references: Vec::new(),
@@ -510,7 +511,7 @@ impl<'a> Measure<'a> {
             Err(error) => crate::session::answer_of(error),
         };
         if !matches!(answer, Answer::Unreadable(_)) {
-            return (first, answer, None);
+            return (first, answer, None, Vec::new());
         }
         let keeping = failing.with(
             Knob::UnreadableAttributes,
@@ -526,11 +527,11 @@ impl<'a> Measure<'a> {
             keeping.settings(),
             false,
         );
-        let again = match &result {
-            Ok(_) => Answer::Done,
-            Err(error) => crate::session::answer_of(error),
+        let (again, unread) = match result {
+            Ok(response) => (Answer::Done, response.unread_attributes),
+            Err(error) => (crate::session::answer_of(&error), Vec::new()),
         };
-        (first, answer, Some((second, again)))
+        (first, answer, Some((second, again)), unread)
     }
 }
 

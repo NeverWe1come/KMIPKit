@@ -15,11 +15,13 @@ use std::thread;
 
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit_probe::{
-    Channel, Checked, Cleanup, Exit, Finding, Lost, Options, Outcome, Probe, Progress, Remains,
-    Transcript,
+    Channel, Checked, Cleanup, Exit, Finding, Lost, Observation, Options, Outcome, Probe, Progress,
+    Remains, Transcript, Verdict,
 };
 
-use crate::client::{credential_of, host_of, kmip_options, tls_of, versions_of, wait};
+use crate::client::{
+    credential_of, host_of, kmip_options, tls_of, version_number, versions_of, wait,
+};
 use crate::memory::{self, kmip_list, kmip_owner};
 use crate::status::{Failure, guard, guard_pointer, guard_value, guard_void};
 use crate::status::{kmip_error, kmip_status};
@@ -70,6 +72,16 @@ pub const KMIP_PROBE_REMAINS_UNUSABLE: u32 = 3;
 /// `kmip_probe_cleanup` tries again.
 pub const KMIP_PROBE_REMAINS_LEFT: u32 = 4;
 
+/// What was seen is as KMIP says.
+pub const KMIP_PROBE_VERDICT_AS_STANDARD: u32 = 1;
+/// It departs from KMIP, and no setting changes it.
+pub const KMIP_PROBE_VERDICT_DEVIATES: u32 = 2;
+/// The server does not have it and says so, as KMIP allows.
+pub const KMIP_PROBE_VERDICT_NOT_SUPPORTED: u32 = 3;
+/// The answer does not tell: a permission that is missing, a connection
+/// that failed.
+pub const KMIP_PROBE_VERDICT_UNCLEAR: u32 = 4;
+
 /// Told of each request of the measuring before it is sent: the `user` of
 /// the options, the number of the request and what it asks in a few words,
 /// text that lives only during the call. Called by the thread that called
@@ -114,10 +126,11 @@ pub struct kmip_probe_options {
     /// Null: none.
     pub vendor: *const c_char,
     /// The product's name in the profile. Null: what the server says in its
-    /// answer to *Query*.
+    /// answer to *Query*; if it says none, the run measures nothing and ends
+    /// with `KMIP_PROBE_EXIT_FAILED`.
     pub product: *const c_char,
     /// The product's version in the profile, `"5.30.0"`. Null: what the
-    /// server says.
+    /// server says, and required in the same way if it says none.
     pub product_version: *const c_char,
     /// The identifier of the run, in the names of its objects
     /// (`kmipkit-probe-<run>-<n>`): letters and digits, at most 32. Null: a
@@ -153,6 +166,10 @@ pub struct kmip_probe_options {
     /// the run has started, which the first call of `progress` shows, and by
     /// the thread that called `kmip_probe_run` once it has returned.
     pub stop: *const kmip_probe_stop,
+    /// Who makes the product. Null: the *Vendor Identification* of the
+    /// server's answer to *Query*, and required in the same way if it gives
+    /// none. It is not `vendor`, which names tables of the library.
+    pub product_vendor: *const c_char,
 }
 
 /// What was found for one setting. The library makes it and it lives as
@@ -177,6 +194,32 @@ pub struct kmip_probe_finding {
     pub evidence: kmip_list<u32>,
     /// What was found on each way of talking to the server and version.
     pub details: kmip_list<*const c_char>,
+}
+
+/// Something seen of the server that no setting changes: what it answers to
+/// a *Query Function*, whether it has an operation it lists, which
+/// attributes it sends otherwise than KMIP defines them. The library makes it
+/// and it lives as long as its result; a later release may add fields at its
+/// end.
+#[repr(C)]
+#[derive(Debug)]
+pub struct kmip_probe_observation {
+    /// `sizeof(kmip_probe_observation)` of the library that made it.
+    pub size: usize,
+    /// What was looked at, by its name in KMIP: `Query Extension Map`.
+    pub subject: *const c_char,
+    /// The way of talking to the server: `KMIP_PROBE_TRANSPORT_TTLV_TLS` and
+    /// those after it.
+    pub transport: u32,
+    /// The version of KMIP of the messages (`KMIP_VERSION_*`).
+    pub version: u32,
+    /// What KMIP says of it: `KMIP_PROBE_VERDICT_AS_STANDARD` and those after
+    /// it.
+    pub verdict: u32,
+    /// What was seen, in one line.
+    pub text: *const c_char,
+    /// The numbers of the requests that show it, as the report lists them.
+    pub evidence: kmip_list<u32>,
 }
 
 /// An object the probe made, and what remains of it. The library makes it
@@ -228,6 +271,7 @@ pub struct kmip_probe_result {
     product_name: Option<CString>,
     server_version: Option<CString>,
     findings: Vec<kmip_probe_finding>,
+    observations: Vec<kmip_probe_observation>,
     objects: Vec<kmip_probe_object>,
     lost: Vec<kmip_probe_lost>,
     profile: Option<CString>,
@@ -468,6 +512,7 @@ unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
     read.vendor = text(options.vendor, "vendor")?.map(|vendor| vendor.to_lowercase());
     read.product = text(options.product, "product")?;
     read.product_version = text(options.product_version, "product_version")?;
+    read.product_vendor = text(options.product_vendor, "product_vendor")?;
     read.date = text(options.date, "date")?;
     read.read_only = options.read_only;
     read.record = options.record;
@@ -512,6 +557,13 @@ fn exit_number(exit: Exit) -> u32 {
     }
 }
 
+fn numbers(numbers: &[usize]) -> Vec<u32> {
+    numbers
+        .iter()
+        .map(|number| u32::try_from(*number).unwrap_or(u32::MAX))
+        .collect()
+}
+
 fn finding(owner: &mut kmip_owner, found: &Finding) -> kmip_probe_finding {
     let (outcome, value, why) = match &found.outcome {
         Outcome::StandardWorks => (KMIP_PROBE_OUTCOME_STANDARD_WORKS, None, None),
@@ -523,11 +575,7 @@ fn finding(owner: &mut kmip_owner, found: &Finding) -> kmip_probe_finding {
         // An outcome of a later probe that this header has no number for.
         _ => (0, None, None),
     };
-    let evidence = found
-        .evidence
-        .iter()
-        .map(|number| u32::try_from(*number).unwrap_or(u32::MAX))
-        .collect();
+    let evidence = numbers(&found.evidence);
     let details: Vec<*const c_char> = found.details.iter().map(|text| owner.text(text)).collect();
     kmip_probe_finding {
         size: size_of::<kmip_probe_finding>(),
@@ -538,6 +586,27 @@ fn finding(owner: &mut kmip_owner, found: &Finding) -> kmip_probe_finding {
         text: owner.text(&found.outcome.describe()),
         evidence: owner.list(evidence),
         details: owner.list(details),
+    }
+}
+
+fn observation(owner: &mut kmip_owner, seen: &Observation) -> kmip_probe_observation {
+    let transport = Channel::ALL
+        .iter()
+        .position(|known| *known == seen.channel)
+        .and_then(|index| u32::try_from(index + 1).ok());
+    kmip_probe_observation {
+        size: size_of::<kmip_probe_observation>(),
+        subject: owner.text(&seen.subject),
+        transport: transport.unwrap_or_default(),
+        version: version_number(seen.version),
+        verdict: match seen.verdict {
+            Verdict::AsStandard => KMIP_PROBE_VERDICT_AS_STANDARD,
+            Verdict::Deviates => KMIP_PROBE_VERDICT_DEVIATES,
+            Verdict::NotSupported => KMIP_PROBE_VERDICT_NOT_SUPPORTED,
+            _ => KMIP_PROBE_VERDICT_UNCLEAR,
+        },
+        text: owner.text(&seen.text),
+        evidence: owner.list(numbers(&seen.evidence)),
     }
 }
 
@@ -589,6 +658,7 @@ impl kmip_probe_result {
             product_name: None,
             server_version: None,
             findings: Vec::new(),
+            observations: Vec::new(),
             objects: objects.iter().map(|o| object(&mut owner, o)).collect(),
             lost: not_found.iter().map(|l| lost(&mut owner, l)).collect(),
             profile: None,
@@ -618,6 +688,11 @@ impl kmip_probe_result {
             .findings
             .iter()
             .map(|found| finding(&mut result._owner, found))
+            .collect();
+        result.observations = probe
+            .observations
+            .iter()
+            .map(|seen| observation(&mut result._owner, seen))
             .collect();
         result.profile = text(&probe.profile);
         result.transcript = probe
@@ -919,6 +994,28 @@ pub unsafe extern "C" fn kmip_probe_result_finding_at(
     })
 }
 
+/// How many things were seen of the server that no setting changes: none
+/// after a cleanup.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_probe_result_observation_count(
+    result: *const kmip_probe_result,
+) -> usize {
+    guard_value(0, || of(result).map_or(0, |r| r.observations.len()))
+}
+
+/// What was seen at `index` (from 0); null beyond the last.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_probe_result_observation_at(
+    result: *const kmip_probe_result,
+    index: usize,
+) -> *const kmip_probe_observation {
+    guard_value(ptr::null(), || {
+        of(result)
+            .and_then(|r| r.observations.get(index))
+            .map_or(ptr::null(), ptr::from_ref)
+    })
+}
+
 /// How many objects of the probe's own the run made.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_probe_result_object_count(result: *const kmip_probe_result) -> usize {
@@ -961,7 +1058,7 @@ pub unsafe extern "C" fn kmip_probe_result_lost_at(
 
 /// The profile, in the format of `docs/profiles/format.md`, which
 /// `kmip_profile_load_text` reads. Null when it could not be written (the
-/// run did not finish, nothing answered, the server says no version), and
+/// run did not finish, nothing answered, nothing says which product it is), and
 /// after a cleanup.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_probe_result_profile(

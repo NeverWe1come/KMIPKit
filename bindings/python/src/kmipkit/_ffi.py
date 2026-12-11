@@ -1961,6 +1961,7 @@ class kmip_probe_options(Structure):
         ("progress", kmip_probe_progress),
         ("progress_user", c_void_p),
         ("stop", c_void_p),
+        ("product_vendor", c_char_p),
     ]
 
 
@@ -1974,6 +1975,18 @@ class kmip_probe_finding(Structure):
         ("text", c_char_p),
         ("evidence", kmip_u32_list),
         ("details", kmip_text_list),
+    ]
+
+
+class kmip_probe_observation(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("subject", c_char_p),
+        ("transport", c_uint32),
+        ("version", c_uint32),
+        ("verdict", c_uint32),
+        ("text", c_char_p),
+        ("evidence", kmip_u32_list),
     ]
 
 
@@ -2223,6 +2236,8 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_probe_result_server_version": (c_char_p, (c_void_p,)),
     "kmip_probe_result_finding_count": (c_size_t, (c_void_p,)),
     "kmip_probe_result_finding_at": (POINTER(kmip_probe_finding), (c_void_p, c_size_t)),
+    "kmip_probe_result_observation_count": (c_size_t, (c_void_p,)),
+    "kmip_probe_result_observation_at": (POINTER(kmip_probe_observation), (c_void_p, c_size_t)),
     "kmip_probe_result_object_count": (c_size_t, (c_void_p,)),
     "kmip_probe_result_object_at": (POINTER(kmip_probe_object), (c_void_p, c_size_t)),
     "kmip_probe_result_lost_count": (c_size_t, (c_void_p,)),
@@ -2269,6 +2284,8 @@ OPTIONAL: dict[str, str] = {
     "kmip_probe_result_server_version": "probe",
     "kmip_probe_result_finding_count": "probe",
     "kmip_probe_result_finding_at": "probe",
+    "kmip_probe_result_observation_count": "probe",
+    "kmip_probe_result_observation_at": "probe",
     "kmip_probe_result_object_count": "probe",
     "kmip_probe_result_object_at": "probe",
     "kmip_probe_result_lost_count": "probe",
@@ -2374,3 +2391,7 @@ KMIP_PROBE_REMAINS_NOTHING = 0x1
 KMIP_PROBE_REMAINS_RECORD = 0x2
 KMIP_PROBE_REMAINS_UNUSABLE = 0x3
 KMIP_PROBE_REMAINS_LEFT = 0x4
+KMIP_PROBE_VERDICT_AS_STANDARD = 0x1
+KMIP_PROBE_VERDICT_DEVIATES = 0x2
+KMIP_PROBE_VERDICT_NOT_SUPPORTED = 0x3
+KMIP_PROBE_VERDICT_UNCLEAR = 0x4

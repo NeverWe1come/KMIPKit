@@ -8,8 +8,10 @@ the package brings, is the same as a program.
 The server is the one KMIP_HOST, KMIP_PORT... name, and the same over HTTPS
 at KMIP_HTTPS_PORT (9998 if not set). KMIP_PROBE_VENDOR names the vendor
 tables of the product (cosmian), KMIP_PROBE_READ_ONLY makes it send nothing
-that creates an object. It writes profile.yaml and report.md here, and
-while it runs the ledger kmipkit-probe.ledger, which it removes when nothing
+that creates an object. KMIP_PROBE_PRODUCT, KMIP_PROBE_PRODUCT_VERSION and
+KMIP_PROBE_PRODUCT_VENDOR say what a server does not say of itself: without
+them such a run fails. It writes profile.yaml and report.md here, and while
+it runs the ledger kmipkit-probe.ledger, which it removes when nothing
 is left; if the program is killed, `probe.cleanup` reads it.
 """
 
@@ -22,7 +24,7 @@ from pathlib import Path
 from _common import options, report, variable
 
 from kmipkit import KmipError, ProbeInterrupted, ProbeOptions, ProbeResult, probe
-from kmipkit.constants import ProbeExit, ProbeOutcome, ProbeRemains
+from kmipkit.constants import ProbeExit, ProbeOutcome, ProbeRemains, ProbeVerdict
 
 LEDGER = Path("kmipkit-probe.ledger")
 
@@ -33,6 +35,9 @@ def show(result: ProbeResult) -> None:
     for found in result.findings:
         if found.outcome == ProbeOutcome.NEEDS:
             print(f"  {found.setting}: {found.value}")
+    for seen in result.observations:
+        if seen.verdict == ProbeVerdict.DEVIATES:
+            print(f"  departs from KMIP: {seen.subject} (KMIP {seen.version}): {seen.text}")
     for made in result.objects:
         usable = ": IT MAY STILL BE USABLE" if made.remains == ProbeRemains.LEFT else ""
         print(f"  made {made.name} and destroyed it{usable}")
@@ -49,6 +54,9 @@ def main() -> int:
         tls_port=server.port,
         https_port=int(variable("KMIP_HTTPS_PORT") or 0),
         vendor=variable("KMIP_PROBE_VENDOR"),
+        product=variable("KMIP_PROBE_PRODUCT"),
+        product_version=variable("KMIP_PROBE_PRODUCT_VERSION"),
+        product_vendor=variable("KMIP_PROBE_PRODUCT_VENDOR"),
         read_only=variable("KMIP_PROBE_READ_ONLY") is not None,
         ledger=LEDGER,
     )

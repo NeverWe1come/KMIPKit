@@ -15,8 +15,82 @@ finding	xml_namespace	1			standard works		XML/HTTPS 2.1: standard works; omitted
 finding	text_reading	4			not observed		
 finding	unreadable_attributes	2	keep		needs keep	108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123	TTLV/TLS 2.1: not read (#108: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#109) / TTLV/TLS 2.0: not read (#110: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#111) / TTLV/HTTPS 2.1: not read (#112: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#113) / TTLV/HTTPS 2.0: not read (#114: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#115) / JSON/HTTPS 2.1: not read (#116: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#117) / JSON/HTTPS 2.0: not read (#118: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#119) / XML/HTTPS 2.1: not read (#120: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#121) / XML/HTTPS 2.0: not read (#122: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#123)
 finding	negotiation	1			standard works	1,2,3,4,5,6,7,8,9,10,11,12	TTLV/TLS 3.0: refused: Invalid Message (cannot read the request) (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / TTLV/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#4) / TTLV/HTTPS 2.1: done (#5); it lists 2.1, 2.0 / TTLV/HTTPS 2.0: done (#6); it lists 2.1, 2.0 / JSON/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#7) / JSON/HTTPS 2.1: done (#8); it lists 2.1, 2.0 / JSON/HTTPS 2.0: done (#9); it lists 2.1, 2.0 / XML/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#10) / XML/HTTPS 2.1: done (#11); it lists 2.1, 2.0 / XML/HTTPS 2.0: done (#12); it lists 2.1, 2.0
-object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#129); Get gives nothing (#128)	destroyed after Revoke (#124: refused: Wrong Key Lifecycle State (fake-3 is active); #125: done; #126: done)
-server	untouched 0 1 Create,Destroy,DiscoverVersions,Get,GetAttributes,Locate,Query,Revoke
+observation	Protocol versions	1	2.1	1	2	lists 2.1, 2.0
+observation	Protocol versions	2	2.1	1	5	lists 2.1, 2.0
+observation	Protocol versions	3	2.1	1	8	lists 2.1, 2.0
+observation	Protocol versions	4	2.1	1	11	lists 2.1, 2.0
+observation	Query Operations	2	2.1	1	124	16 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	2	2.1	1	125	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	2	2.1	1	126	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
+observation	Query Application Namespaces	2	2.1	1	127	nothing
+observation	Query Extension List	2	2.1	1	128	nothing
+observation	Query Extension Map	2	2.1	1	129	nothing
+observation	Query Attestation Types	2	2.1	1	130	nothing
+observation	Query RNGs	2	2.1	1	131	Unspecified
+observation	Query Validations	2	2.1	1	132	nothing
+observation	Query Profiles	2	2.1	1	133	nothing
+observation	Query Capabilities	2	2.1	1	134	nothing
+observation	Query Client Registration Methods	2	2.1	1	135	nothing
+observation	Query Defaults Information	2	2.1	1	136	nothing
+observation	Query Storage Protection Masks	2	2.1	1	137	nothing
+observation	Several operations in one message	2	2.1	1	138	both were answered
+observation	Locate by Name	2	2.1	2	139	a name no object has finds an object: the name is not looked at
+observation	Get	2	2.1	1	140	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	2	2.1	1	141	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	2	2.1	3	142	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	2	2.1	3	143	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	2	2.1	3	144	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	2	2.1	1	145	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	2	2.1	1	146	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	2	2.1	3	147	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	2	2.1	3	148	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	2	2.1	3	149	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	2	2.1	3	150	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	2	2.1	3	151	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	2	2.1	3	152	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	2	2.1	3	153	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Ping	2	2.1	3	154	refused: Operation Not Supported (Ping is not supported)
+observation	Get Constraints	2	2.1	3	155	refused: Operation Not Supported (Get Constraints is not supported)
+observation	Query Operations	2	2.0	1	156	16 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	2	2.0	1	157	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	2	2.0	1	158	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
+observation	Query Application Namespaces	2	2.0	1	159	nothing
+observation	Query Extension List	2	2.0	1	160	nothing
+observation	Query Extension Map	2	2.0	1	161	nothing
+observation	Query Attestation Types	2	2.0	1	162	nothing
+observation	Query RNGs	2	2.0	1	163	Unspecified
+observation	Query Validations	2	2.0	1	164	nothing
+observation	Query Profiles	2	2.0	1	165	nothing
+observation	Query Capabilities	2	2.0	1	166	nothing
+observation	Query Client Registration Methods	2	2.0	1	167	nothing
+observation	Query Defaults Information	2	2.0	1	168	nothing
+observation	Query Storage Protection Masks	2	2.0	1	169	nothing
+observation	Several operations in one message	2	2.0	1	170	both were answered
+observation	Locate by Name	2	2.0	2	171	a name no object has finds an object: the name is not looked at
+observation	Get	2	2.0	1	172	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	2	2.0	1	173	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	2	2.0	3	174	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	2	2.0	3	175	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	2	2.0	3	176	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	2	2.0	1	177	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	2	2.0	1	178	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	2	2.0	3	179	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	2	2.0	3	180	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	2	2.0	3	181	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	2	2.0	3	182	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	2	2.0	3	183	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	2	2.0	3	184	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	2	2.0	3	185	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Attributes of an object	1	2.1	2	108,109	sends of a key, otherwise than KMIP 2.1 defines them: Short Unique Identifier
+observation	Attributes of an object	1	2.0	2	110,111	sends of a key, otherwise than KMIP 2.0 defines them: Short Unique Identifier
+observation	Attributes of an object	2	2.1	2	112,113	sends of a key, otherwise than KMIP 2.1 defines them: Short Unique Identifier
+observation	Attributes of an object	2	2.0	2	114,115	sends of a key, otherwise than KMIP 2.0 defines them: Short Unique Identifier
+observation	Attributes of an object	3	2.1	2	116,117	sends of a key, otherwise than KMIP 2.1 defines them: Short Unique Identifier
+observation	Attributes of an object	3	2.0	2	118,119	sends of a key, otherwise than KMIP 2.0 defines them: Short Unique Identifier
+observation	Attributes of an object	4	2.1	2	120,121	sends of a key, otherwise than KMIP 2.1 defines them: Short Unique Identifier
+observation	Attributes of an object	4	2.0	2	122,123	sends of a key, otherwise than KMIP 2.0 defines them: Short Unique Identifier
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#191); Get gives nothing (#190)	destroyed after Revoke (#186: refused: Wrong Key Lifecycle State (fake-3 is active); #187: done; #188: done)
+server	untouched 0 1 Check,Create,Decrypt,Destroy,DiscoverVersions,Encrypt,Get,GetAttributeList,GetAttributes,GetConstraints,Hash,Locate,Mac,MacVerify,ObtainLease,Ping,Query,Revoke,RngRetrieve,Sign,SignatureVerify,Validate
 profile
 # The profile of Cosmian KMS, measured by kmipkit-probe X.Y.Z (run ab12cd34, 2026-12-10):
 # what a connection to it needs beyond KMIP, setting by setting, with why.

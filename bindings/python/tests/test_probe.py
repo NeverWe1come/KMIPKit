@@ -78,6 +78,16 @@ def canonical(result: ProbeResult, state: str) -> str:
             evidence,
             " / ".join(found.details),
         )
+    for seen in result.observations:
+        out += line(
+            "observation",
+            seen.subject,
+            int(seen.transport),
+            seen.version,
+            int(seen.verdict),
+            ",".join(str(request) for request in seen.evidence),
+            seen.text,
+        )
     for made in result.objects:
         out += line(
             "object",
@@ -119,6 +129,8 @@ def test_a_scenario_gives_what_its_file_says(servers: Servers, path: Path) -> No
         name, _, value = line.partition(" ")
         if name == "vendor":
             options.vendor = value
+        elif name in ("product", "product-version", "product-vendor"):
+            setattr(options, name.replace("-", "_"), value)
         elif name == "read-only":
             options.read_only = True
         elif name == "transports":

@@ -1,0 +1,10 @@
+server readable-attributes anonymous
+expect
+exit	1
+stopped	no
+run	ab12cd34
+problem	the server does not say its name (Server Name, Product Name) in any answer to Query: give it with --product
+problem	the server does not say its version (Server Version) in any answer to Query: give it with --product-version
+problem	the server does not say who makes it (Vendor Identification) in any answer to Query: give it with --product-vendor
+identity				
+server	untouched 0 0 DiscoverVersions,Query

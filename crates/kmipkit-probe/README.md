@@ -14,8 +14,16 @@ kmipkit-probe --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
 ```
 
+A server that does not say its name, its version or its vendor is not
+measured until you give them (`--product`, `--product-version`,
+`--product-vendor`): a profile is of one product at one version.
+
 It writes `<product>-<version>-profile.yaml`, which KMIPKit loads at run
 time in Rust, C, Java, Python and Go, and `<product>-<version>-report.md`.
+
+The report also says what the server has and what departs from KMIP where no
+setting can help: each *Query Function*, the operations it lists and those it
+has, the versions, the attributes it writes otherwise.
 
 **What it leaves on the server.** Nine of the eleven settings are measured
 without creating anything. For the other two it makes objects of its own,
@@ -31,7 +39,7 @@ logs:
 |---|---|
 | 0 | Every setting was decided or says why it was not probed. |
 | 2 | Something needs a person: no value of a setting works, two channels need different ones, or no profile could be written. |
-| 1 | The run could not be done or was interrupted, or an object of its own may be left. |
+| 1 | The run could not be done (nothing says which product it is, no channel answers...) or was interrupted, or an object of its own may be left. |
 
 [The guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md)
 has every option, what the account needs, how each setting is measured and

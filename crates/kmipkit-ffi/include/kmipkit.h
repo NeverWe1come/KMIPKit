@@ -3962,6 +3962,27 @@ void kmip_detected_free(kmip_detected *detected);
 #define KMIP_PROBE_REMAINS_LEFT 4u
 
 /**
+ * What was seen is as KMIP says.
+ */
+#define KMIP_PROBE_VERDICT_AS_STANDARD 1u
+
+/**
+ * It departs from KMIP, and no setting changes it.
+ */
+#define KMIP_PROBE_VERDICT_DEVIATES 2u
+
+/**
+ * The server does not have it and says so, as KMIP allows.
+ */
+#define KMIP_PROBE_VERDICT_NOT_SUPPORTED 3u
+
+/**
+ * The answer does not tell: a permission that is missing, a connection
+ * that failed.
+ */
+#define KMIP_PROBE_VERDICT_UNCLEAR 4u
+
+/**
  * Told of each request of the measuring before it is sent: the `user` of
  * the options, the number of the request and what it asks in a few words,
  * text that lives only during the call. Called by the thread that called
@@ -4014,12 +4035,13 @@ typedef struct kmip_probe_options {
     const char *vendor;
     /**
      * The product's name in the profile. Null: what the server says in its
-     * answer to *Query*.
+     * answer to *Query*; if it says none, the run measures nothing and ends
+     * with `KMIP_PROBE_EXIT_FAILED`.
      */
     const char *product;
     /**
      * The product's version in the profile, `"5.30.0"`. Null: what the
-     * server says.
+     * server says, and required in the same way if it says none.
      */
     const char *product_version;
     /**
@@ -4074,6 +4096,12 @@ typedef struct kmip_probe_options {
      * the thread that called `kmip_probe_run` once it has returned.
      */
     const kmip_probe_stop *stop;
+    /**
+     * Who makes the product. Null: the *Vendor Identification* of the
+     * server's answer to *Query*, and required in the same way if it gives
+     * none. It is not `vendor`, which names tables of the library.
+     */
+    const char *product_vendor;
 } kmip_probe_options;
 
 /** A `kmip_probe_options` with nothing set. */
@@ -4123,6 +4151,46 @@ typedef struct kmip_probe_finding {
      */
     kmip_text_list details;
 } kmip_probe_finding;
+
+/**
+ * Something seen of the server that no setting changes: what it answers to
+ * a *Query Function*, whether it has an operation it lists, which
+ * attributes it sends otherwise than KMIP defines them. The library makes it
+ * and it lives as long as its result; a later release may add fields at its
+ * end.
+ */
+typedef struct kmip_probe_observation {
+    /**
+     * `sizeof(kmip_probe_observation)` of the library that made it.
+     */
+    size_t size;
+    /**
+     * What was looked at, by its name in KMIP: `Query Extension Map`.
+     */
+    const char *subject;
+    /**
+     * The way of talking to the server: `KMIP_PROBE_TRANSPORT_TTLV_TLS` and
+     * those after it.
+     */
+    uint32_t transport;
+    /**
+     * The version of KMIP of the messages (`KMIP_VERSION_*`).
+     */
+    uint32_t version;
+    /**
+     * What KMIP says of it: `KMIP_PROBE_VERDICT_AS_STANDARD` and those after
+     * it.
+     */
+    uint32_t verdict;
+    /**
+     * What was seen, in one line.
+     */
+    const char *text;
+    /**
+     * The numbers of the requests that show it, as the report lists them.
+     */
+    kmip_u32_list evidence;
+} kmip_probe_observation;
 
 /**
  * An object the probe made, and what remains of it. The library makes it
@@ -4322,6 +4390,19 @@ const kmip_probe_finding *kmip_probe_result_finding_at(
     size_t index);
 
 /**
+ * How many things were seen of the server that no setting changes: none
+ * after a cleanup.
+ */
+size_t kmip_probe_result_observation_count(const kmip_probe_result *result);
+
+/**
+ * What was seen at `index` (from 0); null beyond the last.
+ */
+const kmip_probe_observation *kmip_probe_result_observation_at(
+    const kmip_probe_result *result,
+    size_t index);
+
+/**
  * How many objects of the probe's own the run made.
  */
 size_t kmip_probe_result_object_count(const kmip_probe_result *result);
@@ -4348,7 +4429,7 @@ const kmip_probe_lost *kmip_probe_result_lost_at(const kmip_probe_result *result
 /**
  * The profile, in the format of `docs/profiles/format.md`, which
  * `kmip_profile_load_text` reads. Null when it could not be written (the
- * run did not finish, nothing answered, the server says no version), and
+ * run did not finish, nothing answered, nothing says which product it is), and
  * after a cleanup.
  */
 const char *kmip_probe_result_profile(const kmip_probe_result *result);

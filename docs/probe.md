@@ -16,11 +16,13 @@ It decides by rules, with the same result for the same answers, and it
 
 - [Installing it](#installing-it)
 - [Running it](#running-it)
+- [What the server says it is](#what-the-server-says-it-is)
 - [What it leaves on the server](#what-it-leaves-on-the-server)
 - [Stopping a run](#stopping-a-run)
 - [If a run is cut](#if-a-run-is-cut)
 - [What the account needs](#what-the-account-needs)
 - [How each setting is measured](#how-each-setting-is-measured)
+- [What else it looks at](#what-else-it-looks-at)
 - [Reading the report](#reading-the-report)
 - [When something needs a person](#when-something-needs-a-person)
 - [Using the profile](#using-the-profile)
@@ -60,7 +62,7 @@ kmipkit-probe --host kms.example.com \
 It tries KMIP over TLS (port 5696) and over HTTPS (port 9998, path
 `/kmip`) in TTLV, JSON and XML, in KMIP 3.0, 2.1 and 2.0, and leaves out
 what the server does not answer. Against Cosmian KMS 5.30.0 it takes some
-20 seconds and 150 requests:
+20 seconds and 250 requests:
 
 ```text
 kmipkit-probe: run 3f09c2b7 against kms.example.com
@@ -75,6 +77,8 @@ kmipkit-probe: run 3f09c2b7 against kms.example.com
   text_reading           needs lenient
   unreadable_attributes  needs keep
   negotiation            needs unreadable_is_refusal
+  departs from KMIP: Attributes of an object (TTLV/TLS, KMIP 2.1): sends of a key, otherwise than KMIP 2.1 defines them: Short Unique Identifier
+  ...
   object 5193f0d9-db46-472a-a742-03249ff3a758 (kmipkit-probe-3f09c2b7-1): destroyed; the server keeps a record
 profile written to probe/cosmian-kms-5.30.0-profile.yaml
 report written to probe/cosmian-kms-5.30.0-report.md
@@ -87,8 +91,7 @@ Windows takes some two seconds to say that nobody listens there, each time
 the probe connects.
 
 The two files are named after the product: `--product` and
-`--product-version`, or else what the server says of itself (`kmip-server`
-if it says nothing). **No file that is there is written over**: if one of
+`--product-version`, or else what the server says of itself. **No file that is there is written over**: if one of
 the two is, both take a number (`cosmian-kms-5.30.0-2-report.md`), and the
 command prints the names it used. A file of `--transcript` that is there is
 refused before anything is sent.
@@ -100,7 +103,7 @@ but two settings are measured the same.
 |---|---|
 | 0 | Every setting was decided (or says why it was not probed), and nothing of the probe's own can be used. |
 | 2 | The measure is done and [something needs a person](#when-something-needs-a-person). |
-| 1 | The run could not be done or was interrupted, or an object of its own may still be usable or be left: the report says which. |
+| 1 | The run could not be done ([nothing says which product it is](#what-the-server-says-it-is), no channel answers...) or was interrupted, or an object of its own may still be usable or be left: the report says which. |
 
 To see what the library does under a run (each connection, request and
 refusal), turn on [its logs](diagnostics.md#the-librarys-logs), which carry
@@ -111,6 +114,36 @@ names:
 ```bash
 KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=probe.log kmipkit-probe --host kms.example.com ...
 ```
+
+## What the server says it is
+
+A profile is of one product at one version, so the probe first asks the
+server what it is: its *Server Name* (or its *Product Name*), its *Server
+Version* and its *Vendor Identification*, in the answer to *Query*. What the
+first answer leaves out is asked again in every other version and channel
+the server has.
+
+**What nobody says, you have to say.** KMIP requires none of it but the
+vendor, and some servers give only that. If one of the three is missing, or
+the version is not `major.minor.patch`, the probe measures nothing, makes
+nothing on the server, and ends with code 1 and what to give:
+
+```text
+kmipkit-probe: the server does not say its name (Server Name, Product Name) in any answer to Query: give it with --product
+kmipkit-probe: the server does not say its version (Server Version) in any answer to Query: give it with --product-version
+```
+
+| Missing | Give |
+|---|---|
+| The name | `--product "Acme KMS"` |
+| The version | `--product-version 8.5.0`: the one its administrator sees |
+| Who makes it | `--product-vendor "Acme Inc."`. It is not `--vendor`, which names tables KMIPKit has. |
+
+The vendor is never taken for the name of the product. What you give wins
+over what the server says, and the profile says in `source` what was given by
+hand. Such a profile has no `identifies`, because nothing in the server's
+answers could lead [the detection](profiles.md#detecting-the-profile-of-a-server)
+back to it: the program names it.
 
 ## What it leaves on the server
 
@@ -292,6 +325,7 @@ The client's certificate or credential must be allowed to do:
 | For | Operations |
 |---|---|
 | Everything, `--read-only` included | *Discover Versions*, *Query*, *Locate*, *Get*, *Get Attributes* |
+| [What else it looks at](#what-else-it-looks-at) | The operations of its table; one the account may not use is *not clear* in the report, and nothing else changes |
 | `unreadable_attributes`, and the cleanup | *Create*, *Revoke*, *Destroy* |
 | `extension_names` (`--vendor cosmian`) | Also *Create Key Pair*, *Activate*, *Certify* |
 
@@ -337,6 +371,38 @@ is why `extension_names` needs certificates. For the rest, the complete
 [verification](interop.md#verifying-a-server-completely) with the profile
 is the check that remains.
 
+## What else it looks at
+
+Settings are what a client can do about a server. After them, the probe
+looks at what a client cannot change, in each version, over the TTLV channel
+where it made its key (attributes, on every channel). None of these requests
+creates or changes anything: an operation that acts on an object is asked to
+act on one that does not exist, and the answer (*Item Not Found*, or
+*Operation Not Supported*) already tells whether the server has it.
+
+| What | The requests | Departs from KMIP when |
+|---|---|---|
+| Protocol versions | The answers to *Discover Versions* | It lists a version it does not answer in, or answers in one it does not list |
+| Each *Query Function* of the version | One *Query* for each | It is refused, or cannot be read, or lacks what KMIP requires (the operations, the object types, the vendor and *Server Information*, the random number generators, the tag and type of each extension) |
+| Several operations in one message | Two *Query* | It is not answered |
+| *Locate* by *Name* | A name no object has | It finds something |
+| *Get*, *Get Attributes*, *Get Attribute List*, *Check*, *Obtain Lease*, *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*, *Validate*, *Hash*, *RNG Retrieve*; from KMIP 2.1 *Ping* and *Get Constraints* | Each once | *Query* lists it and the server does not have it, or the other way round; or the answer cannot be read |
+| Attributes of an object | *Get Attributes* of the probe's key (not with `--read-only`) | It sends an attribute otherwise than KMIP defines it: which ones |
+
+Each has a verdict: **as KMIP says**, **departs from KMIP**, **not
+supported** (which KMIP allows) or **not clear** (a permission that is
+missing, for example). The command prints the second; the report has them
+all, with what the server said: its operations, its object types, its
+profiles.
+
+**None of it changes the exit code or the profile**: there is no setting for
+it. It is for knowing, before a program meets it, that this server's
+*Query Extension Map* cannot be read, for instance. What each operation does
+with real objects is not looked at here, nor the operations that would
+create or change something: that is what
+[the complete verification](interop.md#verifying-a-server-completely)
+measures.
+
 ## Reading the report
 
 | Outcome | Means | In the profile |
@@ -350,7 +416,8 @@ is the check that remains.
 
 The report has, in order: the result; how it compares with the profile the
 library has of that server, if it has one; the table of settings and, for
-each, what happened on each channel; the probe's own objects and what
+each, what happened on each channel; [what else it saw](#what-else-it-looks-at),
+what departs from KMIP first; the probe's own objects and what
 remains of them; and every request, numbered. The notes of the profile
 refer to those numbers: the report is its evidence, so keep both.
 
@@ -374,9 +441,6 @@ decided.
   of the channel you use and give the other on the connection that needs it
   ([three levels](profiles.md#three-levels)), or measure only your channel:
   `--transports json-https`.
-- **No profile was written.** The server does not say its name or its
-  version in `major.minor.patch`: say them with `--product` and
-  `--product-version`.
 
 ## Using the profile
 
@@ -425,7 +489,7 @@ command says so and does nothing.
 | `--timeout SECONDS` | How long to wait in each read and write. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product's [vendor tables](vendors.md), if KMIPKit has them (`cosmian`): the profile then has `vendor`, and `extension_names` is measured. |
-| `--product NAME`, `--product-version X.Y.Z` | What the profile says the product is, instead of what the server says. |
+| `--product NAME`, `--product-version X.Y.Z`, `--product-vendor NAME` | What the profile says the product is, instead of what the server says. Required when [the server does not say it](#what-the-server-says-it-is). |
 | `--read-only` | Send nothing that creates or changes anything. |
 | `--out DIR` | Where the files go, never over one that is there. Default: the current directory. |
 | `--cleanup`, `--run ID` | [Finish a run that was cut](#if-a-run-is-cut). Without `--cleanup`, `--run` sets the identifier of this run. Not with `--replay` or `--transcript`. |
@@ -484,7 +548,7 @@ kmipkit-probe = { version = "0.1", default-features = false }
 ```rust,ignore
 // Ignored by the check of the examples: it builds without `kmipkit-probe`.
 use kmipkit::transport::tls::TlsConfig;
-use kmipkit_probe::{Exit, Options};
+use kmipkit_probe::{Exit, Options, Verdict};
 
 let mut options = Options::new("kms.example.com");
 options.tls = TlsConfig::new()
@@ -495,6 +559,11 @@ options.ledger = Some("kmipkit-probe.ledger".into());
 let probe = kmipkit_probe::run(&options);
 for finding in &probe.findings {
     println!("{}: {}", finding.setting, finding.outcome.describe());
+}
+for seen in &probe.observations {
+    if seen.verdict == Verdict::Deviates {
+        println!("departs from KMIP: {}", seen.describe());
+    }
 }
 if let Some(profile) = &probe.profile {
     std::fs::write("profile.yaml", profile)?;
@@ -508,7 +577,9 @@ if probe.exit != Exit::Done {
 ```
 
 `run` never fails: what went wrong is in `exit`
-([the exit codes of the command](#running-it)) and `problems`. To finish a
+([the exit codes of the command](#running-it)) and `problems`. For a server
+that does not say what it is, set `product`, `product_version` and
+`product_vendor`. To finish a
 run that was killed, call `kmipkit_probe::cleanup_run` with the same options
 and the same `ledger`: it destroys what the ledger lists, and writes in it
 when nothing is left. The reference is `cargo doc -p kmipkit-probe --open`,
@@ -519,7 +590,7 @@ in a clone.
 The profile is for programs, and its format is settled
 ([`format: 1`](profiles/format.md)). So are the exit codes and the names of
 the settings and their values. The report, what the command prints and the
-words of a finding are for people, and change between versions; so do the
+words of a finding or of an observation are for people, and change between versions; so do the
 requests of a run and their numbers, so a transcript may play back only with
 the version that recorded it. A later version may measure more settings.
 

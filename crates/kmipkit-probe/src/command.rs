@@ -108,6 +108,13 @@ fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
     for finding in &probe.findings {
         say!("  {:<22} {}", finding.setting, finding.outcome.describe());
     }
+    // What departs from KMIP and no setting changes: the rest is in the
+    // report.
+    for seen in &probe.observations {
+        if seen.verdict == crate::Verdict::Deviates {
+            say!("  departs from KMIP: {}", seen.describe());
+        }
+    }
     for checked in &probe.objects {
         say!(
             "  object {} ({}): {}",

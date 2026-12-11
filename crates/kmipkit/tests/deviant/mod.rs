@@ -285,19 +285,28 @@ impl Deviant {
     /// The server of a scenario of the probe
     /// (`crates/kmipkit-probe/tests/scenarios`), from its line `server`:
     /// the deviations, then `lose-create` if the answer to the first
-    /// *Create* is to be lost, and `left` if a run was killed there before.
-    /// It says it is Cosmian KMS 5.30.0, and has two keys that are not of
+    /// *Create* is to be lost, `left` if a run was killed there before, and
+    /// `vendor-only` or `anonymous` if it says of itself who makes it and
+    /// nothing else, or nothing at all.
+    /// It says otherwise that it is Cosmian KMS 5.30.0, and has two keys that are not of
     /// the run, one with the name of another run's. `None`: not such a
     /// line.
     pub fn scenario(certificates: &Certificates, line: &str) -> Option<Scenario> {
         let mut words = line.split_whitespace();
         let deviations = Deviation::parse(words.next()?)?;
         let words: Vec<&str> = words.collect();
-        if words.iter().any(|w| !["lose-create", "left"].contains(w)) {
+        let known = ["lose-create", "left", "vendor-only", "anonymous"];
+        if words.iter().any(|word| !known.contains(word)) {
             return None;
         }
         let server = Deviant::start(certificates, &deviations);
-        server.state().identity("cosmian", "Cosmian KMS", "5.30.0");
+        if words.contains(&"anonymous") {
+            server.state().identity("", "", "");
+        } else if words.contains(&"vendor-only") {
+            server.state().identity("Acme Inc.", "", "");
+        } else {
+            server.state().identity("cosmian", "Cosmian KMS", "5.30.0");
+        }
         server.create(certificates, &["backups", "kmipkit-probe-ffffffff-1"]);
         let before = server.state().live();
         if words.contains(&"left") {

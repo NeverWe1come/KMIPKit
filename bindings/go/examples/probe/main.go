@@ -10,10 +10,12 @@
 // The server is the one KMIP_HOST, KMIP_PORT... name, and the same over
 // HTTPS at KMIP_HTTPS_PORT (9998 if not set). KMIP_PROBE_VENDOR names the
 // vendor tables of the product (cosmian), KMIP_PROBE_READ_ONLY makes it
-// send nothing that creates an object. It writes profile.yaml and report.md
-// here, and while it runs the ledger kmipkit-probe.ledger, which it removes
-// when nothing is left; if the program is killed, kmipkit.ProbeCleanup reads
-// it.
+// send nothing that creates an object. KMIP_PROBE_PRODUCT,
+// KMIP_PROBE_PRODUCT_VERSION and KMIP_PROBE_PRODUCT_VENDOR say what a server
+// does not say of itself: without them such a run fails. It writes
+// profile.yaml and report.md here, and while it runs the ledger
+// kmipkit-probe.ledger, which it removes when nothing is left; if the program
+// is killed, kmipkit.ProbeCleanup reads it.
 package main
 
 import (
@@ -35,11 +37,14 @@ func options() (*kmipkit.ProbeOptions, error) {
 	// are the probe's own: it uses both, and it tries every setting itself.
 	connection := common.StandardOptions()
 	options := &kmipkit.ProbeOptions{
-		Connection: connection,
-		TLSPort:    connection.Port,
-		Vendor:     common.Variable("KMIP_PROBE_VENDOR"),
-		ReadOnly:   common.Variable("KMIP_PROBE_READ_ONLY") != "",
-		Ledger:     ledger,
+		Connection:     connection,
+		TLSPort:        connection.Port,
+		Vendor:         common.Variable("KMIP_PROBE_VENDOR"),
+		Product:        common.Variable("KMIP_PROBE_PRODUCT"),
+		ProductVersion: common.Variable("KMIP_PROBE_PRODUCT_VERSION"),
+		ProductVendor:  common.Variable("KMIP_PROBE_PRODUCT_VENDOR"),
+		ReadOnly:       common.Variable("KMIP_PROBE_READ_ONLY") != "",
+		Ledger:         ledger,
 	}
 	connection.Port = 0
 	connection.Trace = nil
@@ -70,6 +75,11 @@ func probe() (kmipkit.ProbeExit, error) {
 	for _, found := range result.Findings {
 		if found.Outcome == kmipkit.ProbeOutcomeNeeds {
 			fmt.Printf("  %s: %s\n", found.Setting, found.Value)
+		}
+	}
+	for _, seen := range result.Observations {
+		if seen.Verdict == kmipkit.ProbeVerdictDeviates {
+			fmt.Printf("  departs from KMIP: %s (KMIP %s): %s\n", seen.Subject, seen.Version, seen.Text)
 		}
 	}
 	for _, object := range result.Objects {

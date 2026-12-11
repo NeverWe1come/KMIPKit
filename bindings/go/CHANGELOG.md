@@ -18,6 +18,25 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- The probe also looks at what no setting changes, and says what departs
+  from KMIP: `ProbeResult.Observations`, with `ProbeObservation` and `ProbeVerdict`. Each *Query
+  Function*, the operations the server lists against those it has, its
+  versions, several operations in one message, the attributes it writes
+  otherwise. It creates and changes nothing, and does not change how a run
+  ends.
+- `ProbeOptions.ProductVendor`: who makes the product, for a
+  server that does not say it.
+
+### Changed
+
+- The probe measures nothing of a server that does not say its name, its
+  version (`major.minor.patch`) or its vendor until they are given: the run
+  fails at once and says which option gives each. Before, it took the
+  vendor's name for the product's, and a missing version ended the run with
+  code 2 after measuring.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

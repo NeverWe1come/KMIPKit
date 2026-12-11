@@ -1,0 +1,107 @@
+server readable-attributes vendor-only
+product Acme KMS
+product-version 8.5.0
+product-vendor Acme Incorporated
+expect
+exit	0
+stopped	no
+run	ab12cd34
+identity	Acme Inc.			
+finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#16, #17, #18, #19), hexadecimal works (#16, #18, #20, #21) / JSON/HTTPS 2.0: standard works; by_name works (#45, #46, #47, #48), hexadecimal works (#45, #47, #49, #50) / XML/HTTPS 2.1: standard works; by_name works (#16, #18, #74, #75), hexadecimal works (#16, #18, #76, #77) / XML/HTTPS 2.0: standard works; by_name works (#45, #47, #91, #92), hexadecimal works (#45, #47, #93, #94)
+finding	enumeration_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#22, #23, #24, #25, #26, #27), hexadecimal works (#22, #24, #26, #28, #29, #30) / JSON/HTTPS 2.0: standard works; by_name works (#51, #52, #53, #54, #55, #56), hexadecimal works (#51, #53, #55, #57, #58, #59) / XML/HTTPS 2.1: standard works; by_name works (#22, #24, #26, #78, #79, #80), hexadecimal works (#22, #24, #26, #81, #82, #83) / XML/HTTPS 2.0: standard works; by_name works (#51, #53, #55, #95, #96, #97), hexadecimal works (#51, #53, #55, #98, #99, #100)
+finding	mask_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#31, #32, #33, #34), number works (#31, #33, #35, #36) / JSON/HTTPS 2.0: standard works; by_name works (#60, #61, #62, #63), number works (#60, #62, #64, #65) / XML/HTTPS 2.1: standard works; by_name works (#31, #33, #84, #85), number works (#31, #33, #86, #87) / XML/HTTPS 2.0: standard works; by_name works (#60, #62, #101, #102), number works (#60, #62, #103, #104)
+finding	extension_names	5		no vendor was named (--vendor)	not probed: no vendor was named (--vendor)		
+finding	json_numbers	1			standard works		JSON/HTTPS 2.1: standard works; number works (#37, #38), hexadecimal works (#37, #39) / JSON/HTTPS 2.0: standard works; number works (#66, #67), hexadecimal works (#66, #68)
+finding	json_date_times	1			standard works		JSON/HTTPS 2.1: standard works; text works (#40, #41), hexadecimal works (#40, #42) / JSON/HTTPS 2.0: standard works; text works (#69, #70), hexadecimal works (#69, #71)
+finding	structure_types	1			standard works		JSON/HTTPS 2.1: standard works; omitted works (#16, #17, #18, #19), written works (#16, #18, #43, #44) / JSON/HTTPS 2.0: standard works; omitted works (#45, #46, #47, #48), written works (#45, #47, #72, #73) / XML/HTTPS 2.1: standard works; omitted works (#16, #18, #74, #75), written works (#16, #18, #88, #89) / XML/HTTPS 2.0: standard works; omitted works (#45, #47, #91, #92), written works (#45, #47, #105, #106)
+finding	xml_namespace	1			standard works		XML/HTTPS 2.1: standard works; omitted works (#18, #75), written works (#18, #90) / XML/HTTPS 2.0: standard works; omitted works (#47, #92), written works (#47, #107)
+finding	text_reading	4			not observed		
+finding	unreadable_attributes	4			not observed	108,109,110,111,112,113,114,115	TTLV/TLS 2.1: read (#108: done) / TTLV/TLS 2.0: read (#109: done) / TTLV/HTTPS 2.1: read (#110: done) / TTLV/HTTPS 2.0: read (#111: done) / JSON/HTTPS 2.1: read (#112: done) / JSON/HTTPS 2.0: read (#113: done) / XML/HTTPS 2.1: read (#114: done) / XML/HTTPS 2.0: read (#115: done)
+finding	negotiation	1			standard works	1,2,3,4,5,6,7,8,9,10,11,12	TTLV/TLS 3.0: refused: Invalid Message (cannot read the request) (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / TTLV/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#4) / TTLV/HTTPS 2.1: done (#5); it lists 2.1, 2.0 / TTLV/HTTPS 2.0: done (#6); it lists 2.1, 2.0 / JSON/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#7) / JSON/HTTPS 2.1: done (#8); it lists 2.1, 2.0 / JSON/HTTPS 2.0: done (#9); it lists 2.1, 2.0 / XML/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#10) / XML/HTTPS 2.1: done (#11); it lists 2.1, 2.0 / XML/HTTPS 2.0: done (#12); it lists 2.1, 2.0
+observation	Protocol versions	1	2.1	1	2	lists 2.1, 2.0
+observation	Protocol versions	2	2.1	1	5	lists 2.1, 2.0
+observation	Protocol versions	3	2.1	1	8	lists 2.1, 2.0
+observation	Protocol versions	4	2.1	1	11	lists 2.1, 2.0
+observation	Query Operations	2	2.1	1	116	16 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	2	2.1	1	117	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	2	2.1	1	118	Vendor Identification "Acme Inc."
+observation	Query Application Namespaces	2	2.1	1	119	nothing
+observation	Query Extension List	2	2.1	1	120	nothing
+observation	Query Extension Map	2	2.1	1	121	nothing
+observation	Query Attestation Types	2	2.1	1	122	nothing
+observation	Query RNGs	2	2.1	1	123	Unspecified
+observation	Query Validations	2	2.1	1	124	nothing
+observation	Query Profiles	2	2.1	1	125	nothing
+observation	Query Capabilities	2	2.1	1	126	nothing
+observation	Query Client Registration Methods	2	2.1	1	127	nothing
+observation	Query Defaults Information	2	2.1	1	128	nothing
+observation	Query Storage Protection Masks	2	2.1	1	129	nothing
+observation	Several operations in one message	2	2.1	1	130	both were answered
+observation	Locate by Name	2	2.1	1	131	a name no object has finds nothing
+observation	Get	2	2.1	1	132	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	2	2.1	1	133	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	2	2.1	3	134	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	2	2.1	3	135	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	2	2.1	3	136	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	2	2.1	1	137	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	2	2.1	1	138	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	2	2.1	3	139	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	2	2.1	3	140	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	2	2.1	3	141	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	2	2.1	3	142	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	2	2.1	3	143	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	2	2.1	3	144	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	2	2.1	3	145	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Ping	2	2.1	3	146	refused: Operation Not Supported (Ping is not supported)
+observation	Get Constraints	2	2.1	3	147	refused: Operation Not Supported (Get Constraints is not supported)
+observation	Query Operations	2	2.0	1	148	16 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	2	2.0	1	149	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	2	2.0	1	150	Vendor Identification "Acme Inc."
+observation	Query Application Namespaces	2	2.0	1	151	nothing
+observation	Query Extension List	2	2.0	1	152	nothing
+observation	Query Extension Map	2	2.0	1	153	nothing
+observation	Query Attestation Types	2	2.0	1	154	nothing
+observation	Query RNGs	2	2.0	1	155	Unspecified
+observation	Query Validations	2	2.0	1	156	nothing
+observation	Query Profiles	2	2.0	1	157	nothing
+observation	Query Capabilities	2	2.0	1	158	nothing
+observation	Query Client Registration Methods	2	2.0	1	159	nothing
+observation	Query Defaults Information	2	2.0	1	160	nothing
+observation	Query Storage Protection Masks	2	2.0	1	161	nothing
+observation	Several operations in one message	2	2.0	1	162	both were answered
+observation	Locate by Name	2	2.0	1	163	a name no object has finds nothing
+observation	Get	2	2.0	1	164	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	2	2.0	1	165	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	2	2.0	3	166	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	2	2.0	3	167	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	2	2.0	3	168	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	2	2.0	1	169	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	2	2.0	1	170	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	2	2.0	3	171	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	2	2.0	3	172	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	2	2.0	3	173	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	2	2.0	3	174	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	2	2.0	3	175	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	2	2.0	3	176	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	2	2.0	3	177	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Attributes of an object	1	2.1	1	108	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	1	2.0	1	109	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	2	2.1	1	110	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	2	2.0	1	111	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	3	2.1	1	112	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	3	2.0	1	113	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	4	2.1	1	114	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	4	2.0	1	115	every attribute of a key is as KMIP defines it
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	1	the server knows nothing of it	destroyed (#178)
+server	untouched 0 0 Check,Create,Decrypt,Destroy,DiscoverVersions,Encrypt,Get,GetAttributeList,GetAttributes,GetConstraints,Hash,Locate,Mac,MacVerify,ObtainLease,Ping,Query,RngRetrieve,Sign,SignatureVerify,Validate
+profile
+# The profile of Acme KMS, measured by kmipkit-probe X.Y.Z (run ab12cd34, 2026-12-10):
+# what a connection to it needs beyond KMIP, setting by setting, with why.
+# The report of the run lists every request it names.
+# The format is docs/profiles/format.md.
+format: 1
+product: "Acme KMS"
+versions: ["8.5.0"]
+source: >-
+  kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: TTLV/TLS (KMIP 2.1, 2.0), TTLV/HTTPS (KMIP 2.1, 2.0), JSON/HTTPS (KMIP 2.1, 2.0), XML/HTTPS (KMIP 2.1, 2.0); its report lists every request; given by hand: the product (Acme KMS), its version (8.5.0), its vendor (Acme Incorporated)
+settings: []

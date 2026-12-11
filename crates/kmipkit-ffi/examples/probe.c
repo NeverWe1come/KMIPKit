@@ -9,7 +9,9 @@
  * The server is the one KMIP_HOST, KMIP_PORT... name, and the same over
  * HTTPS at KMIP_HTTPS_PORT (9998 if not set). KMIP_PROBE_VENDOR names the
  * vendor tables of the product (cosmian), KMIP_PROBE_READ_ONLY makes it
- * send nothing that creates an object. It writes profile.yaml and report.md
+ * send nothing that creates an object. KMIP_PROBE_PRODUCT,
+ * KMIP_PROBE_PRODUCT_VERSION and KMIP_PROBE_PRODUCT_VENDOR say what a server
+ * does not say of itself: without them such a run fails. It writes profile.yaml and report.md
  * here, and while it runs the ledger kmipkit-probe.ledger, which it removes
  * when nothing is left; if the program is killed, kmip_probe_cleanup reads
  * it.
@@ -55,6 +57,9 @@ int main(void)
         options.https_port = (uint16_t)strtoul(port, NULL, 10);
     }
     options.vendor = common_variable("KMIP_PROBE_VENDOR");
+    options.product = common_variable("KMIP_PROBE_PRODUCT");
+    options.product_version = common_variable("KMIP_PROBE_PRODUCT_VERSION");
+    options.product_vendor = common_variable("KMIP_PROBE_PRODUCT_VENDOR");
     options.read_only = common_variable("KMIP_PROBE_READ_ONLY") != NULL;
     options.ledger = "kmipkit-probe.ledger";
     stop = kmip_probe_stop_new();
@@ -75,6 +80,13 @@ int main(void)
         const kmip_probe_finding *found = kmip_probe_result_finding_at(result, i);
         if (found->outcome == KMIP_PROBE_OUTCOME_NEEDS) {
             printf("  %s: %s\n", found->setting, found->value);
+        }
+    }
+    for (size_t i = 0; i < kmip_probe_result_observation_count(result); i++) {
+        const kmip_probe_observation *seen = kmip_probe_result_observation_at(result, i);
+        if (seen->verdict == KMIP_PROBE_VERDICT_DEVIATES) {
+            printf("  departs from KMIP: %s (KMIP %s): %s\n", seen->subject,
+                   kmip_version_name(seen->version), seen->text);
         }
     }
     for (size_t i = 0; i < kmip_probe_result_object_count(result); i++) {

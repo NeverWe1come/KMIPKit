@@ -426,7 +426,8 @@ final class Structs {
         ADDRESS.withName("replay"),
         ADDRESS.withName("progress"),
         ADDRESS.withName("progress_user"),
-        ADDRESS.withName("stop"));
+        ADDRESS.withName("stop"),
+        ADDRESS.withName("product_vendor"));
 
     /**
      * What was found for one setting. The library makes it and it lives as
@@ -441,6 +442,22 @@ final class Structs {
         ADDRESS.withName("text"),
         Structs.KMIP_U32_LIST.withName("evidence"),
         Structs.KMIP_TEXT_LIST.withName("details"));
+
+    /**
+     * Something seen of the server that no setting changes: what it answers to
+     * a <em>Query Function</em>, whether it has an operation it lists, which
+     * attributes it sends otherwise than KMIP defines them. The library makes it
+     * and it lives as long as its result; a later release may add fields at its
+     * end.
+     */
+    static final StructLayout KMIP_PROBE_OBSERVATION = Layouts.struct("kmip_probe_observation",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("subject"),
+        JAVA_INT.withName("transport"),
+        JAVA_INT.withName("version"),
+        JAVA_INT.withName("verdict"),
+        ADDRESS.withName("text"),
+        Structs.KMIP_U32_LIST.withName("evidence"));
 
     /**
      * An object the probe made, and what remains of it. The library makes it

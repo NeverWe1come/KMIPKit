@@ -34,7 +34,14 @@ from typing import Any, TypeVar
 from . import _convert, _ffi, _library
 from ._values import number, set_field
 from .client import Options, _path, options_to_c
-from .constants import ProbeExit, ProbeOutcome, ProbeRemains, ProbeTransport
+from .constants import (
+    ProbeExit,
+    ProbeOutcome,
+    ProbeRemains,
+    ProbeTransport,
+    ProbeVerdict,
+    Version,
+)
 from .errors import KmipError, check
 
 _T = TypeVar("_T")
@@ -96,8 +103,14 @@ class ProbeOptions:
         vendor: The vendor tables of the product (`"cosmian"`):
             `extension_names` is measured with them. None: it is not.
         product: The product's name in the profile. None: what the server
-            says it is.
-        product_version: Its version in the profile. None: the server's.
+            says it is. If the server does not say it, the run measures
+            nothing without this: `ProbeExit.FAILED`, and
+            `ProbeResult.problems` says what to give.
+        product_version: Its version in the profile. None: the server's,
+            and required in the same way if it gives none.
+        product_vendor: Who makes it. None: the *Vendor Identification* the
+            server gives, and required in the same way if it gives none. It
+            is not `vendor`, which names tables of the library.
         run: The identifier of the run, in the names of its objects
             (`kmipkit-probe-<run>-<n>`): letters and digits, at most 32.
             None: a new one. `cleanup` takes that of the run to clean up.
@@ -127,6 +140,7 @@ class ProbeOptions:
     vendor: str | None = None
     product: str | None = None
     product_version: str | None = None
+    product_vendor: str | None = None
     run: str | None = None
     date: str | None = None
     ledger: str | os.PathLike[str] | None = None
@@ -160,6 +174,30 @@ class ProbeFinding:
     text: str
     evidence: tuple[int, ...]
     details: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProbeObservation:
+    """Something seen of the server that no setting changes: what it answers
+    to a *Query Function*, whether it has an operation it lists, which
+    attributes it sends otherwise than KMIP defines them.
+
+    Attributes:
+        subject: What was looked at, by its name in KMIP: `Query Extension
+            Map`.
+        transport: The way of talking to the server.
+        version: The version of KMIP of the messages.
+        verdict: What KMIP says of it (`ProbeVerdict`).
+        text: What was seen, in one line.
+        evidence: The numbers of the requests that show it in the report.
+    """
+
+    subject: str
+    transport: ProbeTransport | int
+    version: Version | int
+    verdict: ProbeVerdict | int
+    text: str
+    evidence: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -216,6 +254,8 @@ class ProbeResult:
         product_name: The *Product Name* it gave, or None.
         server_version: The *Server Version* it gave, or None.
         findings: What was found for each setting; none after a cleanup.
+        observations: What was seen of the server that no setting changes;
+            none after a cleanup.
         objects: Each object of the run, and what remains of it.
         lost: Where the probe cannot say whether an object is there.
         profile: The profile, as text: for a file, or for
@@ -235,6 +275,7 @@ class ProbeResult:
     product_name: str | None
     server_version: str | None
     findings: tuple[ProbeFinding, ...]
+    observations: tuple[ProbeObservation, ...]
     objects: tuple[ProbeObject, ...]
     lost: tuple[ProbeLost, ...]
     profile: str | None
@@ -457,7 +498,7 @@ def _options_to_c(options: ProbeOptions, stop: ProbeStop, keep: _convert.Keep) -
         transports = [number(t, c_uint32, "ProbeOptions.transports") for t in options.transports]
         c.transports.items = keep.array(c_uint32, transports)
         c.transports.count = len(transports)
-    for name in ("vendor", "product", "product_version", "run", "date", "replay"):
+    for name in ("vendor", "product", "product_version", "product_vendor", "run", "date", "replay"):
         value = getattr(options, name)
         if value is not None:
             setattr(c, name, keep.text(value, f"ProbeOptions.{name}"))
@@ -500,6 +541,7 @@ def _read(handle: int) -> ProbeResult:
 
     problems = each(lib.kmip_probe_result_problem_count, lib.kmip_probe_result_problem_at)
     findings = each(lib.kmip_probe_result_finding_count, lib.kmip_probe_result_finding_at)
+    seen = each(lib.kmip_probe_result_observation_count, lib.kmip_probe_result_observation_at)
     objects = each(lib.kmip_probe_result_object_count, lib.kmip_probe_result_object_at)
     lost = each(lib.kmip_probe_result_lost_count, lib.kmip_probe_result_lost_at)
 
@@ -513,6 +555,7 @@ def _read(handle: int) -> ProbeResult:
         product_name=_text(lib.kmip_probe_result_product_name(handle)),
         server_version=_text(lib.kmip_probe_result_server_version(handle)),
         findings=tuple(_finding(found.contents) for found in findings),
+        observations=tuple(_observation(each_seen.contents) for each_seen in seen),
         objects=tuple(_object(made.contents) for made in objects),
         lost=tuple(_lost(missing.contents) for missing in lost),
         profile=_text(lib.kmip_probe_result_profile(handle)),
@@ -531,6 +574,17 @@ def _finding(c: Any) -> ProbeFinding:
         text=_words(c.text),
         evidence=tuple(c.evidence.items[i] for i in range(c.evidence.count)),
         details=tuple(_words(c.details.items[i]) for i in range(c.details.count)),
+    )
+
+
+def _observation(c: Any) -> ProbeObservation:
+    return ProbeObservation(
+        subject=_words(c.subject),
+        transport=_member(ProbeTransport, c.transport),
+        version=_member(Version, c.version),
+        verdict=_member(ProbeVerdict, c.verdict),
+        text=_words(c.text),
+        evidence=tuple(c.evidence.items[i] for i in range(c.evidence.count)),
     )
 
 
@@ -557,12 +611,14 @@ __all__ = [
     "ProbeInterrupted",
     "ProbeLost",
     "ProbeObject",
+    "ProbeObservation",
     "ProbeOptions",
     "ProbeOutcome",
     "ProbeRemains",
     "ProbeResult",
     "ProbeStop",
     "ProbeTransport",
+    "ProbeVerdict",
     "cleanup",
     "command",
     "main",

@@ -439,4 +439,25 @@ public final class Abi {
      */
     public static final int PROBE_REMAINS_LEFT = 4;
 
+    /**
+     * What was seen is as KMIP says.
+     */
+    public static final int PROBE_VERDICT_AS_STANDARD = 1;
+
+    /**
+     * It departs from KMIP, and no setting changes it.
+     */
+    public static final int PROBE_VERDICT_DEVIATES = 2;
+
+    /**
+     * The server does not have it and says so, as KMIP allows.
+     */
+    public static final int PROBE_VERDICT_NOT_SUPPORTED = 3;
+
+    /**
+     * The answer does not tell: a permission that is missing, a connection
+     * that failed.
+     */
+    public static final int PROBE_VERDICT_UNCLEAR = 4;
+
 }

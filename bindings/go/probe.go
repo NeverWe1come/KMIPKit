@@ -90,6 +90,23 @@ const (
 	ProbeRemainsLeft ProbeRemains = C.KMIP_PROBE_REMAINS_LEFT
 )
 
+// ProbeVerdict is what KMIP says of something the probe saw of the server.
+type ProbeVerdict uint32
+
+// The verdicts.
+const (
+	// ProbeVerdictAsStandard: it is as KMIP says.
+	ProbeVerdictAsStandard ProbeVerdict = C.KMIP_PROBE_VERDICT_AS_STANDARD
+	// ProbeVerdictDeviates: it departs from KMIP, and no setting changes it.
+	ProbeVerdictDeviates ProbeVerdict = C.KMIP_PROBE_VERDICT_DEVIATES
+	// ProbeVerdictNotSupported: the server does not have it and says so, as
+	// KMIP allows.
+	ProbeVerdictNotSupported ProbeVerdict = C.KMIP_PROBE_VERDICT_NOT_SUPPORTED
+	// ProbeVerdictUnclear: the answer does not tell. A permission that is
+	// missing, a connection that failed.
+	ProbeVerdictUnclear ProbeVerdict = C.KMIP_PROBE_VERDICT_UNCLEAR
+)
+
 // ProbeOptions is what a run of the probe is told. Only Connection is
 // required: what is its zero value is the default.
 type ProbeOptions struct {
@@ -111,10 +128,16 @@ type ProbeOptions struct {
 	// extension_names is measured with them. "": it is not.
 	Vendor string
 	// Product is the product's name in the profile. "": what the server
-	// says it is.
+	// says it is. If the server does not say it, the run measures nothing
+	// without this: ProbeExitFailed, and Problems says what to give.
 	Product string
-	// ProductVersion is its version in the profile. "": the server's.
+	// ProductVersion is its version in the profile. "": the server's, and
+	// required in the same way if it gives none.
 	ProductVersion string
+	// ProductVendor is who makes it. "": the Vendor Identification the
+	// server gives, and required in the same way if it gives none. It is not
+	// Vendor, which names tables of the library.
+	ProductVendor string
 	// Run is the identifier of the run, in the names of its objects
 	// (kmipkit-probe-<run>-<n>): letters and digits, at most 32. "": a new
 	// one. ProbeCleanup takes that of the run to clean up.
@@ -160,6 +183,25 @@ type ProbeFinding struct {
 	Evidence []uint32
 	// Details is what was found on each transport and version.
 	Details []string
+}
+
+// ProbeObservation is something seen of the server that no setting changes:
+// what it answers to a Query Function, whether it has an operation it lists,
+// which attributes it sends otherwise than KMIP defines them.
+type ProbeObservation struct {
+	// Subject is what was looked at, by its name in KMIP: "Query Extension
+	// Map".
+	Subject string
+	// Transport is the way of talking to the server.
+	Transport ProbeTransport
+	// Version is the version of KMIP of the messages.
+	Version Version
+	// Verdict is what KMIP says of it.
+	Verdict ProbeVerdict
+	// Text is what was seen, in one line.
+	Text string
+	// Evidence is the numbers of the requests that show it in the report.
+	Evidence []uint32
 }
 
 // ProbeObject is an object the probe made, and what remains of it.
@@ -209,6 +251,9 @@ type ProbeResult struct {
 	ServerVersion        string
 	// Findings is what was found for each setting; none after a cleanup.
 	Findings []ProbeFinding
+	// Observations is what was seen of the server that no setting changes;
+	// none after a cleanup.
+	Observations []ProbeObservation
 	// Objects is each object of the run, and what remains of it.
 	Objects []ProbeObject
 	// Lost is where the probe cannot say whether an object is there.
@@ -363,6 +408,7 @@ func (r *probeRun) call(options *ProbeOptions, f func(*C.kmip_probe_options,
 	c.vendor = a.cTextOrNil(options.Vendor)
 	c.product = a.cTextOrNil(options.Product)
 	c.product_version = a.cTextOrNil(options.ProductVersion)
+	c.product_vendor = a.cTextOrNil(options.ProductVendor)
 	c.run = a.cTextOrNil(options.Run)
 	c.date = a.cTextOrNil(options.Date)
 	c.ledger = a.cTextOrNil(options.Ledger)
@@ -433,6 +479,17 @@ func readProbe(found *C.kmip_probe_result) *ProbeResult {
 			Text:     goText(finding.text),
 			Evidence: probeEvidence(finding.evidence),
 			Details:  getTexts(finding.details),
+		})
+	}
+	for index := range C.kmip_probe_result_observation_count(found) {
+		seen := C.kmip_probe_result_observation_at(found, index)
+		result.Observations = append(result.Observations, ProbeObservation{
+			Subject:   goText(seen.subject),
+			Transport: ProbeTransport(seen.transport),
+			Version:   Version(seen.version),
+			Verdict:   ProbeVerdict(seen.verdict),
+			Text:      goText(seen.text),
+			Evidence:  probeEvidence(seen.evidence),
 		})
 	}
 	for index := range C.kmip_probe_result_object_count(found) {

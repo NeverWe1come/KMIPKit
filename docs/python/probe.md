@@ -84,7 +84,7 @@ that was stopped are results: `result.exit` says how it ended and
 | `tls_port`, `https_port` | The ports of KMIP over TLS and over HTTPS. | 5696, 9998 |
 | `transports` | Which ways of talking to the server to measure: `ProbeTransport.TTLV_TLS`, `ProbeTransport.TTLV_HTTPS`, `ProbeTransport.JSON_HTTPS`, `ProbeTransport.XML_HTTPS`. Keep one in TTLV: JSON and XML are compared with it. | The four. |
 | `vendor` | The [vendor tables](../vendors.md) of the product, `"cosmian"`. | None, and `extension_names` is not measured. |
-| `product`, `product_version` | What the profile says the product is. | What the server says. |
+| `product`, `product_version`, `product_vendor` | What the profile says the product is, its version and who makes it. | What the server says. [If it does not say it](../probe.md#what-the-server-says-it-is), the run measures nothing and ends with `ProbeExit.FAILED`. |
 | `run` | The identifier of the run, in the names of its objects: letters and digits, at most 32. | A new one. |
 | `date` | The date of the notes of the profile, `YYYY-MM-DD`. | Today, in UTC. |
 | `ledger` | The file that lists the run's objects as it goes ([below](#if-the-process-ends-in-the-middle)). | None. |
@@ -106,6 +106,7 @@ A frozen dataclass, as those inside it: copies, with nothing to close.
 | `problems` | Why it did not end with `DONE`. |
 | `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server said of itself, or `None`. |
 | `findings` | A `ProbeFinding` for each setting. |
+| `observations` | A `ProbeObservation` for each thing it saw that no setting changes. |
 | `objects` | A `ProbeObject` for each object it made. |
 | `lost` | A `ProbeLost` where it cannot know whether an object is there: `names` and `why`. |
 | `profile` | The profile, as text; `None` if it could not be written. |
@@ -126,6 +127,19 @@ version):
 | `ProbeOutcome.NOT_OBSERVED` | No answer needed the setting. |
 | `ProbeOutcome.NOT_PROBED` | Not measured: `why`. |
 | `ProbeOutcome.CONFLICT` | One transport or version needs what another refuses: `why`. |
+
+`ProbeObservation` is [something else it
+looked at](../probe.md#what-else-it-looks-at): the `subject` by its name in
+KMIP (`Query Extension Map`), the `transport` and the `version` it was seen
+in, what was seen in `text`, the requests that show it in `evidence`, and the
+`verdict`, a `ProbeVerdict`:
+
+| `verdict` | Means |
+|---|---|
+| `AS_STANDARD` | It is as KMIP says. |
+| `DEVIATES` | It departs from KMIP, and no setting changes it. |
+| `NOT_SUPPORTED` | The server does not have it and says so, as KMIP allows. |
+| `UNCLEAR` | The answer does not tell. |
 
 `ProbeObject` has the `unique_identifier`, the `name` and the `kind` of the
 object, what the server answered to *Destroy* (`destroyed`), and what

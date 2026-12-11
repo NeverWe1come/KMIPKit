@@ -54,7 +54,7 @@ use std::sync::{Arc, Mutex};
 
 use kmipkit::Secret;
 use kmipkit::Version;
-use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::attributes::{Attribute, RngParameters};
 use kmipkit::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
 };
@@ -72,8 +72,8 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec::{
-    BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, Operation,
-    QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, State, Tag,
+    BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, ObjectType, Operation,
+    QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, RngAlgorithm, State, Tag,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, TagId, Ttlv, Value};
@@ -871,6 +871,26 @@ impl FakeServer {
             .into_iter()
             .map(Into::into)
             .collect();
+        }
+        if asked(QueryFunction::QueryObjects) {
+            response.object_types = vec![
+                ObjectType::SymmetricKey.into(),
+                ObjectType::PublicKey.into(),
+                ObjectType::PrivateKey.into(),
+                ObjectType::Certificate.into(),
+            ];
+        }
+        if asked(QueryFunction::QueryRNGs) {
+            response.rng_parameters = vec![RngParameters {
+                rng_algorithm: RngAlgorithm::Unspecified.into(),
+                cryptographic_algorithm: None,
+                cryptographic_length: None,
+                hashing_algorithm: None,
+                drbg_algorithm: None,
+                recommended_curve: None,
+                fips186_variation: None,
+                prediction_resistance: None,
+            }];
         }
         if asked(QueryFunction::QueryServerInformation) {
             response.vendor_identification = self.vendor_identification.clone();

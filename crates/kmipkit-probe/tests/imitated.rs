@@ -25,7 +25,7 @@ use certificates::Certificates;
 use deviant::{Deviant, Deviation, Fault};
 use kmipkit::spec::Operation;
 use kmipkit::transport::tls::TlsConfig;
-use kmipkit_probe::{Exit, Options, Outcome, Probe, Progress, Remains};
+use kmipkit_probe::{Exit, Options, Outcome, Probe, Progress, Remains, Verdict};
 
 /// Where the server listens. Not `localhost`: Windows tries `::1` first,
 /// where nothing listens, and takes two seconds to say so at each of the
@@ -75,12 +75,27 @@ fn outcome<'a>(probe: &'a Probe, setting: &str) -> &'a Outcome {
 }
 
 /// The operations that create or change nothing.
-const READING: [Operation; 5] = [
+const READING: [Operation; 19] = [
     Operation::Query,
     Operation::DiscoverVersions,
     Operation::Locate,
     Operation::Get,
     Operation::GetAttributes,
+    // Asked of an object that does not exist, or of none.
+    Operation::GetAttributeList,
+    Operation::Check,
+    Operation::ObtainLease,
+    Operation::Encrypt,
+    Operation::Decrypt,
+    Operation::Sign,
+    Operation::SignatureVerify,
+    Operation::Mac,
+    Operation::MacVerify,
+    Operation::Validate,
+    Operation::Hash,
+    Operation::RngRetrieve,
+    Operation::Ping,
+    Operation::GetConstraints,
 ];
 
 /// The profile of Cosmian KMS comes out of a server that does what Cosmian
@@ -1139,6 +1154,9 @@ fn an_answer_about_another_object() {
     options.channels = vec![kmipkit_probe::Channel::TtlvTls];
     options.tls = tls(&certificates);
     options.run_id = Some("ab12cd34".into());
+    options.product = Some("Fake".into());
+    options.product_version = Some("1.0.0".into());
+    options.product_vendor = Some("KMIPKit".into());
     let probe = kmipkit_probe::run(&options);
     let asked = |what: &str| {
         let line = probe.report.lines().find(|line| line.contains(what));
@@ -1300,16 +1318,92 @@ fn a_server_with_odd_names() {
     }
 }
 
-/// A name of spaces is no name: the next one is asked for.
+/// A server that does not say what it is is not measured: the run fails,
+/// says each thing that is missing and the option that gives it, and makes
+/// nothing. With them it is measured, and the profile says who said it. A
+/// name of spaces is no name.
 #[test]
-fn a_server_without_a_name() {
-    let (server, mut options, _certificates) = started(&[Deviation::ReadableAttributes]);
-    server.state().identity("Acme KMS", "  ", "1.2.3");
-    options.read_only = true;
+fn a_server_that_does_not_say_what_it_is() {
+    let said = |vendor, name, version| {
+        let (server, options, certificates) = started(&[Deviation::ReadableAttributes]);
+        server.state().identity(vendor, name, version);
+        (server, options, certificates)
+    };
+    for (vendor, name, version, missing) in [
+        (
+            "",
+            "",
+            "",
+            &["--product", "--product-version", "--product-vendor"][..],
+        ),
+        ("Acme", "  ", "", &["--product", "--product-version"]),
+        ("Acme", "Acme KMS", "8.50", &["--product-version"]),
+        ("", "Acme KMS", "8.5.0", &["--product-vendor"]),
+    ] {
+        let (server, options, _certificates) = said(vendor, name, version);
+        let probe = kmipkit_probe::run(&options);
+        assert_eq!(probe.exit, Exit::Failed, "{:?}", probe.problems);
+        assert!(probe.profile.is_none());
+        assert!(probe.findings.is_empty() && probe.objects.is_empty());
+        assert_eq!(
+            probe.problems.len(),
+            missing.len(),
+            "{missing:?}: {:?}",
+            probe.problems
+        );
+        for (problem, option) in probe.problems.iter().zip(missing) {
+            assert!(problem.ends_with(option), "{option}: {problem}");
+        }
+        assert!(!server.operations().contains(&Operation::Create));
+    }
+
+    let (_server, mut options, _certificates) = said("Acme", "", "");
+    options.product = Some("Acme KMS".into());
+    options.product_version = Some("8.5.0".into());
     let probe = kmipkit_probe::run(&options);
-    assert_eq!(probe.identity.name(), Some("Acme KMS"));
+    assert_eq!(probe.exit, Exit::Done, "{:?}", probe.problems);
     let profile = probe.profile.unwrap();
     assert!(profile.contains("product: \"Acme KMS\""), "{profile}");
+    assert!(
+        profile.contains("given by hand: the product (Acme KMS), its version (8.5.0)"),
+        "{profile}"
+    );
+    // Its answer to Query could not find this profile again.
+    assert!(!profile.contains("identifies:"), "{profile}");
+}
+
+/// What departs from KMIP and no setting changes is said, with where, and
+/// does not change how the run ends.
+#[test]
+fn what_no_setting_changes() {
+    let (_server, options, _certificates) = started(&[Deviation::LocateIgnoresNames]);
+    let mut options = options;
+    options.read_only = true;
+    let probe = kmipkit_probe::run(&options);
+    let deviating = |probe: &Probe| -> Vec<String> {
+        let mut subjects: Vec<String> = probe
+            .observations
+            .iter()
+            .filter(|seen| seen.verdict == Verdict::Deviates)
+            .map(|seen| seen.subject.clone())
+            .collect();
+        subjects.dedup();
+        subjects
+    };
+    // Only what there is an object for shows a name that is not looked at.
+    assert_eq!(deviating(&probe), Vec::<String>::new(), "{}", probe.report);
+
+    options.read_only = false;
+    let probe = kmipkit_probe::run(&options);
+    let found = deviating(&probe);
+    assert_eq!(
+        found,
+        ["Locate by Name", "Attributes of an object"],
+        "{}",
+        probe.report
+    );
+    assert_eq!(probe.exit, Exit::Done, "{:?}", probe.problems);
+    assert!(probe.report.contains("**It departs from KMIP in:**"));
 }
 
 /// A stop asked at any moment, of a server slow to accept: what was asked

@@ -23,6 +23,7 @@ public final class ProbeOptions {
     private static final long VENDOR = offset("vendor");
     private static final long PRODUCT = offset("product");
     private static final long PRODUCT_VERSION = offset("product_version");
+    private static final long PRODUCT_VENDOR = offset("product_vendor");
     private static final long RUN = offset("run");
     private static final long DATE = offset("date");
     private static final long LEDGER = offset("ledger");
@@ -61,6 +62,7 @@ public final class ProbeOptions {
     private String vendor;
     private String product;
     private String productVersion;
+    private String productVendor;
     private String run;
     private LocalDate date;
     private Path ledger;
@@ -137,7 +139,10 @@ public final class ProbeOptions {
     }
 
     /**
-     * The product's name in the profile. Default: what the server says.
+     * The product's name in the profile. Default: what the server says. If
+     * it does not say it, the run measures nothing without this:
+     * {@link ProbeExit#FAILED}, and {@link ProbeResult#problems()} says what
+     * to give.
      *
      * @param product the name
      * @return this
@@ -148,13 +153,27 @@ public final class ProbeOptions {
     }
 
     /**
-     * The product's version in the profile. Default: what the server says.
+     * The product's version in the profile. Default: what the server says,
+     * and required in the same way if it says none.
      *
      * @param version the version
      * @return this
      */
     public ProbeOptions productVersion(String version) {
         this.productVersion = version;
+        return this;
+    }
+
+    /**
+     * Who makes the product. Default: the <em>Vendor Identification</em> the
+     * server gives, and required in the same way if it gives none. It is not
+     * {@link #vendor}, which names tables of the library.
+     *
+     * @param vendor who makes it
+     * @return this
+     */
+    public ProbeOptions productVendor(String vendor) {
+        this.productVendor = vendor;
         return this;
     }
 
@@ -275,6 +294,7 @@ public final class ProbeOptions {
         marshal.text(o, VENDOR, vendor, "ProbeOptions.vendor");
         marshal.text(o, PRODUCT, product, "ProbeOptions.product");
         marshal.text(o, PRODUCT_VERSION, productVersion, "ProbeOptions.productVersion");
+        marshal.text(o, PRODUCT_VENDOR, productVendor, "ProbeOptions.productVendor");
         marshal.text(o, RUN, run, "ProbeOptions.run");
         marshal.text(o, DATE, date == null ? null : date.toString(), "ProbeOptions.date");
         marshal.text(o, LEDGER, ledger == null ? null : ledger.toString(), "ProbeOptions.ledger");

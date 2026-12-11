@@ -18,8 +18,9 @@ date `2026-12-10`.
 
 | Line | Meaning |
 | --- | --- |
-| `server WORDS` | The server, as the line `probe WORDS` asks for it to `kmipkit-test-server`: its deviations, then `lose-create` (the answer to the first *Create* is lost) and `left` (a run was killed there before, and left one key). It has two keys that are not of the run. |
+| `server WORDS` | The server, as the line `probe WORDS` asks for it to `kmipkit-test-server`: its deviations, then `lose-create` (the answer to the first *Create* is lost) `left` (a run was killed there before, and left one key), and `vendor-only` or `anonymous` (it says of itself who makes it and nothing else, or nothing at all). It has two keys that are not of the run. |
 | `vendor NAME` | The option `vendor`. |
+| `product NAME`, `product-version X.Y.Z`, `product-vendor NAME` | The options of the same name. |
 | `read-only` | The option `read_only`. |
 | `transports N,N` | The option `transports`, by the numbers of `kmipkit.h`. |
 | `stop TEXT` | The run is told to stop when the progress says a request that starts with `TEXT`. |
@@ -39,6 +40,7 @@ probe (`kmipkit-probe 0.1.0`) is written `kmipkit-probe X.Y.Z`.
 | `problem` | One line for each problem. |
 | `identity` | Vendor Identification, Server Name, Product Name, Server Version. |
 | `finding` | Setting, outcome (its number in `kmipkit.h`), value, why, text, the numbers of the requests separated by commas, the details separated by ` / `. |
+| `observation` | What was looked at, the transport (its number in `kmipkit.h`), the version, the verdict (likewise), the numbers of the requests separated by commas, what was seen. |
 | `object` | Unique Identifier, name, kind, what remains (its number in `kmipkit.h`), the same in words, what *Destroy* answered. |
 | `lost` | The names separated by commas, why. |
 | `server` | What `kmipkit-test-server` answers to `state PORT`: whether the keys that are not of the run are `untouched`, how many others can be used, how many records of destroyed objects there are, and the operations the server was asked for. |

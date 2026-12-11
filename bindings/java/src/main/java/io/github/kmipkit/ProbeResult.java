@@ -24,6 +24,8 @@ import java.util.function.LongFunction;
  * @param productName the name of the product, as the server says it
  * @param serverVersion its version, as the server says it
  * @param findings what was found for each setting; none after a cleanup
+ * @param observations what was seen of the server that no setting changes;
+ *     none after a cleanup
  * @param objects each object of the run, and what remains of it
  * @param lost where the probe cannot say whether an object is there
  * @param profile the profile, as text, for a file or for
@@ -36,7 +38,8 @@ import java.util.function.LongFunction;
  */
 public record ProbeResult(ProbeExit exit, boolean stopped, String run, List<String> problems,
                           String vendorIdentification, String serverName, String productName, String serverVersion,
-                          List<ProbeFinding> findings, List<ProbeObject> objects, List<ProbeLost> lost,
+                          List<ProbeFinding> findings, List<ProbeObservation> observations,
+                          List<ProbeObject> objects, List<ProbeLost> lost,
                           String profile, String report, String transcript, String replayMismatch) {
     private static final StructLayout FINDING = Structs.KMIP_PROBE_FINDING;
     private static final long SETTING = Layouts.offset(FINDING, "setting");
@@ -46,6 +49,14 @@ public record ProbeResult(ProbeExit exit, boolean stopped, String run, List<Stri
     private static final long TEXT = Layouts.offset(FINDING, "text");
     private static final long EVIDENCE = Layouts.offset(FINDING, "evidence");
     private static final long DETAILS = Layouts.offset(FINDING, "details");
+
+    private static final StructLayout OBSERVATION = Structs.KMIP_PROBE_OBSERVATION;
+    private static final long SUBJECT = Layouts.offset(OBSERVATION, "subject");
+    private static final long TRANSPORT = Layouts.offset(OBSERVATION, "transport");
+    private static final long VERSION = Layouts.offset(OBSERVATION, "version");
+    private static final long VERDICT = Layouts.offset(OBSERVATION, "verdict");
+    private static final long SEEN = Layouts.offset(OBSERVATION, "text");
+    private static final long SHOWN_BY = Layouts.offset(OBSERVATION, "evidence");
 
     private static final StructLayout OBJECT = Structs.KMIP_PROBE_OBJECT;
     private static final long IDENTIFIER = Layouts.offset(OBJECT, "unique_identifier");
@@ -73,6 +84,8 @@ public record ProbeResult(ProbeExit exit, boolean stopped, String run, List<Stri
             Read.cText(Native.kmip_probe_result_server_version(r)),
             each(Native.kmip_probe_result_finding_count(r),
                 index -> finding(sized(Native.kmip_probe_result_finding_at(r, index), FINDING))),
+            each(Native.kmip_probe_result_observation_count(r),
+                index -> observation(sized(Native.kmip_probe_result_observation_at(r, index), OBSERVATION))),
             each(Native.kmip_probe_result_object_count(r),
                 index -> object(sized(Native.kmip_probe_result_object_at(r, index), OBJECT))),
             each(Native.kmip_probe_result_lost_count(r),
@@ -104,6 +117,12 @@ public record ProbeResult(ProbeExit exit, boolean stopped, String run, List<Stri
         return new ProbeFinding(Read.text(f, SETTING), ProbeOutcome.of(f.get(JAVA_INT, OUTCOME)),
             Read.text(f, VALUE), Read.text(f, WHY), Read.text(f, TEXT),
             orEmpty(Read.integers(f, EVIDENCE)), orEmpty(Read.texts(f, DETAILS)));
+    }
+
+    private static ProbeObservation observation(MemorySegment o) {
+        return new ProbeObservation(Read.text(o, SUBJECT), ProbeTransport.of(o.get(JAVA_INT, TRANSPORT)),
+            KmipVersion.of(o.get(JAVA_INT, VERSION)), ProbeVerdict.of(o.get(JAVA_INT, VERDICT)),
+            Read.text(o, SEEN), orEmpty(Read.integers(o, SHOWN_BY)));
     }
 
     private static ProbeObject object(MemorySegment o) {

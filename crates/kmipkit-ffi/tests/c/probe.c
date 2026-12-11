@@ -95,6 +95,16 @@ static void print(const kmip_probe_result *result)
         }
         printf("\n");
     }
+    for (size_t i = 0; i < kmip_probe_result_observation_count(result); i++) {
+        const kmip_probe_observation *seen = kmip_probe_result_observation_at(result, i);
+        CHECK(seen->size == sizeof *seen);
+        printf("observation\t%s\t%u\t%s\t%u\t", seen->subject, (unsigned)seen->transport,
+               kmip_version_name(seen->version), (unsigned)seen->verdict);
+        for (size_t n = 0; n < seen->evidence.count; n++) {
+            printf("%s%u", n == 0 ? "" : ",", (unsigned)seen->evidence.items[n]);
+        }
+        printf("\t%s\n", seen->text);
+    }
     for (size_t i = 0; i < kmip_probe_result_object_count(result); i++) {
         const kmip_probe_object *object = kmip_probe_result_object_at(result, i);
         CHECK(object->size == sizeof *object);
@@ -116,6 +126,8 @@ static void print(const kmip_probe_result *result)
         printf("profile\n%s", kmip_probe_result_profile(result));
     }
     CHECK(kmip_probe_result_finding_at(result, kmip_probe_result_finding_count(result)) == NULL);
+    CHECK(kmip_probe_result_observation_at(result, kmip_probe_result_observation_count(result)) ==
+          NULL);
     CHECK(kmip_probe_result_object_at(result, kmip_probe_result_object_count(result)) == NULL);
     CHECK(kmip_probe_result_lost_at(result, kmip_probe_result_lost_count(result)) == NULL);
     CHECK(kmip_probe_result_problem_at(result, kmip_probe_result_problem_count(result)) == NULL);
@@ -168,6 +180,12 @@ static int scenario(int count, char **arguments)
         const char *value;
         if ((value = after(line, "vendor")) != NULL) {
             options.vendor = value;
+        } else if ((value = after(line, "product")) != NULL) {
+            options.product = value;
+        } else if ((value = after(line, "product-version")) != NULL) {
+            options.product_version = value;
+        } else if ((value = after(line, "product-vendor")) != NULL) {
+            options.product_vendor = value;
         } else if (strcmp(line, "read-only") == 0) {
             options.read_only = true;
         } else if ((value = after(line, "transports")) != NULL) {
@@ -318,6 +336,8 @@ static int misuse(void)
     CHECK(kmip_probe_result_report(NULL) == NULL);
     CHECK(kmip_probe_result_finding_count(NULL) == 0);
     CHECK(kmip_probe_result_finding_at(NULL, 0) == NULL);
+    CHECK(kmip_probe_result_observation_count(NULL) == 0);
+    CHECK(kmip_probe_result_observation_at(NULL, 0) == NULL);
     CHECK(kmip_probe_result_lost_at(NULL, 0) == NULL);
     kmip_probe_result_free(NULL);
     kmip_probe_stop_now(NULL);
@@ -486,6 +506,7 @@ static int cleanup_of_freed(char **arguments)
     options.vendor = nowhere;
     options.product = nowhere;
     options.product_version = nowhere;
+    options.product_vendor = nowhere;
     options.date = nowhere;
     options.replay = nowhere;
     options.stop = (const kmip_probe_stop *)(void *)nowhere;

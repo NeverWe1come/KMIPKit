@@ -1913,12 +1913,16 @@ kmip_probe_lost.why	ProbeLost.why()
 kmip_probe_object	ProbeObject
 kmip_probe_object.destroyed	ProbeObject.destroyed()
 kmip_probe_object.remains_text	ProbeObject.remainsText()
+kmip_probe_observation	ProbeObservation
+kmip_probe_observation.evidence	ProbeObservation.evidence()
+kmip_probe_observation.verdict	ProbeObservation.verdict()
 kmip_probe_options	ProbeOptions
 kmip_probe_options.connection	ProbeOptions.connection
 kmip_probe_options.date	ProbeOptions.date
 kmip_probe_options.https_port	ProbeOptions.httpsPort
 kmip_probe_options.ledger	ProbeOptions.ledger
 kmip_probe_options.product	ProbeOptions.product
+kmip_probe_options.product_vendor	ProbeOptions.productVendor
 kmip_probe_options.product_version	ProbeOptions.productVersion
 kmip_probe_options.progress	ProbeOptions.progress
 kmip_probe_options.read_only	ProbeOptions.readOnly

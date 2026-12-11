@@ -55,6 +55,7 @@ mod knobs;
 mod ledger;
 mod method;
 mod objects;
+mod observe;
 pub mod options;
 mod output;
 mod session;
@@ -84,6 +85,7 @@ use crate::session::{Answer, Session};
 pub use crate::ledger::{LedgerFile, MAX_OBJECTS, is_probe_name, ledger_file};
 pub use crate::method::Outcome;
 pub use crate::objects::{Checked, Lost, Made, Remains};
+pub use crate::observe::{Observation, Verdict};
 pub use crate::session::Progress;
 pub use crate::wire::{Channel, Transcript};
 
@@ -119,10 +121,15 @@ pub struct Options {
     /// Send nothing that creates or changes anything: the settings that
     /// need an object are not probed.
     pub read_only: bool,
-    /// The product's name in the profile, instead of what *Query* says.
+    /// The product's name in the profile, instead of what *Query* says. A
+    /// server that does not say it is not measured without this.
     pub product: Option<String>,
     /// The product's version in the profile, instead of what *Query* says.
+    /// Required in the same way.
     pub product_version: Option<String>,
+    /// Who makes the product, instead of the *Vendor Identification* of the
+    /// answer to *Query*. Required in the same way.
+    pub product_vendor: Option<String>,
     /// The run's identifier, in the names of its objects: a new one by
     /// default. Letters and digits, at most 32.
     pub run_id: Option<String>,
@@ -161,6 +168,7 @@ impl Options {
             read_only: false,
             product: None,
             product_version: None,
+            product_vendor: None,
             run_id: None,
             date: None,
             ledger: None,
@@ -212,12 +220,13 @@ pub enum Exit {
     /// that can be used.
     Done = 0,
     /// 1: the run could not be done (no channel answered, the options are
-    /// wrong, it was interrupted), or it left an object that can still be
+    /// wrong, nothing says the product's name, version or vendor, it was
+    /// interrupted), or it left an object that can still be
     /// used.
     Failed = 1,
     /// 2: something needs a person: no value of a setting works, two
     /// channels or versions need different values, or the profile could
-    /// not say the product's version.
+    /// not be written.
     NeedsPerson = 2,
 }
 
@@ -258,12 +267,18 @@ pub struct Identity {
 
 impl Identity {
     /// What the server calls itself: its *Server Name*, or else its *Product
-    /// Name*, or else its *Vendor Identification*.
+    /// Name*. Its *Vendor Identification* is who makes it, not what it is.
     pub fn name(&self) -> Option<&str> {
-        self.server_name
-            .as_deref()
-            .or(self.product_name.as_deref())
-            .or(self.vendor_identification.as_deref())
+        self.server_name.as_deref().or(self.product_name.as_deref())
+    }
+
+    /// Takes from `other` what this does not say.
+    fn complete(&mut self, other: Identity) {
+        let fill = |mine: &mut Option<String>, theirs| *mine = mine.take().or(theirs);
+        fill(&mut self.vendor_identification, other.vendor_identification);
+        fill(&mut self.server_name, other.server_name);
+        fill(&mut self.product_name, other.product_name);
+        fill(&mut self.server_version, other.server_version);
     }
 }
 
@@ -285,6 +300,10 @@ pub struct Probe {
     pub identity: Identity,
     /// Every setting, in the order of the format.
     pub findings: Vec<Finding>,
+    /// What else was seen of the server, which no setting changes: what it
+    /// answers to each *Query Function*, which operations it has, which
+    /// attributes it sends otherwise than KMIP defines them.
+    pub observations: Vec<Observation>,
     /// Every object of the probe's own, and what remains of it.
     pub objects: Vec<Checked>,
     /// The names of objects that may be on the server: their answers were
@@ -495,18 +514,22 @@ pub fn run(options: &Options) -> Probe {
     } else {
         Err("the run did not finish".into())
     };
+    let observations = state.observations.clone();
     let mut needs_person: Vec<String> = findings
         .iter()
         .filter(|finding| finding.outcome.needs_a_person())
         .map(|finding| format!("{}: {}", finding.setting, finding.outcome.describe()))
         .collect();
+    let unidentified = !state.unidentified.is_empty();
+    problems.extend(state.unidentified.iter().cloned());
     let profile = match profile {
         Ok(profile) => Some(profile),
         Err(why) => {
-            if state
-                .reached
-                .as_ref()
-                .is_some_and(|r| !r.usable().is_empty())
+            if !unidentified
+                && state
+                    .reached
+                    .as_ref()
+                    .is_some_and(|r| !r.usable().is_empty())
             {
                 needs_person.push(format!("no profile was written: {why}"));
             }
@@ -529,6 +552,7 @@ pub fn run(options: &Options) -> Probe {
         problems: &problems,
         identity: &identity,
         findings: &findings,
+        observations: &observations,
         objects: &objects,
         lost: &lost,
         by_name: &by_name,
@@ -543,6 +567,7 @@ pub fn run(options: &Options) -> Probe {
         problems,
         identity,
         findings,
+        observations,
         objects,
         lost,
         profile,
@@ -561,6 +586,10 @@ pub(crate) struct State {
     pub control: Option<Channel>,
     pub cells: Vec<Cell>,
     pub findings: Vec<Finding>,
+    pub observations: Vec<Observation>,
+    /// What nothing says of the product, and what to give: the run stops
+    /// before it measures anything.
+    pub unidentified: Vec<String>,
     /// Where the probe's objects are made and destroyed.
     pub place: Option<Place>,
     /// Why the settings that need an object were not probed, if they were
@@ -623,42 +652,21 @@ fn measure(
     }
     let usable = reached.usable();
     state.reached = Some(reached.clone());
-    let Some(first) = usable.first().copied() else {
+    if usable.is_empty() {
         return;
-    };
+    }
     let best = |channel: Channel| reached.versions(channel).first().copied();
 
-    // Who the server says it is.
-    let version = best(first).expect("a usable channel has a version");
-    let query = QueryRequest {
-        query_functions: vec![QueryFunction::QueryServerInformation.into()],
-        ..QueryRequest::default()
-    };
-    let lenient = reached.forms(first).with(
-        Knob::TextReading,
-        Setting::TextReading(TextReading::Lenient),
-    );
-    let (_, answer) = measure.session.send(
-        first,
-        version,
-        "Query (Server Information)",
-        &lenient.forms(first),
-        &query,
-        lenient.settings(),
-        false,
-    );
-    if let Ok(answer) = answer {
-        let said = |text: Option<&String>| {
-            let text = text?.trim();
-            (!text.is_empty()).then(|| text.to_string())
-        };
-        let information = answer.server_information.as_ref();
-        state.identity = Identity {
-            vendor_identification: said(answer.vendor_identification.as_ref()),
-            server_name: said(information.and_then(|i| i.server_name.as_ref())),
-            product_name: said(information.and_then(|i| i.product_name.as_ref())),
-            server_version: said(information.and_then(|i| i.server_version.as_ref())),
-        };
+    // Who the server says it is, or who the options say: without its name,
+    // its version and its vendor nothing is measured, since the profile
+    // would be of nobody's.
+    state.identity = ask_identity(measure.session, &reached, &usable, options);
+    if measure.session.interrupted() {
+        return;
+    }
+    state.unidentified = output::unidentified(options, &state.identity);
+    if !state.unidentified.is_empty() {
+        return;
     }
 
     // The control: TTLV over HTTPS, where JSON and XML go too, or else
@@ -777,7 +785,16 @@ fn measure(
                         .iter()
                         .find(|cell| cell.channel == *channel && cell.version == version)
                         .map_or_else(Choice::standard, |cell| cell.baseline);
-                    let (first, answer, again) = measure.attributes(*channel, version, id, choice);
+                    let (first, answer, again, unread) =
+                        measure.attributes(*channel, version, id, choice);
+                    let evidence = [Some(first), again.as_ref().map(|(second, _)| *second)];
+                    state.observations.push(observe::attributes(
+                        *channel,
+                        version,
+                        evidence.into_iter().flatten().collect(),
+                        again.as_ref().map_or(&answer, |(_, again)| again),
+                        unread,
+                    ));
                     unreadable.evidence.push(first);
                     let line = match again {
                         None => format!(
@@ -848,6 +865,19 @@ fn measure(
         }
     }
 
+    // What no setting changes, at the place of the probe's objects.
+    let mut observed = observe::versions(&reached);
+    if let Some(place) = place {
+        for version in reached.versions(place.channel) {
+            if measure.session.interrupted() {
+                break;
+            }
+            observed.extend(observe::server(measure.session, place, version, run));
+        }
+    }
+    observed.append(&mut state.observations);
+    state.observations = observed;
+
     // In the order of the format.
     findings.push(unreadable);
     findings.push(extension);
@@ -857,6 +887,56 @@ fn measure(
             .position(|knob| knob.name() == finding.setting)
     });
     state.findings = findings;
+}
+
+/// What the server says of itself: asked once, and again in its other
+/// versions and channels only for what the answers before left out and
+/// `options` do not say.
+fn ask_identity(
+    session: &mut Session,
+    reached: &Reached,
+    usable: &[Channel],
+    options: &Options,
+) -> Identity {
+    let query = QueryRequest {
+        query_functions: vec![QueryFunction::QueryServerInformation.into()],
+        ..QueryRequest::default()
+    };
+    let mut identity = Identity::default();
+    for channel in usable {
+        let choice = reached.forms(*channel).with(
+            Knob::TextReading,
+            Setting::TextReading(TextReading::Lenient),
+        );
+        for version in reached.versions(*channel) {
+            let (_, answer) = session.send(
+                *channel,
+                version,
+                "Query (Server Information)",
+                &choice.forms(*channel),
+                &query,
+                choice.settings(),
+                false,
+            );
+            if let Ok(answer) = answer {
+                let said = |text: Option<&String>| {
+                    let text = text?.trim();
+                    (!text.is_empty()).then(|| text.to_string())
+                };
+                let information = answer.server_information.as_ref();
+                identity.complete(Identity {
+                    vendor_identification: said(answer.vendor_identification.as_ref()),
+                    server_name: said(information.and_then(|i| i.server_name.as_ref())),
+                    product_name: said(information.and_then(|i| i.product_name.as_ref())),
+                    server_version: said(information.and_then(|i| i.server_version.as_ref())),
+                });
+            }
+            if output::unidentified(options, &identity).is_empty() || session.interrupted() {
+                return identity;
+            }
+        }
+    }
+    identity
 }
 
 /// Makes the probe's key at the place of `state`, unless the run is read

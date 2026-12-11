@@ -3803,6 +3803,39 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_PROBE_RESULT_OBSERVATION_COUNT =
+        Library.function("kmip_probe_result_observation_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many things were seen of the server that no setting changes: none
+     * after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static long kmip_probe_result_observation_count(MemorySegment result) {
+        try {
+            return (long) KMIP_PROBE_RESULT_OBSERVATION_COUNT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_OBSERVATION_AT =
+        Library.function("kmip_probe_result_observation_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * What was seen at {@code index} (from 0); null beyond the last.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_observation_at(MemorySegment result, long index) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_OBSERVATION_AT.invokeExact(result, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_PROBE_RESULT_OBJECT_COUNT =
         Library.function("kmip_probe_result_object_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
 
@@ -3875,7 +3908,7 @@ final class Native {
     /**
      * The profile, in the format of {@code docs/profiles/format.md}, which
      * {@code kmip_profile_load_text} reads. Null when it could not be written (the
-     * run did not finish, nothing answered, the server says no version), and
+     * run did not finish, nothing answered, nothing says which product it is), and
      * after a cleanup.
      *
      * Only in a library built with its feature {@code probe} (the default).
@@ -4282,6 +4315,8 @@ final class Native {
         "kmip_probe_result_server_version",
         "kmip_probe_result_finding_count",
         "kmip_probe_result_finding_at",
+        "kmip_probe_result_observation_count",
+        "kmip_probe_result_observation_at",
         "kmip_probe_result_object_count",
         "kmip_probe_result_object_at",
         "kmip_probe_result_lost_count",

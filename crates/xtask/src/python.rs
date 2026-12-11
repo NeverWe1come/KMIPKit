@@ -239,6 +239,12 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "",
         "What remains on the server of an object the probe made.",
     ),
+    (
+        "KMIP_PROBE_VERDICT_",
+        "ProbeVerdict",
+        "",
+        "What KMIP says of something the probe saw of the server.",
+    ),
     // Longer than `KMIP_VERSION_`, so its members are not versions of KMIP.
     (
         "KMIP_VERSION_FROM_",

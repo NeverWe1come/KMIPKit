@@ -4,10 +4,12 @@ import io.github.kmipkit.Probe;
 import io.github.kmipkit.ProbeExit;
 import io.github.kmipkit.ProbeFinding;
 import io.github.kmipkit.ProbeObject;
+import io.github.kmipkit.ProbeObservation;
 import io.github.kmipkit.ProbeOptions;
 import io.github.kmipkit.ProbeOutcome;
 import io.github.kmipkit.ProbeRemains;
 import io.github.kmipkit.ProbeResult;
+import io.github.kmipkit.ProbeVerdict;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,8 +27,10 @@ import java.nio.file.Path;
  * <p>The server is the one KMIP_HOST, KMIP_PORT... name, and the same over
  * HTTPS at KMIP_HTTPS_PORT (9998 if not set). KMIP_PROBE_VENDOR names the
  * vendor tables of the product (cosmian), KMIP_PROBE_READ_ONLY makes it send
- * nothing that creates an object. It writes profile.yaml and report.md here,
- * and while it runs the ledger kmipkit-probe.ledger, which it removes when
+ * nothing that creates an object. KMIP_PROBE_PRODUCT,
+ * KMIP_PROBE_PRODUCT_VERSION and KMIP_PROBE_PRODUCT_VENDOR say what a server
+ * does not say of itself: without them such a run fails. It writes
+ * profile.yaml and report.md here, and while it runs the ledger kmipkit-probe.ledger, which it removes when
  * nothing is left; if the program is killed, {@code Probe.cleanup} reads it.
  *
  * <p>There is nothing to do for Ctrl-C: the JVM waits until the probe has
@@ -44,6 +48,9 @@ public final class ProbeExample {
         ProbeOptions options = new ProbeOptions()
             .connection(connection)
             .vendor(Common.variable("KMIP_PROBE_VENDOR"))
+            .product(Common.variable("KMIP_PROBE_PRODUCT"))
+            .productVersion(Common.variable("KMIP_PROBE_PRODUCT_VERSION"))
+            .productVendor(Common.variable("KMIP_PROBE_PRODUCT_VENDOR"))
             .readOnly(Common.variable("KMIP_PROBE_READ_ONLY") != null)
             .ledger(ledger);
         String port = Common.variable("KMIP_PORT");
@@ -66,6 +73,12 @@ public final class ProbeExample {
         for (ProbeFinding found : result.findings()) {
             if (found.outcome() == ProbeOutcome.NEEDS) {
                 System.out.println("  " + found.setting() + ": " + found.value());
+            }
+        }
+        for (ProbeObservation seen : result.observations()) {
+            if (seen.verdict() == ProbeVerdict.DEVIATES) {
+                System.out.println("  departs from KMIP: " + seen.subject() + " (KMIP " + seen.version() + "): "
+                    + seen.text());
             }
         }
         for (ProbeObject object : result.objects()) {
