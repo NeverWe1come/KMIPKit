@@ -1,6 +1,6 @@
 # Cosmian KMS 5.30.0: KMIP interoperability results
 
-> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit 0.3.0, on 2026-12-11 22:48 UTC. Do not edit it: run the verification again.
+> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit 0.3.0, on 2026-12-11 23:08 UTC. Do not edit it: run the verification again.
 
 | | |
 |---|---|
@@ -607,7 +607,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 869
 - **Encrypt**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 - **Export**
@@ -914,7 +914,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt\|WrapKey\|UnwrapKey (should start with 0x) at line 1 column 702
 - **Data**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 - **Signature Data**
@@ -964,7 +964,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 - **Authenticated Encryption Tag**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 ### Transparent key structures
@@ -1754,7 +1754,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ActivationDate(4102444800)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 761
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Activation Date after Create (AES-256); Activate*. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
@@ -1767,7 +1767,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 892
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Always Sensitive**
@@ -1781,7 +1781,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 883
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Archive Date**
@@ -1812,7 +1812,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 759
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Compromise Date**
@@ -1827,7 +1827,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ContactInformation("kmipkit-interop@example.com")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 769
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ContactInformation("kmipkit-interop@example.com")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ContactInformation("kmipkit-interop@example.com")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Cryptographic Algorithm**
@@ -1846,7 +1846,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 848
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Cryptographic Usage Mask**
@@ -1857,7 +1857,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute DeactivationDate(4102531200)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 763
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
@@ -1867,7 +1867,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Description("a description by kmipkit-interop")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 767
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Destroy Date**
@@ -1925,7 +1925,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 854
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Link after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Link).
@@ -1938,7 +1938,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 853
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Never Extractable**
@@ -1956,7 +1956,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ObjectGroup("kmipkit-interop-group")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 756
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ObjectGroup("kmipkit-interop-group")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ObjectGroup("kmipkit-interop-group")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Object Type**
@@ -1974,34 +1974,34 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: wrong result: Get Attributes does not return the attribute
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Pkcs12FriendlyName("kmipkit-interop-friendly")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: server refuses Add Attribute: Invalid Message: unknown variant \`PKCS_12FriendlyName\`, expected one of \`ActivationDate\`, \`AlternativeName\`, \`AlwaysSensitive\`, \`ApplicationSpecificInformation\`, \`ArchiveDate\`, \`AttributeIndex\`, \`CertificateAttributes\`, \`CertificateType\`, \`CertificateLength\`, \`Comment\`, \`CompromiseDate\`, \`CompromiseOccurrenceDate\`, \`ContactInformation\`, \`Critical\`, \`CryptographicAlgorithm\`, \`CryptographicDomainParameters\`, \`CryptographicLength\`, \`CryptographicParameters\`, \`CryptographicUsageMask\`, \`DeactivationDate\`, \`Description\`, \`Destroy
 - **Process Start Date**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProcessStartDate(4102448400)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 763
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProcessStartDate(4102448400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProcessStartDate(4102448400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protect Stop Date**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectStopDate(4102452000)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 762
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectStopDate(4102452000)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectStopDate(4102452000)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protection Level**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectionLevel(High)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 744
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionLevel(High)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionLevel(High)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protection Period**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectionPeriod(86400)); Get Attributes (the attribute).
         - every configuration: wrong result: Get Attributes does not return the attribute
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionPeriod(86400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionPeriod(86400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **Protection Storage Mask**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectionStorageMask(ProtectionStorageMask(9))); Get Attributes (the attribute).
@@ -2011,7 +2011,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute QuantumSafe(true)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 734
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (QuantumSafe(true)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (QuantumSafe(true)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Random Number Generator**
@@ -2041,7 +2041,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute RotateInterval(86400)); Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Interval does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateInterval(86400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateInterval(86400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Interval does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
 - **Rotate Latest**
@@ -2058,7 +2058,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0, every transport: not in this version: Rotate Name does not exist in KMIP 2.0
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: server refuses Create: Invalid Message: Failed to parse RequestMessage: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
         - KMIP 2.1 over JSON/HTTPS: server refuses Create: Invalid Message: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Name does not exist in KMIP 2.0
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: server refuses Add Attribute: Invalid Message: Failed to parse RequestMessage: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
         - KMIP 2.1 over JSON/HTTPS: server refuses Add Attribute: Invalid Message: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
@@ -2069,14 +2069,14 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute RotateOffset(3600)); Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Offset does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateOffset(3600)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateOffset(3600)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Offset does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
 - **Sensitive**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Sensitive(true)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 732
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Sensitive(true)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Sensitive(true)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Sensitive after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Sensitive).
@@ -2116,7 +2116,7 @@ Claims from: README, "Attributes".
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 913
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **X.509 Certificate Identifier**
@@ -2168,7 +2168,7 @@ Rows where the outcome is what the documentation says (not implemented, or not m
     - *an Active key*. Sent: Create; Archive.
         - every configuration: server refuses Archive: Operation Not Supported: Operation not supported by this server: Archive
 - **Cancel**
-    - *an unknown Asynchronous Correlation Value*. Sent: Cancel (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - every configuration: server refuses Cancel: Operation Not Supported: Operation not supported by this server: Cancel
 - **Create Credential**
     - *a password*. Sent: Create Credential (Password Credential); Get Attributes (Object Type).
@@ -2239,10 +2239,10 @@ Rows where the outcome is what the documentation says (not implemented, or not m
     - *C_Initialize*. Sent: PKCS#11 (Function 1, C_Initialize).
         - every configuration: server refuses PKCS#11: Permission Denied: PKCS11 requires a configured Crypto Officer
 - **Poll**
-    - *an unknown Asynchronous Correlation Value*. Sent: Poll (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - every configuration: server refuses Poll: Operation Not Supported: Operation not supported by this server: Poll
 - **Process**
-    - *an unknown Asynchronous Correlation Value*. Sent: Process (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - KMIP 2.0, every transport: not in this version: Operation Process does not exist in KMIP 2.0
         - KMIP 2.1, every transport: server refuses Process: Operation Not Supported: Operation not supported by this server: Process
     - *a pending Create*. Sent: Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending.
@@ -2266,8 +2266,8 @@ Rows where the outcome is what the documentation says (not implemented, or not m
     - *with a certificate request*. Sent: Re-Provision (Certificate Request: PKCS#10).
         - every configuration: server refuses Re-Provision: Operation Not Supported: Operation not supported by this server: ReProvision
 - **Recover**
-    - *a key*. Sent: Create; Recover.
-        - every configuration: server refuses Recover: Operation Not Supported: Operation not supported by this server: Recover
+    - *a key*. Sent: Create; Archive; Recover; Get.
+        - every configuration: server refuses Archive: Operation Not Supported: Operation not supported by this server: Archive
 - **Set Defaults**
     - *a default Cryptographic Length for symmetric keys*. Sent: Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults (none).
         - KMIP 2.0, every transport: not in this version: Operation Set Defaults does not exist in KMIP 2.0
@@ -2515,7 +2515,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: server refuses Archive: Operation Not Supported: Operation not supported by this server: Archive
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Cancel**
-    - *an unknown Asynchronous Correlation Value*. Sent: Cancel (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - every configuration: server refuses Cancel: Operation Not Supported: Operation not supported by this server: Cancel
 - **Certify**
     - *a public key, subject as KMIP attributes*. Sent: Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get; parse the certificate.
@@ -2629,7 +2629,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport: not in this version: Encapsulate does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Encapsulate does not exist in KMIP 2.1
 - **Encrypt**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 - **Export**
@@ -2850,10 +2850,10 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport: not in this version: Operation Ping does not exist in KMIP 2.0
         - KMIP 2.1, every transport: pass
 - **Poll**
-    - *an unknown Asynchronous Correlation Value*. Sent: Poll (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - every configuration: server refuses Poll: Operation Not Supported: Operation not supported by this server: Poll
 - **Process**
-    - *an unknown Asynchronous Correlation Value*. Sent: Process (Asynchronous Correlation Value: 8 bytes).
+    - *an unknown Asynchronous Correlation Value*. Sent: Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - KMIP 2.0, every transport: not in this version: Operation Process does not exist in KMIP 2.0
         - KMIP 2.1, every transport: server refuses Process: Operation Not Supported: Operation not supported by this server: Process
     - *a pending Create*. Sent: Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending.
@@ -2918,8 +2918,8 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign (should start with 0x) at line 1 column 856
 - **Recover**
-    - *a key*. Sent: Create; Recover.
-        - every configuration: server refuses Recover: Operation Not Supported: Operation not supported by this server: Recover
+    - *a key*. Sent: Create; Archive; Recover; Get.
+        - every configuration: server refuses Archive: Operation Not Supported: Operation not supported by this server: Archive
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Register**
     - *AES-256 symmetric key*. Sent: Register (Symmetric Key, Raw key block); Get.
@@ -3131,7 +3131,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *returned by Query Extension List*: pass. Sent: Query with Query Extension List.
     - *returned by Query Extension Map*: pass. Sent: Query with Query Extension Map.
 - **Data**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 - **Data Length**
@@ -3195,7 +3195,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
         - noted: Decrypt with other additional data: Cryptographic Failure
 - **Authenticated Encryption Tag**
-    - *AES-256-GCM, IV from the server*. Sent: Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL.
+    - *AES-256-GCM, IV from the server*. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 684
 ### Transparent key structures
@@ -4147,18 +4147,18 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ActivationDate(4102444800)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 761
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Activation Date after Create (AES-256); Activate*. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: ActivationDate(1797029235)
-        - noted: the server's value: ActivationDate(1797029242)
-        - noted: the server's value: ActivationDate(1797029254)
-        - noted: the server's value: ActivationDate(1797029261)
-        - noted: the server's value: ActivationDate(1797029268)
-        - noted: the server's value: ActivationDate(1797029280)
+        - noted: the server's value: ActivationDate(1797030449)
+        - noted: the server's value: ActivationDate(1797030456)
+        - noted: the server's value: ActivationDate(1797030467)
+        - noted: the server's value: ActivationDate(1797030474)
+        - noted: the server's value: ActivationDate(1797030482)
+        - noted: the server's value: ActivationDate(1797030494)
     - *a date in the past at Create makes the key Active*. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 761
@@ -4166,7 +4166,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 892
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Always Sensitive**
@@ -4181,7 +4181,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 883
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "kmipkit-interop", data: Some("application data") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Archive Date**
@@ -4224,19 +4224,19 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 759
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Compromise Date**
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: CompromiseDate(1797029236)
-        - noted: the server's value: CompromiseDate(1797029243)
-        - noted: the server's value: CompromiseDate(1797029255)
-        - noted: the server's value: CompromiseDate(1797029262)
-        - noted: the server's value: CompromiseDate(1797029270)
-        - noted: the server's value: CompromiseDate(1797029281)
+        - noted: the server's value: CompromiseDate(1797030450)
+        - noted: the server's value: CompromiseDate(1797030457)
+        - noted: the server's value: CompromiseDate(1797030468)
+        - noted: the server's value: CompromiseDate(1797030475)
+        - noted: the server's value: CompromiseDate(1797030483)
+        - noted: the server's value: CompromiseDate(1797030494)
 - **Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4246,7 +4246,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ContactInformation("kmipkit-interop@example.com")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 769
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ContactInformation("kmipkit-interop@example.com")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ContactInformation("kmipkit-interop@example.com")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Credential Link**
@@ -4272,7 +4272,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 848
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: None, counter_length: None, initial_counter_value: None, salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, context_string: None, input_key_material: None, internal: None, external_mu: None, random: None })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Cryptographic Usage Mask**
@@ -4283,18 +4283,18 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute DeactivationDate(4102531200)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 763
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DeactivationDate(1797029236)
-        - noted: the server's value: DeactivationDate(1797029243)
-        - noted: the server's value: DeactivationDate(1797029255)
-        - noted: the server's value: DeactivationDate(1797029262)
-        - noted: the server's value: DeactivationDate(1797029270)
-        - noted: the server's value: DeactivationDate(1797029281)
+        - noted: the server's value: DeactivationDate(1797030450)
+        - noted: the server's value: DeactivationDate(1797030457)
+        - noted: the server's value: DeactivationDate(1797030468)
+        - noted: the server's value: DeactivationDate(1797030475)
+        - noted: the server's value: DeactivationDate(1797030483)
+        - noted: the server's value: DeactivationDate(1797030494)
 - **Deactivation Reason**
     - *set by the server: the one Deactivate gave*. Sent: Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason).
         - KMIP 2.0, every transport: not in this version: Deactivation Reason does not exist in KMIP 2.0
@@ -4307,29 +4307,29 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Description("a description by kmipkit-interop")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 767
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Destroy Date**
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DestroyDate(1797029236)
-        - noted: the server's value: DestroyDate(1797029243)
-        - noted: the server's value: DestroyDate(1797029255)
-        - noted: the server's value: DestroyDate(1797029262)
-        - noted: the server's value: DestroyDate(1797029270)
-        - noted: the server's value: DestroyDate(1797029281)
+        - noted: the server's value: DestroyDate(1797030450)
+        - noted: the server's value: DestroyDate(1797030457)
+        - noted: the server's value: DestroyDate(1797030468)
+        - noted: the server's value: DestroyDate(1797030475)
+        - noted: the server's value: DestroyDate(1797030483)
+        - noted: the server's value: DestroyDate(1797030494)
 - **Digest**
     - *set by the server: Digest after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Digest).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([196, 154, 154, 81, 213, 154, 108, 131, 147, 114, 170, 82, 116, 235, 8, 239, 132, 182, 253, 146, 77, 234, 140, 150, 149, 111, 166, 151, 5, 150, 93, 227]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([207, 64, 13, 246, 191, 34, 31, 10, 112, 171, 119, 201, 92, 230, 19, 38, 119, 75, 1, 3, 192, 174, 227, 202, 162, 219, 1, 209, 135, 45, 185, 207]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([246, 20, 202, 236, 190, 238, 106, 79, 167, 13, 113, 64, 136, 86, 148, 191, 169, 235, 224, 26, 202, 57, 181, 68, 45, 36, 226, 200, 211, 78, 211, 59]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([34, 108, 110, 200, 80, 41, 68, 178, 127, 21, 169, 185, 172, 122, 236, 246, 29, 10, 149, 20, 126, 10, 76, 111, 66, 197, 230, 42, 197, 228, 141, 209]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([108, 36, 132, 232, 215, 61, 230, 1, 84, 125, 211, 75, 229, 133, 255, 92, 182, 158, 47, 40, 221, 247, 44, 55, 206, 160, 54, 71, 107, 120, 48, 34]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([180, 177, 137, 64, 217, 32, 204, 21, 105, 253, 196, 111, 93, 73, 175, 228, 23, 182, 140, 48, 220, 158, 219, 237, 146, 49, 105, 126, 47, 11, 96, 58]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([130, 234, 195, 179, 145, 7, 208, 220, 67, 149, 61, 50, 164, 53, 161, 3, 165, 6, 187, 96, 57, 188, 27, 145, 70, 41, 190, 116, 144, 0, 48, 217]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([207, 197, 138, 189, 57, 35, 20, 134, 229, 248, 69, 221, 15, 125, 239, 91, 111, 72, 134, 129, 36, 165, 68, 109, 89, 60, 148, 16, 133, 53, 102, 48]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([125, 103, 98, 198, 214, 98, 212, 103, 123, 178, 176, 141, 111, 205, 219, 113, 167, 246, 206, 9, 87, 12, 68, 137, 134, 255, 148, 36, 167, 165, 35, 39]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([185, 81, 196, 59, 244, 20, 164, 68, 229, 78, 212, 233, 189, 104, 176, 203, 126, 26, 186, 93, 62, 132, 138, 60, 242, 212, 180, 116, 112, 162, 29, 214]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([16, 200, 144, 180, 217, 143, 213, 137, 49, 132, 255, 201, 135, 158, 183, 80, 20, 121, 208, 208, 162, 68, 131, 233, 15, 93, 43, 186, 214, 253, 196, 20]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([165, 41, 167, 103, 171, 57, 39, 232, 152, 126, 178, 31, 165, 190, 183, 191, 0, 16, 241, 26, 151, 144, 210, 41, 107, 45, 223, 152, 117, 35, 134, 142]), key_format_type: Some(Raw) })
 - **Digital Signature Algorithm**
     - *set by the server: Digital Signature Algorithm after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -4369,12 +4369,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Initial Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Initial Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: InitialDate(1797029236)
-        - noted: the server's value: InitialDate(1797029243)
-        - noted: the server's value: InitialDate(1797029255)
-        - noted: the server's value: InitialDate(1797029262)
-        - noted: the server's value: InitialDate(1797029270)
-        - noted: the server's value: InitialDate(1797029281)
+        - noted: the server's value: InitialDate(1797030450)
+        - noted: the server's value: InitialDate(1797030457)
+        - noted: the server's value: InitialDate(1797030468)
+        - noted: the server's value: InitialDate(1797030475)
+        - noted: the server's value: InitialDate(1797030483)
+        - noted: the server's value: InitialDate(1797030495)
 - **Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4392,12 +4392,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Last Change Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Last Change Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: LastChangeDate(1797029236)
-        - noted: the server's value: LastChangeDate(1797029243)
-        - noted: the server's value: LastChangeDate(1797029255)
-        - noted: the server's value: LastChangeDate(1797029262)
-        - noted: the server's value: LastChangeDate(1797029270)
-        - noted: the server's value: LastChangeDate(1797029281)
+        - noted: the server's value: LastChangeDate(1797030450)
+        - noted: the server's value: LastChangeDate(1797030457)
+        - noted: the server's value: LastChangeDate(1797030468)
+        - noted: the server's value: LastChangeDate(1797030475)
+        - noted: the server's value: LastChangeDate(1797030483)
+        - noted: the server's value: LastChangeDate(1797030495)
 - **Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Lease Time).
         - every configuration: server refuses Obtain Lease: Operation Not Supported: Operation not supported by this server: ObtainLease
@@ -4406,7 +4406,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 854
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Link after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Link).
@@ -4421,7 +4421,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 853
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Never Extractable**
@@ -4448,7 +4448,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ObjectGroup("kmipkit-interop-group")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 756
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ObjectGroup("kmipkit-interop-group")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ObjectGroup("kmipkit-interop-group")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Object Type**
@@ -4463,18 +4463,18 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Original Creation Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Original Creation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: OriginalCreationDate(1797029236)
-        - noted: the server's value: OriginalCreationDate(1797029243)
-        - noted: the server's value: OriginalCreationDate(1797029255)
-        - noted: the server's value: OriginalCreationDate(1797029262)
-        - noted: the server's value: OriginalCreationDate(1797029270)
-        - noted: the server's value: OriginalCreationDate(1797029282)
+        - noted: the server's value: OriginalCreationDate(1797030450)
+        - noted: the server's value: OriginalCreationDate(1797030457)
+        - noted: the server's value: OriginalCreationDate(1797030468)
+        - noted: the server's value: OriginalCreationDate(1797030475)
+        - noted: the server's value: OriginalCreationDate(1797030483)
+        - noted: the server's value: OriginalCreationDate(1797030495)
 - **PKCS#12 Friendly Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 767
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Pkcs12FriendlyName("kmipkit-interop-friendly")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: server refuses Add Attribute: Invalid Message: unknown variant \`PKCS_12FriendlyName\`, expected one of \`ActivationDate\`, \`AlternativeName\`, \`AlwaysSensitive\`, \`ApplicationSpecificInformation\`, \`ArchiveDate\`, \`AttributeIndex\`, \`CertificateAttributes\`, \`CertificateType\`, \`CertificateLength\`, \`Comment\`, \`CompromiseDate\`, \`CompromiseOccurrenceDate\`, \`ContactInformation\`, \`Critical\`, \`CryptographicAlgorithm\`, \`CryptographicDomainParameters\`, \`CryptographicLength\`, \`CryptographicParameters\`, \`CryptographicUsageMask\`, \`DeactivationDate\`, \`Description\`, \`Destroy
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
@@ -4482,21 +4482,21 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProcessStartDate(4102448400)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 763
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProcessStartDate(4102448400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProcessStartDate(4102448400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protect Stop Date**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectStopDate(4102452000)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 762
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectStopDate(4102452000)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectStopDate(4102452000)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protection Level**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ProtectionLevel(High)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 744
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionLevel(High)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionLevel(High)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Protection Period**
@@ -4504,7 +4504,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Protection Period) (Protection Period must be a Interval, found a Long Integer)
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 741
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionPeriod(86400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (ProtectionPeriod(86400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Protection Period) (Protection Period must be a Interval, found a Long Integer)
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
@@ -4516,7 +4516,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute QuantumSafe(true)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 734
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (QuantumSafe(true)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (QuantumSafe(true)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Random Number Generator**
@@ -4540,9 +4540,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: RotateDate(1797029262)
-        - noted: the server's value: RotateDate(1797029270)
-        - noted: the server's value: RotateDate(1797029282)
+        - noted: the server's value: RotateDate(1797030475)
+        - noted: the server's value: RotateDate(1797030483)
+        - noted: the server's value: RotateDate(1797030495)
 - **Rotate Generation**
     - *set by the server: Rotate Generation after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Generation).
         - KMIP 2.0, every transport: not in this version: Rotate Generation does not exist in KMIP 2.0
@@ -4556,7 +4556,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Rotate Interval) (Rotate Interval must be a Interval, found a Long Integer)
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 739
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateInterval(86400)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateInterval(86400)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Interval does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
@@ -4579,7 +4579,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: server refuses Create: Invalid Message: Failed to parse RequestMessage: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
         - KMIP 2.1 over JSON/HTTPS: server refuses Create: Invalid Message: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 873
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: UninterpretedTextString })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Name does not exist in KMIP 2.0
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: server refuses Add Attribute: Invalid Message: Failed to parse RequestMessage: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
         - KMIP 2.1 over JSON/HTTPS: server refuses Add Attribute: Invalid Message: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
@@ -4596,7 +4596,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Rotate Offset) (Rotate Offset must be a Interval, found a Long Integer)
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 736
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateOffset(3600)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (RotateOffset(3600)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0, every transport: not in this version: Rotate Offset does not exist in KMIP 2.0
         - KMIP 2.1, every transport: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
@@ -4605,7 +4605,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Sensitive(true)); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 732
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Sensitive(true)); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Sensitive(true)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *set by the server: Sensitive after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Sensitive).
@@ -4624,12 +4624,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server, accepting a Text String where the standard has a Byte String*. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: 64 bytes: "7d58fb209926cd32b0b7e14bffcfc789fd2cc3b22d1b68e3a632223a5bcacef8"
-        - noted: 64 bytes: "0c25ff2936371254756dce6d0eadef1b5af9f7efc876fe32b58eb6da8d7bb1f4"
-        - noted: 64 bytes: "69c8cfd43146628af8898ec23aeeca8ce4537928c489850b59e34f1b5c0d93a5"
-        - noted: 64 bytes: "a5b38349647482d211799211e1c9f31140e7e4b8e82906c81d31320f443b4879"
-        - noted: 64 bytes: "d7eb2efdaa5c603a03cb539d02869d99bdab50acde156afb095914d6ac9cc309"
-        - noted: 64 bytes: "43039a548570174952f5e88dc1068dddb4707ebd9cb4a4a13ac8296de3812bf0"
+        - noted: 64 bytes: "7998d9dc3305fbdaef57414c57dc65f1ce8cd889e9905dcd88a9a160d288ab97"
+        - noted: 64 bytes: "4edbff93bda1ecf8f7a42e3344cba3f25f2c047d0ba0e25162b4e76db833ea21"
+        - noted: 64 bytes: "2d7598b02e9b72d328a419d4a230225fb4e56bb1ba64846b8030960bc2be4433"
+        - noted: 64 bytes: "bb267acdcae34bee6ae2bc08ecd9245cdff4339c6d578b9f578a48f42a0d0e92"
+        - noted: 64 bytes: "5b9164a16a4fa94bc8688e675f27bcabb49abfa3c6f9d097577a12e5a6f696fe"
+        - noted: 64 bytes: "9a06ea31f380abede65b3d2c580211d8c6a9d99c092f85ce55542ebbe43ed09e"
 - **Sign Counter**
     - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter).
         - KMIP 2.0, every transport: not in this version: Sign Counter does not exist in KMIP 2.0
@@ -4667,7 +4667,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 913
-    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })); Get Attributes (the attribute).
+    - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **X.509 Certificate Identifier**

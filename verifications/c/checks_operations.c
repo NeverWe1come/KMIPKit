@@ -1375,7 +1375,12 @@ static bool encrypt_gcm(session *s, const void *argument)
     kmip_bytes plaintext = text_bytes("interoperability with Cosmian KMS");
     kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
     request.unique_identifier.text = id;
-    request.cryptographic_parameters = gcm(s);
+    /* Random IV is how a client asks the server for the IV (KMIP 2.1, section
+     * 4.16): without it a server may refuse. */
+    crypto_parameters parameters = {.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM,
+                                    .cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES,
+                                    .random_iv = &(bool){true}};
+    request.cryptographic_parameters = kit_parameters(s, &parameters);
     request.data = data_of(plaintext);
     kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
@@ -1665,7 +1670,8 @@ static bool rng_seed_32(session *s, const void *argument)
 static void cryptography(session *s)
 {
     check(s, OP, "Encrypt", "AES-256-GCM, IV from the server",
-          "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL", encrypt_gcm, NULL);
+          "Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
+          encrypt_gcm, NULL);
     also(s, AREA_BASE_OBJECT, "Data");
     also(s, AREA_BASE_OBJECT, "Authenticated Encryption Tag");
     check(s, OP, "Decrypt", "AES-256-GCM, encrypted here",
@@ -2688,10 +2694,22 @@ static bool recover_key(session *s, const void *argument)
     if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
         return false;
     }
+    /* Recover is for an object that is archived (KMIP 2.1, section 6.1.42):
+     * of one that is not, a server may say it has nothing to recover. */
+    kmip_archive_request archive = KMIP_ARCHIVE_REQUEST_INIT;
+    archive.unique_identifier.text = id;
+    kmip_archive_response archived = KMIP_ARCHIVE_RESPONSE_INIT;
+    if (!GO(s, "Archive", kmip_archive, &archive, &archived)) {
+        return false;
+    }
     kmip_recover_request request = KMIP_RECOVER_REQUEST_INIT;
     request.unique_identifier.text = id;
     kmip_recover_response answer = KMIP_RECOVER_RESPONSE_INIT;
-    return GO(s, "Recover", kmip_recover, &request, &answer);
+    if (!GO(s, "Recover", kmip_recover, &request, &answer)) {
+        return false;
+    }
+    const kmip_item *object = NULL;
+    return kit_get(s, id, &object);
 }
 
 static bool obtain_lease(session *s, const void *argument)
@@ -2726,13 +2744,30 @@ static bool get_usage_allocation(session *s, const void *argument)
     return GO(s, "Get Usage Allocation", kmip_get_usage_allocation, &request, &answer);
 }
 
+/* The answer to a request about an asynchronous request nobody made. A
+ * server that has the operation either answers or says the value is not one
+ * of its own (Invalid Asynchronous Correlation Value, the reason KMIP gives
+ * the operation for that): both pass. Any other refusal does not. */
+static bool unknown_value(session *s, bool answered)
+{
+    if (answered) {
+        return true;
+    }
+    if (strcmp(refusal_reason(s), "Invalid Asynchronous Correlation Value") == 0) {
+        forgive(s);
+        note(s, "the server says the value is not one of its own, as KMIP has it say");
+        return true;
+    }
+    return false;
+}
+
 static bool cancel_unknown(session *s, const void *argument)
 {
     (void)argument;
     kmip_cancel_request request = KMIP_CANCEL_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
     kmip_cancel_response answer = KMIP_CANCEL_RESPONSE_INIT;
-    return GO(s, "Cancel", kmip_cancel, &request, &answer);
+    return unknown_value(s, GO(s, "Cancel", kmip_cancel, &request, &answer));
 }
 
 static bool poll_unknown(session *s, const void *argument)
@@ -2741,7 +2776,7 @@ static bool poll_unknown(session *s, const void *argument)
     kmip_poll_request request = KMIP_POLL_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
     kmip_poll_response answer = KMIP_POLL_RESPONSE_INIT;
-    return GO(s, "Poll", kmip_poll, &request, &answer);
+    return unknown_value(s, GO(s, "Poll", kmip_poll, &request, &answer));
 }
 
 static bool process_unknown(session *s, const void *argument)
@@ -2750,7 +2785,7 @@ static bool process_unknown(session *s, const void *argument)
     kmip_process_request request = KMIP_PROCESS_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
     kmip_process_response answer = KMIP_PROCESS_RESPONSE_INIT;
-    return GO(s, "Process", kmip_process, &request, &answer);
+    return unknown_value(s, GO(s, "Process", kmip_process, &request, &answer));
 }
 
 static bool query_asynchronous_requests(session *s, const void *argument)
@@ -2847,17 +2882,23 @@ static bool re_provision(session *s, const void *argument)
 static void unsupported(session *s)
 {
     check(s, OP, "Archive", "an Active key", "Create; Archive", archive_active, NULL);
-    check(s, OP, "Recover", "a key", "Create; Recover", recover_key, NULL);
+    check(s, OP, "Recover", "a key", "Create; Archive; Recover; Get", recover_key, NULL);
     check(s, OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease, NULL);
     check(s, OP, "Get Usage Allocation", "a key with Usage Limits",
           "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", get_usage_allocation,
           NULL);
     check(s, OP, "Cancel", "an unknown Asynchronous Correlation Value",
-          "Cancel (Asynchronous Correlation Value: 8 bytes)", cancel_unknown, NULL);
+          "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "
+          "value is not one of its own",
+          cancel_unknown, NULL);
     check(s, OP, "Poll", "an unknown Asynchronous Correlation Value",
-          "Poll (Asynchronous Correlation Value: 8 bytes)", poll_unknown, NULL);
+          "Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "
+          "value is not one of its own",
+          poll_unknown, NULL);
     check(s, OP, "Process", "an unknown Asynchronous Correlation Value",
-          "Process (Asynchronous Correlation Value: 8 bytes)", process_unknown, NULL);
+          "Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "
+          "value is not one of its own",
+          process_unknown, NULL);
     check(s, OP, "Query Asynchronous Requests", "all requests",
           "Query Asynchronous Requests with no filter", query_asynchronous_requests, NULL);
     check(s, OP, "Notify", "sent by the client",

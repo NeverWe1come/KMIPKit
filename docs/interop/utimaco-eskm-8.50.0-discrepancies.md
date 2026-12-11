@@ -14,8 +14,12 @@ which `kmipkit-verify` (`verifications/rust`) generates.
   appliance comes). The server refuses some algorithms as not FIPS approved.
 - Client: KMIPKit 0.3.0, the verifications at commit `a3973f4`, KMIP 2.0, 2.1
   and 3.0, run on 2026-12-11.
-- Claims: none. The vendor's documentation was not transcribed, so the tables
-  of the report show only what was measured.
+- Claims: the published report compares none. The vendor's guide has since
+  been transcribed
+  ([`utimaco-eskm-8.50.0.claims`](../../verifications/claims/utimaco-eskm-8.50.0.claims),
+  from the User Guide of 8.54), and
+  [what it documents is compared below](#against-what-the-server-documents);
+  the next run of the server will have it in the tables.
 - Standards: the OASIS *KMIP Specification* 2.0, 2.1 and 3.0 in `KMIP-Docs/`.
 
 "Verified" means a check of the suite showed it. "`kmipkit-probe`" means the
@@ -165,6 +169,65 @@ or as a Transparent EC Public Key the same key verifies signatures. RSA
 public keys work in the three formats.
 
 The verifications registered their public keys as PKCS#8 and now use X.509.
+
+## Against what the server documents
+
+The aim is that everything the ESKM documents as supported in KMIP 2.0 and
+2.1 passes, and that what does not has a reason written here. The guide
+(the User Guide of 8.54: tables 43, 165 and 166) was transcribed on
+2026-12-12 and compared with the report of 2026-12-11. It documents 99 rows
+of the report as supported in each of 2.0 and 2.1 (operations, managed
+objects, attributes): 198 claims. 143 are measured as passing with every
+check; 55 are not, in 28 rows. The guide details nothing of KMIP 3.0, and
+has no tables of base objects, key formats or algorithms.
+
+KMIP 1.0 to 1.4 and TLS 1.0 and 1.1, which the server also has, are outside
+this: the library speaks KMIP 2.0, 2.1 and 3.0 over TLS 1.2 or later.
+
+### The check asked for more than KMIP does: fixed
+
+Six rows failed because of the check, not of the server or the library. The
+checks are corrected in the five languages; the rows have not been measured
+again against the server yet.
+
+| Row | What the check did | What KMIP says, and the check now |
+|---|---|---|
+| Cancel, Poll, Process | Sent a value nobody was given and took the refusal *Invalid Asynchronous Correlation Value* as a failure. | That reason is the one KMIP gives these operations for it (2.1, 6.1.5, 6.1.38, 6.1.39): the server has the operation. It passes, with a note. |
+| Recover | Sent *Recover* of an object that was never archived. | *Recover* is for an archived object (2.1, 6.1.42): *Archive* first, then *Recover*, then *Get*. |
+| Encrypt (AES-GCM, IV from the server) | Sent no IV and no *Random IV*. | A client asks the server for the IV with *Random IV* in the Cryptographic Parameters (2.1, 4.16, 6.1.17): the check sets it. |
+| Sensitive (set on an existing object) | Sent *Add Attribute*; the server, which gives every object the attribute, answers *Attribute Single Valued*. | That is the answer KMIP gives *Add Attribute* for it (2.1, 6.1.2): the check then sends *Modify Attribute*. |
+
+### The server has to be set up for it
+
+Thirteen rows need something of the appliance that the run did not have.
+None is a defect of anybody until it is tried with it.
+
+| Rows | What is refused | What the guide says it needs |
+|---|---|---|
+| Certify, Re-certify; Validate (a certificate on the server); Certificate Length, Certificate Type, Digital Signature Algorithm, X.509 Certificate Identifier, Issuer and Subject; Link (set by *Certify*) | *Certify*: *Permission Denied* | They are off as the appliance comes: a Local CA has to be chosen in the KMIP server settings (*Local CA Certificate for Certify/Re-certify*), besides the permissions of the group. The run had the permissions and no Local CA chosen. |
+| Object Group; Locate (*Maximum Items and Offset Items*, *by Object Group*, which create objects in a group) | *Create* with an *Object Group*: *Permission Denied* | Permissions go from a group of users to a group of objects: the user needs them on the group the check names, or the server's option that maps or drops the *Object Group*. |
+| Get Usage Allocation | *Permission Denied* | Each operation is a permission of the group; this one was not given, or is refused otherwise. To be looked at on the appliance. |
+
+### The server does otherwise
+
+Nine rows where the server does not do what its guide and KMIP say, as far
+as the run shows. They are to be reported to the vendor.
+
+| Rows | What happens | |
+|---|---|---|
+| Import | The identifier asked for is not kept. | [E7](#e7-import-does-not-keep-the-identifier) |
+| Query (*Query Extension Map*) | *Extension Type* is an Integer. | [E1](#e1-extension-type-is-an-integer) |
+| Cryptographic Domain Parameters; Link (after *Create Key Pair*, EC) | No EC key pair can be created. | [E6](#e6-no-ec-key-pair-can-be-created) |
+| Create Split Key, Join Split Key, Split Key | *Create Split Key* is refused: `NO_BYTES` for XOR and GF(2^8), *Feature Not Supported* for GF(2^16) and the prime field; from an existing key, `NOT_UNIQUE`. | Not analysed: what the server wants in the request is not known. |
+| Delete Attribute (*by Current Attribute*) | *Item Not Found* for a *Name* the object has. By reference it passes. | Not analysed |
+| Validate (a certificate in the request) | A valid self-signed certificate is Invalid. | Not analysed: the server may want its issuer among its trusted authorities. |
+| Key Value Location, Key Value Present | *Get Attributes* does not return them. | Not analysed |
+| Locate (*by Usage Limits*) | Also finds objects without the attribute. | Not analysed |
+
+*Locate* has two more checks that fail for attributes the guide does not
+document (*Protection Storage Mask*, *Quantum Safe*: the server refuses to
+create an object with them), so its row is not all green even with the
+rest solved.
 
 ## Not analysed
 

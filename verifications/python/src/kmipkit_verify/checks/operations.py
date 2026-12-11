@@ -1382,8 +1382,17 @@ def encrypt_gcm(s: Session, argument: Any) -> bool:
     if identifier is None:
         return False
     plaintext = b"interoperability with Cosmian KMS"
+    # Random IV is how a client asks the server for the IV (KMIP 2.1, section
+    # 4.16): without it a server may refuse.
+    parameters = kit.make_parameters(
+        kit.CryptoParameters(
+            block_cipher_mode=BlockCipherMode.GCM,
+            cryptographic_algorithm=CryptographicAlgorithm.AES,
+            random_iv=True,
+        )
+    )
     request = EncryptRequest(
-        unique_identifier=identifier, cryptographic_parameters=gcm(), data=plaintext
+        unique_identifier=identifier, cryptographic_parameters=parameters, data=plaintext
     )
     encrypted = s.go("Encrypt", request)
     if encrypted is None:
@@ -1669,7 +1678,7 @@ def cryptography(s: Session) -> None:
         OP,
         "Encrypt",
         "AES-256-GCM, IV from the server",
-        "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL",
+        "Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
         encrypt_gcm,
     )
     s.also(Area.BASE_OBJECT, "Data")
@@ -2702,7 +2711,13 @@ def recover_key(s: Session, argument: Any) -> bool:
     identifier = kit.create_aes(s, 256, CIPHER_USAGE)
     if identifier is None:
         return False
-    return s.go("Recover", RecoverRequest(unique_identifier=identifier)) is not None
+    # Recover is for an object that is archived (KMIP 2.1, section 6.1.42):
+    # of one that is not, a server may say it has nothing to recover.
+    if s.go("Archive", ArchiveRequest(unique_identifier=identifier)) is None:
+        return False
+    if s.go("Recover", RecoverRequest(unique_identifier=identifier)) is None:
+        return False
+    return kit.get(s, identifier) is not None
 
 
 def obtain_lease(s: Session, argument: Any) -> bool:
@@ -2726,19 +2741,33 @@ def get_usage_allocation(s: Session, argument: Any) -> bool:
     return s.go("Get Usage Allocation", request) is not None
 
 
+def unknown_value(s: Session, answered: bool) -> bool:
+    """The answer to a request about an asynchronous request nobody made. A
+    server that has the operation either answers or says the value is not one
+    of its own (Invalid Asynchronous Correlation Value, the reason KMIP gives
+    the operation for that): both pass. Any other refusal does not."""
+    if answered:
+        return True
+    if s.refusal_reason() == "Invalid Asynchronous Correlation Value":
+        s.forgive()
+        s.note("the server says the value is not one of its own, as KMIP has it say")
+        return True
+    return False
+
+
 def cancel_unknown(s: Session, argument: Any) -> bool:
     request = CancelRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
-    return s.go("Cancel", request) is not None
+    return unknown_value(s, s.go("Cancel", request) is not None)
 
 
 def poll_unknown(s: Session, argument: Any) -> bool:
     request = PollRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
-    return s.go("Poll", request) is not None
+    return unknown_value(s, s.go("Poll", request) is not None)
 
 
 def process_unknown(s: Session, argument: Any) -> bool:
     request = ProcessRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
-    return s.go("Process", request) is not None
+    return unknown_value(s, s.go("Process", request) is not None)
 
 
 def query_asynchronous_requests(s: Session, argument: Any) -> bool:
@@ -2800,7 +2829,7 @@ def re_provision(s: Session, argument: Any) -> bool:
 
 def unsupported(s: Session) -> None:
     s.check(OP, "Archive", "an Active key", "Create; Archive", archive_active)
-    s.check(OP, "Recover", "a key", "Create; Recover", recover_key)
+    s.check(OP, "Recover", "a key", "Create; Archive; Recover; Get", recover_key)
     s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease)
     s.check(
         OP,
@@ -2813,21 +2842,24 @@ def unsupported(s: Session) -> None:
         OP,
         "Cancel",
         "an unknown Asynchronous Correlation Value",
-        "Cancel (Asynchronous Correlation Value: 8 bytes)",
+        "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value "
+        "is not one of its own",
         cancel_unknown,
     )
     s.check(
         OP,
         "Poll",
         "an unknown Asynchronous Correlation Value",
-        "Poll (Asynchronous Correlation Value: 8 bytes)",
+        "Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value "
+        "is not one of its own",
         poll_unknown,
     )
     s.check(
         OP,
         "Process",
         "an unknown Asynchronous Correlation Value",
-        "Process (Asynchronous Correlation Value: 8 bytes)",
+        "Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value "
+        "is not one of its own",
         process_unknown,
     )
     s.check(

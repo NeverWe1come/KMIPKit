@@ -35,6 +35,18 @@ What this says about the library:
 The same verification written in C, Java, Python and Go gives the same
 outcome for every check.
 
+## Against what the server documents
+
+The vendor's guide documents 198 things of the report as supported in KMIP
+2.0 and 2.1; 143 pass with every check. The other 55, in 28 rows, each have
+their reason in the
+[analysis](utimaco-eskm-8.50.0-discrepancies.md#against-what-the-server-documents):
+six were checks that asked for more than KMIP does, now corrected and not
+yet measured again; thirteen need the appliance set up (a Local CA for
+*Certify*, permissions on a group of objects); nine are things the server
+does otherwise. The tables below are of the run of 2026-12-11, before
+that: the next run will have the claims next to what is measured.
+
 ## Its profile
 
 There is no built-in profile yet. The server needs one setting, and only in

@@ -1198,9 +1198,15 @@ func encryptGCM(s *session) bool {
 	plaintext := []byte("interoperability with Cosmian KMS")
 	encrypted := &kmipkit.EncryptResponse{}
 	if !s.send("Encrypt", &kmipkit.EncryptRequest{
-		UniqueIdentifier:        kmipkit.TextID(id),
-		CryptographicParameters: gcm(),
-		Data:                    kmipkit.DataBytes(plaintext),
+		UniqueIdentifier: kmipkit.TextID(id),
+		// Random IV is how a client asks the server for the IV (KMIP 2.1,
+		// section 4.16): without it a server may refuse.
+		CryptographicParameters: makeParameters(&cryptoParameters{
+			BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+			RandomIV:               ptr(true),
+		}),
+		Data: kmipkit.DataBytes(plaintext),
 	}, encrypted) {
 		return false
 	}
@@ -1442,7 +1448,8 @@ func rngSeed32(s *session) bool {
 
 func cryptography(s *session) {
 	s.check(areaOperation, "Encrypt", "AES-256-GCM, IV from the server",
-		"Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL", encryptGCM)
+		"Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
+		encryptGCM)
 	s.also(areaBaseObject, "Data")
 	s.also(areaBaseObject, "Authenticated Encryption Tag")
 	s.check(areaOperation, "Decrypt", "AES-256-GCM, encrypted here",
@@ -2323,13 +2330,24 @@ func archiveActive(s *session) bool {
 		&kmipkit.ArchiveResponse{})
 }
 
+// recoverKey archives first: Recover is for an object that is archived (KMIP
+// 2.1, section 6.1.42), and of one that is not a server may say it has
+// nothing to recover.
 func recoverKey(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
 	if !ok {
 		return false
 	}
-	return s.send("Recover", &kmipkit.RecoverRequest{UniqueIdentifier: kmipkit.TextID(id)},
-		&kmipkit.RecoverResponse{})
+	if !s.send("Archive", &kmipkit.ArchiveRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.ArchiveResponse{}) {
+		return false
+	}
+	if !s.send("Recover", &kmipkit.RecoverRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.RecoverResponse{}) {
+		return false
+	}
+	_, ok = s.get(id)
+	return ok
 }
 
 func obtainLease(s *session) bool {
@@ -2356,19 +2374,39 @@ func getUsageAllocation(s *session) bool {
 	}, &kmipkit.GetUsageAllocationResponse{})
 }
 
+// unknownValue is the answer to a request about an asynchronous request
+// nobody made. A server that has the operation either answers or says the
+// value is not one of its own (Invalid Asynchronous Correlation Value, the
+// reason KMIP gives the operation for that): both pass. Any other refusal
+// does not.
+func (s *session) unknownValue(answered bool) bool {
+	if answered {
+		return true
+	}
+	if s.refusalReason() == "Invalid Asynchronous Correlation Value" {
+		s.forgive()
+		s.note("the server says the value is not one of its own, as KMIP has it say")
+		return true
+	}
+	return false
+}
+
 func cancelUnknown(s *session) bool {
-	return s.send("Cancel", &kmipkit.CancelRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
-		&kmipkit.CancelResponse{})
+	return s.unknownValue(s.send("Cancel",
+		&kmipkit.CancelRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.CancelResponse{}))
 }
 
 func pollUnknown(s *session) bool {
-	return s.send("Poll", &kmipkit.PollRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
-		&kmipkit.PollResponse{})
+	return s.unknownValue(s.send("Poll",
+		&kmipkit.PollRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.PollResponse{}))
 }
 
 func processUnknown(s *session) bool {
-	return s.send("Process", &kmipkit.ProcessRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
-		&kmipkit.ProcessResponse{})
+	return s.unknownValue(s.send("Process",
+		&kmipkit.ProcessRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.ProcessResponse{}))
 }
 
 func queryAsynchronousRequests(s *session) bool {
@@ -2427,16 +2465,19 @@ func reProvision(s *session) bool {
 
 func unsupported(s *session) {
 	s.check(areaOperation, "Archive", "an Active key", "Create; Archive", archiveActive)
-	s.check(areaOperation, "Recover", "a key", "Create; Recover", recoverKey)
+	s.check(areaOperation, "Recover", "a key", "Create; Archive; Recover; Get", recoverKey)
 	s.check(areaOperation, "Obtain Lease", "a key", "Create; Obtain Lease", obtainLease)
 	s.check(areaOperation, "Get Usage Allocation", "a key with Usage Limits",
 		"Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", getUsageAllocation)
 	s.check(areaOperation, "Cancel", "an unknown Asynchronous Correlation Value",
-		"Cancel (Asynchronous Correlation Value: 8 bytes)", cancelUnknown)
+		"Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "+
+			"value is not one of its own", cancelUnknown)
 	s.check(areaOperation, "Poll", "an unknown Asynchronous Correlation Value",
-		"Poll (Asynchronous Correlation Value: 8 bytes)", pollUnknown)
+		"Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "+
+			"value is not one of its own", pollUnknown)
 	s.check(areaOperation, "Process", "an unknown Asynchronous Correlation Value",
-		"Process (Asynchronous Correlation Value: 8 bytes)", processUnknown)
+		"Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "+
+			"value is not one of its own", processUnknown)
 	s.check(areaOperation, "Query Asynchronous Requests", "all requests",
 		"Query Asynchronous Requests with no filter", queryAsynchronousRequests)
 	s.check(areaOperation, "Notify", "sent by the client",

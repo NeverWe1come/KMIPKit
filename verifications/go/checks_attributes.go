@@ -499,7 +499,20 @@ func setOnAnExistingObject(a *clientAttribute) checkBody {
 			UniqueIdentifier: kmipkit.TextID(id),
 			NewAttribute:     attribute,
 		}, &kmipkit.AddAttributeResponse{}) {
-			return false
+			// A server may give every object the attribute when it is
+			// created (Sensitive, false): there is then nothing to add,
+			// and Modify Attribute is the operation.
+			if s.refusalReason() != "Attribute Single Valued" {
+				return false
+			}
+			s.forgive()
+			s.note("the object had the attribute: set with Modify Attribute")
+			if !s.send("Modify Attribute", &kmipkit.ModifyAttributeRequest{
+				UniqueIdentifier: kmipkit.TextID(id),
+				NewAttribute:     attribute,
+			}, &kmipkit.ModifyAttributeResponse{}) {
+				return false
+			}
 		}
 		return s.expectAttribute(id, attribute)
 	}
@@ -563,8 +576,8 @@ func setByTheClient(s *session) {
 			setWithCreate(attribute))
 
 		if attribute.settable == settableAlways {
-			sent = fmt.Sprintf("Create (AES-256); Add Attribute (%s); Get Attributes (the attribute)",
-				attribute.printed)
+			sent = fmt.Sprintf("Create (AES-256); Add Attribute (%s), or Modify Attribute if the "+
+				"object has it already; Get Attributes (the attribute)", attribute.printed)
 			s.check(areaAttribute, attribute.row, "set on an existing object and read back", sent,
 				setOnAnExistingObject(attribute))
 		}

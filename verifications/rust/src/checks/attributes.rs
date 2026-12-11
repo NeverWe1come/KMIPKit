@@ -307,12 +307,27 @@ fn set_by_the_client(s: &mut Session) {
                 AREA,
                 row,
                 "set on an existing object and read back",
-                &format!("Create (AES-256); Add Attribute ({attribute:?}); Get Attributes (the attribute)"),
+                &format!("Create (AES-256); Add Attribute ({attribute:?}), or Modify Attribute if the object has it already; Get Attributes (the attribute)"),
                 |s| {
                     let id = kit::create_aes(s, 256, cipher_usage())?;
                     let attribute = by_the_rule_of_the_server(s, &attribute, &id)
                         .unwrap_or_else(|| attribute.clone());
-                    s.go("Add Attribute", |c| c.add_attribute(&id, attribute.clone()))?;
+                    // A server may give every object the attribute when it
+                    // is created (Sensitive, false): there is then nothing
+                    // to add, and Modify Attribute is the operation.
+                    match s.go("Add Attribute", |c| c.add_attribute(&id, attribute.clone())) {
+                        Err(Fail(Outcome::Refused { reason, .. }))
+                            if reason == "Attribute Single Valued" =>
+                        {
+                            s.note("the object had the attribute: set with Modify Attribute");
+                            s.go("Modify Attribute", |c| {
+                                c.modify_attribute(&id, attribute.clone())
+                            })?;
+                        }
+                        other => {
+                            other?;
+                        }
+                    }
                     expect_attribute(s, &id, &attribute)
                 },
             );

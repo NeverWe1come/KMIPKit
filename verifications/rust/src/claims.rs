@@ -168,6 +168,27 @@ mod tests {
     }
 
     #[test]
+    fn the_eskm_claims_are_read() {
+        let text = include_str!("../../claims/utimaco-eskm-8.50.0.claims");
+        let claims = Claims::parse(text).expect("the file is well formed");
+        assert_eq!(claims.product, "Utimaco ESKM 8.50.0");
+        let claim = |row, version| claims.claim(Area::Operation, row, version);
+        assert_eq!(claim("Certify", Version::V2_1), Claim::Yes);
+        assert_eq!(claim("Ping", Version::V2_0), Claim::NotApplicable);
+        // The guide does not mention it, and details nothing of KMIP 3.0.
+        assert_eq!(claim("Login", Version::V2_1), Claim::Unlisted);
+        assert_eq!(claim("Certify", Version::V3_0), Claim::Unlisted);
+        assert_eq!(
+            claims.claim(Area::Attribute, "Rotate Name", Version::V2_1),
+            Claim::Unlisted
+        );
+        assert_eq!(
+            claims.claim(Area::Connection, "TLS 1.2", Version::V2_1),
+            Claim::Yes
+        );
+    }
+
+    #[test]
     fn one_claim_counts_for_every_version() {
         let claims = Claims::parse("versions: 2.0 2.1 3.0\n[operations]\nGet = yes | always\n")
             .expect("well formed");

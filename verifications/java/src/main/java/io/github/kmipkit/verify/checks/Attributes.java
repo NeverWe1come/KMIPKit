@@ -15,6 +15,7 @@ import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.LocateRequest;
 import io.github.kmipkit.LocateResponse;
+import io.github.kmipkit.ModifyAttributeRequest;
 import io.github.kmipkit.ObtainLeaseRequest;
 import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.RevokeRequest;
@@ -344,11 +345,24 @@ public final class Attributes {
                 });
             if (attribute.settable() == Settable.ALWAYS) {
                 s.check(AREA, attribute.row(), "set on an existing object and read back",
-                    "Create (AES-256); Add Attribute (" + attribute.printed() + "); Get Attributes (the attribute)",
+                    "Create (AES-256); Add Attribute (" + attribute.printed()
+                        + "), or Modify Attribute if the object has it already; Get Attributes (the attribute)",
                     x -> {
                         String id = Kit.createAes(x, 256, Kit.CIPHER_USAGE);
                         Item item = byTheRuleOfTheServer(x, attribute, attribute.build().apply(x), id);
-                        x.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(id).newAttribute(item));
+                        try {
+                            x.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(id).newAttribute(item));
+                        } catch (Fail f) {
+                            // A server may give every object the attribute when it is created
+                            // (Sensitive, false): there is then nothing to add, and Modify Attribute
+                            // is the operation.
+                            if (!f.refusalReason().equals("Attribute Single Valued")) {
+                                throw f;
+                            }
+                            x.note("the object had the attribute: set with Modify Attribute");
+                            x.go("Modify Attribute",
+                                new ModifyAttributeRequest().uniqueIdentifier(id).newAttribute(item));
+                        }
                         expectAttribute(x, id, item);
                     });
             }

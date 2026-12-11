@@ -965,8 +965,12 @@ public final class Operations {
         byte[] material = Kit.bytes(6, 32);
         String id = Kit.registerSymmetric(s, CryptographicAlgorithm.AES, material, Kit.CIPHER_USAGE);
         byte[] plaintext = Kit.text("interoperability with Cosmian KMS");
+        // Random IV is how a client asks the server for the IV (KMIP 2.1, section 4.16): without it a
+        // server may refuse.
+        Item parameters = new Kit.Parameters().mode(io.github.kmipkit.spec.BlockCipherMode.GCM)
+            .algorithm(CryptographicAlgorithm.AES).randomIv(true).item();
         EncryptResponse encrypted = s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id)
-            .cryptographicParameters(gcm()).data(OperationData.of(plaintext)));
+            .cryptographicParameters(parameters).data(OperationData.of(plaintext)));
         if (encrypted.data() == null) {
             throw Fail.wrong("no Data");
         }
@@ -1128,7 +1132,8 @@ public final class Operations {
 
     private static void cryptography(Session s) {
         s.check(OP, "Encrypt", "AES-256-GCM, IV from the server",
-            "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL", Operations::encryptGcm);
+            "Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
+            Operations::encryptGcm);
         s.also(Area.BASE_OBJECT, "Data");
         s.also(Area.BASE_OBJECT, "Authenticated Encryption Tag");
         s.check(OP, "Decrypt", "AES-256-GCM, encrypted here",
@@ -1820,24 +1825,58 @@ public final class Operations {
         s.go("Re-Provision", new ReProvisionRequest().certificateRequest(certificateRequest));
     }
 
+    /** A request about an asynchronous request nobody made. */
+    private interface Asking {
+        void ask() throws Fail;
+    }
+
+    /**
+     * The answer to a request about an asynchronous request nobody made. A server that has the
+     * operation either answers or says the value is not one of its own (Invalid Asynchronous
+     * Correlation Value, the reason KMIP gives the operation for that): both pass. Any other refusal
+     * does not.
+     */
+    private static void unknownValue(Session s, Asking asking) throws Fail {
+        try {
+            asking.ask();
+        } catch (Fail f) {
+            if (!f.refusalReason().equals("Invalid Asynchronous Correlation Value")) {
+                throw f;
+            }
+            s.note("the server says the value is not one of its own, as KMIP has it say");
+        }
+    }
+
     private static void unsupported(Session s) {
         s.check(OP, "Archive", "an Active key", "Create; Archive",
             x -> x.go("Archive", new ArchiveRequest().uniqueIdentifier(Kit.createAes(x, 256, Kit.CIPHER_USAGE))));
-        s.check(OP, "Recover", "a key", "Create; Recover",
-            x -> x.go("Recover", new RecoverRequest().uniqueIdentifier(Kit.createAes(x, 256, Kit.CIPHER_USAGE))));
+        // Recover is for an object that is archived (KMIP 2.1, section 6.1.42): of one that is not, a
+        // server may say it has nothing to recover.
+        s.check(OP, "Recover", "a key", "Create; Archive; Recover; Get", x -> {
+            String id = Kit.createAes(x, 256, Kit.CIPHER_USAGE);
+            x.go("Archive", new ArchiveRequest().uniqueIdentifier(id));
+            x.go("Recover", new RecoverRequest().uniqueIdentifier(id));
+            Kit.get(x, id);
+        });
         s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", x -> x.go("Obtain Lease",
             new ObtainLeaseRequest().uniqueIdentifier(Kit.createAes(x, 256, Kit.CIPHER_USAGE))));
         s.check(OP, "Get Usage Allocation", "a key with Usage Limits",
             "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", Operations::getUsageAllocation);
         s.check(OP, "Cancel", "an unknown Asynchronous Correlation Value",
-            "Cancel (Asynchronous Correlation Value: 8 bytes)",
-            x -> x.go("Cancel", new CancelRequest().asynchronousCorrelationValue(Kit.bytes(14, 8))));
+            "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x -> unknownValue(x,
+                () -> x.go("Cancel", new CancelRequest().asynchronousCorrelationValue(Kit.bytes(14, 8)))));
         s.check(OP, "Poll", "an unknown Asynchronous Correlation Value",
-            "Poll (Asynchronous Correlation Value: 8 bytes)",
-            x -> x.go("Poll", new PollRequest().asynchronousCorrelationValue(Kit.bytes(14, 8))));
+            "Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x -> unknownValue(x,
+                () -> x.go("Poll", new PollRequest().asynchronousCorrelationValue(Kit.bytes(14, 8)))));
         s.check(OP, "Process", "an unknown Asynchronous Correlation Value",
-            "Process (Asynchronous Correlation Value: 8 bytes)",
-            x -> x.go("Process", new ProcessRequest().asynchronousCorrelationValue(Kit.bytes(14, 8))));
+            "Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x -> unknownValue(x,
+                () -> x.go("Process", new ProcessRequest().asynchronousCorrelationValue(Kit.bytes(14, 8)))));
         s.check(OP, "Query Asynchronous Requests", "all requests", "Query Asynchronous Requests with no filter",
             x -> x.go("Query Asynchronous Requests", new QueryAsynchronousRequestsRequest()));
         s.check(OP, "Notify", "sent by the client", "Notify (Unique Identifier, Attributes: State) as a client request",

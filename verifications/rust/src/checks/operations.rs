@@ -47,6 +47,24 @@ fn gcm() -> CryptographicParameters {
     kit::mode(CryptographicAlgorithm::Aes, BlockCipherMode::Gcm, None)
 }
 
+/// The answer to a request about an asynchronous request nobody made. A
+/// server that has the operation either answers or says the value is not
+/// one of its own (*Invalid Asynchronous Correlation Value*, the reason
+/// KMIP gives the operation for that): both pass. Any other refusal does
+/// not.
+fn unknown_value<T>(s: &mut Session, answer: Checked<T>) -> Checked {
+    match answer {
+        Ok(_) => Ok(()),
+        Err(Fail(Outcome::Refused { reason, .. }))
+            if reason == "Invalid Asynchronous Correlation Value" =>
+        {
+            s.note("the server says the value is not one of its own, as KMIP has it say");
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
 // --- Discover Versions, Query, Ping, Log ----------------------------------------
 
 fn discovery(s: &mut Session) {
@@ -1033,14 +1051,17 @@ fn cryptography(s: &mut Session) {
         OP,
         "Encrypt",
         "AES-256-GCM, IV from the server",
-        "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL",
+        "Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
         |s| {
             let material = kit::bytes(6, 32);
             let id =
                 kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
             let plaintext = b"interoperability with Cosmian KMS";
             let encrypted = s.go("Encrypt", |c| {
-                c.encrypt(&id, &plaintext[..]).parameters(gcm())
+                // Random IV is how a client asks the server for the IV
+                // (KMIP 2.1, section 4.16): without it a server may refuse.
+                c.encrypt(&id, &plaintext[..])
+                    .parameters(gcm().random_iv(true))
             })?;
             let ciphertext = encrypted.data.ok_or_else(|| Fail::wrong("no Data"))?;
             let iv = encrypted
@@ -2140,10 +2161,20 @@ fn unsupported(s: &mut Session) {
         let id = kit::create_aes(s, 256, cipher_usage())?;
         s.go("Archive", |c| c.archive(&id)).map(|_| ())
     });
-    s.check(OP, "Recover", "a key", "Create; Recover", |s| {
-        let id = kit::create_aes(s, 256, cipher_usage())?;
-        s.go("Recover", |c| c.recover(&id)).map(|_| ())
-    });
+    // Recover is for an object that is archived (KMIP 2.1, section 6.1.42):
+    // of one that is not, a server may say it has nothing to recover.
+    s.check(
+        OP,
+        "Recover",
+        "a key",
+        "Create; Archive; Recover; Get",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Archive", |c| c.archive(&id))?;
+            s.go("Recover", |c| c.recover(&id))?;
+            kit::get(s, &id).map(|_| ())
+        },
+    );
     s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", |s| {
         let id = kit::create_aes(s, 256, cipher_usage())?;
         s.go("Obtain Lease", |c| c.obtain_lease(&id)).map(|_| ())
@@ -2174,24 +2205,30 @@ fn unsupported(s: &mut Session) {
         OP,
         "Cancel",
         "an unknown Asynchronous Correlation Value",
-        "Cancel (Asynchronous Correlation Value: 8 bytes)",
-        |s| s.go("Cancel", |c| c.cancel(kit::bytes(14, 8))).map(|_| ()),
+        "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own",
+        |s| {
+            let answer = s.go("Cancel", |c| c.cancel(kit::bytes(14, 8)));
+            unknown_value(s, answer)
+        },
     );
     s.check(
         OP,
         "Poll",
         "an unknown Asynchronous Correlation Value",
-        "Poll (Asynchronous Correlation Value: 8 bytes)",
-        |s| s.go("Poll", |c| c.poll(kit::bytes(14, 8))).map(|_| ()),
+        "Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own",
+        |s| {
+            let answer = s.go("Poll", |c| c.poll(kit::bytes(14, 8)));
+            unknown_value(s, answer)
+        },
     );
     s.check(
         OP,
         "Process",
         "an unknown Asynchronous Correlation Value",
-        "Process (Asynchronous Correlation Value: 8 bytes)",
+        "Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own",
         |s| {
-            s.go("Process", |c| c.process(kit::bytes(14, 8)))
-                .map(|_| ())
+            let answer = s.go("Process", |c| c.process(kit::bytes(14, 8)));
+            unknown_value(s, answer)
         },
     );
     s.check(

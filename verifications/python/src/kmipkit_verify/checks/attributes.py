@@ -49,6 +49,7 @@ from kmipkit.operations import (
     GetAttributesRequest,
     GetRequest,
     LocateRequest,
+    ModifyAttributeRequest,
     ObtainLeaseRequest,
     ReKeyRequest,
     RevokeRequest,
@@ -579,7 +580,19 @@ def _set_on_an_existing_object(s: Session, argument: Any) -> bool:
         AddAttributeRequest(unique_identifier=identifier, new_attribute=attribute),
     )
     if added is None:
-        return False
+        # A server may give every object the attribute when it is created
+        # (Sensitive, false): there is then nothing to add, and Modify
+        # Attribute is the operation.
+        if s.refusal_reason() != "Attribute Single Valued":
+            return False
+        s.forgive()
+        s.note("the object had the attribute: set with Modify Attribute")
+        modified = s.go(
+            "Modify Attribute",
+            ModifyAttributeRequest(unique_identifier=identifier, new_attribute=attribute),
+        )
+        if modified is None:
+            return False
     return _expect_attribute(s, identifier, attribute)
 
 
@@ -629,8 +642,8 @@ def _set_by_the_client(s: Session) -> None:
 
         if attribute.settable is Settable.ALWAYS:
             sent = (
-                f"Create (AES-256); Add Attribute ({attribute.printed}); "
-                "Get Attributes (the attribute)"
+                f"Create (AES-256); Add Attribute ({attribute.printed}), or Modify Attribute "
+                "if the object has it already; Get Attributes (the attribute)"
             )
             s.check(
                 AREA,

@@ -551,7 +551,21 @@ static bool set_on_an_existing_object(session *s, const void *argument)
     request.new_attribute = attribute;
     kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
     if (!GO(s, "Add Attribute", kmip_add_attribute, &request, &added)) {
-        return false;
+        /* A server may give every object the attribute when it is created
+         * (Sensitive, false): there is then nothing to add, and Modify
+         * Attribute is the operation. */
+        if (strcmp(refusal_reason(s), "Attribute Single Valued") != 0) {
+            return false;
+        }
+        forgive(s);
+        note(s, "the object had the attribute: set with Modify Attribute");
+        kmip_modify_attribute_request modify = KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT;
+        modify.unique_identifier.text = id;
+        modify.new_attribute = attribute;
+        kmip_modify_attribute_response modified = KMIP_MODIFY_ATTRIBUTE_RESPONSE_INIT;
+        if (!GO(s, "Modify Attribute", kmip_modify_attribute, &modify, &modified)) {
+            return false;
+        }
     }
     return expect_attribute(s, id, attribute);
 }
@@ -618,7 +632,8 @@ static void set_by_the_client(session *s)
 
         if (attribute->settable == ALWAYS) {
             sent = format_text(
-                "Create (AES-256); Add Attribute (%s); Get Attributes (the attribute)",
+                "Create (AES-256); Add Attribute (%s), or Modify Attribute if the object has it "
+                "already; Get Attributes (the attribute)",
                 attribute->printed);
             check(s, AREA, attribute->row, "set on an existing object and read back", sent,
                   set_on_an_existing_object, attribute);
