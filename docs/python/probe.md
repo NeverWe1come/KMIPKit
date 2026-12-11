@@ -35,9 +35,10 @@ are those of the command of every other language: all of it is in the
 library. Give passwords in the environment (`KMIPKIT_PROBE_PASSWORD`,
 `KMIPKIT_PROBE_PKCS12_PASSWORD`), where other users do not see them.
 
-The first Ctrl-C or SIGTERM stops the measuring: the command destroys what it
-had made and ends with 1. The second ends it there; `--cleanup` then
-[finishes](../probe.md#if-a-run-is-cut).
+Ctrl-C and SIGTERM, as many times as they come, stop the measuring: the
+command destroys what it had made and ends with 1
+([the rule](../probe.md#stopping-a-run)). If it has to be killed,
+`--cleanup` [finishes](../probe.md#if-a-run-is-cut).
 
 `probe.command(arguments, stop)` runs it inside a program and gives its exit
 code; it writes on the file descriptors of the process, not on
@@ -100,6 +101,7 @@ A frozen dataclass, as those inside it: copies, with nothing to close.
 | Field | What it is |
 |---|---|
 | `exit` | `ProbeExit.DONE` (0), `ProbeExit.FAILED` (1) or `ProbeExit.NEEDS_PERSON` (2): [the exit codes of the command](../probe.md#running-it). |
+| `stopped` | Whether it was stopped before it had measured everything ([below](#stopping-it)). |
 | `run` | The identifier of the run. |
 | `problems` | Why it did not end with `DONE`. |
 | `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server said of itself, or `None`. |
@@ -142,11 +144,12 @@ number.
 ## Stopping it
 
 Whatever ends the run, its objects are destroyed before `run` returns or
-raises.
+raises. It can be asked at any moment and as many times as wanted:
+[the rule is that of every language](../probe.md#stopping-a-run).
 
 **Ctrl-C.** The measuring is done by a thread of its own, so the one that
-called `run` can be interrupted as anywhere in Python. The request under way
-is waited for (at most `timeout_ms`), the cleanup runs, and then `run` raises
+called `run` can be interrupted as anywhere in Python. What is under way is
+waited for (at most `timeout_ms`), the cleanup runs, and then `run` raises
 `ProbeInterrupted`, a `KeyboardInterrupt` whose `result` says what was found
 and what remains:
 
@@ -163,8 +166,14 @@ except ProbeInterrupted as interrupted:
 
 A program that does not catch it ends as with any `KeyboardInterrupt`. An
 exception a signal handler of the program raises (for SIGTERM, or an alarm)
-does the same, and is raised as it is. A second one is raised at once, and
-the cleanup goes on: the interpreter waits for it before it exits.
+does the same, and is raised as it is. Another one, or another Ctrl-C, does
+not cut the cleanup: it is waited for, and the first is the one raised. A
+`KeyboardInterrupt` without a result is one that came before the run had
+started: nothing was sent.
+
+**The end of the program.** The thread that measures is not a daemon, so the
+interpreter waits for the run before it exits, whichever thread called `run`.
+To end it sooner, stop it.
 
 **SIGTERM without a handler ends a Python program at once**, without the
 cleanup: a program that can receive one needs a handler that raises or that
@@ -182,9 +191,11 @@ threading.Timer(60, stop.now).start()
 result = probe.run(ProbeOptions(connection=options, stop=stop))
 ```
 
-`run` then returns: `result.exit` is `ProbeExit.FAILED`, there is no profile,
-and the settings that were not reached are `NOT_PROBED`. A stop that was told
-stays so; make one for each run. With `asyncio`, run it in a thread
+`run` then returns: `result.stopped` is true, `result.exit` is
+`ProbeExit.FAILED`, there is no profile, and the settings that were not reached are `NOT_PROBED`. A stop that was told
+stays so; make one for each run, and tell it before if nothing is to be sent.
+The progress function can call it too: the request it was told of is not
+sent. With `asyncio`, run it in a thread
 (`await asyncio.to_thread(probe.run, options)`) and stop it with
 `ProbeStop`: cancelling the task does not reach the thread.
 

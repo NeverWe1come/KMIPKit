@@ -43,8 +43,9 @@ of the package (docs/releases.md).
   and a report (`ProbeOptions`, `ProbeResult` with `ProbeFinding`,
   `ProbeObject` and `ProbeLost`); `probe.cleanup` finishes a run that was
   killed. It leaves nothing of its own on the server that can be used,
-  however the run ends: Ctrl-C cleans up before it raises
-  `ProbeInterrupted`, and `ProbeStop.now()` stops a run from another thread.
+  however the run ends: Ctrl-C, at any moment and as many times as it comes,
+  cleans up before it raises `ProbeInterrupted`, `ProbeStop.now()` stops a run
+  from another thread, and `ProbeResult.stopped` says it.
   `examples/probe.py`.
 - The command `kmipkit-probe`, the same as in every language, which
   installing the package brings.

@@ -240,9 +240,16 @@ server:
   too with a *Locate* that gives every object whatever the name, with one
   that gives objects with another name, and with the names refused: no
   *Revoke* or *Destroy* may be received for an object that is not the
-  probe's. And with a ledger that cannot be written, or of another server:
-  no object is made, or touched. With
-  `--read-only` the server must receive only operations that read.
+  probe's. Nor for one whose identifier a creating answer gave and that has
+  another name or another type. And with a ledger that cannot be written, or
+  of another server, or that its run did not write so: no object is made, or
+  touched. With `--read-only` the server must receive only operations that
+  read.
+- **A stop at any moment**, in every language, with a server that is slow to
+  accept a connection and to make a key (`probe slow`): before the call,
+  while it connects, while the key is made, from the progress function, many
+  times, and at the end of the program where the language has it. The same
+  is asked of the command with signals.
 - **`replay.rs`** plays back `transcripts/cosmian-kms-5.30.0.jsonl`, a run
   against the real Cosmian KMS, and needs the same settings as the
   built-in profile, `extension_names` included. A change in what the probe

@@ -35,11 +35,10 @@ are those of the command of every other language: all of it is in the
 library. Give passwords in the environment (`KMIPKIT_PROBE_PASSWORD`,
 `KMIPKIT_PROBE_PKCS12_PASSWORD`), where other users do not see them.
 
-Ctrl-C and SIGTERM stop the measuring: the command destroys what it had made
-and ends with 1. Unlike the command of the other languages, **a second
-Ctrl-C does not end it there**: a JVM that is ending takes no more signals.
-The cleanup waits for each answer at most the time of `--timeout`. If it has
-to be killed, `--cleanup` [finishes](../probe.md#if-a-run-is-cut).
+Ctrl-C and SIGTERM, as many times as they come, stop the measuring: the
+command destroys what it had made and ends with 1
+([the rule](../probe.md#stopping-a-run)). If it has to be killed,
+`--cleanup` [finishes](../probe.md#if-a-run-is-cut).
 
 `Probe.command(arguments)` runs it inside a program and gives its exit code.
 It writes on the standard output and error of the process, not on
@@ -91,7 +90,7 @@ results: `exit()` says how it ended and `problems()` why.
 | `readOnly` | Send nothing that creates or changes anything. | `false`: objects are made where a setting needs one, and destroyed. |
 | `record` | Keep every exchange, without credentials or key material, in `transcript()`. | `false` |
 | `replay` | A transcript to play back instead of talking to a server, with the `run` and the `date` of its run. | Talk to the server. |
-| `progress` | A `ProbeOptions.Progress`, told each request before it is sent: its number and what it asks. The thread that called `Probe.run` calls it; what it throws is dropped. It must not call `System.exit`, which would wait for the run, and the run for it. | Nobody is told. |
+| `progress` | A `ProbeOptions.Progress`, told each request before it is sent: its number and what it asks. The thread that measures (`kmipkit-probe`) calls it, not the one that called `Probe.run`; what it throws is dropped. It must not call `System.exit`, which would wait for the run, and the run for it. | Nobody is told. |
 
 ### `ProbeResult`
 
@@ -101,6 +100,7 @@ null; a list is never null.
 | Component | What it is |
 |---|---|
 | `exit` | A `ProbeExit`: `DONE` (0), `FAILED` (1) or `NEEDS_PERSON` (2), [the exit codes of the command](../probe.md#running-it). |
+| `stopped` | Whether it was stopped before it had measured everything ([below](#stopping-it)). |
 | `run` | The identifier of the run. |
 | `problems` | Why it did not end with `DONE`. |
 | `vendorIdentification`, `serverName`, `productName`, `serverVersion` | What the server said of itself. |
@@ -137,17 +137,28 @@ object, what the server answered to *Destroy* (`destroyed`), and what
 | `UNUSABLE` | Nothing that can be used; the server does not say more. |
 | `LEFT` | It may still be usable: [clean up](#if-the-jvm-is-killed). |
 
+These and `ProbeExit` are not a Java `enum`: each constant is one object, which
+`==` compares, and a number that a newer native library gives and this jar does
+not know is kept, in `number()`.
+
 ## Stopping it
 
-Whatever ends the run, its objects are destroyed first.
+Whatever ends the run, its objects are destroyed first. It can be asked at
+any moment and as many times as wanted:
+[the rule is that of every language](../probe.md#stopping-a-run).
 
-**Interrupting the thread** (`Thread.interrupt()`, `Future.cancel(true)`,
-`ExecutorService.shutdownNow()`) stops it: the request under way is waited
-for (at most the connection's `timeout`), no other is sent but those of the
-cleanup, and `Probe.run` returns a result with `ProbeExit.FAILED`, no
+**Interrupting the thread** that called (`Thread.interrupt()`,
+`Future.cancel(true)`, `ExecutorService.shutdownNow()`) stops it: the
+measuring is done by a thread of its own, so the one that called can be told
+while it waits. What is under way is waited for (at most the connection's
+`timeout`), no other request is sent but those of the cleanup, and
+`Probe.run` returns a result with `stopped()`, `ProbeExit.FAILED`, no
 profile, the settings that were not reached as `NOT_PROBED`, and what
 remains of each object. It throws no `InterruptedException`, so that the
-result is not lost, and the thread stays interrupted:
+result is not lost, and the thread stays interrupted. One that was
+interrupted before it called gets the same, and nothing is sent. From the
+progress function, interrupt the thread that called, or the current one:
+the request it was told of is not sent.
 
 ```java
 static void measureForAMinute(ProbeOptions options) throws Exception {

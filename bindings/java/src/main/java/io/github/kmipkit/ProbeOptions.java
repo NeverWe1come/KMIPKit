@@ -37,7 +37,12 @@ public final class ProbeOptions {
         return Layouts.offset(Structs.KMIP_PROBE_OPTIONS, name);
     }
 
-    /** What is told each request of the probe before it is sent. */
+    /**
+     * What is told each request of the probe before it is sent, until the run
+     * is stopped. It is called by the thread that measures, {@code
+     * kmipkit-probe}, not by the one that called {@link Probe#run}; if it
+     * interrupts that thread, its own, the run is stopped too.
+     */
     @FunctionalInterface
     public interface Progress {
         /**
@@ -111,11 +116,11 @@ public final class ProbeOptions {
      * The ways of talking to the server to measure. Default: the four. Keep
      * one in TTLV: JSON and XML are compared with it.
      *
-     * @param transports the ways
+     * @param transports the ways; none, or null, is the default
      * @return this
      */
     public ProbeOptions transports(ProbeTransport... transports) {
-        this.transports = List.of(transports);
+        this.transports = transports == null ? List.of() : List.of(transports);
         return this;
     }
 

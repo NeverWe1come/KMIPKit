@@ -62,9 +62,10 @@ certificates, only when a vendor is named).
    ignores the *Name* in *Locate* answers with everybody's objects, and
    servers with such departures are what the probe is for. (The first
    version of the cleanup, never published, destroyed what *Locate* gave.)
-   An identifier read from a ledger file is checked too, when the server
-   says its name, and a ledger of another server, or with a name that is not
-   the probe's, is refused.
+   An identifier read from a ledger file is checked too, and a ledger of
+   another server, or with a name that is not the probe's, is refused (what
+   is asked of each is in the amendment
+   [below](#amendment-2026-12-11-nothing-the-server-says-is-taken-on-trust)).
 5. Only standard KMIP removes anything. Cosmian KMS can remove the record
    of a destroyed object with a request of its own; the probe does not use
    it: a program that promises to be harmless does not send what KMIP does
@@ -152,6 +153,50 @@ in Java, Python and Go: as functions, and as the same command.
 
 What it costs: the release library is larger (on Linux x86-64, 11.2 MB where
 it was 10.0). Who does not want it builds the library without the feature.
+
+## Amendment, 2026-12-11: nothing the server says is taken on trust
+
+Two reviews from outside looked for ways to make the probe harm what is not
+its own, or show what is secret. Nothing of it had been released. What was
+decided:
+
+- **The answer that makes an object is checked too.** Before the probe
+  activates, certifies, reads, revokes or destroys the identifier that a
+  creating answer gave, it asks for its *Name* and its *Object Type*. Another
+  name or another type is somebody else's object: it is not touched, and the
+  probe's is reported as one that may be left. No name, or no answer, is
+  accepted for the answer to the run's own request, unless the identifier is
+  one that *Locate* had shown before or that another request had given.
+- **From a ledger file, the server has to prove each object**: with no name,
+  or an error, it is not touched and is reported. The exception is what the
+  ledger says is a certificate, if the server says it is one and it has the
+  probe's own subject, because Cosmian KMS keeps no name of a certificate.
+  A ledger that is a symbolic link, of another user or that others can write
+  is refused, and the files of a run are its owner's alone (`0600`).
+- **The ledger says how the objects were made** (the transport, the version
+  and the settings that worked), so that the cleanup talks to the server in
+  the way that is known to work. Its format is the probe's own, and may
+  change in any version.
+- **What cannot be redacted is not kept.** An answer that cannot be read, or
+  bytes nobody knows the meaning of, leave a mark in the transcript in their
+  place. A transcript with a hole is worth less; one with a key is a leak.
+- **No file that is there is written over**: the profile and the report of a
+  second run take a number.
+- **One bad ledger or report does not stop the others.** The exit code is
+  that of the worst.
+- **A switch in the environment says yes or no**; anything else is refused
+  before connecting. `KMIPKIT_PROBE_READ_ONLY=0` used to mean read-only, and
+  `KMIPKIT_PROBE_INSECURE=0` insecure.
+
+**One rule to stop**, the same in every language and in the command: a stop
+asked at any moment, and as many times as wanted, stops the measuring; the
+cleanup runs to its end, the call does not return before that, and the caller
+learns that it was stopped ([the moments](../probe.md#stopping-a-run)). So a
+second Ctrl-C no longer ends the command at once, as it did: people press it
+twice out of habit, and what it cut was the cleanup. Who wants it ended kills
+it, and `--cleanup` finishes. Java, Python and C run the measure in a thread
+of its own for it, so that the one that waits can be interrupted at any
+moment; in Go a goroutine watches the context.
 
 ## Amendment, 2026-12-11: a release package of its own
 

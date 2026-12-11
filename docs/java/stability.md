@@ -98,6 +98,7 @@ between versions ([what can change](../probe.md#what-can-change)).
 | A value of an enumeration of KMIP, or a vendor's | Nothing: enumerations are `int`, so a value the jar has no constant for is sent and received as it is, and `Kmip.valueName` returns null for it. |
 | A kind of error | `ErrorKind` is a Java `enum`. A kind of a newer native library that this jar does not know is read as `INTERNAL`. A `switch` over `kind()` with a `default` keeps compiling when a jar adds a constant; one without needs a new case. |
 | The text of an exception | `getMessage()`, `hint()`, `detail()` and the lines of the logs are for people, and change between versions: decide by the class, `kind()` and `resultReason()`. |
+| What the probe found (`ProbeOutcome`, `ProbeRemains`, `ProbeExit`) | A number of a newer native library that this jar does not know is kept, in `number()`. They are classes with constants, not `enum`s, so a `switch` is over `number()`. |
 | An event of the trace | A kind of a newer native library is `EventKind.OTHER`, with its `text()`. |
 | A setting | A new setter of `ClientOptions`. A setting not set is the library's default. |
 | A [shortcut](shortcuts.md) or a method of one | Nothing: a start is a new method of `Shortcuts` and `AsyncShortcuts`, which no class outside the binding can implement (they are sealed), and a refinement a new method of its class. |

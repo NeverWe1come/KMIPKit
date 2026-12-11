@@ -136,8 +136,9 @@ type ProbeOptions struct {
 	// with the Run and the Date of its run.
 	Replay string
 	// Progress is told each request before it is sent: its number and what
-	// it asks. It is called by the goroutine that called Probe, must not
-	// call it again, and a panic of it is dropped, as that of a trace is.
+	// it asks, and no more once the context of Probe has ended. It is called
+	// by the goroutine that called Probe, must not call it again, and a
+	// panic of it is dropped, as that of a trace is.
 	Progress func(number uint64, what string)
 }
 
@@ -193,6 +194,9 @@ type ProbeLost struct {
 type ProbeResult struct {
 	// Exit is how it ended, the exit code of the command.
 	Exit ProbeExit
+	// Stopped is whether the end of the context stopped it before it had
+	// measured everything.
+	Stopped bool
 	// Run is the identifier of the run.
 	Run string
 	// Problems is why it did not end with ProbeExitDone, for people.
@@ -230,26 +234,25 @@ type ProbeResult struct {
 // be done (ProbeResult.Exit, Problems). Options that cannot be are a
 // StatusInvalidArgument, before anything is sent.
 //
-// The end of ctx stops the measuring: the request under way is waited for
-// (at most Connection.Timeout), the objects of the run are destroyed, and
-// Probe returns both the result, which says what remains, and an error that
-// is ctx.Err() to errors.Is. A program that a signal can end uses
-// signal.NotifyContext: Go ends a program that catches none at once, and the
-// cleanup with it.
+// The end of ctx, at any moment, stops the measuring: what is under way is
+// waited for (at most Connection.Timeout), the objects of the run are
+// destroyed, and Probe returns both the result, with Stopped and what
+// remains, and an error that is ctx.Err() to errors.Is. If ctx had ended
+// before the call, nothing is sent, and it returns both too. A program that
+// a signal can end uses signal.NotifyContext: Go ends a program that catches
+// none at once, and the cleanup with it.
 func Probe(ctx context.Context, options *ProbeOptions) (*ProbeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	run := newProbeRun(ctx)
 	defer run.free()
+	defer run.watch()()
 	result, err := run.call(options, func(c *C.kmip_probe_options, out **C.kmip_probe_result,
 		failure **C.kmip_error) C.kmip_status {
 		return C.kmip_probe_run(c, out, failure)
 	})
-	if err == nil && run.stopped && result.Exit == ProbeExitFailed {
+	if err == nil && result.Stopped {
 		err = fmt.Errorf("the probe was stopped, and its cleanup has run: %w", ctx.Err())
 	}
 	return result, err
@@ -291,23 +294,10 @@ func ProbeCommand(ctx context.Context, arguments []string) (int, error) {
 	if run.arena.err != nil {
 		return 1, run.arena.err
 	}
-	// The command has no progress of the program's, where the context is
-	// looked at before each request: a goroutine waits for its end.
-	finished := make(chan struct{})
-	watched := make(chan struct{})
-	go func() {
-		defer close(watched)
-		select {
-		case <-ctx.Done():
-			C.kmip_probe_stop_now(run.stop)
-		case <-finished:
-		}
-	}()
+	defer run.watch()()
 	code := C.int32_t(1)
 	var failure *C.kmip_error
 	status := C.kmip_probe_command(texts.items, texts.count, run.stop, &code, &failure)
-	close(finished)
-	<-watched
 	if status != C.KMIP_STATUS_OK {
 		return 1, newError(status, failure)
 	}
@@ -321,8 +311,6 @@ type probeRun struct {
 	stop     *C.kmip_probe_stop
 	ctx      context.Context
 	progress func(uint64, string)
-	// stopped is whether the end of the context stopped it.
-	stopped bool
 }
 
 func newProbeRun(ctx context.Context) *probeRun {
@@ -336,6 +324,25 @@ func newProbeRun(ctx context.Context) *probeRun {
 func (r *probeRun) free() {
 	r.arena.free()
 	C.kmip_probe_stop_free(r.stop)
+}
+
+// watch tells the run to stop when its context ends, or at once if it has.
+// What it returns is called once the run is over, before its memory is freed.
+func (r *probeRun) watch() func() {
+	if r.ctx.Err() != nil {
+		C.kmip_probe_stop_now(r.stop)
+		return func() {}
+	}
+	told := make(chan struct{})
+	forget := context.AfterFunc(r.ctx, func() {
+		defer close(told)
+		C.kmip_probe_stop_now(r.stop)
+	})
+	return func() {
+		if !forget() {
+			<-told
+		}
+	}
 }
 
 // call writes the options into C, makes the call and copies its result.
@@ -366,7 +373,8 @@ func (r *probeRun) call(options *ProbeOptions, f func(*C.kmip_probe_options,
 	if a.err != nil {
 		return nil, a.err
 	}
-	// Always given: the context is looked at there, before each request.
+	// Always given: it looks at the context too, which may have ended a
+	// moment before its watcher runs.
 	r.progress = options.Progress
 	handle := cgo.NewHandle(r)
 	defer handle.Delete()
@@ -388,11 +396,10 @@ func goProbeProgress(user C.uintptr_t, number C.uint64_t, what *C.char) {
 	defer func() {
 		_ = recover()
 		if run.ctx.Err() != nil {
-			run.stopped = true
 			C.kmip_probe_stop_now(run.stop)
 		}
 	}()
-	if run.progress != nil {
+	if run.progress != nil && run.ctx.Err() == nil {
 		run.progress(uint64(number), goText(what))
 	}
 }
@@ -401,6 +408,7 @@ func goProbeProgress(user C.uintptr_t, number C.uint64_t, what *C.char) {
 func readProbe(found *C.kmip_probe_result) *ProbeResult {
 	result := &ProbeResult{
 		Exit:                 ProbeExit(C.kmip_probe_result_exit(found)),
+		Stopped:              bool(C.kmip_probe_result_stopped(found)),
 		Run:                  goText(C.kmip_probe_result_run(found)),
 		VendorIdentification: goText(C.kmip_probe_result_vendor_identification(found)),
 		ServerName:           goText(C.kmip_probe_result_server_name(found)),

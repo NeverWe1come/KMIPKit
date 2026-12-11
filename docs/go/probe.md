@@ -36,9 +36,10 @@ are those of the command of every other language: all of it is in the
 library. Give passwords in the environment (`KMIPKIT_PROBE_PASSWORD`,
 `KMIPKIT_PROBE_PKCS12_PASSWORD`), where other users do not see them.
 
-The first Ctrl-C or SIGTERM stops the measuring: the command destroys what it
-had made and ends with 1. The second ends it there; `--cleanup` then
-[finishes](../probe.md#if-a-run-is-cut).
+Ctrl-C and SIGTERM, as many times as they come, stop the measuring: the
+command destroys what it had made and ends with 1
+([the rule](../probe.md#stopping-a-run)). If it has to be killed,
+`--cleanup` [finishes](../probe.md#if-a-run-is-cut).
 
 `kmipkit.ProbeCommand(ctx, arguments)` runs it inside a program and gives its
 exit code; the end of `ctx` stops it as Ctrl-C does.
@@ -103,6 +104,7 @@ A copy in Go, with nothing to close. A text that is not there is `""`.
 | Field | What it is |
 |---|---|
 | `Exit` | A `ProbeExit`: `ProbeExitDone` (0), `ProbeExitFailed` (1) or `ProbeExitNeedsPerson` (2), [the exit codes of the command](../probe.md#running-it). |
+| `Stopped` | Whether the end of the context stopped it before it had measured everything ([below](#stopping-it)). |
 | `Run` | The identifier of the run. |
 | `Problems` | Why it did not end with `ProbeExitDone`. |
 | `VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion` | What the server said of itself. |
@@ -141,14 +143,18 @@ object, what the server answered to *Destroy* (`Destroyed`), and what
 
 ## Stopping it
 
-Whatever ends the run, its objects are destroyed before `Probe` returns.
+Whatever ends the run, its objects are destroyed before `Probe` returns. It
+can be asked at any moment:
+[the rule is that of every language](../probe.md#stopping-a-run).
 
-The end of the context stops it: the request under way is waited for (at most
-`Connection.Timeout`), no other is sent but those of the cleanup, and `Probe`
-returns **both** a result and an error. The error is the context's for
+The end of the context stops it: what is under way is waited for (at most
+`Connection.Timeout`), no other request is sent but those of the cleanup, and
+`Probe` returns **both** a result and an error, also if the context had ended
+before the call, when nothing is sent. The error is the context's for
 `errors.Is` (`context.Canceled`, `context.DeadlineExceeded`); the result has
-`ProbeExitFailed`, no profile, the settings that were not reached as
-`ProbeOutcomeNotProbed`, and what remains of each object:
+`Stopped`, `ProbeExitFailed`, no profile, the settings that were not reached
+as `ProbeOutcomeNotProbed`, and what remains of each object. If the progress
+function ends the context, the request it was told of is not sent:
 
 ```go
 func measureUntilCtrlC(options *kmipkit.ProbeOptions) error {
@@ -166,7 +172,8 @@ func measureUntilCtrlC(options *kmipkit.ProbeOptions) error {
 
 **A Go program that does not catch a signal dies of it at once**, and the
 objects of the run stay on the server until they are cleaned up:
-`signal.NotifyContext` is what prevents it. `os.Exit` and a panic in another
+`signal.NotifyContext` is what prevents it, and until its `stop` is called a
+second signal does nothing: call it after `Probe`, as above. `os.Exit` and a panic in another
 goroutine end the program at once too. Nothing is left running when `Probe`
 returns.
 

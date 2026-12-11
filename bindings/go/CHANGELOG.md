@@ -42,8 +42,9 @@ its shared library: the notes of each release say which release of
   (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and
   `ProbeLost`); `ProbeCleanup` finishes a run that was killed. It leaves
   nothing of its own on the server that can be used, however the run ends:
-  the end of the context cleans up before `Probe` returns, with both the
-  result and the context's error. `examples/probe`.
+  the end of the context, at any moment, cleans up before `Probe` returns,
+  with both the result (`ProbeResult.Stopped`) and the context's error.
+  `examples/probe`.
 - The command `cmd/kmipkit-probe`, the same as in every language, and
   `ProbeCommand` to run it inside a program.
 - The build tag `kmipkit_no_probe`, for a library built without the probe.

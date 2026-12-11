@@ -59,11 +59,11 @@ func probe() (kmipkit.ProbeExit, error) {
 		return kmipkit.ProbeExitFailed, err
 	}
 	// Ctrl-C ends the context, not the program: the probe then destroys what
-	// it had made, and its result says so.
+	// it had made, and gives its result with the error of the context.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	result, err := kmipkit.Probe(ctx, options)
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if result == nil || (err != nil && !errors.Is(err, context.Canceled)) {
 		return kmipkit.ProbeExitFailed, err
 	}
 	fmt.Println(result.ServerName, result.ServerVersion)

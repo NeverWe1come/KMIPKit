@@ -12,9 +12,10 @@ that was killed left, and `command` is the whole command `kmipkit-probe`,
 which installing the package brings (`main`).
 
 Whatever ends a run, its objects are destroyed before the function returns
-or raises: its end, a failure, `ProbeStop.now()`, or Ctrl-C, which raises
-`ProbeInterrupted` once that is done. The work is done by a thread of its
-own, so that the one that called can be interrupted meanwhile.
+or raises: its end, a failure, `ProbeStop.now()`, or Ctrl-C, as many times as
+it comes, which raises `ProbeInterrupted` once that is done. The work is done
+by a thread of its own, so that the one that called can be interrupted
+meanwhile.
 """
 
 from __future__ import annotations
@@ -62,11 +63,15 @@ class ProbeStop:
             raise MemoryError("kmip_probe_stop_new gave nothing")
         self._handle: int = handle
         self._finalizer = weakref.finalize(self, lib.kmip_probe_stop_free, handle)
+        # Not when the program ends: an exit handler of it may still use it.
+        self._finalizer.atexit = False
 
     def now(self) -> None:
         """Tells the run to end: the request under way is waited for, its
-        objects are destroyed, and `run` returns with `ProbeExit.FAILED` and
-        no profile. From any thread, as many times as wanted."""
+        objects are destroyed, and `run` returns with `ProbeResult.stopped`,
+        `ProbeExit.FAILED` and no profile. From any thread, also from
+        `ProbeOptions.progress`, at any moment (before the run starts, too)
+        and as many times as wanted."""
         _lib().kmip_probe_stop_now(self._handle)
 
 
@@ -201,6 +206,8 @@ class ProbeResult:
     Attributes:
         exit: How it ended: `ProbeExit.DONE`, `FAILED` or `NEEDS_PERSON`,
             the exit codes of the command.
+        stopped: Whether it was stopped before it had measured everything
+            (`ProbeStop.now()`, Ctrl-C).
         run: The identifier of the run.
         problems: Why it did not end with `DONE`, for people.
         vendor_identification: The *Vendor Identification* the server gave,
@@ -220,6 +227,7 @@ class ProbeResult:
     """
 
     exit: ProbeExit | int
+    stopped: bool
     run: str
     problems: tuple[str, ...]
     vendor_identification: str | None
@@ -260,8 +268,8 @@ def run(options: ProbeOptions) -> ProbeResult:
     Ctrl-C (`KeyboardInterrupt`) stops the measuring, waits until the
     objects of the run are destroyed and raises `ProbeInterrupted`. Any other
     exception a signal handler of the program raises does the same, and is
-    raised as it is. A second one raises at once, and the cleanup goes on in
-    its thread: the interpreter waits for it before it exits.
+    raised as it is. A second one changes nothing: the cleanup is waited for,
+    and the first is the one raised.
     """
     stop = _checked(options).stop or ProbeStop()
     return _result_in_a_thread(lambda: _call("kmip_probe_run", options, stop), stop)
@@ -313,20 +321,22 @@ def command(arguments: Sequence[str], stop: ProbeStop | None = None) -> int:
 
 def main() -> int:
     """The program `kmipkit-probe`: `command` with the arguments of the
-    process. The first Ctrl-C or SIGTERM stops the measuring, and the
-    objects are destroyed before it ends with 1; the second ends it there."""
+    process. Ctrl-C or SIGTERM, as many times as they come, stop the
+    measuring, and the objects are destroyed before it ends with 1."""
     try:
         stop = ProbeStop()
 
         def told(signum: int, frame: object) -> None:
             del signum, frame
-            signal.signal(signal.SIGINT, signal.SIG_DFL)
-            signal.signal(signal.SIGTERM, signal.SIG_DFL)
             stop.now()
 
         signal.signal(signal.SIGINT, told)
         signal.signal(signal.SIGTERM, told)
-        return command(sys.argv[1:], stop)
+        code = command(sys.argv[1:], stop)
+        # It is done: one that comes now must not change how it ended.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        return code
     except (KmipError, OSError, RuntimeError, ValueError) as error:
         print(f"kmipkit-probe: {error}", file=sys.stderr)
         return 1
@@ -346,14 +356,20 @@ def _in_a_thread(
 ) -> _T:
     """What `work` gives, done by a thread of its own: the one that calls
     waits where Python can interrupt it, as it cannot inside the library.
-    When it is, `stop` is told, `work` is waited for (it cleans up), and the
-    interruption is raised: `interrupted(what work gave)` if it is a
-    `KeyboardInterrupt`, or as it came."""
+    When it is, `stop` is told, `work` is waited for (it cleans up), however
+    many times it is interrupted again, and the first interruption is raised:
+    `interrupted(what work gave)` if it is a `KeyboardInterrupt`, or as it
+    came."""
     given: list[_T] = []
     failed: list[BaseException] = []
     done = threading.Event()
+    # Who takes it decides whether the work is done: the thread, or the one
+    # that calls, interrupted before there was a thread.
+    begun = threading.Lock()
 
     def target() -> None:
+        if not begun.acquire(blocking=False):
+            return
         try:
             given.append(work())
         except BaseException as error:  # noqa: BLE001 - raised by the thread that waits
@@ -363,22 +379,39 @@ def _in_a_thread(
 
     # Not a daemon: the interpreter does not exit while it cleans up.
     thread = threading.Thread(target=target, name="kmipkit-probe", daemon=False)
+    told: list[BaseException] = []
     try:
         thread.start()
-        while not done.wait(_LOOK):
-            pass
     except BaseException as interruption:
-        stop.now()
-        # Without an identifier it has not started, and what starts with its
-        # stop told sends nothing.
-        while thread.ident is not None and not done.wait(_LOOK):
-            pass
-        if given and interrupted is not None and type(interruption) is KeyboardInterrupt:
+        if begun.acquire(blocking=False):
+            raise  # no thread, or one that will do nothing
+        told.append(interruption)
+    _wait(done, stop, told)
+    if told:
+        if given and interrupted is not None and type(told[0]) is KeyboardInterrupt:
             raise interrupted(given[0]) from None
-        raise
+        raise told[0]
     if failed:
         raise failed[0]
     return given[0]
+
+
+def _wait(done: threading.Event, stop: ProbeStop, told: list[BaseException]) -> None:
+    """Waits for `done`, whatever interrupts it: each interruption goes to
+    `told`, and tells `stop`."""
+    while True:
+        # Twice, for one that comes while another is noted.
+        try:
+            try:
+                if told:
+                    stop.now()
+                while not done.wait(_LOOK):
+                    pass
+                return
+            except BaseException as interruption:  # noqa: BLE001 - raised once it is done
+                told.append(interruption)
+        except BaseException as interruption:  # noqa: BLE001 - the same
+            told.append(interruption)
 
 
 # ---------------------------------------------------------------------------
@@ -472,6 +505,7 @@ def _read(handle: int) -> ProbeResult:
 
     return ProbeResult(
         exit=_member(ProbeExit, lib.kmip_probe_result_exit(handle)),
+        stopped=bool(lib.kmip_probe_result_stopped(handle)),
         run=_words(lib.kmip_probe_result_run(handle)),
         problems=tuple(_words(problem) for problem in problems),
         vendor_identification=_text(lib.kmip_probe_result_vendor_identification(handle)),

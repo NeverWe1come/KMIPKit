@@ -15,6 +15,7 @@ import java.util.function.LongFunction;
  * list is never null.
  *
  * @param exit how it ended, the exit code of the command
+ * @param stopped whether it was stopped before it had measured everything
  * @param run the identifier of the run
  * @param problems why it did not end with {@link ProbeExit#DONE}, for people
  * @param vendorIdentification what the server says of its vendor; null after
@@ -33,8 +34,8 @@ import java.util.function.LongFunction;
  * @param replayMismatch where a run played back differed from its
  *     transcript, or null
  */
-public record ProbeResult(ProbeExit exit, String run, List<String> problems, String vendorIdentification,
-                          String serverName, String productName, String serverVersion,
+public record ProbeResult(ProbeExit exit, boolean stopped, String run, List<String> problems,
+                          String vendorIdentification, String serverName, String productName, String serverVersion,
                           List<ProbeFinding> findings, List<ProbeObject> objects, List<ProbeLost> lost,
                           String profile, String report, String transcript, String replayMismatch) {
     private static final StructLayout FINDING = Structs.KMIP_PROBE_FINDING;
@@ -62,6 +63,7 @@ public record ProbeResult(ProbeExit exit, String run, List<String> problems, Str
     static ProbeResult read(MemorySegment r) {
         return new ProbeResult(
             ProbeExit.of(Native.kmip_probe_result_exit(r)),
+            Native.kmip_probe_result_stopped(r),
             Read.cText(Native.kmip_probe_result_run(r)),
             each(Native.kmip_probe_result_problem_count(r),
                 index -> Read.cText(Native.kmip_probe_result_problem_at(r, index))),

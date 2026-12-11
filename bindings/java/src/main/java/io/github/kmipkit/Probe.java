@@ -4,7 +4,12 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 /**
@@ -38,10 +43,12 @@ public final class Probe {
      * could not be done ({@link ProbeResult#exit()},
      * {@link ProbeResult#problems()}).
      *
-     * <p>Interrupting the thread stops the measuring: the request under way
-     * is waited for (at most {@link ClientOptions#timeout}), the objects of
-     * the run are destroyed, and the result says what remains, with
+     * <p>Interrupting the thread, at any moment and as many times as wanted,
+     * stops the measuring: what is under way is waited for (at most
+     * {@link ClientOptions#timeout}), the objects of the run are destroyed,
+     * and the result says what remains, with {@link ProbeResult#stopped()},
      * {@link ProbeExit#FAILED} and no profile. The thread stays interrupted.
+     * One that was interrupted before gets that result, and nothing is sent.
      *
      * @param options the server, and what to do
      * @return what was found
@@ -83,29 +90,7 @@ public final class Probe {
      */
     public static int command(String... arguments) {
         try (Running running = new Running()) {
-            int[] code = {ProbeExit.FAILED.number()};
-            Throwable[] failure = new Throwable[1];
-            // In a thread of its own: the command calls no function of Java's
-            // where this thread could see that it was interrupted.
-            Thread work = new Thread(() -> code[0] = command(arguments, running.stop), "kmipkit-probe");
-            work.setUncaughtExceptionHandler((thread, thrown) -> failure[0] = thrown);
-            work.start();
-            boolean interrupted = false;
-            while (work.isAlive()) {
-                try {
-                    work.join();
-                } catch (InterruptedException told) {
-                    interrupted = true;
-                    running.stop();
-                }
-            }
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-            if (failure[0] != null) {
-                throw Library.rethrow(failure[0]);
-            }
-            return code[0];
+            return running.inAThread(() -> command(arguments, running.stop));
         }
     }
 
@@ -164,12 +149,23 @@ public final class Probe {
         Consumer<Event> trace = options.connection().trace();
         MemorySegment traceUser = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
         MemorySegment progressUser = MemorySegment.NULL;
-        try (Running running = new Running(); Marshal marshal = new Marshal()) {
+        try (Running running = new Running()) {
             progressUser = Upcalls.register(running.before(options.progress()));
+            MemorySegment toldUser = progressUser;
+            return running.inAThread(() -> call(options, function, traceUser, toldUser, running.stop));
+        } finally {
+            Upcalls.unregister(traceUser);
+            Upcalls.unregister(progressUser);
+        }
+    }
+
+    private static ProbeResult call(ProbeOptions options, Function function, MemorySegment traceUser,
+                                    MemorySegment progressUser, MemorySegment stop) {
+        try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
             int status = function.call(
-                options.write(marshal, traceUser, progressUser, running.stop), out, error);
+                options.write(marshal, traceUser, progressUser, stop), out, error);
             KmipException.check(status, error);
             MemorySegment result = out.get(ADDRESS, 0);
             try {
@@ -177,9 +173,6 @@ public final class Probe {
             } finally {
                 Native.kmip_probe_result_free(result);
             }
-        } finally {
-            Upcalls.unregister(traceUser);
-            Upcalls.unregister(progressUser);
         }
     }
 
@@ -190,6 +183,7 @@ public final class Probe {
      */
     private static final class Running implements AutoCloseable {
         final MemorySegment stop = Native.kmip_probe_stop_new();
+        private final Thread caller = Thread.currentThread();
         private final Thread hook = new Thread(this::end, "kmipkit-probe-cleanup");
         private boolean over;
 
@@ -202,6 +196,52 @@ public final class Probe {
             }
         }
 
+        /**
+         * What {@code work} gives, done by a thread of its own: a native call
+         * cannot be interrupted, and the one that called can, while it waits.
+         * It waits until the work is over, whatever interrupts it.
+         */
+        <T> T inAThread(Callable<T> work) {
+            FutureTask<T> task = new FutureTask<>(work) {
+                @Override
+                protected void done() {
+                    LockSupport.unpark(caller);
+                }
+            };
+            boolean interrupted = false;
+            if (caller.isInterrupted()) {
+                stop();
+            }
+            new Thread(task, "kmipkit-probe").start();
+            while (!task.isDone()) {
+                if (caller.isInterrupted()) {
+                    // In this order: until the stop is told, the progress
+                    // function sees the interruption (before).
+                    stop();
+                    interrupted |= Thread.interrupted();
+                } else {
+                    LockSupport.park(this);
+                }
+            }
+            if (interrupted) {
+                caller.interrupt();
+            }
+            if (task.state() == Future.State.FAILED) {
+                throw Library.rethrow(withThisStack(task.exceptionNow()));
+            }
+            return task.resultNow();
+        }
+
+        /** A failure of the other thread, which says who called this one too. */
+        private static Throwable withThisStack(Throwable failure) {
+            StackTraceElement[] there = failure.getStackTrace();
+            StackTraceElement[] here = new Throwable().getStackTrace();
+            StackTraceElement[] both = Arrays.copyOf(there, there.length + here.length);
+            System.arraycopy(here, 0, both, there.length, here.length);
+            failure.setStackTrace(both);
+            return failure;
+        }
+
         synchronized void stop() {
             if (!over) {
                 Native.kmip_probe_stop_now(stop);
@@ -209,8 +249,9 @@ public final class Probe {
         }
 
         /**
-         * The progress function of the run: {@code progress}, if any, and the
-         * interruption of the thread, seen here before each request.
+         * The progress function of the run: {@code progress}, if any. It runs
+         * in the thread of the work. Whichever thread is interrupted, the one
+         * that called or this one, the request it was told of is not sent.
          */
         ProbeOptions.Progress before(ProbeOptions.Progress progress) {
             return (number, what) -> {
@@ -219,7 +260,7 @@ public final class Probe {
                         progress.request(number, what);
                     }
                 } finally {
-                    if (Thread.currentThread().isInterrupted()) {
+                    if (Thread.interrupted() || caller.isInterrupted()) {
                         stop();
                     }
                 }

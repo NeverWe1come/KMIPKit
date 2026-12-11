@@ -45,7 +45,8 @@ native library alone is a release of the C library, not of the jar.
   (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and
   `ProbeLost`); `Probe.cleanup` finishes a run that was killed. It leaves
   nothing of its own on the server that can be used, however the run ends:
-  an interruption of the thread and the end of the JVM clean up first.
+  an interruption of the thread, at any moment, and the end of the JVM clean
+  up first, and `ProbeResult.stopped()` says it.
   `examples/ProbeExample.java`.
 - The command `kmipkit-probe`, the same as in every language: `java -jar
   kmipkit-VERSION.jar`, and `Probe.command` to run it inside a program.

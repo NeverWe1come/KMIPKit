@@ -78,6 +78,7 @@ func canonical(result *kmipkit.ProbeResult, state string) string {
 		out.WriteByte('\n')
 	}
 	line("exit", uint32(result.Exit))
+	line("stopped", map[bool]string{true: "yes", false: "no"}[result.Stopped])
 	line("run", result.Run)
 	for _, problem := range result.Problems {
 		line("problem", problem)
@@ -253,12 +254,11 @@ func TestProbeRefusesWhatCannotBe(t *testing.T) {
 	}
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
-	for _, work := range []func(context.Context, *kmipkit.ProbeOptions) (*kmipkit.ProbeResult, error){
-		kmipkit.Probe, kmipkit.ProbeCleanup,
-	} {
-		if result, err := work(ended, base()); result != nil || !errors.Is(err, context.Canceled) {
-			t.Errorf("an ended context: %v, %v", result, err)
-		}
+	if result, err := kmipkit.ProbeCleanup(ended, base()); result != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("an ended context: %v, %v", result, err)
+	}
+	if _, err := kmipkit.Probe(ended, nil); !errors.Is(err, kmipkit.StatusInvalidArgument) {
+		t.Errorf("nil options and an ended context: %v", err)
 	}
 
 	// A server that is not there, and a ledger that cannot be written, are
@@ -303,9 +303,83 @@ func TestProbeStoppedFromAnotherGoroutine(t *testing.T) {
 	server.stateIs(t, options, "untouched 0 1 Create,Destroy")
 }
 
+// The end of the context at any moment, of a server slow to accept a
+// connection and to make a key: before the call, while it connects, while a
+// request is answered and from the progress function.
+func TestProbeStoppedAtAnyMoment(t *testing.T) {
+	for _, moment := range []string{"before", "connecting", "creating", "progress"} {
+		t.Run(moment, func(t *testing.T) {
+			server := needServer(t)
+			options := server.probeServer(t, "slow")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			later := func() { time.AfterFunc(100*time.Millisecond, cancel) }
+			var told []string
+			options.Progress = func(_ uint64, what string) {
+				told = append(told, what)
+				if moment == "progress" {
+					cancel()
+				} else if strings.HasPrefix(what, "Create") {
+					later()
+				}
+			}
+			switch moment {
+			case "before":
+				cancel()
+			case "connecting":
+				later()
+			}
+			result, err := kmipkit.Probe(ctx, options)
+			if !errors.Is(err, context.Canceled) || result == nil {
+				t.Fatalf("%+v, %v", result, err)
+			}
+			if !result.Stopped || result.Exit != kmipkit.ProbeExitFailed || result.Profile != "" {
+				t.Errorf("result: %+v", result)
+			}
+			objects, requests, state := 0, 0, "untouched 0 0"
+			switch moment {
+			case "creating":
+				objects, requests, state = 1, len(told), "untouched 0 0 Create,Destroy"
+				if !strings.HasPrefix(told[len(told)-1], "Create") {
+					t.Errorf("told %v", told)
+				}
+			case "progress":
+				requests = 1
+			}
+			if len(result.Objects) != objects || len(told) != requests {
+				t.Errorf("made %v, told %v", result.Objects, told)
+			}
+			server.stateIs(t, options, state)
+			if found := strings.TrimSpace(server.state(t, options)); objects == 0 && found != state {
+				t.Errorf("it asked for something: %q", found)
+			}
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The command
 // ---------------------------------------------------------------------------
+
+// A context that had ended: nothing is sent.
+func TestProbeCommandStoppedBefore(t *testing.T) {
+	server := needServer(t)
+	options := server.probeServer(t, "slow")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	code, err := kmipkit.ProbeCommand(ctx, []string{
+		"--host", "127.0.0.1", "--server-name", "localhost",
+		"--tls-port", fmt.Sprint(options.TLSPort), "--https-port", fmt.Sprint(options.HTTPSPort),
+		"--ca", options.Connection.CAFile, "--cert", options.Connection.CertificateFile,
+		"--key", options.Connection.KeyFile, "--out", t.TempDir(),
+	})
+	if err != nil || code != 1 {
+		t.Errorf("%d, %v", code, err)
+	}
+	if found := strings.TrimSpace(server.state(t, options)); found != "untouched 0 0" {
+		t.Errorf("it asked for something: %q", found)
+	}
+}
 
 // probeProgram builds a program of this module, once for each test that
 // needs it.
@@ -402,6 +476,13 @@ func TestProbeCommandToldToEndOrKilled(t *testing.T) {
 			if err := command.Process.Signal(signal); err != nil {
 				t.Fatal(err)
 			}
+			if signal != syscall.SIGKILL {
+				// As many times as wanted: the cleanup is not cut.
+				for range 5 {
+					time.Sleep(10 * time.Millisecond)
+					_ = command.Process.Signal(signal)
+				}
+			}
 			_ = command.Wait()
 			code := command.ProcessState.ExitCode()
 			if signal == syscall.SIGKILL {
@@ -418,6 +499,46 @@ func TestProbeCommandToldToEndOrKilled(t *testing.T) {
 			}
 			server.stateIs(t, options, "untouched 0 1 ")
 		})
+	}
+}
+
+// The example, told to end while it connects: it says so.
+func TestProbeExampleInterrupted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no signals to send")
+	}
+	server := needServer(t)
+	options := server.probeServer(t, "slow")
+	command := exec.Command(probeProgram(t, "examples/probe"))
+	command.Dir = t.TempDir()
+	command.Env = append(os.Environ(),
+		"KMIP_HOST=localhost",
+		"KMIP_PORT="+fmt.Sprint(options.TLSPort),
+		"KMIP_HTTPS_PORT="+fmt.Sprint(options.HTTPSPort),
+		"KMIP_CA="+options.Connection.CAFile,
+		"KMIP_CERT="+options.Connection.CertificateFile,
+		"KMIP_KEY="+options.Connection.KeyFile,
+	)
+	var said bytes.Buffer
+	command.Stdout, command.Stderr = &said, &said
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// The ledger is there once the run has begun.
+	end := time.Now().Add(time.Minute)
+	for {
+		if _, err := os.Stat(filepath.Join(command.Dir, "kmipkit-probe.ledger")); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("it did not begin")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	_ = command.Process.Signal(os.Interrupt)
+	_ = command.Wait()
+	if code := command.ProcessState.ExitCode(); code != 1 || !strings.Contains(said.String(), "interrupted") {
+		t.Errorf("it ended with %d: %s", code, said.String())
 	}
 }
 

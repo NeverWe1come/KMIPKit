@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -19,6 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -96,7 +98,8 @@ class ProbeTest {
     /** A result as the README of the scenarios writes it. */
     private static String canonical(ProbeResult result, String state) {
         StringBuilder out = new StringBuilder();
-        out.append(line("exit", result.exit().number())).append(line("run", result.run()));
+        out.append(line("exit", result.exit().number()))
+            .append(line("stopped", result.stopped() ? "yes" : "no")).append(line("run", result.run()));
         result.problems().forEach(problem -> out.append(line("problem", problem)));
         out.append(line("identity", result.vendorIdentification(), result.serverName(),
             result.productName(), result.serverVersion()));
@@ -135,7 +138,7 @@ class ProbeTest {
         Server server = Server.start(lines[0].substring("server ".length()));
         ProbeOptions options = server.options().run("ab12cd34").date(LocalDate.of(2026, 12, 10));
         boolean cleanup = false;
-        boolean stopped = false;
+        Thread caller = Thread.currentThread();
         for (String line : Arrays.asList(lines).subList(1, lines.length)) {
             String[] parts = line.split(" ", 2);
             switch (parts[0]) {
@@ -143,21 +146,17 @@ class ProbeTest {
                 case "read-only" -> options.readOnly(true);
                 case "transports" -> options.transports(Arrays.stream(parts[1].split(","))
                     .map(number -> ProbeTransport.of(Integer.parseInt(number))).toArray(ProbeTransport[]::new));
-                case "stop" -> {
-                    stopped = true;
-                    options.progress((number, what) -> {
-                        if (what.startsWith(parts[1])) {
-                            Thread.currentThread().interrupt();
-                        }
-                    });
-                }
+                case "stop" -> options.progress((number, what) -> {
+                    if (what.startsWith(parts[1])) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
                 case "cleanup" -> cleanup = true;
                 default -> throw new IllegalArgumentException("not a line of a scenario: " + line);
             }
         }
         ProbeResult result = cleanup ? Probe.cleanup(options) : Probe.run(options);
-        // Read and cleared, for the next test.
-        assertEquals(stopped, Thread.interrupted(), "the thread stays interrupted, if it was");
+        assertFalse(caller.isInterrupted(), "nobody interrupted the one that called");
         assertEquals(text.substring(cut + "\nexpect\n".length()), canonical(result, server.state()));
         assertTrue(result.report().startsWith("# "));
         assertNull(result.transcript());
@@ -263,6 +262,94 @@ class ProbeTest {
         server.stateIs("untouched 0 1 Create,Destroy");
     }
 
+    /**
+     * Interrupted at any moment, with a server slow to accept a connection
+     * and to make a key: nothing else is measured, nothing is left, and the
+     * one that called learns it.
+     */
+    @TestFactory
+    Stream<DynamicTest> aRunInterruptedAtAnyMoment() {
+        return Stream.of("before", "connecting", "creating", "progress", "swallowed", "many").map(moment ->
+            DynamicTest.dynamicTest(moment, () -> interruptedWhen(moment)));
+    }
+
+    private static void interruptedWhen(String moment) throws InterruptedException {
+        Server server = Server.start("slow");
+        List<String> told = new CopyOnWriteArrayList<>();
+        CountDownLatch creating = new CountDownLatch(1);
+        ProbeResult[] result = new ProbeResult[1];
+        boolean[] interrupted = new boolean[1];
+        Thread work = new Thread(() -> {
+            Thread caller = Thread.currentThread();
+            if (moment.equals("before")) {
+                caller.interrupt();
+            }
+            result[0] = Probe.run(server.options().progress((number, what) -> {
+                told.add(what);
+                if (what.startsWith("Create")) {
+                    creating.countDown();
+                }
+                if (moment.equals("progress")) {
+                    caller.interrupt();
+                } else if (moment.equals("swallowed") && number == 1) {
+                    // It is told of the end, and says nothing of it.
+                    caller.interrupt();
+                    Thread.interrupted();
+                }
+            }));
+            interrupted[0] = Thread.currentThread().isInterrupted();
+        });
+        work.start();
+        boolean made = moment.equals("creating") || moment.equals("many");
+        if (made) {
+            assertTrue(creating.await(60, TimeUnit.SECONDS));
+        }
+        if (made || moment.equals("connecting")) {
+            Thread.sleep(100);
+            work.interrupt();
+        }
+        while (moment.equals("many") && work.isAlive()) {
+            work.interrupt();
+            Thread.sleep(5);
+        }
+        assertTrue(work.join(Duration.ofSeconds(60)), "it ends");
+        assertTrue(result[0].stopped());
+        assertEquals(ProbeExit.FAILED, result[0].exit());
+        assertNull(result[0].profile());
+        assertTrue(interrupted[0], "the thread stays interrupted");
+        if (made) {
+            assertEquals(1, result[0].objects().size());
+            assertTrue(told.getLast().startsWith("Create"), told::toString);
+            server.stateIs("untouched 0 0 Create,Destroy");
+        } else {
+            assertEquals(List.of(), result[0].objects());
+            assertEquals(moment.equals("before") || moment.equals("connecting") ? 0 : 1, told.size(), told::toString);
+            assertEquals("untouched 0 0", server.state().strip());
+        }
+    }
+
+    /** What a newer native library of the same ABI may say. */
+    @Test
+    void aNumberThisJarDoesNotKnowIsKept() {
+        assertEquals(77, ProbeExit.of(77).number());
+        assertEquals(77, ProbeOutcome.of(77).number());
+        assertEquals(77, ProbeRemains.of(77).number());
+        assertEquals(ProbeOutcome.of(77), ProbeOutcome.of(77));
+        assertSame(ProbeRemains.LEFT, ProbeRemains.of(ProbeRemains.LEFT.number()));
+        assertEquals("NEEDS", ProbeOutcome.NEEDS.toString());
+        assertEquals("ProbeExit 77", ProbeExit.of(77).toString());
+    }
+
+    @Test
+    void nullGivesBackEveryDefault() {
+        ProbeOptions options = nobody().transports(ProbeTransport.JSON_HTTPS).vendor("cosmian").run("ab")
+            .product("x").productVersion("1").date(LocalDate.of(2026, 12, 11)).ledger(Path.of("x")).replay("x")
+            .progress((number, what) -> {});
+        options.transports((ProbeTransport[]) null).vendor(null).run(null).product(null).productVersion(null)
+            .date(null).ledger(null).replay(null).progress(null);
+        assertEquals(Probe.run(nobody()).problems(), Probe.run(options).problems());
+    }
+
     // -----------------------------------------------------------------------
     // Programs: the command, and one that ends in the middle
     // -----------------------------------------------------------------------
@@ -339,6 +426,10 @@ class ProbeTest {
             Process command = java(directory, "io.github.kmipkit.Probe", server.arguments(directory)).start();
             waitForTheObject(directory, command::isAlive);
             signal(command, signal);
+            // As many times as wanted: the cleanup is not cut.
+            for (int again = 0; again < 3 && command.isAlive(); again++) {
+                new ProcessBuilder("kill", "-" + signal, String.valueOf(command.pid())).start().waitFor();
+            }
             String said = output(command);
             assertEquals(1, command.exitValue(), said);
             assertTrue(said.contains("interrupted"), said);
@@ -382,12 +473,26 @@ class ProbeTest {
         server.stateIs("untouched 0 1 ");
     }
 
+    /** Interrupted before the command starts: nothing is sent. */
+    @Test
+    void aCommandInterruptedBefore(@TempDir Path directory) {
+        for (int time = 0; time < 5; time++) {
+            Server server = Server.start("slow");
+            Thread.currentThread().interrupt();
+            int code = Probe.command(server.arguments(directory).toArray(String[]::new));
+            assertTrue(Thread.interrupted());
+            assertEquals(1, code);
+            assertEquals("untouched 0 0", server.state().strip());
+        }
+    }
+
     /** A program with a run of the probe under way that ends with System.exit in another thread. */
     public static final class Exits {
         private Exits() {}
 
         public static void main(String[] arguments) throws InterruptedException {
-            CountDownLatch measuring = new CountDownLatch(1);
+            boolean connecting = arguments[3].equals("connecting");
+            CountDownLatch measuring = new CountDownLatch(connecting ? 0 : 1);
             Thread work = new Thread(() -> Probe.run(new ProbeOptions()
                 .tlsPort(Integer.parseInt(arguments[0])).httpsPort(Integer.parseInt(arguments[1]))
                 .connection(new ClientOptions().host("127.0.0.1").serverName("localhost")
@@ -395,25 +500,28 @@ class ProbeTest {
                     .certificateFile(Path.of(arguments[2], "client.pem"))
                     .keyFile(Path.of(arguments[2], "client.key")))
                 .progress((number, what) -> {
-                    if (number == 40) {
+                    if (what.startsWith("Create")) {
                         measuring.countDown();
                     }
                 })));
             work.setDaemon(true);
             work.start();
             measuring.await();
+            Thread.sleep(connecting ? 300 : 100);
             System.exit(7);
         }
     }
 
     @Test
     void theEndOfTheJvmCleansUp(@TempDir Path directory) throws IOException, InterruptedException {
-        Server server = Server.start("cosmian");
-        Process program = java(directory, Exits.class.getName(), List.of(String.valueOf(server.tlsPort()),
-            String.valueOf(server.httpsPort()), server.test().directory.toString())).start();
-        String said = output(program);
-        assertEquals(7, program.exitValue(), said);
-        server.stateIs("untouched 0 1 Create,Destroy");
+        for (String moment : List.of("connecting", "creating")) {
+            Server server = Server.start("slow");
+            Process program = java(directory, Exits.class.getName(), List.of(String.valueOf(server.tlsPort()),
+                String.valueOf(server.httpsPort()), server.test().directory.toString(), moment)).start();
+            String said = output(program);
+            assertEquals(7, program.exitValue(), said);
+            server.stateIs(moment.equals("creating") ? "untouched 0 0 Create,Destroy" : "untouched 0 0");
+        }
     }
 
     @Test
