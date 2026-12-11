@@ -89,6 +89,17 @@ jobs:
       - name: Lint, test, package
         shell: bash
         run: mvn -B -ntp -f bindings/java/pom.xml install
+      # Where a JVM that died was, and in whose code: it writes it in a file,
+      # and Maven only says that it died.
+      - name: What a JVM that crashed left
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for file in bindings/java/hs_err_pid*.log bindings/java/target/surefire-reports/*.dump*; do
+            echo "== $file"
+            head -n 250 "$file"
+          done
 
   verifier:
     name: battery (Java) / Linux

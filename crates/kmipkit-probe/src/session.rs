@@ -111,12 +111,30 @@ pub(crate) fn answer_of(error: &Error) -> Answer {
         Error::Transport(
             other @ (transport::Error::Configuration(_) | transport::Error::Encoding(_)),
         ) => Answer::NotSent(other.to_string()),
+        // Without the detail, which is the system's or OpenSSL's word for the
+        // same thing: a report says the same on every system.
+        Error::Transport(transport::Error::Io(error)) if is_closed(error.kind()) => {
+            Answer::Failed("the other end closed the connection".to_string())
+        }
         Error::Transport(other) => Answer::Failed(other.to_string()),
         Error::InvalidRequest(_) | Error::Encode(_) | Error::NotInProduct { .. } => {
             Answer::NotSent(error.to_string())
         }
         other => Answer::Unreadable(with_detail(other)),
     }
+}
+
+/// Whether an I/O error of this kind is that the other end closed the
+/// connection.
+fn is_closed(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        kind,
+        ErrorKind::UnexpectedEof
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+    )
 }
 
 /// What the client's error says, and its technical detail: a report says
