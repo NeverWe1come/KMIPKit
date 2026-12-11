@@ -3,7 +3,7 @@
 //! back.
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use super::{Naming, Syntax, tag_label, value_text};
 use crate::spec::Tag;
@@ -101,7 +101,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
 /// character, a line or paragraph separator) escaped as Rust escapes it in
 /// a string, and so every backslash: what it says can be read back.
 pub(crate) fn on_one_line(text: &str) -> Cow<'_, str> {
-    let escaped = |c: char| c == '\\' || c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let escaped = |c: char| c == '\\' || breaks_a_line(c);
     if !text.chars().any(escaped) {
         return Cow::Borrowed(text);
     }
@@ -114,6 +114,38 @@ pub(crate) fn on_one_line(text: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
+}
+
+/// Whether a character could break or hide a line.
+fn breaks_a_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// What `T` says, on one line: every character that could break or hide it
+/// escaped as [`on_one_line`] escapes it, and nothing else, so that a text
+/// that is on one line already is as it was (a Windows path with its
+/// backslashes). Every message, detail, hint and line of a log goes through
+/// it: what the server says in them cannot pass for a line of the library.
+pub(crate) struct OneLine<T>(pub(crate) T);
+
+impl<T: fmt::Display> fmt::Display for OneLine<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(Escaping(f), "{}", self.0)
+    }
+}
+
+/// Writes on without breaking the line ([`OneLine`]).
+struct Escaping<'a, 'b>(&'a mut fmt::Formatter<'b>);
+
+impl fmt::Write for Escaping<'_, '_> {
+    fn write_str(&mut self, mut text: &str) -> fmt::Result {
+        while let Some((at, c)) = text.char_indices().find(|(_, c)| breaks_a_line(*c)) {
+            self.0.write_str(&text[..at])?;
+            write!(self.0, "{}", c.escape_default())?;
+            text = &text[at + c.len_utf8()..];
+        }
+        self.0.write_str(text)
+    }
 }
 
 #[cfg(test)]

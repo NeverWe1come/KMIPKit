@@ -146,6 +146,66 @@ fn the_client_identity_can_be_a_pkcs12_archive_or_files() {
     ));
 }
 
+/// What a program written for 0.2.0 reads in [`transport::Error`]: a reason
+/// of one line that says everything, OpenSSL's errors or the system's
+/// included. The client's error has the detail apart.
+#[test]
+fn the_reason_of_a_transports_error_is_one_line_that_says_everything() {
+    let certificates = Certificates::new();
+    let port = serve(&certificates, SslVersion::TLS1_3);
+    let reason = |config: &TlsConfig| {
+        let error = TlsTransport::connect("localhost", port, config).unwrap_err();
+        let (transport::Error::Configuration(reason) | transport::Error::Handshake(reason)) =
+            &error
+        else {
+            panic!("{error:?}");
+        };
+        assert!(!reason.contains(['\n', '\r']), "{reason:?}");
+        assert!(error.to_string().ends_with(reason.as_str()), "{error}");
+        let reason = reason.clone();
+        let error = Error::Transport(error);
+        // Apart in the client's error, and nothing lost.
+        let (message, detail) = (error.to_string(), error.detail());
+        let detail = detail.unwrap_or_else(|| panic!("no detail: {error:?}"));
+        assert!(!message.contains(&detail), "{message}");
+        assert!(reason.ends_with(&detail), "{reason} has not {detail}");
+        assert!(!detail.starts_with("error: "), "{detail}");
+        (reason, message, detail)
+    };
+
+    let other = Certificates::new();
+    let (untrusted, _, _) = reason(
+        &TlsConfig::new()
+            .ca_pem(other.authority.certificate_pem())
+            .identity_pem(
+                certificates.client.certificate_pem(),
+                certificates.client.key_pem(),
+            ),
+    );
+    assert!(untrusted.contains("error:0A000086:"), "{untrusted}");
+    assert!(untrusted.contains(":certificate verify failed: "));
+
+    let garbage = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    let (garbage, _, _) = reason(&TlsConfig::new().ca_pem(garbage));
+    assert!(garbage.contains(": error:"), "{garbage}");
+
+    // A file whose name has what separates the detail, and a line break.
+    for (name, shown) in [
+        ("/nonexistent/ca.pem", "/nonexistent/ca.pem"),
+        ("/nonexistent/a: error: b.pem", "b.pem"),
+        (
+            "/nonexistent/line\nbreak.pem",
+            "/nonexistent/line\\nbreak.pem",
+        ),
+        ("/nonexistent/C:\\keys.pem", "/nonexistent/C:\\keys.pem"),
+    ] {
+        let (_, message, detail) = reason(&TlsConfig::new().ca_file(name));
+        assert!(message.contains(shown), "{message}");
+        assert!(message.ends_with("(it does not exist)"), "{message}");
+        assert!(!detail.contains("nonexistent"), "{detail}");
+    }
+}
+
 #[test]
 fn the_server_certificate_must_be_trusted_and_match_the_name() {
     let certificates = Certificates::new();
@@ -160,10 +220,9 @@ fn the_server_certificate_must_be_trusted_and_match_the_name() {
         let Err(error @ transport::Error::Handshake(reason)) = result else {
             return false;
         };
-        let Some((summary, detail)) = reason.split_once('\n') else {
-            return false;
-        };
-        let message = Error::Transport(transport::Error::Handshake(reason.clone())).to_string();
+        let lifted = Error::Transport(transport::Error::Handshake(reason.clone()));
+        let (summary, message) = (reason, lifted.to_string());
+        let detail = lifted.detail().unwrap_or_default();
         summary.starts_with("the certificate of the other end was not accepted (")
             && detail.starts_with("error:")
             && detail.contains(":certificate verify failed: ")

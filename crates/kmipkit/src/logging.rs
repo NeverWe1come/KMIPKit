@@ -156,19 +156,26 @@ impl fmt::Display for Time {
     }
 }
 
-/// The hint of an error at the end of its line: `; hint: ...`, or nothing.
-/// It is made only if the line is written. The C library looks for it there
-/// to give it the names of C, and each binding its own.
-pub(crate) struct Hint<'a>(pub(crate) &'a crate::client::Error);
+/// An error at the end of its line: its message and, if it has one, its
+/// hint after [`HINT`]. It is made only if the line is written. The C
+/// library looks for the hint there, to give it the names of C, and each
+/// binding its own: so a server whose words have what comes before a hint
+/// has its colon escaped, and what follows it in a line is always the
+/// library's.
+pub(crate) struct Failure<'a>(pub(crate) &'a crate::client::Error);
 
-impl fmt::Display for Hint<'_> {
+impl fmt::Display for Failure<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.to_string().replace(HINT, "; hint\\u{3a} "))?;
         match self.0.hint() {
-            Some(hint) => write!(f, "; hint: {hint}"),
+            Some(hint) => write!(f, "{HINT}{hint}"),
             None => Ok(()),
         }
     }
 }
+
+/// What comes before the hint in the line of a failure.
+const HINT: &str = "; hint: ";
 
 /// The connection and the call a line is about, as it starts with them:
 /// `conn=3 call=17`, `-` for what is not known.
@@ -291,7 +298,8 @@ impl Calls {
     }
 }
 
-/// Logs a line at `level` with `target`, starting with the ids of the
+/// Logs a line at `level` with `target`, on one line whatever it has in it
+/// ([`OneLine`](crate::codec::OneLine)), starting with the ids of the
 /// client this thread works for ([`Ids::current`]). The arguments are only
 /// evaluated if the line is logged.
 macro_rules! log_line {
@@ -300,7 +308,7 @@ macro_rules! log_line {
             target: $target,
             "{} {}",
             $crate::logging::Ids::current(),
-            format_args!($($arg)+)
+            $crate::codec::OneLine(format_args!($($arg)+))
         )
     };
 }
@@ -308,11 +316,26 @@ macro_rules! log_line {
 /// The same, with the ids given.
 macro_rules! log_line_of {
     ($level:ident, $target:expr, $ids:expr, $($arg:tt)+) => {
-        ::log::$level!(target: $target, "{} {}", $ids, format_args!($($arg)+))
+        ::log::$level!(
+            target: $target,
+            "{} {}",
+            $ids,
+            $crate::codec::OneLine(format_args!($($arg)+))
+        )
     };
 }
 
-pub(crate) use {log_line, log_line_of};
+/// Logs a message at `trace` after its name (`request`), as
+/// [`codec::describe`](crate::codec::describe) writes it: the only lines of
+/// the logs that have more lines in them, one for each item, whose texts
+/// cannot add another.
+macro_rules! log_message_of {
+    ($target:expr, $ids:expr, $name:literal, $message:expr) => {
+        ::log::trace!(target: $target, "{} {} message:\n{}", $ids, $name, $message)
+    };
+}
+
+pub(crate) use {log_line, log_line_of, log_message_of};
 
 #[cfg(test)]
 mod tests {

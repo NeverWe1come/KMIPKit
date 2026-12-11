@@ -38,7 +38,7 @@ mod describe;
 pub mod json;
 pub mod xml;
 
-pub(crate) use describe::on_one_line;
+pub(crate) use describe::{OneLine, on_one_line};
 pub use describe::{describe, describe_naming};
 
 use std::fmt;

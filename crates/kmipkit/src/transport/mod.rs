@@ -151,11 +151,12 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 /// A failure to exchange a message.
 ///
 /// The text of [`Configuration`](Error::Configuration),
-/// [`Handshake`](Error::Handshake) and [`Encoding`](Error::Encoding) says
-/// what is wrong, for a person, on its first line; the lines after it, if
-/// there are any, are technical detail (OpenSSL's errors, where in the
-/// message): what [`kmipkit::Error::detail`](crate::Error::detail) gives
-/// apart. `Display` writes both on one line.
+/// [`Handshake`](Error::Handshake) and [`Encoding`](Error::Encoding) is one
+/// line that says everything: what is wrong, for a person, and after
+/// `: error:` the technical detail, if there is any (OpenSSL's errors, what
+/// the system said, where in the message). `Display` writes it whole, and
+/// the client's error has the two apart
+/// ([`kmipkit::Error::detail`](crate::Error::detail)).
 ///
 /// The enum is `#[non_exhaustive]`: a `match` on it needs a `_` arm, and a
 /// variant added later is not a breaking change.
@@ -216,12 +217,17 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The sentence and then its technical detail: a client's error has
-        // the two apart.
-        f.write_str(&self.summary())?;
-        match self.detail() {
-            Some(detail) => write!(f, ": {}", detail.replace('\n', ": ")),
-            None => Ok(()),
+        // Everything, on one line: a client's error has the sentence and
+        // the technical detail apart.
+        let reason = match self {
+            Error::Configuration(reason) | Error::Handshake(reason) | Error::Encoding(reason) => {
+                return write!(f, "{}: {}", self.what_failed(), codec::OneLine(reason));
+            }
+            _ => self.detail(),
+        };
+        match reason {
+            Some(detail) => write!(f, "{}: {detail}", self.summary()),
+            None => f.write_str(&self.summary()),
         }
     }
 }
@@ -231,53 +237,87 @@ impl Error {
     /// detail ([`Error::detail`]): what the client's error says after
     /// `KMIPKit: `.
     pub(crate) fn summary(&self) -> String {
-        match self {
-            Error::Configuration(reason) => {
-                format!("a setting cannot be used: {}", first_line(reason))
+        let summary = match self {
+            Error::Configuration(reason) | Error::Handshake(reason) | Error::Encoding(reason) => {
+                format!("{}: {}", self.what_failed(), apart(reason).0)
             }
             Error::Io(error) => io_summary(error),
-            Error::Handshake(reason) => {
-                format!("the TLS handshake failed: {}", first_line(reason))
-            }
-            Error::Framing(_) => "the answer is not a KMIP message".to_string(),
-            Error::Encoding(reason) => {
-                format!("the message cannot be written: {}", first_line(reason))
-            }
             Error::DecodeText { encoding, .. } => {
-                format!("the answer is not a KMIP message in {}", encoding.name())
+                format!("{} in {}", self.what_failed(), encoding.name())
             }
-            Error::Http(reason) => format!("the HTTPS exchange failed: {reason}"),
-            Error::ListenerClosed => "the listener was closed".to_string(),
+            Error::Http(reason) => format!("{}: {reason}", self.what_failed()),
+            Error::Framing(_) | Error::ListenerClosed => self.what_failed().to_string(),
+        };
+        codec::OneLine(summary).to_string()
+    }
+
+    /// What the message of the error starts with.
+    fn what_failed(&self) -> &'static str {
+        match self {
+            Error::Configuration(_) => "a setting cannot be used",
+            Error::Io(_) => "the connection failed",
+            Error::Handshake(_) => "the TLS handshake failed",
+            Error::Framing(_) | Error::DecodeText { .. } => "the answer is not a KMIP message",
+            Error::Encoding(_) => "the message cannot be written",
+            Error::Http(_) => "the HTTPS exchange failed",
+            Error::ListenerClosed => "the listener was closed",
         }
     }
 
     /// The technical detail of the failure, if there is any: OpenSSL's
     /// errors, what the system said, where in the message. Never a secret.
     pub(crate) fn detail(&self) -> Option<String> {
-        match self {
+        let detail = match self {
             Error::Configuration(reason) | Error::Handshake(reason) | Error::Encoding(reason) => {
-                reason
-                    .split_once('\n')
-                    .map(|(_, detail)| detail.to_string())
+                apart(reason).1.map(str::to_string)
             }
             Error::Io(error) if crate::client::is_closed_client(error) => None,
             Error::Io(error) => Some(error.to_string()),
             Error::Framing(error) => Some(error.to_string()),
             Error::DecodeText { error, .. } => Some(error.to_string()),
             Error::Http(_) | Error::ListenerClosed => None,
-        }
+        };
+        detail.map(|detail| codec::OneLine(detail).to_string())
     }
 }
 
-/// The first line of a text: what it says for a person.
-fn first_line(text: &str) -> &str {
-    text.split_once('\n').map_or(text, |(first, _)| first)
+/// What the technical detail of a reason starts with, after a colon: as
+/// OpenSSL's errors do by themselves (`error:0A000086:SSL routines:...`).
+const DETAIL: &str = "error:";
+
+/// `summary` and its technical `detail` on one line, the text of
+/// [`Error::Configuration`], [`Error::Handshake`] and [`Error::Encoding`]:
+/// `<summary>: error:<detail>`. [`apart`] gives the two back: a summary that
+/// has the separator in it (a file's name can) has its colon escaped.
+pub(crate) fn with_detail(summary: impl fmt::Display, detail: impl fmt::Display) -> String {
+    let summary = codec::OneLine(summary)
+        .to_string()
+        .replace(&format!(": {DETAIL}"), &format!("\\u{{3a}} {DETAIL}"));
+    let detail = codec::OneLine(detail).to_string();
+    let mark = if detail.starts_with(DETAIL) {
+        ""
+    } else {
+        "error: "
+    };
+    format!("{summary}: {mark}{detail}")
 }
 
-/// `summary` and, on the next line, its technical `detail`: the text of
-/// [`Error::Configuration`], [`Error::Handshake`] and [`Error::Encoding`].
-pub(crate) fn with_detail(summary: impl fmt::Display, detail: impl fmt::Display) -> String {
-    format!("{summary}\n{detail}")
+/// The sentence of a reason and its technical detail, if it has any
+/// ([`with_detail`]).
+fn apart(reason: &str) -> (&str, Option<&str>) {
+    let at = reason
+        .match_indices(": ")
+        .map(|(at, _)| at)
+        .find(|at| reason[at + 2..].starts_with(DETAIL));
+    match at {
+        Some(at) => {
+            let detail = &reason[at + 2..];
+            // The mark of a detail that has none of its own is not said.
+            let detail = detail.strip_prefix("error: ").unwrap_or(detail);
+            (&reason[..at], Some(detail))
+        }
+        None => (reason, None),
+    }
 }
 
 /// A sentence for a failed connection, from the kind of its I/O error and
@@ -327,8 +367,8 @@ fn io_summary(error: &io::Error) -> String {
                 // person too.
                 None => {
                     let said = inner.to_string();
-                    let said = crate::codec::on_one_line(first_line(&said));
-                    format!("the connection failed: {said}")
+                    let first = said.lines().next().unwrap_or_default();
+                    format!("the connection failed: {first}")
                 }
             },
             None => "the connection failed".to_string(),

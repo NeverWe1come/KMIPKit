@@ -163,6 +163,13 @@ can be added without breaking programs.
 | `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
 | `NoCommonVersion { server }` | `NoCommonVersion` | The server offers none of the KMIP versions the client may speak. `server` is what it offers. |
 
+The text in `Configuration`, `Handshake` and `Encoding` is one line with
+everything there is to say: what failed and, after `: error:`, its technical
+detail, which for a handshake is what OpenSSL said
+(`...: error:0A000086:SSL routines:...`). A client's error gives the two
+apart, the first in its message and the second in `detail()`. The words are
+for a person and can change.
+
 `transport::Error` is `#[non_exhaustive]` too: a `match` on it needs a `_`
 arm. A listener's accept timeout is `transport::Error::Io` (kind `Timeout`),
 told apart from a read that timed out by `listener::is_accept_timeout`: it

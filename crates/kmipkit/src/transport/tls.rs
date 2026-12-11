@@ -530,7 +530,7 @@ pub(super) fn tls_failure(error: &openssl::ssl::Error) -> String {
     }
 }
 
-/// Why a handshake failed: a sentence for a person on the first line
+/// Why a handshake failed: a sentence for a person
 /// ([`Error::Handshake`]) and, as the detail, OpenSSL's errors and, if the
 /// certificate of the other end was not accepted, why (`self-signed
 /// certificate in certificate chain`).

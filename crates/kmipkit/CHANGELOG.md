@@ -60,7 +60,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
   OpenSSL's errors and the system's, with their numbers, are in
   `Error::detail()`. A `transport::Error` on its own says the same
-  sentence, without the prefix and followed by its detail.
+  sentence, without the prefix, and its detail after `: error:`. The reasons
+  in `transport::Error::Configuration`, `Handshake` and `Encoding` are, as
+  before, one line with everything, OpenSSL's errors included.
+- A message, a hint, a detail and the reason of a `transport::Error` are one
+  line each, whatever the server, a file or the system said: a control
+  character in it is written as an escape (`\n`).
 - The library's own words are ASCII everywhere, so that any console shows
   them: a duration in a trace's text or a message is written `226.454us`,
   where it was `226.454µs`.
@@ -70,6 +75,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 - The format of a profile file is settled: a file with `format: 1` will be
   read the same way by every later version
   ([decision 0033](../../docs/decisions/0033-the-profile-probe.md)).
+
+### Fixed
+
+- A function of the program (a logger, a trace, a transport) is never called
+  while the library holds a lock of its own: one that used the same pool
+  could wait for itself.
 
 ## [0.2.0] - 2026-12-10
 

@@ -16,7 +16,7 @@ use super::{
     Sent, Settings, identifiers, result,
 };
 use crate::codec;
-use crate::logging::{self, Calls, Ids, Scope, log_line_of};
+use crate::logging::{self, Calls, Ids, Scope, log_line_of, log_message_of};
 use crate::profiles::Profile;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
@@ -246,13 +246,7 @@ impl Core {
             message.header.version,
             bytes.len()
         );
-        log_line_of!(
-            trace,
-            logging::CLIENT,
-            ids,
-            "request message:\n{}",
-            self.describe(&tree)
-        );
+        log_message_of!(logging::CLIENT, ids, "request", self.describe(&tree));
         self.emit(|| Event::Request {
             message: self.describe(&tree),
         });
@@ -286,13 +280,7 @@ impl Core {
             error,
             answer: UnreadAnswer::keep(Encoding::Ttlv, &ttlv, self.unread_limit(settings)),
         })?;
-        log_line_of!(
-            trace,
-            logging::CLIENT,
-            ids,
-            "response message:\n{}",
-            self.describe(&tree)
-        );
+        log_message_of!(logging::CLIENT, ids, "response", self.describe(&tree));
         self.emit(|| Event::Response {
             message: self.describe(&tree),
             elapsed: started.elapsed(),
@@ -498,7 +486,6 @@ fn log_failure(ids: Ids, error: &Error) {
     if log::max_level() == log::LevelFilter::Off {
         return;
     }
-    let hint = logging::Hint(error);
     if matches!(error, Error::Pending(_)) {
         log_line_of!(info, logging::CLIENT, ids, "{error}");
     } else {
@@ -506,9 +493,10 @@ fn log_failure(ids: Ids, error: &Error) {
             error,
             logging::CLIENT,
             ids,
-            "call failed ({} error, {}): {error}{hint}",
+            "call failed ({} error, {}): {}",
             error.origin().name().to_ascii_lowercase(),
-            error.kind()
+            error.kind(),
+            logging::Failure(error)
         );
     }
     if let Some(detail) = error.detail() {

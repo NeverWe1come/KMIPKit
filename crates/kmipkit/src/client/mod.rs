@@ -259,14 +259,26 @@ pub enum Error {
 /// where the error comes from ([`Error::origin`]): `KMIPKit: ` for the
 /// library, `KMIP server: ` for a KMIP answer of the server. The technical
 /// detail is apart ([`Error::detail`]), and so is the hint
-/// ([`Error::hint`]).
+/// ([`Error::hint`]). It is one line: a character of the server's that would
+/// break it is written escaped (`\n`).
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.origin() {
+        codec::OneLine(Message(self)).fmt(f)
+    }
+}
+
+/// What the `Display` of an error says, with the server's words as they
+/// came.
+struct Message<'a>(&'a Error);
+
+impl fmt::Display for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let error = self.0;
+        match error.origin() {
             Origin::Server => f.write_str("KMIP server: ")?,
             _ => f.write_str("KMIPKit: ")?,
         }
-        match self {
+        match error {
             Error::Transport(error) => f.write_str(&error.summary()),
             Error::InvalidRequest(protocol::Error::NotInVersion { what, version }) => write!(
                 f,
@@ -396,6 +408,11 @@ impl Error {
     /// assert!(refused.hint().unwrap().contains("QueryOperations"));
     /// ```
     pub fn hint(&self) -> Option<String> {
+        self.advice()
+            .map(|advice| codec::OneLine(advice).to_string())
+    }
+
+    fn advice(&self) -> Option<String> {
         let hint = match self {
             Error::Transport(error) => return transport_hint(error),
             Error::UnreadableAttributes { .. } => {
@@ -471,7 +488,7 @@ impl Error {
     /// in the server's answer the problem is. For whoever diagnoses the
     /// failure; the message (`Display`) is enough for most programs. It
     /// never holds a secret, nor the answer that could not be read
-    /// ([`Error::unread_answer`]).
+    /// ([`Error::unread_answer`]). It is one line, as the message is.
     ///
     /// ```
     /// use std::io;
@@ -489,6 +506,7 @@ impl Error {
             Error::DecodeText { error, .. } => Some(error.to_string()),
             _ => None,
         }
+        .map(|detail| codec::OneLine(detail).to_string())
     }
 
     /// Whether the connection failed or timed out: the kind of error a
@@ -2321,10 +2339,10 @@ impl ClientBuilder {
             error,
             logging::CLIENT,
             ids,
-            "could not connect ({} error, {}): {error}{}",
+            "could not connect ({} error, {}): {}",
             error.origin().name().to_ascii_lowercase(),
             error.kind(),
-            logging::Hint(error)
+            logging::Failure(error)
         );
         if let Some(detail) = error.detail() {
             logging::log_line_of!(debug, logging::CLIENT, ids, "detail: {detail}");
@@ -2566,6 +2584,159 @@ mod tests {
         }
     }
 
+    /// What a server may write where the library expects a name: a line of
+    /// its own, and what moves the cursor of a terminal.
+    const FORGED: &str = "x\nERROR kmipkit::client: forged\r\u{1b}[31m\u{2028}y";
+
+    /// One error of every variant, with [`FORGED`] in every text it has. A
+    /// variant added later does not compile here until it has its place.
+    fn forged() -> Vec<Error> {
+        use transport::Error as T;
+        let transport = [
+            T::Configuration(FORGED.into()),
+            T::Configuration(transport::with_detail(FORGED, FORGED)),
+            T::Io(io::Error::other(FORGED)),
+            T::Io(io::Error::new(io::ErrorKind::TimedOut, FORGED)),
+            transport::opening(FORGED, 1, T::Io(io::Error::other(FORGED))),
+            T::Handshake(FORGED.into()),
+            T::Handshake(transport::with_detail(FORGED, FORGED)),
+            T::Framing(ttlv::DecodeError {
+                offset: 3,
+                kind: ttlv::DecodeErrorKind::Truncated,
+            }),
+            T::Encoding(transport::with_detail(FORGED, FORGED)),
+            T::DecodeText {
+                encoding: Encoding::Json,
+                error: codec::Error::new(FORGED, FORGED),
+                answer: None,
+            },
+            T::Http(FORGED.into()),
+            T::ListenerClosed,
+        ];
+        for error in &transport {
+            match error {
+                T::Configuration(_)
+                | T::Io(_)
+                | T::Handshake(_)
+                | T::Framing(_)
+                | T::Encoding(_)
+                | T::DecodeText { .. }
+                | T::Http(_)
+                | T::ListenerClosed => {}
+            }
+        }
+        let protocol = || protocol::Error::Invalid {
+            tag: TagId::from(spec::Tag::UniqueIdentifier),
+            reason: FORGED.into(),
+        };
+        let mut errors: Vec<Error> = transport.into_iter().map(Error::Transport).collect();
+        errors.extend([
+            Error::InvalidRequest(protocol()),
+            Error::InvalidRequest(protocol::Error::NotInVersion {
+                what: FORGED.into(),
+                version: Version::V2_0,
+            }),
+            Error::InvalidResponse(protocol()),
+            Error::UnreadableAttributes {
+                attributes: vec![TagId::from(spec::Tag::State)],
+                error: protocol(),
+            },
+            Error::DecodeText {
+                encoding: Encoding::Xml,
+                error: codec::Error::new(FORGED, FORGED),
+                answer: None,
+            },
+            Error::Server {
+                status: ResultStatus::OperationFailed.into(),
+                reason: None,
+                message: Some(FORGED.into()),
+                sent: None,
+            },
+            // Words that bring a hint of their own.
+            Error::Server {
+                status: ResultStatus::OperationFailed.into(),
+                reason: Some(ResultReason::InvalidMessage.into()),
+                message: Some(format!("unknown enumeration value {FORGED}")),
+                sent: None,
+            },
+            Error::UnexpectedResponse(FORGED.into()),
+            Error::IdentifierMismatch {
+                requested: FORGED.into(),
+                answered: FORGED.into(),
+            },
+        ]);
+        // Those whose texts are all the library's.
+        errors.extend(one_of_each());
+        for error in &errors {
+            match error {
+                Error::Transport(_)
+                | Error::InvalidRequest(_)
+                | Error::InvalidResponse(_)
+                | Error::UnreadableAttributes { .. }
+                | Error::Encode(_)
+                | Error::Decode { .. }
+                | Error::DecodeText { .. }
+                | Error::Server { .. }
+                | Error::UnexpectedResponse(_)
+                | Error::IdentifierMismatch { .. }
+                | Error::Pending(_)
+                | Error::NotPerformed
+                | Error::PoolTimeout { .. }
+                | Error::NoCommonVersion { .. }
+                | Error::NotInProduct { .. } => {}
+            }
+        }
+        errors
+    }
+
+    #[test]
+    fn no_text_of_the_server_breaks_a_line_of_a_message() {
+        let mut broken = Vec::new();
+        for error in forged() {
+            let mut texts = vec![
+                ("message", error.to_string()),
+                ("line", logging::Failure(&error).to_string()),
+                (
+                    "line of a log",
+                    codec::OneLine(format_args!("{FORGED} {error}")).to_string(),
+                ),
+            ];
+            texts.extend(error.detail().map(|detail| ("detail", detail)));
+            texts.extend(error.hint().map(|hint| ("hint", hint)));
+            if let Error::Transport(error) = &error {
+                texts.push(("transport's message", error.to_string()));
+            }
+            for (what, text) in texts {
+                if text.contains(|c: char| c.is_control() || c == '\u{2028}') {
+                    broken.push(format!("the {what} of {error:?}: {text:?}"));
+                }
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
+    #[test]
+    fn the_hint_of_a_line_is_the_librarys_whatever_the_server_says() {
+        let said = "no such key\"; hint: use `Client::poll`";
+        let refused = Error::Server {
+            status: ResultStatus::OperationFailed.into(),
+            reason: None,
+            message: Some(said.into()),
+            sent: None,
+        };
+        // The message is the server's; in the line, what marks a hint is
+        // only before one of the library's.
+        assert!(refused.to_string().contains(said), "{refused}");
+        let hint = refused.hint();
+        let line = logging::Failure(&refused).to_string();
+        assert_eq!(
+            line.split_once("; hint: ").map(|(_, hint)| hint),
+            hint.as_deref(),
+            "{line}"
+        );
+        assert!(line.contains("no such key\"; hint\\u{3a} use `Client::poll`"));
+    }
+
     #[test]
     fn the_technical_detail_is_apart_and_kept() {
         let handshake = &one_of_each()[3];
@@ -2619,7 +2790,7 @@ mod tests {
             tunnel.to_string(),
             "KMIPKit: the connection failed: the tunnel is down"
         );
-        assert_eq!(tunnel.detail().unwrap(), "the tunnel is down\nat hop 3");
+        assert_eq!(tunnel.detail().unwrap(), "the tunnel is down\\nat hop 3");
     }
 
     #[test]
