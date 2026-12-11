@@ -29,18 +29,14 @@ The answer has no fields. If the server does not answer, `ping` throws.
 
 ## Advanced example
 
-The health check of a service. It must end soon, so it has a client of its
-own with short timeouts. It tells apart a server that cannot be reached from
-one that answers with an error.
+The health check of a service. It must end soon, so the call has a time
+limit of its own, on the program's connection. It tells apart a server that
+cannot be reached from one that answers with an error.
 
 ```java
-static String health(ClientOptions forHealth) {
-    ClientOptions quick = forHealth
-        .connectTimeout(Duration.ofSeconds(2))
-        .exchangeTimeout(Duration.ofSeconds(3))
-        .retry(Retry.of(0, Duration.ZERO));
-    try (Client client = Client.connect(quick)) {
-        client.ping(new PingRequest());
+static String health(Client client) {
+    try {
+        client.send(new PingRequest(), new Call().exchangeTimeout(Duration.ofSeconds(3)));
         return "up";
     } catch (KmipServerException answered) {
         // It is there, but something is wrong: the permissions, or it has no Ping.
@@ -53,8 +49,10 @@ static String health(ClientOptions forHealth) {
 }
 ```
 
-Make `forHealth` for this check alone: the timeouts are of the options, and
-the other clients need longer ones.
+The limit covers sending the request and reading the answer. Opening a lost
+connection again has the limits of the options (`connectTimeout`). A client
+over a transport of the program's own (`Client.over`) cannot limit one
+exchange: the call fails before anything is sent.
 
 <!-- generated: reference -->
 

@@ -14,6 +14,20 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Links in every version: `Link::new(..).to_attribute(version)` writes a *Link*
+  in KMIP 2.x and the attribute of its kind in 3.0; `Link::tag` and
+  `Link::reference` say what to ask *Get Attributes* for; `Attribute::as_link`
+  reads either form.
+- A time limit for one call or batch: `Call::timeout` and `Batch::timeout`,
+  instead of the connection's `exchange_timeout`. A transport of a program's
+  own says whether it can with `Transport::limit_next_exchange` (and
+  `AsyncTransport::limit_next_exchange`); by default it cannot, and the call
+  fails before it is sent.
+- `Client::remove_credential` (and the asynchronous client's): stops sending a
+  credential, such as a ticket after *Logout*.
+
 ### Fixed
 
 - Retiring an Active object over KMIP 3.0 marked it Compromised whatever the

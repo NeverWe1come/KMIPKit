@@ -672,6 +672,20 @@ mod docs_rust_connecting_12 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use std::time::Duration;
+
+        client.ping().timeout(Some(Duration::from_secs(2))).send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 13.
+#[rustfmt::skip]
+mod docs_rust_connecting_13 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use std::time::Duration;
@@ -685,9 +699,9 @@ mod docs_rust_connecting_12 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 13.
+/// `docs/rust/connecting.md`, example 14.
 #[rustfmt::skip]
-mod docs_rust_connecting_13 {
+mod docs_rust_connecting_14 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -703,9 +717,9 @@ mod docs_rust_connecting_13 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 14.
+/// `docs/rust/connecting.md`, example 15.
 #[rustfmt::skip]
-mod docs_rust_connecting_14 {
+mod docs_rust_connecting_15 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -716,9 +730,9 @@ mod docs_rust_connecting_14 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 15.
+/// `docs/rust/connecting.md`, example 16.
 #[rustfmt::skip]
-mod docs_rust_connecting_15 {
+mod docs_rust_connecting_16 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -736,9 +750,9 @@ mod docs_rust_connecting_15 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 16.
+/// `docs/rust/connecting.md`, example 17.
 #[rustfmt::skip]
-mod docs_rust_connecting_16 {
+mod docs_rust_connecting_17 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1279,6 +1293,34 @@ mod docs_rust_keys_5 {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
+        use kmipkit::protocol::attributes::{Attribute, Link};
+        use kmipkit::spec::LinkType;
+
+        let link = Link::new(LinkType::ParentLink, "the-parent-key");
+        client
+            .create_aes_key(256)
+            .attribute(link.to_attribute(client.version())?)
+            .send()?;
+
+        // What Get Attributes asks for to find the links of that type.
+        let tag = Link::tag(LinkType::ParentLink, client.version()).ok_or("no such link")?;
+        let attributes = client.get_attributes(&key).attribute(tag).send()?.attributes;
+        for link in attributes.iter().filter_map(Attribute::as_link) {
+            println!("{:?} -> {}", link.link_type, link.linked_object);
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 6.
+#[rustfmt::skip]
+mod docs_rust_keys_6 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let tag: Vec<u8> = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
         use kmipkit::protocol::attributes::Attribute;
         use kmipkit::spec::Tag;
@@ -1304,9 +1346,9 @@ mod docs_rust_keys_5 {
     }
 }
 
-/// `docs/rust/keys.md`, example 6.
+/// `docs/rust/keys.md`, example 7.
 #[rustfmt::skip]
-mod docs_rust_keys_6 {
+mod docs_rust_keys_7 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1327,9 +1369,9 @@ mod docs_rust_keys_6 {
     }
 }
 
-/// `docs/rust/keys.md`, example 7.
+/// `docs/rust/keys.md`, example 8.
 #[rustfmt::skip]
-mod docs_rust_keys_7 {
+mod docs_rust_keys_8 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1357,9 +1399,9 @@ mod docs_rust_keys_7 {
     }
 }
 
-/// `docs/rust/keys.md`, example 8.
+/// `docs/rust/keys.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_keys_8 {
+mod docs_rust_keys_9 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1375,9 +1417,9 @@ mod docs_rust_keys_8 {
     }
 }
 
-/// `docs/rust/keys.md`, example 9.
+/// `docs/rust/keys.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_keys_9 {
+mod docs_rust_keys_10 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1415,9 +1457,9 @@ mod docs_rust_keys_9 {
     }
 }
 
-/// `docs/rust/keys.md`, example 10.
+/// `docs/rust/keys.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_keys_10 {
+mod docs_rust_keys_11 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1440,9 +1482,9 @@ mod docs_rust_keys_10 {
     }
 }
 
-/// `docs/rust/keys.md`, example 11.
+/// `docs/rust/keys.md`, example 12.
 #[rustfmt::skip]
-mod docs_rust_keys_11 {
+mod docs_rust_keys_12 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1461,9 +1503,9 @@ mod docs_rust_keys_11 {
     }
 }
 
-/// `docs/rust/keys.md`, example 12.
+/// `docs/rust/keys.md`, example 13.
 #[rustfmt::skip]
-mod docs_rust_keys_12 {
+mod docs_rust_keys_13 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1481,9 +1523,9 @@ mod docs_rust_keys_12 {
     }
 }
 
-/// `docs/rust/keys.md`, example 13.
+/// `docs/rust/keys.md`, example 14.
 #[rustfmt::skip]
-mod docs_rust_keys_13 {
+mod docs_rust_keys_14 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -3597,13 +3639,10 @@ mod docs_rust_operations_login_2 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
-        let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
-        let host: &str = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
         let ticket: kmipkit::protocol::credential::Ticket = todo!();
-        use kmipkit::Client;
         use kmipkit::protocol::credential::Credential;
         use kmipkit::protocol::operations::LeaseTime;
 
@@ -3614,20 +3653,16 @@ mod docs_rust_operations_login_2 {
             .send()?
             .ticket;
 
-        let version = client.version();
-        let work = || -> Result<usize, kmipkit::Error> {
-            let mut session = Client::builder(host)
-                .tls(tls)
-                .credential(Credential::Ticket(ticket.clone()))
-                .version(version)    // known: no request is spent on asking for it
-                .connect()?;
-            let keys = session.locate().name("backups").send()?.unique_identifiers;
+        let credential = Credential::Ticket(ticket.clone());
+        client.add_credential(credential.clone());
+        let result = (|| -> Result<usize, kmipkit::Error> {
+            let keys = client.locate().name("backups").send()?.unique_identifiers;
             for key in &keys {
-                session.get_attributes(key).send()?;
+                client.get_attributes(key).send()?;
             }
             Ok(keys.len())
-        };
-        let result = work();
+        })();
+        client.remove_credential(&credential);
 
         if let Err(error) = client.logout(ticket).send() {
             eprintln!("the ticket was not ended: {error}");
@@ -4001,24 +4036,11 @@ mod docs_rust_operations_ping_2 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
-        let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
-        let host: &str = todo!();
         let error: kmipkit::Error = todo!();
         use std::time::Duration;
 
-        use kmipkit::Client;
-        use kmipkit::client::Retry;
-
-        let limit = Some(Duration::from_secs(2));
-        let health = Client::builder(host)
-            .tls(tls)
-            .connect_timeout(limit)
-            .timeout(limit)
-            .exchange_timeout(limit)
-            .retry(Retry::never())
-            .connect()
-            .and_then(|mut client| client.ping().send());
+        let health = client.ping().timeout(Some(Duration::from_secs(2))).send();
         match health {
             Ok(_) => println!("healthy"),
             Err(error) if error.is_server() => println!("it answers, with an error: {error}"),
@@ -4356,11 +4378,10 @@ mod docs_rust_operations_re_certify_2 {
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
-        let id: kmipkit::protocol::Identifier = todo!();
         let certificate: kmipkit::protocol::Identifier = todo!();
-        use kmipkit::Version;
-        use kmipkit::protocol::attributes::Attribute;
-        use kmipkit::spec::{LinkType, Tag};
+        let tag: Vec<u8> = todo!();
+        use kmipkit::protocol::attributes::{Attribute, Link};
+        use kmipkit::spec::LinkType;
 
         const ONE_DAY: u32 = 24 * 60 * 60;
         client
@@ -4368,24 +4389,18 @@ mod docs_rust_operations_re_certify_2 {
             .with(|request| request.offset = Some(ONE_DAY))
             .send()?;
 
-        // KMIP 3.0 has one attribute for each kind of link; before, all are Link.
-        let link = if client.version() >= Version::V3_0 {
-            Tag::ReplacementObjectLink
-        } else {
-            Tag::Link
-        };
+        // A Link in KMIP 2.x, a Replacement Object Link in 3.0: Link says which.
+        let replaced = LinkType::ReplacementObjectLink;
+        let tag = Link::tag(replaced, client.version()).ok_or("no such link")?;
         let mut current = certificate;
         loop {
-            let attributes = client.get_attributes(&current).attribute(link).send()?.attributes;
-            let next = attributes.into_iter().find_map(|attribute| match attribute {
-                Attribute::ReplacementObjectLink(id) => Some(id),
-                Attribute::Link(link) if link.link_type == LinkType::ReplacementObjectLink => {
-                    Some(link.linked_object)
-                }
-                _ => None,
-            });
+            let attributes = client.get_attributes(&current).attribute(tag).send()?.attributes;
+            let next = attributes
+                .iter()
+                .filter_map(Attribute::as_link)
+                .find(|link| link.link_type == replaced);
             match next {
-                Some(newer) => current = newer,
+                Some(newer) => current = newer.linked_object,
                 None => break,
             }
         }
@@ -4465,11 +4480,10 @@ mod docs_rust_operations_re_key_2 {
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
-        let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
-        use kmipkit::Version;
-        use kmipkit::protocol::attributes::Attribute;
-        use kmipkit::spec::{LinkType, Tag};
+        let tag: Vec<u8> = todo!();
+        use kmipkit::protocol::attributes::{Attribute, Link};
+        use kmipkit::spec::LinkType;
 
         const ONE_WEEK: u32 = 7 * 24 * 60 * 60;
         client.re_key(&key).with(|request| request.offset = Some(ONE_WEEK)).send()?;
@@ -4477,22 +4491,16 @@ mod docs_rust_operations_re_key_2 {
         // The name is now that of the new key.
         let by_name = client.locate().name("backups").send()?.unique_identifiers;
 
-        // KMIP 3.0 has one attribute for each kind of link; before, all are Link.
-        let link = if client.version() >= Version::V3_0 {
-            Tag::ReplacementObjectLink
-        } else {
-            Tag::Link
-        };
-        let attributes = client.get_attributes(&key).attribute(link).send()?.attributes;
-        let replacement = attributes.iter().find_map(|attribute| match attribute {
-            Attribute::ReplacementObjectLink(id) => Some(id),
-            Attribute::Link(link) if link.link_type == LinkType::ReplacementObjectLink => {
-                Some(&link.linked_object)
-            }
-            _ => None,
-        });
+        // A Link in KMIP 2.x, a Replacement Object Link in 3.0: Link says which.
+        let replaced = LinkType::ReplacementObjectLink;
+        let tag = Link::tag(replaced, client.version()).ok_or("no such link")?;
+        let attributes = client.get_attributes(&key).attribute(tag).send()?.attributes;
+        let replacement = attributes
+            .iter()
+            .filter_map(Attribute::as_link)
+            .find(|link| link.link_type == replaced);
         match replacement {
-            Some(new_key) => println!("{key} was replaced by {new_key}"),
+            Some(link) => println!("{key} was replaced by {}", link.linked_object),
             None => println!("{key} was not replaced"),
         }
         println!("by name: {by_name:?}");

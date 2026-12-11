@@ -83,7 +83,8 @@ bytes at a time could stretch an exchange for as long as it liked.
 whole answer), on top of `timeout_ms` for each read and write; opening the
 connection is not part of it. When one runs out the call raises
 `TimeoutFailure`, and the connection is closed (the next request opens
-another). Nothing else bounds a call: a call cannot be interrupted
+another). One request can have a limit of its own:
+`Call(exchange_timeout_ms=...)` ([below](#call)). Nothing else bounds a call: a call cannot be interrupted
 from Python ([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
 
 ### Server compatibility
@@ -318,6 +319,7 @@ profile sets `keep_unread_answer` or `identifier_check`, so
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
 | `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#server-compatibility) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
+| `exchange_timeout_ms` | `0`: what the connection says | The longest the exchange of this request may take, in milliseconds, instead of `Options.exchange_timeout_ms`; negative: no limit. When it passes the call raises `TimeoutFailure` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. |
 
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python
@@ -338,6 +340,7 @@ A call that keeps it while the connection does not, and what it prints:
 | `error_continuation` | `0`: not said (KMIP: stop) | `BatchErrorContinuationOption`: `STOP`, `CONTINUE` or `UNDO` after a request fails. |
 | `asynchronous` | `0`: not said | `AsynchronousIndicator`, for the whole batch. |
 | `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
+| `exchange_timeout_ms` | `0`: what the connection says | The longest the exchange of the batch may take, as that of a [`Call`](#call). |
 
 ## Naming
 

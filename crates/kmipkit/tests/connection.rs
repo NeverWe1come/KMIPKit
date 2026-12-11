@@ -441,3 +441,46 @@ fn an_exchange_timeout_bounds_a_server_that_trickles() {
         started.elapsed()
     );
 }
+
+/// The time of one call: the connection has no limit of its own, the call
+/// has one, and the next call is free of it.
+#[test]
+fn a_call_has_a_time_of_its_own() {
+    use std::time::{Duration, Instant};
+
+    let certificates = Certificates::new();
+    let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .timeout(Some(Duration::from_secs(5)))
+        .exchange_timeout(None)
+        .retry(Retry::never())
+        .connect()
+        .unwrap();
+    let started = Instant::now();
+    let error = client
+        .create_aes_key(256)
+        .timeout(Some(Duration::from_millis(300)))
+        .send()
+        .unwrap_err();
+    assert_eq!(error.kind(), kmipkit::ErrorKind::Timeout, "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    // A batch too.
+    let started = Instant::now();
+    let mut batch = client.batch().timeout(Some(Duration::from_millis(300)));
+    let request = kmipkit::protocol::operations::QueryRequest::default();
+    batch.add(&request).unwrap();
+    let error = batch.send().unwrap_err();
+    assert_eq!(error.kind(), kmipkit::ErrorKind::Timeout, "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}

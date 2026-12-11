@@ -801,6 +801,7 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let waiting = std::mem::take(&mut batch.waiting);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
         let settings = batch.settings;
+        let timeout = batch.timeout;
         let (connections, context) = (pool.pool.clone(), pool.context);
         let completion = Completion::new(function, user).armed(pool.in_flight.one_more());
         pool.runtime.spawn(async move {
@@ -814,6 +815,9 @@ pub unsafe extern "C" fn kmip_async_batch_send(
                     real = real.asynchronous(indicator);
                 }
                 real = real.settings(settings);
+                if let Some(timeout) = timeout {
+                    real = real.timeout(timeout);
+                }
                 let mut outcomes = Vec::with_capacity(waiting.len());
                 for waiting in &waiting {
                     outcomes.push(waiting.add_async(&mut real)?);

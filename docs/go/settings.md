@@ -95,7 +95,7 @@ exchange as a whole (120 seconds by default; negative, no bound beyond
 
 So `ConnectTimeout` wins over `Timeout` only for opening the connection,
 and only when it is set; everything after that is `Timeout`, and the
-exchange as a whole `ExchangeTimeout`. A context
+exchange as a whole `ExchangeTimeout` (and one call, `CallOptions.ExchangeTimeout`). A context
 bounds a call only before it is sent, and on an `AsyncPool` while it waits
 ([what a context does](concurrency.md#what-a-context-does)). The same
 waits, in Rust and C: [connections.md](../connections.md#timeouts).
@@ -386,6 +386,7 @@ in its `CallOptions` (or its `Batch`), which no other request sees.
 | `UnreadableAttributes` | 0: the connection's | As the field of `Options`, for the response to this request. |
 | `KeepUnreadAnswer` | 0: the connection's | As the field of `Options`, for the answer to this request; negative keeps nothing whatever the connection says ([above](#an-answer-that-cannot-be-read)). |
 | `IdentifierCheck` | 0: the connection's | As the field of `Options`, for the response to this request ([above](#a-response-about-another-object)). |
+| `ExchangeTimeout` | 0: the connection's | As the field of `Options`, for this request only; negative: no limit. When it passes the call fails with `StatusTimeout` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`ClientOver`) the call fails before anything is sent: such a transport cannot limit one exchange. |
 
 A setting of a call comes before the connection's, which comes before its
 profile's ([profiles.md](../profiles.md#three-levels)). What belongs to the
@@ -414,6 +415,7 @@ with the same fields as `CallOptions`, besides its own two
 | `UnreadableAttributes` | 0: the connection's | The same, for the batch's response. |
 | `KeepUnreadAnswer` | 0: the connection's | The same, for the batch's answer: kept in the error of the batch (`SendBatch`, `GoBatch`). |
 | `IdentifierCheck` | 0: the connection's | The same, for each response of the batch. |
+| `ExchangeTimeout` | 0: the connection's | The same, for the exchange of the batch. |
 
 ## A listener
 

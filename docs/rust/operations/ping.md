@@ -28,24 +28,13 @@ println!("the server answers");
 ## Advanced example
 
 A health check must end soon, and must tell a server that does not answer from
-one that answers with an error. The time limit belongs to the client, so the
-check has a client of its own.
+one that answers with an error. `timeout` limits this call alone; the client
+keeps its own limit for the others.
 
 ```rust
 use std::time::Duration;
 
-use kmipkit::Client;
-use kmipkit::client::Retry;
-
-let limit = Some(Duration::from_secs(2));
-let health = Client::builder(host)
-    .tls(tls)
-    .connect_timeout(limit)
-    .timeout(limit)
-    .exchange_timeout(limit)
-    .retry(Retry::never())
-    .connect()
-    .and_then(|mut client| client.ping().send());
+let health = client.ping().timeout(Some(Duration::from_secs(2))).send();
 match health {
     Ok(_) => println!("healthy"),
     Err(error) if error.is_server() => println!("it answers, with an error: {error}"),
@@ -53,6 +42,10 @@ match health {
     Err(error) => println!("something else is wrong: {error}"),
 }
 ```
+
+*Ping* only reads, so the client may send it again as its `Retry` says, and
+each attempt has the limit. A client opened by the program over a transport of
+its own cannot limit one exchange: the call fails before it is sent.
 
 <!-- generated: reference -->
 

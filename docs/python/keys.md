@@ -202,6 +202,25 @@ vendor's attribute named by its vendor and name is a structure,
 [vendors](vendors.md#vendor-attributes-by-vendor-and-name)). A server may refuse to change the attributes it manages
 itself (*State*, *Unique Identifier*): that is a `ServerError`.
 
+A link to another object is a *Link* in KMIP 2.0 and 2.1, with a *Link
+Type*, and in 3.0 an attribute for each kind of link (*Replacement Object
+Link*...). `Item.link_tag(link_type, version)` is the tag of the link in a
+version, `Item.link(link_type, id, version)` makes the attribute, and
+`item.as_link()` reads one in either form, as `(link_type, id)`:
+
+```python
+from kmipkit import Item
+from kmipkit.constants import LinkType
+
+tag = Item.link_tag(LinkType.REPLACEMENT_OBJECT_LINK, client.version)
+read = client.get_attributes(key, attribute_references=[tag])
+for attribute in read.attributes or []:
+    link = attribute.as_link()
+    # In 2.x every link is a Link: keep the one of the type wanted.
+    if link is not None and link[0] == LinkType.REPLACEMENT_OBJECT_LINK:
+        print("replaced by", link[1])
+```
+
 ## Locate
 
 *Locate* finds the objects that have the attributes given:

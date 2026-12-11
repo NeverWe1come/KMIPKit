@@ -42,23 +42,16 @@ start now and last as long as the old one did.
 ```go
 // replacement is what replaced an object, or "" if nothing did.
 func replacement(ctx context.Context, client *kmipkit.Client, id string) (string, error) {
-	tag := kmipkit.TagLink // 2.0 and 2.1: one attribute for every type of link
-	if client.Version() >= kmipkit.Version30 {
-		tag = kmipkit.TagReplacementObjectLink
-	}
+	// Link in 2.0 and 2.1, Replacement Object Link in 3.0.
+	tag := kmipkit.LinkTag(kmipkit.LinkTypeReplacementObjectLink, client.Version())
 	read, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(kmipkit.TextID(id),
 		kmipkit.WithAttributeReference(tag)))
 	if err != nil {
 		return "", err
 	}
 	for _, link := range read.Attributes.All(tag) {
-		if tag == kmipkit.TagReplacementObjectLink {
-			target, _ := link.AsText()
-			return target, nil
-		}
-		kind, _ := link.Child(kmipkit.TagLinkType).AsEnumeration()
-		if kmipkit.LinkType(kind) == kmipkit.LinkTypeReplacementObjectLink {
-			target, _ := link.Child(kmipkit.TagLinkedObjectIdentifier).AsText()
+		// In 2.x, a Link may be of another type.
+		if kind, target, ok := link.Link(); ok && kind == kmipkit.LinkTypeReplacementObjectLink {
 			return target, nil
 		}
 	}

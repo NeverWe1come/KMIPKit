@@ -56,7 +56,7 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and each write on the connection, the TLS handshake's included; also for the connection to open, unless `connectTimeout` is set. |
 | `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open (TCP), each address of the host in turn. |
-| `exchangeTimeout(Duration)` | 120 seconds | The longest a whole exchange may take: writing a request and reading its whole response. Opening the connection is not part of it. When it passes, the call fails with `TIMEOUT` and the connection is closed. |
+| `exchangeTimeout(Duration)` | 120 seconds | The longest a whole exchange may take: writing a request and reading its whole response. Opening the connection is not part of it. When it passes, the call fails with `TIMEOUT` and the connection is closed. One request can have its own: `Call.exchangeTimeout` ([a call](#a-call)). |
 | `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
 
 Which applies to what, and which wins:
@@ -305,6 +305,7 @@ connection itself (TLS, the transport, the encoding, the version and
 | `setSettings(Settings)` | The settings of how the library behaves with a server: what it says over what the client had (its options, their profile, what it was told since); what it does not say stays. |
 | `settings()` | The settings of the connection: what it was told, and its profile's where it was told nothing. Null in it is the standard. |
 | `addCredential(Item)` | One more credential sent with every request from now on. |
+| `removeCredential(Item)` | Stops sending a credential: every one equal to the item given is removed, added this way or given in the options. Returns whether there was one. |
 | `addVendor(Vendor)` | One more product the server is, as the option `vendor` says from the start: a request that uses what its version does not have fails without being sent, and from now on its names in JSON and XML (tags, enumerations...) are written and read as that product does. |
 | `setUnreadableAttributes(UnreadableAttributes)` | As the option; the same as `setSettings(new Settings().unreadableAttributes(..))`. |
 | `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
@@ -348,6 +349,7 @@ threads share them: a request that needs other settings says so with a
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
 | `keepUnreadAnswer(Integer)` | null: the connection's | How many bytes of an answer to this request that cannot be read the exception keeps; 0 keeps nothing, over the connection ([above](#an-answer-that-cannot-be-read)). It can hold secrets. |
 | `identifierCheck(IdentifierCheck)` | null: the connection's | The same, for the response to this request. |
+| `exchangeTimeout(Duration)` | null: the connection's | The longest the exchange of this request may take, instead of the option `exchangeTimeout`; negative: no limit. When it passes the call fails with `TIMEOUT` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. |
 | `settings(Settings)` | | Sets the twelve of `Settings` at once (the rows above from `tagNames` to `identifierCheck`), from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call
@@ -367,7 +369,7 @@ A `Batch` is one message, and takes the settings of a call for it: the
 same setters, `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
 `xmlNamespace`, `textReading`, `unreadableAttributes`,
-`keepUnreadAnswer` (an `int`, 0 for none) and `identifierCheck`, and `settings(Settings)` for
+`keepUnreadAnswer` (an `int`, 0 for none), `identifierCheck` and `exchangeTimeout`, and `settings(Settings)` for
 them all at once, which return the
 batch ([batches](batches.md#the-settings-of-a-batch)). Each comes before
 the connection's for the batch's message, adds to those given before, and

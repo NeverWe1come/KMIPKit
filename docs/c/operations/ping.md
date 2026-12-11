@@ -31,31 +31,24 @@ kmip_response_free(&pong);
 
 ## Advanced example
 
-A check for a monitor, which must not wait long. It opens its own connection
-with short waits, because in C the waits belong to the connection and not to
-each call. It tells a server that does not answer from one that answers with
-an error.
+A check for a monitor, which must not wait long. The call has a time limit of
+its own, so the check uses the program's connection. It tells a server that
+does not answer from one that answers with an error.
 
 ```c
 enum health { HEALTHY, ANSWERS_WITH_ERROR, NO_ANSWER };
 
-/* `usual` are the options the program connects with. */
-static enum health check_health(const kmip_options *usual)
+static enum health check_health(kmip_client *client)
 {
-    kmip_options options = *usual;
-    options.connect_timeout_ms = 1000;
-    options.timeout_ms = 2000;
-    options.exchange_timeout_ms = 2000;
+    kmip_call call = KMIP_CALL_INIT;
+    call.exchange_timeout_ms = 2000; /* this call only */
+    kmip_ping_request request = KMIP_PING_REQUEST_INIT;
+    kmip_ping_response pong = KMIP_PING_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    kmip_status status =
+        kmip_send_with(client, KMIP_OPERATION_PING, &request, &call, &pong, &error);
 
     enum health health = HEALTHY;
-    kmip_error *error = NULL;
-    kmip_client *client = NULL;
-    kmip_ping_response pong = KMIP_PING_RESPONSE_INIT;
-    kmip_status status = kmip_connect(&options, &client, &error);
-    if (status == KMIP_STATUS_OK) {
-        kmip_ping_request request = KMIP_PING_REQUEST_INIT;
-        status = kmip_ping(client, &request, &pong, &error);
-    }
     if (status != KMIP_STATUS_OK) {
         /* An error of the server is an answer: it is there. */
         health = kmip_error_origin(error) == KMIP_ORIGIN_SERVER ? ANSWERS_WITH_ERROR : NO_ANSWER;
@@ -63,13 +56,15 @@ static enum health check_health(const kmip_options *usual)
         kmip_error_free(error);
     }
     kmip_response_free(&pong);
-    kmip_client_free(client);
     return health;
 }
 ```
 
-A wrong option, such as a file that is not there, is also an error without an
-answer. The status that is printed says which one it is.
+The limit covers sending the request and reading the answer. If the
+connection was lost, opening it again has the limits of the connection
+(`connect_timeout_ms`), and `retry` may try again. A connection over a
+transport of the program's own (`kmip_client_over`) cannot limit one
+exchange: the call fails before anything is sent.
 
 <!-- generated: reference -->
 

@@ -504,6 +504,10 @@ client.addCredential(Item.structure(Tag.CREDENTIAL,
     Item.structure(Tag.CREDENTIAL_VALUE, ticket)));
 ```
 
+`client.removeCredential(credential)` stops sending it, and says whether
+there was one: a program does this with the ticket of a *Login* after its
+*Logout*.
+
 `toString()` of the options says `password=<set>`, and no preview or trace
 shows a *Password*.
 

@@ -34,20 +34,14 @@ func ping(ctx context.Context, client *kmipkit.Client) error {
 
 A health check for a monitor. It waits two seconds at most, and tells a
 server that does not answer from one that answers with an error: the
-second is running, and needs another kind of attention. The check has a
-connection of its own, so its timeouts do not change those of the program.
+second is running, and needs another kind of attention. The time limit is
+of this call only, so the check uses the program's connection.
 
 ```go
-// health is "up", "down" or "failing". options are those of the program.
-func health(ctx context.Context, options kmipkit.Options) (status string, err error) {
-	options.ConnectTimeout = 2 * time.Second
-	options.Timeout = 2 * time.Second
-	client, err := kmipkit.Connect(&options)
-	if err != nil {
-		return classify(err), err
-	}
-	defer client.Close()
-	_, err = client.Ping(ctx, &kmipkit.PingRequest{})
+// health is "up", "down" or "failing".
+func health(ctx context.Context, client *kmipkit.Client) (status string, err error) {
+	err = client.SendWith(ctx, &kmipkit.PingRequest{}, new(kmipkit.PingResponse),
+		&kmipkit.CallOptions{ExchangeTimeout: 2 * time.Second})
 	return classify(err), err
 }
 
@@ -66,6 +60,11 @@ func classify(err error) string {
 	}
 }
 ```
+
+The limit covers sending the request and reading the answer. Opening a lost
+connection again has the limits of the connection (`ConnectTimeout`). A
+client over a transport of the program's own (`ClientOver`) cannot limit one
+exchange: the call fails before anything is sent.
 
 <!-- generated: reference -->
 

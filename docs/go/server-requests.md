@@ -203,6 +203,12 @@ memory, which Go does not erase: `put.Wipe()` does
 ([secrets](safety.md#secrets)). `kmipkit.ObjectKeyBytes(object, version)`
 or `object.Find(kmipkit.TagKeyMaterial)` reads its bytes.
 
+`OnMessage`, if set, is told the KMIP version of each message the server
+sends, before the other functions are called for its requests: a *Put* or
+a *Notify* is written in that version, which `kmipkit.ObjectKeyBytes`
+needs. It answers nothing; a panic in it is logged as above, and the
+serving goes on.
+
 The functions run on the goroutine that called `Serve`, inside that call:
 [what they may do](safety.md#functions-the-library-calls).
 
@@ -399,8 +405,6 @@ plays a server without one.
   authenticated by TLS when the connection is opened.
 - **Vendor fields in a request the server sends are not kept**
   ([vendors.md](../vendors.md#limits)).
-- **The handler is not told the KMIP version of a *Put* or a *Notify***;
-  only `OnQuery` receives it.
 - **Tested without a real server.** No server that sends these requests was
   at hand: the tests play the server's part with the library's own client,
   over real TLS on the loopback interface.

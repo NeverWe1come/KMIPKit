@@ -79,6 +79,11 @@ pub struct kmip_handler {
             *mut kmip_refusal,
         ) -> u32,
     >,
+    /// Called with the version of KMIP (`KMIP_VERSION_*`) of each message
+    /// the server sends, before the functions above are called for its
+    /// requests: what they receive is written in that version. Null: not
+    /// told.
+    pub on_message: Option<unsafe extern "C" fn(*mut c_void, u32)>,
 }
 
 struct Foreign {
@@ -173,6 +178,10 @@ impl Handler for Foreign {
     /// What the functions receive is written in the version of the message.
     fn on_message(&mut self, version: Version) {
         self.version = version;
+        if let Some(function) = self.handler.on_message {
+            // SAFETY: the function the caller gave, with the user it gave.
+            unsafe { function(self.handler.user, client::version_number(version)) };
+        }
     }
 }
 

@@ -46,7 +46,7 @@ called with is lent, and lives only during the call
 | A trace (`kmip_trace_function`) | `kmip_options.trace`, `kmip_client_set_trace` | The thread that makes the request; with a pool, any of its threads, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. For a client of a pool changed with `kmip_client_set_trace`: until `kmip_client_free` returns. |
 | A completion (`kmip_completion`, `kmip_batch_completion`) | `kmip_async_send`, `kmip_async_batch_send` and the functions like them | The thread of the asynchronous pool, once per request. | It has been called, or the call that was given it failed. |
 | A transport (`kmip_transport`: `exchange`, `close`) | `kmip_client_over` | The thread that uses the client. | `close` has been called: it is the last call. |
-| A handler (`kmip_handler`: `on_put`, `on_notify`, `on_query`) | `kmip_connection_serve`, `kmip_respond`, `kmip_client_serve` | The thread that is inside that function. | That function returns. The structure itself is read only during the call. |
+| A handler (`kmip_handler`: `on_put`, `on_notify`, `on_query`, `on_message`) | `kmip_connection_serve`, `kmip_respond`, `kmip_client_serve` | The thread that is inside that function. | That function returns. The structure itself is read only during the call. |
 
 What every one of them must respect:
 

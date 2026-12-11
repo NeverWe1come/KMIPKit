@@ -62,10 +62,10 @@ static kmip_status replace_in_a_week(kmip_client *client, const char *key, kmip_
 /* Prints the key that replaced `key`, if there is one. */
 static kmip_status print_replacement(kmip_client *client, const char *key, kmip_error **error)
 {
-    /* KMIP 3.0 has an attribute for each kind of link; 2.x has Link, with its type. */
-    bool by_tag = kmip_client_version(client) >= KMIP_VERSION_3_0;
-    kmip_item *link = kmip_item_attribute_reference(by_tag ? KMIP_TAG_REPLACEMENT_OBJECT_LINK
-                                                           : KMIP_TAG_LINK);
+    /* Link in 2.x, Replacement Object Link in 3.0: the tag for this connection. */
+    uint32_t tag = kmip_link_tag(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK,
+                                 kmip_client_version(client));
+    kmip_item *link = kmip_item_attribute_reference(tag);
     const kmip_item *const references[] = {link};
     kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
     request.unique_identifier.text = key;
@@ -76,14 +76,10 @@ static kmip_status print_replacement(kmip_client *client, const char *key, kmip_
 
     for (size_t i = 0; i < kmip_attributes_count(read.attributes); i++) {
         const kmip_item *one = kmip_attributes_at(read.attributes, i);
-        uint32_t type = 0;
-        if (!by_tag &&
-            (!kmip_item_get_enumeration(kmip_item_child(one, KMIP_TAG_LINK_TYPE), &type) ||
-             type != KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK)) {
-            continue; /* a link to something else */
+        if (kmip_item_link_type(one) != KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK) {
+            continue; /* in 2.x, a link to something else */
         }
-        char *to = kmip_item_copy_text(
-            by_tag ? one : kmip_item_child(one, KMIP_TAG_LINKED_OBJECT_IDENTIFIER));
+        char *to = kmip_item_copy_linked_object(one);
         printf("%s was replaced by %s\n", key, to != NULL ? to : "?");
         kmip_string_free(to);
     }

@@ -39,21 +39,18 @@ and finds which one is the current one by following the links to the last.
 ```python
 from datetime import timedelta
 
-from kmipkit.constants import CertificateRequestType, LinkType, Tag, Version
+from kmipkit import Item
+from kmipkit.constants import CertificateRequestType, LinkType
 
 
 def replacement(identifier: str) -> str | None:
-    if client.version == Version.V3_0:  # one attribute for each kind of link
-        wanted = Tag.REPLACEMENT_OBJECT_LINK
-        read = client.get_attributes(identifier, attribute_references=[wanted])
-        link = read.attributes.get(wanted)
-        return link.get_text() if link is not None else None
-    read = client.get_attributes(identifier, attribute_references=[Tag.LINK])
-    for link in read.attributes.get_all(Tag.LINK):
-        kind = link.child(Tag.LINK_TYPE)
-        linked = link.child(Tag.LINKED_OBJECT_IDENTIFIER)
-        if kind is not None and kind.get_enumeration() == LinkType.REPLACEMENT_OBJECT_LINK:
-            return linked.get_text() if linked is not None else None
+    # Link in 2.0 and 2.1, Replacement Object Link in 3.0.
+    wanted = Item.link_tag(LinkType.REPLACEMENT_OBJECT_LINK, client.version)
+    read = client.get_attributes(identifier, attribute_references=[wanted])
+    for attribute in read.attributes or []:
+        link = attribute.as_link()
+        if link is not None and link[0] == LinkType.REPLACEMENT_OBJECT_LINK:
+            return link[1]
     return None
 
 

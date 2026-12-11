@@ -46,12 +46,8 @@ What the request says, such as its subject, wins over the attributes.
 
 ```java
 static byte[] signRequest(Client client, byte[] pkcs10, String authorityKey) {
-    // A link is a structure in KMIP 2.x, and an attribute for each kind in 3.0.
-    Item signer = client.version() == KmipVersion.V3_0
-        ? Item.reference(Tag.PRIVATE_KEY_LINK, authorityKey)
-        : Item.structure(Tag.LINK,
-            Item.enumeration(Tag.LINK_TYPE, LinkType.PRIVATE_KEY_LINK),
-            client.uniqueIdentifier(Tag.LINKED_OBJECT_IDENTIFIER, authorityKey));
+    // Link in KMIP 2.x, Private Key Link in 3.0.
+    Item signer = Item.link(LinkType.PRIVATE_KEY_LINK, authorityKey, client.version());
 
     Id issued = client.certify(new CertifyRequest()
         .certificateRequestType(CertificateRequestType.PKCS_10)

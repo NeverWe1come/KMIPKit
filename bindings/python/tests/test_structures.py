@@ -226,3 +226,18 @@ def test_a_byte_string() -> None:
     assert item.type == ItemType.BYTE_STRING
     assert item.get_bytes() == b"\x00\x01"
     assert not hasattr(Item, "byte_string")
+
+
+def test_a_link_is_written_as_each_version_has_it() -> None:
+    from kmipkit.constants import LinkType
+
+    assert Item.link_tag(LinkType.REPLACEMENT_OBJECT_LINK, Version.V2_1) == Tag.LINK
+    assert Item.link_tag(LinkType.REPLACEMENT_OBJECT_LINK, Version.V3_0) == (
+        Tag.REPLACEMENT_OBJECT_LINK
+    )
+    assert Item.link_tag(LinkType.DERIVED_KEY_LINK, Version.V3_0) == Tag.DERIVED_OBJECT_LINK
+    for version in (Version.V2_0, Version.V2_1, Version.V3_0):
+        link = Item.link(LinkType.REPLACEMENT_OBJECT_LINK, "new-key", version)
+        assert link.tag == Item.link_tag(LinkType.REPLACEMENT_OBJECT_LINK, version)
+        assert link.as_link() == (LinkType.REPLACEMENT_OBJECT_LINK, "new-key")
+    assert Item.text(Tag.NAME, "x").as_link() is None

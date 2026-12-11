@@ -19,7 +19,7 @@ import os
 import threading
 import weakref
 from collections.abc import Callable, Sequence
-from ctypes import byref, c_size_t, c_uint32, c_void_p, pointer, sizeof, string_at
+from ctypes import byref, c_bool, c_size_t, c_uint32, c_void_p, pointer, sizeof, string_at
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
@@ -1256,6 +1256,22 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_add_credential(handle, credential._handle, byref(error))
         check(status, error)
+
+    def remove_credential(self, credential: Item) -> bool:
+        """Stops sending a credential added with `add_credential` or given
+        in the options: every one equal to `credential` is removed. Returns
+        whether there was one. For the ticket of a *Login* after *Logout*,
+        or a credential that changed."""
+        if not isinstance(credential, Item):
+            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
+        removed = c_bool()
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = _lib().kmip_client_remove_credential(
+                handle, credential._handle, byref(removed), byref(error)
+            )
+        check(status, error)
+        return removed.value
 
     def add_vendor(self, vendor: Vendor | str) -> None:
         """Tells the client one more product the server is, so that a

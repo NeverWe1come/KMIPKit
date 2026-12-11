@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -92,6 +93,13 @@ type CallOptions struct {
 	// IdentifierCheck says whether the response must be about the object
 	// the request named; 0, what the connection says.
 	IdentifierCheck IdentifierCheck
+	// ExchangeTimeout is the longest the exchange of this call may take,
+	// writing the request and reading its whole response, instead of
+	// Options.ExchangeTimeout: 0, what the connection says; negative, no
+	// limit. When it passes the call fails with an error of kind
+	// StatusTimeout and the connection is closed; the server may still do
+	// what was asked. Under a millisecond counts as one.
+	ExchangeTimeout time.Duration
 }
 
 // callSettings are the settings a call and a batch share, as the fields of
@@ -109,12 +117,13 @@ type callSettings struct {
 	unreadableAttributes UnreadableAttributes
 	keepUnreadAnswer     int
 	identifierCheck      IdentifierCheck
+	exchangeTimeout      time.Duration
 }
 
 func (o *CallOptions) settings() callSettings {
 	return callSettings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
 		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
-		o.UnreadableAttributes, o.KeepUnreadAnswer, o.IdentifierCheck}
+		o.UnreadableAttributes, o.KeepUnreadAnswer, o.IdentifierCheck, o.ExchangeTimeout}
 }
 
 // write puts the settings in c.
@@ -131,6 +140,7 @@ func (s callSettings) write(c *C.kmip_call) {
 	c.unreadable_attributes = C.uint32_t(s.unreadableAttributes)
 	c.keep_unread_answer = C.int64_t(s.keepUnreadAnswer)
 	c.identifier_check = C.uint32_t(s.identifierCheck)
+	c.exchange_timeout_ms = milliseconds(s.exchangeTimeout)
 }
 
 func (a *arena) call(options *CallOptions) *C.kmip_call {
@@ -454,6 +464,30 @@ func (c *Client) AddCredential(credential *Item) error {
 		}
 		return nil
 	})
+}
+
+// RemoveCredential stops sending a credential added with AddCredential or
+// given in Options: every one equal to credential is removed. It returns
+// whether there was one. For the ticket of a Login after Logout, or a
+// credential that changed.
+func (c *Client) RemoveCredential(credential *Item) (bool, error) {
+	var removed bool
+	err := c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		item := a.item(credential)
+		if a.err != nil {
+			return a.err
+		}
+		var failure *C.kmip_error
+		var was C.bool
+		if status := C.kmip_client_remove_credential(client, item, &was, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		removed = bool(was)
+		return nil
+	})
+	return removed, err
 }
 
 // AddVendor tells the client one more product the server is, so that a

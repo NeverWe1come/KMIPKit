@@ -30,6 +30,12 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- Links in every version: `LinkAttribute`, `LinkTag` and `Item.Link`.
+- `ExchangeTimeout` of `CallOptions` and `Batch`: a time limit for one call
+  or batch, instead of the connection's.
+- `Client.RemoveCredential`: stops sending a credential, such as a ticket
+  after *Logout*.
+- `Handler.OnMessage`: told the KMIP version of each message the server sends.
 - The probe also looks at what no setting changes, and says what departs
   from KMIP: `ProbeResult.Observations`, with `ProbeObservation` and `ProbeVerdict`. Each *Query
   Function*, the operations the server lists against those it has, its

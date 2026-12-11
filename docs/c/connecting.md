@@ -349,6 +349,11 @@ if (built && kmip_client_add_credential(client, credential, &error) == KMIP_STAT
 kmip_item_free(credential); /* the client has its own copy */
 ```
 
+`kmip_client_remove_credential` stops sending it: it removes every
+credential equal to the item given, added this way or given in the
+options, and says whether there was one. A program does this with the
+ticket of a *Login* after its *Logout*, or with a credential that changed.
+
 ## The KMIP version
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#version -->
@@ -509,6 +514,7 @@ A client is for one thread at a time. For several threads, see
 | Function | What it changes |
 |---|---|
 | `kmip_client_add_credential` | Adds a credential sent with every request from now on. |
+| `kmip_client_remove_credential` | Stops sending a credential: every one equal to the item given is removed, and `removed` says whether there was one. |
 | `kmip_client_add_vendor` | Tells the client one more product the server is, and from then on uses its names in JSON and XML ([vendors](vendors.md)). |
 | `kmip_client_set_unreadable_attributes` | What is done with attributes the library cannot read: `KMIP_UNREADABLE_ATTRIBUTES_FAIL` or `KMIP_UNREADABLE_ATTRIBUTES_KEEP`. |
 | `kmip_client_set_settings` | Every setting of how messages are written and read, as one `kmip_settings` ([options](options.md#later-on-a-connected-client-kmip_settings)): a field that is 0 stays as it was. `kmip_client_settings` reads them back. |

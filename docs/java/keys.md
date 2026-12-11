@@ -178,6 +178,23 @@ List<Item> has = client.getAttributeList(new GetAttributeListRequest()
 System.out.println(has.size() + " attributes");
 ```
 
+**Links.** A link to another object is a *Link* in KMIP 2.0 and 2.1, with a
+*Link Type*, and in 3.0 an attribute for each kind of link (*Replacement
+Object Link*...). `Item.linkTag(linkType, version)` is the tag of the link
+in a version, `Item.link(linkType, id, version)` makes the attribute, and
+`item.asLink()` reads one in either form, as an `Item.Link`:
+
+```java
+int replacementTag = Item.linkTag(LinkType.REPLACEMENT_OBJECT_LINK, client.version());
+Attributes links = client.getAttributes(key).attribute(replacementTag).send().attributes();
+for (Item attribute : links) {
+    // In 2.x every link is a Link: keep the one of the type wanted.
+    attribute.asLink()
+        .filter(link -> link.linkType() == LinkType.REPLACEMENT_OBJECT_LINK)
+        .ifPresent(link -> System.out.println("replaced by " + link.linkedObject()));
+}
+```
+
 **Changing them.** The attribute is an item with the attribute's own tag:
 
 ```java

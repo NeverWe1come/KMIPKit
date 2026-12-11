@@ -55,20 +55,6 @@ example by a web server that keeps its own key. The *Link* to a private key
 says which authority signs, when the server has more than one.
 
 ```c
-/* A link to the private key of the authority, as each version of KMIP writes it. */
-static kmip_item *issued_by(const char *authority_key, uint32_t version)
-{
-    if (version >= KMIP_VERSION_3_0) {
-        return kmip_item_reference(KMIP_TAG_PRIVATE_KEY_LINK, authority_key);
-    }
-    kmip_item *link = kmip_item_structure(KMIP_TAG_LINK);
-    kmip_item_add(link, kmip_item_enumeration(KMIP_TAG_LINK_TYPE,
-                                              KMIP_LINK_TYPE_PRIVATE_KEY_LINK));
-    kmip_item_add(link, kmip_item_unique_identifier(KMIP_TAG_LINKED_OBJECT_IDENTIFIER,
-                                                    authority_key, version));
-    return link;
-}
-
 /* `pkcs10` is the request in DER. */
 static kmip_status sign_request(kmip_client *client, kmip_bytes pkcs10, const char *authority_key,
                                 kmip_error **error)
@@ -76,8 +62,10 @@ static kmip_status sign_request(kmip_client *client, kmip_bytes pkcs10, const ch
     kmip_attributes *attributes = kmip_attributes_new();
     kmip_attributes_add_enumeration(attributes, KMIP_TAG_CERTIFICATE_TYPE,
                                     KMIP_CERTIFICATE_TYPE_X_509);
-    kmip_attributes_add_item(attributes,
-                             issued_by(authority_key, kmip_client_version(client)));
+    /* A link to the private key of the authority: Link in 2.x, Private Key Link in 3.0. */
+    kmip_attributes_add_item(attributes, kmip_item_link(KMIP_LINK_TYPE_PRIVATE_KEY_LINK,
+                                                        authority_key,
+                                                        kmip_client_version(client)));
 
     /* No identifier: the public key and the subject are in the request. */
     kmip_certify_request request = KMIP_CERTIFY_REQUEST_INIT;

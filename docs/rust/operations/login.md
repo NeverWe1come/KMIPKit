@@ -41,12 +41,12 @@ clear.
 
 ## Advanced example
 
-This ticket lasts ten minutes or 100 requests, whichever comes first. The work
-is in a closure, so that the ticket is ended both when the work finishes and
-when it fails.
+This ticket lasts ten minutes or 100 requests, whichever comes first. The
+client sends it with every request until it is removed, together with the
+credentials it had. The work is in a closure, so that the ticket is removed and
+ended both when the work finishes and when it fails.
 
 ```rust
-use kmipkit::Client;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::operations::LeaseTime;
 
@@ -57,20 +57,16 @@ let ticket = client
     .send()?
     .ticket;
 
-let version = client.version();
-let work = || -> Result<usize, kmipkit::Error> {
-    let mut session = Client::builder(host)
-        .tls(tls)
-        .credential(Credential::Ticket(ticket.clone()))
-        .version(version)    // known: no request is spent on asking for it
-        .connect()?;
-    let keys = session.locate().name("backups").send()?.unique_identifiers;
+let credential = Credential::Ticket(ticket.clone());
+client.add_credential(credential.clone());
+let result = (|| -> Result<usize, kmipkit::Error> {
+    let keys = client.locate().name("backups").send()?.unique_identifiers;
     for key in &keys {
-        session.get_attributes(key).send()?;
+        client.get_attributes(key).send()?;
     }
     Ok(keys.len())
-};
-let result = work();
+})();
+client.remove_credential(&credential);
 
 if let Err(error) = client.logout(ticket).send() {
     eprintln!("the ticket was not ended: {error}");

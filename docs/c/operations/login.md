@@ -72,7 +72,6 @@ static kmip_status work_with_ticket(kmip_client *client, kmip_client *session, k
                                                     KMIP_CREDENTIAL_TYPE_TICKET));
     kmip_item_add(credential, value);
     status = kmip_client_add_credential(session, credential, error);
-    kmip_item_free(credential);
     if (status == KMIP_STATUS_OK) {
         status = do_the_work(session, error);
     }
@@ -86,12 +85,15 @@ static kmip_status work_with_ticket(kmip_client *client, kmip_client *session, k
     }
     kmip_response_free(&ended);
     kmip_response_free(&login);
+    /* The ticket is of no use now: `session` stops sending it. */
+    kmip_client_remove_credential(session, credential, NULL, NULL);
+    kmip_item_free(credential);
     return status;
 }
 ```
 
-A credential cannot be taken away from a connection: close `session` after
-the work.
+`session` goes on without the ticket: it can be used again, or logged in
+again.
 
 <!-- generated: reference -->
 

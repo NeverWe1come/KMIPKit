@@ -43,19 +43,16 @@ static Id renewFor(Client client, String certificate, Duration startsIn) {
 
 /** Follows the links from an old certificate to the last one. */
 static String current(Client client, String certificate) {
-    // A link is a structure in KMIP 2.x, and an attribute for each kind in 3.0.
-    boolean linkForEachKind = client.version() == KmipVersion.V3_0;
+    // Link in KMIP 2.x, Replacement Object Link in 3.0.
+    int tag = Item.linkTag(LinkType.REPLACEMENT_OBJECT_LINK, client.version());
     String last = certificate;
     while (true) {
-        Attributes read = client.getAttributes(last)
-            .attribute(linkForEachKind ? Tag.REPLACEMENT_OBJECT_LINK : Tag.LINK)
-            .send().attributes();
+        Attributes read = client.getAttributes(last).attribute(tag).send().attributes();
         String next = null;
-        for (Item link : read) {
-            if (linkForEachKind) {
-                next = link.textValue();
-            } else if (link.child(Tag.LINK_TYPE).enumerationValue() == LinkType.REPLACEMENT_OBJECT_LINK) {
-                next = link.child(Tag.LINKED_OBJECT_IDENTIFIER).textValue();
+        for (Item attribute : read) {
+            Optional<Item.Link> link = attribute.asLink();
+            if (link.isPresent() && link.get().linkType() == LinkType.REPLACEMENT_OBJECT_LINK) {
+                next = link.get().linkedObject();
             }
         }
         if (next == null) {

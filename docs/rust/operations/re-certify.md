@@ -34,9 +34,8 @@ is time to install it. Then, from any old certificate, this follows the links
 until the one that has no replacement: that is the newest.
 
 ```rust
-use kmipkit::Version;
-use kmipkit::protocol::attributes::Attribute;
-use kmipkit::spec::{LinkType, Tag};
+use kmipkit::protocol::attributes::{Attribute, Link};
+use kmipkit::spec::LinkType;
 
 const ONE_DAY: u32 = 24 * 60 * 60;
 client
@@ -44,24 +43,18 @@ client
     .with(|request| request.offset = Some(ONE_DAY))
     .send()?;
 
-// KMIP 3.0 has one attribute for each kind of link; before, all are Link.
-let link = if client.version() >= Version::V3_0 {
-    Tag::ReplacementObjectLink
-} else {
-    Tag::Link
-};
+// A Link in KMIP 2.x, a Replacement Object Link in 3.0: Link says which.
+let replaced = LinkType::ReplacementObjectLink;
+let tag = Link::tag(replaced, client.version()).ok_or("no such link")?;
 let mut current = certificate;
 loop {
-    let attributes = client.get_attributes(&current).attribute(link).send()?.attributes;
-    let next = attributes.into_iter().find_map(|attribute| match attribute {
-        Attribute::ReplacementObjectLink(id) => Some(id),
-        Attribute::Link(link) if link.link_type == LinkType::ReplacementObjectLink => {
-            Some(link.linked_object)
-        }
-        _ => None,
-    });
+    let attributes = client.get_attributes(&current).attribute(tag).send()?.attributes;
+    let next = attributes
+        .iter()
+        .filter_map(Attribute::as_link)
+        .find(|link| link.link_type == replaced);
     match next {
-        Some(newer) => current = newer,
+        Some(newer) => current = newer.linked_object,
         None => break,
     }
 }

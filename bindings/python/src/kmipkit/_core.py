@@ -142,6 +142,11 @@ class Call:
         identifier_check: `IdentifierCheck`: whether the response must be
             about the object the request named (`MATCH`, the default) or
             is not compared (`OFF`).
+        exchange_timeout_ms: The longest the exchange of this call may
+            take, in milliseconds, instead of `Options.exchange_timeout_ms`:
+            0, what the connection says; negative, no limit. When it passes
+            the call raises `TimeoutFailure` and the connection is closed;
+            the server may still do what was asked.
     """
 
     asynchronous: int = 0
@@ -159,6 +164,7 @@ class Call:
     unreadable_attributes: int = 0
     keep_unread_answer: int = 0
     identifier_check: int = 0
+    exchange_timeout_ms: int = 0
 
     def with_settings(self, settings: Settings) -> Call:
         """A copy of this call with what `settings` says over its own

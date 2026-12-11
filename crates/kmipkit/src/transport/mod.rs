@@ -35,6 +35,7 @@ pub use unread::UnreadAnswer;
 
 use std::fmt;
 use std::io;
+use std::time::Duration;
 
 use crate::codec::{self, Naming};
 use crate::ttlv;
@@ -82,6 +83,18 @@ pub trait Transport: Send {
     /// Role*). `None`, the default, for transports that only work one way.
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         None
+    }
+
+    /// For the next exchange only, `limit` is the time it may take, instead
+    /// of the one the connection was made with
+    /// ([`TlsConfig::exchange_timeout`](tls::TlsConfig::exchange_timeout));
+    /// `None` is no limit. Returns whether the transport can: the default,
+    /// for a transport of a program's own, cannot, and a call that asks for
+    /// it fails before anything is sent
+    /// ([`Call::timeout`](crate::client::Call::timeout)).
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        let _ = limit;
+        false
     }
 
     /// The encoding the messages travel in on the connection, if the
@@ -141,6 +154,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         (**self).responder()
+    }
+
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        (**self).limit_next_exchange(limit)
     }
 
     fn encoding(&self) -> Option<Encoding> {

@@ -23,6 +23,7 @@ use crate::codec::Naming;
 use crate::spec::AsynchronousIndicator;
 use crate::ttlv::Ttlv;
 use crate::vendors::Product;
+use std::time::Duration;
 
 #[cfg(doc)]
 use super::Error;
@@ -572,6 +573,10 @@ pub struct CallOptions {
     pub extensions: Vec<Ttlv>,
     /// The settings of this call, before those of the connection.
     pub settings: Settings,
+    /// How long the exchange of this call may take, instead of the
+    /// connection's ([`Call::timeout`](super::Call::timeout)). `None`: the
+    /// connection's; `Some(None)`: no limit.
+    pub timeout: Option<Option<Duration>>,
 }
 
 impl CallOptions {
@@ -589,6 +594,12 @@ impl CallOptions {
     /// Adds a field to [`extensions`](CallOptions::extensions).
     pub fn extension_field(mut self, item: Ttlv) -> CallOptions {
         self.extensions.push(item);
+        self
+    }
+
+    /// Sets [`timeout`](CallOptions::timeout): `None` is no limit.
+    pub fn timeout(mut self, timeout: Option<Duration>) -> CallOptions {
+        self.timeout = Some(timeout);
         self
     }
 }

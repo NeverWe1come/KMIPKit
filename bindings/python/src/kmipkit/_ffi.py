@@ -385,6 +385,7 @@ class kmip_call(Structure):
         ("unreadable_attributes", c_uint32),
         ("keep_unread_answer", c_int64),
         ("identifier_check", c_uint32),
+        ("exchange_timeout_ms", c_int64),
     ]
 
 kmip_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
@@ -1912,6 +1913,7 @@ class kmip_handler(Structure):
         ("on_put", CFUNCTYPE(c_uint32, c_void_p, POINTER(kmip_put_request), c_void_p)),
         ("on_notify", CFUNCTYPE(c_uint32, c_void_p, POINTER(kmip_notify_request), c_void_p)),
         ("on_query", CFUNCTYPE(c_uint32, c_void_p, POINTER(kmip_query_request), c_uint32, POINTER(kmip_query_response), c_void_p)),
+        ("on_message", CFUNCTYPE(None, c_void_p, c_uint32)),
     ]
 
 
@@ -2085,6 +2087,10 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_item_name": (c_void_p, (c_char_p,)),
     "kmip_item_revocation_reason": (c_void_p, (c_uint32, c_char_p)),
     "kmip_item_attribute_reference": (c_void_p, (c_uint32,)),
+    "kmip_link_tag": (c_uint32, (c_uint32, c_uint32)),
+    "kmip_item_link": (c_void_p, (c_uint32, c_char_p, c_uint32)),
+    "kmip_item_link_type": (c_uint32, (c_void_p,)),
+    "kmip_item_copy_linked_object": (c_void_p, (c_void_p,)),
     "kmip_item_object_type": (c_uint32, (c_void_p,)),
     "kmip_item_cryptographic_domain_parameters": (c_void_p, (c_uint32, c_int32)),
     "kmip_item_cryptographic_parameters": (c_void_p, (POINTER(kmip_cryptographic_parameters),)),
@@ -2138,6 +2144,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_client_free": (None, (c_void_p,)),
     "kmip_client_version": (c_uint32, (c_void_p,)),
     "kmip_client_add_credential": (c_uint32, (c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_client_remove_credential": (c_uint32, (c_void_p, c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_client_add_vendor": (c_uint32, (c_void_p, POINTER(kmip_vendor), POINTER(c_void_p))),
     "kmip_client_set_unreadable_attributes": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
     "kmip_client_set_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),

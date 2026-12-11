@@ -55,6 +55,7 @@ public final class Call {
     private static final long UNREADABLE_ATTRIBUTES = Layouts.offset(Structs.KMIP_CALL, "unreadable_attributes");
     private static final long KEEP_UNREAD_ANSWER = Layouts.offset(Structs.KMIP_CALL, "keep_unread_answer");
     private static final long IDENTIFIER_CHECK = Layouts.offset(Structs.KMIP_CALL, "identifier_check");
+    private static final long EXCHANGE_TIMEOUT = Layouts.offset(Structs.KMIP_CALL, "exchange_timeout_ms");
 
     private int asynchronous;
     private final List<Item> extensions = new ArrayList<>();
@@ -71,6 +72,7 @@ public final class Call {
     private UnreadableAttributes unreadableAttributes;
     private Integer keepUnreadAnswer;
     private IdentifierCheck identifierCheck;
+    private java.time.Duration exchangeTimeout;
 
     /** Nothing more than the request. */
     public Call() {}
@@ -266,6 +268,24 @@ public final class Call {
     }
 
     /**
+     * The longest the exchange of this call may take, writing the request
+     * and reading its whole response, instead of
+     * {@link ClientOptions#exchangeTimeout}. When it passes the call fails
+     * with {@link ErrorKind#TIMEOUT} and the connection is closed; the server
+     * may still do what was asked. A negative duration is no limit; null:
+     * what the connection says. Zero is refused; less than a millisecond is
+     * a millisecond. Rust: {@code Call::timeout}.
+     *
+     * @param timeout the time, or null to leave it to the connection
+     * @return this call
+     * @throws IllegalArgumentException if it is zero
+     */
+    public Call exchangeTimeout(java.time.Duration timeout) {
+        this.exchangeTimeout = ClientOptions.notZero(timeout, "exchangeTimeout");
+        return this;
+    }
+
+    /**
      * Sets what {@code settings} says over what this call said before; what
      * it does not say stays as it was. The same as calling {@link #maskNames},
      * {@link #enumerationNames}... for each setting it says.
@@ -315,6 +335,7 @@ public final class Call {
             unreadableAttributes == null ? 0 : unreadableAttributes.number());
         structure.set(JAVA_LONG, KEEP_UNREAD_ANSWER, Settings.keepNumber(keepUnreadAnswer));
         structure.set(JAVA_INT, IDENTIFIER_CHECK, identifierCheck == null ? 0 : identifierCheck.number());
+        structure.set(JAVA_LONG, EXCHANGE_TIMEOUT, ClientOptions.millis(exchangeTimeout));
         return structure;
     }
 
@@ -340,6 +361,7 @@ public final class Call {
             "textReading", textReading,
             "unreadableAttributes", unreadableAttributes,
             "keepUnreadAnswer", keepUnreadAnswer,
-            "identifierCheck", identifierCheck);
+            "identifierCheck", identifierCheck,
+            "exchangeTimeout", exchangeTimeout);
     }
 }

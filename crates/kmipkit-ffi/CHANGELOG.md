@@ -33,6 +33,15 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- Links in every version: `kmip_item_link`, `kmip_link_tag`,
+  `kmip_item_link_type` and `kmip_item_copy_linked_object`.
+- `exchange_timeout_ms` of `kmip_call`: a time limit for one call, or a batch
+  (`kmip_batch_set_call`), instead of the connection's.
+- `kmip_client_remove_credential`: stops sending a credential, such as a
+  ticket after *Logout*.
+- `on_message` of `kmip_handler`: told the KMIP version of each message the
+  server sends, before its requests are handled. A handler built with
+  `KMIP_HANDLER_INIT` before this has it null.
 - The probe also looks at what no setting changes, and says what departs
   from KMIP: `kmip_probe_observation`, `kmip_probe_result_observation_count` and `kmip_probe_result_observation_at`. Each *Query
   Function*, the operations the server lists against those it has, its

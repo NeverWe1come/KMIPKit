@@ -1586,6 +1586,7 @@ kmip_batch_send	Batch.send()
 kmip_call	Call
 kmip_call.asynchronous	Call.asynchronous
 kmip_call.enumeration_names	Call.enumerationNames
+kmip_call.exchange_timeout_ms	Call.exchangeTimeout
 kmip_call.extension_names	Call.extensionNames
 kmip_call.extensions	Call.extension
 kmip_call.identifier_check	Call.identifierCheck
@@ -1611,6 +1612,7 @@ kmip_check_response	CheckResponse
 kmip_client_add_credential	Client.addCredential
 kmip_client_add_vendor	Client.addVendor
 kmip_client_over	Client.over
+kmip_client_remove_credential	Client.removeCredential
 kmip_client_serve	Client.serve
 kmip_client_set_settings	Client.setSettings
 kmip_client_set_trace	Client.setTrace
@@ -1736,6 +1738,7 @@ kmip_get_usage_allocation	Client.getUsageAllocation
 kmip_get_usage_allocation_request	GetUsageAllocationRequest
 kmip_get_usage_allocation_response	GetUsageAllocationResponse
 kmip_handler	Handler
+kmip_handler.on_message	Handler.onMessage
 kmip_handler.on_notify	Handler.onNotify
 kmip_handler.on_put	Handler.onPut
 kmip_handler.on_query	Handler.onQuery
@@ -1770,6 +1773,7 @@ kmip_item_find	Item.find
 kmip_item_identifier	Item.identifier
 kmip_item_integer	Item.integer
 kmip_item_interval	Item.interval
+kmip_item_link	Item.link
 kmip_item_long_integer	Item.longInteger
 kmip_item_mask	Item.mask
 kmip_item_name_reference	Item.nameReference

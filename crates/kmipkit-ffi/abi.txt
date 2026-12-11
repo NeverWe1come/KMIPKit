@@ -231,6 +231,7 @@ struct-sized kmip_call
     uint32_t unreadable_attributes
     int64_t keep_unread_answer
     uint32_t identifier_check
+    int64_t exchange_timeout_ms
 struct-sized kmip_cancel_request
     size_t size
     kmip_bytes asynchronous_correlation_value
@@ -283,6 +284,7 @@ function kmip_client_add_credential(kmip_client *, const kmip_item *, kmip_error
 function kmip_client_add_vendor(kmip_client *, const kmip_vendor *, kmip_error **) -> kmip_status
 function kmip_client_free(kmip_client *) -> void
 function kmip_client_over(const kmip_transport *, uint32_t, kmip_client **, kmip_error **) -> kmip_status
+function kmip_client_remove_credential(kmip_client *, const kmip_item *, bool *, kmip_error **) -> kmip_status
 function kmip_client_serve(kmip_client *, const kmip_handler *, uint32_t *, kmip_error **) -> kmip_status
 function kmip_client_set_settings(kmip_client *, const kmip_settings *, kmip_error **) -> kmip_status
 function kmip_client_set_trace(kmip_client *, kmip_trace_function, void *, kmip_error **) -> kmip_status
@@ -743,6 +745,7 @@ struct-sized kmip_handler
     uint32_t (*on_put)(void *, const kmip_put_request *, kmip_refusal *)
     uint32_t (*on_notify)(void *, const kmip_notify_request *, kmip_refusal *)
     uint32_t (*on_query)(void *, const kmip_query_request *, uint32_t, kmip_query_response *, kmip_refusal *)
+    void (*on_message)(void *, uint32_t)
 struct-sized kmip_hash_request
     size_t size
     const kmip_item * cryptographic_parameters
@@ -806,6 +809,7 @@ function kmip_item_bytes(uint32_t, const uint8_t *, size_t) -> kmip_item *
 function kmip_item_certificate(uint32_t, const uint8_t *, size_t) -> kmip_item *
 function kmip_item_child(const kmip_item *, uint32_t) -> const kmip_item *
 function kmip_item_clone(const kmip_item *) -> kmip_item *
+function kmip_item_copy_linked_object(const kmip_item *) -> char *
 function kmip_item_copy_text(const kmip_item *) -> char *
 function kmip_item_cosmian_certificate_attributes(const kmip_cosmian_certificate_attributes *) -> kmip_item *
 function kmip_item_count(const kmip_item *) -> size_t
@@ -834,6 +838,8 @@ function kmip_item_identifier(uint32_t, const char *) -> kmip_item *
 function kmip_item_integer(uint32_t, int32_t) -> kmip_item *
 function kmip_item_interval(uint32_t, uint32_t) -> kmip_item *
 function kmip_item_key_block(uint32_t, const uint8_t *, size_t, uint32_t, int32_t) -> kmip_item *
+function kmip_item_link(uint32_t, const char *, uint32_t) -> kmip_item *
+function kmip_item_link_type(const kmip_item *) -> uint32_t
 struct kmip_item_list
     const kmip_item *const * items
     size_t count
@@ -870,6 +876,7 @@ struct-sized kmip_join_split_key_response
     kmip_item_list extensions
     kmip_item_list unread_attributes
 function kmip_library_version() -> const char *
+function kmip_link_tag(uint32_t, uint32_t) -> uint32_t
 opaque kmip_listener
 function kmip_listener_accept(const kmip_listener *, kmip_connection **, kmip_error **) -> kmip_status
 function kmip_listener_bind(const kmip_listener_options *, kmip_listener **, kmip_error **) -> kmip_status

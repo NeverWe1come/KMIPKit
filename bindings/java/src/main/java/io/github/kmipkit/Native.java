@@ -1182,6 +1182,78 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_LINK_TAG =
+        Library.function("kmip_link_tag", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT));
+
+    /**
+     * The tag of the attribute a link of {@code link_type} ({@code KMIP_LINK_TYPE_*}) is in
+     * KMIP {@code version} ({@code KMIP_VERSION_*}): {@code KMIP_TAG_LINK} in 2.0 and 2.1, and in
+     * 3.0, which has an attribute for each kind of link, that of its kind
+     * ({@code KMIP_TAG_REPLACEMENT_OBJECT_LINK}...). What {@code kmip_attributes_get}
+     * looks for, and what {@code kmip_item_attribute_reference} takes to ask for
+     * the links with <em>Get Attributes</em> (in 2.x, every <em>Link</em>: keep those of
+     * the type with {@code kmip_item_link_type}). 0 for a type 3.0 does not have, or
+     * an unknown version.
+     */
+    static int kmip_link_tag(int linkType, int version) {
+        try {
+            return (int) KMIP_LINK_TAG.invokeExact(linkType, version);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_LINK =
+        Library.function("kmip_item_link", FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+
+    /**
+     * A link to the object {@code linked_object} as an attribute of KMIP {@code version}
+     * ({@code KMIP_VERSION_*}), for {@code kmip_attributes_add_item}: a <em>Link</em> of type
+     * {@code link_type} ({@code KMIP_LINK_TYPE_*}) in 2.0 and 2.1, and in 3.0 the attribute
+     * of that kind of link. Null if 3.0 has no attribute for the type, or an
+     * argument is not valid.
+     */
+    static MemorySegment kmip_item_link(int linkType, MemorySegment linkedObject, int version) {
+        try {
+            return (MemorySegment) KMIP_ITEM_LINK.invokeExact(linkType, linkedObject, version);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_LINK_TYPE =
+        Library.function("kmip_item_link_type", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * The <em>Link Type</em> ({@code KMIP_LINK_TYPE_*}) of an attribute that is a link: a
+     * <em>Link</em> of 2.0 and 2.1, or a link attribute of 3.0 (<em>Replacement Object</em>
+     * Link*...), read the same. 0 for any other attribute, for null, and for
+     * the links only 3.0 has (<em>Group Link</em>, <em>Credential Link</em>...).
+     */
+    static int kmip_item_link_type(MemorySegment attribute) {
+        try {
+            return (int) KMIP_ITEM_LINK_TYPE.invokeExact(attribute);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_COPY_LINKED_OBJECT =
+        Library.function("kmip_item_copy_linked_object", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The identifier of the object an attribute that is a link points to (as
+     * {@code kmip_item_link_type} reads it), for the caller to free with
+     * {@code kmip_string_free}; null if it is not such a link.
+     */
+    static MemorySegment kmip_item_copy_linked_object(MemorySegment attribute) {
+        try {
+            return (MemorySegment) KMIP_ITEM_COPY_LINKED_OBJECT.invokeExact(attribute);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ITEM_OBJECT_TYPE =
         Library.function("kmip_item_object_type", FunctionDescriptor.of(JAVA_INT, ADDRESS));
 
@@ -2039,6 +2111,23 @@ final class Native {
     static int kmip_client_add_credential(MemorySegment client, MemorySegment credential, MemorySegment error) {
         try {
             return (int) KMIP_CLIENT_ADD_CREDENTIAL.invokeExact(client, credential, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CLIENT_REMOVE_CREDENTIAL =
+        Library.function("kmip_client_remove_credential", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Stops sending a credential added with {@code kmip_client_add_credential} or
+     * given in {@code kmip_options}: every one equal to {@code credential} is removed.
+     * {@code removed}, if not null, receives whether there was one. For the ticket of
+     * a <em>Login</em> after <em>Logout</em>, or a credential that changed.
+     */
+    static int kmip_client_remove_credential(MemorySegment client, MemorySegment credential, MemorySegment removed, MemorySegment error) {
+        try {
+            return (int) KMIP_CLIENT_REMOVE_CREDENTIAL.invokeExact(client, credential, removed, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -4092,6 +4181,15 @@ final class Native {
     static final FunctionDescriptor KMIP_HANDLER_ON_QUERY =
         FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
 
+    /**
+     * Called with the version of KMIP ({@code KMIP_VERSION_*}) of each message
+     * the server sends, before the functions above are called for its
+     * requests: what they receive is written in that version. Null: not
+     * told.
+     */
+    static final FunctionDescriptor KMIP_HANDLER_ON_MESSAGE =
+        FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT);
+
     /** The name of every function of the header, in its order. */
     static final List<String> FUNCTIONS = List.of(
         "kmip_buffer_free",
@@ -4167,6 +4265,10 @@ final class Native {
         "kmip_item_name",
         "kmip_item_revocation_reason",
         "kmip_item_attribute_reference",
+        "kmip_link_tag",
+        "kmip_item_link",
+        "kmip_item_link_type",
+        "kmip_item_copy_linked_object",
         "kmip_item_object_type",
         "kmip_item_cryptographic_domain_parameters",
         "kmip_item_cryptographic_parameters",
@@ -4220,6 +4322,7 @@ final class Native {
         "kmip_client_free",
         "kmip_client_version",
         "kmip_client_add_credential",
+        "kmip_client_remove_credential",
         "kmip_client_add_vendor",
         "kmip_client_set_unreadable_attributes",
         "kmip_client_set_settings",

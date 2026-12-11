@@ -29,6 +29,11 @@ type Handler struct {
 	// OnQuery is asked what the client supports: response arrives filled
 	// with the library's answer, and the function changes what it wants.
 	OnQuery func(request *QueryRequest, version Version, response *QueryResponse) *Refusal
+	// OnMessage is told the version of KMIP of each message the server
+	// sends, before the functions above are called for its requests: what
+	// they receive is written in that version. A panic in it is logged and
+	// does not stop the serving.
+	OnMessage func(version Version)
 }
 
 // Refusal is how a handler refuses a request.
@@ -117,7 +122,7 @@ func serving(h *Handler, f func(handler *C.kmip_handler) error) error {
 		}
 		return 0
 	}
-	C.kmipkit_go_handler(c, C.uintptr_t(handle), flag(h.OnPut != nil), flag(h.OnNotify != nil), flag(h.OnQuery != nil))
+	C.kmipkit_go_handler(c, C.uintptr_t(handle), flag(h.OnPut != nil), flag(h.OnNotify != nil), flag(h.OnQuery != nil), flag(h.OnMessage != nil))
 	return f(c)
 }
 

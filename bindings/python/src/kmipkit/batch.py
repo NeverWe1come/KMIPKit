@@ -49,6 +49,8 @@ class Batch(BatchOperations):
             server's default.
         asynchronous: Whether the server may answer later
             (`AsynchronousIndicator`); 0: nothing is said.
+        exchange_timeout_ms: The longest the exchange of the batch may
+            take, in milliseconds: that of `Call`.
 
     The settings `tag_names`, `enumeration_names`, `mask_names`,
     `extension_names`, `json_numbers`, `json_date_times`, `structure_types`,
@@ -82,6 +84,7 @@ class Batch(BatchOperations):
         unreadable_attributes: int = 0,
         keep_unread_answer: int = 0,
         identifier_check: int = 0,
+        exchange_timeout_ms: int = 0,
     ) -> None:
         self.requests: list[Request[Any]] = []
         self.error_continuation = error_continuation
@@ -98,6 +101,7 @@ class Batch(BatchOperations):
         self.unreadable_attributes = unreadable_attributes
         self.keep_unread_answer = keep_unread_answer
         self.identifier_check = identifier_check
+        self.exchange_timeout_ms = exchange_timeout_ms
 
     def set_settings(self, settings: Settings) -> None:
         """Sets what `settings` says over the batch's own settings, in
@@ -164,11 +168,14 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         error = c_void_p()
         check(c.kmip_batch_set_asynchronous(handle, asynchronous, byref(error)), error)
     settings = {name: getattr(batch, name) for name in CALL_SETTINGS}
-    if any(settings.values()):
+    if any(settings.values()) or batch.exchange_timeout_ms:
         call = _ffi.kmip_call()
         call.size = sizeof(_ffi.kmip_call)
         for name, value in settings.items():
             set_field(call, name, value, f"Batch.{name}")
+        set_field(
+            call, "exchange_timeout_ms", batch.exchange_timeout_ms, "Batch.exchange_timeout_ms"
+        )
         error = c_void_p()
         check(c.kmip_batch_set_call(handle, byref(call), byref(error)), error)
     for request in batch.requests:

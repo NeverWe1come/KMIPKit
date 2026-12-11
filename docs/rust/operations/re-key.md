@@ -39,9 +39,8 @@ that every program can get it before the change. Another program then finds the
 new key by its name, or by the link that the old key has to it.
 
 ```rust
-use kmipkit::Version;
-use kmipkit::protocol::attributes::Attribute;
-use kmipkit::spec::{LinkType, Tag};
+use kmipkit::protocol::attributes::{Attribute, Link};
+use kmipkit::spec::LinkType;
 
 const ONE_WEEK: u32 = 7 * 24 * 60 * 60;
 client.re_key(&key).with(|request| request.offset = Some(ONE_WEEK)).send()?;
@@ -49,22 +48,16 @@ client.re_key(&key).with(|request| request.offset = Some(ONE_WEEK)).send()?;
 // The name is now that of the new key.
 let by_name = client.locate().name("backups").send()?.unique_identifiers;
 
-// KMIP 3.0 has one attribute for each kind of link; before, all are Link.
-let link = if client.version() >= Version::V3_0 {
-    Tag::ReplacementObjectLink
-} else {
-    Tag::Link
-};
-let attributes = client.get_attributes(&key).attribute(link).send()?.attributes;
-let replacement = attributes.iter().find_map(|attribute| match attribute {
-    Attribute::ReplacementObjectLink(id) => Some(id),
-    Attribute::Link(link) if link.link_type == LinkType::ReplacementObjectLink => {
-        Some(&link.linked_object)
-    }
-    _ => None,
-});
+// A Link in KMIP 2.x, a Replacement Object Link in 3.0: Link says which.
+let replaced = LinkType::ReplacementObjectLink;
+let tag = Link::tag(replaced, client.version()).ok_or("no such link")?;
+let attributes = client.get_attributes(&key).attribute(tag).send()?.attributes;
+let replacement = attributes
+    .iter()
+    .filter_map(Attribute::as_link)
+    .find(|link| link.link_type == replaced);
 match replacement {
-    Some(new_key) => println!("{key} was replaced by {new_key}"),
+    Some(link) => println!("{key} was replaced by {}", link.linked_object),
     None => println!("{key} was not replaced"),
 }
 println!("by name: {by_name:?}");

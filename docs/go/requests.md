@@ -317,6 +317,30 @@ by its tag. A vendor's attribute named by its vendor and name has a
 structure instead, which they take as an item
 ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
 
+A link to another object is a *Link* in KMIP 2.0 and 2.1, with a *Link
+Type*, and in 3.0 an attribute for each kind of link (*Replacement Object
+Link*...). `kmipkit.LinkTag(linkType, version)` is the tag of the link in a
+version, `kmipkit.LinkAttribute(linkType, id, version)` makes the attribute,
+and `item.Link()` reads one in either form:
+
+```go
+func replacement(ctx context.Context, client *kmipkit.Client, id string) (string, bool) {
+	tag := kmipkit.LinkTag(kmipkit.LinkTypeReplacementObjectLink, client.Version())
+	read, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(kmipkit.TextID(id),
+		kmipkit.WithAttributeReference(tag)))
+	if err != nil {
+		return "", false
+	}
+	// In 2.x every link is a Link: keep the one of the type wanted.
+	for _, attribute := range read.Attributes.All(tag) {
+		if linkType, to, ok := attribute.Link(); ok && linkType == kmipkit.LinkTypeReplacementObjectLink {
+			return to, true
+		}
+	}
+	return "", false
+}
+```
+
 Reading one: `Child(tag)` is the first item with the tag directly inside,
 `Children(tag)` all of them, `Find(tag)` searches the whole tree; each is
 `nil` (or empty) when there is none, and a method of a `nil` item returns
@@ -409,6 +433,7 @@ name. A response of another operation than the request's is refused with
 | `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`, `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`, `TextReading`, `UnreadableAttributes` | How this request is written in JSON and XML, and how its response is read, before what the connection and its profile say; 0 leaves each to the connection ([settings](settings.md#a-call), [profiles.md](../profiles.md#three-levels)). |
 | `KeepUnreadAnswer` | How many bytes of an answer to this request that cannot be read the error keeps, for `failure.UnreadAnswer()`; 0 leaves it to the connection, negative keeps nothing. It can hold secrets: for diagnosing only ([settings](settings.md#an-answer-that-cannot-be-read)). |
 | `IdentifierCheck` | Whether the response must name the object the request named (`IdentifierCheckMatch`, the default) or is read whatever object it names (`IdentifierCheckOff`); 0 leaves it to the connection ([settings](settings.md#a-response-about-another-object)). |
+| `ExchangeTimeout` | The longest the exchange of this request may take, instead of `Options.ExchangeTimeout`; 0 leaves it to the connection, negative is no limit ([settings](settings.md#a-call)). |
 
 `nil` options is `Send`. A setting of a call is for that request only: the
 next one is written as the connection says again.

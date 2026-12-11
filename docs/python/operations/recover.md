@@ -59,8 +59,9 @@ recover(key)
 print(client.get(key).unique_identifier, "is available")
 ```
 
-If the server has no asynchronous operations, open a client with longer
-limits for this work: `timeout_ms` and `exchange_timeout_ms` of `Options`
+If the server has no asynchronous operations, give this call a longer limit
+of its own: `Call(exchange_timeout_ms=...)` ([call](../settings.md#call)).
+Each read still waits `timeout_ms` of `Options` at most
 ([timeouts](../settings.md#timeouts)).
 
 <!-- generated: reference -->

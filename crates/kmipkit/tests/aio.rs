@@ -738,6 +738,36 @@ async fn an_exchange_timeout_bounds_a_server_that_trickles() {
     );
 }
 
+/// What `a_call_has_a_time_of_its_own` checks of the synchronous client.
+#[tokio::test]
+async fn a_call_has_a_time_of_its_own() {
+    let certificates = Certificates::new();
+    let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .timeout(Some(Duration::from_secs(5)))
+        .exchange_timeout(None)
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap();
+    let started = Instant::now();
+    let error = client
+        .create_aes_key(256)
+        .timeout(Some(Duration::from_millis(300)))
+        .send()
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), kmipkit::ErrorKind::Timeout, "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[tokio::test]
 async fn detect_profile_is_that_of_the_synchronous_client() {
     let certificates = Certificates::new();

@@ -125,6 +125,21 @@ func goOnNotify(user C.uintptr_t, request *C.kmip_notify_request, refusal *C.kmi
 	return refuse(refusal, state, state.handler.OnNotify(notify))
 }
 
+//export goOnMessage
+func goOnMessage(user C.uintptr_t, version C.uint32_t) {
+	state := cgo.Handle(user).Value().(*handlerState)
+	defer func() {
+		if failure := recover(); failure != nil {
+			func() {
+				// A logger that panics does not cross into the library either.
+				defer func() { _ = recover() }()
+				handlerPanicked(failure, debug.Stack())
+			}()
+		}
+	}()
+	state.handler.OnMessage(Version(version))
+}
+
 //export goOnQuery
 func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32_t,
 	response *C.kmip_query_response, refusal *C.kmip_refusal) (reason C.uint32_t) {

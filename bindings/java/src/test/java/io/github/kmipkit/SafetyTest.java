@@ -232,15 +232,20 @@ class SafetyTest {
     @Test
     void credentialsVendorsAndUnreadableAttributesOnAClient() {
         try (Client client = loopBack(new Handler())) {
-            client.addCredential(Item.structure(Tag.CREDENTIAL,
+            Item credential = Item.structure(Tag.CREDENTIAL,
                 Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.USERNAME_AND_PASSWORD),
                 Item.structure(Tag.CREDENTIAL_VALUE,
-                    Item.text(Tag.USERNAME, "someone"), Item.text(Tag.PASSWORD, "hunter2"))));
+                    Item.text(Tag.USERNAME, "someone"), Item.text(Tag.PASSWORD, "hunter2")));
+            client.addCredential(credential);
             String preview = client.previewRequest(QUERY);
             assertTrue(preview.contains("Credential"), preview);
             assertTrue(preview.contains("someone"), preview);
             assertFalse(preview.contains("hunter2"), preview);
             client.query(QUERY);
+            // Removed once; a second time there is none, and it is not sent.
+            assertTrue(client.removeCredential(credential));
+            assertFalse(client.removeCredential(credential));
+            assertFalse(client.previewRequest(QUERY).contains("someone"));
 
             assertThrows(KmipException.class, () -> client.addCredential(Item.text(Tag.USERNAME, "not a credential")));
             client.addVendor(Vendor.of(Cosmian.PRODUCT));

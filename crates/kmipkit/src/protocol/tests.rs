@@ -1697,6 +1697,39 @@ mod operations {
         }
     }
 
+    /// A link is a *Link* in 2.x and an attribute of its kind in 3.0, and
+    /// reads back as the same link in each.
+    #[test]
+    fn a_link_is_written_as_each_version_has_it() {
+        use crate::protocol::attributes::{Attribute, Link};
+        use crate::protocol::operations::AttributeReference;
+        use crate::spec::{Enumeration as _, LinkType};
+        let link = Link::new(LinkType::ReplacementObjectLink, "new");
+        for version in Version::ALL {
+            let attribute = link.to_attribute(version).unwrap();
+            let expected = if Tag::Link.is_defined_in(version) {
+                Tag::Link
+            } else {
+                Tag::ReplacementObjectLink
+            };
+            assert_eq!(attribute.tag(), expected);
+            let read = Attribute::decode(&attribute.encode(version).unwrap(), version).unwrap();
+            assert_eq!(read.as_link(), Some(link.clone()));
+            assert_eq!(
+                Link::reference(LinkType::ReplacementObjectLink, version),
+                Some(AttributeReference::from(expected))
+            );
+        }
+        // The two whose names differ in 3.0.
+        let derived = Link::new(LinkType::DerivedKeyLink, "d");
+        assert_eq!(
+            derived.to_attribute(Version::V3_0).unwrap(),
+            Attribute::DerivedObjectLink("d".into())
+        );
+        // A link only 3.0 has is not a Link of 2.x.
+        assert_eq!(Attribute::GroupLink("g".into()).as_link(), None);
+    }
+
     /// A use that is denied: "the server [...] does not return the Unique
     /// Identifier", and returns what was denied.
     #[test]

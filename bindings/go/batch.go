@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // Batch is several operations to send in one message. Each request is
@@ -66,6 +67,9 @@ type Batch struct {
 	// must be answered with an identifier an earlier item returned); 0,
 	// what the connection says.
 	IdentifierCheck IdentifierCheck
+	// ExchangeTimeout is the longest the exchange of the batch may take:
+	// that of CallOptions.
+	ExchangeTimeout time.Duration
 
 	entries []batchEntry
 }
@@ -196,7 +200,7 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 	}
 	settings := callSettings{b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames,
 		b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace, b.TextReading,
-		b.UnreadableAttributes, b.KeepUnreadAnswer, b.IdentifierCheck}
+		b.UnreadableAttributes, b.KeepUnreadAnswer, b.IdentifierCheck, b.ExchangeTimeout}
 	if settings != (callSettings{}) {
 		call := (*C.kmip_call)(a.alloc(C.sizeof_kmip_call))
 		call.size = C.sizeof_kmip_call

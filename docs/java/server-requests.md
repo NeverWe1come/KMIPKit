@@ -126,6 +126,23 @@ Java; it stays valid after the function returns. An object that arrives in a
 `Kmip.objectKeyBytes(object, version)` or `object.find(Tag.KEY_MATERIAL)`
 reads its bytes.
 
+`onMessage`, if set, is told the KMIP version (`KmipVersion`) of each
+message the server sends, before the other functions are called for its
+requests: a *Put* or a *Notify* is written in that version, which
+`Kmip.objectKeyBytes` needs. It answers nothing; what it throws is logged,
+and the serving goes on.
+
+```java
+java.util.concurrent.atomic.AtomicReference<KmipVersion> current =
+    new java.util.concurrent.atomic.AtomicReference<>();
+Handler told = new Handler()
+    .onMessage(current::set)
+    .onPut(put -> {
+        byte[] material = Kmip.objectKeyBytes(put.object(), current.get());
+        System.out.println(material.length + " bytes of key material");
+    });
+```
+
 The functions run on the thread that called `serve`, inside that call:
 [what they may do](safety.md#functions-the-library-calls).
 
@@ -308,8 +325,6 @@ static byte[] answer(Handler handler, byte[] requestMessage) {
   authenticated by TLS when the connection is opened.
 - **Vendor fields in a request the server sends are not kept**
   ([vendors.md](../vendors.md#limits)).
-- **The handler is not told the KMIP version of a *Put* or a *Notify***;
-  only `onQuery` receives it.
 - **Tested without a real server.** No server that sends these requests was
   at hand: the tests play the server's part with the library's own client,
   over real TLS on the loopback interface.

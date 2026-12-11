@@ -90,7 +90,9 @@ is a limit on one wait, not on a whole call
 that bounds a whole exchange: writing a request and reading all of its
 response. A server that answers a few bytes at a time keeps every read
 within `timeout_ms`; with it, the call fails with `KMIP_STATUS_TIMEOUT`
-once it has passed, and is sent again only as `retry` says.
+once it has passed, and is sent again only as `retry` says. One request
+can have a limit of its own: `exchange_timeout_ms` of its `kmip_call`
+([one request](#one-request-kmip_call)).
 
 ### Retries: `kmip_retry`
 
@@ -374,16 +376,18 @@ Given to `kmip_send_with` and the functions like it; null is the same as
 | `extensions` | None | Fields of a vendor after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Enumeration values sent as given, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
 | `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
+| `exchange_timeout_ms` | 0: what the connection says | The longest the exchange of this request may take, in milliseconds, instead of `kmip_options.exchange_timeout_ms`; negative: no limit. When it passes, the call fails with `KMIP_STATUS_TIMEOUT` and the connection is closed; the server may still do what was asked. A transport of the program's own (`kmip_client_over`) cannot limit one exchange: the call fails before anything is sent. |
 
 ```c
 kmip_call numbers = KMIP_CALL_INIT;
 numbers.mask_names = KMIP_MASK_NAMES_NUMBER;   /* this request only */
+numbers.exchange_timeout_ms = 2000;           /* an answer in two seconds */
 ```
 
 A batch has its settings as functions:
 `kmip_batch_set_error_continuation`, `kmip_batch_set_asynchronous`, and
 `kmip_batch_set_call`, which takes the `asynchronous` and the settings of a
-`kmip_call` for the message of the batch (its `extensions` and
+`kmip_call` (and its `exchange_timeout_ms`) for the message of the batch (its `extensions` and
 `values_as_given` must be empty: they belong to each request)
 ([batches](batches.md)).
 
@@ -435,7 +439,7 @@ its `size` set.
 | Structure | Fields | Guide |
 |---|---|---|
 | `kmip_transport` | `size`, `user`, `exchange`, `close` | [Custom transports](connecting.md#custom-transports) |
-| `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query` | [The handler](server-requests.md#the-handler) |
+| `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query`, `on_message` | [The handler](server-requests.md#the-handler) |
 | `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [Tracing every exchange](diagnostics.md#tracing-every-exchange) |
 
 ## The probe

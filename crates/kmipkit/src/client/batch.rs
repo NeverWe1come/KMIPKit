@@ -32,6 +32,7 @@
 //! `send` fail.
 
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use super::identifiers::{self, Named};
 use super::{Client, Error, IdentifierCheck, Sent, Settings, UnreadableAttributes, result};
@@ -57,6 +58,8 @@ pub struct Batch<'c, C = Client> {
     asynchronous: Option<AsynchronousIndicator>,
     /// How the message is written and read, before the connection's.
     settings: Settings,
+    /// [`Batch::timeout`].
+    timeout: Option<Option<Duration>>,
 }
 
 // How the message of the batch is written and read where servers differ,
@@ -112,6 +115,8 @@ pub(crate) struct Sealed {
     pub(crate) message: RequestMessage,
     /// The settings of the batch.
     pub(crate) settings: Settings,
+    /// [`Batch::timeout`].
+    pub(crate) timeout: Option<Option<Duration>>,
     requests: usize,
     /// Whether each request carries an identifier the answer returns.
     identified: bool,
@@ -127,6 +132,7 @@ impl<'c, C> Batch<'c, C> {
             on_error: None,
             asynchronous: None,
             settings: Settings::new(),
+            timeout: None,
         }
     }
 
@@ -164,6 +170,14 @@ impl<'c, C> Batch<'c, C> {
         self
     }
 
+    /// How long the exchange of the batch may take, instead of the
+    /// connection's: what [`Call::timeout`](super::Call::timeout) is for one
+    /// request.
+    pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
     /// The message of the batch, to which the client adds its credentials,
     /// and the client that sends it.
     pub(crate) fn seal(self) -> (&'c mut C, Sealed) {
@@ -183,6 +197,7 @@ impl<'c, C> Batch<'c, C> {
         let sealed = Sealed {
             message,
             settings: self.settings,
+            timeout: self.timeout,
             requests,
             identified,
         };
@@ -200,7 +215,7 @@ impl Batch<'_> {
     pub fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client.round_trip(&sealed.message, &sealed.settings);
+        let response = client.round_trip(&sealed.message, &sealed.settings, sealed.timeout);
         let (response, raw) = client.core.traced(response, &sealed.settings)?;
         let reading = client.core.reading(&sealed.settings);
         sealed.results(response, raw, reading)

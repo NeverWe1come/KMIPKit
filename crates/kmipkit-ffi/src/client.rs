@@ -1645,6 +1645,30 @@ pub unsafe extern "C" fn kmip_client_add_credential(
     })
 }
 
+/// Stops sending a credential added with `kmip_client_add_credential` or
+/// given in `kmip_options`: every one equal to `credential` is removed.
+/// `removed`, if not null, receives whether there was one. For the ticket of
+/// a *Login* after *Logout*, or a credential that changed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_remove_credential(
+    client: *mut kmip_client,
+    credential: *const kmip_item,
+    removed: *mut bool,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        let credential = Credential::decode(item::required(credential)?, client.version())?;
+        let was = client.remove_credential(&credential);
+        if !removed.is_null() {
+            // SAFETY: the caller gave a place for one bool.
+            unsafe { removed.write(was) };
+        }
+        Ok(())
+    })
+}
+
 /// Tells the client one more product the server is, so that a request
 /// using something its version does not have fails without being sent.
 /// It also gives the names the product uses in JSON and XML: from now on

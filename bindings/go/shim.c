@@ -46,13 +46,14 @@ kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_clie
 }
 
 void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
-                        int on_query)
+                        int on_query, int on_message)
 {
     handler->size = sizeof *handler;
     handler->user = (void *)handle;
     handler->on_put = on_put ? kmipkit_go_on_put : NULL;
     handler->on_notify = on_notify ? kmipkit_go_on_notify : NULL;
     handler->on_query = on_query ? kmipkit_go_on_query : NULL;
+    handler->on_message = on_message ? kmipkit_go_on_message : NULL;
 }
 
 /* How many lines this thread is giving to Go: a handler that calls the
@@ -107,6 +108,11 @@ uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint
                              kmip_query_response *response, kmip_refusal *refusal)
 {
     return goOnQuery((uintptr_t)user, (kmip_query_request *)request, version, response, refusal);
+}
+
+void kmipkit_go_on_message(void *user, uint32_t version)
+{
+    goOnMessage((uintptr_t)user, version);
 }
 
 #ifndef KMIP_NO_ASYNC

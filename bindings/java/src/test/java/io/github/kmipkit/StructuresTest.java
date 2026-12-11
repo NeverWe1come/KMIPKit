@@ -171,4 +171,20 @@ class StructuresTest {
             assertTrue(preview.contains("12345") || preview.contains("3039"), preview);
         }
     }
+
+    /** A link is a Link in 2.x and the attribute of its kind in 3.0, and reads back the same. */
+    @Test
+    void aLinkIsWrittenAsEachVersionHasIt() {
+        int replacement = io.github.kmipkit.spec.LinkType.REPLACEMENT_OBJECT_LINK;
+        assertEquals(Tag.LINK, Item.linkTag(replacement, KmipVersion.V2_1));
+        assertEquals(Tag.REPLACEMENT_OBJECT_LINK, Item.linkTag(replacement, KmipVersion.V3_0));
+        assertEquals(Tag.DERIVED_OBJECT_LINK,
+            Item.linkTag(io.github.kmipkit.spec.LinkType.DERIVED_KEY_LINK, KmipVersion.V3_0));
+        for (KmipVersion version : List.of(KmipVersion.V2_0, KmipVersion.V2_1, KmipVersion.V3_0)) {
+            Item link = Item.link(replacement, "new-key", version);
+            assertEquals(Item.linkTag(replacement, version), link.tag());
+            assertEquals(java.util.Optional.of(new Item.Link(replacement, "new-key")), link.asLink());
+        }
+        assertTrue(Item.text(Tag.NAME, "x").asLink().isEmpty());
+    }
 }

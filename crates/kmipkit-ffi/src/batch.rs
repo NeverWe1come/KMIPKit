@@ -114,6 +114,8 @@ pub struct kmip_batch {
     pub(crate) asynchronous: Option<AsynchronousIndicator>,
     /// How the message is written and read, before the connection's.
     pub(crate) settings: Settings,
+    /// `kmip_call.exchange_timeout_ms`, read.
+    pub(crate) timeout: Option<Option<std::time::Duration>>,
 }
 
 impl kmip_batch {
@@ -125,6 +127,7 @@ impl kmip_batch {
             on_error: None,
             asynchronous: None,
             settings: Settings::new(),
+            timeout: None,
         }
     }
 }
@@ -238,6 +241,9 @@ pub unsafe extern "C" fn kmip_batch_set_call(
             batch.asynchronous = Some(indicator);
         }
         batch.settings = settings.or(batch.settings);
+        if let Some(timeout) = crate::client::wait(call.exchange_timeout_ms) {
+            batch.timeout = Some(timeout);
+        }
         Ok(())
     })
 }
@@ -325,6 +331,9 @@ pub unsafe extern "C" fn kmip_batch_send(
             real = real.asynchronous(indicator);
         }
         real = real.settings(batch.settings);
+        if let Some(timeout) = batch.timeout {
+            real = real.timeout(timeout);
+        }
         let mut outcomes = Vec::with_capacity(batch.waiting.len());
         for waiting in batch.waiting.drain(..) {
             outcomes.push(waiting.add(&mut real)?);

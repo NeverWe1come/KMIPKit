@@ -3,6 +3,7 @@ package kmipkit_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
@@ -257,4 +258,20 @@ func errString(err error) string {
 		return "no error"
 	}
 	return err.Error()
+}
+
+// A link is a Link in 2.x and the attribute of its kind in 3.0, and reads
+// back the same.
+func TestLinkAttribute(t *testing.T) {
+	expect(t, kmipkit.LinkTag(kmipkit.LinkTypeReplacementObjectLink, kmipkit.Version21) == kmipkit.TagLink, "2.1")
+	expect(t, kmipkit.LinkTag(kmipkit.LinkTypeReplacementObjectLink, kmipkit.Version30) == kmipkit.TagReplacementObjectLink, "3.0")
+	expect(t, kmipkit.LinkTag(kmipkit.LinkTypeDerivedKeyLink, kmipkit.Version30) == kmipkit.TagDerivedObjectLink, "derived")
+	for _, version := range []kmipkit.Version{kmipkit.Version20, kmipkit.Version21, kmipkit.Version30} {
+		link, err := kmipkit.LinkAttribute(kmipkit.LinkTypeReplacementObjectLink, "new-key", version)
+		expect(t, err == nil && link.Tag == kmipkit.LinkTag(kmipkit.LinkTypeReplacementObjectLink, version), fmt.Sprint(version, err))
+		linkType, id, ok := link.Link()
+		expect(t, ok && linkType == kmipkit.LinkTypeReplacementObjectLink && id == "new-key", fmt.Sprint("read back in ", version))
+	}
+	_, _, ok := kmipkit.Text(kmipkit.TagName, "x").Link()
+	expect(t, !ok, "not a link")
 }

@@ -194,6 +194,12 @@ pub struct kmip_call {
     /// `KMIP_IDENTIFIER_CHECK_*`: whether the response must be about the
     /// object the request named. 0: what the connection says.
     pub identifier_check: u32,
+    /// The longest the exchange of this call may take, in milliseconds,
+    /// instead of `kmip_options.exchange_timeout_ms`: 0, what the
+    /// connection says; negative, no limit. When it passes the call fails
+    /// with `KMIP_STATUS_TIMEOUT` and the connection is closed; the server
+    /// may still do what was asked.
+    pub exchange_timeout_ms: i64,
 }
 
 /// What a `kmip_call` says, read.
@@ -226,6 +232,7 @@ impl Call {
         let mut options = CallOptions::new().settings(settings_of(&call)?);
         options.asynchronous = asynchronous;
         options.extensions = extensions;
+        options.timeout = crate::client::wait(call.exchange_timeout_ms);
         Ok(Call {
             options,
             values_as_given: call.values_as_given,

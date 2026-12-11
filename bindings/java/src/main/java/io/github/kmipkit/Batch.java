@@ -253,6 +253,18 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * The longest the exchange of the batch may take, instead of what the
+     * connection says ({@link Call#exchangeTimeout}).
+     *
+     * @param timeout the time; negative, no limit
+     * @return this batch
+     * @throws IllegalArgumentException if it is zero
+     */
+    public synchronized Batch exchangeTimeout(java.time.Duration timeout) {
+        return with(new Call().exchangeTimeout(Objects.requireNonNull(timeout, "timeout")));
+    }
+
+    /**
      * Sets what {@code settings} says for the message of the batch, over what
      * was set before; what it does not say stays as it was
      * ({@link Call#settings}).

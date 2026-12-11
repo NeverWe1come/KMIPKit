@@ -316,6 +316,7 @@ class Received(Handler):
         self.puts: list[PutRequest] = []
         self.notifications = 0
         self.queries = 0
+        self.messages: list[int] = []
 
     def on_put(self, request: PutRequest) -> None:
         if request.unique_identifier == "refuse-me":
@@ -335,6 +336,9 @@ class Received(Handler):
         assert request.query_functions is not None and len(request.query_functions) == 1
         self.queries += 1
         return dataclasses.replace(response, vendor_identification="test_server.py")
+
+    def on_message(self, version: Version) -> None:
+        self.messages.append(version)
 
 
 def symmetric_key() -> Item:
@@ -367,6 +371,8 @@ def send_as_server(server: Client, received: Received) -> None:
     answer = server.query(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
     assert answer.vendor_identification == "test_server.py"
     assert received.queries == 1
+    # Told of each message first, with its version.
+    assert len(received.messages) >= 4 and set(received.messages) == {Version.V2_1}
 
 
 class LoopBack:
@@ -394,6 +400,24 @@ def test_transport_and_handler() -> None:
     transport = LoopBack(received)
     with Client.over(transport, Version.V2_1) as server:
         send_as_server(server, received)
+        # A transport of the program cannot limit the time of one exchange:
+        # a call that asks for it fails before anything is sent.
+        before = len(received.messages)
+        with pytest.raises(kmipkit.KmipError, match="cannot limit"):
+            server.query(call=kmipkit.Call(exchange_timeout_ms=1000))
+        assert len(received.messages) == before
+        # A credential is removed once; a second time there is none.
+        credential = Item.structure(
+            Tag.CREDENTIAL,
+            Item.enumeration(
+                Tag.CREDENTIAL_TYPE, kmipkit.constants.CredentialType.USERNAME_AND_PASSWORD
+            ),
+            Item.structure(Tag.CREDENTIAL_VALUE, Item.text(Tag.USERNAME, "alice")),
+        )
+        assert not server.remove_credential(credential)
+        server.add_credential(credential)
+        assert server.remove_credential(credential)
+        assert not server.remove_credential(credential)
     assert transport.closed == 1
     with Client.over(Broken(), Version.V2_1) as broken, pytest.raises(kmipkit.KmipError) as error:
         broken.discover_versions()

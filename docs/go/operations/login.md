@@ -61,16 +61,19 @@ func withTicket(ctx context.Context, client, worker *kmipkit.Client, task func(*
 		}
 	}()
 
-	if err := worker.AddCredential(kmipkit.Structure(kmipkit.TagCredential,
+	ticket := kmipkit.Structure(kmipkit.TagCredential,
 		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeTicket),
-		kmipkit.Structure(kmipkit.TagCredentialValue, login.Ticket))); err != nil {
+		kmipkit.Structure(kmipkit.TagCredentialValue, login.Ticket))
+	if err := worker.AddCredential(ticket); err != nil {
 		return err
 	}
+	// Runs before the Logout above: worker stops sending the ticket.
+	defer worker.RemoveCredential(ticket)
 	return task(worker)
 }
 ```
 
-`worker` is of no use after that: close it.
+`worker` can be used again after that, without the ticket.
 
 <!-- generated: reference -->
 

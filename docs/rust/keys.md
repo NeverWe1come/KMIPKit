@@ -191,6 +191,31 @@ client
     .send()?;
 ```
 
+**Links.** A link to another object is a *Link* with a *Link Type* in KMIP
+2.0 and 2.1, and in 3.0 an attribute of its own for each kind of link
+(*Replacement Object Link*...). `Link` writes and reads both:
+
+```rust
+use kmipkit::protocol::attributes::{Attribute, Link};
+use kmipkit::spec::LinkType;
+
+let link = Link::new(LinkType::ParentLink, "the-parent-key");
+client
+    .create_aes_key(256)
+    .attribute(link.to_attribute(client.version())?)
+    .send()?;
+
+// What Get Attributes asks for to find the links of that type.
+let tag = Link::tag(LinkType::ParentLink, client.version()).ok_or("no such link")?;
+let attributes = client.get_attributes(&key).attribute(tag).send()?.attributes;
+for link in attributes.iter().filter_map(Attribute::as_link) {
+    println!("{:?} -> {}", link.link_type, link.linked_object);
+}
+```
+
+`Link::tag` is `None` for a type KMIP 3.0 does not have; `as_link` reads
+either form, and is `None` for the links only 3.0 has (*Group Link*...).
+
 **Reading them.**
 
 ```rust

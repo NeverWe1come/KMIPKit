@@ -49,6 +49,8 @@ mod server;
 
 pub use retire::Retire;
 
+use std::time::Duration;
+
 use super::CallOptions;
 use super::{Client, Error};
 #[cfg(doc)]
@@ -195,6 +197,34 @@ impl<O: Operation, C> Call<'_, O, C> {
     /// [`into_request`](Call::into_request) do not have it.
     pub fn extension_field(mut self, item: Ttlv) -> Self {
         self.options.extensions.push(item);
+        self
+    }
+
+    /// How long the exchange of this call may take, sending the request
+    /// and reading the whole response, instead of the time the connection
+    /// was made with ([`ClientBuilder::exchange_timeout`](crate::ClientBuilder::exchange_timeout),
+    /// 120 seconds by default); `None` is no limit. Opening the connection
+    /// again, if it was lost, has its own limit, and each attempt
+    /// ([`Retry`](crate::client::Retry)) has this one.
+    ///
+    /// When it runs out the call fails with [`ErrorKind::Timeout`](crate::ErrorKind::Timeout)
+    /// and the connection is closed: the next call opens another. The
+    /// server may still do what was asked. A transport of a program's own
+    /// that cannot limit one exchange
+    /// ([`Transport::limit_next_exchange`](crate::transport::Transport::limit_next_exchange))
+    /// fails the call before anything is sent.
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+    /// use std::time::Duration;
+    ///
+    /// // A health check: an answer in two seconds, or the server is not well.
+    /// client.ping().timeout(Some(Duration::from_secs(2))).send()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.options.timeout = Some(timeout);
         self
     }
 

@@ -28,6 +28,8 @@ class ServeTest {
         final AtomicInteger queries = new AtomicInteger();
         final AtomicReference<String> putId = new AtomicReference<>();
         final AtomicInteger putObjectTag = new AtomicInteger();
+        final AtomicInteger messages = new AtomicInteger();
+        final AtomicReference<KmipVersion> messageVersion = new AtomicReference<>();
 
         Handler handler() {
             return new Handler()
@@ -53,6 +55,10 @@ class ServeTest {
                     }
                     queries.incrementAndGet();
                     return answer.withVendorIdentification("java");
+                })
+                .onMessage(version -> {
+                    messages.incrementAndGet();
+                    messageVersion.set(version);
                 });
         }
     }
@@ -93,6 +99,9 @@ class ServeTest {
             .queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
         assertEquals("java", answer.vendorIdentification());
         assertEquals(1, received.queries.get());
+        // Told of each message first, with its version.
+        assertTrue(received.messages.get() >= 4, "messages: " + received.messages.get());
+        assertEquals(KmipVersion.V2_1, received.messageVersion.get());
     }
 
     @Test
@@ -113,6 +122,13 @@ class ServeTest {
         };
         try (Client server = Client.over(loopBack, KmipVersion.V2_1)) {
             sendAsServer(server, received);
+            // A transport of the program cannot limit the time of one
+            // exchange: a call that asks for it fails before anything is sent.
+            int before = received.messages.get();
+            KmipException unlimited = assertThrows(KmipException.class, () -> server.send(new QueryRequest(),
+                new Call().exchangeTimeout(java.time.Duration.ofSeconds(1))));
+            assertTrue(unlimited.getMessage().contains("cannot limit"), unlimited.getMessage());
+            assertEquals(before, received.messages.get());
         }
         assertEquals(1, closed.get());
 

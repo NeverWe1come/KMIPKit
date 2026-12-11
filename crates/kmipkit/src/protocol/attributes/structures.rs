@@ -5,13 +5,16 @@
 
 use crate::Version;
 use crate::protocol::fields::{self, Item, Reader, Result, Writer};
+use crate::protocol::operations::AttributeReference;
 use crate::protocol::{Enumerated, Error, Identifier};
+
+use super::Attribute;
 use crate::spec::{
     AlternativeNameType, BlockCipherMode, CryptographicAlgorithm, DeactivationReasonCode,
-    DigitalSignatureAlgorithm, DrbgAlgorithm, Fips186Variation, HashingAlgorithm, KemAlgorithm,
-    KeyFormatType, KeyRoleType, KeyValueLocationType, LinkType, MaskGenerator, NameType,
-    PaddingMethod, RecommendedCurve, RevocationReasonCode, RngAlgorithm, RotateNameType, Tag,
-    UsageLimitsUnit,
+    DigitalSignatureAlgorithm, DrbgAlgorithm, Enumeration as _, Fips186Variation, HashingAlgorithm,
+    KemAlgorithm, KeyFormatType, KeyRoleType, KeyValueLocationType, LinkType, MaskGenerator,
+    NameType, PaddingMethod, RecommendedCurve, RevocationReasonCode, RngAlgorithm, RotateNameType,
+    Tag, UsageLimitsUnit,
 };
 use crate::ttlv::{Ttlv, Value};
 
@@ -719,6 +722,130 @@ impl Item for Link {
         };
         link.finish()?;
         Ok(decoded)
+    }
+}
+
+/// What each *Link Type* of KMIP 2.0 and 2.1 is in KMIP 3.0, which has an
+/// attribute for each kind of link instead (KMIP 3.0 §4.3, the attributes
+/// whose names end in *Link*). KMIP 3.0 names the attribute of *Derived Key
+/// Link* *Derived Object Link*, and its tag table names the one of
+/// *Derivation Base Object Link* *Derivation Object Link*.
+const LINKS_OF_3_0: [(LinkType, Tag); 14] = [
+    (LinkType::CertificateLink, Tag::CertificateLink),
+    (LinkType::PublicKeyLink, Tag::PublicKeyLink),
+    (LinkType::PrivateKeyLink, Tag::PrivateKeyLink),
+    (
+        LinkType::DerivationBaseObjectLink,
+        Tag::DerivationObjectLink,
+    ),
+    (LinkType::DerivedKeyLink, Tag::DerivedObjectLink),
+    (LinkType::ReplacementObjectLink, Tag::ReplacementObjectLink),
+    (LinkType::ReplacedObjectLink, Tag::ReplacedObjectLink),
+    (LinkType::ParentLink, Tag::ParentLink),
+    (LinkType::ChildLink, Tag::ChildLink),
+    (LinkType::PreviousLink, Tag::PreviousLink),
+    (LinkType::NextLink, Tag::NextLink),
+    (LinkType::Pkcs12CertificateLink, Tag::Pkcs12CertificateLink),
+    (LinkType::Pkcs12PasswordLink, Tag::Pkcs12PasswordLink),
+    (LinkType::WrappingKeyLink, Tag::WrappingKeyLink),
+];
+
+impl Link {
+    /// A link of this type to `linked_object`.
+    pub fn new(link_type: LinkType, linked_object: impl Into<Identifier>) -> Link {
+        Link {
+            link_type: link_type.into(),
+            linked_object: linked_object.into(),
+        }
+    }
+
+    /// The tag of the attribute a link of `link_type` is in `version`:
+    /// *Link* in 2.0 and 2.1, and in 3.0 the attribute of that kind of link
+    /// (*Replacement Object Link*...). `None` for a type of link 3.0 does
+    /// not have.
+    pub fn tag(link_type: impl Into<Enumerated<LinkType>>, version: Version) -> Option<Tag> {
+        if Tag::Link.is_defined_in(version) {
+            return Some(Tag::Link);
+        }
+        let link_type = link_type.into().known()?;
+        LINKS_OF_3_0
+            .iter()
+            .find(|(of, _)| *of == link_type)
+            .map(|(_, tag)| *tag)
+            .filter(|tag| tag.is_defined_in(version))
+    }
+
+    /// How *Get Attributes* asks for the links of `link_type` in
+    /// `version`: `None` as [`Link::tag`] says. In 2.0 and 2.1 it is every
+    /// *Link*: the program keeps those of that type
+    /// ([`Attribute::as_link`]).
+    pub fn reference(
+        link_type: impl Into<Enumerated<LinkType>>,
+        version: Version,
+    ) -> Option<AttributeReference> {
+        Link::tag(link_type, version).map(AttributeReference::from)
+    }
+
+    /// The attribute that says this link in `version`: a *Link* in 2.0 and
+    /// 2.1, and in 3.0 the attribute of its kind of link. Fails for a type
+    /// of link 3.0 does not have.
+    pub fn to_attribute(&self, version: Version) -> Result<Attribute> {
+        let id = self.linked_object.clone();
+        let Some(tag) = Link::tag(self.link_type, version) else {
+            return Err(Error::NotInVersion {
+                what: format!("the link type {:?}", self.link_type),
+                version,
+            });
+        };
+        Ok(match tag {
+            Tag::Link => Attribute::Link(self.clone()),
+            Tag::CertificateLink => Attribute::CertificateLink(id),
+            Tag::PublicKeyLink => Attribute::PublicKeyLink(id),
+            Tag::PrivateKeyLink => Attribute::PrivateKeyLink(id),
+            Tag::DerivationObjectLink => Attribute::DerivationObjectLink(id),
+            Tag::DerivedObjectLink => Attribute::DerivedObjectLink(id),
+            Tag::ReplacementObjectLink => Attribute::ReplacementObjectLink(id),
+            Tag::ReplacedObjectLink => Attribute::ReplacedObjectLink(id),
+            Tag::ParentLink => Attribute::ParentLink(id),
+            Tag::ChildLink => Attribute::ChildLink(id),
+            Tag::PreviousLink => Attribute::PreviousLink(id),
+            Tag::NextLink => Attribute::NextLink(id),
+            Tag::Pkcs12CertificateLink => Attribute::Pkcs12CertificateLink(id),
+            Tag::Pkcs12PasswordLink => Attribute::Pkcs12PasswordLink(id),
+            Tag::WrappingKeyLink => Attribute::WrappingKeyLink(id),
+            _ => unreachable!("LINKS_OF_3_0 has only these"),
+        })
+    }
+}
+
+impl Attribute {
+    /// This attribute as a [`Link`], whichever version it was read in: a
+    /// *Link* of 2.0 and 2.1, or one of the link attributes of 3.0 that has
+    /// a *Link Type* in 2.x. `None` for any other attribute, and for the
+    /// links only 3.0 has (*Group Link*, *Credential Link*...).
+    pub fn as_link(&self) -> Option<Link> {
+        let (tag, id) = match self {
+            Attribute::Link(link) => return Some(link.clone()),
+            Attribute::CertificateLink(id) => (Tag::CertificateLink, id),
+            Attribute::PublicKeyLink(id) => (Tag::PublicKeyLink, id),
+            Attribute::PrivateKeyLink(id) => (Tag::PrivateKeyLink, id),
+            Attribute::DerivationObjectLink(id) => (Tag::DerivationObjectLink, id),
+            Attribute::DerivedObjectLink(id) => (Tag::DerivedObjectLink, id),
+            Attribute::ReplacementObjectLink(id) => (Tag::ReplacementObjectLink, id),
+            Attribute::ReplacedObjectLink(id) => (Tag::ReplacedObjectLink, id),
+            Attribute::ParentLink(id) => (Tag::ParentLink, id),
+            Attribute::ChildLink(id) => (Tag::ChildLink, id),
+            Attribute::PreviousLink(id) => (Tag::PreviousLink, id),
+            Attribute::NextLink(id) => (Tag::NextLink, id),
+            Attribute::Pkcs12CertificateLink(id) => (Tag::Pkcs12CertificateLink, id),
+            Attribute::Pkcs12PasswordLink(id) => (Tag::Pkcs12PasswordLink, id),
+            Attribute::WrappingKeyLink(id) => (Tag::WrappingKeyLink, id),
+            _ => return None,
+        };
+        LINKS_OF_3_0
+            .iter()
+            .find(|(_, of)| *of == tag)
+            .map(|(link_type, _)| Link::new(*link_type, id.clone()))
     }
 }
 

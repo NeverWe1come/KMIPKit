@@ -58,8 +58,8 @@ let got = client.get(&key).send()?;
 println!("{} is available", got.unique_identifier);
 ```
 
-If the server has no asynchronous operations, connect a client with a longer
-time limit for this work: `.timeout(...)` and `.exchange_timeout(...)`
+If the server has no asynchronous operations, give this call a longer time
+limit: `.timeout(Some(Duration::from_secs(600)))` before `send`
 ([Connecting](../connecting.md#timeouts-retries-and-reconnection)).
 
 <!-- generated: reference -->

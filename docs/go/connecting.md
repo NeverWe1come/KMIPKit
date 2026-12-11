@@ -646,6 +646,11 @@ func withTicket(ctx context.Context, client *kmipkit.Client) error {
 }
 ```
 
+`client.RemoveCredential(credential)` stops sending it: it removes every
+credential equal to the one given, added this way or given in the options,
+and says whether there was one. A program does this with the ticket of a
+*Login* after its *Logout*.
+
 `Password` prints as `<redacted>`, and no preview or trace shows a
 *Password*.
 

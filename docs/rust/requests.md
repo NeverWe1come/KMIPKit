@@ -123,7 +123,8 @@ attribute as it is (`Attribute::Other(item)`), and the field of a call with
 request of every operation of KMIP, and one of a vendor's operations that
 a program writes itself. `Client::send_with` sends it with what a call
 would add besides its fields, as `CallOptions`: the asynchronous indicator,
-the fields of a vendor, and the settings of that one request
+the fields of a vendor, the time limit (`timeout`) and the settings of that
+one request
 ([settings](settings.md#per-call-and-per-batch-settings)):
 
 ```rust

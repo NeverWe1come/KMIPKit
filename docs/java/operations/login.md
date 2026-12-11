@@ -37,27 +37,30 @@ password](../connecting.md#user-names-passwords-and-other-credentials).
 ## Advanced example
 
 A ticket for one short task: it lasts ten minutes and serves for twenty
-requests, so it is worth little if somebody copies it. The task has a client
-of its own, and the ticket ends with the task, whatever happens.
+requests, so it is worth little if somebody copies it. The task runs on
+another client, and the ticket ends with the task, whatever happens.
 
 ```java
-static void withTicket(Client login, ClientOptions options, java.util.function.Consumer<Client> task) {
+static void withTicket(Client login, Client worker, java.util.function.Consumer<Client> task) {
     Item ticket = login.login(new LoginRequest()
         .leaseTime(Item.interval(Tag.LEASE_TIME, (int) Duration.ofMinutes(10).toSeconds()))
         .requestCount(20)).ticket();
-    try (Client worker = Client.connect(options)) {
-        worker.addCredential(Item.structure(Tag.CREDENTIAL,
-            Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.TICKET),
-            Item.structure(Tag.CREDENTIAL_VALUE, ticket)));
+    Item credential = Item.structure(Tag.CREDENTIAL,
+        Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.TICKET),
+        Item.structure(Tag.CREDENTIAL_VALUE, ticket));
+    try {
+        worker.addCredential(credential);
         task.accept(worker);
     } finally {
+        worker.removeCredential(credential);
         login.logout(new LogoutRequest().ticket(ticket));
     }
 }
 ```
 
-A client cannot forget a credential that was added to it. That is why the
-task does not use the client that asked for the ticket.
+`worker` stops sending the ticket before it ends: the client can be used
+again. *Logout* is sent by the client that logged in, so it does not spend a
+request of the ticket.
 
 <!-- generated: reference -->
 

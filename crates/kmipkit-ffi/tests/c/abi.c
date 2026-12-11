@@ -1034,7 +1034,16 @@ struct received {
     int queries;
     char put_id[64];
     uint32_t put_object_tag;
+    int messages;
+    uint32_t message_version;
 };
+
+static void on_message(void *user, uint32_t version)
+{
+    struct received *received = user;
+    received->messages++;
+    received->message_version = version;
+}
 
 static uint32_t on_put(void *user, const kmip_put_request *put, kmip_refusal *refusal)
 {
@@ -1133,6 +1142,8 @@ static void send_as_server(kmip_client *server, struct received *received)
           strcmp(answer.vendor_identification, "abi.c") == 0);
     kmip_response_free(&answer);
     CHECK(received->queries == 1);
+    /* Told of each message first, with its version. */
+    CHECK(received->messages >= 4 && received->message_version == KMIP_VERSION_2_1);
 }
 
 static kmip_handler handler_for(struct received *received)
@@ -1142,6 +1153,7 @@ static kmip_handler handler_for(struct received *received)
     handler.on_put = on_put;
     handler.on_notify = on_notify;
     handler.on_query = on_query;
+    handler.on_message = on_message;
     return handler;
 }
 
@@ -1201,6 +1213,23 @@ static void test_sizes_of_what_the_library_reads(void)
     shorter.exchange = loop_back;
     shorter.close = count_close;
     OK(kmip_client_over(&shorter, KMIP_VERSION_2_1, &server, &error));
+
+    /* A credential added is removed once; a second time there is none. */
+    kmip_item *value = kmip_item_structure(KMIP_TAG_CREDENTIAL_VALUE);
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_USERNAME, "alice"));
+    kmip_item *credential = kmip_item_structure(KMIP_TAG_CREDENTIAL);
+    kmip_item_add(credential, kmip_item_enumeration(KMIP_TAG_CREDENTIAL_TYPE,
+                                                    KMIP_CREDENTIAL_TYPE_USERNAME_AND_PASSWORD));
+    kmip_item_add(credential, value);
+    bool removed = false;
+    OK(kmip_client_remove_credential(server, credential, &removed, &error));
+    CHECK(!removed);
+    OK(kmip_client_add_credential(server, credential, &error));
+    OK(kmip_client_remove_credential(server, credential, &removed, &error));
+    CHECK(removed);
+    OK(kmip_client_remove_credential(server, credential, &removed, &error));
+    CHECK(!removed);
+    kmip_item_free(credential);
 
     /* A shorter handler: `on_query` is past its size, so the library answers. */
     kmip_handler short_handler = handler;
@@ -2707,6 +2736,18 @@ static void test_exchange_timeout(void)
     CHECK(time(NULL) - started < 3);
     kmip_error_free(error);
     kmip_client_free(client);
+
+    /* The same limit for one call, on a connection without one. */
+    opts.exchange_timeout_ms = -1;
+    OK(kmip_connect(&opts, &client, &error));
+    call.exchange_timeout_ms = 300;
+    error = NULL;
+    started = time(NULL);
+    CHECK(kmip_send_with(client, KMIP_OPERATION_DISCOVER_VERSIONS, &request, &call, &response,
+                         &error) == KMIP_STATUS_TIMEOUT);
+    CHECK(time(NULL) - started < 3);
+    kmip_error_free(error);
+    kmip_client_free(client);
 }
 
 /* Whether two items are the same in TTLV. */
@@ -2963,6 +3004,28 @@ static void test_shortcuts(void)
     kmip_item_free(reference);
     kmip_item_free(reference_by_hand);
     CHECK(kmip_item_attribute_reference(0x12345678) == NULL);
+
+    /* A link: a Link in 2.x, the attribute of its kind in 3.0. */
+    CHECK(kmip_link_tag(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, KMIP_VERSION_2_1) == KMIP_TAG_LINK);
+    CHECK(kmip_link_tag(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, KMIP_VERSION_3_0) ==
+          KMIP_TAG_REPLACEMENT_OBJECT_LINK);
+    CHECK(kmip_link_tag(KMIP_LINK_TYPE_DERIVED_KEY_LINK, KMIP_VERSION_3_0) ==
+          KMIP_TAG_DERIVED_OBJECT_LINK);
+    const uint32_t link_versions[] = {KMIP_VERSION_2_0, KMIP_VERSION_2_1, KMIP_VERSION_3_0};
+    for (size_t i = 0; i < 3; i++) {
+        kmip_item *link =
+            kmip_item_link(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, "new-key", link_versions[i]);
+        CHECK(link != NULL);
+        CHECK(kmip_item_tag(link) ==
+              kmip_link_tag(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, link_versions[i]));
+        CHECK(kmip_item_link_type(link) == KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK);
+        char *linked = kmip_item_copy_linked_object(link);
+        CHECK(linked != NULL && strcmp(linked, "new-key") == 0);
+        kmip_string_free(linked);
+        kmip_item_free(link);
+    }
+    CHECK(kmip_item_link_type(NULL) == 0);
+    CHECK(kmip_item_copy_linked_object(NULL) == NULL);
 
     kmip_client_free(client);
 }

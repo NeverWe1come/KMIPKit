@@ -344,6 +344,28 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     }
 
     /**
+     * Stops sending a credential added with {@link #addCredential} or given
+     * in the options: every one equal to {@code credential} is removed. For
+     * the ticket of a <em>Login</em> after <em>Logout</em>, or a credential
+     * that changed.
+     *
+     * @param credential the <em>Credential</em> item
+     * @return whether there was one
+     * @throws KmipException if it is not one
+     */
+    public boolean removeCredential(Item credential) {
+        return with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment removed = marshal.allocate(java.lang.foreign.ValueLayout.JAVA_BOOLEAN);
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_remove_credential(
+                    pointer(), marshal.cItem(credential), removed, error), error);
+                return removed.get(java.lang.foreign.ValueLayout.JAVA_BOOLEAN, 0);
+            }
+        });
+    }
+
+    /**
      * Tells the client one more product the server is, as
      * {@link ClientOptions#vendor} does from the start: a request that uses
      * something the product's version does not have fails without being

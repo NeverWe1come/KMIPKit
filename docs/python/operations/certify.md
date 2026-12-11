@@ -52,20 +52,14 @@ import time
 from pathlib import Path
 
 from kmipkit import Attributes, Item
-from kmipkit.constants import CertificateRequestType, LinkType, Tag, Version
+from kmipkit.constants import CertificateRequestType, LinkType, Tag
 
 DAY = 24 * 60 * 60
 
 
 def issue(request_file: Path, authority: str, days: int = 90) -> str:
-    if client.version == Version.V3_0:  # one attribute for each kind of link
-        issuer = Item.reference(Tag.PRIVATE_KEY_LINK, authority)
-    else:
-        issuer = Item.structure(
-            Tag.LINK,
-            Item.enumeration(Tag.LINK_TYPE, LinkType.PRIVATE_KEY_LINK),
-            Item.unique_identifier(Tag.LINKED_OBJECT_IDENTIFIER, authority, client.version),
-        )
+    # Link in 2.0 and 2.1, Private Key Link in 3.0.
+    issuer = Item.link(LinkType.PRIVATE_KEY_LINK, authority, client.version)
     start = int(time.time()) + DAY
     certified = client.certify(
         None,  # no public key of the server: it is in the request

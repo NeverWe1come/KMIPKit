@@ -578,6 +578,10 @@ func TestConnectionErrors(t *testing.T) {
 	expect(t, tr.requests == 2, "traced after SetTrace")
 	tr.mu.Unlock()
 	expect(t, client.SetTrace(nil) == nil, "no trace")
+	removed, err := client.RemoveCredential(credential)
+	expect(t, err == nil && removed, fmt.Sprint("credential removed: ", err))
+	removed, err = client.RemoveCredential(credential)
+	expect(t, err == nil && !removed, "no credential left")
 }
 
 // received is what the handler of the tests was told.
@@ -591,6 +595,8 @@ type received struct {
 	notifyAttributes        int
 	queryVersion            kmipkit.Version
 	queryFunctions          int
+	messages                int
+	messageVersion          kmipkit.Version
 }
 
 func (r *received) handler() *kmipkit.Handler {
@@ -624,6 +630,12 @@ func (r *received) handler() *kmipkit.Handler {
 			vendor := "kmipkit_test.go"
 			response.VendorIdentification = &vendor
 			return nil
+		},
+		OnMessage: func(version kmipkit.Version) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.messages++
+			r.messageVersion = version
 		},
 	}
 }
@@ -662,6 +674,7 @@ func sendAsServer(t *testing.T, server *kmipkit.Client, r *received) {
 	r.mu.Lock()
 	expect(t, r.notifies == 1 && r.notifyID == "changed-key" && r.notifyAttributes == 1, "notified")
 	expect(t, r.queries == 1 && r.queryVersion == kmipkit.Version21 && r.queryFunctions == 1, "queried")
+	expect(t, r.messages >= 4 && r.messageVersion == kmipkit.Version21, "told of each message")
 	r.mu.Unlock()
 }
 
@@ -690,6 +703,17 @@ func TestTransportAndHandler(t *testing.T) {
 		t.Fatalf("client over: %v", err)
 	}
 	sendAsServer(t, server, r)
+	// A transport of the program cannot limit the time of one exchange:
+	// a call that asks for it fails before anything is sent.
+	r.mu.Lock()
+	before := r.messages
+	r.mu.Unlock()
+	err = server.SendWith(ctx, &kmipkit.QueryRequest{}, new(kmipkit.QueryResponse),
+		&kmipkit.CallOptions{ExchangeTimeout: time.Second})
+	expect(t, err != nil && strings.Contains(err.Error(), "cannot limit"), fmt.Sprint("exchange timeout: ", err))
+	r.mu.Lock()
+	expect(t, r.messages == before, "nothing sent")
+	r.mu.Unlock()
 	server.Close()
 	expect(t, transport.closed == 1, "closed once")
 

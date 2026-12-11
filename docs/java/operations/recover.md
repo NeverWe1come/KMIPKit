@@ -60,9 +60,10 @@ static void recoverSlowly(Client client, String key) throws InterruptedException
 }
 ```
 
-For a server that only answers when it has finished, make the client with a
-longer `timeout` ([settings](../settings.md#timeouts)): it is said for the
-connection, not for one request.
+For a server that only answers when it has finished, give the call a longer
+limit of its own, `new Call().exchangeTimeout(...)`. Each read still waits
+the `timeout` of the options at most ([settings](../settings.md#timeouts)):
+that one is said for the connection, not for one request.
 
 <!-- generated: reference -->
 

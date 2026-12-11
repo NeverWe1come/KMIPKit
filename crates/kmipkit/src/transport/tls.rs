@@ -891,6 +891,8 @@ pub struct TlsTransport {
     limits: Limits,
     /// [`TlsConfig::exchange_timeout`].
     exchange_timeout: Option<Duration>,
+    /// [`Transport::limit_next_exchange`].
+    next_limit: Option<Option<Duration>>,
 }
 
 impl TlsTransport {
@@ -902,6 +904,7 @@ impl TlsTransport {
             names: Naming::default(),
             limits: config.limits,
             exchange_timeout: config.exchange_timeout,
+            next_limit: None,
         })
     }
 
@@ -1197,11 +1200,11 @@ impl TlsTransport {
     /// One exchange, writing and reading JSON and XML as `naming` says, or
     /// as the transport was told.
     fn exchange_as(&mut self, request: &[u8], naming: Option<&Naming>) -> Result<Received, Error> {
+        // Taken first: it is for this exchange, whatever happens to it.
+        let limit = self.next_limit.take().unwrap_or(self.exchange_timeout);
         let names = naming.unwrap_or(&self.names);
         let request = self.encoding.write(request, &self.limits, names)?;
-        self.stream
-            .get_mut()
-            .set_deadline(deadline(self.exchange_timeout))?;
+        self.stream.get_mut().set_deadline(deadline(limit))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
         lines::wrote(request.len(), self.encoding);
@@ -1234,6 +1237,11 @@ impl Transport for TlsTransport {
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         Some(self)
+    }
+
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        self.next_limit = Some(limit);
+        true
     }
 }
 

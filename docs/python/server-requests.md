@@ -182,6 +182,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `on_put(request)` | a `PutRequest`: `unique_identifier`, `put_function` (`PutFunction.NEW` or `REPLACE`), `replaced_unique_identifier`, `object` (an `Item`), `attributes` | return | raise `Refusal(reason, message)` |
 | `on_notify(request)` | a `NotifyRequest`: `unique_identifier`, `attributes` (the changed ones, with their new values), `deleted_attributes` | return | raise `Refusal` |
 | `on_query(request, version, response)` | a `QueryRequest`, the KMIP version (a `Version`), and the library's answer | return `None`, or another `QueryResponse` ([below](#customising-the-query-answer)) | raise `Refusal` |
+| `on_message(version)` | the KMIP version (a `Version`) of each message the server sends, before the methods above are called for its requests | return | nothing to refuse: an exception is logged, and the serving goes on |
 
 - A method the handler does not define is refused as not supported (*Put*,
   *Notify*) or answered by the library (*Query*, *Discover Versions*).
@@ -407,8 +408,6 @@ Permission Denied keys are not replaced here
   authenticated by TLS when the connection is opened.
 - **Vendor fields in a request the server sends are not kept**
   ([vendors.md](../vendors.md#limits)).
-- **The handler is not told the KMIP version of a *Put* or a *Notify***;
-  only `on_query` receives it.
 - **Tested without a real server.** No server that sends these requests was
   at hand: the tests play the server's part with the library's own client,
   over real TLS on the loopback interface.

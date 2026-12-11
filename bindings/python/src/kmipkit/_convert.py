@@ -250,6 +250,7 @@ def call_to_c(call: Call | None, keep: Keep) -> Any:
     set_field(c, "values_as_given", call.values_as_given, "Call.values_as_given")
     for name in CALL_SETTINGS:
         set_field(c, name, getattr(call, name), f"Call.{name}")
+    set_field(c, "exchange_timeout_ms", call.exchange_timeout_ms, "Call.exchange_timeout_ms")
     if call.extensions:
         what = "Call.extensions"
         handles = [_handle(item, Item, keep, what) for item in _sequence(call.extensions, what)]

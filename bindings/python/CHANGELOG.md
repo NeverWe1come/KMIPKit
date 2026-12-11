@@ -32,6 +32,12 @@ of the package (docs/releases.md).
 
 ### Added
 
+- Links in every version: `Item.link`, `Item.link_tag` and `Item.as_link`.
+- `exchange_timeout_ms` of `Call` and `Batch`: a time limit for one call or
+  batch, instead of the connection's.
+- `Client.remove_credential`: stops sending a credential, such as a ticket
+  after *Logout*.
+- `Handler.on_message`: told the KMIP version of each message the server sends.
 - The probe also looks at what no setting changes, and says what departs
   from KMIP: `ProbeResult.observations`, with `ProbeObservation` and `ProbeVerdict`. Each *Query
   Function*, the operations the server lists against those it has, its

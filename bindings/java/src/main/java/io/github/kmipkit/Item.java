@@ -283,6 +283,81 @@ public final class Item {
         }
     }
 
+    /**
+     * A link read from an attribute ({@link #asLink}).
+     *
+     * @param linkType the <em>Link Type</em> ({@code LinkType})
+     * @param linkedObject the identifier of the object it points to
+     */
+    public record Link(int linkType, String linkedObject) {}
+
+    /**
+     * The tag of the attribute a link of {@code linkType} is in {@code version}:
+     * {@code Tag.LINK} in 2.0 and 2.1, and in 3.0, which has an attribute for
+     * each kind of link, that of its kind ({@code Tag.REPLACEMENT_OBJECT_LINK}...).
+     * What {@link Attributes#first} and {@link Attributes#all} look for, and what Get Attributes takes to
+     * ask for the links (in 2.x every <em>Link</em>: keep those of the type
+     * with {@link #asLink}). Rust: {@code Link::tag}.
+     *
+     * @param linkType the <em>Link Type</em> ({@code LinkType})
+     * @param version the version of KMIP
+     * @return the tag, or 0 for a type 3.0 does not have
+     */
+    public static int linkTag(int linkType, KmipVersion version) {
+        return Native.kmip_link_tag(linkType, java.util.Objects.requireNonNull(version, "version").number());
+    }
+
+    /**
+     * A link to the object {@code linkedObject} as an attribute of
+     * {@code version}: a <em>Link</em> of type {@code linkType} in 2.0 and
+     * 2.1, and in 3.0 the attribute of that kind of link. Rust:
+     * {@code Link::new(link_type, id).to_attribute(version)}.
+     *
+     * @param linkType the <em>Link Type</em> ({@code LinkType})
+     * @param linkedObject the identifier of the object it points to
+     * @param version the version of KMIP
+     * @return the attribute
+     * @throws KmipException for a type 3.0 does not have
+     */
+    public static Item link(int linkType, String linkedObject, KmipVersion version) {
+        java.util.Objects.requireNonNull(linkedObject, "linkedObject");
+        java.util.Objects.requireNonNull(version, "version");
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment made = Native.kmip_item_link(linkType, marshal.cText(linkedObject), version.number());
+            if (made.equals(MemorySegment.NULL)) {
+                throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, String.format(
+                    "no attribute is a link of type 0x%08X in %s", linkType, version));
+            }
+            return owned(made, "the link");
+        }
+    }
+
+    /**
+     * This attribute as a link, whichever version it came in: a
+     * <em>Link</em> of 2.0 and 2.1, or a link attribute of 3.0
+     * (<em>Replacement Object Link</em>...). Empty for any other attribute,
+     * and for the links only 3.0 has (<em>Group Link</em>, <em>Credential
+     * Link</em>...). Rust: {@code Attribute::as_link}.
+     *
+     * @return the link, or empty
+     */
+    public java.util.Optional<Link> asLink() {
+        MemorySegment item = toNative();
+        try {
+            int linkType = Native.kmip_item_link_type(item);
+            if (linkType == 0) {
+                return java.util.Optional.empty();
+            }
+            MemorySegment linked = Native.kmip_item_copy_linked_object(item);
+            if (linked.equals(MemorySegment.NULL)) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(new Link(linkType, Read.ownedText(linked)));
+        } finally {
+            Native.kmip_item_free(item);
+        }
+    }
+
     /** An item the library made for the caller: read, then freed. */
     static Item owned(MemorySegment pointer, String what) {
         if (pointer.equals(MemorySegment.NULL)) {

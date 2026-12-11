@@ -145,7 +145,7 @@ binding finds its own object again.
 | `kmip_trace_function` | The thread that makes the request. With a pool, any thread that uses it, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. |
 | `kmip_completion`, `kmip_batch_completion` | The asynchronous pool's thread, named `kmipkit-async`: one per pool, started by the library. Once per request accepted. | It has been called. |
 | `exchange` and `close` of `kmip_transport` | The thread that uses the client. | `close` has been called. |
-| `on_put`, `on_notify`, `on_query` of `kmip_handler` | The thread inside `kmip_connection_serve`, `kmip_client_serve` or `kmip_respond`. | That call returns. |
+| `on_put`, `on_notify`, `on_query`, `on_message` of `kmip_handler` | The thread inside `kmip_connection_serve`, `kmip_client_serve` or `kmip_respond`. | That call returns. |
 
 What that asks of a binding:
 

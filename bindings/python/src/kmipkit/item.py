@@ -45,7 +45,7 @@ from typing import Any, NoReturn
 
 from . import _ffi, _library
 from ._values import buffer, flag, number, text, wipe
-from .constants import Encoding, ItemType, Tag, Version
+from .constants import Encoding, ItemType, LinkType, Tag, Version
 from .errors import KmipError, check
 
 
@@ -332,6 +332,54 @@ class Item:
             cls.integer(Tag.PROTOCOL_VERSION_MAJOR, version >> 8),
             cls.integer(Tag.PROTOCOL_VERSION_MINOR, version & 0xFF),
         )
+
+    @classmethod
+    def link(cls, link_type: int, linked_object: str, version: int) -> Item:
+        """A link to the object `linked_object` as an attribute of KMIP
+        `version`: a *Link* of type `link_type` (`LinkType`) in 2.0 and 2.1,
+        and in 3.0, which has an attribute for each kind of link, the one of
+        that kind (*Replacement Object Link*...). Raises `ValueError` for a
+        type 3.0 does not have."""
+        made = _lib().kmip_item_link(
+            number(link_type, c_uint32, "the link type"),
+            _text(linked_object, "the linked object"),
+            number(version, c_uint32, "the version"),
+        )
+        if not made:
+            raise ValueError(f"no attribute is a link of type {link_type:#x} in {version:#x}")
+        return cls._own(made, "a link")
+
+    @staticmethod
+    def link_tag(link_type: int, version: int) -> int:
+        """The tag of the attribute a link of `link_type` is in KMIP
+        `version`: `Tag.LINK` in 2.0 and 2.1, and in 3.0 the one of its kind
+        (`Tag.REPLACEMENT_OBJECT_LINK`...). What `Attributes.get` looks
+        for, and what Get Attributes takes to ask for the links (in 2.x
+        every *Link*: keep those of the type with `as_link`). 0 for a type
+        3.0 does not have."""
+        found: int = _lib().kmip_link_tag(
+            number(link_type, c_uint32, "the link type"), number(version, c_uint32, "the version")
+        )
+        try:
+            return Tag(found)
+        except ValueError:
+            return found
+
+    def as_link(self) -> tuple[int, str] | None:
+        """This attribute as a link, whichever version it came in: its type
+        (`LinkType`) and the identifier of the object it points to. None for
+        any other attribute, and for the links only 3.0 has (*Group Link*,
+        *Credential Link*...)."""
+        found = _lib().kmip_item_link_type(self._handle)
+        if not found:
+            return None
+        linked = _take_string(_lib().kmip_item_copy_linked_object(self._handle))
+        if linked is None:
+            return None
+        try:
+            return LinkType(found), linked
+        except ValueError:
+            return found, linked
 
     @classmethod
     def decode(

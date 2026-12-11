@@ -22,6 +22,7 @@
 
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::time::Duration;
 
 use openssl::ssl::SslStream;
 
@@ -53,6 +54,8 @@ pub struct HttpsTransport {
     names: Naming,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<super::tls::Socket>>,
+    /// [`Transport::limit_next_exchange`].
+    next_limit: Option<Option<Duration>>,
 }
 
 impl HttpsTransport {
@@ -61,6 +64,7 @@ impl HttpsTransport {
     pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<HttpsTransport, Error> {
         Ok(HttpsTransport {
             stream: Some(config.open(host, port)?),
+            next_limit: None,
             host: host.to_string(),
             port,
             config: config.clone(),
@@ -147,6 +151,11 @@ impl Transport for HttpsTransport {
         Some(self.encoding)
     }
 
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        self.next_limit = Some(limit);
+        true
+    }
+
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let received = self.exchange_keeping_text(request)?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));
@@ -166,6 +175,11 @@ impl HttpsTransport {
     /// One exchange, writing and reading JSON and XML as `naming` says, or
     /// as the transport was told.
     fn exchange_as(&mut self, request: &[u8], naming: Option<&Naming>) -> Result<Received, Error> {
+        // Taken first: it is for this exchange, whatever happens to it.
+        let limit = self
+            .next_limit
+            .take()
+            .unwrap_or(self.config.time_for_exchange());
         let names = naming.unwrap_or(&self.names);
         let limits = self.config.response_limits();
         let body = self.encoding.write(request, &limits, names)?;
@@ -175,7 +189,7 @@ impl HttpsTransport {
             None => self.config.open(&self.host, self.port)?,
         };
         // The connection is dropped, and so closed, if this fails.
-        let deadline = super::tls::deadline(self.config.time_for_exchange());
+        let deadline = super::tls::deadline(limit);
         stream.get_mut().set_deadline(deadline)?;
         stream.write_all(head.as_bytes())?;
         stream.write_all(&body)?;

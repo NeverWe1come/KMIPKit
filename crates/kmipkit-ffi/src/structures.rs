@@ -17,12 +17,12 @@ use std::sync::Mutex;
 
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{
-    CryptographicDomainParameters, CryptographicParameters, Name, RevocationReason,
+    Attribute, CryptographicDomainParameters, CryptographicParameters, Link, Name, RevocationReason,
 };
 use kmipkit::protocol::objects::{Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject};
 use kmipkit::protocol::operations::{AttributeReference, ProtocolVersion};
-use kmipkit::protocol::{Enumerated, Item};
-use kmipkit::spec::{Enumeration, Tag};
+use kmipkit::protocol::{Enumerated, Identifier, Item};
+use kmipkit::spec::{Enumeration, LinkType, Tag};
 use kmipkit::ttlv::{TagId, Ttlv, Value};
 use kmipkit::vendors::cosmian;
 
@@ -116,6 +116,93 @@ pub unsafe extern "C" fn kmip_item_attribute_reference(attribute_tag: u32) -> *m
                 .ok()
                 .map(give)
         })
+    })
+}
+
+/// The tag of the attribute a link of `link_type` (`KMIP_LINK_TYPE_*`) is in
+/// KMIP `version` (`KMIP_VERSION_*`): `KMIP_TAG_LINK` in 2.0 and 2.1, and in
+/// 3.0, which has an attribute for each kind of link, that of its kind
+/// (`KMIP_TAG_REPLACEMENT_OBJECT_LINK`...). What `kmip_attributes_get`
+/// looks for, and what `kmip_item_attribute_reference` takes to ask for
+/// the links with *Get Attributes* (in 2.x, every *Link*: keep those of
+/// the type with `kmip_item_link_type`). 0 for a type 3.0 does not have, or
+/// an unknown version.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_link_tag(link_type: u32, version: u32) -> u32 {
+    guard_value(0, || {
+        let Ok(version) = crate::client::version(version) else {
+            return 0;
+        };
+        Link::tag(Enumerated::<LinkType>::from_value(link_type), version)
+            .map_or(0, |tag| tag.value())
+    })
+}
+
+/// A link to the object `linked_object` as an attribute of KMIP `version`
+/// (`KMIP_VERSION_*`), for `kmip_attributes_add_item`: a *Link* of type
+/// `link_type` (`KMIP_LINK_TYPE_*`) in 2.0 and 2.1, and in 3.0 the attribute
+/// of that kind of link. Null if 3.0 has no attribute for the type, or an
+/// argument is not valid.
+///
+/// # Safety
+/// `linked_object` is C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_link(
+    link_type: u32,
+    linked_object: *const c_char,
+    version: u32,
+) -> *mut kmip_item {
+    guard_pointer(|| {
+        let version = crate::client::version(version).ok()?;
+        let link_type = LinkType::from_value(link_type)?;
+        // SAFETY: the caller's promise.
+        let linked_object = unsafe { memory::text(linked_object) }.ok()??;
+        let link = Link::new(link_type, linked_object.as_str());
+        let attribute = link.to_attribute(version).ok()?;
+        attribute.encode(version).ok().map(give)
+    })
+}
+
+/// The link an attribute says, whichever version it came in.
+fn link_of(item: &Ttlv) -> Option<Link> {
+    Version::ALL
+        .into_iter()
+        .rev()
+        .find_map(|version| Attribute::decode(item, version).ok())
+        .and_then(|attribute| attribute.as_link())
+}
+
+/// The *Link Type* (`KMIP_LINK_TYPE_*`) of an attribute that is a link: a
+/// *Link* of 2.0 and 2.1, or a link attribute of 3.0 (*Replacement Object
+/// Link*...), read the same. 0 for any other attribute, for null, and for
+/// the links only 3.0 has (*Group Link*, *Credential Link*...).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_link_type(attribute: *const kmip_item) -> u32 {
+    guard_value(0, || {
+        // SAFETY: null or an item of the caller (kmipkit.h).
+        let Some(item) = (unsafe { attribute.as_ref() }) else {
+            return 0;
+        };
+        link_of(item).map_or(0, |link| link.link_type.value())
+    })
+}
+
+/// The identifier of the object an attribute that is a link points to (as
+/// `kmip_item_link_type` reads it), for the caller to free with
+/// `kmip_string_free`; null if it is not such a link.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_copy_linked_object(attribute: *const kmip_item) -> *mut c_char {
+    guard_value(ptr::null_mut(), || {
+        // SAFETY: null or an item of the caller (kmipkit.h).
+        let Some(item) = (unsafe { attribute.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        match link_of(item).map(|link| link.linked_object) {
+            Some(Identifier::Id(id) | Identifier::Reference(id) | Identifier::Name(id)) => {
+                memory::owned_text(&id)
+            }
+            _ => ptr::null_mut(),
+        }
     })
 }
 

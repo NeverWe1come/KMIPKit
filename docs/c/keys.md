@@ -280,6 +280,42 @@ kmip_item_free(length);
 `kmip_get_attribute_list` returns only which attributes the object has,
 as *Attribute References*.
 
+**Links.** A link to another object is a *Link* attribute in KMIP 2.0 and
+2.1, with a *Link Type*; KMIP 3.0 has an attribute for each kind of link
+instead (*Replacement Object Link*...). `kmip_link_tag(link_type, version)`
+is the tag the link is in a version: what to ask for and to look for.
+`kmip_item_link` makes the attribute of a link for a version, and
+`kmip_item_link_type` and `kmip_item_copy_linked_object` read one in
+either form:
+
+```c
+uint32_t version = kmip_client_version(client);
+uint32_t tag = kmip_link_tag(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, version);
+kmip_item *reference = kmip_item_attribute_reference(tag);
+const kmip_item *const references[] = {reference};
+kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+request.unique_identifier.text = key;
+request.attribute_references.items = references;
+request.attribute_references.count = 1;
+kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+if (kmip_get_attributes(client, &request, &read, &error) == KMIP_STATUS_OK) {
+    /* In 2.x every link is a Link: keep those of the type wanted. */
+    for (size_t i = 0; i < kmip_attributes_count(read.attributes); i++) {
+        const kmip_item *link = kmip_attributes_at(read.attributes, i);
+        if (kmip_item_link_type(link) == KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK) {
+            char *replacement = kmip_item_copy_linked_object(link);
+            printf("replaced by %s\n", replacement);
+            kmip_string_free(replacement);
+        }
+    }
+}
+kmip_response_free(&read);
+kmip_item_free(reference);
+```
+
+To add a link, `kmip_attributes_add_item(attributes, kmip_item_link(type,
+id, version))`.
+
 **Change.** Each of these takes the attribute as one item:
 
 | Operation | Function | Fields |

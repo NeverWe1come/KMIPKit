@@ -34,18 +34,12 @@ tells a server that does not answer from one that answers with an error: the
 first is a problem of the network or the machine, and the second is not.
 
 ```python
-import dataclasses
-
-from kmipkit import Client, KmipError, Options, ServerError
+from kmipkit import Call, Client, KmipError, ServerError
 
 
-def health(settings: Options) -> str:
-    quick = dataclasses.replace(
-        settings, timeout_ms=2_000, connect_timeout_ms=2_000, exchange_timeout_ms=2_000
-    )
+def health(connection: Client) -> str:
     try:
-        with Client(quick) as probe:
-            probe.ping()
+        connection.ping(call=Call(exchange_timeout_ms=2_000))  # this call only
     except ServerError as refused:
         # It is alive: it read the request and said no.
         return f"answers, with an error: {refused.message}"
@@ -54,11 +48,13 @@ def health(settings: Options) -> str:
     return "ok"
 
 
-print(health(options))
+print(health(client))
 ```
 
-The time limits belong to the connection, so the check has a client of its
-own.
+The limit covers sending the request and reading the answer. Opening a lost
+connection again has the limits of the connection (`connect_timeout_ms`). A
+client over a transport of the program's own (`Client.over`) cannot limit
+one exchange: the call fails before anything is sent.
 
 <!-- generated: reference -->
 

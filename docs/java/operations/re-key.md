@@ -50,17 +50,14 @@ static String prepareNext(Client client, String key) {
 
 /** The key that replaced this one, or empty if it is the last. */
 static Optional<String> replacement(Client client, String oldKey) {
-    // A link is a structure in KMIP 2.x, and an attribute for each kind in 3.0.
-    boolean linkForEachKind = client.version() == KmipVersion.V3_0;
-    Attributes read = client.getAttributes(oldKey)
-        .attribute(linkForEachKind ? Tag.REPLACEMENT_OBJECT_LINK : Tag.LINK)
-        .send().attributes();
-    if (linkForEachKind) {
-        return Optional.ofNullable(read.first(Tag.REPLACEMENT_OBJECT_LINK)).map(Item::textValue);
-    }
-    return read.all(Tag.LINK).stream()
-        .filter(link -> link.child(Tag.LINK_TYPE).enumerationValue() == LinkType.REPLACEMENT_OBJECT_LINK)
-        .map(link -> link.child(Tag.LINKED_OBJECT_IDENTIFIER).textValue())
+    // Link in KMIP 2.x, Replacement Object Link in 3.0.
+    int tag = Item.linkTag(LinkType.REPLACEMENT_OBJECT_LINK, client.version());
+    Attributes read = client.getAttributes(oldKey).attribute(tag).send().attributes();
+    // In 2.x, a Link may be of another type.
+    return read.all(tag).stream()
+        .flatMap(attribute -> attribute.asLink().stream())
+        .filter(link -> link.linkType() == LinkType.REPLACEMENT_OBJECT_LINK)
+        .map(Item.Link::linkedObject)
         .findFirst();
 }
 ```

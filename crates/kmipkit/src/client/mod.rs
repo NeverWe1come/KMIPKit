@@ -1473,6 +1473,16 @@ impl Client {
         self.core.credentials.push(credential);
     }
 
+    /// Stops sending `credential`: every credential equal to it that was
+    /// added, or given to the builder, is removed. Returns whether there
+    /// was one. For a ticket of *Login* after *Logout*, or a credential
+    /// that changed.
+    pub fn remove_credential(&mut self, credential: &Credential) -> bool {
+        let before = self.core.credentials.len();
+        self.core.credentials.retain(|kept| kept != credential);
+        self.core.credentials.len() != before
+    }
+
     /// Says which product the server is, so that a request using something
     /// its version does not have fails with [`Error::NotInProduct`] instead
     /// of being sent. May be called several times; a product without a
@@ -1629,7 +1639,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
         let message = self.core.message(request, true, options)?;
-        let (response, _raw) = self.round_trip(&message, &options.settings)?;
+        let (response, _raw) = self.round_trip(&message, &options.settings, options.timeout)?;
         self.core
             .payload::<O>(&message, &response, &options.settings)
     }
@@ -1676,7 +1686,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         let message = self.core.message(request, authenticated, options)?;
-        let (response, raw) = self.round_trip(&message, &options.settings)?;
+        let (response, raw) = self.round_trip(&message, &options.settings, options.timeout)?;
         self.core
             .answer::<O>(&message, &response, &raw, &options.settings)
     }
@@ -1690,13 +1700,14 @@ impl Client {
         &mut self,
         message: &RequestMessage,
         settings: &Settings,
+        limit: Option<Option<Duration>>,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
         let received = {
             // What the transport logs is about this call.
             let _scope = self.core.scope().1;
-            self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
+            self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref(), limit)
         }
         .map_err(|error| self.core.lifted(error, settings))?;
         self.core.incoming(received, outgoing.started, settings)
@@ -1714,10 +1725,11 @@ impl Client {
         request: &[u8],
         repeatable: bool,
         naming: Option<&Naming>,
+        limit: Option<Option<Duration>>,
     ) -> Result<transport::Received, transport::Error> {
         let mut failures = 0;
         loop {
-            let (error, sent) = match self.carry_once(request, naming) {
+            let (error, sent) = match self.carry_once(request, naming, limit) {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
@@ -1741,6 +1753,7 @@ impl Client {
         &mut self,
         request: &[u8],
         naming: Option<&Naming>,
+        limit: Option<Option<Duration>>,
     ) -> Result<transport::Received, (transport::Error, bool)> {
         let mut transport = match self.transport.take() {
             Some(transport) => transport,
@@ -1755,6 +1768,17 @@ impl Client {
                 connector.open().map_err(|error| (error, false))?
             }
         };
+        if let Some(limit) = limit
+            && !transport.limit_next_exchange(limit)
+        {
+            self.transport = Some(transport);
+            return Err((
+                transport::Error::Configuration(
+                    "this transport cannot limit the time of one exchange (Call::timeout)".into(),
+                ),
+                false,
+            ));
+        }
         let exchanged = match naming {
             Some(naming) => transport.exchange_naming(request, naming),
             None => transport.exchange_keeping_text(request),

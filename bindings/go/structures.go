@@ -316,3 +316,58 @@ func ownedByC(item *C.kmip_item) *Item {
 	defer C.kmip_item_free(item)
 	return getItem(item)
 }
+
+// LinkTag is the tag of the attribute a link of linkType is in version:
+// TagLink in 2.0 and 2.1, and in 3.0, which has an attribute for each kind
+// of link, that of its kind (TagReplacementObjectLink...). What
+// Attributes.Get looks for, and the AttributeReference to ask for the links
+// with Get Attributes (in 2.x every Link: keep those of the type with
+// Item.Link). 0 for a type 3.0 does not have.
+//
+// Rust: `Link::tag`.
+func LinkTag(linkType LinkType, version Version) Tag {
+	return Tag(C.kmip_link_tag(C.uint32_t(linkType), C.uint32_t(version)))
+}
+
+// LinkAttribute is a link to the object linkedObject as an attribute of
+// version, for Attributes.Add: a Link of type linkType in 2.0 and 2.1, and
+// in 3.0 the attribute of that kind of link. It fails for a type 3.0 does
+// not have.
+//
+// Rust: `Link::new(link_type, id).to_attribute(version)`.
+func LinkAttribute(linkType LinkType, linkedObject string, version Version) (*Item, error) {
+	a := newArena()
+	defer a.free()
+	item := ownedByC(C.kmip_item_link(C.uint32_t(linkType), a.text(linkedObject), C.uint32_t(version)))
+	if item == nil {
+		return nil, argumentError("no attribute is a link of type %v in KMIP %v", linkType, version)
+	}
+	return item, nil
+}
+
+// Link reads an attribute that is a link, whichever version it came in: a
+// Link of 2.0 and 2.1, or a link attribute of 3.0 (Replacement Object
+// Link...). ok is false for any other attribute and for the links only 3.0
+// has (Group Link, Credential Link...).
+//
+// Rust: `Attribute::as_link`.
+func (i *Item) Link() (linkType LinkType, linkedObject string, ok bool) {
+	if i == nil {
+		return 0, "", false
+	}
+	a := newArena()
+	defer a.free()
+	item := a.item(i)
+	if a.err != nil {
+		return 0, "", false
+	}
+	linkType = LinkType(C.kmip_item_link_type(item))
+	if linkType == 0 {
+		return 0, "", false
+	}
+	text := C.kmip_item_copy_linked_object(item)
+	if text == nil {
+		return 0, "", false
+	}
+	return linkType, takeText(text), true
+}

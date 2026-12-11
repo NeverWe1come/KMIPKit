@@ -115,6 +115,7 @@ request while diagnosing ([diagnostics](diagnostics.md#an-answer-that-cannot-be-
 |---|---|
 | `client.set_settings(s)` | The settings of the connection from now on, over those it had; a call still comes first. `client.settings()` gives what the connection has, its profile's included. |
 | `client.add_credential(c)` | A credential sent with every request from now on. |
+| `client.remove_credential(&c)` | Stops sending a credential equal to `c`, added or given to the builder; whether there was one. |
 | `client.add_vendor(product)` | Which product the server is, with the same effect as `ClientBuilder::vendor`, JSON and XML names included ([vendors](vendors.md#declaring-the-servers-product)). |
 | `client.set_unreadable_attributes(..)` | The same as the builder's `unreadable_attributes`. |
 | `client.set_trace(function)` | Who is told about every exchange from now on ([diagnostics](diagnostics.md#tracing-every-exchange)). |

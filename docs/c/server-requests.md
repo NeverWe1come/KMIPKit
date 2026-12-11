@@ -210,10 +210,13 @@ test's.
 
 ### The handler
 
-A `kmip_handler` is three functions and a `user` pointer given to each.
+A `kmip_handler` is four functions and a `user` pointer given to each.
 It starts from `KMIP_HANDLER_INIT`, which sets its `size`, as every
 structure does. A function that is null is answered by the library: *Put* and *Notify*
 are refused as not supported, *Query* gets the library's own answer.
+The fourth, `on_message`, answers nothing: it is told the KMIP version
+(`KMIP_VERSION_*`) of each message the server sends, before the other
+functions are called for its requests.
 
 ```c
 static uint32_t on_put(void *user, const kmip_put_request *put, kmip_refusal *refusal)
@@ -238,9 +241,16 @@ static uint32_t on_put(void *user, const kmip_put_request *put, kmip_refusal *re
 | The thread | The functions are called by the thread that is inside `kmip_connection_serve`, one at a time. |
 
 A handler function for *Put* and *Notify* is not told the KMIP version of
-the request, so `kmip_object_key_bytes`, which needs it, is not what to
-use there: the example reads the *Key Material* straight from the item
-with `kmip_item_find`.
+the request. `on_message` is: keep the version it receives in `user` for
+`kmip_object_key_bytes`, which needs it, or read the *Key Material*
+straight from the item with `kmip_item_find`, as the example does.
+
+```c
+static void on_message(void *user, uint32_t version)
+{
+    *(uint32_t *)user = version; /* the version of the requests that follow */
+}
+```
 
 ### What the listener accepts
 

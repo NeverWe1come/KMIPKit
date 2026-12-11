@@ -366,7 +366,8 @@ final class Structs {
         JAVA_INT.withName("text_reading"),
         JAVA_INT.withName("unreadable_attributes"),
         JAVA_LONG.withName("keep_unread_answer"),
-        JAVA_INT.withName("identifier_check"));
+        JAVA_INT.withName("identifier_check"),
+        JAVA_LONG.withName("exchange_timeout_ms"));
 
     /**
      * What to do with what a server sends. Each function returns 0 to accept
@@ -378,7 +379,8 @@ final class Structs {
         ADDRESS.withName("user"),
         ADDRESS.withName("on_put"),
         ADDRESS.withName("on_notify"),
-        ADDRESS.withName("on_query"));
+        ADDRESS.withName("on_query"),
+        ADDRESS.withName("on_message"));
 
     /**
      * Where servers connect to: what {@code kmip_listener_bind} needs to know.

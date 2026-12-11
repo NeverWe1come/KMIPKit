@@ -42,7 +42,7 @@ kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_clie
 
 /* Fills handler with the handler of handle, with the functions asked for. */
 void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
-                        int on_query);
+                        int on_query, int on_message);
 
 /* kmip_log_set with the function that gives each line to Go's goLog; with
  * KMIP_LOG_OFF, no function. */
@@ -63,6 +63,7 @@ uint32_t kmipkit_go_on_notify(void *user, const kmip_notify_request *request,
                               kmip_refusal *refusal);
 uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint32_t version,
                              kmip_query_response *response, kmip_refusal *refusal);
+void kmipkit_go_on_message(void *user, uint32_t version);
 
 #ifndef KMIP_NO_ASYNC
 /* kmip_async_send_with, kmip_async_send_raw, kmip_async_batch_send and kmip_async_retire,

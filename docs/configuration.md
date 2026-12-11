@@ -56,6 +56,14 @@ How to use each is in each language's connecting page:
 | `.exchange_timeout(Some(d))` / `None` | 120 seconds (`DEFAULT_EXCHANGE_TIMEOUT`, four times `timeout`'s default) | How long one exchange may take in all: writing the request and reading the whole response. When it passes, the call fails with kind `Timeout`, the connection is closed, and `retry` decides as after any timeout. Opening the connection is not part of it. By default a server that answers a few bytes at a time, each within `timeout`, cannot hold a call for longer. | An operation known to take longer on that server (a larger bound, or `None`: no bound beyond `timeout`), or a call that must end sooner. |
 | `.pool_wait(Some(d))` / `None` | `None`: for as long as it takes | How long `pool.get()` waits when every connection is in use, before failing with `Error::PoolTimeout`. | A request should fail instead of queueing behind the others. |
 
+One call can have its own `exchange_timeout`, instead of the connection's:
+`Call::timeout` and `Batch::timeout` in Rust, `exchange_timeout_ms` of
+`kmip_call` in C, `Call.exchangeTimeout` in Java, `Call.exchange_timeout_ms`
+in Python and `CallOptions.ExchangeTimeout` in Go. For a health check that
+must end in two seconds on a client whose other calls may take minutes, or
+for one slow operation. A transport of the program's own cannot limit one
+exchange: a call that asks for it fails before it is sent.
+
 In Rust the three timeouts are also settings of `TlsConfig`, for a
 transport used on its own; which one counts on a builder is in
 [Rust settings](rust/settings.md#tls-settings-and-the-builder)

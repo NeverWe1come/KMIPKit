@@ -88,9 +88,20 @@ pub trait AsyncTransport: Send {
     fn encoding(&self) -> Option<Encoding> {
         None
     }
+
+    /// What [`Transport::limit_next_exchange`](super::Transport::limit_next_exchange)
+    /// is for the synchronous client. The default cannot.
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        let _ = limit;
+        false
+    }
 }
 
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        (**self).limit_next_exchange(limit)
+    }
+
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         (**self).exchange_keeping_text(request)
     }
@@ -278,6 +289,8 @@ pub struct AsyncTlsTransport {
     timeout: Option<Duration>,
     /// [`TlsConfig::exchange_timeout`].
     exchange_timeout: Option<Duration>,
+    /// [`AsyncTransport::limit_next_exchange`].
+    next_limit: Option<Option<Duration>>,
 }
 
 impl AsyncTlsTransport {
@@ -294,6 +307,7 @@ impl AsyncTlsTransport {
             limits: config.response_limits(),
             timeout: config.time_allowed(),
             exchange_timeout: config.time_for_exchange(),
+            next_limit: None,
         })
     }
 
@@ -332,11 +346,13 @@ impl AsyncTlsTransport {
         request: &[u8],
         naming: Option<&Naming>,
     ) -> Result<Received, Error> {
+        // Taken first: it is for this exchange, whatever happens to it.
+        let limit = self.next_limit.take().unwrap_or(self.exchange_timeout);
         let names = naming.unwrap_or(&self.names);
         let request = self.encoding.write(request, &self.limits, names)?;
         let (stream, encoding, limits, timeout) =
             (&mut self.stream, self.encoding, &self.limits, self.timeout);
-        let response = before(deadline(self.exchange_timeout), async {
+        let response = before(deadline(limit), async {
             write(stream, &[&request], timeout).await?;
             lines::wrote(request.len(), encoding);
             read_message(stream, encoding, limits, timeout).await
@@ -351,6 +367,11 @@ impl AsyncTlsTransport {
 impl AsyncTransport for AsyncTlsTransport {
     fn encoding(&self) -> Option<Encoding> {
         Some(self.encoding)
+    }
+
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        self.next_limit = Some(limit);
+        true
     }
 
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
@@ -388,6 +409,8 @@ pub struct AsyncHttpsTransport {
     names: Naming,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<TcpStream>>,
+    /// [`AsyncTransport::limit_next_exchange`].
+    next_limit: Option<Option<Duration>>,
 }
 
 impl AsyncHttpsTransport {
@@ -400,6 +423,7 @@ impl AsyncHttpsTransport {
     ) -> Result<AsyncHttpsTransport, Error> {
         Ok(AsyncHttpsTransport {
             stream: Some(open(host, port, config).await?),
+            next_limit: None,
             host: host.to_string(),
             port,
             config: config.clone(),
@@ -437,6 +461,11 @@ impl AsyncHttpsTransport {
         naming: Option<&Naming>,
     ) -> Result<Received, Error> {
         let names = naming.unwrap_or(&self.names);
+        // Taken first: it is for this exchange, whatever happens to it.
+        let limit = self
+            .next_limit
+            .take()
+            .unwrap_or(self.config.time_for_exchange());
         let limits = self.config.response_limits();
         let timeout = self.config.time_allowed();
         let body: Zeroizing<Vec<u8>> = self.encoding.write(request, &limits, names)?;
@@ -447,7 +476,7 @@ impl AsyncHttpsTransport {
         };
         // If this fails or is given up, the connection is dropped, and so
         // closed.
-        let response = before(deadline(self.config.time_for_exchange()), async {
+        let response = before(deadline(limit), async {
             write(&mut stream, &[head.as_bytes(), &body], timeout).await?;
             lines::posted(&self.path, body.len(), self.encoding);
             read_response(&mut stream, &limits, timeout).await
@@ -470,6 +499,11 @@ impl AsyncHttpsTransport {
 impl AsyncTransport for AsyncHttpsTransport {
     fn encoding(&self) -> Option<Encoding> {
         Some(self.encoding)
+    }
+
+    fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
+        self.next_limit = Some(limit);
+        true
     }
 
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {

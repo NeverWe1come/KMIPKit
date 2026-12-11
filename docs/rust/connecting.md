@@ -354,6 +354,8 @@ let mut client = Client::builder("kms.example.com")
 password, hashed password and ticket. A ticket comes from the server
 (`client.login().send()?.ticket`) and is added to a client that is already
 connected with `client.add_credential(Credential::Ticket(ticket))`.
+`client.remove_credential(&credential)` stops sending it, for example after
+*Logout* ([Login](operations/login.md)).
 
 Passwords are held in `Secret`s: erased from memory when dropped and never
 shown by `{:?}`, in previews or in traces.
@@ -401,6 +403,20 @@ its connection again when it is lost, and sends again only the requests
 that only read. The rules are in [connections.md](../connections.md); the
 settings in [settings](settings.md) and, with when to change each, in
 [configuration.md](../configuration.md).
+
+One call can have a time limit of its own, instead of the connection's
+`exchange_timeout`; a batch too (`Batch::timeout`):
+
+```rust
+use std::time::Duration;
+
+client.ping().timeout(Some(Duration::from_secs(2))).send()?;
+```
+
+When it passes the call fails with kind `Timeout` and the connection is
+closed; the server may still do what was asked. A transport of the program's
+own cannot limit one exchange (`Transport::limit_next_exchange`): the call
+fails before it is sent.
 
 Connecting is tried once. A program started with its server, or one that
 connects while the server restarts, says how long to keep trying

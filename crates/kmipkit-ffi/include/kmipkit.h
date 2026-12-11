@@ -1188,6 +1188,42 @@ kmip_item *kmip_item_revocation_reason(uint32_t code, const char *message);
 kmip_item *kmip_item_attribute_reference(uint32_t attribute_tag);
 
 /**
+ * The tag of the attribute a link of `link_type` (`KMIP_LINK_TYPE_*`) is in
+ * KMIP `version` (`KMIP_VERSION_*`): `KMIP_TAG_LINK` in 2.0 and 2.1, and in
+ * 3.0, which has an attribute for each kind of link, that of its kind
+ * (`KMIP_TAG_REPLACEMENT_OBJECT_LINK`...). What `kmip_attributes_get`
+ * looks for, and what `kmip_item_attribute_reference` takes to ask for
+ * the links with *Get Attributes* (in 2.x, every *Link*: keep those of
+ * the type with `kmip_item_link_type`). 0 for a type 3.0 does not have, or
+ * an unknown version.
+ */
+uint32_t kmip_link_tag(uint32_t link_type, uint32_t version);
+
+/**
+ * A link to the object `linked_object` as an attribute of KMIP `version`
+ * (`KMIP_VERSION_*`), for `kmip_attributes_add_item`: a *Link* of type
+ * `link_type` (`KMIP_LINK_TYPE_*`) in 2.0 and 2.1, and in 3.0 the attribute
+ * of that kind of link. Null if 3.0 has no attribute for the type, or an
+ * argument is not valid.
+ */
+kmip_item *kmip_item_link(uint32_t link_type, const char *linked_object, uint32_t version);
+
+/**
+ * The *Link Type* (`KMIP_LINK_TYPE_*`) of an attribute that is a link: a
+ * *Link* of 2.0 and 2.1, or a link attribute of 3.0 (*Replacement Object
+ * Link*...), read the same. 0 for any other attribute, for null, and for
+ * the links only 3.0 has (*Group Link*, *Credential Link*...).
+ */
+uint32_t kmip_item_link_type(const kmip_item *attribute);
+
+/**
+ * The identifier of the object an attribute that is a link points to (as
+ * `kmip_item_link_type` reads it), for the caller to free with
+ * `kmip_string_free`; null if it is not such a link.
+ */
+char *kmip_item_copy_linked_object(const kmip_item *attribute);
+
+/**
  * The *Object Type* (`KMIP_OBJECT_TYPE_*`) of a managed object built as
  * an item (`kmip_item_symmetric_key`, `kmip_item_certificate`...), read
  * from its tag: what `object_type` of `kmip_register_request` must say for
@@ -2651,6 +2687,18 @@ kmip_status kmip_client_add_credential(
     kmip_error **error);
 
 /**
+ * Stops sending a credential added with `kmip_client_add_credential` or
+ * given in `kmip_options`: every one equal to `credential` is removed.
+ * `removed`, if not null, receives whether there was one. For the ticket of
+ * a *Login* after *Logout*, or a credential that changed.
+ */
+kmip_status kmip_client_remove_credential(
+    kmip_client *client,
+    const kmip_item *credential,
+    bool *removed,
+    kmip_error **error);
+
+/**
  * Tells the client one more product the server is, so that a request
  * using something its version does not have fails without being sent.
  * It also gives the names the product uses in JSON and XML: from now on
@@ -2941,6 +2989,14 @@ typedef struct kmip_call {
      * object the request named. 0: what the connection says.
      */
     uint32_t identifier_check;
+    /**
+     * The longest the exchange of this call may take, in milliseconds,
+     * instead of `kmip_options.exchange_timeout_ms`: 0, what the
+     * connection says; negative, no limit. When it passes the call fails
+     * with `KMIP_STATUS_TIMEOUT` and the connection is closed; the server
+     * may still do what was asked.
+     */
+    int64_t exchange_timeout_ms;
 } kmip_call;
 
 /** A `kmip_call` with nothing set. */
@@ -3403,6 +3459,13 @@ typedef struct kmip_handler {
      * library's answer.
      */
     uint32_t (*on_query)(void *, const kmip_query_request *, uint32_t, kmip_query_response *, kmip_refusal *);
+    /**
+     * Called with the version of KMIP (`KMIP_VERSION_*`) of each message
+     * the server sends, before the functions above are called for its
+     * requests: what they receive is written in that version. Null: not
+     * told.
+     */
+    void (*on_message)(void *, uint32_t);
 } kmip_handler;
 
 /** A `kmip_handler` with nothing set. */

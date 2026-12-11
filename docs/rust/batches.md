@@ -87,6 +87,9 @@ where the server can.
 - **The raw message.** `results.raw_ttlv()` (or `raw_json`, `raw_xml`) is
   the response message as it arrived, readable even when no request
   succeeded.
+- **Time limit.** `client.batch().timeout(Some(d))` limits the exchange of
+  the batch instead of the connection's `exchange_timeout`, as
+  `Call::timeout` does for one request.
 - **Settings of the message.** A batch takes the settings of a call
   (`client.batch().mask_names(MaskNames::Number)`), before those of the
   connection and its profile; the settings of the calls put in it are not

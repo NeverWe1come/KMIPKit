@@ -35,6 +35,7 @@ public final class Handler {
     private static final long ON_PUT = Layouts.offset(Structs.KMIP_HANDLER, "on_put");
     private static final long ON_NOTIFY = Layouts.offset(Structs.KMIP_HANDLER, "on_notify");
     private static final long ON_QUERY = Layouts.offset(Structs.KMIP_HANDLER, "on_query");
+    private static final long ON_MESSAGE = Layouts.offset(Structs.KMIP_HANDLER, "on_message");
 
     /** What answers a Query. */
     @FunctionalInterface
@@ -53,6 +54,7 @@ public final class Handler {
     private volatile Consumer<PutRequest> onPut;
     private volatile Consumer<NotifyRequest> onNotify;
     private volatile OnQuery onQuery;
+    private volatile Consumer<KmipVersion> onMessage;
 
     /** A handler that sets nothing: the library's answers. */
     public Handler() {}
@@ -91,6 +93,20 @@ public final class Handler {
         return this;
     }
 
+    /**
+     * What to do when a message arrives: told its version of KMIP before the
+     * functions above are called for its requests, which receive what is
+     * written in that version. What it throws is logged, at {@code ERROR},
+     * and does not stop the serving.
+     *
+     * @param onMessage the function
+     * @return this handler
+     */
+    public Handler onMessage(Consumer<KmipVersion> onMessage) {
+        this.onMessage = onMessage;
+        return this;
+    }
+
     /** A call of the library that serves with a {@code kmip_handler}: its status. */
     interface Serving {
         int call(MemorySegment handler, MemorySegment how, MemorySegment error);
@@ -124,6 +140,7 @@ public final class Handler {
             handler.set(ADDRESS, ON_PUT, onPut == null ? MemorySegment.NULL : Upcalls.Handlers.PUT);
             handler.set(ADDRESS, ON_NOTIFY, onNotify == null ? MemorySegment.NULL : Upcalls.Handlers.NOTIFY);
             handler.set(ADDRESS, ON_QUERY, onQuery == null ? MemorySegment.NULL : Upcalls.Handlers.QUERY);
+            handler.set(ADDRESS, ON_MESSAGE, onMessage == null ? MemorySegment.NULL : Upcalls.Handlers.MESSAGE);
             return use.run(marshal, handler);
         } finally {
             Upcalls.unregister(user);
@@ -171,6 +188,15 @@ public final class Handler {
                     given.write(answered, structure);
                 }
             });
+        }
+
+        void message(int version) {
+            Consumer<KmipVersion> function = handler.onMessage;
+            try {
+                function.accept(KmipVersion.of(version));
+            } catch (Throwable failure) {
+                LOGGER.log(System.Logger.Level.ERROR, "onMessage failed", failure);
+            }
         }
 
         void release() {

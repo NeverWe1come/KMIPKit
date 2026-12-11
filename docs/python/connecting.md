@@ -497,7 +497,13 @@ with Client(options) as client:
         Item.structure(Tag.CREDENTIAL_VALUE, Item.text(Tag.DEVICE_SERIAL_NUMBER, "SN-0042")),
     )
     client.add_credential(device)
+    # Stop sending it: True if there was one.
+    client.remove_credential(device)
 ```
+
+`remove_credential` removes every credential equal to the one given, added
+this way or given in the options. A program does this with the ticket of a
+*Login* after its *Logout*.
 
 `username` and `password` make a *Username and Password* credential sent in
 the header of every request, besides the client certificate (most servers

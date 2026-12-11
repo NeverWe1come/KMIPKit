@@ -5,6 +5,7 @@ mod pool;
 pub use pool::{Pool, PooledClient};
 
 use std::fmt;
+use std::time::Duration;
 
 #[cfg(doc)]
 use super::Retry;
@@ -139,6 +140,16 @@ impl Client {
         self.core.credentials.push(credential);
     }
 
+    /// Stops sending `credential`: every credential equal to it that was
+    /// added, or given to the builder, is removed. Returns whether there
+    /// was one. For a ticket of *Login* after *Logout*, or a credential
+    /// that changed.
+    pub fn remove_credential(&mut self, credential: &Credential) -> bool {
+        let before = self.core.credentials.len();
+        self.core.credentials.retain(|kept| kept != credential);
+        self.core.credentials.len() != before
+    }
+
     /// Says which product the server is: see
     /// [`Client::add_vendor`](crate::Client::add_vendor).
     pub fn add_vendor(&mut self, product: impl Into<Product>) {
@@ -246,7 +257,9 @@ impl Client {
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
         let message = self.core.message(request, true, options)?;
-        let (response, _raw) = self.round_trip(&message, &options.settings).await?;
+        let (response, _raw) = self
+            .round_trip(&message, &options.settings, options.timeout)
+            .await?;
         self.core
             .payload::<O>(&message, &response, &options.settings)
     }
@@ -292,7 +305,9 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         let message = self.core.message(request, authenticated, options)?;
-        let (response, raw) = self.round_trip(&message, &options.settings).await?;
+        let (response, raw) = self
+            .round_trip(&message, &options.settings, options.timeout)
+            .await?;
         self.core
             .answer::<O>(&message, &response, &raw, &options.settings)
     }
@@ -304,12 +319,13 @@ impl Client {
         &mut self,
         message: &RequestMessage,
         settings: &Settings,
+        limit: Option<Option<Duration>>,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
         // What the transport logs is about this call.
         let ids = self.core.scope().0;
-        let carrying = self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref());
+        let carrying = self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref(), limit);
         let received = logging::scoped(ids, carrying)
             .await
             .map_err(|error| self.core.lifted(error, settings))?;
@@ -325,10 +341,11 @@ impl Client {
         request: &[u8],
         repeatable: bool,
         naming: Option<&Naming>,
+        limit: Option<Option<Duration>>,
     ) -> Result<Received, transport::Error> {
         let mut failures = 0;
         loop {
-            let (error, sent) = match self.carry_once(request, naming).await {
+            let (error, sent) = match self.carry_once(request, naming, limit).await {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
@@ -352,6 +369,7 @@ impl Client {
         &mut self,
         request: &[u8],
         naming: Option<&Naming>,
+        limit: Option<Option<Duration>>,
     ) -> Result<Received, (transport::Error, bool)> {
         // The connection is out of the client while the exchange is under
         // way, and goes back only once the exchange ends in a known state.
@@ -375,6 +393,17 @@ impl Client {
                     .map_err(|error| (error, false))?
             }
         };
+        if let Some(limit) = limit
+            && !transport.limit_next_exchange(limit)
+        {
+            self.transport = Some(transport);
+            return Err((
+                transport::Error::Configuration(
+                    "this transport cannot limit the time of one exchange (Call::timeout)".into(),
+                ),
+                false,
+            ));
+        }
         let exchanged = match naming {
             Some(naming) => transport.exchange_naming(request, naming).await,
             None => transport.exchange_keeping_text(request).await,
@@ -438,7 +467,9 @@ impl Batch<'_, Client> {
     pub async fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client.round_trip(&sealed.message, &sealed.settings).await;
+        let response = client
+            .round_trip(&sealed.message, &sealed.settings, sealed.timeout)
+            .await;
         let (response, raw) = client.core.traced(response, &sealed.settings)?;
         let reading = client.core.reading(&sealed.settings);
         sealed.results(response, raw, reading)

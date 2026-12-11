@@ -83,6 +83,13 @@ class Handler:
         or None to give it as it is."""
         raise NotImplementedError
 
+    def on_message(self, version: Version) -> None:
+        """Told the KMIP `version` of each message the server sends, before
+        the methods above are called for its requests: what they receive is
+        written in that version. An exception in it is logged, to the logger
+        `kmipkit`, and does not stop the serving."""
+        raise NotImplementedError
+
 
 def _defines(handler: Handler, name: str) -> bool:
     return getattr(type(handler), name) is not getattr(Handler, name)
@@ -122,6 +129,8 @@ class _Functions:
             self.c.on_notify = fields["on_notify"](self._notify)
         if _defines(handler, "on_query"):
             self.c.on_query = fields["on_query"](self._query)
+        if _defines(handler, "on_message"):
+            self.c.on_message = fields["on_message"](self._message)
 
     @staticmethod
     def _refuse(refusal: int | None, error: BaseException) -> int:
@@ -164,6 +173,16 @@ class _Functions:
                 _convert.payload_from_c(NotifyRequest, request.contents)
             ),
         )
+
+    def _message(self, user: int | None, version: int) -> None:
+        del user
+        try:
+            try:
+                self.handler.on_message(Version(version))
+            except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
+                _log.error("on_message failed", exc_info=error)
+        except BaseException:  # noqa: BLE001 - not even from logging
+            pass
 
     def _query(
         self, user: int | None, request: Any, version: int, response: Any, refusal: int | None
