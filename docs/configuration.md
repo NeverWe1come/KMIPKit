@@ -38,6 +38,11 @@ lost, a 30-second timeout, and one retry of read-only requests.
 | `TlsConfig::insecure_skip_verification()` | verify | Whether the server's certificate is checked at all. | Only in a test with throwaway certificates. |
 | `.credential(Credential)` | none | A KMIP credential sent with every request. | The server wants a user name and password, or another credential, besides or instead of the certificate. |
 
+The [probe](probe.md) connects with these same settings and the timeouts
+below. It decides everything else itself, since that is what it measures,
+and refuses a connection that sets it. Its own options are in
+[its guide](probe.md#options).
+
 How to use each is in each language's connecting page:
 [Rust](rust/connecting.md), [C](c/connecting.md), [Java](java/connecting.md),
 [Python](python/connecting.md), [Go](go/connecting.md).

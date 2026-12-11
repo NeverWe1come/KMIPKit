@@ -305,8 +305,9 @@ the bindings always have it. Every language has the same functions
 its profile, ready to load, with a report of every request. Nine of the
 eleven settings are measured without creating anything on the server; for
 the other two it creates objects of its own and destroys them, and with
-`--read-only` it skips those two. [Its guide](probe.md) says how to
-install and run it, what it leaves on the server and how to read what it
+`--read-only` it skips those two. It comes with KMIPKit in every language,
+as a command and as a function. [Its guide](probe.md) says how to install
+and run it, what it leaves on the server and how to read what it
 writes.
 
 ## Every point where servers differ

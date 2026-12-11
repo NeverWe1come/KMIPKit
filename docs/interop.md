@@ -145,7 +145,8 @@ profile instead ([its README](../verifications/rust/README.md)).
 
 To find out which settings a server needs, and not everything it does, use
 [`kmipkit-probe`](probe.md): it measures each setting, writes the server's
-profile, and destroys the few objects it makes.
+profile, and destroys the few objects it makes. It is the same from every
+language, so one run is enough for all.
 
 ## Servers tested
 

@@ -131,6 +131,11 @@ same with the probe, `kmip_probe_*` and `KMIP_NO_PROBE`.
 The format of a server profile file is settled: a file with `format: 1`
 will be read the same way by every later version
 ([format](../profiles/format.md)).
+
+Of what [the probe](probe.md) gives, decide by the numbers of an outcome, of what
+remains and of the exit, and the names in `setting` and `value`. Its
+texts, its report and what its command prints are for people, and change
+between versions ([what can change](../probe.md#what-can-change)).
 A new format would not be a change of the ABI number: the functions stay.
 
 Two things do not have what the structures above have:

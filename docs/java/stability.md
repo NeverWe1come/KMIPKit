@@ -85,6 +85,11 @@ The format of a server profile file is settled: a file with `format: 1`
 will be read the same way by every later version
 ([format](../profiles/format.md)).
 
+Of what [the probe](probe.md) gives, decide by `ProbeOutcome`, `ProbeRemains`,
+`ProbeExit`, and the names in `setting()` and `value()`. Its
+texts, its report and what its command prints are for people, and change
+between versions ([what can change](../probe.md#what-can-change)).
+
 ## How the interface grows without breaking
 
 | What may be added | What a program does about it |

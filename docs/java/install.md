@@ -183,7 +183,7 @@ cargo build -p kmipkit-ffi --release                     # target/release/libkmi
 mvn -q -f bindings/java/pom.xml install -DskipTests
 ```
 
-`--release` is the build to deploy: about 10 MB on Linux, against nearly
+`--release` is the build to deploy: about 11 MB on Linux, against nearly
 100 MB for the debug build that `cargo build -p kmipkit-ffi` leaves in
 `target/debug/`. Both behave the same.
 

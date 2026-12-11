@@ -136,7 +136,8 @@ pointers, so it cannot be otherwise. What bounds the risk there:
   block of its own.
 - **No panic crosses into C.** Every function of the ABI runs inside
   `catch_unwind` (a test of `crates/kmipkit-ffi/src/status.rs` fails if
-  one does not). A function that returns a status returns
+  one does not), but `kmip_probe_stop_now`, which only sets a flag, so that
+  a signal handler can call it. A function that returns a status returns
   `KMIP_STATUS_INTERNAL`; one that returns a pointer, a number or a
   `bool` returns null, 0 or `false`; a `_free` stops where it was, leaving
   the rest unfreed; a request lost by the asynchronous pool calls its

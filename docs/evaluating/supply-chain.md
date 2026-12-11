@@ -146,7 +146,10 @@ profiles are generated into the library from the same files by
 `kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
 asynchronous client and profile files, and on `tokio` and `zeroize`, which
 are already there, and on `log`, which is too: 31 crates, the 26 of the
-asynchronous client and the 5 of profile files.
+asynchronous client and the 5 of profile files. It also depends on
+`kmipkit-probe`, the [profile probe](../probe.md), which is of this
+repository and brings no other crate: what it uses is there already, and the
+handling of signals is only in its program.
 
 ```bash
 cargo tree -p kmipkit-ffi -e normal --locked
@@ -177,8 +180,8 @@ crates.io. More than the trees above, because it also holds:
   bring, to read the OASIS documents and generate code. Its output is
   committed, so building the library never runs it, and the library has no
   build script of its own;
-- **what only the [profile probe](../probe.md) uses**, a program apart
-  (`crates/kmipkit-probe`): `signal-hook` and what it brings
+- **what only the program `kmipkit-probe` uses** (`crates/kmipkit-probe`,
+  with its feature `command`): `signal-hook` and what it brings
   (`signal-hook-registry`, `errno`), so that Ctrl-C ends a run through its
   cleanup;
 - **what only tests use**: `tokio`'s runtime and macros;

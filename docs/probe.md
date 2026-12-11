@@ -28,16 +28,22 @@ It decides by rules, with the same result for the same answers, and it
 
 ## Installing it
 
-It is a Rust program and needs what the library needs
-([platforms](platforms.md)): Rust and OpenSSL with its headers. It has not
-been published yet; until it is, install it from the repository:
+The command comes with KMIPKit in every language. It is one program, inside
+the library: the options, the files it writes, what it prints and the exit
+codes are the same everywhere, so take it from the language you have:
 
-```bash
-cargo install --git https://github.com/NeverWe1come/KMIPKit --locked kmipkit-probe
-```
+| With | Install it | Run it | What it needs |
+|---|---|---|---|
+| Python | `python -m pip install kmipkit` | `kmipkit-probe` | Nothing else: the wheel has the library inside. |
+| Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library. |
+| Go | `go install github.com/NeverWe1come/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
+| C | [the C library](c/building.md), and the example [`kmipkit_probe.c`](c/probe.md#the-command), compiled | `./kmipkit_probe` | The C library. |
+| Rust | `cargo install --git https://github.com/NeverWe1come/KMIPKit --locked kmipkit-probe` | `kmipkit-probe` | Rust, and OpenSSL with its headers ([platforms](platforms.md)). |
 
-or run it from a clone, with `cargo run -p kmipkit-probe --` in the place
-of `kmipkit-probe`.
+It is in every release after 0.2.0 of Python, Java, Go and C; until there is
+one, take it from the repository, with the line of Rust, or from a clone:
+`cargo run -p kmipkit-probe --` in the place of `kmipkit-probe`. The crate
+has not been published yet.
 
 ## Running it
 
@@ -179,7 +185,8 @@ depend on what it stores.
 ## If a run is cut
 
 A process that is killed (`kill -9`, a power cut, a second Ctrl-C while it
-is cleaning up) cannot finish. The probe writes each name in a **ledger**
+is cleaning up, which [Java](java/probe.md#the-command) ignores) cannot
+finish. The probe writes each name in a **ledger**
 before it asks for the object, and the identifier as soon as it has it:
 `kmipkit-probe-<run>.ledger`, in the directory of `--out`. If the ledger
 cannot be made, or a line of it cannot be written, the probe makes no
@@ -357,13 +364,38 @@ wins.
 
 ## As a library
 
-The crate is also a library: `kmipkit_probe::run(&options)` gives a `Probe`
-with the findings, the objects, the profile and the report as values, and
-writes nothing but the ledger, if it is given a path.
-`Options::stop` is a flag that stops the measure and runs the cleanup, and
-`Options::progress` is told each request before it is sent.
-`cargo doc -p kmipkit-probe --open` has the reference. The C library, Java,
-Python and Go do not have it yet; they load the profiles it writes.
+A program can measure a server itself, and have the findings, the objects,
+the profile and the report as values:
+
+| Language | Measure | Finish a run that was killed | How it is stopped |
+|---|---|---|---|
+| Rust | `kmipkit_probe::run(&options)` | `kmipkit_probe::cleanup` | The flag `Options::stop` |
+| [C](c/probe.md) | `kmip_probe_run` | `kmip_probe_cleanup` | `kmip_probe_stop_now`, from any thread or a signal handler |
+| [Java](java/probe.md) | `Probe.run` | `Probe.cleanup` | `Thread.interrupt()`, and the end of the JVM |
+| [Python](python/probe.md) | `kmipkit.probe.run` | `kmipkit.probe.cleanup` | Ctrl-C (`KeyboardInterrupt`), or a `ProbeStop` |
+| [Go](go/probe.md) | `kmipkit.Probe` | `kmipkit.ProbeCleanup` | The end of the context |
+
+In all of them:
+
+- What is measured, the rules of [what it leaves](#what-it-leaves-on-the-server)
+  and the result are the same: there is one implementation.
+- However the run ends, the cleanup has run when the call returns. The
+  library catches no signal: the program does, as each language's page says.
+- The only file it writes is the ledger, if it is given a path. Without one,
+  nothing says what a process that is killed had made: only the identifier
+  of the run, if the program knows it, finds it again.
+- A function of the program's can be told each request before it is sent.
+
+The reference of Rust is `cargo doc -p kmipkit-probe --open`.
+
+### What can change
+
+The profile is for programs, and its format is settled
+([`format: 1`](profiles/format.md)). So are the exit codes and the names of
+the settings and their values. The report, what the command prints and the
+words of a finding are for people, and change between versions; so do the
+requests of a run and their numbers, so a transcript may play back only with
+the version that recorded it. A later version may measure more settings.
 
 How it is tested, and against what:
 [testing.md](testing.md#the-profile-probe). Why it is made this way:

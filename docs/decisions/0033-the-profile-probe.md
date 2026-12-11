@@ -1,7 +1,8 @@
 # 0033. The profile probe: what it measures, and no trace on the server
 
 **Status:** Accepted · 2026-12-10. Amends
-[0031](0031-discovering-and-loading-server-profiles.md)
+[0031](0031-discovering-and-loading-server-profiles.md). Amended 2026-12-11:
+the probe in every language
 
 ## Context
 
@@ -109,5 +110,33 @@ written.
 - A server that ignores what it does not understand, without refusing it,
   is not told apart from one that reads it, except for `extension_names`.
   [The guide](../probe.md#how-each-setting-is-measured) says so.
-- Not done here: prebuilt programs and the publication of the crate, and
-  the probe in the C library and the bindings.
+
+## Amendment, 2026-12-11: the probe in every language
+
+The probe was a Rust program. It is now in the C library too, and through it
+in Java, Python and Go: as functions, and as the same command.
+
+- **One implementation.** The C library carries `kmipkit-probe` without its
+  program, and its functions (`kmip_probe_*`) only translate. It is a
+  feature of the C library, `probe`, on by default as `async` is, and the
+  ABI stays 1: they are additions.
+- **The command too is one.** `kmip_probe_command` takes the arguments and
+  does everything: the help, the files, what is printed, the exit code. The
+  command of each language is that call and the signals, so that their
+  options cannot drift apart. The one of Java is the jar itself.
+- **Whoever calls stops it, and the library cleans up.** A library does not
+  take the signals of a program, so `kmip_probe_stop_now` can be called from
+  another thread or a signal handler, and each language ties it to what it
+  has: the interruption of a thread and the end of the JVM in Java,
+  `KeyboardInterrupt` in Python, the end of the context in Go. The call
+  returns when the cleanup has run, and what remains is in its result, also
+  when the language raises an error.
+- **The library writes no file but the ledger**, and only if it is given a
+  path: without it a killed process leaves nothing to clean up from.
+- **The same cases for every language**, kept once:
+  `crates/kmipkit-probe/tests/scenarios/` has what each kind of server gives
+  and how it must be left, and every language must give that text. Every
+  command, given the same transcript, must write the same bytes.
+
+What it costs: the release library is larger (on Linux x86-64, 11.2 MB where
+it was 10.0). Who does not want it builds the library without the feature.
