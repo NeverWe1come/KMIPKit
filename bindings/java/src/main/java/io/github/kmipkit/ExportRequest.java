@@ -83,6 +83,7 @@ public final class ExportRequest extends Request<ExportResponse> {
 
     /**
      * <em>Key Format Type</em>: the format to return the key in.
+     * Values of {@link io.github.kmipkit.spec.KeyFormatType}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -92,6 +93,7 @@ public final class ExportRequest extends Request<ExportResponse> {
 
     /**
      * <em>Key Format Type</em>: the format to return the key in.
+     * Values of {@link io.github.kmipkit.spec.KeyFormatType}; 0 if absent.
      *
      * @param value the value
      * @return this request
@@ -104,6 +106,7 @@ public final class ExportRequest extends Request<ExportResponse> {
     /**
      * <em>Key Wrap Type</em>: whether to return a wrapped key as it was
      * registered or unwrapped.
+     * Values of {@link io.github.kmipkit.spec.KeyWrapType}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -114,6 +117,7 @@ public final class ExportRequest extends Request<ExportResponse> {
     /**
      * <em>Key Wrap Type</em>: whether to return a wrapped key as it was
      * registered or unwrapped.
+     * Values of {@link io.github.kmipkit.spec.KeyWrapType}; 0 if absent.
      *
      * @param value the value
      * @return this request
@@ -125,6 +129,7 @@ public final class ExportRequest extends Request<ExportResponse> {
 
     /**
      * <em>Key Compression Type</em>, for elliptic curve public keys.
+     * Values of {@link io.github.kmipkit.spec.KeyCompressionType}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -134,6 +139,7 @@ public final class ExportRequest extends Request<ExportResponse> {
 
     /**
      * <em>Key Compression Type</em>, for elliptic curve public keys.
+     * Values of {@link io.github.kmipkit.spec.KeyCompressionType}; 0 if absent.
      *
      * @param value the value
      * @return this request

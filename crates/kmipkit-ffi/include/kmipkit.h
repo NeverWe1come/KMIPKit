@@ -1183,7 +1183,7 @@ kmip_item *kmip_item_revocation_reason(uint32_t code, const char *message);
  * *Adjust Attribute* take, and each of the `attribute_references` of
  * *Get Attributes*. A vendor's attribute named by its vendor and name is
  * a structure built as any item (docs/vendors.md). Null if
- * `attribute_tag` is not a tag.
+ * `attribute_tag` is not a tag, or is of no attribute in any version.
  */
 kmip_item *kmip_item_attribute_reference(uint32_t attribute_tag);
 

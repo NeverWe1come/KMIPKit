@@ -24,6 +24,8 @@ its shared library: the notes of each release say which release of
   reason was, because *Revoke* always does there. Now it is deactivated
   (*Deactivate*), and revoked only if the reason is a compromise. KMIP 2.0 and
   2.1 are as they were ([retiring an object](../../docs/shortcuts.md#retiring-an-object)).
+- *Check*: the library refused the answer that denies the use, because KMIP
+  leaves the *Unique Identifier* out of it. `UniqueIdentifier` of `CheckResponse` is the zero `ID` then.
 
 
 ### Added

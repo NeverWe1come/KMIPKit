@@ -17,7 +17,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
  * @param uniqueIdentifier <em>Unique Identifier</em> of the key used. Absent if the request asked for an ephemeral result. Null if absent.
- * @param validityIndicator <em>Validity Indicator</em>: valid, invalid or unknown.
+ * @param validityIndicator <em>Validity Indicator</em>: valid, invalid or unknown. Values of {@link io.github.kmipkit.spec.ValidityIndicator}; 0 if absent.
  * @param data <em>Data</em> recovered from the signature, for signature schemes with recovery. Null if absent.
  * @param correlationValue <em>Correlation Value</em>: to give in the next request of a multi-part operation. Null if absent.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise

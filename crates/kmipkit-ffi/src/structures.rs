@@ -102,15 +102,20 @@ pub unsafe extern "C" fn kmip_item_revocation_reason(
 /// *Adjust Attribute* take, and each of the `attribute_references` of
 /// *Get Attributes*. A vendor's attribute named by its vendor and name is
 /// a structure built as any item (docs/vendors.md). Null if
-/// `attribute_tag` is not a tag.
+/// `attribute_tag` is not a tag, or is of no attribute in any version.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_attribute_reference(attribute_tag: u32) -> *mut kmip_item {
     guard_pointer(|| {
         let tag = TagId::new(attribute_tag).ok()?;
-        AttributeReference::Standard(tag)
-            .encode(Tag::AttributeReference, Version::LATEST)
-            .ok()
-            .map(give)
+        // The same item in every version; but a version refuses the
+        // attributes it does not have, and the latest has not all of them
+        // (Link is of 2.x only).
+        Version::ALL.into_iter().rev().find_map(|version| {
+            AttributeReference::Standard(tag)
+                .encode(Tag::AttributeReference, version)
+                .ok()
+                .map(give)
+        })
     })
 }
 

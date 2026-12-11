@@ -2956,6 +2956,12 @@ static void test_shortcuts(void)
     CHECK(same_item(reference, reference_by_hand));
     kmip_item_free(reference);
     kmip_item_free(reference_by_hand);
+    /* Also an attribute that the latest version no longer has. */
+    reference = kmip_item_attribute_reference(KMIP_TAG_LINK);
+    reference_by_hand = kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_LINK);
+    CHECK(reference != NULL && same_item(reference, reference_by_hand));
+    kmip_item_free(reference);
+    kmip_item_free(reference_by_hand);
     CHECK(kmip_item_attribute_reference(0x12345678) == NULL);
 
     kmip_client_free(client);

@@ -681,7 +681,9 @@ func (r *CheckRequest) Wipe() {
 
 // CheckResponse is the response payload of *Check*.
 type CheckResponse struct {
-	// *Unique Identifier* of the object.
+	// *Unique Identifier* of the object, if the use is allowed. Absent
+	// if it is not: the other fields then say what was denied.
+	// The zero ID if absent.
 	UniqueIdentifier ID
 
 	// *Usage Limits Count*: returned if the amount asked for is not

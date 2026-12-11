@@ -340,6 +340,8 @@ class ShortcutsTest {
                 new GetAttributesRequest().uniqueIdentifier("k").attributeReferences(List.of(
                     Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE),
                     Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.CRYPTOGRAPHIC_LENGTH))));
+            // Also one the latest version no longer has.
+            assertEquals(Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.LINK), Starts.attributeReference(Tag.LINK));
             // A vendor's attribute: by a tag of the vendor, or by an Attribute Reference item.
             same(tls, echo, c -> c.getAttributes("k").attribute(Cosmian.TAG_CERTIFICATE_ATTRIBUTES)
                     .attribute(tierReference()),

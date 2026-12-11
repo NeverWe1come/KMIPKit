@@ -2715,7 +2715,10 @@ def pkcs11_initialize(s: Session, argument: Any) -> bool:
     # The number the PKCS#11 profile gives C_Initialize: not a value of
     # KMIP, so the library has no constant for it.
     c_initialize = 1
-    return s.go("PKCS#11", Pkcs11Request(function=c_initialize)) is not None
+    # The input is the version of the interface: what the profile sends
+    # (PKCS11-M-1).
+    request = Pkcs11Request(function=c_initialize, input_parameters=b"\x01")
+    return s.go("PKCS#11", request) is not None
 
 
 def interop_begin(s: Session, argument: Any) -> bool:

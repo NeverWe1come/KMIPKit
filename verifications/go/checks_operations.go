@@ -2345,7 +2345,9 @@ func pkcs11Initialize(s *session) bool {
 	// The number the PKCS#11 profile gives C_Initialize: not a value of
 	// KMIP, so the binding has no constant for it.
 	const cInitialize = 1
-	return s.send("PKCS#11", &kmipkit.PKCS11Request{Function: cInitialize}, &kmipkit.PKCS11Response{})
+	// The input is the version of the interface: what the profile sends
+	// (PKCS11-M-1).
+	return s.send("PKCS#11", &kmipkit.PKCS11Request{Function: cInitialize, InputParameters: []byte{1}}, &kmipkit.PKCS11Response{})
 }
 
 func interopBegin(s *session) bool {

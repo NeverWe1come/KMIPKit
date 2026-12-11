@@ -719,7 +719,7 @@ pub mod check {
 
         fn read(&self, context: Context) -> Result<Self::Rust, Failure> {
             Ok(kmipkit::protocol::operations::CheckResponse {
-                unique_identifier: get::id(&self.unique_identifier, context)
+                unique_identifier: get::optional_id(&self.unique_identifier, context)
                     .map_err(|failure| failure.at("unique_identifier"))?,
                 usage_limits_count: get::optional(&self.usage_limits_count, context)
                     .map_err(|failure| failure.at("usage_limits_count"))?,
@@ -744,7 +744,7 @@ pub mod check {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
+            self.unique_identifier = put::optional_id(&rust.unique_identifier, owner, context)?;
             self.usage_limits_count = put::optional(&rust.usage_limits_count, owner, context)?;
             self.cryptographic_usage_mask =
                 put::optional_mask(&rust.cryptographic_usage_mask, owner, context)?;

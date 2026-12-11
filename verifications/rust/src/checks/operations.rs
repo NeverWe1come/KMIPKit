@@ -513,8 +513,8 @@ fn life_cycle(s: &mut Session) {
         |s| {
             let id = kit::active_aes(s, 256, cipher_usage())?;
             let allowed = s.go("Check", |c| c.check(&id).usage(CryptographicUsageMask::ENCRYPT))?;
-            ensure(allowed.unique_identifier == id, || {
-                format!("Check answered for {}", allowed.unique_identifier)
+            ensure(allowed.unique_identifier.as_ref() == Some(&id), || {
+                format!("Check answered for {:?}", allowed.unique_identifier)
             })?;
             // KMIP: if the check fails, the response carries the value that
             // would pass (2.1 §6.1.8).
@@ -2209,7 +2209,15 @@ fn unsupported(s: &mut Session) {
         "PKCS#11",
         "C_Initialize",
         "PKCS#11 (Function 1, C_Initialize)",
-        |s| s.go("PKCS#11", |c| c.pkcs11(1)).map(|_| ()),
+        |s| {
+            // The input is the version of the interface, 1: what the profile
+            // sends (PKCS11-M-1).
+            s.go("PKCS#11", |c| {
+                c.pkcs11(1)
+                    .with(|r| r.input_parameters = Some(vec![1].into()))
+            })
+            .map(|_| ())
+        },
     );
     s.check(
         OP,

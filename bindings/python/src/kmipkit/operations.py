@@ -236,6 +236,7 @@ class CertifyRequest(Request["CertifyResponse"]):
             object to certify. If absent, the ID Placeholder is used.
         certificate_request_type: *Certificate Request Type*, if the request carries a certificate
             request.
+            Values of `CertificateRequestType`.
         certificate_request_value: *Certificate Request Value*: the certificate request.
         attributes: *Attributes* for the new certificate.
         protection_storage_masks: *Protection Storage Masks*: the acceptable ways of protecting the
@@ -307,7 +308,8 @@ class CheckResponse(Response):
     """The response payload of *Check*.
 
     Attributes:
-        unique_identifier: *Unique Identifier* of the object.
+        unique_identifier: *Unique Identifier* of the object, if the use is allowed. Absent
+            if it is not: the other fields then say what was denied.
         usage_limits_count: *Usage Limits Count*: returned if the amount asked for is not
             available.
         cryptographic_usage_mask: *Cryptographic Usage Mask*: returned if the uses asked for are
@@ -317,13 +319,13 @@ class CheckResponse(Response):
 
     _C: ClassVar[Any] = _ffi.kmip_check_response
     _FIELDS: ClassVar[tuple[tuple[str, str], ...]] = (
-        ("unique_identifier", "id"),
+        ("unique_identifier", "optional_id"),
         ("usage_limits_count", "optional:int64_t"),
         ("cryptographic_usage_mask", "optional_mask"),
         ("lease_time", "optional:uint32_t"),
     )
 
-    unique_identifier: str | Id
+    unique_identifier: str | Id | None
     usage_limits_count: int | None
     cryptographic_usage_mask: int | None
     lease_time: int | None
@@ -1091,9 +1093,12 @@ class ExportRequest(Request["ExportResponse"]):
         unique_identifier: *Unique Identifier* of the object to export. Absent, only in KMIP
             2.x, means the ID Placeholder.
         key_format_type: *Key Format Type*: the format to return the key in.
+            Values of `KeyFormatType`.
         key_wrap_type: *Key Wrap Type*: whether to return a wrapped key as it was
             registered or unwrapped.
+            Values of `KeyWrapType`.
         key_compression_type: *Key Compression Type*, for elliptic curve public keys.
+            Values of `KeyCompressionType`.
         key_wrapping_specification: *Key Wrapping Specification*: wrap the key before returning it.
             An item with tag `KeyWrappingSpecification`.
     """
@@ -1150,9 +1155,12 @@ class GetRequest(Request["GetResponse"]):
         unique_identifier: *Unique Identifier* of the object to return. Absent, only in KMIP
             2.x, means the ID Placeholder.
         key_format_type: *Key Format Type*: the format to return the key in.
+            Values of `KeyFormatType`.
         key_wrap_type: *Key Wrap Type*: whether to return a wrapped key as it was
             registered or unwrapped.
+            Values of `KeyWrapType`.
         key_compression_type: *Key Compression Type*, for elliptic curve public keys.
+            Values of `KeyCompressionType`.
         key_wrapping_specification: *Key Wrapping Specification*: wrap the key before returning it.
             An item with tag `KeyWrappingSpecification`.
     """
@@ -1408,6 +1416,7 @@ class ImportRequest(Request["ImportResponse"]):
             there is one, instead of failing.
         key_wrap_type: *Key Wrap Type*: if the key is wrapped, whether the server stores it
             as it is or unwraps it first.
+            Values of `KeyWrapType`.
         attributes: *Attributes* of the object: all of them, as exported.
         object: The object.
             The item of the object (Symmetric Key, Certificate...).
@@ -1486,6 +1495,7 @@ class JoinSplitKeyRequest(Request["JoinSplitKeyResponse"]):
             Values of `ObjectType`.
         unique_identifiers: *Unique Identifier* of each part to join; at least the threshold.
         secret_data_type: *Secret Data Type*, when the parts form secret data.
+            Values of `SecretDataType`.
         attributes: *Attributes* of the new object.
         protection_storage_masks: *Protection Storage Masks*: the acceptable ways of protecting the
             new object in storage, any of which the server may use.
@@ -1535,6 +1545,7 @@ class LocateRequest(Request["LocateResponse"]):
             (online only, if absent).
         object_group_member: *Object Group Member*: which members of an object group to return.
             KMIP 2.x.
+            Values of `ObjectGroupMember`.
         object_class_mask: *Object Class Mask*: which classes of object to search (user
             objects only, if absent). KMIP 3.0.
         attributes: *Attributes* an object must have to match; all objects match if
@@ -1784,6 +1795,7 @@ class MacVerifyResponse(Response):
         unique_identifier: *Unique Identifier* of the key used. Absent if the request asked
             for an ephemeral result.
         validity_indicator: *Validity Indicator*: valid, invalid or unknown.
+            Values of `ValidityIndicator`.
         correlation_value: *Correlation Value*: to give in the next request of a multi-part
             operation.
     """
@@ -2271,6 +2283,7 @@ class ReCertifyRequest(Request["ReCertifyResponse"]):
             object.
         certificate_request_type: *Certificate Request Type*, if the request carries a certificate
             request.
+            Values of `CertificateRequestType`.
         certificate_request_value: *Certificate Request Value*: the certificate request.
         offset: *Offset*: seconds between the *Initial Date* and the *Activation
             Date* of the new certificate.
@@ -2890,6 +2903,7 @@ class SignatureVerifyResponse(Response):
         unique_identifier: *Unique Identifier* of the key used. Absent if the request asked
             for an ephemeral result.
         validity_indicator: *Validity Indicator*: valid, invalid or unknown.
+            Values of `ValidityIndicator`.
         data: *Data* recovered from the signature, for signature schemes with
             recovery.
         correlation_value: *Correlation Value*: to give in the next request of a multi-part

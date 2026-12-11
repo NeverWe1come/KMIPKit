@@ -411,11 +411,11 @@ pub(crate) fn crossing(rust_type: &str) -> Crossing {
 fn c_note(rust_type: &str, crossing: &Crossing, tag: Option<&str>) -> Option<String> {
     let optional = rust_type.starts_with("Option<");
     let what = match crossing.function {
-        "optional_enumeration" => "0 if absent".to_string(),
         "optional" | "optional_mask" => "null if absent".to_string(),
-        "enumeration" | "enumerations" => {
+        "enumeration" | "enumerations" | "optional_enumeration" => {
             let name = rust_type.split("Enumerated<").nth(1)?.trim_end_matches('>');
-            return Some(format!("Values of `{name}`."));
+            let absent = if optional { "; 0 if absent" } else { "" };
+            return Some(format!("Values of `{name}`{absent}."));
         }
         "structure" | "optional_structure" | "structures" => format!(
             "{} with tag `{}`{}",

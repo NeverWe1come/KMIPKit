@@ -117,6 +117,7 @@ public final class LocateRequest extends Request<LocateResponse> {
     /**
      * <em>Object Group Member</em>: which members of an object group to return.
      * KMIP 2.x.
+     * Values of {@link io.github.kmipkit.spec.ObjectGroupMember}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -127,6 +128,7 @@ public final class LocateRequest extends Request<LocateResponse> {
     /**
      * <em>Object Group Member</em>: which members of an object group to return.
      * KMIP 2.x.
+     * Values of {@link io.github.kmipkit.spec.ObjectGroupMember}; 0 if absent.
      *
      * @param value the value
      * @return this request

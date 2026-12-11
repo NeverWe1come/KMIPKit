@@ -1304,6 +1304,7 @@ fn field_docs(docs: &[String]) -> Vec<String> {
         .filter(|line| !dropped.contains(&line.as_str()))
         .map(|line| {
             line.replace("; null if absent.", ".")
+                .replace("; 0 if absent.", ".")
                 .replace("`None`", "None")
         })
         .collect()
@@ -1839,7 +1840,7 @@ fn payload_class(
 
 /// The method an operation is in Python: its snake name, with `_` after a
 /// keyword (`import_`).
-fn operation_method(snake: &str) -> String {
+pub(crate) fn operation_method(snake: &str) -> String {
     let mut method = snake.to_string();
     if PYTHON_KEYWORDS.contains(&method.as_str()) {
         method.push('_');

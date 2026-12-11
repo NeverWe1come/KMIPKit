@@ -355,12 +355,17 @@ SAME: list[tuple[str, Shortcut, Callable[[], Request[Any]]]] = [
         "get_attributes",
         lambda b: b.get_attributes(
             "key-1",
-            attribute_references=[Tag.STATE, Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.NAME)],
+            attribute_references=[
+                Tag.STATE,
+                Tag.LINK,  # not an attribute of the latest version
+                Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.NAME),
+            ],
         ),
         lambda: GetAttributesRequest(
             unique_identifier="key-1",
             attribute_references=[
                 Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE),
+                Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.LINK),
                 Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.NAME),
             ],
         ),

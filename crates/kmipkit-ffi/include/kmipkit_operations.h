@@ -528,7 +528,7 @@ typedef struct kmip_certify_request {
     /**
      * *Certificate Request Type*, if the request carries a certificate
      * request.
-     * 0 if absent.
+     * Values of `CertificateRequestType`; 0 if absent.
      */
     uint32_t certificate_request_type;
     /**
@@ -676,7 +676,9 @@ typedef struct kmip_check_response {
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
-     * *Unique Identifier* of the object.
+     * *Unique Identifier* of the object, if the use is allowed. Absent
+     * if it is not: the other fields then say what was denied.
+     * `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2528,18 +2530,18 @@ typedef struct kmip_export_request {
     kmip_id unique_identifier;
     /**
      * *Key Format Type*: the format to return the key in.
-     * 0 if absent.
+     * Values of `KeyFormatType`; 0 if absent.
      */
     uint32_t key_format_type;
     /**
      * *Key Wrap Type*: whether to return a wrapped key as it was
      * registered or unwrapped.
-     * 0 if absent.
+     * Values of `KeyWrapType`; 0 if absent.
      */
     uint32_t key_wrap_type;
     /**
      * *Key Compression Type*, for elliptic curve public keys.
-     * 0 if absent.
+     * Values of `KeyCompressionType`; 0 if absent.
      */
     uint32_t key_compression_type;
     /**
@@ -2655,18 +2657,18 @@ typedef struct kmip_get_request {
     kmip_id unique_identifier;
     /**
      * *Key Format Type*: the format to return the key in.
-     * 0 if absent.
+     * Values of `KeyFormatType`; 0 if absent.
      */
     uint32_t key_format_type;
     /**
      * *Key Wrap Type*: whether to return a wrapped key as it was
      * registered or unwrapped.
-     * 0 if absent.
+     * Values of `KeyWrapType`; 0 if absent.
      */
     uint32_t key_wrap_type;
     /**
      * *Key Compression Type*, for elliptic curve public keys.
-     * 0 if absent.
+     * Values of `KeyCompressionType`; 0 if absent.
      */
     uint32_t key_compression_type;
     /**
@@ -3293,7 +3295,7 @@ typedef struct kmip_import_request {
     /**
      * *Key Wrap Type*: if the key is wrapped, whether the server stores it
      * as it is or unwraps it first.
-     * 0 if absent.
+     * Values of `KeyWrapType`; 0 if absent.
      */
     uint32_t key_wrap_type;
     /**
@@ -3493,7 +3495,7 @@ typedef struct kmip_join_split_key_request {
     kmip_id_list unique_identifiers;
     /**
      * *Secret Data Type*, when the parts form secret data.
-     * 0 if absent.
+     * Values of `SecretDataType`; 0 if absent.
      */
     uint32_t secret_data_type;
     /**
@@ -3612,7 +3614,7 @@ typedef struct kmip_locate_request {
     /**
      * *Object Group Member*: which members of an object group to return.
      * KMIP 2.x.
-     * 0 if absent.
+     * Values of `ObjectGroupMember`; 0 if absent.
      */
     uint32_t object_group_member;
     /**
@@ -4196,7 +4198,7 @@ typedef struct kmip_mac_verify_response {
     kmip_id unique_identifier;
     /**
      * *Validity Indicator*: valid, invalid or unknown.
-     * 0 if absent.
+     * Values of `ValidityIndicator`; 0 if absent.
      */
     uint32_t validity_indicator;
     /**
@@ -5435,7 +5437,7 @@ typedef struct kmip_re_certify_request {
     /**
      * *Certificate Request Type*, if the request carries a certificate
      * request.
-     * 0 if absent.
+     * Values of `CertificateRequestType`; 0 if absent.
      */
     uint32_t certificate_request_type;
     /**
@@ -6944,7 +6946,7 @@ typedef struct kmip_signature_verify_response {
     kmip_id unique_identifier;
     /**
      * *Validity Indicator*: valid, invalid or unknown.
-     * 0 if absent.
+     * Values of `ValidityIndicator`; 0 if absent.
      */
     uint32_t validity_indicator;
     /**

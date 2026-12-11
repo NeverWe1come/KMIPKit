@@ -16,7 +16,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object. Null if absent.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object, if the use is allowed. Absent if it is not: the other fields then say what was denied. Null if absent.
  * @param usageLimitsCount <em>Usage Limits Count</em>: returned if the amount asked for is not available. Null if absent.
  * @param cryptographicUsageMask <em>Cryptographic Usage Mask</em>: returned if the uses asked for are not all allowed. Null if absent.
  * @param leaseTime <em>Lease Time</em>: returned if the lease asked for is too long. Null if absent.

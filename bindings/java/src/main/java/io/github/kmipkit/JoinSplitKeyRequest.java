@@ -89,6 +89,7 @@ public final class JoinSplitKeyRequest extends Request<JoinSplitKeyResponse> {
 
     /**
      * <em>Secret Data Type</em>, when the parts form secret data.
+     * Values of {@link io.github.kmipkit.spec.SecretDataType}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -98,6 +99,7 @@ public final class JoinSplitKeyRequest extends Request<JoinSplitKeyResponse> {
 
     /**
      * <em>Secret Data Type</em>, when the parts form secret data.
+     * Values of {@link io.github.kmipkit.spec.SecretDataType}; 0 if absent.
      *
      * @param value the value
      * @return this request

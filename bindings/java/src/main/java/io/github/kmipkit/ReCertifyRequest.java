@@ -128,6 +128,7 @@ public final class ReCertifyRequest extends Request<ReCertifyResponse> {
     /**
      * <em>Certificate Request Type</em>, if the request carries a certificate
      * request.
+     * Values of {@link io.github.kmipkit.spec.CertificateRequestType}; 0 if absent.
      *
      * @return the value, as set
      */
@@ -138,6 +139,7 @@ public final class ReCertifyRequest extends Request<ReCertifyResponse> {
     /**
      * <em>Certificate Request Type</em>, if the request carries a certificate
      * request.
+     * Values of {@link io.github.kmipkit.spec.CertificateRequestType}; 0 if absent.
      *
      * @param value the value
      * @return this request

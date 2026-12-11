@@ -1049,7 +1049,7 @@ fn descriptor(returns: &CType, arguments: &[CType], header: &Header) -> Result<S
 // ---------------------------------------------------------------------------
 
 /// `unique_identifier` → `uniqueIdentifier`; a word of Java gets a `_`.
-fn lower_camel(snake: &str) -> String {
+pub(crate) fn lower_camel(snake: &str) -> String {
     let mut out = String::new();
     let mut upper = false;
     for c in snake.chars() {
@@ -1069,7 +1069,7 @@ fn lower_camel(snake: &str) -> String {
 }
 
 /// `create_key_pair` → `CreateKeyPair`.
-fn upper_camel(snake: &str) -> String {
+pub(crate) fn upper_camel(snake: &str) -> String {
     let lower = lower_camel(snake);
     let lower = lower.trim_end_matches('_');
     let mut chars = lower.chars();
@@ -1699,7 +1699,7 @@ const COMMON: [&str; 7] = [
 
 /// The notes the C generator adds for a C programmer (`crates/xtask/src/ffi.rs`,
 /// `c_note`): what Java says another way.
-fn is_c_note(line: &str) -> bool {
+pub(crate) fn is_c_note(line: &str) -> bool {
     [
         "Null if absent.",
         "`text` null if absent.",
@@ -1810,10 +1810,10 @@ fn parse_operations(text: &str) -> Result<Vec<Operation>, String> {
 fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String> {
     let mut docs: Vec<String> = field.docs.clone();
     for line in &mut docs {
-        if let Some(name) = line
-            .strip_prefix("Values of `")
-            .and_then(|rest| rest.strip_suffix("`."))
-            && classes.contains(name)
+        if let Some(name) = line.strip_prefix("Values of `").and_then(|rest| {
+            rest.strip_suffix("`; 0 if absent.")
+                .or_else(|| rest.strip_suffix("`."))
+        }) && classes.contains(name)
         {
             *line = format!("{RAW}Values of {{@link io.github.kmipkit.spec.{name}}}; 0 if absent.");
         } else if let Some(start) = line.strip_suffix("; null if absent.") {

@@ -2737,6 +2737,10 @@ static bool pkcs11_initialize(session *s, const void *argument)
     enum { C_INITIALIZE = 1 };
     kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
     request.function = C_INITIALIZE;
+    /* The version of the interface: what the profile sends (PKCS11-M-1). */
+    static const uint8_t version[] = {1};
+    request.input_parameters.data = version;
+    request.input_parameters.len = sizeof version;
     kmip_pkcs11_response answer = KMIP_PKCS11_RESPONSE_INIT;
     return GO(s, "PKCS#11", kmip_pkcs11, &request, &answer);
 }

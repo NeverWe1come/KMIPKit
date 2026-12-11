@@ -24,6 +24,10 @@ native library alone is a release of the C library, not of the jar.
   reason was, because *Revoke* always does there. Now it is deactivated
   (*Deactivate*), and revoked only if the reason is a compromise. KMIP 2.0 and
   2.1 are as they were ([retiring an object](../../docs/shortcuts.md#retiring-an-object)).
+- *Check*: the library refused the answer that denies the use, because KMIP
+  leaves the *Unique Identifier* out of it. `uniqueIdentifier()` of `CheckResponse` is null then.
+- `getAttributes(id).attribute(Tag.LINK)` failed: *Link* is an attribute of
+  KMIP 2.0 and 2.1 and no longer of 3.0.
 
 
 ### Added

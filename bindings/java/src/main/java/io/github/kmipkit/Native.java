@@ -1172,7 +1172,7 @@ final class Native {
      * <em>Adjust Attribute</em> take, and each of the {@code attribute_references} of
      * <em>Get Attributes</em>. A vendor's attribute named by its vendor and name is
      * a structure built as any item (docs/vendors.md). Null if
-     * {@code attribute_tag} is not a tag.
+     * {@code attribute_tag} is not a tag, or is of no attribute in any version.
      */
     static MemorySegment kmip_item_attribute_reference(int attributeTag) {
         try {

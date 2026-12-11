@@ -1697,6 +1697,29 @@ mod operations {
         }
     }
 
+    /// A use that is denied: "the server [...] does not return the Unique
+    /// Identifier", and returns what was denied.
+    #[test]
+    fn check_reads_an_answer_that_denies_the_use() {
+        use crate::protocol::operations::CheckResponse;
+        use crate::spec::CryptographicUsageMask;
+        for version in Version::ALL {
+            let response = CheckResponse {
+                unique_identifier: None,
+                usage_limits_count: None,
+                cryptographic_usage_mask: Some(CryptographicUsageMask::SIGN),
+                lease_time: None,
+                raw_ttlv: Default::default(),
+                raw_json: Default::default(),
+                raw_xml: Default::default(),
+                extensions: Vec::new(),
+                unread_attributes: Vec::new(),
+            };
+            let fields = round_trip(&response, version);
+            assert_eq!(tags(&fields), [Tag::CryptographicUsageMask]);
+        }
+    }
+
     #[test]
     fn discover_versions_lists_any_version() {
         let versions = vec![
