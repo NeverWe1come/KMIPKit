@@ -32,6 +32,8 @@ of the package (docs/releases.md).
 
 ### Added
 
+- `Options.maximum_tls_version`: the newest TLS offered, to see whether a
+  server accepts TLS 1.2.
 - `constants.Pkcs11Function`: the number of each function of PKCS#11 3.0 for
   `pkcs11` (`C_INITIALIZE` is 1).
 - Links in every version: `Item.link`, `Item.link_tag` and `Item.as_link`.

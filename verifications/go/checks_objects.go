@@ -820,6 +820,37 @@ func objCredentialInHeader(s *session) bool {
 	return answered
 }
 
+func objDeviceInHeader(s *session) bool {
+	credential := kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeDevice),
+		kmipkit.Structure(kmipkit.TagCredentialValue,
+			kmipkit.Text(kmipkit.TagDeviceSerialNumber, "kmipkit-interop-serial"),
+			kmipkit.Text(kmipkit.TagPassword, "not checked by a server that trusts the certificate"),
+			kmipkit.Text(kmipkit.TagDeviceIdentifier, "kmipkit-interop-device"),
+			kmipkit.Text(kmipkit.TagNetworkIdentifier, "kmipkit-interop-network"),
+			kmipkit.Text(kmipkit.TagMachineIdentifier, "kmipkit-interop-machine"),
+			kmipkit.Text(kmipkit.TagMediaIdentifier, "kmipkit-interop-media")))
+	if !s.withCredential(credential) {
+		return false
+	}
+	answered := s.send("Query", &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation},
+	}, &kmipkit.QueryResponse{})
+	// The next check does not inherit the credential.
+	s.reconnect()
+	return answered
+}
+
+func objNoCredential(s *session) bool {
+	if option("username") == "" {
+		s.note("no request of this run has a Credential (no --username)")
+	}
+	s.reachAs(reach{noCredential: true})
+	return s.send("Query", &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation},
+	}, &kmipkit.QueryResponse{})
+}
+
 func objNonceFromClient(s *session) bool {
 	material := kitBytes(24, 32)
 	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
@@ -1076,6 +1107,13 @@ func objBaseObjects(s *session) {
 
 	s.check(a, "Credential", "Username and Password in the request header",
 		"Query with a Credential (Username and Password)", objCredentialInHeader)
+	s.check(a, "Credential", "Device in the request header",
+		"Query with a Credential (Device: serial number, password, device, network, machine "+
+			"and media identifiers)",
+		objDeviceInHeader)
+	s.check(a, "Credential", "none in the request header",
+		"Query (Server Information) without a Credential, even if --username gives one",
+		objNoCredential)
 
 	s.check(a, "Nonce", "IV/Counter/Nonce given by the client",
 		"Register (AES-256); Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes); compare with "+

@@ -94,6 +94,8 @@ public final class Catalogue {
         "Signature Verify",
         "Validate");
 
+    private static final List<String> CONNECTION_ROWS = List.of("TLS 1.2", "TLS 1.3", "IPv6");
+
     private static final List<String> MESSAGE_ROWS = List.of(
         "Batch: several operations in one message",
         "Batch: ID Placeholder",
@@ -410,6 +412,7 @@ public final class Catalogue {
     public static final List<Table> TABLES = List.of(
         new Table(Area.OPERATION, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS),
         new Table(Area.MESSAGE, "messages", "Messages: batches and the Asynchronous Indicator", "Feature", MESSAGE_ROWS),
+        new Table(Area.CONNECTION, "connection", "Connection: TLS and the network", "Connection", CONNECTION_ROWS),
         new Table(Area.OBJECT_TYPE, "managed-objects", "Managed objects", "Managed object", OBJECT_TYPE_ROWS),
         new Table(Area.BASE_OBJECT, "base-objects", "Base objects", "Base object", BASE_OBJECT_ROWS),
         new Table(Area.TRANSPARENT_KEY, "transparent-keys", "Transparent key structures", "Structure", TRANSPARENT_KEY_ROWS),

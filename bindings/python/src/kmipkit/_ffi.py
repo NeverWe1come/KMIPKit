@@ -311,6 +311,7 @@ class kmip_options(Structure):
         ("connect_retry", POINTER(kmip_retry)),
         ("exchange_timeout_ms", c_int64),
         ("identifier_check", c_uint32),
+        ("maximum_tls_version", c_uint32),
     ]
 
 

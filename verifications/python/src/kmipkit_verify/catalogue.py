@@ -22,6 +22,7 @@ class Area(Enum):
 
     OPERATION = "operation"
     MESSAGE = "message"
+    CONNECTION = "connection"
     OBJECT_TYPE = "object_type"
     BASE_OBJECT = "base_object"
     TRANSPARENT_KEY = "transparent_key"
@@ -130,6 +131,8 @@ MESSAGE_ROWS = (
     "Asynchronous Indicator: Optional",
     "Asynchronous Indicator: Mandatory",
 )
+
+CONNECTION_ROWS = ("TLS 1.2", "TLS 1.3", "IPv6")
 
 OBJECT_TYPE_ROWS = (
     "Certificate",
@@ -456,6 +459,13 @@ TABLES = (
         "Messages: batches and the Asynchronous Indicator",
         "Feature",
         MESSAGE_ROWS,
+    ),
+    Table(
+        Area.CONNECTION,
+        "connection",
+        "Connection: TLS and the network",
+        "Connection",
+        CONNECTION_ROWS,
     ),
     Table(
         Area.OBJECT_TYPE, "managed-objects", "Managed objects", "Managed object", OBJECT_TYPE_ROWS

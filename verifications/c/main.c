@@ -132,7 +132,7 @@ static char *identify(transport t, uint32_t version, server_identity *server)
     server->versions = copy_text("");
     kmip_client *client = NULL;
     kmip_error *error = NULL;
-    if (transport_connect(t, version, WAY_STANDARD, &client, &error) != KMIP_STATUS_OK) {
+    if (transport_connect(t, version, WAY_STANDARD, NULL, &client, &error) != KMIP_STATUS_OK) {
         const char *message = error != NULL ? kmip_error_message(error) : "no details";
         const char *hint = kmip_error_hint(error);
         char *problem = hint != NULL ? format_text("cannot connect over %s: %s. %s",
@@ -389,6 +389,7 @@ static int run_verification(char **problem)
         session_init(&s, configs[c]);
         checks_operations(&s);
         checks_messages(&s);
+        checks_connection(&s);
         checks_objects(&s);
         checks_algorithms(&s);
         checks_attributes(&s);

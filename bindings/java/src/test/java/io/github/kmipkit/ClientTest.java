@@ -320,6 +320,13 @@ class ClientTest {
         assertTrue(closed.isConnectionFailure());
         assertTrue(closed.nothingWasSent());
 
+        // A newest TLS older than the oldest: an error, before any exchange.
+        ClientOptions backwards = server.options().minimumTlsVersion(TlsVersion.TLS_1_3)
+            .maximumTlsVersion(TlsVersion.TLS_1_2);
+        KmipException reversed = assertThrows(KmipException.class, () -> Client.connect(backwards));
+        assertEquals(ErrorKind.CONFIGURATION, reversed.kind());
+        assertTrue(reversed.getMessage().contains("maximum TLS version"), reversed.getMessage());
+
         // An encrypted key: without its passphrase an error at once, never a
         // question on the terminal; with it, a connection.
         ClientOptions encrypted = server.options().keyFile(server.file("client-encrypted.key"));

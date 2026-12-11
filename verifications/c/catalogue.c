@@ -97,6 +97,13 @@ static const char *const MESSAGE_ROWS[] = {
     NULL,
 };
 
+static const char *const CONNECTION_ROWS[] = {
+    "TLS 1.2",
+    "TLS 1.3",
+    "IPv6",
+    NULL,
+};
+
 static const char *const OBJECT_TYPE_ROWS[] = {
     "Certificate",
     "Certificate Request",
@@ -431,6 +438,7 @@ static const char *const VERSION_ROWS[] = {
 const table TABLES[] = {
     {AREA_OPERATION, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS},
     {AREA_MESSAGE, "messages", "Messages: batches and the Asynchronous Indicator", "Feature", MESSAGE_ROWS},
+    {AREA_CONNECTION, "connection", "Connection: TLS and the network", "Connection", CONNECTION_ROWS},
     {AREA_OBJECT_TYPE, "managed-objects", "Managed objects", "Managed object", OBJECT_TYPE_ROWS},
     {AREA_BASE_OBJECT, "base-objects", "Base objects", "Base object", BASE_OBJECT_ROWS},
     {AREA_TRANSPARENT_KEY, "transparent-keys", "Transparent key structures", "Structure", TRANSPARENT_KEY_ROWS},

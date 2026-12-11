@@ -118,13 +118,21 @@ public enum Transport {
     }
 
     /**
-     * Connects as the options say, in {@code version} (null: the one the
-     * library negotiates), with the library behaving the {@code way} asked.
+     * Connects as the options say, changed as {@code reach} says, in
+     * {@code version} (null: the one the library negotiates), with the library
+     * behaving the {@code way} asked.
      *
      * @throws io.github.kmipkit.KmipException if it cannot connect
      */
-    public Client connect(KmipVersion version, Way way) {
-        ClientOptions options = new ClientOptions().host(Options.option("host"));
+    public Client connect(KmipVersion version, Way way, Reach reach) {
+        String host = Options.option("host");
+        ClientOptions options = new ClientOptions().host(reach.address() != null ? reach.address() : host);
+        if (reach.minimumTls() != null) {
+            options.minimumTlsVersion(reach.minimumTls());
+        }
+        if (reach.maximumTls() != null) {
+            options.maximumTlsVersion(reach.maximumTls());
+        }
         if (Options.option("ca") != null) {
             options.caFile(Path.of(Options.option("ca")));
         }
@@ -146,6 +154,9 @@ public enum Transport {
         }
         if (Options.option("server-name") != null) {
             options.serverName(Options.option("server-name"));
+        } else if (reach.address() != null) {
+            // The certificate is still checked against the name of --host.
+            options.serverName(host);
         }
         if (Options.option("cipher-list") != null) {
             options.cipherList(Options.option("cipher-list"));
@@ -183,7 +194,7 @@ public enum Transport {
                 options.extensionNames(ExtensionNames.BY_NAME);
             }
         }
-        if (Options.option("username") != null) {
+        if (Options.option("username") != null && !reach.noCredential()) {
             options.credential(Options.option("username"), Options.option("password"));
         }
         return Client.connect(options);

@@ -22,9 +22,10 @@ use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, PKey, Private, Public};
 use openssl::rsa::Rsa;
 
-use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use crate::harness::{Area, Checked, Fail, Outcome, Reach, Session, ensure};
 use crate::kit::{self, cipher_usage, mac_usage};
 use crate::local;
+use crate::options::option;
 
 pub fn run(s: &mut Session) {
     object_types(s);
@@ -678,6 +679,46 @@ fn base_objects(s: &mut Session) {
             });
             s.reconnect();
             result.map(|_| ())
+        },
+    );
+    s.check(
+        AREA,
+        "Credential",
+        "Device in the request header",
+        "Query with a Credential (Device: serial number, password, device, network, machine and media identifiers)",
+        |s| {
+            s.with_credential(Credential::Device {
+                device_serial_number: Some("kmipkit-interop-serial".into()),
+                password: Some("not checked by a server that trusts the certificate".into()),
+                device_identifier: Some("kmipkit-interop-device".into()),
+                network_identifier: Some("kmipkit-interop-network".into()),
+                machine_identifier: Some("kmipkit-interop-machine".into()),
+                media_identifier: Some("kmipkit-interop-media".into()),
+            })?;
+            let result = s.go("Query", |c| {
+                c.query([QueryFunction::QueryServerInformation])
+            });
+            s.reconnect();
+            result.map(|_| ())
+        },
+    );
+    s.check(
+        AREA,
+        "Credential",
+        "none in the request header",
+        "Query (Server Information) without a Credential, even if --username gives one",
+        |s| {
+            if option("username").is_none() {
+                s.note("no request of this run has a Credential (no --username)");
+            }
+            s.reach(Reach {
+                no_credential: true,
+                ..Reach::default()
+            });
+            s.go("Query", |c| {
+                c.query([QueryFunction::QueryServerInformation])
+            })
+            .map(|_| ())
         },
     );
 

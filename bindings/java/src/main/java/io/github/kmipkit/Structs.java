@@ -277,7 +277,8 @@ final class Structs {
         JAVA_LONG.withName("keep_unread_answer"),
         ADDRESS.withName("connect_retry"),
         JAVA_LONG.withName("exchange_timeout_ms"),
-        JAVA_INT.withName("identifier_check"));
+        JAVA_INT.withName("identifier_check"),
+        JAVA_INT.withName("maximum_tls_version"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a

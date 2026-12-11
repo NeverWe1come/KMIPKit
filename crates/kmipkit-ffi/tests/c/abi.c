@@ -992,6 +992,20 @@ static void test_connection_errors(void)
     error = NULL;
     CHECK(client == NULL);
 
+    /* A newest TLS older than the oldest: an error, before any exchange. */
+    kmip_options backwards = options();
+    backwards.minimum_tls_version = KMIP_TLS_1_3;
+    backwards.maximum_tls_version = KMIP_TLS_1_2;
+    CHECK(kmip_connect(&backwards, &client, &error) == KMIP_STATUS_CONFIGURATION);
+    CHECK(strstr(kmip_error_message(error), "maximum TLS version") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(client == NULL);
+    backwards.maximum_tls_version = 99;
+    CHECK(kmip_connect(&backwards, &client, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+
     /* An encrypted key: without its passphrase an error at once, never a
      * question on the terminal; with it, a connection. */
     kmip_options encrypted = options();

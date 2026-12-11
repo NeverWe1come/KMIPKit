@@ -64,6 +64,7 @@ in the current directory. The options, which `--help` lists:
 | `--versions LIST` | `2.0`, `2.1`, `3.0`. Default: those of them the server lists in *Discover Versions*. |
 | `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
 | `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
+| `--ipv6-host ADDRESS` | An IPv6 address of the server, for the IPv6 check. Default: one `--host` has (it is one, or its name has one); with none, that check is not tried. |
 | `--timeout SECONDS` | How long to wait for the server in each read and write. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product, if KMIPKit has its tables (`cosmian`). Its own items are written by name in the flexible way, and the checks of what it adds to KMIP run. |
@@ -151,6 +152,19 @@ In KMIP 3.0 it also creates users, groups and credentials, if the server lets
 it, and removes them with *Destroy* or, where that is refused, *Obliterate*.
 One that neither removes is in that list: take it out yourself, because it
 could let somebody in.
+
+## The connection
+
+The table *Connection* is about how the server is reached, not about a
+message: whether it accepts TLS 1.2 when nothing newer is offered, and TLS
+1.3 when nothing older is accepted (KMIP allows nothing older than 1.2, so
+nothing older is tried), and whether it answers at an IPv6 address. Each
+sends *Query* on a connection of its own. One of them failing to connect is
+its result, not a server out of reach: it does not make the run end with 1.
+
+Two checks of the *Credential* row change the credential of the run: one
+sends a *Device* credential, one sends none even if `--username` gives one,
+as servers that let *Query* through without authentication allow.
 
 ## What is tested in each version
 

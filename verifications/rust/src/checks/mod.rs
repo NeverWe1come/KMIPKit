@@ -2,6 +2,7 @@
 
 pub mod algorithms;
 pub mod attributes;
+pub mod connection;
 pub mod messages;
 pub mod objects;
 pub mod operations;

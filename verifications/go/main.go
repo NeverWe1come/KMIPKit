@@ -100,7 +100,7 @@ func askedVersions() ([]kmipkit.Version, error) {
 // identify asks the server who it is and which versions it has.
 func identify(t transport, version kmipkit.Version) (serverIdentity, error) {
 	var server serverIdentity
-	client, err := connect(t, version, wayStandard)
+	client, err := connect(t, version, wayStandard, reach{})
 	if err != nil {
 		failed := failure(err)
 		if failed.Hint != "" {
@@ -261,6 +261,7 @@ func runVerification() (int, error) {
 		s := newSession(c)
 		checksOperations(s)
 		checksMessages(s)
+		checksConnection(s)
 		checksObjects(s)
 		checksAlgorithms(s)
 		checksAttributes(s)

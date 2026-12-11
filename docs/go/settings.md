@@ -135,6 +135,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 | `MaxMessageSize` | 16 MiB | The largest response read, in bytes. Negative is refused. |
 | `MaxDepth` | 64 levels | The most deeply nested response read. Negative is refused. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `MinimumTLSVersion` | `TLS12` | The oldest TLS accepted, a `TLSVersion`: `TLS12` or `TLS13`. |
+| `MaximumTLSVersion` | the newest | The newest TLS offered: `TLS12` to see whether a server accepts TLS 1.2. |
 | `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
 

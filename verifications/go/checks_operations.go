@@ -520,6 +520,43 @@ func locatePages(s *session) bool {
 	return s.ensure(!repeated, "Offset Items returned an identifier of the first page")
 }
 
+func locateServerLimit(s *session) bool {
+	all, ok := s.locate(kmipkit.NewAttributes(), nil, nil)
+	if !ok {
+		return false
+	}
+	returned := len(all.UniqueIdentifiers)
+	if all.LocatedItems == nil {
+		s.note("%d identifiers, without Located Items: a limit of the server cannot be seen", returned)
+		return true
+	}
+	located := max(int(*all.LocatedItems), 0)
+	if !s.ensure(located >= returned, "Located Items is %d, and %d identifiers came back", located, returned) {
+		return false
+	}
+	if located == returned {
+		s.note("every object came back: %d", returned)
+		return true
+	}
+	s.note("without Maximum Items the server returns %d of %d (Located Items)", returned, located)
+	next, ok := s.locate(kmipkit.NewAttributes(), nil, ptr(int32(returned)))
+	if !ok {
+		return false
+	}
+	if !s.ensure(len(next.UniqueIdentifiers) > 0, "Offset Items %d returned nothing, of %d", returned, located) {
+		return false
+	}
+	first := map[string]bool{}
+	for _, id := range all.UniqueIdentifiers {
+		first[id.Text] = true
+	}
+	repeated := false
+	for _, id := range next.UniqueIdentifiers {
+		repeated = repeated || (id.Text != "" && first[id.Text])
+	}
+	return s.ensure(!repeated, "Offset Items returned identifiers of the first answer")
+}
+
 func locateByState(s *session) bool {
 	name := s.newName()
 	id, ok := s.createAESNamed(128, name, nil)
@@ -617,6 +654,10 @@ func lifeCycle(s *session) {
 		"Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "+
 			"then Offset Items 2",
 		locatePages)
+	s.check(areaOperation, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
+		"Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate "+
+			"again with Offset Items",
+		locateServerLimit)
 	s.check(areaOperation, "Locate", "by State",
 		"Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)", locateByState)
 
@@ -1701,6 +1742,21 @@ func (s *session) certifyingPair() (string, string, bool) {
 		kmipkit.CryptographicUsageMaskVerify)
 }
 
+// certifyNeeds is what a refusal of Certify or Re-certify often means: the
+// server signs with a certificate authority of its own, and has none, or the
+// user may not use it.
+const certifyNeeds = "Certify and Re-certify sign with a certificate authority of the " +
+	"server: a refusal can mean it has none, or this user may not use it"
+
+// certifying adds certifyNeeds as a note if the server refused Certify or
+// Re-certify as not allowed or not supported.
+func (s *session) certifying() {
+	reason := s.refusalReason()
+	if reason == "Permission Denied" || strings.HasSuffix(reason, "Not Supported") {
+		s.note("%s", certifyNeeds)
+	}
+}
+
 // certify is Certify of the public key publicID ("": the request says
 // which) with these attributes: the certificate.
 func (s *session) certify(step, publicID string, requestType kmipkit.CertificateRequestType,
@@ -1712,6 +1768,7 @@ func (s *session) certify(step, publicID string, requestType kmipkit.Certificate
 		CertificateRequestValue: certificateRequest,
 		Attributes:              attributes,
 	}, certified) {
+		s.certifying()
 		return "", false
 	}
 	s.track(certified.UniqueIdentifier.Text)
@@ -1854,6 +1911,7 @@ func reCertifySelfSigned(s *session) bool {
 	}
 	answer := &kmipkit.ReCertifyResponse{}
 	if !s.send("Re-certify", &kmipkit.ReCertifyRequest{UniqueIdentifier: kmipkit.TextID(certificate)}, answer) {
+		s.certifying()
 		return false
 	}
 	renewed := answer.UniqueIdentifier.Text

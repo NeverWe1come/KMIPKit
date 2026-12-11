@@ -338,6 +338,10 @@ type Options struct {
 	CipherSuites string
 	// MinimumTLSVersion is the oldest TLS accepted. 0: TLS 1.2.
 	MinimumTLSVersion TLSVersion
+	// MaximumTLSVersion is the newest TLS offered, to see whether a server
+	// accepts an older one. 0: the newest OpenSSL has. Older than
+	// MinimumTLSVersion is an error of kind StatusConfiguration.
+	MaximumTLSVersion TLSVersion
 	// HTTPS sends the messages in HTTPS POST requests instead of over TLS.
 	HTTPS bool
 	// HTTPSPath is the path of those requests, used only with HTTPS. "": /kmip.
@@ -528,6 +532,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.cipher_list = a.cTextOrNil(options.CipherList)
 	c.cipher_suites = a.cTextOrNil(options.CipherSuites)
 	c.minimum_tls_version = C.uint32_t(options.MinimumTLSVersion)
+	c.maximum_tls_version = C.uint32_t(options.MaximumTLSVersion)
 	c.https = C.bool(options.HTTPS)
 	c.https_path = a.cTextOrNil(options.HTTPSPath)
 	c.encoding = C.uint32_t(options.Encoding)

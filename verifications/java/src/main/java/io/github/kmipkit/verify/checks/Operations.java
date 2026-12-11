@@ -520,6 +520,37 @@ public final class Operations {
         Session.ensure(!repeated, "Offset Items returned an identifier of the first page");
     }
 
+    private static void locateServerLimit(Session s) throws Fail {
+        Integer[] locatedItems = new Integer[1];
+        List<Id> all = locate(s, new Attributes(), null, null, locatedItems);
+        int returned = all.size();
+        if (locatedItems[0] == null) {
+            s.note(returned + " identifiers, without Located Items: a limit of the server cannot be seen");
+            return;
+        }
+        int located = Math.max(locatedItems[0], 0);
+        Session.ensure(located >= returned,
+            () -> "Located Items is " + located + ", and " + returned + " identifiers came back");
+        if (located == returned) {
+            s.note("every object came back: " + returned);
+            return;
+        }
+        s.note("without Maximum Items the server returns " + returned + " of " + located + " (Located Items)");
+        List<Id> next = locate(s, new Attributes(), null, returned, null);
+        Session.ensure(!next.isEmpty(), () -> "Offset Items " + returned + " returned nothing, of " + located);
+        java.util.Set<String> first = new java.util.HashSet<>();
+        for (Id id : all) {
+            if (id.text() != null) {
+                first.add(id.text());
+            }
+        }
+        boolean repeated = false;
+        for (Id id : next) {
+            repeated = repeated || (id.text() != null && first.contains(id.text()));
+        }
+        Session.ensure(!repeated, "Offset Items returned identifiers of the first answer");
+    }
+
     private static void locateByState(Session s) throws Fail {
         String name = s.name();
         String id = createAes(s, 128, name, null);
@@ -588,6 +619,10 @@ public final class Operations {
         s.check(OP, "Locate", "Maximum Items and Offset Items",
             "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2",
             Operations::locatePages);
+        s.check(OP, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
+            "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate again with Offset"
+                + " Items",
+            Operations::locateServerLimit);
         s.check(OP, "Locate", "by State", "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
             Operations::locateByState);
 
@@ -1306,9 +1341,39 @@ public final class Operations {
         if (publicId != null) {
             request.uniqueIdentifier(publicId);
         }
-        Id certificate = s.go(step, request).uniqueIdentifier();
+        Id certificate = certifying(s, () -> s.go(step, request).uniqueIdentifier());
         s.track(certificate);
         return Kit.text(certificate);
+    }
+
+    /**
+     * What a refusal of Certify or Re-certify often means: the server signs
+     * with a certificate authority of its own, and has none, or the user may
+     * not use it.
+     */
+    private static final String CERTIFY_NEEDS = "Certify and Re-certify sign with a certificate authority of the "
+        + "server: a refusal can mean it has none, or this user may not use it";
+
+    /** A step that can fail. */
+    @FunctionalInterface
+    private interface Step<T> {
+        T run() throws Fail;
+    }
+
+    /**
+     * The result of Certify or Re-certify, with {@link #CERTIFY_NEEDS} as a
+     * note if the server refused it as not allowed or not supported.
+     */
+    private static <T> T certifying(Session s, Step<T> step) throws Fail {
+        try {
+            return step.run();
+        } catch (Fail f) {
+            String reason = f.refusalReason();
+            if (reason.equals("Permission Denied") || reason.endsWith("Not Supported")) {
+                s.note(CERTIFY_NEEDS);
+            }
+            throw f;
+        }
     }
 
     /**
@@ -1421,7 +1486,8 @@ public final class Operations {
         } catch (Fail f) {
             // Forgiven.
         }
-        Id id = s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(made.certificate())).uniqueIdentifier();
+        Id id = certifying(s,
+            () -> s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(made.certificate())).uniqueIdentifier());
         s.track(id);
         String renewed = Kit.text(id);
         Session.ensure(!made.certificate().equals(renewed), "Re-certify returned the same Unique Identifier");

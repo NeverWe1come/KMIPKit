@@ -4,6 +4,7 @@ package io.github.kmipkit.verify;
 public enum Area {
     OPERATION,
     MESSAGE,
+    CONNECTION,
     OBJECT_TYPE,
     BASE_OBJECT,
     TRANSPARENT_KEY,

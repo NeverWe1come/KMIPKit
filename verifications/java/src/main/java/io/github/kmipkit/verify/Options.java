@@ -45,6 +45,8 @@ public final class Options {
         new Flag("server-name", "NAME", "The name the server certificate is checked against."),
         new Flag("cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."),
         new Flag("insecure", "", "Do not verify the server certificate."),
+        new Flag("ipv6-host", "ADDRESS",
+            "An IPv6 address of the server, for the IPv6 check. Default: one --host has."),
         new Flag("timeout", "SECONDS",
             "How long to wait for the server in each read and write. Default: 30."),
         new Flag("username", "TEXT", "A Username and Password credential for every request."),

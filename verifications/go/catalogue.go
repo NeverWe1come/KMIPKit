@@ -92,6 +92,8 @@ var messageRows = []string{
 	"Asynchronous Indicator: Mandatory",
 }
 
+var connectionRows = []string{"TLS 1.2", "TLS 1.3", "IPv6"}
+
 var objectTypeRows = []string{
 	"Certificate",
 	"Certificate Request",
@@ -421,6 +423,7 @@ type table struct {
 var tables = []table{
 	{areaOperation, "operations", "Operations by KMIP version", "Operation", operationRows},
 	{areaMessage, "messages", "Messages: batches and the Asynchronous Indicator", "Feature", messageRows},
+	{areaConnection, "connection", "Connection: TLS and the network", "Connection", connectionRows},
 	{areaObjectType, "managed-objects", "Managed objects", "Managed object", objectTypeRows},
 	{areaBaseObject, "base-objects", "Base objects", "Base object", baseObjectRows},
 	{areaTransparentKey, "transparent-keys", "Transparent key structures", "Structure", transparentKeyRows},

@@ -32,6 +32,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- `ClientOptions.maximumTlsVersion`: the newest TLS offered, to see whether
+  a server accepts TLS 1.2.
 - `spec.Pkcs11Function`: the number of each function of PKCS#11 3.0 for
   `pkcs11` (`C_INITIALIZE` is 1).
 - Links in every version: `Item.link`, `Item.linkTag` and `Item.asLink`.

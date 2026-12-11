@@ -490,6 +490,7 @@ NAMES: dict[str, str] = {
     "kmip_options.mask_names": "Options.mask_names",
     "kmip_options.max_depth": "Options.max_depth",
     "kmip_options.max_message_size": "Options.max_message_size",
+    "kmip_options.maximum_tls_version": "Options.maximum_tls_version",
     "kmip_options.minimum_tls_version": "Options.minimum_tls_version",
     "kmip_options.negotiation": "Options.negotiation",
     "kmip_options.password": "Options.password",

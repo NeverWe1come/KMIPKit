@@ -93,6 +93,7 @@ A key that is not encrypted ignores it.
 | Field | Default | Meaning |
 |---|---|---|
 | `minimum_tls_version` | TLS 1.2 | `KMIP_TLS_1_2` or `KMIP_TLS_1_3`. KMIP allows nothing older, so nothing older is offered. |
+| `maximum_tls_version` | the newest | The newest TLS offered: `KMIP_TLS_1_2` to see whether a server accepts TLS 1.2. Older than `minimum_tls_version` is `KMIP_STATUS_CONFIGURATION`. |
 | `cipher_list` | OpenSSL's | The cipher suites of TLS 1.2, in OpenSSL's syntax. |
 | `cipher_suites` | OpenSSL's | The cipher suites of TLS 1.3, in OpenSSL's syntax. |
 

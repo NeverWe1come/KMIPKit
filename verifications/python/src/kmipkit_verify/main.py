@@ -220,6 +220,7 @@ def _run() -> int:
         try:
             checks.operations.run(session)
             checks.messages.run(session)
+            checks.connection.run(session)
             checks.objects.run(session)
             checks.algorithms.run(session)
             checks.attributes.run(session)

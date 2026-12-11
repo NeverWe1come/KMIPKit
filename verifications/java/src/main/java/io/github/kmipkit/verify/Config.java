@@ -10,8 +10,11 @@ public record Config(KmipVersion version, Transport transport) {
         return version + " " + transport.label();
     }
 
-    /** Connects in this configuration, with the library behaving the way asked. */
-    public Client connect(Way way) {
-        return transport.connect(version, way);
+    /**
+     * Connects in this configuration, changed as {@code reach} says, with the
+     * library behaving the way asked.
+     */
+    public Client connect(Way way, Reach reach) {
+        return transport.connect(version, way, reach);
     }
 }

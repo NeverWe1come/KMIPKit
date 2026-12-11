@@ -42,6 +42,11 @@ FLAGS: tuple[tuple[str, str, str], ...] = (
     ("cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."),
     ("insecure", "", "Do not verify the server certificate."),
     (
+        "ipv6-host",
+        "ADDRESS",
+        "An IPv6 address of the server, for the IPv6 check. Default: one --host has.",
+    ),
+    (
         "timeout",
         "SECONDS",
         "How long to wait for the server in each read and write. Default: 30.",

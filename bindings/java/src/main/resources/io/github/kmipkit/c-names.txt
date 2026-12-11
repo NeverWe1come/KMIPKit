@@ -1971,6 +1971,7 @@ kmip_options.key_pem	ClientOptions.keyPem
 kmip_options.mask_names	ClientOptions.maskNames
 kmip_options.max_depth	ClientOptions.maxDepth
 kmip_options.max_message_size	ClientOptions.maxMessageSize
+kmip_options.maximum_tls_version	ClientOptions.maximumTlsVersion
 kmip_options.minimum_tls_version	ClientOptions.minimumTlsVersion
 kmip_options.negotiation	ClientOptions.negotiation
 kmip_options.pkcs12	ClientOptions.pkcs12
@@ -2150,6 +2151,7 @@ mask_names	ClientOptions.maskNames
 max_depth	ClientOptions.maxDepth
 max_message_size	ClientOptions.maxMessageSize
 maximum_items	LocateRequest.maximumItems
+maximum_tls_version	ClientOptions.maximumTlsVersion
 minimum_tls_version	ClientOptions.minimumTlsVersion
 new_attribute	newAttribute
 object_class_mask	LocateRequest.objectClassMask

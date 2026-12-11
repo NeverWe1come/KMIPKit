@@ -157,10 +157,22 @@ typedef struct config {
 char *config_label(config c);
 bool config_equal(config a, config b);
 
-/* Connects as the options say over `t`, in `version` (0: the one the library
- * negotiates), with the library behaving the `way` asked. */
-kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client **client,
-                              kmip_error **error);
+/* How a check about the connection itself reaches the server: the options of
+ * the run, changed. All zero changes nothing. */
+typedef struct reach {
+    uint32_t minimum_tls; /* KMIP_TLS_*: the oldest TLS accepted; 0: as the run */
+    uint32_t maximum_tls; /* KMIP_TLS_*: the newest TLS offered; 0: as the run */
+    /* Another address of the server, kept by the caller; NULL: --host. Its
+     * certificate is still checked against --server-name or --host. */
+    const char *address;
+    bool no_credential; /* no credential, even if --username gives one */
+} reach;
+
+/* Connects as the options say, changed as `r` says (NULL: unchanged), over
+ * `t`, in `version` (0: the one the library negotiates), with the library
+ * behaving the `way` asked. */
+kmip_status transport_connect(transport t, uint32_t version, way w, const reach *r,
+                              kmip_client **client, kmip_error **error);
 
 /* ---- Outcomes and records (harness.c) ----------------------------------- */
 
@@ -168,6 +180,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
 typedef enum area {
     AREA_OPERATION,
     AREA_MESSAGE,
+    AREA_CONNECTION,
     AREA_OBJECT_TYPE,
     AREA_BASE_OBJECT,
     AREA_TRANSPARENT_KEY,
@@ -266,6 +279,7 @@ typedef struct session {
     config config;
     way way;             /* how the library behaves in the running attempt */
     kmip_client *client; /* NULL until a step needs it */
+    reach reach;         /* how the running check reaches the server */
     records records;
     strings created;     /* objects to destroy when the check ends */
     strings system;      /* users, groups and credentials (KMIP 3.0),
@@ -317,6 +331,9 @@ bool server_is(const session *s, const char *product);
 kmip_client *session_client(session *s);
 /* Forgets the connection, so that the next request opens a clean one. */
 void session_reconnect(session *s);
+/* Reaches the server as `r` says until the check ends, on a new connection.
+ * `r->address` must last as long as the check. */
+void session_reach(session *s, reach r);
 /* Sends every request from now on with `credential` (a Credential
  * structure) too, on a new connection that the next check does not inherit. */
 bool session_with_credential(session *s, const kmip_item *credential);
@@ -490,6 +507,7 @@ char *report_render(const run *r);
 
 void checks_operations(session *s);
 void checks_messages(session *s);
+void checks_connection(session *s);
 void checks_objects(session *s);
 void checks_algorithms(session *s);
 void checks_attributes(session *s);

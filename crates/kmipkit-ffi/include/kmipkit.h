@@ -2107,6 +2107,13 @@ typedef struct kmip_options {
      * it.
      */
     uint32_t identifier_check;
+    /**
+     * `KMIP_TLS_1_2` or `KMIP_TLS_1_3`: the newest TLS offered, to see
+     * whether a server accepts an older one. 0: the newest OpenSSL has.
+     * Older than `minimum_tls_version` fails with
+     * `KMIP_STATUS_CONFIGURATION` when connecting.
+     */
+    uint32_t maximum_tls_version;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -4069,12 +4076,13 @@ typedef struct kmip_probe_options {
     /**
      * The server and how to reach it, as for `kmip_connect`: `host`, TLS
      * (`ca_*`, `certificate_*`, `key_*`, `pkcs12*`, `server_name`,
-     * `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`), the
-     * waiting (`timeout_ms`, `connect_timeout_ms`, `exchange_timeout_ms`),
-     * `username` and `password`, `https_path`, and in `versions` the
-     * versions of KMIP to measure (none: every one the server answers in).
-     * The probe opens every connection and tries every setting itself, so
-     * any other field that is set is refused
+     * `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`,
+     * `maximum_tls_version`), the waiting (`timeout_ms`,
+     * `connect_timeout_ms`, `exchange_timeout_ms`), `username` and
+     * `password`, `https_path`, and in `versions` the versions of KMIP to
+     * measure (none: every one the server answers in). The probe opens
+     * every connection and tries every setting itself, so any other field
+     * that is set is refused
      * (`KMIP_STATUS_INVALID_ARGUMENT`).
      */
     const kmip_options *connection;

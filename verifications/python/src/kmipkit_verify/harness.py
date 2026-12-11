@@ -152,10 +152,30 @@ class Config:
         return f"{version_label(self.version)} {self.transport.label}"
 
 
-def transport_connect(transport: Transport, version: int, way: Way) -> Client:
-    """Connects as the options say over `transport`, in `version` (0: the one
-    the library negotiates), with the library behaving the `way` asked."""
+@dataclass(frozen=True)
+class Reach:
+    """How a check about the connection itself reaches the server: the
+    options of the run, changed. The default changes nothing."""
+
+    minimum_tls: int = 0  # the oldest TLS accepted (`TlsVersion`); 0: as the run
+    maximum_tls: int = 0  # the newest TLS offered (`TlsVersion`); 0: as the run
+    # Another address of the server. Its certificate is still checked
+    # against --server-name or --host.
+    address: str | None = None
+    # No credential in the requests, even if --username gives one.
+    no_credential: bool = False
+
+
+def transport_connect(
+    transport: Transport, version: int, way: Way, reach: Reach | None = None
+) -> Client:
+    """Connects as the options say, changed as `reach` says, over
+    `transport`, in `version` (0: the one the library negotiates), with the
+    library behaving the `way` asked."""
+    reach = reach or Reach()
     settings = Options(host=option("host") or "")
+    settings.minimum_tls_version = reach.minimum_tls
+    settings.maximum_tls_version = reach.maximum_tls
     settings.ca_file = option("ca")
     certificate, key = option("cert"), option("key")
     if certificate is not None and key is not None:
@@ -169,6 +189,11 @@ def transport_connect(transport: Transport, version: int, way: Way) -> Client:
             fatal(f"{archive} cannot be read")
         settings.pkcs12_password = option("pkcs12-password") or ""
     settings.server_name = option("server-name")
+    if reach.address is not None:
+        if settings.server_name is None:
+            # The certificate is still checked against the name of --host.
+            settings.server_name = settings.host
+        settings.host = reach.address
     settings.cipher_list = option("cipher-list")
     settings.insecure_skip_verification = option("insecure") is not None
     if option("timeout") is not None:
@@ -199,7 +224,7 @@ def transport_connect(transport: Transport, version: int, way: Way) -> Client:
         if vendor is not None:
             settings.vendors = [Vendor(vendor)]
             settings.extension_names = ExtensionNames.BY_NAME
-    if option("username") is not None:
+    if option("username") is not None and not reach.no_credential:
         settings.username = option("username")
         settings.password = option("password")
     return Client(settings)
@@ -330,6 +355,7 @@ class Session:
         self.config = config
         self.way = Way.STANDARD  # how the library behaves in the running attempt
         self._client: Client | None = None  # None until a step needs it
+        self._reach = Reach()  # how the running check reaches the server
         self.records: list[Record] = []
         self._created: list[str] = []  # objects to destroy when the check ends
         # Users, groups and credentials (KMIP 3.0), destroyed after the rest.
@@ -368,17 +394,32 @@ class Session:
         if self._client is None:
             try:
                 self._client = transport_connect(
-                    self.config.transport, self.config.version, self.way
+                    self.config.transport, self.config.version, self.way, self._reach
                 )
             except KmipError as error:
+                # A check that reaches the server in another way may fail to
+                # connect without the server being out of reach.
+                step = "connect" if self._reach == Reach() else "connect as the check asks"
                 self._set_failure(
-                    _at(Kind.TRANSPORT, "connect", "transport error", error.message or "no details")
+                    _at(Kind.TRANSPORT, step, "transport error", error.message or "no details")
                 )
         return self._client
 
     def reconnect(self) -> None:
         """Forgets the connection, so that the next request opens a clean one."""
         self._drop_client()
+
+    def reach(self, reach: Reach) -> None:
+        """Reaches the server as `reach` says until the check ends, on a new
+        connection."""
+        self._reach = reach
+        self._drop_client()
+
+    def _reach_as_the_run(self) -> None:
+        """Back to the options of the run, after a check that changed them."""
+        if self._reach != Reach():
+            self._reach = Reach()
+            self._drop_client()
 
     def with_credential(self, credential: Item) -> bool:
         """Sends every request from now on with `credential` (a Credential
@@ -586,6 +627,7 @@ class Session:
             traceback.print_exc()
             self._set_failure(_wrong(f"the check raised {type(error).__name__}: {error}"))
             passed = False
+        self._reach_as_the_run()
         failure, self._failure = self._failure, None
         if passed:
             return _PASS

@@ -46,6 +46,7 @@ from kmipkit.constants import (
     State,
     Status,
     Tag,
+    TlsVersion,
     UnreadableAttributes,
     Version,
 )
@@ -279,6 +280,15 @@ def test_an_encrypted_key_needs_its_passphrase(servers: Servers) -> None:
     assert ENCRYPTED_KEY_PASSPHRASE not in repr(settings)
     with Client(settings) as client:
         assert client.discover_versions()
+
+
+def test_a_newest_tls_older_than_the_oldest_is_an_error(servers: Servers) -> None:
+    backwards = options(
+        servers, minimum_tls_version=TlsVersion.TLS_1_3, maximum_tls_version=TlsVersion.TLS_1_2
+    )
+    with pytest.raises(kmipkit.ConfigurationError) as refused:
+        Client(backwards)
+    assert "maximum TLS version" in refused.value.message
 
 
 def test_a_listener_can_give_up_waiting(servers: Servers) -> None:

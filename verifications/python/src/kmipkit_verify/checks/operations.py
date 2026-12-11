@@ -619,6 +619,38 @@ def locate_pages(s: Session, argument: Any) -> bool:
     return s.ensure(not repeated, "Offset Items returned an identifier of the first page")
 
 
+def locate_server_limit(s: Session, argument: Any) -> bool:
+    every = locate(s, Attributes())
+    if every is None:
+        return False
+    first_ids = _texts(every.unique_identifiers)
+    returned = len(first_ids)
+    if every.located_items is None:
+        s.note(
+            f"{returned} identifiers, without Located Items: a limit of the server cannot be seen"
+        )
+        return True
+    located = max(every.located_items, 0)
+    if not s.ensure(
+        located >= returned,
+        f"Located Items is {located}, and {returned} identifiers came back",
+    ):
+        return False
+    if located == returned:
+        s.note(f"every object came back: {returned}")
+        return True
+    s.note(f"without Maximum Items the server returns {returned} of {located} (Located Items)")
+    following = locate(s, Attributes(), None, returned)
+    if following is None:
+        return False
+    next_ids = _texts(following.unique_identifiers)
+    if not s.ensure(len(next_ids) > 0, f"Offset Items {returned} returned nothing, of {located}"):
+        return False
+    first = {one for one in first_ids if one is not None}
+    repeated = any(one is not None and one in first for one in next_ids)
+    return s.ensure(not repeated, "Offset Items returned identifiers of the first answer")
+
+
 def locate_by_state(s: Session, argument: Any) -> bool:
     name = s.new_name()
     identifier = create_aes(s, 128, name, None)
@@ -773,6 +805,14 @@ def life_cycle(s: Session) -> None:
         "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
         "then Offset Items 2",
         locate_pages,
+    )
+    s.check(
+        OP,
+        "Locate",
+        "without Maximum Items: the server's own limit, and Offset Items past it",
+        "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate "
+        "again with Offset Items",
+        locate_server_limit,
     )
     s.check(
         OP,
@@ -1991,6 +2031,22 @@ def certifying_pair(s: Session) -> tuple[str, str] | None:
     )
 
 
+# What a refusal of Certify or Re-certify often means: the server signs with a
+# certificate authority of its own, and has none, or the user may not use it.
+CERTIFY_NEEDS = (
+    "Certify and Re-certify sign with a certificate authority of the server: a refusal can "
+    "mean it has none, or this user may not use it"
+)
+
+
+def certifying(s: Session) -> None:
+    """Adds CERTIFY_NEEDS as a note if the server refused Certify or
+    Re-certify as not allowed or not supported."""
+    reason = s.refusal_reason()
+    if reason == "Permission Denied" or reason.endswith("Not Supported"):
+        s.note(CERTIFY_NEEDS)
+
+
 def certify(
     s: Session,
     step: str,
@@ -2009,6 +2065,7 @@ def certify(
     )
     certified = s.go(step, request)
     if certified is None:
+        certifying(s)
         return None
     certificate = _text(certified.unique_identifier)
     s.track(certificate)
@@ -2174,6 +2231,7 @@ def re_certify_self_signed(s: Session, argument: Any) -> bool:
         s.forgive()
     answer = s.go("Re-certify", ReCertifyRequest(unique_identifier=certificate))
     if answer is None:
+        certifying(s)
         return False
     renewed = _text(answer.unique_identifier) or ""
     s.track(renewed)

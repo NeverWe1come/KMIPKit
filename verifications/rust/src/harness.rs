@@ -11,7 +11,7 @@ use kmipkit::protocol::operations::Operation;
 use kmipkit::protocol::{self, Identifier};
 use kmipkit::spec::{ResultReason, RevocationReasonCode};
 use kmipkit::transport::Encoding;
-use kmipkit::transport::tls::TlsConfig;
+use kmipkit::transport::tls::{TlsConfig, TlsVersion};
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, ErrorKind, Version};
 
@@ -102,12 +102,23 @@ impl Transport {
         }
     }
 
-    /// Connects as the options say, over this transport, in `version` (the
-    /// one the library negotiates if `None`) and with the library behaving
-    /// the `way` asked.
-    pub fn connect(self, version: Option<Version>, way: Way) -> Result<Client, Error> {
+    /// Connects as the options say, changed as `reach` says, over this
+    /// transport, in `version` (the one the library negotiates if `None`)
+    /// and with the library behaving the `way` asked.
+    pub fn connect(
+        self,
+        version: Option<Version>,
+        way: Way,
+        reach: &Reach,
+    ) -> Result<Client, Error> {
         let host = option("host").expect("--host was checked when the run started");
         let mut tls = TlsConfig::new();
+        if let Some(minimum) = reach.minimum_tls {
+            tls = tls.minimum_version(minimum);
+        }
+        if let Some(maximum) = reach.maximum_tls {
+            tls = tls.maximum_version(maximum);
+        }
         if let Some(ca) = option("ca") {
             tls = tls.ca_file(ca);
         }
@@ -120,6 +131,9 @@ impl Transport {
         }
         if let Some(name) = option("server-name") {
             tls = tls.server_name(name);
+        } else if reach.address.is_some() {
+            // The certificate is still checked against the name of --host.
+            tls = tls.server_name(host.clone());
         }
         if let Some(ciphers) = option("cipher-list") {
             tls = tls.cipher_list(ciphers);
@@ -128,7 +142,7 @@ impl Transport {
             tls = tls.insecure_skip_verification();
         }
 
-        let mut builder = Client::builder(host).tls(tls);
+        let mut builder = Client::builder(reach.address.clone().unwrap_or(host)).tls(tls);
         if let Some(seconds) = option("timeout") {
             let seconds: u64 = seconds
                 .parse()
@@ -167,7 +181,7 @@ impl Transport {
                     .extension_names(ExtensionNames::ByName);
             }
         }
-        if let Some(username) = option("username") {
+        if let Some(username) = option("username").filter(|_| !reach.no_credential) {
             builder = builder.credential(Credential::UsernameAndPassword {
                 username,
                 password: option("password").map(|password| password.as_str().into()),
@@ -216,9 +230,24 @@ impl Config {
     }
 
     /// Connects with this configuration's transport and version.
-    pub fn connect(self, way: Way) -> Result<Client, Error> {
-        self.transport.connect(Some(self.version), way)
+    pub fn connect(self, way: Way, reach: &Reach) -> Result<Client, Error> {
+        self.transport.connect(Some(self.version), way, reach)
     }
+}
+
+/// How a check about the connection itself reaches the server: the options
+/// of the run, changed. The default changes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reach {
+    /// The oldest TLS accepted.
+    pub minimum_tls: Option<TlsVersion>,
+    /// The newest TLS offered.
+    pub maximum_tls: Option<TlsVersion>,
+    /// Another address of the server. Its certificate is still checked
+    /// against `--server-name` or `--host`.
+    pub address: Option<String>,
+    /// No credential in the requests, even if `--username` gives one.
+    pub no_credential: bool,
 }
 
 /// The table of the report a check belongs to.
@@ -226,6 +255,7 @@ impl Config {
 pub enum Area {
     Operation,
     Message,
+    Connection,
     ObjectType,
     BaseObject,
     TransparentKey,
@@ -420,6 +450,8 @@ pub struct Session {
     /// How the library behaves in the attempt that is running.
     way: Way,
     client: Option<Client>,
+    /// How the check that is running reaches the server.
+    reach: Reach,
     pub records: Vec<Record>,
     created: Vec<Identifier>,
     /// Users, groups and credentials (KMIP 3.0), destroyed after the rest.
@@ -438,6 +470,7 @@ impl Session {
             config,
             way: Way::Standard,
             client: None,
+            reach: Reach::default(),
             records: Vec::new(),
             created: Vec::new(),
             system: Vec::new(),
@@ -466,12 +499,22 @@ impl Session {
     /// The client, connecting first if there is no connection.
     pub fn client(&mut self) -> Checked<&mut Client> {
         if self.client.is_none() {
-            let client = self.config.connect(self.way).map_err(|error| {
-                Fail(Outcome::Transport {
-                    step: "connect".into(),
-                    error: error.to_string(),
-                })
-            })?;
+            // A check that reaches the server in another way may fail to
+            // connect without the server being out of reach.
+            let step = if self.reach == Reach::default() {
+                "connect"
+            } else {
+                "connect as the check asks"
+            };
+            let client = self
+                .config
+                .connect(self.way, &self.reach)
+                .map_err(|error| {
+                    Fail(Outcome::Transport {
+                        step: step.into(),
+                        error: error.to_string(),
+                    })
+                })?;
             self.client = Some(client);
         }
         Ok(self.client.as_mut().expect("just connected"))
@@ -559,6 +602,21 @@ impl Session {
         self.client = None;
     }
 
+    /// Reaches the server as `reach` says until the check ends, on a new
+    /// connection.
+    pub fn reach(&mut self, reach: Reach) {
+        self.reach = reach;
+        self.client = None;
+    }
+
+    /// Back to the options of the run, after a check that changed them.
+    fn reach_as_the_run(&mut self) {
+        if self.reach != Reach::default() {
+            self.reach = Reach::default();
+            self.client = None;
+        }
+    }
+
     /// A name no other object of this run has.
     pub fn name(&mut self) -> String {
         self.counter += 1;
@@ -614,13 +672,16 @@ impl Session {
             Ok(()) => Outcome::Pass,
             Err(Fail(outcome)) => outcome,
         };
+        self.reach_as_the_run();
         // What the standard does not have in this version, no option adds.
         if !outcome.is_pass() && !matches!(outcome, Outcome::NotInVersion(_)) {
             self.clean_up();
             self.notes.clear();
             self.way = Way::Flexible;
             self.client = None;
-            match body(self) {
+            let flexible = body(self);
+            self.reach_as_the_run();
+            match flexible {
                 Ok(()) => outcome = Outcome::Flexible(Box::new(outcome)),
                 Err(Fail(flexible)) => {
                     if flexible != outcome {

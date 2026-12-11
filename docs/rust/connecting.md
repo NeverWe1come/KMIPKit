@@ -124,6 +124,10 @@ let old = TlsConfig::new()
     .cipher_list("ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256");  // TLS 1.2
 ```
 
+`maximum_version(TlsVersion::Tls12)` offers nothing newer than TLS 1.2: a
+way to see whether a server accepts it. A maximum older than the minimum is
+an error of `connect()`, of the kind `Configuration`.
+
 Both lists are in OpenSSL's format. The KMIP Profiles name suites that a
 server must offer; whether the library should offer only those by default
 is an open question

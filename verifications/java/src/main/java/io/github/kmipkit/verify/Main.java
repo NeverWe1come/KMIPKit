@@ -14,6 +14,7 @@ import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.verify.checks.Algorithms;
 import io.github.kmipkit.verify.checks.Attributes;
+import io.github.kmipkit.verify.checks.Connection;
 import io.github.kmipkit.verify.checks.Messages;
 import io.github.kmipkit.verify.checks.Objects;
 import io.github.kmipkit.verify.checks.Operations;
@@ -121,7 +122,7 @@ public final class Main {
         String offered = "";
         Client client;
         try {
-            client = transport.connect(version, Way.STANDARD);
+            client = transport.connect(version, Way.STANDARD, Reach.RUN);
         } catch (KmipException e) {
             String message = e.getMessage() != null ? e.getMessage() : "no details";
             throw new Problem(e.hint() != null
@@ -285,6 +286,7 @@ public final class Main {
             Session s = new Session(c);
             Operations.run(s);
             Messages.run(s);
+            Connection.run(s);
             Objects.run(s);
             Algorithms.run(s);
             Attributes.run(s);

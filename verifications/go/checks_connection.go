@@ -1,0 +1,81 @@
+package main
+
+// The connection itself: the versions of TLS the server accepts, and whether
+// it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
+// later; the library offers nothing older.
+//
+// The counterpart of verifications/c/checks_connection.c and
+// verifications/rust/src/checks/connection.rs.
+
+import (
+	"fmt"
+	"net"
+	"strings"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+)
+
+// ipv6Said is whether the line that the IPv6 check is not tried was printed.
+var ipv6Said bool
+
+func connectionQuery(s *session) bool {
+	return s.send("Query", &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation},
+	}, &kmipkit.QueryResponse{})
+}
+
+// ipv6Address is --ipv6-host, else --host if it is an IPv6 address or a name
+// with one; "" if there is none.
+func ipv6Address() string {
+	if address := option("ipv6-host"); address != "" {
+		return address
+	}
+	host := option("host")
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.To4() == nil {
+			return host
+		}
+		return ""
+	}
+	addresses, err := net.LookupIP(host)
+	if err != nil {
+		return ""
+	}
+	for _, ip := range addresses {
+		if ip.To4() == nil {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+func checksConnection(s *session) {
+	s.check(areaConnection, "TLS 1.2", "nothing newer offered",
+		"Query (Server Information), offering TLS 1.2 at most",
+		func(s *session) bool {
+			s.reachAs(reach{maximumTLS: kmipkit.TLS12})
+			return connectionQuery(s)
+		})
+	s.check(areaConnection, "TLS 1.3", "nothing older accepted",
+		"Query (Server Information), accepting TLS 1.3 only",
+		func(s *session) bool {
+			s.reachAs(reach{minimumTLS: kmipkit.TLS13})
+			return connectionQuery(s)
+		})
+	address := ipv6Address()
+	if address == "" {
+		only := option("only")
+		if (only == "" || strings.Contains("IPv6", only)) && !ipv6Said {
+			ipv6Said = true
+			fmt.Println("IPv6: not tried: --host has no IPv6 address, and --ipv6-host gives none")
+		}
+		return
+	}
+	s.check(areaConnection, "IPv6", "an IPv6 address of the server",
+		"Query (Server Information) at an IPv6 address of the server (--ipv6-host, or one --host has)",
+		func(s *session) bool {
+			s.reachAs(reach{address: address})
+			s.note("address: %s", address)
+			return connectionQuery(s)
+		})
+}

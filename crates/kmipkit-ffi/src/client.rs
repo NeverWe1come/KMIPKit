@@ -287,6 +287,11 @@ pub struct kmip_options {
     /// object its request named. 0: the default, it must; no profile sets
     /// it.
     pub identifier_check: u32,
+    /// `KMIP_TLS_1_2` or `KMIP_TLS_1_3`: the newest TLS offered, to see
+    /// whether a server accepts an older one. 0: the newest OpenSSL has.
+    /// Older than `minimum_tls_version` fails with
+    /// `KMIP_STATUS_CONFIGURATION` when connecting.
+    pub maximum_tls_version: u32,
 }
 
 /// KMIP 2.0.
@@ -1393,12 +1398,22 @@ pub(crate) unsafe fn tls_of(options: &kmip_options) -> Result<TlsConfig, Failure
     if let Some(suites) = text(options.cipher_suites)? {
         tls = tls.cipher_suites(suites);
     }
-    match options.minimum_tls_version {
+    tls = match options.minimum_tls_version {
+        0 => tls,
+        KMIP_TLS_1_2 => tls.minimum_version(TlsVersion::Tls12),
+        KMIP_TLS_1_3 => tls.minimum_version(TlsVersion::Tls13),
+        _ => {
+            return Err(Failure::argument(
+                "minimum_tls_version is not one of KMIP_TLS_*",
+            ));
+        }
+    };
+    match options.maximum_tls_version {
         0 => Ok(tls),
-        KMIP_TLS_1_2 => Ok(tls.minimum_version(TlsVersion::Tls12)),
-        KMIP_TLS_1_3 => Ok(tls.minimum_version(TlsVersion::Tls13)),
+        KMIP_TLS_1_2 => Ok(tls.maximum_version(TlsVersion::Tls12)),
+        KMIP_TLS_1_3 => Ok(tls.maximum_version(TlsVersion::Tls13)),
         _ => Err(Failure::argument(
-            "minimum_tls_version is not one of KMIP_TLS_*",
+            "maximum_tls_version is not one of KMIP_TLS_*",
         )),
     }
 }

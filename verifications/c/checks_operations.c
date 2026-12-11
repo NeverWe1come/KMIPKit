@@ -610,6 +610,51 @@ static bool locate_pages(session *s, const void *argument)
     return ensure(s, !repeated, "Offset Items returned an identifier of the first page");
 }
 
+static bool locate_server_limit(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_attributes *any = keep_attributes(s);
+    kmip_locate_response all = KMIP_LOCATE_RESPONSE_INIT;
+    if (!locate(s, any, NULL, NULL, &all)) {
+        return false;
+    }
+    size_t returned = all.unique_identifiers.count;
+    if (all.located_items == NULL) {
+        note(s, "%zu identifiers, without Located Items: a limit of the server cannot be seen",
+             returned);
+        return true;
+    }
+    size_t located = *all.located_items > 0 ? (size_t)*all.located_items : 0;
+    if (!ensure(s, located >= returned, "Located Items is %zu, and %zu identifiers came back",
+                located, returned)) {
+        return false;
+    }
+    if (located == returned) {
+        note(s, "every object came back: %zu", returned);
+        return true;
+    }
+    note(s, "without Maximum Items the server returns %zu of %zu (Located Items)", returned,
+         located);
+    int32_t offset = returned > INT32_MAX ? INT32_MAX : (int32_t)returned;
+    kmip_locate_response next = KMIP_LOCATE_RESPONSE_INIT;
+    if (!locate(s, any, NULL, &offset, &next)) {
+        return false;
+    }
+    if (!ensure(s, next.unique_identifiers.count > 0, "Offset Items %zu returned nothing, of %zu",
+                returned, located)) {
+        return false;
+    }
+    bool repeated = false;
+    for (size_t i = 0; i < next.unique_identifiers.count && !repeated; i++) {
+        const char *one = next.unique_identifiers.items[i].text;
+        for (size_t j = 0; one != NULL && j < returned && !repeated; j++) {
+            const char *seen = all.unique_identifiers.items[j].text;
+            repeated = seen != NULL && strcmp(one, seen) == 0;
+        }
+    }
+    return ensure(s, !repeated, "Offset Items returned identifiers of the first answer");
+}
+
 static bool locate_by_state(session *s, const void *argument)
 {
     (void)argument;
@@ -718,6 +763,10 @@ static void life_cycle(session *s)
           "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
           "then Offset Items 2",
           locate_pages, NULL);
+    check(s, OP, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
+          "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, "
+          "Locate again with Offset Items",
+          locate_server_limit, NULL);
     check(s, OP, "Locate", "by State",
           "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
           locate_by_state, NULL);
@@ -1946,6 +1995,28 @@ static bool certifying_pair(session *s, const char **private_id, const char **pu
                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, private_id, public_id);
 }
 
+/* What a refusal of Certify or Re-certify often means: the server signs with
+ * a certificate authority of its own, and has none, or the user may not use
+ * it. */
+static const char CERTIFY_NEEDS[] =
+    "Certify and Re-certify sign with a certificate authority of the server: a refusal can "
+    "mean it has none, or this user may not use it";
+
+/* Adds CERTIFY_NEEDS as a note if the server refused Certify or Re-certify as
+ * not allowed or not supported. Always returns false. */
+static bool certifying(session *s)
+{
+    const char *reason = refusal_reason(s);
+    static const char suffix[] = "Not Supported";
+    size_t length = strlen(reason);
+    if (strcmp(reason, "Permission Denied") == 0 ||
+        (length >= sizeof suffix - 1 &&
+         strcmp(reason + length - (sizeof suffix - 1), suffix) == 0)) {
+        note(s, "%s", CERTIFY_NEEDS);
+    }
+    return false;
+}
+
 /* Certify the public key `public_id` (NULL: the request says which) with
  * these attributes. */
 static bool certify(session *s, const char *step, const char *public_id,
@@ -1959,7 +2030,7 @@ static bool certify(session *s, const char *step, const char *public_id,
     request.attributes = attributes;
     kmip_certify_response certified = KMIP_CERTIFY_RESPONSE_INIT;
     if (!GO(s, step, kmip_certify, &request, &certified)) {
-        return false;
+        return certifying(s);
     }
     *certificate = certified.unique_identifier.text;
     track(s, *certificate);
@@ -2112,7 +2183,7 @@ static bool re_certify_self_signed(session *s, const void *argument)
     request.unique_identifier.text = certificate;
     kmip_re_certify_response answer = KMIP_RE_CERTIFY_RESPONSE_INIT;
     if (!GO(s, "Re-certify", kmip_re_certify, &request, &answer)) {
-        return false;
+        return certifying(s);
     }
     const char *renewed = answer.unique_identifier.text;
     track(s, renewed);

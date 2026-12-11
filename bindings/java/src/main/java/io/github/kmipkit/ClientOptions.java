@@ -48,6 +48,7 @@ public final class ClientOptions {
     private static final long CIPHER_LIST = offset("cipher_list");
     private static final long CIPHER_SUITES = offset("cipher_suites");
     private static final long MINIMUM_TLS = offset("minimum_tls_version");
+    private static final long MAXIMUM_TLS = offset("maximum_tls_version");
     private static final long HTTPS = offset("https");
     private static final long HTTPS_PATH = offset("https_path");
     private static final long ENCODING = offset("encoding");
@@ -103,6 +104,7 @@ public final class ClientOptions {
     private String cipherList;
     private String cipherSuites;
     private TlsVersion minimumTlsVersion;
+    private TlsVersion maximumTlsVersion;
     private boolean https;
     private String httpsPath;
     private Encoding encoding;
@@ -313,6 +315,20 @@ public final class ClientOptions {
      */
     public ClientOptions minimumTlsVersion(TlsVersion version) {
         this.minimumTlsVersion = version;
+        return this;
+    }
+
+    /**
+     * The newest version of TLS offered, to see whether a server accepts an
+     * older one. Default: the newest OpenSSL has. Older than
+     * {@link #minimumTlsVersion} is an error of kind
+     * {@link ErrorKind#CONFIGURATION} when connecting.
+     *
+     * @param version the version
+     * @return these options
+     */
+    public ClientOptions maximumTlsVersion(TlsVersion version) {
+        this.maximumTlsVersion = version;
         return this;
     }
 
@@ -846,6 +862,7 @@ public final class ClientOptions {
         o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
         o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites, "ClientOptions.cipherSuites"));
         o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
+        o.set(JAVA_INT, MAXIMUM_TLS, maximumTlsVersion == null ? 0 : maximumTlsVersion.number());
         o.set(JAVA_BOOLEAN, HTTPS, https);
         o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath, "ClientOptions.httpsPath"));
         o.set(JAVA_INT, ENCODING, encoding == null ? 0 : encoding.number());

@@ -879,6 +879,53 @@ static bool credential_in_header(session *s, const void *argument)
     return answered;
 }
 
+static bool device_in_header(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_item *credential = keep_item(s, kmip_item_structure(KMIP_TAG_CREDENTIAL));
+    kmip_item_add(credential,
+                  kmip_item_enumeration(KMIP_TAG_CREDENTIAL_TYPE, KMIP_CREDENTIAL_TYPE_DEVICE));
+    kmip_item *value = kmip_item_structure(KMIP_TAG_CREDENTIAL_VALUE);
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_DEVICE_SERIAL_NUMBER, "kmipkit-interop-serial"));
+    kmip_item_add(value,
+                  kmip_item_text(KMIP_TAG_PASSWORD,
+                                 "not checked by a server that trusts the certificate"));
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_DEVICE_IDENTIFIER, "kmipkit-interop-device"));
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_NETWORK_IDENTIFIER, "kmipkit-interop-network"));
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_MACHINE_IDENTIFIER, "kmipkit-interop-machine"));
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_MEDIA_IDENTIFIER, "kmipkit-interop-media"));
+    kmip_item_add(credential, value);
+    if (!session_with_credential(s, credential)) {
+        return false;
+    }
+    static const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
+    kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
+    request.query_functions.items = functions;
+    request.query_functions.count = 1;
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
+    bool answered = GO(s, "Query", kmip_query, &request, &answer);
+    /* The next check does not inherit the credential. */
+    session_reconnect(s);
+    return answered;
+}
+
+static bool no_credential(session *s, const void *argument)
+{
+    (void)argument;
+    if (option("username") == NULL) {
+        note(s, "no request of this run has a Credential (no --username)");
+    }
+    reach r = {0};
+    r.no_credential = true;
+    session_reach(s, r);
+    static const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
+    kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
+    request.query_functions.items = functions;
+    request.query_functions.count = 1;
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
+    return GO(s, "Query", kmip_query, &request, &answer);
+}
+
 static bool nonce_from_client(session *s, const void *argument)
 {
     (void)argument;
@@ -1167,6 +1214,13 @@ static void base_objects(session *s)
 
     check(s, AREA, "Credential", "Username and Password in the request header",
           "Query with a Credential (Username and Password)", credential_in_header, NULL);
+    check(s, AREA, "Credential", "Device in the request header",
+          "Query with a Credential (Device: serial number, password, device, network, machine "
+          "and media identifiers)",
+          device_in_header, NULL);
+    check(s, AREA, "Credential", "none in the request header",
+          "Query (Server Information) without a Credential, even if --username gives one",
+          no_credential, NULL);
 
     check(s, AREA, "Nonce", "IV/Counter/Nonce given by the client",
           "Register (AES-256); Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes); compare with "

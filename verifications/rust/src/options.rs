@@ -83,6 +83,11 @@ pub const FLAGS: &[Flag] = &[
     ),
     flag("insecure", "", "Do not verify the server certificate."),
     flag(
+        "ipv6-host",
+        "ADDRESS",
+        "An IPv6 address of the server, for the IPv6 check. Default: one --host has.",
+    ),
+    flag(
         "timeout",
         "SECONDS",
         "How long to wait for the server in each read and write. Default: 30.",

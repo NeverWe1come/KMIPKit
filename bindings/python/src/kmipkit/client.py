@@ -577,6 +577,9 @@ class Options:
         cipher_list: The TLS 1.2 ciphers, in OpenSSL's syntax.
         cipher_suites: The TLS 1.3 cipher suites, in OpenSSL's syntax.
         minimum_tls_version: `TlsVersion.TLS_1_2` or `TLS_1_3`. 0: TLS 1.2.
+        maximum_tls_version: The newest TLS offered, to see whether a server
+            accepts an older one. 0: the newest OpenSSL has. Older than
+            `minimum_tls_version` is a `ConfigurationError`.
         https: Send the messages in HTTPS POST requests instead of over TLS.
         https_path: The path of those requests. None: `/kmip`. Only used
             when `https` is True.
@@ -670,6 +673,7 @@ class Options:
     cipher_list: str | None = None
     cipher_suites: str | None = None
     minimum_tls_version: int = 0
+    maximum_tls_version: int = 0
     https: bool = False
     https_path: str | None = None
     encoding: int = 0
@@ -850,6 +854,7 @@ def options_to_c(
         "port",
         "insecure_skip_verification",
         "minimum_tls_version",
+        "maximum_tls_version",
         "https",
         "encoding",
         "timeout_ms",

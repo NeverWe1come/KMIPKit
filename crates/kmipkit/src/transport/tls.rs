@@ -145,11 +145,13 @@ pub struct TlsConfig {
     /// each step.
     exchange_timeout: Option<Duration>,
     minimum_version: TlsVersion,
+    maximum_version: Option<TlsVersion>,
     limits: Limits,
 }
 
 /// A version of TLS a connection may be required to use at least
-/// ([`TlsConfig::minimum_version`]). KMIP does not allow any older than
+/// ([`TlsConfig::minimum_version`]) or at most
+/// ([`TlsConfig::maximum_version`]). KMIP does not allow any older than
 /// 1.2, so none is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 #[non_exhaustive]
@@ -182,6 +184,7 @@ impl TlsConfig {
             connect_timeout: None,
             exchange_timeout: Some(DEFAULT_EXCHANGE_TIMEOUT),
             minimum_version: TlsVersion::Tls12,
+            maximum_version: None,
             limits: Limits::default(),
         }
     }
@@ -336,6 +339,15 @@ impl TlsConfig {
         self
     }
 
+    /// The newest version of TLS offered. By default, the newest OpenSSL
+    /// has: a server is asked for an older one only to see whether it
+    /// accepts it. Newer than [`minimum_version`](TlsConfig::minimum_version)
+    /// or the same; older is an error when connecting.
+    pub fn maximum_version(mut self, version: TlsVersion) -> TlsConfig {
+        self.maximum_version = Some(version);
+        self
+    }
+
     /// The largest response accepted (see [`Limits`]).
     pub fn limits(mut self, limits: Limits) -> TlsConfig {
         self.limits = limits;
@@ -429,13 +441,24 @@ impl TlsConfig {
     fn connector(&self) -> Result<SslConnector, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls_client())
             .map_err(invalid("cannot initialise OpenSSL"))?;
-        let minimum = match self.minimum_version {
+        let openssl = |version| match version {
             TlsVersion::Tls12 => SslVersion::TLS1_2,
             TlsVersion::Tls13 => SslVersion::TLS1_3,
         };
         builder
-            .set_min_proto_version(Some(minimum))
+            .set_min_proto_version(Some(openssl(self.minimum_version)))
             .map_err(invalid("OpenSSL refused the minimum TLS version"))?;
+        if let Some(maximum) = self.maximum_version {
+            if maximum < self.minimum_version {
+                return Err(Error::Configuration(format!(
+                    "the maximum TLS version ({maximum:?}) is older than the minimum ({:?})",
+                    self.minimum_version
+                )));
+            }
+            builder
+                .set_max_proto_version(Some(openssl(maximum)))
+                .map_err(invalid("OpenSSL refused the maximum TLS version"))?;
+        }
         if let Some(list) = &self.cipher_list {
             builder
                 .set_cipher_list(list)
@@ -836,6 +859,7 @@ impl fmt::Debug for TlsConfig {
             .field("connect_timeout", &self.time_to_connect())
             .field("exchange_timeout", &self.exchange_timeout)
             .field("minimum_version", &self.minimum_version)
+            .field("maximum_version", &self.maximum_version)
             .field("limits", &self.limits)
             .finish()
     }

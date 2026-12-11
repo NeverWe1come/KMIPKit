@@ -478,6 +478,44 @@ fn life_cycle(s: &mut Session) {
     s.check(
         OP,
         "Locate",
+        "without Maximum Items: the server's own limit, and Offset Items past it",
+        "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate again with Offset Items",
+        |s| {
+            let all = s.go("Locate", |c| c.locate())?;
+            let returned = all.unique_identifiers.len();
+            let Some(located) = all.located_items else {
+                s.note(format!(
+                    "{returned} identifiers, without Located Items: a limit of the server cannot be seen"
+                ));
+                return Ok(());
+            };
+            let located = usize::try_from(located).unwrap_or(0);
+            ensure(located >= returned, || {
+                format!("Located Items is {located}, and {returned} identifiers came back")
+            })?;
+            if located == returned {
+                s.note(format!("every object came back: {returned}"));
+                return Ok(());
+            }
+            s.note(format!(
+                "without Maximum Items the server returns {returned} of {located} (Located Items)"
+            ));
+            let offset = i32::try_from(returned).unwrap_or(i32::MAX);
+            let next = s.go("Locate", |c| c.locate().offset_items(offset))?;
+            ensure(!next.unique_identifiers.is_empty(), || {
+                format!("Offset Items {returned} returned nothing, of {located}")
+            })?;
+            ensure(
+                next.unique_identifiers
+                    .iter()
+                    .all(|id| !all.unique_identifiers.contains(id)),
+                || "Offset Items returned identifiers of the first answer".into(),
+            )
+        },
+    );
+    s.check(
+        OP,
+        "Locate",
         "by State",
         "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
         |s| {
@@ -1593,19 +1631,35 @@ pub fn self_signed(
     } else {
         subject_attributes(common_name)
     };
-    let certificate = s
-        .go("Certify", |c| {
-            let mut call = c
-                .certify(&public)
-                .attribute(Attribute::CertificateType(CertificateType::X509.into()));
-            for attribute in subject {
-                call = call.attribute(attribute);
-            }
-            call
-        })?
-        .unique_identifier;
+    let certified = s.go("Certify", |c| {
+        let mut call = c
+            .certify(&public)
+            .attribute(Attribute::CertificateType(CertificateType::X509.into()));
+        for attribute in subject {
+            call = call.attribute(attribute);
+        }
+        call
+    });
+    let certificate = certifying(s, certified)?.unique_identifier;
     s.track(&certificate);
     Ok((certificate, private, public))
+}
+
+/// What a refusal of Certify or Re-certify often means: the server signs
+/// with a certificate authority of its own, and has none, or the user may
+/// not use it.
+const CERTIFY_NEEDS: &str = "Certify and Re-certify sign with a certificate authority of the \
+     server: a refusal can mean it has none, or this user may not use it";
+
+/// The result of Certify or Re-certify, with [`CERTIFY_NEEDS`] as a note if
+/// the server refused it as not allowed or not supported.
+fn certifying<T>(s: &mut Session, result: Checked<T>) -> Checked<T> {
+    if let Err(Fail(Outcome::Refused { reason, .. })) = &result
+        && (reason == "Permission Denied" || reason.ends_with("Not Supported"))
+    {
+        s.note(CERTIFY_NEEDS);
+    }
+    result
 }
 
 fn expect_certificate(s: &mut Session, id: &Identifier, common_name: &str) -> Checked {
@@ -1642,17 +1696,16 @@ fn certificates(s: &mut Session) {
                 CryptographicUsageMask::VERIFY,
             )?;
             let common_name = s.name();
-            let certificate = s
-                .go("Certify", |c| {
-                    let mut call = c
-                        .certify(&public)
-                        .attribute(Attribute::CertificateType(CertificateType::X509.into()));
-                    for attribute in subject_attributes(&common_name) {
-                        call = call.attribute(attribute);
-                    }
-                    call
-                })?
-                .unique_identifier;
+            let certified = s.go("Certify", |c| {
+                let mut call = c
+                    .certify(&public)
+                    .attribute(Attribute::CertificateType(CertificateType::X509.into()));
+                for attribute in subject_attributes(&common_name) {
+                    call = call.attribute(attribute);
+                }
+                call
+            });
+            let certificate = certifying(s, certified)?.unique_identifier;
             s.track(&certificate);
             expect_certificate(s, &certificate, &common_name)?;
             expect_link(s, &certificate, LinkType::PublicKeyLink, &public)?;
@@ -1686,17 +1739,16 @@ fn certificates(s: &mut Session) {
             let common_name = s.name();
             let request = local::ok(local::certificate_request(local::rsa(), &common_name))?;
             let (_, issuer_link) = link_attribute(s.version(), LinkType::PrivateKeyLink, &issuer_private);
-            let certificate = s
-                .go("Certify a certificate request", |c| {
-                    c.certify("")
-                        .with(|r| {
-                            r.unique_identifier = None;
-                            r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
-                            r.certificate_request_value = Some(request);
-                        })
-                        .attribute(issuer_link)
-                })?
-                .unique_identifier;
+            let certified = s.go("Certify a certificate request", |c| {
+                c.certify("")
+                    .with(|r| {
+                        r.unique_identifier = None;
+                        r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
+                        r.certificate_request_value = Some(request);
+                    })
+                    .attribute(issuer_link)
+            });
+            let certificate = certifying(s, certified)?.unique_identifier;
             s.track(&certificate);
             expect_certificate(s, &certificate, &common_name)?;
             let issued = kit::get(s, &certificate)?;
@@ -1724,9 +1776,8 @@ fn certificates(s: &mut Session) {
             let common_name = s.name();
             let (certificate, _private, _public) = self_signed(s, &common_name)?;
             let _ = kit::activate(s, &certificate);
-            let renewed = s
-                .go("Re-certify", |c| c.re_certify(&certificate))?
-                .unique_identifier;
+            let renewed = s.go("Re-certify", |c| c.re_certify(&certificate));
+            let renewed = certifying(s, renewed)?.unique_identifier;
             s.track(&renewed);
             ensure(renewed != certificate, || {
                 "Re-certify returned the same Unique Identifier".into()

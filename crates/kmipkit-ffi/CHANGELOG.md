@@ -33,6 +33,9 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- `kmip_options.maximum_tls_version`: the newest TLS offered, to see whether
+  a server accepts TLS 1.2. Older than `minimum_tls_version` is
+  `KMIP_STATUS_CONFIGURATION`.
 - `KMIP_PKCS_11_FUNCTION_*`: the number of each function of PKCS#11 3.0 for
   `kmip_pkcs11` (`KMIP_PKCS_11_FUNCTION_C_INITIALIZE` is 1).
 - Links in every version: `kmip_item_link`, `kmip_link_tag`,

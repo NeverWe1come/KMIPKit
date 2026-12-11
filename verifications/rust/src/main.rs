@@ -48,20 +48,19 @@ mod report;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use harness::{Config, Session, Transport, Way};
+use harness::{Config, Reach, Session, Transport, Way};
 use kmipkit::Version;
 use kmipkit::spec::QueryFunction;
 use options::option;
 
 /// Asks the server who it is and which versions it has.
 fn identify(transport: Transport, version: Option<Version>) -> Result<report::Server, String> {
-    let mut client =
-        transport
-            .connect(version, Way::Standard)
-            .map_err(|error| match error.hint() {
-                Some(hint) => format!("cannot connect over {}: {error}. {hint}", transport.label()),
-                None => format!("cannot connect over {}: {error}", transport.label()),
-            })?;
+    let mut client = transport
+        .connect(version, Way::Standard, &Reach::default())
+        .map_err(|error| match error.hint() {
+            Some(hint) => format!("cannot connect over {}: {error}. {hint}", transport.label()),
+            None => format!("cannot connect over {}: {error}", transport.label()),
+        })?;
     let mut server = report::Server::default();
     if let Ok(versions) = client.discover_versions().send() {
         let listed: Vec<String> = versions
@@ -203,6 +202,7 @@ fn run() -> Result<bool, String> {
         let mut session = Session::new(*config);
         checks::operations::run(&mut session);
         checks::messages::run(&mut session);
+        checks::connection::run(&mut session);
         checks::objects::run(&mut session);
         checks::algorithms::run(&mut session);
         checks::attributes::run(&mut session);

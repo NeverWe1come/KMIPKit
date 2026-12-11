@@ -16,6 +16,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `TlsConfig::maximum_version`: the newest TLS offered, to see whether a
+  server accepts TLS 1.2. Older than the minimum is a `Configuration` error.
 - `spec::Pkcs11Function`: the number of each function of PKCS#11 3.0 for
   *PKCS#11* (`C_Initialize` is 1), written from the PKCS#11 header. JSON and
   XML still write it in hexadecimal.

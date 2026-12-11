@@ -113,6 +113,13 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        area: Area::Connection,
+        key: "connection",
+        title: "Connection: TLS and the network",
+        heading: "Connection",
+        rows: &["TLS 1.2", "TLS 1.3", "IPv6"],
+    },
+    Table {
         area: Area::ObjectType,
         key: "managed-objects",
         title: "Managed objects",

@@ -1117,6 +1117,7 @@ struct-sized kmip_options
     const kmip_retry * connect_retry
     int64_t exchange_timeout_ms
     uint32_t identifier_check
+    uint32_t maximum_tls_version
 opaque kmip_owner
 struct-sized kmip_ping_request
     size_t size

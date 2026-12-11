@@ -39,6 +39,8 @@ public final class Session {
     private Way way = Way.STANDARD;
     /** Null until a step needs it. */
     private Client client;
+    /** How the running check reaches the server. */
+    private Reach reach = Reach.RUN;
     private final List<Record> records = new ArrayList<>();
     /** Objects to destroy when the check ends. */
     private List<String> created = new ArrayList<>();
@@ -94,9 +96,12 @@ public final class Session {
     public Client client() throws Fail {
         if (client == null) {
             try {
-                client = config.connect(way);
+                client = config.connect(way, reach);
             } catch (KmipException e) {
-                throw new Fail(Outcome.transport("connect", e.getMessage() != null ? e.getMessage() : "no details"));
+                // A check that reaches the server in another way may fail to
+                // connect without the server being out of reach.
+                String step = reach.equals(Reach.RUN) ? "connect" : "connect as the check asks";
+                throw new Fail(Outcome.transport(step, e.getMessage() != null ? e.getMessage() : "no details"));
             }
         }
         return client;
@@ -112,6 +117,20 @@ public final class Session {
     /** Forgets the connection, so that the next request opens a clean one. */
     public void reconnect() {
         dropClient();
+    }
+
+    /** Reaches the server as {@code reach} says until the check ends, on a new connection. */
+    public void reach(Reach reach) {
+        this.reach = reach;
+        dropClient();
+    }
+
+    /** Back to the options of the run, after a check that changed them. */
+    private void reachAsTheRun() {
+        if (!reach.equals(Reach.RUN)) {
+            reach = Reach.RUN;
+            dropClient();
+        }
     }
 
     /**
@@ -241,7 +260,7 @@ public final class Session {
         // A check may have left credentials on the connection, or broken it.
         if (client == null) {
             try {
-                client = config.connect(way);
+                client = config.connect(way, Reach.RUN);
             } catch (KmipException e) {
                 client = null;
                 leftBehind.addAll(objects);
@@ -299,6 +318,14 @@ public final class Session {
 
     /** Runs the body once and says how it went. */
     private Outcome attempt(Body body) {
+        try {
+            return attemptOnce(body);
+        } finally {
+            reachAsTheRun();
+        }
+    }
+
+    private Outcome attemptOnce(Body body) {
         try {
             body.run(this);
             return Outcome.pass();

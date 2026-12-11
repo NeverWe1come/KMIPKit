@@ -50,7 +50,8 @@ from kmipkit.operations import (
 
 from .. import kit, local
 from ..catalogue import Area
-from ..harness import Session
+from ..harness import Reach, Session
+from ..options import option
 from .operations import register_password
 
 SIGN = CryptographicUsageMask.SIGN
@@ -838,6 +839,42 @@ def _credential_in_header(s: Session, argument: Any) -> bool:
     return answered
 
 
+def _device_in_header(s: Session, argument: Any) -> bool:
+    credential = Item.structure(
+        Tag.CREDENTIAL,
+        Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.DEVICE),
+        Item.structure(
+            Tag.CREDENTIAL_VALUE,
+            Item.text(Tag.DEVICE_SERIAL_NUMBER, "kmipkit-interop-serial"),
+            Item.text(Tag.PASSWORD, "not checked by a server that trusts the certificate"),
+            Item.text(Tag.DEVICE_IDENTIFIER, "kmipkit-interop-device"),
+            Item.text(Tag.NETWORK_IDENTIFIER, "kmipkit-interop-network"),
+            Item.text(Tag.MACHINE_IDENTIFIER, "kmipkit-interop-machine"),
+            Item.text(Tag.MEDIA_IDENTIFIER, "kmipkit-interop-media"),
+        ),
+    )
+    if not s.with_credential(credential):
+        return False
+    answered = (
+        s.go(
+            "Query",
+            QueryRequest(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION]),
+        )
+        is not None
+    )
+    # The next check does not inherit the credential.
+    s.reconnect()
+    return answered
+
+
+def _no_credential(s: Session, argument: Any) -> bool:
+    if option("username") is None:
+        s.note("no request of this run has a Credential (no --username)")
+    s.reach(Reach(no_credential=True))
+    request = QueryRequest(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
+    return s.go("Query", request) is not None
+
+
 def _gcm() -> Item:
     return kit.mode(CryptographicAlgorithm.AES, BlockCipherMode.GCM, 0)
 
@@ -1121,6 +1158,21 @@ def _base_objects(s: Session) -> None:
         "Username and Password in the request header",
         "Query with a Credential (Username and Password)",
         _credential_in_header,
+    )
+    s.check(
+        area,
+        "Credential",
+        "Device in the request header",
+        "Query with a Credential (Device: serial number, password, device, network, machine "
+        "and media identifiers)",
+        _device_in_header,
+    )
+    s.check(
+        area,
+        "Credential",
+        "none in the request header",
+        "Query (Server Information) without a Credential, even if --username gives one",
+        _no_credential,
     )
 
     s.check(

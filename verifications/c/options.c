@@ -37,6 +37,8 @@ static const struct flag FLAGS[] = {
     {"server-name", "NAME", "The name the server certificate is checked against."},
     {"cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."},
     {"insecure", "", "Do not verify the server certificate."},
+    {"ipv6-host", "ADDRESS",
+     "An IPv6 address of the server, for the IPv6 check. Default: one --host has."},
     {"timeout", "SECONDS",
      "How long to wait for the server in each read and write. Default: 30."},
     {"username", "TEXT", "A Username and Password credential for every request."},

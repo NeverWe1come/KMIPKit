@@ -353,7 +353,7 @@ And the numbers of the library itself:
 | `Status` | `Status.OK`, `Status.CONFIGURATION`, `Status.CONNECTION`, `Status.TIMEOUT`, `Status.TLS`, `Status.INVALID_REQUEST`, `Status.INVALID_RESPONSE`, `Status.SERVER`, `Status.PENDING`, `Status.NOT_PERFORMED`, `Status.POOL_TIMEOUT`, `Status.NO_COMMON_VERSION`, `Status.HTTP`, `Status.LISTENER_CLOSED`, `Status.INVALID_ARGUMENT`, `Status.INTERNAL` | `KmipError.kind` ([exceptions](errors.md)) |
 | `Version` | `Version.V2_0`, `Version.V2_1`, `Version.V3_0`: the major in the high byte, the minor in the low (`0x0201`); `str()` writes `2.1`, and a version the library does not speak (`Version(0x0104)`, `1.4`) is one too | `Options.versions`, `Client.version`, `AsyncPool.version`, `Item.get_protocol_version` |
 | `Encoding` | `Encoding.TTLV`, `Encoding.JSON`, `Encoding.XML` | `Options.encoding`, `Item.encode` |
-| `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version` |
+| `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version`, `Options.maximum_tls_version` |
 | `Connection` | `Connection.PERSISTENT`, `Connection.PER_REQUEST` | `Options.connection` |
 | `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `enumeration_names` of `Options`, `Call`, `Batch` and `Settings` |
 | `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `extension_names` of `Options`, `Call`, `Batch` and `Settings` |

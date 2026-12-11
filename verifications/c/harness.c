@@ -105,11 +105,17 @@ static uint8_t *read_file(const char *path, size_t *length)
     return data;
 }
 
-kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client **client,
-                              kmip_error **error)
+kmip_status transport_connect(transport t, uint32_t version, way w, const reach *r,
+                              kmip_client **client, kmip_error **error)
 {
+    static const reach unchanged = {0};
+    if (r == NULL) {
+        r = &unchanged;
+    }
     kmip_options options = KMIP_OPTIONS_INIT;
     options.host = option("host");
+    options.minimum_tls_version = r->minimum_tls;
+    options.maximum_tls_version = r->maximum_tls;
     options.ca_file = option("ca");
     if (option("cert") != NULL && option("key") != NULL) {
         options.certificate_file = option("cert");
@@ -125,6 +131,13 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
         options.pkcs12_password = password != NULL ? password : "";
     }
     options.server_name = option("server-name");
+    if (r->address != NULL) {
+        if (options.server_name == NULL) {
+            /* The certificate is still checked against the name of --host. */
+            options.server_name = options.host;
+        }
+        options.host = r->address;
+    }
     options.cipher_list = option("cipher-list");
     options.insecure_skip_verification = option("insecure") != NULL;
     if (option("timeout") != NULL) {
@@ -168,7 +181,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
             options.extension_names = KMIP_EXTENSION_NAMES_BY_NAME;
         }
     }
-    if (option("username") != NULL) {
+    if (option("username") != NULL && !r->no_credential) {
         options.username = option("username");
         options.password = option("password");
     }
@@ -515,6 +528,12 @@ static void drop_client(session *s)
     s->client = NULL;
 }
 
+/* Whether `r` changes nothing of the options of the run. */
+static bool reach_is_the_run(const reach *r)
+{
+    return r->minimum_tls == 0 && r->maximum_tls == 0 && r->address == NULL && !r->no_credential;
+}
+
 void session_close(session *s)
 {
     release_kept(s);
@@ -568,10 +587,14 @@ kmip_client *session_client(session *s)
     if (s->client == NULL) {
         kmip_error *error = NULL;
         kmip_status status =
-            transport_connect(s->config.transport, s->config.version, s->way, &s->client, &error);
+            transport_connect(s->config.transport, s->config.version, s->way, &s->reach,
+                              &s->client, &error);
         if (status != KMIP_STATUS_OK) {
             const char *message = error != NULL ? kmip_error_message(error) : "no details";
-            set_failure(s, outcome_at(OUTCOME_TRANSPORT, "connect", "transport error", message));
+            /* A check that reaches the server in another way may fail to
+             * connect without the server being out of reach. */
+            const char *step = reach_is_the_run(&s->reach) ? "connect" : "connect as the check asks";
+            set_failure(s, outcome_at(OUTCOME_TRANSPORT, step, "transport error", message));
             kmip_error_free(error);
             s->client = NULL;
         }
@@ -582,6 +605,21 @@ kmip_client *session_client(session *s)
 void session_reconnect(session *s)
 {
     drop_client(s);
+}
+
+void session_reach(session *s, reach r)
+{
+    s->reach = r;
+    drop_client(s);
+}
+
+/* Back to the options of the run, after a check that changed them. */
+static void reach_as_the_run(session *s)
+{
+    if (!reach_is_the_run(&s->reach)) {
+        memset(&s->reach, 0, sizeof s->reach);
+        drop_client(s);
+    }
 }
 
 bool session_with_credential(session *s, const kmip_item *credential)
@@ -810,7 +848,7 @@ static void clean_up(session *s)
     /* A check may have left credentials on the connection, or broken it. */
     if (s->client == NULL) {
         kmip_error *error = NULL;
-        if (transport_connect(s->config.transport, s->config.version, s->way, &s->client,
+        if (transport_connect(s->config.transport, s->config.version, s->way, NULL, &s->client,
                               &error) != KMIP_STATUS_OK) {
             kmip_error_free(error);
             s->client = NULL;
@@ -865,6 +903,7 @@ static outcome attempt(session *s, check_body *body, const void *argument)
 {
     forgive(s);
     bool passed = body(s, argument);
+    reach_as_the_run(s);
     outcome result;
     if (passed) {
         result = outcome_pass();

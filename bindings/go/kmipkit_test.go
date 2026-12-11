@@ -533,6 +533,14 @@ func TestConnectionErrors(t *testing.T) {
 	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConnection && failure.ConnectionFailure, "closed port")
 	expect(t, failure.NothingWasSent, "nothing was sent to a closed port")
 
+	// A newest TLS older than the oldest: an error, before any exchange.
+	backwards := s.options()
+	backwards.MinimumTLSVersion = kmipkit.TLS13
+	backwards.MaximumTLSVersion = kmipkit.TLS12
+	_, err = kmipkit.Connect(backwards)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConfiguration &&
+		strings.Contains(failure.Message, "maximum TLS version"), fmt.Sprint("TLS backwards: ", err))
+
 	// An encrypted key needs its passphrase, and nothing asks for it.
 	encrypted := s.options()
 	encrypted.KeyFile = s.file("client-encrypted.key")

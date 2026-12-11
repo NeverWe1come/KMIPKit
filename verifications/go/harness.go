@@ -122,15 +122,38 @@ type config struct {
 // label is "2.1 TTLV/TLS".
 func (c config) label() string { return versionLabel(c.version) + " " + c.transport.label() }
 
-// connect connects as the options say over t, in version (0: the one the
-// library negotiates), with the library behaving the way asked.
-func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, error) {
+// reach is how a check about the connection itself reaches the server: the
+// options of the run, changed. The zero value changes nothing.
+type reach struct {
+	minimumTLS kmipkit.TLSVersion // the oldest TLS accepted; 0: as the run
+	maximumTLS kmipkit.TLSVersion // the newest TLS offered; 0: as the run
+	// address is another address of the server. Its certificate is still
+	// checked against --server-name or --host.
+	address string
+	// noCredential: no credential in the requests, even if --username gives
+	// one.
+	noCredential bool
+}
+
+// connect connects as the options say, changed as r says, over t, in
+// version (0: the one the library negotiates), with the library behaving the
+// way asked.
+func connect(t transport, version kmipkit.Version, w way, r reach) (*kmipkit.Client, error) {
 	options := &kmipkit.Options{
 		Host:                     option("host"),
 		CAFile:                   option("ca"),
 		ServerName:               option("server-name"),
 		CipherList:               option("cipher-list"),
 		InsecureSkipVerification: option("insecure") != "",
+		MinimumTLSVersion:        r.minimumTLS,
+		MaximumTLSVersion:        r.maximumTLS,
+	}
+	if r.address != "" {
+		if options.ServerName == "" {
+			// The certificate is still checked against the name of --host.
+			options.ServerName = options.Host
+		}
+		options.Host = r.address
 	}
 	if option("cert") != "" && option("key") != "" {
 		options.CertificateFile = option("cert")
@@ -178,7 +201,7 @@ func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, erro
 			options.ExtensionNames = kmipkit.ExtensionNamesByName
 		}
 	}
-	if option("username") != "" {
+	if option("username") != "" && !r.noCredential {
 		options.Username = option("username")
 		options.Password = kmipkit.SecretText(option("password"))
 	}
@@ -193,6 +216,7 @@ type area int
 const (
 	areaOperation area = iota
 	areaMessage
+	areaConnection
 	areaObjectType
 	areaBaseObject
 	areaTransparentKey
@@ -348,6 +372,7 @@ type session struct {
 	config  config
 	way     way             // how the library behaves in the running attempt
 	client  *kmipkit.Client // nil until a step needs it
+	reach   reach           // how the running check reaches the server
 	records []record
 	created []string // objects to destroy when the check ends
 	system  []string // users, groups and credentials (KMIP 3.0), destroyed after the rest
@@ -418,9 +443,15 @@ func (s *session) setFailure(failure outcome) {
 // nil, with the failure recorded, if it cannot connect.
 func (s *session) connection() *kmipkit.Client {
 	if s.client == nil {
-		client, err := connect(s.config.transport, s.config.version, s.way)
+		client, err := connect(s.config.transport, s.config.version, s.way, s.reach)
 		if err != nil {
-			s.setFailure(outcomeAt(outcomeTransport, "connect", "transport error", failure(err).Message))
+			// A check that reaches the server in another way may fail to
+			// connect without the server being out of reach.
+			step := "connect"
+			if s.reach != (reach{}) {
+				step = "connect as the check asks"
+			}
+			s.setFailure(outcomeAt(outcomeTransport, step, "transport error", failure(err).Message))
 			return nil
 		}
 		s.client = client
@@ -430,6 +461,22 @@ func (s *session) connection() *kmipkit.Client {
 
 // reconnect forgets the connection, so that the next request opens a clean one.
 func (s *session) reconnect() { s.dropClient() }
+
+// reachAs reaches the server as r says until the check ends, on a new
+// connection.
+func (s *session) reachAs(r reach) {
+	s.reach = r
+	s.dropClient()
+}
+
+// reachAsTheRun goes back to the options of the run, after a check that
+// changed them.
+func (s *session) reachAsTheRun() {
+	if s.reach != (reach{}) {
+		s.reach = reach{}
+		s.dropClient()
+	}
+}
 
 // withCredential sends every request from now on with credential (a
 // Credential structure) too, on a new connection that the next check does
@@ -596,7 +643,7 @@ func (s *session) cleanUp() {
 	}
 	// A check may have left credentials on the connection, or broken it.
 	if s.client == nil {
-		client, err := connect(s.config.transport, s.config.version, s.way)
+		client, err := connect(s.config.transport, s.config.version, s.way, reach{})
 		if err != nil {
 			s.leftBehind = append(append(s.leftBehind, created...), system...)
 			return
@@ -637,6 +684,7 @@ type checkBody func(s *session) bool
 func (s *session) attempt(body checkBody) outcome {
 	s.forgive()
 	passed := body(s)
+	s.reachAsTheRun()
 	var result outcome
 	switch {
 	case passed:

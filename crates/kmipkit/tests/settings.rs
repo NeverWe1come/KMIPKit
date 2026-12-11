@@ -226,6 +226,41 @@ fn a_newer_tls_can_be_required() {
 }
 
 #[test]
+fn a_newest_tls_version_can_be_set() {
+    let certificates = Certificates::new();
+    // A server that accepts TLS 1.2 and 1.3.
+    let mut acceptor = certificates.acceptor(SslVersion::TLS1_3);
+    acceptor
+        .set_min_proto_version(Some(SslVersion::TLS1_2))
+        .unwrap();
+    let acceptor = acceptor.build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let mut open = Vec::new();
+        for connection in listener.incoming() {
+            open.extend(acceptor.accept(connection.unwrap()).ok());
+        }
+    });
+
+    let newest = TlsTransport::connect("localhost", port, &certificates.config()).unwrap();
+    assert_eq!(newest.tls_version(), "TLSv1.3");
+    let older = certificates.config().maximum_version(TlsVersion::Tls12);
+    let older = TlsTransport::connect("localhost", port, &older).unwrap();
+    assert_eq!(older.tls_version(), "TLSv1.2");
+
+    let impossible = certificates
+        .config()
+        .minimum_version(TlsVersion::Tls13)
+        .maximum_version(TlsVersion::Tls12);
+    let refused = TlsTransport::connect("localhost", port, &impossible);
+    assert!(
+        matches!(refused, Err(transport::Error::Configuration(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn the_largest_response_is_set_on_the_builder() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 0);

@@ -45,6 +45,8 @@ import io.github.kmipkit.verify.Ec;
 import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Kit;
 import io.github.kmipkit.verify.Local;
+import io.github.kmipkit.verify.Options;
+import io.github.kmipkit.verify.Reach;
 import io.github.kmipkit.verify.Session;
 import java.math.BigInteger;
 import java.security.Key;
@@ -520,6 +522,33 @@ public final class Objects {
         }
     }
 
+    private static void deviceInHeader(Session s) throws Fail {
+        Item credential = Item.structure(Tag.CREDENTIAL,
+            Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.DEVICE),
+            Item.structure(Tag.CREDENTIAL_VALUE,
+                Item.text(Tag.DEVICE_SERIAL_NUMBER, "kmipkit-interop-serial"),
+                Item.text(Tag.PASSWORD, "not checked by a server that trusts the certificate"),
+                Item.text(Tag.DEVICE_IDENTIFIER, "kmipkit-interop-device"),
+                Item.text(Tag.NETWORK_IDENTIFIER, "kmipkit-interop-network"),
+                Item.text(Tag.MACHINE_IDENTIFIER, "kmipkit-interop-machine"),
+                Item.text(Tag.MEDIA_IDENTIFIER, "kmipkit-interop-media")));
+        try {
+            s.withCredential(credential);
+            s.go("Query", new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
+        } finally {
+            // The next check does not inherit the credential.
+            s.reconnect();
+        }
+    }
+
+    private static void noCredential(Session s) throws Fail {
+        if (Options.option("username") == null) {
+            s.note("no request of this run has a Credential (no --username)");
+        }
+        s.reach(new Reach(null, null, null, true));
+        s.go("Query", new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
+    }
+
     private static void nonceFromClient(Session s) throws Fail {
         byte[] material = Kit.bytes(24, 32);
         String id = Kit.registerSymmetric(s, CryptographicAlgorithm.AES, material, Kit.CIPHER_USAGE);
@@ -644,6 +673,11 @@ public final class Objects {
 
         s.check(area, "Credential", "Username and Password in the request header",
             "Query with a Credential (Username and Password)", Objects::credentialInHeader);
+        s.check(area, "Credential", "Device in the request header",
+            "Query with a Credential (Device: serial number, password, device, network, machine and media identifiers)",
+            Objects::deviceInHeader);
+        s.check(area, "Credential", "none in the request header",
+            "Query (Server Information) without a Credential, even if --username gives one", Objects::noCredential);
 
         s.check(area, "Nonce", "IV/Counter/Nonce given by the client",
             "Register (AES-256); Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes); compare with OpenSSL",

@@ -104,12 +104,13 @@ pub struct kmip_probe_options {
     pub size: usize,
     /// The server and how to reach it, as for `kmip_connect`: `host`, TLS
     /// (`ca_*`, `certificate_*`, `key_*`, `pkcs12*`, `server_name`,
-    /// `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`), the
-    /// waiting (`timeout_ms`, `connect_timeout_ms`, `exchange_timeout_ms`),
-    /// `username` and `password`, `https_path`, and in `versions` the
-    /// versions of KMIP to measure (none: every one the server answers in).
-    /// The probe opens every connection and tries every setting itself, so
-    /// any other field that is set is refused
+    /// `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`,
+    /// `maximum_tls_version`), the waiting (`timeout_ms`,
+    /// `connect_timeout_ms`, `exchange_timeout_ms`), `username` and
+    /// `password`, `https_path`, and in `versions` the versions of KMIP to
+    /// measure (none: every one the server answers in). The probe opens
+    /// every connection and tries every setting itself, so any other field
+    /// that is set is refused
     /// (`KMIP_STATUS_INVALID_ARGUMENT`).
     pub connection: *const kmip_options,
     /// The port of KMIP over TLS. 0: 5696.

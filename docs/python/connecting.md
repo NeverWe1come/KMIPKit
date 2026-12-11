@@ -159,6 +159,7 @@ erased once the client is made; the password, a `str`, cannot be
 | Option | Default | Meaning |
 |---|---|---|
 | `minimum_tls_version` | `0`: TLS 1.2 | `TlsVersion.TLS_1_2` or `TlsVersion.TLS_1_3`. KMIP allows nothing older than 1.2. |
+| `maximum_tls_version` | `0`: the newest OpenSSL has | The newest TLS offered, to see whether a server accepts TLS 1.2 (`TlsVersion.TLS_1_2`). Older than `minimum_tls_version` is a `ConfigurationError`. |
 | `cipher_list` | OpenSSL's | The TLS 1.2 suites, in OpenSSL's syntax (`"ECDHE-ECDSA-AES256-GCM-SHA384"`). |
 | `cipher_suites` | OpenSSL's | The TLS 1.3 suites (`"TLS_AES_256_GCM_SHA384"`). |
 
