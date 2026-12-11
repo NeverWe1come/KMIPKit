@@ -13,12 +13,12 @@ One server has been verified so far.
 | | |
 |---|---|
 | Server | Cosmian KMS 5.30.0, the Docker image, non-FIPS build, mutual TLS |
-| When | 2026-12-07 to 2026-12-09 |
+| When | 2026-12-07 to 2026-12-11 |
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
-| Checks | 536 in each of the six configurations: 3216 |
-| Pass | 2398: 1662 with the library as it is by default, and 736 more only with the options that adapt it to a server (all but 8 of those over JSON, where the server refuses masks written by name, the library's default) |
-| Do not pass | 818. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
+| Checks | 578 in each of the six configurations: 3468 |
+| Pass | 2431: 1684 with the library as it is by default, and 747 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
+| Do not pass | 1037. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
 | Defects of the library found | None that contradicts the standard |
 
 | Document | What it is |
@@ -49,16 +49,7 @@ report against this server, line for line but for the notes
 
 ## Verifying another server
 
-One command; the report has the same shape, so servers can be compared:
-
-```bash
-cargo run -p kmipkit-verify -- --host kms.example.com \
-    --ca ca.pem --cert client-cert.pem --key client-key.pem
-```
-
-[`verifications/README.md`](../../verifications/README.md) has the options
-and what a run does to the server: it creates, revokes and destroys
-objects, so run it against a test server. A report that is to be kept goes
-in this folder, with a row in
-[interop.md](../interop.md#servers-tested); the analysis of what it found
-is written by hand next to it.
+[adding-a-server.md](../adding-a-server.md) goes step by step: preparing the
+server, the probe, the verification in the five languages, reading the
+results and where each thing is written. The report has the same shape for
+every server, so they can be compared.

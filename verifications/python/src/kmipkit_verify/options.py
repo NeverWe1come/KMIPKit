@@ -7,6 +7,10 @@ The counterpart of verifications/c/options.c and verifications/rust/src/options.
 from __future__ import annotations
 
 import os
+from functools import cache
+
+from kmipkit import InvalidArgument, Profile
+from kmipkit.errors import LIBRARY_PREFIX
 
 PROGRAM = "kmipkit-verify-python"
 
@@ -49,6 +53,13 @@ FLAGS: tuple[tuple[str, str, str], ...] = (
         "NAME",
         "The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are "
         "written by name in the flexible way, and the checks of its extensions run.",
+    ),
+    (
+        "profile",
+        "FILE",
+        "A server profile (docs/profiles/format.md), as kmipkit-probe writes it: the flexible "
+        "way is then its settings, at the newest version it lists, instead of every option "
+        "that adapts to a server.",
     ),
     (
         "claims",
@@ -153,6 +164,35 @@ def option_list(name: str) -> list[str] | None:
     if value is None:
         return None
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    """What orders the versions of a product: 5.9.0 before 5.10.0."""
+    return tuple(int(part) for part in version.split("."))
+
+
+@cache
+def profile() -> Profile | None:
+    """The profile in the file --profile names, at the newest version it
+    lists; None if the option is not set. Read once."""
+    path = option("profile")
+    if path is None:
+        return None
+    try:
+        Profile.load(path)
+    except InvalidArgument as error:
+        reason = error.message.removeprefix(LIBRARY_PREFIX)
+        raise OptionError(f"--profile {path}: {reason}") from None
+    # Profile.load does not say which versions the file lists, but they are
+    # now among those the library knows: the newest the file accepts is its
+    # newest.
+    known = {one.version for one in Profile.all()}
+    for version in sorted(known, key=_version_key, reverse=True):
+        try:
+            return Profile.from_file(path, version)
+        except InvalidArgument:
+            continue
+    raise OptionError(f"--profile {path}: it lists no version")
 
 
 def usage() -> str:

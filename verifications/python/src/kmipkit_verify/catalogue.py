@@ -35,6 +35,7 @@ class Area(Enum):
     DERIVATION = "derivation"
     WRAPPING = "wrapping"
     ATTRIBUTE = "attribute"
+    VERSION = "version"
 
 
 @dataclass(frozen=True)
@@ -59,14 +60,20 @@ OPERATION_ROWS = (
     "Certify",
     "Check",
     "Create",
+    "Create Credential",
+    "Create Group",
     "Create Key Pair",
     "Create Split Key",
+    "Create User",
+    "Deactivate",
+    "Decapsulate",
     "Decrypt",
     "Delegated Login",
     "Delete Attribute",
     "Derive Key",
     "Destroy",
     "Discover Versions",
+    "Encapsulate",
     "Encrypt",
     "Export",
     "Get",
@@ -86,6 +93,7 @@ OPERATION_ROWS = (
     "MAC Verify",
     "Modify Attribute",
     "Notify",
+    "Obliterate",
     "Obtain Lease",
     "PKCS#11",
     "Ping",
@@ -133,6 +141,12 @@ OBJECT_TYPE_ROWS = (
     "Secret Data",
     "Opaque Object",
     "PGP Key",
+    "User",
+    "Group",
+    "Password Credential",
+    "Device Credential",
+    "One Time Password Credential",
+    "Hashed Password Credential",
 )
 
 BASE_OBJECT_ROWS = (
@@ -196,6 +210,7 @@ KEY_FORMAT_ROWS = (
     "Certificate: X.509",
     "Certificate Request: PKCS#10",
     "Private Key: PKCS#12",
+    "ML-KEM Private Key: Seed Private Key",
     "Key Compression Type: EC Public Key Type Uncompressed",
     "Key Compression Type: EC Public Key Type X9.62 Compressed Prime",
 )
@@ -356,22 +371,28 @@ ATTRIBUTE_ROWS = (
     "Certificate Attributes",
     "Certificate Length",
     "Certificate Type",
+    "Certify Counter",
     "Comment",
     "Compromise Date",
     "Compromise Occurrence Date",
     "Contact Information",
+    "Credential Link",
     "Cryptographic Algorithm",
     "Cryptographic Domain Parameters",
     "Cryptographic Length",
     "Cryptographic Parameters",
     "Cryptographic Usage Mask",
     "Deactivation Date",
+    "Deactivation Reason",
+    "Decrypt Counter",
     "Description",
     "Destroy Date",
     "Digest",
     "Digital Signature Algorithm",
+    "Encrypt Counter",
     "Extractable",
     "Fresh",
+    "Group Link",
     "Initial Date",
     "Key Format Type",
     "Key Value Location",
@@ -382,6 +403,8 @@ ATTRIBUTE_ROWS = (
     "Name",
     "Never Extractable",
     "NIST Key Type",
+    "NIST Security Category",
+    "Object Class",
     "Object Group",
     "Object Type",
     "Opaque Data Type",
@@ -404,6 +427,8 @@ ATTRIBUTE_ROWS = (
     "Rotate Offset",
     "Sensitive",
     "Short Unique Identifier",
+    "Sign Counter",
+    "Signature Verify Counter",
     "State",
     "Unique Identifier",
     "Usage Limits",
@@ -411,6 +436,15 @@ ATTRIBUTE_ROWS = (
     "X.509 Certificate Identifier",
     "X.509 Certificate Issuer",
     "X.509 Certificate Subject",
+)
+
+VERSION_ROWS = (
+    "Query Operations: only operations of the version",
+    "Query Objects: only object types of the version",
+    "Get Attributes: every attribute as the version defines it",
+    "Links: Link (2.0, 2.1), an attribute for each type (3.0)",
+    "Groups: Object Group (2.0, 2.1), Group Link (3.0)",
+    "Unique Identifier: a Name Reference (3.0)",
 )
 
 # Every table, in the order of the report.
@@ -480,4 +514,5 @@ TABLES = (
         WRAPPING_ROWS,
     ),
     Table(Area.ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS),
+    Table(Area.VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS),
 )

@@ -50,7 +50,8 @@ verifications/c/kmipkit-verify-c --host kms.example.com \
 ```
 
 In Java, Python and Go the options are the same too; the README of each
-says how it is built and run.
+says how it is built and run. For a server nobody has tried yet, start with
+[adding-a-server.md](../docs/adding-a-server.md).
 
 That verifies every KMIP version the server offers (of 2.0, 2.1 and 3.0)
 over TTLV on TLS, port 5696, and writes `<server name and version>-results.md`
@@ -66,6 +67,7 @@ in the current directory. The options, which `--help` lists:
 | `--timeout SECONDS` | How long to wait for the server in each read and write. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product, if KMIPKit has its tables (`cosmian`). Its own items are written by name in the flexible way, and the checks of what it adds to KMIP run. |
+| `--profile FILE` | A server profile, as [`kmipkit-probe`](../docs/probe.md) writes it: the flexible way is then its settings. |
 | `--claims FILE` | What the server's documentation says, to compare with what is measured. |
 | `--name NAME`, `--output DIR` | The name of the report and where it is written. |
 | `--only TEXT` | Only the rows whose name contains the text; no report is written. |
@@ -80,6 +82,33 @@ before it does anything (`check-options.sh` holds it in every language).
 The program ends with 0 when the verification was done, whatever the server
 supports, and with 1 when it could not be done (the server cannot be
 reached, an option is wrong) or it left objects on the server.
+
+### The five at once
+
+```bash
+cargo xtask verify --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem
+```
+
+Builds the C library and the five programs, runs them one after another with
+the options given, and compares what they say check by check. The reports go
+to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
+It ends with an error if one cannot be built, does not end well, or says
+something else than the others.
+
+Everything is built each time: a program left from before a change would
+measure another thing and nothing would say it. They never run at the same
+time, because some checks change what the whole server does for a moment.
+
+| Language | What it needs | Says another |
+|---|---|---|
+| Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
+| C | `make`, a C compiler, OpenSSL with its headers | `CC` |
+| Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
+| Python | `verifications/python/.venv`, [installed once](python/README.md#installing) | |
+| Go | `go`, `pkg-config`, a C compiler | `GO` |
+
+`--languages rust,c` runs only those, and `--build-only` only builds.
 
 ## What a run does
 
@@ -106,9 +135,9 @@ only numbers, as Cosmian KMS 5.30.0 does in JSON, gets them from its
 profile or, here, the flexible way. Against such a server every JSON check
 that sends a mask fails the standard way, by design.
 
-The Rust program can take the flexible way from a server profile instead
+All of them can take the flexible way from a server profile instead
 (`--profile FILE`, as [`kmipkit-probe`](../docs/probe.md) writes it):
-[its README](rust/README.md#with-a-profile) says how.
+[how](rust/README.md#with-a-profile).
 
 The flexible way, a check may also follow a rule the standard lets a server
 have and gives no way to learn. There is one: a *Rotate Name* is then the
@@ -117,6 +146,31 @@ have and gives no way to learn. There is one: a *Rotate Name* is then the
 A check never stops the run. The objects it creates have a name that starts
 with `kmipkit-interop-` and are destroyed when it ends; the report lists any
 that could not be, and the program then ends with 1.
+
+In KMIP 3.0 it also creates users, groups and credentials, if the server lets
+it, and removes them with *Destroy* or, where that is refused, *Obliterate*.
+One that neither removes is in that list: take it out yourself, because it
+could let somebody in.
+
+## What is tested in each version
+
+Every check runs in every version, written in the forms of that version (a
+*Name* is a structure in 2.0 and 2.1 and a text in 3.0). What a version does
+not have is not sent, and is reported as *not in this version*. What is of
+one version is here:
+
+| Version | What it has of its own |
+|---|---|
+| 2.0 | Nothing: it is what the three share. That the server keeps to it when it is spoken to in 2.0: it lists no operation or object type of a later version, and gives no attribute of one. *Link* and *Object Group*, also in 2.1. |
+| 2.1 adds to 2.0 | *Ping*; *Set Constraints* and *Get Constraints*; *Set Defaults*, read back with *Query*; *Query Asynchronous Requests* and *Process*, by themselves and with a request that is really pending; the *Rotate* attributes, and what a *Re-key* does to them in the new key and in the old one. |
+| 3.0 changes | Links and groups: an attribute for each type of link, *Create Group* and *Group Link* in place of *Object Group*. The *Unique Identifier* is always written, and can be a reference by *Name*. |
+| 3.0 adds | *Deactivate*, with its reason; *Obliterate*; *Create Credential* (password, device, one time password, hashed password, certificate), *Create User* and *Create Group*; *Encapsulate* and *Decapsulate* (ML-KEM, RSASVE); *Query Credential Information*; *Object Class*, the counters of use, *NIST Security Category*; post-quantum keys by their own names, as a seed, and signatures with a *Context String*. |
+
+The checks of one version are in `rust/src/checks/versions.rs` and its
+equivalents, but those that are about one operation or attribute among many
+(*Ping*, *Rotate Interval*), which are with the rest of them. The table *What
+each KMIP version defines* of the report has the rules that go through the
+whole protocol.
 
 ## The report
 
@@ -161,10 +215,11 @@ a run against a server shows a check that one program lacks.
 
 One server has been verified: Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over
 TTLV and JSON, with the five programs
-([the record](../docs/interop.md#servers-tested)). On 2026-12-09 the five
-reports were the same line for line, but for the notes: of 3216 checks, 1662
-pass the standard way and 736 more only the flexible way, 416 are refused,
-4 are library errors, 311 wrong results and 87 not in the version. Over JSON
+([the record](../docs/interop.md#servers-tested)). On 2026-12-11 every
+check had the same outcome in the five: of 3468 checks, 1684
+pass the standard way and 747 more only the flexible way, 419 are refused,
+4 are library errors, 317 wrong results and 297 not in the version (most of
+them, of KMIP 3.0). Over JSON
 almost every check passes only the flexible way, because the server refuses
 masks by name. KMIP 3.0 and XML are
 accepted by the programs and have not met a server yet. What another server

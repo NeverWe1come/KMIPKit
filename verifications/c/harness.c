@@ -148,7 +148,16 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
         options.encoding = KMIP_ENCODING_XML;
     }
     kmip_vendor vendor = KMIP_VENDOR_INIT;
-    if (w == WAY_FLEXIBLE) {
+    const kmip_profile *profile = w == WAY_FLEXIBLE ? options_profile() : NULL;
+    if (profile != NULL) {
+        options.profile_product = kmip_profile_product(profile);
+        options.profile_version = kmip_profile_version(profile);
+        if (option("vendor") != NULL) {
+            vendor.product = option("vendor");
+            options.vendors.items = &vendor;
+            options.vendors.count = 1;
+        }
+    } else if (w == WAY_FLEXIBLE) {
         options.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
         options.mask_names = KMIP_MASK_NAMES_NUMBER;
         options.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
@@ -511,6 +520,7 @@ void session_close(session *s)
     release_kept(s);
     drop_client(s);
     strings_free(&s->created);
+    strings_free(&s->system);
     strings_free(&s->notes);
     if (s->failed) {
         outcome_free(&s->failure);
@@ -686,6 +696,25 @@ void forgive(session *s)
     }
 }
 
+outcome set_aside(session *s)
+{
+    outcome aside = {OUTCOME_PASS, NULL, NULL, NULL};
+    if (s->failed) {
+        aside = s->failure;
+        memset(&s->failure, 0, sizeof s->failure);
+        s->failed = false;
+    }
+    return aside;
+}
+
+bool fail_again(session *s, outcome aside)
+{
+    if (aside.kind != OUTCOME_PASS) {
+        set_failure(s, aside);
+    }
+    return false;
+}
+
 const char *new_name(session *s)
 {
     char *label = config_label(s->config);
@@ -722,6 +751,13 @@ void track(session *s, const char *id)
     }
 }
 
+void track_system(session *s, const char *id)
+{
+    if (id != NULL) {
+        strings_add(&s->system, id);
+    }
+}
+
 void note(session *s, const char *format, ...)
 {
     va_list arguments;
@@ -732,14 +768,43 @@ void note(session *s, const char *format, ...)
     free(text);
 }
 
+/* Says that these objects are still on the server. */
+static void leave_behind(session *s, const strings *ids)
+{
+    for (size_t i = 0; i < ids->count; i++) {
+        strings_add(&s->left_behind, ids->items[i]);
+    }
+}
+
+/* Destroy, or Obliterate where it is refused: whether either removed the
+ * user, the group or the credential. */
+static bool remove_system(session *s, const char *id)
+{
+    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+    destroy.unique_identifier.text = id;
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+    if (kmip_destroy(s->client, &destroy, &destroyed, NULL) == KMIP_STATUS_OK) {
+        kmip_response_free(&destroyed);
+        return true;
+    }
+    kmip_obliterate_request obliterate = KMIP_OBLITERATE_REQUEST_INIT;
+    obliterate.unique_identifier.text = id;
+    kmip_obliterate_response obliterated = KMIP_OBLITERATE_RESPONSE_INIT;
+    if (kmip_obliterate(s->client, &obliterate, &obliterated, NULL) == KMIP_STATUS_OK) {
+        kmip_response_free(&obliterated);
+        return true;
+    }
+    return false;
+}
+
 /* Destroys the objects of the check that just ended, whatever state they
  * are in. */
 static void clean_up(session *s)
 {
-    strings created = s->created;
-    s->created.items = NULL;
-    s->created.count = 0;
-    if (created.count == 0) {
+    strings created = s->created, system = s->system;
+    memset(&s->created, 0, sizeof s->created);
+    memset(&s->system, 0, sizeof s->system);
+    if (created.count == 0 && system.count == 0) {
         return;
     }
     /* A check may have left credentials on the connection, or broken it. */
@@ -749,10 +814,10 @@ static void clean_up(session *s)
                               &error) != KMIP_STATUS_OK) {
             kmip_error_free(error);
             s->client = NULL;
-            for (size_t i = 0; i < created.count; i++) {
-                strings_add(&s->left_behind, created.items[i]);
-            }
+            leave_behind(s, &created);
+            leave_behind(s, &system);
             strings_free(&created);
+            strings_free(&system);
             return;
         }
     }
@@ -779,12 +844,20 @@ static void clean_up(session *s)
             /* A refusal means destroyed already, with its key pair or by
              * the check; anything else, that the object may still be there. */
             strings_add(&s->left_behind, id);
+            leave_behind(s, &system);
             drop_client(s);
             break;
         }
     }
     kmip_item_free(reason);
+    /* The last one made first: a user before its credential. */
+    for (size_t i = s->client != NULL ? system.count : 0; i > 0; i--) {
+        if (!remove_system(s, system.items[i - 1])) {
+            strings_add(&s->left_behind, system.items[i - 1]);
+        }
+    }
     strings_free(&created);
+    strings_free(&system);
 }
 
 /* Runs the body once and says how it went; frees what it kept. */

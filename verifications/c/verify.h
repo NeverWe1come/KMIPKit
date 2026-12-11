@@ -97,6 +97,12 @@ const char *option(const char *name);
 /* The items of an option that is a list separated by commas; false if the
  * option is not set. The caller frees the list. */
 bool option_list(const char *name, strings *items);
+/* Loads the server profile in the file --profile names, at the newest version
+ * it lists, for options_profile(). Returns NULL, or what is wrong (to free);
+ * without the option it does nothing. */
+char *options_load_profile(void);
+/* That profile, which lives as long as the program; NULL without --profile. */
+const kmip_profile *options_profile(void);
 /* The text of --help, to free. */
 char *options_usage(void);
 
@@ -136,7 +142,8 @@ typedef enum way {
     /* With the options it has to adapt to a server turned on: enumerations
      * in hexadecimal in JSON and XML, the attributes of a response that
      * cannot be read kept instead of failing, and the items of the product
-     * --vendor names, by name. */
+     * --vendor names, by name. With --profile, the settings of that profile
+     * instead. */
     WAY_FLEXIBLE
 } way;
 
@@ -173,7 +180,8 @@ typedef enum area {
     AREA_HASH,
     AREA_DERIVATION,
     AREA_WRAPPING,
-    AREA_ATTRIBUTE
+    AREA_ATTRIBUTE,
+    AREA_VERSION
 } area;
 
 /* What a check found. */
@@ -260,6 +268,8 @@ typedef struct session {
     kmip_client *client; /* NULL until a step needs it */
     records records;
     strings created;     /* objects to destroy when the check ends */
+    strings system;      /* users, groups and credentials (KMIP 3.0),
+                          * destroyed after the rest */
     strings notes;       /* of the running check */
     unsigned counter;    /* for names */
     bool ran;            /* whether the last check ran (--only skips some) */
@@ -362,10 +372,23 @@ bool was_library_error(const session *s);
  * on. */
 void forgive(session *s);
 
+/* Sets the failure of the running attempt aside (of kind OUTCOME_PASS if
+ * there is none), for a check that must still undo something at the server
+ * and tell which of the two failures counts. Give it to fail_again(). */
+outcome set_aside(session *s);
+/* Records what set_aside() gave, unless the attempt has failed since: that
+ * failure then counts. Always returns false. */
+bool fail_again(session *s, outcome aside);
+
 /* A name no other object of this run has, kept by the session. */
 const char *new_name(session *s);
 /* Remembers an object to destroy when the check ends. */
 void track(session *s, const char *id);
+/* Remembers a user, a group or a credential to remove when the check ends.
+ * The standard does not say that Destroy does it, so where it is refused
+ * Obliterate is tried; one that neither removes is reported as left on the
+ * server, because it may let somebody in. */
+void track_system(session *s, const char *id);
 /* Adds a fact to the record of the running check. */
 void note(session *s, const char *format, ...) PRINTF_LIKE(2, 3);
 
@@ -455,6 +478,8 @@ typedef struct run {
     const strings *left_behind; /* objects the suite could not destroy */
     const claims *claims;       /* NULL without --claims */
     const char *vendor;         /* the product --vendor named, or NULL */
+    const kmip_profile *profile; /* what --profile gave: what the flexible
+                                  * way was; NULL without it */
     const char *command;        /* the options that say what was verified */
 } run;
 
@@ -468,5 +493,6 @@ void checks_messages(session *s);
 void checks_objects(session *s);
 void checks_algorithms(session *s);
 void checks_attributes(session *s);
+void checks_versions(session *s);
 
 #endif /* KMIPKIT_VERIFY_H */

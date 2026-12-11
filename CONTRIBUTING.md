@@ -149,6 +149,9 @@ A profile is how a connection talks to one server product at the versions
 it was measured at ([docs/profiles.md](docs/profiles.md)); anyone who has
 the server can write one, and it is data, not code.
 
+The whole way, from preparing the server to reading the results, is in
+[adding-a-server.md](docs/adding-a-server.md). What goes in the pull request:
+
 1. Measure the server with [`kmipkit-probe`](docs/probe.md): it writes the
    profile and a report of every request. It destroys every object it
    makes; `--read-only` makes none. What no setting fixes is in the report

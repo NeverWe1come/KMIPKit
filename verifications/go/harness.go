@@ -107,7 +107,8 @@ const (
 	// wayFlexible: with the options it has to adapt to a server turned on:
 	// enumerations in hexadecimal in JSON and XML, the attributes of a
 	// response that cannot be read kept instead of failing, and the items of
-	// the product --vendor names, by name.
+	// the product --vendor names, by name. With --profile, the settings of
+	// that profile instead.
 	wayFlexible
 )
 
@@ -163,7 +164,12 @@ func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, erro
 	case transportXMLHTTPS:
 		options.Encoding = kmipkit.EncodingXML
 	}
-	if w == wayFlexible {
+	if profile, _ := serverProfile(); w == wayFlexible && profile != nil {
+		options.Profile = profile
+		if vendor := option("vendor"); vendor != "" {
+			options.Vendors = []kmipkit.Vendor{{Product: vendor}}
+		}
+	} else if w == wayFlexible {
 		options.EnumerationNames = kmipkit.EnumerationNamesHexadecimal
 		options.MaskNames = kmipkit.MaskNamesNumber
 		options.UnreadableAttributes = kmipkit.UnreadableAttributesKeep
@@ -200,6 +206,7 @@ const (
 	areaDerivation
 	areaWrapping
 	areaAttribute
+	areaVersion
 )
 
 // outcomeKind is what a check found.
@@ -343,6 +350,7 @@ type session struct {
 	client  *kmipkit.Client // nil until a step needs it
 	records []record
 	created []string // objects to destroy when the check ends
+	system  []string // users, groups and credentials (KMIP 3.0), destroyed after the rest
 	notes   []string // of the running check
 	counter int      // for names
 	ran     bool     // whether the last check ran (--only skips some)
@@ -369,6 +377,7 @@ func (s *session) close() {
 	s.release()
 	s.dropClient()
 	s.created = nil
+	s.system = nil
 	s.notes = nil
 	s.failed = false
 }
@@ -562,6 +571,16 @@ func (s *session) track(id string) {
 	}
 }
 
+// trackSystem remembers a user, a group or a credential to remove when the
+// check ends. The standard does not say that Destroy does it, so where it is
+// refused Obliterate is tried; one that neither removes is reported as left
+// on the server, because it may let somebody in.
+func (s *session) trackSystem(id string) {
+	if id != "" {
+		s.system = append(s.system, id)
+	}
+}
+
 // note adds a fact to the record of the running check.
 func (s *session) note(format string, values ...any) {
 	s.notes = append(s.notes, fmt.Sprintf(format, values...))
@@ -570,16 +589,16 @@ func (s *session) note(format string, values ...any) {
 // cleanUp destroys the objects of the check that just ended, whatever state
 // they are in.
 func (s *session) cleanUp() {
-	created := s.created
-	s.created = nil
-	if len(created) == 0 {
+	created, system := s.created, s.system
+	s.created, s.system = nil, nil
+	if len(created) == 0 && len(system) == 0 {
 		return
 	}
 	// A check may have left credentials on the connection, or broken it.
 	if s.client == nil {
 		client, err := connect(s.config.transport, s.config.version, s.way)
 		if err != nil {
-			s.leftBehind = append(s.leftBehind, created...)
+			s.leftBehind = append(append(s.leftBehind, created...), system...)
 			return
 		}
 		s.client = client
@@ -594,9 +613,19 @@ func (s *session) cleanUp() {
 		if err != nil && failure(err).Kind != kmipkit.StatusServer {
 			// A refusal means destroyed already, with its key pair or by the
 			// check; anything else, that the object may still be there.
-			s.leftBehind = append(s.leftBehind, created[i])
+			s.leftBehind = append(append(s.leftBehind, created[i]), system...)
 			s.dropClient()
-			break
+			return
+		}
+	}
+	// The last one made first: a user before its credential.
+	for i := len(system) - 1; i >= 0; i-- {
+		id := kmipkit.TextID(system[i])
+		if _, err := s.client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}); err == nil {
+			continue
+		}
+		if _, err := s.client.Obliterate(ctx, &kmipkit.ObliterateRequest{UniqueIdentifier: id}); err != nil {
+			s.leftBehind = append(s.leftBehind, system[i])
 		}
 	}
 }

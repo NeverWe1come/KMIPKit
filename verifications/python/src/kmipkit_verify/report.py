@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from enum import Enum
 
-from kmipkit import library_version
+from kmipkit import Profile, library_version
 
 from .catalogue import TABLES, Area
 from .claims import Claim, Claims
@@ -43,6 +43,7 @@ class Run:
     left_behind: list[str]  # objects the suite could not destroy
     claims: Claims | None  # None without --claims
     vendor: str | None  # the product --vendor named
+    profile: Profile | None  # the profile --profile gave: what the flexible way was
     command: str  # the options that say what was verified
 
 
@@ -339,6 +340,31 @@ def _columns(name: str, versions: list[int]) -> str:
     return "".join(f" {name} {version_label(v)} |" for v in versions)
 
 
+def _flexible_way(run: Run) -> str:
+    """What the flexible way was in this run."""
+    if run.profile is not None:
+        settings = ", ".join(
+            # A value is written in a profile as its constant, in lower case.
+            f"`{entry.setting}: {getattr(entry.value, 'name', str(entry.value)).lower()}`"
+            for entry in run.profile.entries()
+        )
+        return (
+            f"the settings of the profile of {run.profile.product} {run.profile.version} "
+            f"({settings or 'none'})"
+        )
+    vendor = ""
+    if run.vendor is not None:
+        vendor = f", and the tags and values {run.vendor} adds to KMIP declared and written by name"
+    return (
+        "`EnumerationNames::Hexadecimal` (enumeration values "
+        "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
+        "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
+        "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read "
+        "without the attributes that are not as "
+        f"KMIP defines them, which are kept apart){vendor}"
+    )
+
+
 def render(run: Run) -> str:
     """Builds the whole results document."""
     out: list[str] = []
@@ -399,16 +425,7 @@ def render(run: Run) -> str:
     )
     w(
         "Every check is tried **the standard way** first. If it does not pass, it is tried again, "
-        "from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values "
-        "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
-        "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
-        "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
-        "KMIP defines them, which are kept apart)"
-    )
-    if run.vendor is not None:
-        w(f", and the tags and values {run.vendor} adds to KMIP declared and written by name")
-    w(
-        ". Passing either way counts as "
+        f"from the start, **the flexible way**: {_flexible_way(run)}. Passing either way counts as "
         "compatible, and the outcome says which; a check fails only if both ways fail, and then "
         "the outcome shown is that of the flexible way, the furthest the check got, with the "
         'standard way\'s failure as a note ("the standard way: ...") when it was another.\n\n'

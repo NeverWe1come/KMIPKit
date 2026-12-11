@@ -51,6 +51,7 @@ guide says how its language spells it.
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |
 | [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server; where it is in each language. |
+| [adding-a-server.md](adding-a-server.md) | From a server nobody has tried to its profile, its report and its analysis, step by step, and what usually goes wrong. |
 | [interop.md](interop.md) | Servers that are not strict: the options that adapt the library, and the servers tested. |
 
 ## API references
@@ -70,6 +71,7 @@ keeps it. The guides above say how to use them; these list everything.
 
 | Read | For |
 |---|---|
+| [adding-a-server.md](adding-a-server.md) | The whole way, if it is a server KMIPKit does not know: preparing it, the probe, the verification, reading what they say. |
 | [`verifications/`](../verifications/README.md) | The program that tries everything KMIP defines against a server and writes a report. One command. |
 | [interop/](interop/README.md) | The reports of the servers verified so far: Cosmian KMS 5.30.0. |
 | [interop.md](interop.md) | Quick tests of the library against a real server, and the record of each server tested. |

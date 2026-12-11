@@ -47,7 +47,7 @@ exactly as the specification writes them. For the ideas behind them, read
 
 | Term | Meaning |
 |---|---|
-| **Battery** | The whole set of checks of a verification: some 540 in each configuration. See *Verification*. |
+| **Battery** | The whole set of checks of a verification: some 580 in each configuration. See *Verification*. |
 | **Binding** | The library in another language, built on the C ABI: [Java](java.md), [Python](python.md), [Go](go.md). |
 | **C ABI** | The library as a C header and a shared library, `kmipkit_c` ([c-abi.md](c-abi.md)). Everything every other language uses. |
 | **Call** | What a method of the client returns: a request being filled, sent with `send()`. `client.create_aes_key(256).name("k").send()`. |

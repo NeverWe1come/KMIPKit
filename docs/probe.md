@@ -464,7 +464,8 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
     --transports ttlv-tls,json-https --profile probe/acme-kms-1.2.0-profile.yaml
 ```
 
-Then [contribute it](../CONTRIBUTING.md#contributing-a-server-profile), so
+[adding-a-server.md](adding-a-server.md) has the whole way, with the
+server's preparation and how to read what comes. Then [contribute it](../CONTRIBUTING.md#contributing-a-server-profile), so
 that everyone has it without measuring.
 
 If the library already has a profile of that product and version, it does

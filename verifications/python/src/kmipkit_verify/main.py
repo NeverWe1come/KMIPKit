@@ -25,7 +25,8 @@ is destroyed when the check ends.
 
 The report is `<name>-results.md` in --output. With --claims, it compares
 the outcomes with what the server's documentation says, which a file in
-verifications/claims holds as data.
+verifications/claims holds as data. With --profile, the flexible way is the
+settings of that profile.
 
 The process ends with 0 when the verification was done, whatever the server
 supports; with 1 when it could not be done (the server cannot be reached, an
@@ -59,7 +60,7 @@ from .harness import (
     version_from_label,
     version_label,
 )
-from .options import PROGRAM, OptionError, option, option_list, parse, usage
+from .options import PROGRAM, OptionError, option, option_list, parse, profile, usage
 from .report import Run, ServerIdentity, render
 
 
@@ -156,12 +157,12 @@ def _command() -> str:
     no secrets, so that the report can show it."""
     shown = ("host", "transports", "versions", "tls-port", "https-port", "https-path", "vendor")
     parts = [f"--{name} {option(name)}" for name in (*shown, "name") if option(name) is not None]
-    claims_path = option("claims")
-    if claims_path is not None:
-        # An absolute path says where the files of whoever ran it are.
-        slash = claims_path.rfind("/")
-        absolute = claims_path.startswith("/") and slash >= 0 and slash + 1 < len(claims_path)
-        parts.append(f"--claims {claims_path[slash + 1 :] if absolute else claims_path}")
+    for name in ("profile", "claims"):
+        file = option(name)
+        if file is not None:
+            # An absolute path says where the files of whoever ran it are.
+            path = Path(file)
+            parts.append(f"--{name} {path.name if path.is_absolute() and path.name else file}")
     return " ".join(parts)
 
 
@@ -182,6 +183,7 @@ def _run() -> int:
             raise Problem(
                 f"--vendor {vendor}: KMIPKit has tables for {', '.join(vendor_products())}"
             )
+    adapted = profile()
     documented = None
     claims_path = option("claims")
     if claims_path is not None:
@@ -221,6 +223,7 @@ def _run() -> int:
             checks.objects.run(session)
             checks.algorithms.run(session)
             checks.attributes.run(session)
+            checks.versions.run(session)
         finally:
             session.close()
         passed = sum(1 for r in session.records if r.outcome.is_pass())
@@ -232,7 +235,9 @@ def _run() -> int:
         records.extend(session.records)
         left_behind.extend(session.left_behind)
 
-    document = render(Run(records, configs, server, left_behind, documented, product, _command()))
+    document = render(
+        Run(records, configs, server, left_behind, documented, product, adapted, _command())
+    )
     if option("only") is not None:
         print("partial run (--only): the report is not written")
     else:

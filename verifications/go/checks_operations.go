@@ -1,7 +1,8 @@
 package main
 
 // One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
-// server says it does not support included.
+// server says it does not support included. Those KMIP 3.0 adds are in
+// checks_versions.go.
 //
 // The counterpart of verifications/c/checks_operations.c and
 // verifications/rust/src/checks/operations.rs: the same checks, in the same
@@ -169,19 +170,31 @@ func discoverWithList(s *session) bool {
 	if !s.send("Discover Versions", &kmipkit.DiscoverVersionsRequest{ProtocolVersions: versions}, answer) {
 		return false
 	}
-	// As Rust prints a list of pairs: [(2, 1), (2, 0)].
-	var listed strings.Builder
-	listed.WriteString("[")
-	for i, version := range answer.ProtocolVersions {
-		major, minor := protocolVersionNumbers(version)
-		if i > 0 {
-			listed.WriteString(", ")
-		}
-		fmt.Fprintf(&listed, "(%d, %d)", major, minor)
+	all := &kmipkit.DiscoverVersionsResponse{}
+	if !s.send("Discover Versions", &kmipkit.DiscoverVersionsRequest{}, all) {
+		return false
 	}
-	listed.WriteString("]")
-	return s.ensure(listed.String() == "[(2, 1), (2, 0)]",
-		"the server answered %s, expected the versions shared: 2.1, 2.0", listed.String())
+	// Those of the list the server also says it has without one.
+	var shared []*kmipkit.Item
+	for _, version := range all.ProtocolVersions {
+		if _, ok := versionFromLabel(protocolVersionLabel(version)); ok {
+			shared = append(shared, version)
+		}
+	}
+	listed, expected := versionPairs(answer.ProtocolVersions), versionPairs(shared)
+	return s.ensure(len(answer.ProtocolVersions) > 0 && listed == expected,
+		"the server answered %s, expected the versions shared: %s", listed, expected)
+}
+
+// versionPairs is a list of Protocol Versions as Rust prints one of pairs:
+// [(2, 1), (2, 0)].
+func versionPairs(versions []*kmipkit.Item) string {
+	pairs := make([]string, len(versions))
+	for i, version := range versions {
+		major, minor := protocolVersionNumbers(version)
+		pairs[i] = fmt.Sprintf("(%d, %d)", major, minor)
+	}
+	return "[" + strings.Join(pairs, ", ") + "]"
 }
 
 func queryMain(s *session) bool {

@@ -1,6 +1,7 @@
 /*
  * One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
- * server says it does not support included.
+ * server says it does not support included. Those KMIP 3.0 adds are in
+ * checks_versions.c.
  *
  * The counterpart of verifications/rust/src/checks/operations.rs: the same
  * checks, in the same order, with the same rows, variants and texts.
@@ -83,8 +84,7 @@ static const char *maybe_line(session *s, const kmip_item *item)
     return item == NULL ? "None" : keep_format(s, "Some(%s)", item_line(s, item));
 }
 
-/* An enumeration value that may be absent (0), the same way. */
-static const char *maybe_enum(session *s, uint32_t tag, uint32_t value)
+const char *maybe_enum(session *s, uint32_t tag, uint32_t value)
 {
     return value == 0 ? "None" : keep_format(s, "Some(%s)", enum_name(s, tag, value));
 }
@@ -95,17 +95,12 @@ static bool only_item(item_array items, const kmip_item *item)
     return items.count == 1 && item_equal(items.items[0], item);
 }
 
-/* The parameters of AES in GCM. */
-static kmip_item *gcm(session *s)
+kmip_item *gcm(session *s)
 {
     return kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
 }
 
-/* Create: an AES key that Encrypts and Decrypts, with `name` (NULL: none)
- * and one more attribute (NULL: none), which the request becomes the owner
- * of. The attributes go in the order the Rust verifier sends them. */
-static bool create_aes(session *s, int32_t bits, const char *name, kmip_item *extra,
-                       const char **id)
+bool create_aes(session *s, int32_t bits, const char *name, kmip_item *extra, const char **id)
 {
     kmip_attributes *attributes = keep_attributes(s);
     kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
@@ -130,9 +125,8 @@ static bool create_aes(session *s, int32_t bits, const char *name, kmip_item *ex
     return true;
 }
 
-/* Query with these functions. */
-static bool query(session *s, const char *step, const uint32_t *functions, size_t count,
-                  kmip_query_response *answer)
+bool query(session *s, const char *step, const uint32_t *functions, size_t count,
+           kmip_query_response *answer)
 {
     kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
     request.query_functions.items = functions;
@@ -174,6 +168,26 @@ static bool discover_without_list(session *s, const void *argument)
     return ensure(s, among, "%s is not among %s", version, debug);
 }
 
+/* Protocol Versions as Rust prints a list of pairs: [(2, 1), (2, 0)]. With
+ * `spoken`, only those the library speaks. Kept by the session. */
+static const char *version_pairs(session *s, kmip_item_list versions, bool spoken)
+{
+    text line = {0};
+    text_add(&line, "[");
+    for (size_t i = 0; i < versions.count; i++) {
+        const kmip_item *version = versions.items[i];
+        if (spoken && version_from_label(protocol_version_label(s, version)) == 0) {
+            continue;
+        }
+        int32_t major = 0, minor = 0;
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
+        text_addf(&line, "%s(%d, %d)", line.length > 1 ? ", " : "", (int)major, (int)minor);
+    }
+    text_add(&line, "]");
+    return keep_memory(s, line.data);
+}
+
 static bool discover_with_list(session *s, const void *argument)
 {
     (void)argument;
@@ -194,20 +208,16 @@ static bool discover_with_list(session *s, const void *argument)
     if (!GO(s, "Discover Versions", kmip_discover_versions, &request, &answer)) {
         return false;
     }
-    /* As Rust prints a list of pairs: [(2, 1), (2, 0)]. */
-    text listed = {0};
-    text_add(&listed, "[");
-    for (size_t i = 0; i < answer.protocol_versions.count; i++) {
-        const kmip_item *version = answer.protocol_versions.items[i];
-        int32_t major = 0, minor = 0;
-        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
-        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
-        text_addf(&listed, "%s(%d, %d)", i > 0 ? ", " : "", (int)major, (int)minor);
+    const char *listed = version_pairs(s, answer.protocol_versions, false);
+    /* Those of the list the server also says it has without one. */
+    kmip_discover_versions_request without = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    kmip_discover_versions_response all = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
+    if (!GO(s, "Discover Versions", kmip_discover_versions, &without, &all)) {
+        return false;
     }
-    text_add(&listed, "]");
-    keep_memory(s, listed.data);
-    return ensure(s, strcmp(listed.data, "[(2, 1), (2, 0)]") == 0,
-                  "the server answered %s, expected the versions shared: 2.1, 2.0", listed.data);
+    const char *shared = version_pairs(s, all.protocol_versions, true);
+    return ensure(s, answer.protocol_versions.count > 0 && strcmp(listed, shared) == 0,
+                  "the server answered %s, expected the versions shared: %s", listed, shared);
 }
 
 static bool query_main(session *s, const void *argument)
@@ -486,9 +496,8 @@ static bool destroy_active(session *s, const void *argument)
     return true;
 }
 
-/* Locate the objects that have these attributes. */
-static bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximum_items,
-                   const int32_t *offset_items, kmip_locate_response *found)
+bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximum_items,
+            const int32_t *offset_items, kmip_locate_response *found)
 {
     kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
     request.maximum_items = maximum_items;
@@ -1709,8 +1718,7 @@ static bool derive_key_pbkdf2(session *s, const void *argument)
     return ensure(s, same, "the derived key is not PBKDF2-HMAC-SHA256 of the password");
 }
 
-/* Re-key, with an Offset or without (NULL). */
-static bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id)
+bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id)
 {
     kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
     request.unique_identifier.text = old;
@@ -2528,8 +2536,7 @@ static bool get_no_constraints(session *s, const void *argument)
     return ensure(s, no_constraints(none), "Get Constraints returned %s", maybe_line(s, none));
 }
 
-/* Set Defaults; NULL returns the server to its own. */
-static bool set_defaults(session *s, const char *step, const kmip_item *defaults)
+bool set_defaults(session *s, const char *step, const kmip_item *defaults)
 {
     kmip_set_defaults_request request = KMIP_SET_DEFAULTS_REQUEST_INIT;
     request.defaults_information = defaults;
@@ -2537,9 +2544,8 @@ static bool set_defaults(session *s, const char *step, const kmip_item *defaults
     return GO(s, step, kmip_set_defaults, &request, &answer);
 }
 
-static bool set_default_length(session *s, const void *argument)
+kmip_item *length_defaults(session *s)
 {
-    (void)argument;
     kmip_item *attributes = kmip_item_structure(KMIP_TAG_ATTRIBUTES);
     kmip_item_add(attributes, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
     kmip_item *object_defaults = kmip_item_structure(KMIP_TAG_OBJECT_DEFAULTS);
@@ -2548,8 +2554,13 @@ static bool set_default_length(session *s, const void *argument)
     kmip_item_add(object_defaults, attributes);
     kmip_item *defaults = keep_item(s, kmip_item_structure(KMIP_TAG_DEFAULTS_INFORMATION));
     kmip_item_add(defaults, object_defaults);
+    return defaults;
+}
 
-    if (!set_defaults(s, "Set Defaults", defaults)) {
+static bool set_default_length(session *s, const void *argument)
+{
+    (void)argument;
+    if (!set_defaults(s, "Set Defaults", length_defaults(s))) {
         return false;
     }
     /* Back to the server's own; if it cannot, the check still passed. */

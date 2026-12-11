@@ -48,3 +48,27 @@ verified the same way.
   a check is a bug of the check.
 - A verification in another language repeats the checks in that language and
   reuses the claims files and the format of the report.
+
+## Amendment, 2026-12-11: checks of each version, and the five at once
+
+The checks ran in every version and few were about one. A server that says
+in KMIP 2.0 what only 2.1 has, or that lists the operations of 3.0 and has
+none, passed unnoticed.
+
+- **What a version has of its own has its own checks**
+  (`rust/src/checks/versions.rs` and its equivalents): that the server keeps
+  to the version it is spoken to in; what 2.1 adds to 2.0; what 3.0 changes
+  and adds. A version without the thing is sent nothing, and the outcome is
+  *not in this version*, as before
+  ([what is tested in each](../../verifications/README.md#what-is-tested-in-each-version)).
+- **Users, groups and credentials of 3.0 are removed with more care** than
+  keys: *Destroy*, then *Obliterate*, and what stays is reported and ends the
+  run with 1. The standard does not say that *Destroy* removes them, and one
+  that is forgotten may let somebody in.
+- **`cargo xtask verify` builds the five programs, runs them in order and
+  compares them.** They had been built by hand and once one was run from
+  before a change. It builds every time instead of asking how old a program
+  is. They do not run at once: some checks change the whole server for a
+  moment.
+- **`--profile` is in the five**, so that a server's profile is tried with
+  the library of each language.

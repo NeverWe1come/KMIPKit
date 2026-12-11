@@ -6,8 +6,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // flag is one option: its name, the placeholder of its value (empty for a
@@ -43,6 +47,10 @@ var flags = []flag{
 	{"vendor", "NAME",
 		"The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are " +
 			"written by name in the flexible way, and the checks of its extensions run."},
+	{"profile", "FILE",
+		"A server profile (docs/profiles/format.md), as kmipkit-probe writes it: the flexible " +
+			"way is then its settings, at the newest version it lists, instead of every option " +
+			"that adapts to a server."},
 	{"claims", "FILE",
 		"What the server's documentation says it supports, to compare with what is measured " +
 			"(see verifications/claims for the format)."},
@@ -163,6 +171,46 @@ func optionList(name string) ([]string, bool) {
 		}
 	}
 	return items, true
+}
+
+// serverProfile is the profile in the file --profile names, at the newest
+// version it lists; nil if the option is not set. Read once.
+var serverProfile = sync.OnceValues(func() (*kmipkit.Profile, error) {
+	path := option("profile")
+	if path == "" {
+		return nil, nil
+	}
+	if err := kmipkit.LoadProfileFile(path); err != nil {
+		// Without the prefix that says the error is the library's: this one
+		// is about the option.
+		return nil, fmt.Errorf("--profile %s: %s", path, strings.TrimPrefix(failure(err).Message, "KMIPKit: "))
+	}
+	// The package does not say which profile the file was, nor its versions.
+	// Every version it lists is now among those of the library: the file is
+	// asked for each, and gives the profile at those it has.
+	var newest *kmipkit.Profile
+	for _, known := range kmipkit.Profiles() {
+		found, err := kmipkit.LoadProfile(path, known.Version)
+		if err == nil && (newest == nil ||
+			slices.Compare(productVersion(found.Version), productVersion(newest.Version)) > 0) {
+			newest = found
+		}
+	}
+	if newest == nil {
+		return nil, fmt.Errorf("--profile %s: it lists no version", path)
+	}
+	return newest, nil
+})
+
+// productVersion is the numbers of the version of a product, to compare it:
+// "8.50.0" is 8, 50 and 0.
+func productVersion(version string) []uint64 {
+	var numbers []uint64
+	for _, part := range strings.Split(version, ".") {
+		number, _ := strconv.ParseUint(part, 10, 64)
+		numbers = append(numbers, number)
+	}
+	return numbers
 }
 
 // usage is the text of --help.

@@ -567,8 +567,7 @@ static bool public_register_and_get(session *s, const void *argument)
     return same_key(s, public_of(s, kit_key_block(object)), local_rsa());
 }
 
-/* A Certificate object with an X.509 certificate; kept by the session. */
-static const kmip_item *certificate_object(session *s, kmip_bytes der)
+const kmip_item *certificate_object(session *s, kmip_bytes der)
 {
     kmip_item *object = kmip_item_structure(KMIP_TAG_CERTIFICATE);
     kmip_item_add(object,

@@ -8,7 +8,7 @@ as the standard says. This page is about meeting real ones:
 - [Quick tests against a real server](#quick-tests-against-a-real-server):
   six tests of the library, a minute.
 - [Verifying a server completely](#verifying-a-server-completely): some
-  540 checks and a report.
+  580 checks and a report.
 - [Servers tested](#servers-tested): the record. One so far, Cosmian KMS
   5.30.0.
 - [Marking code written for a server](#marking-code-written-for-a-server):
@@ -121,7 +121,7 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
 ```
 
 It tries everything KMIP defines (operations, messages, object types, key
-formats, algorithms, attributes: some 540 checks) in every KMIP version the
+formats, algorithms, attributes: some 580 checks) in every KMIP version the
 server offers and over every transport asked for, and writes
 `<server>-results.md`: table by table, what the server does, and for every
 check that did not pass, what was sent and what came back.
@@ -138,10 +138,12 @@ furthest the check got, with the standard way's failure as a note.
 
 The same verification exists in C, Java, Python and Go, written with each
 language's library, with the same options and the same report:
-[`verifications/`](../verifications/README.md) has them all.
+[`verifications/`](../verifications/README.md) has them all, and
+`cargo xtask verify` with the same options runs the five and compares them.
 
-With `--profile FILE`, the Rust verification takes the flexible way from a
-profile instead ([its README](../verifications/rust/README.md)).
+With `--profile FILE`, it takes the flexible way from a profile instead
+([how](../verifications/rust/README.md#with-a-profile)). The whole way with a
+server nobody has tried is in [adding-a-server.md](adding-a-server.md).
 
 To find out which settings a server needs, and not everything it does, use
 [`kmipkit-probe`](probe.md): it measures each setting, writes the server's
@@ -229,7 +231,7 @@ The documents of a verified server are kept in `docs/interop/`:
 - [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
   what the library could change for this server, and what to report instead.
 
-To generate the first again (about a minute; 536 checks in each of six
+To generate the first again (a few minutes; 578 checks in each of six
 configurations):
 
 ```bash
@@ -245,8 +247,8 @@ The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c`
 (built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (of 3216
-checks, 1662 pass the standard way and 736 more only the flexible way: over
+both give the same numbers in each of the six configurations (of 3468
+checks, 1684 pass the standard way and 747 more only the flexible way: over
 JSON the library writes masks by name by default, which this server
 refuses, and its profile writes numbers); the reports are the same line for
 line, but for how some notes print a value.

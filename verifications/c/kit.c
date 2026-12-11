@@ -357,6 +357,11 @@ kmip_item *make_parameters(const crypto_parameters *p)
         kmip_item_add(item, kmip_item_bytes(KMIP_TAG_P_SOURCE, p->p_source.data, p->p_source.len));
     }
     add_integer(item, KMIP_TAG_TRAILER_FIELD, p->trailer_field);
+    add_enumeration(item, KMIP_TAG_KEM_ALGORITHM, p->kem_algorithm);
+    if (p->context_string.data != NULL) {
+        kmip_item_add(item, kmip_item_bytes(KMIP_TAG_CONTEXT_STRING, p->context_string.data,
+                                            p->context_string.len));
+    }
     return item;
 }
 

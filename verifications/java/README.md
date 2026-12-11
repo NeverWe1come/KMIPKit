@@ -53,6 +53,21 @@ written to `<output>/<name>-results.md`. The program ends with 0 when the
 battery ran, whatever the server answered, and with 1 when it could not run
 (wrong options, no connection) or left objects on the server.
 
+### With a profile
+
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and
+nothing else: a check that passes shows that the profile is enough for it.
+The report says which profile it was.
+
+```sh
+java -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
+    -jar verifications/java/target/kmipkit-verify.jar \
+    --host kms.example.com --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports json-https --profile acme-kms-1.2.0-profile.yaml
+```
+
 ## The sources
 
 In `src/main/java/io/github/kmipkit/verify`:
@@ -72,6 +87,7 @@ In `src/main/java/io/github/kmipkit/verify`:
 | `checks/Objects.java` | Object types, key formats, transparent keys | `checks/objects.rs` |
 | `checks/Algorithms.java` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks/Attributes.java` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+| `checks/Versions.java` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
 
 A check is a `Session.Body` given to `session.check(area, row, variant,
 sent, body)`; the first `Fail` it throws is its outcome. The objects it

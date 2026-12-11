@@ -52,7 +52,7 @@ from kmipkit.constants import (
 )
 
 from .catalogue import Area
-from .options import PROGRAM, option
+from .options import PROGRAM, option, profile
 
 _R = TypeVar("_R", bound=Response)
 
@@ -133,7 +133,8 @@ class Way(Enum):
     # With the options it has to adapt to a server turned on: enumerations
     # in hexadecimal in JSON and XML, the attributes of a response that
     # cannot be read kept instead of failing, and the items of the product
-    # --vendor names, by name.
+    # --vendor names, by name. With --profile, the settings of that profile
+    # instead.
     FLEXIBLE = 1
 
 
@@ -184,7 +185,13 @@ def transport_connect(transport: Transport, version: int, way: Way) -> Client:
         settings.encoding = Encoding.JSON
     elif transport is Transport.XML_HTTPS:
         settings.encoding = Encoding.XML
-    if way is Way.FLEXIBLE:
+    chosen = profile() if way is Way.FLEXIBLE else None
+    if chosen is not None:
+        settings.profile = chosen
+        vendor = option("vendor")
+        if vendor is not None:
+            settings.vendors = [Vendor(vendor)]
+    elif way is Way.FLEXIBLE:
         settings.enumeration_names = EnumerationNames.HEXADECIMAL
         settings.mask_names = MaskNames.NUMBER
         settings.unreadable_attributes = UnreadableAttributes.KEEP
@@ -325,6 +332,8 @@ class Session:
         self._client: Client | None = None  # None until a step needs it
         self.records: list[Record] = []
         self._created: list[str] = []  # objects to destroy when the check ends
+        # Users, groups and credentials (KMIP 3.0), destroyed after the rest.
+        self._system: list[str] = []
         self._notes: list[str] = []  # of the running check
         self._counter = 0  # for names
         self._ran = False  # whether the last check ran (--only skips some)
@@ -477,6 +486,19 @@ class Session:
         it goes on."""
         self._failure = None
 
+    def set_aside(self) -> Outcome | None:
+        """Forgets the failure of the running attempt and gives it, for a
+        check that has something to finish first; `put_back()` records it."""
+        failure, self._failure = self._failure, None
+        return failure
+
+    def put_back(self, failure: Outcome | None) -> bool:
+        """Records again a failure `set_aside()` gave, unless there is another
+        by now. Returns True if it was None: there was no failure."""
+        if failure is not None:
+            self._set_failure(failure)
+        return failure is None
+
     # ---- Names and notes -------------------------------------------------------
 
     def new_name(self) -> str:
@@ -491,6 +513,14 @@ class Session:
         if isinstance(identifier, str):
             self._created.append(identifier)
 
+    def track_system(self, identifier: object) -> None:
+        """Remembers a user, a group or a credential to remove when the check
+        ends. The standard does not say that Destroy does it, so where it is
+        refused Obliterate is tried; one that neither removes is reported as
+        left on the server, because it may let somebody in."""
+        if isinstance(identifier, str):
+            self._system.append(identifier)
+
     def note(self, text: str) -> None:
         """Adds a fact to the record of the running check."""
         self._notes.append(text)
@@ -501,7 +531,8 @@ class Session:
         """Destroys the objects of the check that just ended, whatever state
         they are in."""
         created, self._created = self._created, []
-        if not created:
+        system, self._system = self._system, []
+        if not created and not system:
             return
         # A check may have left credentials on the connection, or broken it.
         if self._client is None:
@@ -510,7 +541,7 @@ class Session:
                     self.config.transport, self.config.version, self.way
                 )
             except KmipError:
-                self.left_behind.extend(created)
+                self.left_behind.extend(created + system)
                 return
         client = self._client
         reason = Item.structure(
@@ -533,8 +564,18 @@ class Session:
                     # by the check; anything else, that the object may still
                     # be there.
                     self.left_behind.append(identifier)
+                    self.left_behind.extend(system)
                     self._drop_client()
-                    break
+                    return
+        # The last one made first: a user before its credential.
+        for identifier in reversed(system):
+            try:
+                client.destroy(unique_identifier=identifier)
+            except KmipError:
+                try:
+                    client.obliterate(unique_identifier=identifier)
+                except KmipError:
+                    self.left_behind.append(identifier)
 
     def _attempt(self, body: Body, argument: Any) -> Outcome:
         """Runs the body once and says how it went."""

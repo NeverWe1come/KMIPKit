@@ -16,5 +16,6 @@ public enum Area {
     HASH,
     DERIVATION,
     WRAPPING,
-    ATTRIBUTE
+    ATTRIBUTE,
+    VERSION
 }

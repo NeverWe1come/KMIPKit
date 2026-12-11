@@ -1,0 +1,832 @@
+package io.github.kmipkit.verify.checks;
+
+import io.github.kmipkit.Attributes;
+import io.github.kmipkit.Call;
+import io.github.kmipkit.CreateCredentialRequest;
+import io.github.kmipkit.CreateGroupRequest;
+import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.CreateResponse;
+import io.github.kmipkit.CreateUserRequest;
+import io.github.kmipkit.DeactivateRequest;
+import io.github.kmipkit.DecapsulateRequest;
+import io.github.kmipkit.EncapsulateRequest;
+import io.github.kmipkit.EncapsulateResponse;
+import io.github.kmipkit.EncryptRequest;
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.GetAttributesRequest;
+import io.github.kmipkit.GetAttributesResponse;
+import io.github.kmipkit.GetRequest;
+import io.github.kmipkit.GetResponse;
+import io.github.kmipkit.Id;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.ObliterateRequest;
+import io.github.kmipkit.PollRequest;
+import io.github.kmipkit.ProcessRequest;
+import io.github.kmipkit.QueryAsynchronousRequestsRequest;
+import io.github.kmipkit.QueryAsynchronousRequestsResponse;
+import io.github.kmipkit.QueryResponse;
+import io.github.kmipkit.ReKeyRequest;
+import io.github.kmipkit.SetDefaultsRequest;
+import io.github.kmipkit.SignRequest;
+import io.github.kmipkit.SignatureVerifyRequest;
+import io.github.kmipkit.spec.AsynchronousIndicator;
+import io.github.kmipkit.spec.CertificateType;
+import io.github.kmipkit.spec.CredentialType;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.DeactivationReasonCode;
+import io.github.kmipkit.spec.HashingAlgorithm;
+import io.github.kmipkit.spec.KemAlgorithm;
+import io.github.kmipkit.spec.KeyFormatType;
+import io.github.kmipkit.spec.LinkType;
+import io.github.kmipkit.spec.ObjectClass;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Operation;
+import io.github.kmipkit.spec.OtpAlgorithm;
+import io.github.kmipkit.spec.PaddingMethod;
+import io.github.kmipkit.spec.QueryFunction;
+import io.github.kmipkit.spec.State;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.spec.ValidityIndicator;
+import io.github.kmipkit.verify.Area;
+import io.github.kmipkit.verify.Fail;
+import io.github.kmipkit.verify.Kit;
+import io.github.kmipkit.verify.Local;
+import io.github.kmipkit.verify.Outcome;
+import io.github.kmipkit.verify.Session;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * What each KMIP version defines of its own.
+ *
+ * <p>Every other check runs in each version too, in the forms of that version
+ * (a Name is a structure in 2.x and a Text String in 3.0; the library writes
+ * the one that is due). Here is what those do not say:
+ *
+ * <ul>
+ *   <li><b>every version</b>: that what the server says in a version is of
+ *       that version, and the two things KMIP does with other means since 3.0,
+ *       the links and the groups;
+ *   <li><b>since 2.1</b>: the requests a client leaves pending, the defaults
+ *       read back and what a rotation does to the key it replaces. The other
+ *       additions of 2.1 (Ping, Set Constraints, the Rotate attributes) are
+ *       with their operation or attribute;
+ *   <li><b>3.0</b>: the seven operations it adds, users, groups and
+ *       credentials, its attributes, references by name and key encapsulation.
+ * </ul>
+ *
+ * <p>In a version that does not have a thing the check sends nothing, and its
+ * outcome is "not in this version".
+ *
+ * <p>The counterpart of verifications/rust/src/checks/versions.rs: the same
+ * checks, in the same order, with the same rows, variants and texts.
+ */
+public final class Versions {
+    private Versions() {}
+
+    private static final Area AREA = Area.VERSION;
+    private static final int SIGN = CryptographicUsageMask.SIGN;
+    private static final int VERIFY = CryptographicUsageMask.VERIFY;
+
+    public static void run(Session s) {
+        everyVersion(s);
+        since21(s);
+        retirement(s);
+        credentials(s);
+        usersAndGroups(s);
+        attributes(s);
+        encapsulation(s);
+    }
+
+    /** Ends the check in a version before {@code first}, which does not have {@code what}. */
+    private static void since(Session s, KmipVersion first, String what) throws Fail {
+        if (s.version().compareTo(first) < 0) {
+            throw new Fail(Outcome.notInVersion(what + " does not exist in KMIP " + s.version()));
+        }
+    }
+
+    // ---- Every version
+
+    /** The names of the values {@code listed} that are among {@code later}, joined by commas. */
+    private static String namesAmong(int tag, List<Integer> listed, List<Integer> later) {
+        List<String> names = new ArrayList<>();
+        for (int value : listed) {
+            if (later.contains(value)) {
+                names.add(Kit.enumName(tag, value));
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    private static void queryOperations(Session s) throws Fail {
+        QueryResponse answer = Operations.query(s, "Query", QueryFunction.QUERY_OPERATIONS);
+        List<Integer> operations = Operations.listOf(answer.operations());
+        List<Integer> later = new ArrayList<>();
+        if (s.version().compareTo(KmipVersion.V2_1) < 0) {
+            later.addAll(List.of(Operation.PING, Operation.PROCESS, Operation.QUERY_ASYNCHRONOUS_REQUESTS,
+                Operation.SET_CONSTRAINTS, Operation.GET_CONSTRAINTS, Operation.SET_DEFAULTS));
+        }
+        if (s.version().compareTo(KmipVersion.V3_0) < 0) {
+            later.addAll(List.of(Operation.CREATE_CREDENTIAL, Operation.CREATE_GROUP, Operation.CREATE_USER,
+                Operation.DEACTIVATE, Operation.DECAPSULATE, Operation.ENCAPSULATE, Operation.OBLITERATE));
+        }
+        String wrong = namesAmong(Tag.OPERATION, operations, later);
+        s.note(operations.size() + " operations listed");
+        Session.ensure(!operations.isEmpty(), "no operations");
+        Session.ensure(wrong.isEmpty(),
+            () -> "lists operations KMIP " + s.version() + " does not have: " + wrong);
+    }
+
+    private static void queryObjects(Session s) throws Fail {
+        QueryResponse answer = Operations.query(s, "Query", QueryFunction.QUERY_OBJECTS);
+        List<Integer> types = Operations.listOf(answer.objectTypes());
+        List<Integer> later = s.version().compareTo(KmipVersion.V3_0) >= 0 ? List.of()
+            : List.of(ObjectType.USER, ObjectType.GROUP, ObjectType.PASSWORD_CREDENTIAL, ObjectType.DEVICE_CREDENTIAL,
+                ObjectType.ONE_TIME_PASSWORD_CREDENTIAL, ObjectType.HASHED_PASSWORD_CREDENTIAL);
+        String wrong = namesAmong(Tag.OBJECT_TYPE, types, later);
+        s.note(types.size() + " object types listed");
+        Session.ensure(!types.isEmpty(), "no object types");
+        Session.ensure(wrong.isEmpty(),
+            () -> "lists object types KMIP " + s.version() + " does not have: " + wrong);
+    }
+
+    /**
+     * The standard way, the library refuses an answer with an attribute the
+     * version does not have, or has otherwise; the flexible way, it keeps
+     * those apart and the check says which they are.
+     */
+    private static void everyAttribute(Session s) throws Fail {
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        GetAttributesResponse answer = s.go("Get Attributes", new GetAttributesRequest().uniqueIdentifier(id));
+        if (!answer.unreadAttributes().isEmpty()) {
+            List<String> unread = new ArrayList<>();
+            for (Item attribute : answer.unreadAttributes()) {
+                unread.add(Kit.tagLabel(attribute.tag()));
+            }
+            s.note("could not be read: " + String.join(", ", unread));
+        }
+        int read = answer.attributes() != null ? answer.attributes().size() : 0;
+        s.note(read + " attributes read");
+        Session.ensure(read > 0, "Get Attributes returns no attribute");
+    }
+
+    private static void linksOfAPair(Session s) throws Fail {
+        Kit.Pair pair = Kit.createKeyPair(s, CryptographicAlgorithm.RSA, 2048, 0, SIGN, VERIFY);
+        Operations.expectLink(s, pair.privateId(), LinkType.PUBLIC_KEY_LINK, pair.publicId());
+        Operations.expectLink(s, pair.publicId(), LinkType.PRIVATE_KEY_LINK, pair.privateId());
+    }
+
+    private static void objectsOfAGroup(Session s) throws Fail {
+        Item group = s.version().compareTo(KmipVersion.V3_0) >= 0
+            ? Item.reference(Tag.GROUP_LINK, createGroup(s)) : Item.text(Tag.OBJECT_GROUP, s.name());
+        List<String> members = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            members.add(Operations.createAes(s, 256, null, group));
+        }
+        String outside = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        List<String> found = new ArrayList<>();
+        for (Id id : Operations.locate(s, new Attributes().addItem(group))) {
+            found.add(id.text());
+        }
+        Session.ensure(found.size() == 2 && found.containsAll(members) && !found.contains(outside),
+            () -> "Locate (the group) found " + found.size() + " objects, not the 2 in it");
+    }
+
+    private static void getByName(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Name Reference");
+        String name = s.name();
+        String id = Operations.createAes(s, 256, name, null);
+        GetResponse got = s.go("Get", new GetRequest().uniqueIdentifier(Id.name(name)));
+        String returned = Kit.text(got.uniqueIdentifier());
+        Session.ensure(id.equals(returned), () -> "Get returned " + returned + " for the Name of " + id);
+    }
+
+    private static void everyVersion(Session s) {
+        s.check(AREA, "Query Operations: only operations of the version", "the answer in this version",
+            "Query (Query Operations)", Versions::queryOperations);
+        s.check(AREA, "Query Objects: only object types of the version", "the answer in this version",
+            "Query (Query Objects)", Versions::queryObjects);
+        s.check(AREA, "Get Attributes: every attribute as the version defines it", "all those of a symmetric key",
+            "Create (AES-256); Get Attributes with no Attribute Reference", Versions::everyAttribute);
+        s.check(AREA, "Links: Link (2.0, 2.1), an attribute for each type (3.0)", "between the keys of a pair",
+            "Create Key Pair (RSA-2048); Get Attributes of each key (its link to the other)", Versions::linksOfAPair);
+        s.check(AREA, "Groups: Object Group (2.0, 2.1), Group Link (3.0)", "Locate finds the objects of a group",
+            "Create two keys in a group and another outside (in 3.0, Create Group first); Locate (the group)",
+            Versions::objectsOfAGroup);
+        s.check(AREA, "Unique Identifier: a Name Reference (3.0)", "Get of an object by its Name",
+            "Create (AES-256, Name); Get (Unique Identifier: a Name Reference)", Versions::getByName);
+    }
+
+    // ---- Since KMIP 2.1
+
+    /** A Create the server left pending: the name of its key and its Asynchronous Correlation Value. */
+    private record Pending(String name, byte[] correlation) {}
+
+    /** What a failed call made outside {@link Session#go} is; a connection that may be unusable is dropped. */
+    private static Fail failed(Session s, String step, KmipException e) {
+        if (e.isConnectionFailure()) {
+            s.reconnect();
+        }
+        return Session.fail(step, e);
+    }
+
+    /** Create with the Asynchronous Indicator Mandatory. */
+    private static Pending pendingCreate(Session s) throws Fail {
+        String name = s.name();
+        Attributes attributes = new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256).addName(name)
+            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, Kit.CIPHER_USAGE);
+        CreateRequest request = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes);
+        CreateResponse created;
+        try {
+            created = s.client().send(request, new Call().asynchronous(AsynchronousIndicator.MANDATORY));
+        } catch (KmipException e) {
+            if (e.kind() == ErrorKind.PENDING) {
+                return new Pending(name, e.correlationValue());
+            }
+            throw failed(s, "Create (asynchronous)", e);
+        }
+        s.track(created.uniqueIdentifier());
+        throw Fail.wrong("the server performed the request synchronously, with no Asynchronous Correlation Value");
+    }
+
+    /**
+     * Waits for a pending Create with Poll and tracks its key, found by its
+     * name. Returns how many times Poll said it was still pending.
+     */
+    private static int finish(Session s, Pending create) throws Fail {
+        int pending = 0;
+        while (true) {
+            try {
+                s.client().send(new PollRequest().asynchronousCorrelationValue(create.correlation()), null);
+                break;
+            } catch (KmipException e) {
+                if (e.kind() != ErrorKind.PENDING || pending >= 20) {
+                    throw failed(s, "Poll", e);
+                }
+            }
+            pending++;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("interrupted while waiting for a pending request", e);
+            }
+        }
+        List<Id> found = Operations.locate(s, new Attributes().addName(create.name()));
+        for (Id id : found) {
+            s.track(id);
+        }
+        Session.ensure(found.size() == 1,
+            () -> "Poll ended, and Locate finds " + found.size() + " keys with the Name");
+        return pending;
+    }
+
+    private static void pendingCreateIsListed(Session s) throws Fail {
+        since(s, KmipVersion.V2_1, "Query Asynchronous Requests");
+        Pending create = pendingCreate(s);
+        Item wanted = Item.structure(Tag.ASYNCHRONOUS_CORRELATION_VALUES,
+            Item.bytes(Tag.ASYNCHRONOUS_CORRELATION_VALUE, create.correlation()));
+        QueryAsynchronousRequestsResponse listed = null;
+        Fail failure = null;
+        try {
+            listed = s.go("Query Asynchronous Requests",
+                new QueryAsynchronousRequestsRequest().asynchronousCorrelationValues(wanted));
+        } catch (Fail f) {
+            failure = f;
+        }
+        // Whatever the answer, the key must not be left behind.
+        finish(s, create);
+        if (failure != null) {
+            throw failure;
+        }
+        List<Item> requests = Operations.listOf(listed.asynchronousRequests());
+        Item found = null;
+        for (Item request : requests) {
+            if (found == null && Arrays.equals(Kit.childBytes(request, Tag.ASYNCHRONOUS_CORRELATION_VALUE),
+                    create.correlation())) {
+                found = request;
+            }
+        }
+        Session.ensure(Kit.childEnumeration(found, Tag.OPERATION) == Operation.CREATE,
+            () -> requests.size() + " requests are listed, none of them the pending Create");
+    }
+
+    private static void processPendingCreate(Session s) throws Fail {
+        since(s, KmipVersion.V2_1, "Process");
+        Pending create = pendingCreate(s);
+        Fail failure = null;
+        try {
+            s.go("Process", new ProcessRequest().asynchronousCorrelationValue(create.correlation()));
+        } catch (Fail f) {
+            failure = f;
+        }
+        int pending = finish(s, create);
+        if (failure != null) {
+            throw failure;
+        }
+        Session.ensure(pending == 0, "Poll answers Operation Pending after Process");
+    }
+
+    /** Whether the Defaults Information has the Cryptographic Length 256 among its attributes. */
+    private static boolean hasDefaultLength(Item information) {
+        if (information == null) {
+            return false;
+        }
+        Item length = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256);
+        for (Item defaults : information.childrenWith(Tag.OBJECT_DEFAULTS)) {
+            for (Item attributes : defaults.childrenWith(Tag.ATTRIBUTES)) {
+                if (Kit.itemsContain(attributes.children(), length)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void defaultsAreReturned(Session s) throws Fail {
+        Item defaults = Item.structure(Tag.DEFAULTS_INFORMATION, Item.structure(Tag.OBJECT_DEFAULTS,
+            Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY),
+            Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))));
+        s.go("Set Defaults", new SetDefaultsRequest().defaultsInformation(defaults));
+        QueryResponse answer = null;
+        Fail failure = null;
+        try {
+            answer = Operations.query(s, "Query", QueryFunction.QUERY_DEFAULTS_INFORMATION);
+        } catch (Fail f) {
+            failure = f;
+        }
+        // Whatever happened, the server must not keep the defaults.
+        try {
+            s.go("Set Defaults (none)", new SetDefaultsRequest());
+        } catch (Fail f) {
+            failure = failure != null ? failure : f;
+        }
+        if (failure != null) {
+            throw failure;
+        }
+        Session.ensure(hasDefaultLength(answer.defaultsInformation()),
+            "Query Defaults Information does not return the default that was set");
+    }
+
+    private static void rotateLatestOfTheReplaced(Session s) throws Fail {
+        since(s, KmipVersion.V2_1, "Rotate Latest");
+        String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+        s.track(s.go("Re-key", new ReKeyRequest().uniqueIdentifier(id)).uniqueIdentifier());
+        Item found = Kit.attribute(s, id, Tag.ROTATE_LATEST);
+        s.note(found != null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
+        Session.ensure(found == null || !Boolean.TRUE.equals(found.booleanValue()),
+            "Rotate Latest is true on a key that has a replacement");
+    }
+
+    private static void since21(Session s) {
+        s.check(Area.OPERATION, "Query Asynchronous Requests", "a pending Create is listed",
+            "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation "
+                + "Value); Poll",
+            Versions::pendingCreateIsListed);
+        s.check(Area.OPERATION, "Process", "a pending Create",
+            "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+            Versions::processPendingCreate);
+        s.check(Area.OPERATION, "Set Defaults", "Query Defaults Information returns them",
+            "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query Defaults "
+                + "Information); Set Defaults (none)",
+            Versions::defaultsAreReturned);
+        s.check(Area.ATTRIBUTE, "Rotate Latest", "not true on the key that was replaced",
+            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+            Versions::rotateLatestOfTheReplaced);
+    }
+
+    // ---- KMIP 3.0: Deactivate, Obliterate
+
+    private static void queryCredentialInformation(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Query Credential Information");
+        Operations.query(s, "Query", QueryFunction.QUERY_CREDENTIAL_INFORMATION);
+    }
+
+    private static void deactivateActive(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Deactivate");
+        String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+        s.go("Deactivate", new DeactivateRequest().uniqueIdentifier(id));
+        Kit.expectState(s, id, State.DEACTIVATED);
+    }
+
+    private static void deactivationReason(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Deactivation Reason");
+        String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+        Item reason = Item.structure(Tag.DEACTIVATION_REASON,
+            Item.enumeration(Tag.DEACTIVATION_REASON_CODE, DeactivationReasonCode.USAGE_LIMIT),
+            Item.text(Tag.DEACTIVATION_MESSAGE, "kmipkit interoperability test"));
+        s.go("Deactivate", new DeactivateRequest().uniqueIdentifier(id).deactivationReason(reason));
+        Item found = Kit.attribute(s, id, Tag.DEACTIVATION_REASON);
+        Session.ensure(
+            Kit.childEnumeration(found, Tag.DEACTIVATION_REASON_CODE) == DeactivationReasonCode.USAGE_LIMIT,
+            "Get Attributes does not return the Deactivation Reason that was given");
+    }
+
+    private static void obliteratePreActive(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Obliterate");
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        s.go("Obliterate", new ObliterateRequest().uniqueIdentifier(id));
+        String reason;
+        try {
+            Kit.attribute(s, id, Tag.STATE);
+            reason = null;
+        } catch (Fail f) {
+            reason = Operations.refusal(f);
+        }
+        if (reason == null) {
+            throw Fail.wrong("Get Attributes still answers for the object after Obliterate");
+        }
+        s.note("Get Attributes after Obliterate: " + reason);
+        Session.ensure(reason.equals("Object Not Found") || reason.equals("Item Not Found"),
+            "the object is refused with " + reason + ", not as one that is not there");
+    }
+
+    private static void retirement(Session s) {
+        s.check(Area.OPERATION, "Query", "Query Credential Information", "Query with Query Credential Information",
+            Versions::queryCredentialInformation);
+        s.check(Area.OPERATION, "Deactivate", "an Active key",
+            "Create; Activate; Deactivate with no Deactivation Reason; Get Attributes (State)",
+            Versions::deactivateActive);
+        s.check(Area.ATTRIBUTE, "Deactivation Reason", "set by the server: the one Deactivate gave",
+            "Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason)",
+            Versions::deactivationReason);
+        s.check(Area.OPERATION, "Obliterate", "a Pre-Active key",
+            "Create; Obliterate; Get Attributes (State), which must not find the object",
+            Versions::obliteratePreActive);
+    }
+
+    // ---- KMIP 3.0: credentials, users, groups
+
+    private static Item passwordCredential(String password) {
+        return Item.structure(Tag.PASSWORD_CREDENTIAL, Item.text(Tag.PASSWORD, password));
+    }
+
+    private static String createCredential(Session s, int credentialType, Item credential) throws Fail {
+        String id = Kit.text(s.go("Create Credential", new CreateCredentialRequest().credentialType(credentialType)
+            .attributes(new Attributes()).credential(credential)).uniqueIdentifier());
+        s.trackSystem(id);
+        return id;
+    }
+
+    /** Create Credential: a password nobody else has, of no use after the check. */
+    private static String createPassword(Session s) throws Fail {
+        return createCredential(s, CredentialType.PASSWORD, passwordCredential(s.name()));
+    }
+
+    /** Create Group, with a name. */
+    private static String createGroup(Session s) throws Fail {
+        String id = Kit.text(s.go("Create Group",
+            new CreateGroupRequest().attributes(new Attributes().addName(s.name()))).uniqueIdentifier());
+        s.trackSystem(id);
+        return id;
+    }
+
+    /** Create User, with a name and this credential. */
+    private static String createUser(Session s, String credential) throws Fail {
+        Attributes attributes = new Attributes().addName(s.name())
+            .addItem(Item.reference(Tag.CREDENTIAL_LINK, credential));
+        String id = Kit.text(s.go("Create User", new CreateUserRequest().attributes(attributes)).uniqueIdentifier());
+        s.trackSystem(id);
+        return id;
+    }
+
+    /** Whether the attribute is there and has this enumeration value. */
+    private static boolean isValue(Item attribute, int expected) {
+        return attribute != null && Integer.valueOf(expected).equals(attribute.enumerationValue());
+    }
+
+    /** Whether the attribute is there and is a link to this object. */
+    private static boolean linksTo(Item attribute, String id) {
+        return attribute != null && id.equals(attribute.textValue());
+    }
+
+    /** Fails unless the Object Type of {@code id} is {@code expected}. */
+    private static void expectType(Session s, String id, int expected) throws Fail {
+        Item found = Kit.attribute(s, id, Tag.OBJECT_TYPE);
+        Session.ensure(isValue(found, expected),
+            () -> "the Object Type is not " + Kit.enumName(Tag.OBJECT_TYPE, expected));
+    }
+
+    /** A credential Create Credential makes: {@code row} is its object type in the report. */
+    private record Credential(String row, String variant, int credentialType, int objectType, Item item) {}
+
+    private static final List<Credential> CREDENTIALS = List.of(
+        new Credential("Password Credential", "a password", CredentialType.PASSWORD, ObjectType.PASSWORD_CREDENTIAL,
+            passwordCredential("kmipkit-interop-password")),
+        new Credential("Device Credential", "a device", CredentialType.DEVICE, ObjectType.DEVICE_CREDENTIAL,
+            Item.structure(Tag.DEVICE_CREDENTIAL,
+                Item.text(Tag.DEVICE_SERIAL_NUMBER, "kmipkit-interop-serial"),
+                Item.text(Tag.DEVICE_IDENTIFIER, "kmipkit-interop-device"),
+                Item.text(Tag.NETWORK_IDENTIFIER, "kmipkit-interop-network"),
+                Item.text(Tag.MACHINE_IDENTIFIER, "kmipkit-interop-machine"),
+                Item.text(Tag.MEDIA_IDENTIFIER, "kmipkit-interop-media"))),
+        new Credential("One Time Password Credential", "a one time password (TOTP)", CredentialType.ONE_TIME_PASSWORD,
+            ObjectType.ONE_TIME_PASSWORD_CREDENTIAL,
+            Item.structure(Tag.OTP_CREDENTIAL,
+                Item.enumeration(Tag.OTP_ALGORITHM, OtpAlgorithm.TOTP),
+                Item.enumeration(Tag.OTP_DIGEST, CryptographicAlgorithm.HMAC_SHA1),
+                Item.text(Tag.OTP_SERIAL, "kmipkit-interop-otp"),
+                Item.bytes(Tag.OTP_SEED, Kit.bytes(40, 20)),
+                Item.interval(Tag.OTP_INTERVAL, 30),
+                Item.integer(Tag.OTP_DIGITS, 6))),
+        new Credential("Hashed Password Credential", "a hashed password", CredentialType.HASHED_PASSWORD,
+            ObjectType.HASHED_PASSWORD_CREDENTIAL,
+            Item.structure(Tag.HASHED_PASSWORD_CREDENTIAL,
+                Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
+                Item.bytes(Tag.HASHED_USERNAME_PASSWORD, Kit.bytes(41, 32)),
+                Item.bytes(Tag.HASHED_PASSWORD_USERNAME, Kit.bytes(42, 32)))));
+
+    private static void certificateCredential(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Create Credential");
+        Item certificate = Item.structure(Tag.CERTIFICATE,
+            Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
+            Item.bytes(Tag.CERTIFICATE_VALUE, Local.certificate(Local.rsa(), "kmipkit-interop-user")));
+        String id = createCredential(s, CredentialType.CERTIFICATE, certificate);
+        expectType(s, id, ObjectType.CERTIFICATE);
+    }
+
+    private static void credentials(Session s) {
+        for (Credential credential : CREDENTIALS) {
+            s.check(Area.OPERATION, "Create Credential", credential.variant(),
+                "Create Credential (" + credential.row() + "); Get Attributes (Object Type)", x -> {
+                    since(x, KmipVersion.V3_0, "Create Credential");
+                    String id = createCredential(x, credential.credentialType(), credential.item());
+                    expectType(x, id, credential.objectType());
+                });
+            s.also(Area.OBJECT_TYPE, credential.row());
+        }
+        s.check(Area.OPERATION, "Create Credential", "a certificate",
+            "Create Credential (Certificate: X.509); Get Attributes (Object Type)", Versions::certificateCredential);
+    }
+
+    private static void userWithPassword(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Create User");
+        String credential = createPassword(s);
+        String user = createUser(s, credential);
+        expectType(s, user, ObjectType.USER);
+    }
+
+    private static void credentialLink(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Credential Link");
+        String credential = createPassword(s);
+        String user = createUser(s, credential);
+        Item found = Kit.attribute(s, user, Tag.CREDENTIAL_LINK);
+        Session.ensure(linksTo(found, credential), "Get Attributes does not return the link to the credential");
+    }
+
+    private static void groupWithName(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Create Group");
+        expectType(s, createGroup(s), ObjectType.GROUP);
+    }
+
+    private static void groupLink(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Group Link");
+        String group = createGroup(s);
+        String key = Operations.createAes(s, 256, null, Item.reference(Tag.GROUP_LINK, group));
+        Item found = Kit.attribute(s, key, Tag.GROUP_LINK);
+        Session.ensure(linksTo(found, group), "Get Attributes does not return the link to the group");
+    }
+
+    private static void usersAndGroups(Session s) {
+        s.check(Area.OPERATION, "Create User", "with a password",
+            "Create Credential (Password Credential); Create User (Name, Credential Link); Get Attributes (Object "
+                + "Type)",
+            Versions::userWithPassword);
+        s.also(Area.OBJECT_TYPE, "User");
+        s.check(Area.ATTRIBUTE, "Credential Link", "set by the client when a user is created",
+            "Create Credential (Password Credential); Create User (Name, Credential Link); Get Attributes "
+                + "(Credential Link)",
+            Versions::credentialLink);
+        s.check(Area.OPERATION, "Create Group", "with a Name", "Create Group (Name); Get Attributes (Object Type)",
+            Versions::groupWithName);
+        s.also(Area.OBJECT_TYPE, "Group");
+        s.check(Area.ATTRIBUTE, "Group Link", "set by the client when a key is created",
+            "Create Group (Name); Create (AES-256, Group Link); Get Attributes (Group Link)", Versions::groupLink);
+    }
+
+    // ---- KMIP 3.0: attributes
+
+    /** Fails unless the counter {@code tag} of {@code id} is {@code expected}. */
+    private static void expectCount(Session s, String id, int tag, long expected) throws Fail {
+        Item found = Kit.attribute(s, id, tag);
+        if (found == null || found.longValue() == null) {
+            throw Fail.wrong("Get Attributes does not return the attribute, which a key always has");
+        }
+        long count = found.longValue();
+        Session.ensure(count == expected, () -> "the count is " + count + ", expected " + expected);
+    }
+
+    private static Item pkcs1() {
+        return Kit.padded(CryptographicAlgorithm.RSA, PaddingMethod.PKCS1_V1_5, HashingAlgorithm.SHA_256);
+    }
+
+    private static Kit.Pair rsaPair(Session s) throws Fail {
+        return Kit.keyPair(s, CryptographicAlgorithm.RSA, 2048, 0, SIGN, VERIFY);
+    }
+
+    /** Sign: the signature. */
+    private static byte[] sign(Session s, String id, byte[] data, Item parameters) throws Fail {
+        byte[] signature = s.go("Sign", new SignRequest().uniqueIdentifier(id).data(data)
+            .cryptographicParameters(parameters)).signatureData();
+        if (signature == null) {
+            throw Fail.wrong("no Signature Data");
+        }
+        return signature;
+    }
+
+    private static void objectClass(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Object Class");
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        Session.ensure(isValue(Kit.attribute(s, id, Tag.OBJECT_CLASS), ObjectClass.USER),
+            "the Object Class is not User");
+    }
+
+    private static void encryptCounter(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Encrypt Counter");
+        String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+        for (int nonce : new int[] {46, 47}) {
+            s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(Kit.bytes(43, 16))
+                .cryptographicParameters(Operations.gcm()).ivCounterNonce(Kit.bytes(nonce, 12)));
+        }
+        expectCount(s, id, Tag.ENCRYPT_COUNTER, 2);
+    }
+
+    private static void decryptCounter(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Decrypt Counter");
+        expectCount(s, Kit.createAes(s, 256, Kit.CIPHER_USAGE), Tag.DECRYPT_COUNTER, 0);
+    }
+
+    private static void signCounter(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Sign Counter");
+        String privateId = rsaPair(s).privateId();
+        s.go("Sign", new SignRequest().uniqueIdentifier(privateId).data(Kit.bytes(44, 32))
+            .cryptographicParameters(pkcs1()));
+        expectCount(s, privateId, Tag.SIGN_COUNTER, 1);
+    }
+
+    private static void signatureVerifyCounter(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Signature Verify Counter");
+        Kit.Pair pair = rsaPair(s);
+        byte[] data = Kit.bytes(44, 32);
+        byte[] signature = sign(s, pair.privateId(), data, pkcs1());
+        s.go("Signature Verify", new SignatureVerifyRequest().uniqueIdentifier(pair.publicId()).data(data)
+            .signatureData(signature).cryptographicParameters(pkcs1()));
+        expectCount(s, pair.publicId(), Tag.SIGNATURE_VERIFY_COUNTER, 1);
+    }
+
+    private static void certifyCounter(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Certify Counter");
+        Kit.Pair pair = Kit.createKeyPair(s, CryptographicAlgorithm.RSA, 2048, 0, SIGN, VERIFY);
+        expectCount(s, pair.privateId(), Tag.CERTIFY_COUNTER, 0);
+    }
+
+    private static void nistSecurityCategory(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "NIST Security Category");
+        Kit.Pair pair = Kit.createKeyPair(s, CryptographicAlgorithm.ML_DSA_65, 0, 0, SIGN, VERIFY);
+        Item found = Kit.attribute(s, pair.privateId(), Tag.NIST_SECURITY_CATEGORY);
+        Session.ensure(found != null && Integer.valueOf(3).equals(found.integerValue()),
+            "Get Attributes does not return the category 3");
+    }
+
+    private static void attributes(Session s) {
+        s.check(Area.ATTRIBUTE, "Object Class", "User, for a key created without it",
+            "Create (AES-256); Get Attributes (Object Class)", Versions::objectClass);
+        s.check(Area.ATTRIBUTE, "Encrypt Counter", "goes up with each Encrypt",
+            "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes "
+                + "(Encrypt Counter)",
+            Versions::encryptCounter);
+        s.check(Area.ATTRIBUTE, "Decrypt Counter", "0 for a key never used",
+            "Create (AES-256); Get Attributes (Decrypt Counter)", Versions::decryptCounter);
+        s.check(Area.ATTRIBUTE, "Sign Counter", "goes up with each Sign",
+            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)", Versions::signCounter);
+        s.check(Area.ATTRIBUTE, "Signature Verify Counter", "goes up with each Signature Verify",
+            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify "
+                + "Counter)",
+            Versions::signatureVerifyCounter);
+        s.check(Area.ATTRIBUTE, "Certify Counter", "0 for a key never used",
+            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+            Versions::certifyCounter);
+        s.check(Area.ATTRIBUTE, "NIST Security Category", "3, for ML-DSA-65",
+            "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",
+            Versions::nistSecurityCategory);
+    }
+
+    // ---- KMIP 3.0: key encapsulation and post-quantum keys
+
+    /** A way of encapsulating a key: {@code bits} 0 leaves Cryptographic Length out. */
+    private record Mechanism(String variant, int algorithm, int bits, int kem) {}
+
+    private static final List<Mechanism> MECHANISMS = List.of(
+        new Mechanism("ML-KEM-768", CryptographicAlgorithm.ML_KEM_768, 0, KemAlgorithm.MLKEM),
+        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.RSA, 2048, KemAlgorithm.RSASVE));
+
+    /**
+     * Create Key Pair and Activate, for key encapsulation. KMIP has no usage
+     * of its own for it; these are those of agreeing on a key.
+     */
+    private static Kit.Pair kemPair(Session s, int algorithm, int bits) throws Fail {
+        return Kit.keyPair(s, algorithm, bits, 0,
+            CryptographicUsageMask.UNWRAP_KEY | CryptographicUsageMask.DECRYPT,
+            CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.ENCRYPT);
+    }
+
+    private static Item kemParameters(int kem) {
+        return new Kit.Parameters().kem(kem).item();
+    }
+
+    /** The new secret Encapsulate made and what is sent to the peer. */
+    private record Encapsulated(String secret, byte[] data) {}
+
+    /** Encapsulate, with the public key {@code id}. */
+    private static Encapsulated encapsulate(Session s, String id, int kem) throws Fail {
+        EncapsulateResponse answer = s.go("Encapsulate",
+            new EncapsulateRequest().uniqueIdentifier(id).cryptographicParameters(kemParameters(kem)));
+        s.track(answer.uniqueIdentifier());
+        byte[] data = answer.data();
+        return new Encapsulated(Kit.text(answer.uniqueIdentifier()), data != null ? data : new byte[0]);
+    }
+
+    private static void encapsulateNew(Session s, Mechanism how) throws Fail {
+        since(s, KmipVersion.V3_0, "Encapsulate");
+        Kit.Pair pair = kemPair(s, how.algorithm(), how.bits());
+        Encapsulated made = encapsulate(s, pair.publicId(), how.kem());
+        s.note(made.data().length + " bytes encapsulated");
+        Session.ensure(made.data().length > 0, "no encapsulated Data");
+        Session.ensure(Kit.getBytes(s, made.secret()).length > 0, "the new secret is empty");
+    }
+
+    private static void decapsulateSame(Session s, Mechanism how) throws Fail {
+        since(s, KmipVersion.V3_0, "Decapsulate");
+        Kit.Pair pair = kemPair(s, how.algorithm(), how.bits());
+        Encapsulated made = encapsulate(s, pair.publicId(), how.kem());
+        String received = Kit.text(s.go("Decapsulate", new DecapsulateRequest().uniqueIdentifier(pair.privateId())
+            .data(made.data()).cryptographicParameters(kemParameters(how.kem()))).uniqueIdentifier());
+        s.track(received);
+        byte[] sent = Kit.getBytes(s, made.secret());
+        Session.ensure(Arrays.equals(sent, Kit.getBytes(s, received)),
+            "Decapsulate recovers another secret than Encapsulate made");
+    }
+
+    private static void seedPrivateKey(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Seed Private Key");
+        Kit.Pair pair = kemPair(s, CryptographicAlgorithm.ML_KEM_768, 0);
+        Item block = Kit.getBlock(s, pair.privateId(), KeyFormatType.SEED_PRIVATE_KEY);
+        int format = Kit.childEnumeration(block, Tag.KEY_FORMAT_TYPE);
+        Session.ensure(format == KeyFormatType.SEED_PRIVATE_KEY,
+            () -> "the key came as " + Kit.enumName(Tag.KEY_FORMAT_TYPE, format));
+    }
+
+    private static Item withContext(String context) {
+        return new Kit.Parameters().algorithm(CryptographicAlgorithm.ML_DSA_65).contextString(Kit.text(context))
+            .item();
+    }
+
+    private static void contextString(Session s) throws Fail {
+        since(s, KmipVersion.V3_0, "Context String");
+        Kit.Pair pair = Kit.keyPair(s, CryptographicAlgorithm.ML_DSA_65, 0, 0, SIGN, VERIFY);
+        byte[] data = Kit.bytes(45, 32);
+        byte[] signature = sign(s, pair.privateId(), data, withContext("kmipkit"));
+        Supplier<SignatureVerifyRequest> verify = () -> new SignatureVerifyRequest()
+            .uniqueIdentifier(pair.publicId()).data(data).signatureData(signature);
+        int same = s.go("Signature Verify", verify.get().cryptographicParameters(withContext("kmipkit")))
+            .validityIndicator();
+        Session.ensure(same == ValidityIndicator.VALID,
+            () -> "the signature is " + Operations.maybeEnum(Tag.VALIDITY_INDICATOR, same));
+        int other;
+        try {
+            other = s.go("Signature Verify (another Context String)",
+                verify.get().cryptographicParameters(withContext("another"))).validityIndicator();
+        } catch (Fail f) {
+            // To refuse it is right too.
+            Operations.refusal(f);
+            return;
+        }
+        Session.ensure(other != ValidityIndicator.VALID, "the signature is Valid with another Context String");
+    }
+
+    private static void encapsulation(Session s) {
+        for (Mechanism how : MECHANISMS) {
+            s.check(Area.OPERATION, "Encapsulate", how.variant(),
+                "Create Key Pair (" + how.variant() + "); Activate; Encapsulate with the public key; Get the new "
+                    + "secret",
+                x -> encapsulateNew(x, how));
+            s.check(Area.OPERATION, "Decapsulate", how.variant(),
+                "Create Key Pair (" + how.variant() + "); Activate; Encapsulate; Decapsulate with the private key; "
+                    + "Get both secrets, which must be the same",
+                x -> decapsulateSame(x, how));
+        }
+        s.check(Area.KEY_FORMAT, "ML-KEM Private Key: Seed Private Key", "generated by the server",
+            "Create Key Pair (ML-KEM-768); Get the private key (Key Format Type: Seed Private Key)",
+            Versions::seedPrivateKey);
+        s.check(Area.SIGNATURE, "ML-DSA-65", "with a Context String",
+            "Create Key Pair (ML-DSA-65); Activate; Sign (Context String); Signature Verify with the same Context "
+                + "String (valid), then with another",
+            Versions::contextString);
+    }
+}

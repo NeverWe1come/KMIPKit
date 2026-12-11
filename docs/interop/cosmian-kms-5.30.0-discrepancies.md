@@ -36,7 +36,7 @@ message or from Cosmian's sources and not isolated by a check of its own.
 
 ## Headline
 
-536 checks in each of six configurations (3216 in total). Every check is tried
+578 checks in each of six configurations (3468 in total). Every check is tried
 **the standard way** (KMIPKit as it is by default, strictly what KMIP says)
 and, if that does not pass, **the flexible way**: with the library's options
 to adapt to a server turned on (`EnumerationNames::Hexadecimal`,
@@ -50,12 +50,12 @@ flexible way):
 
 | | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS |
 |---|---:|---:|---:|
-| KMIP 2.0 | 398 (2) | 398 (2) | 394 (362) |
-| KMIP 2.1 | 404 (2) | 404 (2) | 400 (366) |
+| KMIP 2.0 | 403 (3) | 403 (3) | 399 (365) |
+| KMIP 2.1 | 410 (3) | 410 (3) | 406 (370) |
 
-A check that does not pass is not necessarily a defect: of the 132 that do not
+A check that does not pass is not necessarily a defect: of the 168 that do not
 pass in KMIP 2.1 over TTLV, most are features Cosmian documents as missing
-(clean refusals), 4 are things KMIP 2.1 does not define, and the rest are the
+(clean refusals), 37 are things KMIP 2.1 does not define (most of them, of 3.0), and the rest are the
 discrepancies below. After the run, a *Locate* with no attributes shows no
 object of the suite left on the server.
 

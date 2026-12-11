@@ -1,5 +1,6 @@
 //! One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
-//! server says it does not support included.
+//! server says it does not support included. Those KMIP 3.0 adds are in
+//! [`versions`](super::versions).
 
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{
@@ -91,8 +92,16 @@ fn discovery(s: &mut Session) {
                 .iter()
                 .map(|v| (v.major, v.minor))
                 .collect();
-            ensure(listed == [(2, 1), (2, 0)], || {
-                format!("the server answered {listed:?}, expected the versions shared: 2.1, 2.0")
+            // Those of the list the server also says it has without one.
+            let shared: Vec<(i32, i32)> = s
+                .go("Discover Versions", |c| c.discover_versions())?
+                .protocol_versions
+                .iter()
+                .map(|v| (v.major, v.minor))
+                .filter(|v| [(3, 0), (2, 1), (2, 0)].contains(v))
+                .collect();
+            ensure(!listed.is_empty() && listed == shared, || {
+                format!("the server answered {listed:?}, expected the versions shared: {shared:?}")
             })
         },
     );

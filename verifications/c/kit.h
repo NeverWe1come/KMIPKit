@@ -129,6 +129,8 @@ typedef struct crypto_parameters {
     uint32_t mask_generator_hashing_algorithm;
     kmip_bytes p_source;
     const int32_t *trailer_field;
+    uint32_t kem_algorithm;    /* KMIP 3.0 */
+    kmip_bytes context_string; /* KMIP 3.0 */
 } crypto_parameters;
 
 /* The Cryptographic Parameters structure; kept by the session. */

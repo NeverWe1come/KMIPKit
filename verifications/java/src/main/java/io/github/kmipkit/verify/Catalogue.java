@@ -35,14 +35,20 @@ public final class Catalogue {
         "Certify",
         "Check",
         "Create",
+        "Create Credential",
+        "Create Group",
         "Create Key Pair",
         "Create Split Key",
+        "Create User",
+        "Deactivate",
+        "Decapsulate",
         "Decrypt",
         "Delegated Login",
         "Delete Attribute",
         "Derive Key",
         "Destroy",
         "Discover Versions",
+        "Encapsulate",
         "Encrypt",
         "Export",
         "Get",
@@ -62,6 +68,7 @@ public final class Catalogue {
         "MAC Verify",
         "Modify Attribute",
         "Notify",
+        "Obliterate",
         "Obtain Lease",
         "PKCS#11",
         "Ping",
@@ -106,7 +113,13 @@ public final class Catalogue {
         "Split Key",
         "Secret Data",
         "Opaque Object",
-        "PGP Key");
+        "PGP Key",
+        "User",
+        "Group",
+        "Password Credential",
+        "Device Credential",
+        "One Time Password Credential",
+        "Hashed Password Credential");
 
     private static final List<String> BASE_OBJECT_ROWS = List.of(
         "Attribute",
@@ -167,6 +180,7 @@ public final class Catalogue {
         "Certificate: X.509",
         "Certificate Request: PKCS#10",
         "Private Key: PKCS#12",
+        "ML-KEM Private Key: Seed Private Key",
         "Key Compression Type: EC Public Key Type Uncompressed",
         "Key Compression Type: EC Public Key Type X9.62 Compressed Prime");
 
@@ -318,22 +332,28 @@ public final class Catalogue {
         "Certificate Attributes",
         "Certificate Length",
         "Certificate Type",
+        "Certify Counter",
         "Comment",
         "Compromise Date",
         "Compromise Occurrence Date",
         "Contact Information",
+        "Credential Link",
         "Cryptographic Algorithm",
         "Cryptographic Domain Parameters",
         "Cryptographic Length",
         "Cryptographic Parameters",
         "Cryptographic Usage Mask",
         "Deactivation Date",
+        "Deactivation Reason",
+        "Decrypt Counter",
         "Description",
         "Destroy Date",
         "Digest",
         "Digital Signature Algorithm",
+        "Encrypt Counter",
         "Extractable",
         "Fresh",
+        "Group Link",
         "Initial Date",
         "Key Format Type",
         "Key Value Location",
@@ -344,6 +364,8 @@ public final class Catalogue {
         "Name",
         "Never Extractable",
         "NIST Key Type",
+        "NIST Security Category",
+        "Object Class",
         "Object Group",
         "Object Type",
         "Opaque Data Type",
@@ -366,6 +388,8 @@ public final class Catalogue {
         "Rotate Offset",
         "Sensitive",
         "Short Unique Identifier",
+        "Sign Counter",
+        "Signature Verify Counter",
         "State",
         "Unique Identifier",
         "Usage Limits",
@@ -373,6 +397,14 @@ public final class Catalogue {
         "X.509 Certificate Identifier",
         "X.509 Certificate Issuer",
         "X.509 Certificate Subject");
+
+    private static final List<String> VERSION_ROWS = List.of(
+        "Query Operations: only operations of the version",
+        "Query Objects: only object types of the version",
+        "Get Attributes: every attribute as the version defines it",
+        "Links: Link (2.0, 2.1), an attribute for each type (3.0)",
+        "Groups: Object Group (2.0, 2.1), Group Link (3.0)",
+        "Unique Identifier: a Name Reference (3.0)");
 
     /** Every table, in the order of the report. */
     public static final List<Table> TABLES = List.of(
@@ -390,5 +422,6 @@ public final class Catalogue {
         new Table(Area.HASH, "hashes", "Algorithms: Hash", "Algorithm", HASH_ROWS),
         new Table(Area.DERIVATION, "derivations", "Algorithms: Derive Key", "Method", DERIVATION_ROWS),
         new Table(Area.WRAPPING, "wrapping", "Algorithms: key wrapping (Get, Export, Register, Import)", "Scheme", WRAPPING_ROWS),
-        new Table(Area.ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS));
+        new Table(Area.ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS),
+        new Table(Area.VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS));
 }

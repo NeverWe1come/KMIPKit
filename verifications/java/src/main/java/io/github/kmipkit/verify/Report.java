@@ -2,12 +2,14 @@ package io.github.kmipkit.verify;
 
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.Profile;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -34,10 +36,11 @@ public final class Report {
      * @param leftBehind objects the suite could not destroy
      * @param claims null without --claims
      * @param vendor the product --vendor named, or null
+     * @param profile the profile --profile gave, which is what the flexible way was; or null
      * @param command the options that say what was verified
      */
     public record Run(List<Record> records, List<Config> configs, Server server, List<String> leftBehind,
-            Claims claims, String vendor, String command) {}
+            Claims claims, String vendor, Profile profile, String command) {}
 
     /** The mark of a table cell. */
     private enum Mark {
@@ -374,6 +377,25 @@ public final class Report {
         w.append(" |\n");
     }
 
+    /** What the flexible way of the run was. */
+    private static String flexibleWay(Run r) {
+        if (r.profile() != null) {
+            List<String> settings = new ArrayList<>();
+            for (Profile.Entry entry : r.profile().entries()) {
+                settings.add("`" + entry.setting() + ": " + entry.value().name().toLowerCase(Locale.ROOT) + "`");
+            }
+            return "the settings of the profile of " + r.profile() + " ("
+                + (settings.isEmpty() ? "none" : String.join(", ", settings)) + ")";
+        }
+        String vendor = r.vendor() == null ? ""
+            : ", and the tags and values " + r.vendor() + " adds to KMIP declared and written by name";
+        return "`EnumerationNames::Hexadecimal` (enumeration values "
+            + "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
+            + "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
+            + "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
+            + "KMIP defines them, which are kept apart)" + vendor;
+    }
+
     /** " Claimed 2.0 | Claimed 2.1 |" */
     private static void columns(StringBuilder w, String name, List<KmipVersion> versions) {
         for (KmipVersion v : versions) {
@@ -449,15 +471,7 @@ public final class Report {
             + "exchanged, and the result is not what it must be); **not in this version** (KMIPKit says "
             + "the request does not exist in that KMIP version, so nothing was sent); **transport error**.\n\n");
         w.append("Every check is tried **the standard way** first. If it does not pass, it is tried again, "
-            + "from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values "
-            + "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
-            + "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
-            + "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
-            + "KMIP defines them, which are kept apart)");
-        if (r.vendor() != null) {
-            w.append(", and the tags and values ").append(r.vendor()).append(" adds to KMIP declared and written by name");
-        }
-        w.append(". Passing either way counts as "
+            + "from the start, **the flexible way**: ").append(flexibleWay(r)).append(". Passing either way counts as "
             + "compatible, and the outcome says which; a check fails only if both ways fail, and then "
             + "the outcome shown is that of the flexible way, the furthest the check got, with the "
             + "standard way's failure as a note (\"the standard way: ...\") when it was another.\n\n");

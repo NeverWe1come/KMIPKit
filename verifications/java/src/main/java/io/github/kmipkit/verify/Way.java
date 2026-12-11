@@ -11,7 +11,7 @@ public enum Way {
      * With the options it has to adapt to a server turned on: enumerations in
      * hexadecimal in JSON and XML, the attributes of a response that cannot be
      * read kept instead of failing, and the items of the product --vendor
-     * names, by name.
+     * names, by name. With --profile, the settings of that profile instead.
      */
     FLEXIBLE
 }

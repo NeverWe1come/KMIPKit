@@ -122,7 +122,8 @@ import java.util.List;
 
 /**
  * One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
- * server says it does not support included.
+ * server says it does not support included. Those KMIP 3.0 adds are in
+ * {@link Versions}.
  *
  * <p>The counterpart of verifications/rust/src/checks/operations.rs (and of
  * verifications/c/checks_operations.c, whose report text this one matches):
@@ -168,7 +169,7 @@ public final class Operations {
     }
 
     /** A list of a response that may be absent: empty then. */
-    private static <T> List<T> listOf(List<T> list) {
+    static <T> List<T> listOf(List<T> list) {
         return list != null ? list : List.of();
     }
 
@@ -183,7 +184,7 @@ public final class Operations {
     }
 
     /** An enumeration value that may be absent (0), the same way. */
-    private static String maybeEnum(int tag, int value) {
+    static String maybeEnum(int tag, int value) {
         return value == 0 ? "None" : "Some(" + Kit.enumName(tag, value) + ")";
     }
 
@@ -202,7 +203,7 @@ public final class Operations {
     }
 
     /** What a refusal the check expected is: rethrown if the failure was not a refusal. */
-    private static String refusal(Fail f) throws Fail {
+    static String refusal(Fail f) throws Fail {
         if (!f.wasRefused()) {
             throw f;
         }
@@ -210,7 +211,7 @@ public final class Operations {
     }
 
     /** The parameters of AES in GCM. */
-    private static Item gcm() {
+    static Item gcm() {
         return Kit.mode(CryptographicAlgorithm.AES, io.github.kmipkit.spec.BlockCipherMode.GCM, 0);
     }
 
@@ -219,7 +220,7 @@ public final class Operations {
      * none) and one more attribute (null: none). The attributes go in the
      * order the Rust verifier sends them.
      */
-    private static String createAes(Session s, int bits, String name, Item extra) throws Fail {
+    static String createAes(Session s, int bits, String name, Item extra) throws Fail {
         Attributes attributes = new Attributes()
             .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, bits);
@@ -237,7 +238,7 @@ public final class Operations {
     }
 
     /** Query with these functions. */
-    private static QueryResponse query(Session s, String step, Integer... functions) throws Fail {
+    static QueryResponse query(Session s, String step, Integer... functions) throws Fail {
         return s.go(step, new QueryRequest().queryFunctions(List.of(functions)));
     }
 
@@ -265,6 +266,21 @@ public final class Operations {
         Session.ensure(listed.contains(version), () -> version + " is not among " + quoted(listed));
     }
 
+    /** A version as Rust prints a pair: (2, 1). */
+    private static String versionPair(int major, int minor) {
+        return "(" + major + ", " + minor + ")";
+    }
+
+    /** The versions of an answer to Discover Versions, as pairs. */
+    private static List<String> versionPairs(DiscoverVersionsResponse answer) {
+        List<String> pairs = new ArrayList<>();
+        for (Item version : listOf(answer.protocolVersions())) {
+            pairs.add(versionPair(integerOf(version, Tag.PROTOCOL_VERSION_MAJOR),
+                integerOf(version, Tag.PROTOCOL_VERSION_MINOR)));
+        }
+        return pairs;
+    }
+
     private static void discoverWithList(Session s) throws Fail {
         // Every version the library speaks, the newest first.
         KmipVersion[] all = KmipVersion.values();
@@ -276,15 +292,13 @@ public final class Operations {
         }
         DiscoverVersionsResponse answer =
             s.go("Discover Versions", new DiscoverVersionsRequest().protocolVersions(versions));
-        // As Rust prints a list of pairs: [(2, 1), (2, 0)].
-        List<String> pairs = new ArrayList<>();
-        for (Item version : listOf(answer.protocolVersions())) {
-            pairs.add("(" + integerOf(version, Tag.PROTOCOL_VERSION_MAJOR) + ", "
-                + integerOf(version, Tag.PROTOCOL_VERSION_MINOR) + ")");
-        }
-        String listed = "[" + String.join(", ", pairs) + "]";
-        Session.ensure(listed.equals("[(2, 1), (2, 0)]"),
-            () -> "the server answered " + listed + ", expected the versions shared: 2.1, 2.0");
+        List<String> listed = versionPairs(answer);
+        // Those of the list the server also says it has without one.
+        List<String> shared = new ArrayList<>(
+            versionPairs(s.go("Discover Versions", new DiscoverVersionsRequest())));
+        shared.removeIf(pair -> Arrays.stream(all).noneMatch(v -> versionPair(v.major(), v.minor()).equals(pair)));
+        Session.ensure(!listed.isEmpty() && listed.equals(shared),
+            () -> "the server answered " + listed + ", expected the versions shared: " + shared);
     }
 
     private static void queryMain(Session s) throws Fail {
@@ -456,7 +470,7 @@ public final class Operations {
         return listOf(found.uniqueIdentifiers());
     }
 
-    private static List<Id> locate(Session s, Attributes attributes) throws Fail {
+    static List<Id> locate(Session s, Attributes attributes) throws Fail {
         return locate(s, attributes, null, null, null);
     }
 

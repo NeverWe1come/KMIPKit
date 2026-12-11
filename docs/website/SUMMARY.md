@@ -150,6 +150,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
 
 # Servers
 
+- [A server KMIPKit does not know yet](../adding-a-server.md)
 - [Verifying a server](../../verifications/README.md)
   - [Rust](../../verifications/rust/README.md)
   - [C](../../verifications/c/README.md)

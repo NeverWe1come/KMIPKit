@@ -169,7 +169,12 @@ public enum Transport {
         } else if (this == XML_HTTPS) {
             options.encoding(Encoding.XML);
         }
-        if (way == Way.FLEXIBLE) {
+        if (way == Way.FLEXIBLE && Options.profile() != null) {
+            options.profile(Options.profile());
+            if (Options.option("vendor") != null) {
+                options.vendor(Vendor.of(Options.option("vendor")));
+            }
+        } else if (way == Way.FLEXIBLE) {
             options.enumerationNames(EnumerationNames.HEXADECIMAL);
             options.maskNames(MaskNames.NUMBER);
             options.unreadableAttributes(UnreadableAttributes.KEEP);

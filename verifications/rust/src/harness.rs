@@ -239,6 +239,7 @@ pub enum Area {
     Derivation,
     Wrapping,
     Attribute,
+    Version,
 }
 
 /// What a check found.
@@ -421,6 +422,8 @@ pub struct Session {
     client: Option<Client>,
     pub records: Vec<Record>,
     created: Vec<Identifier>,
+    /// Users, groups and credentials (KMIP 3.0), destroyed after the rest.
+    system: Vec<Identifier>,
     notes: Vec<String>,
     counter: u32,
     /// Whether the last check ran (`--only` skips some).
@@ -437,6 +440,7 @@ impl Session {
             client: None,
             records: Vec::new(),
             created: Vec::new(),
+            system: Vec::new(),
             notes: Vec::new(),
             counter: 0,
             ran: false,
@@ -571,6 +575,14 @@ impl Session {
         self.created.push(id.clone());
     }
 
+    /// Remembers a user, a group or a credential to remove when the check
+    /// ends. The standard does not say that *Destroy* does it, so where it
+    /// is refused *Obliterate* is tried; one that neither removes is
+    /// reported as left on the server, because it may let somebody in.
+    pub fn track_system(&mut self, id: &Identifier) {
+        self.system.push(id.clone());
+    }
+
     /// Adds a fact to the record of the running check.
     pub fn note(&mut self, note: impl Into<String>) {
         self.notes.push(note.into());
@@ -654,13 +666,14 @@ impl Session {
     /// they are in.
     fn clean_up(&mut self) {
         let created = std::mem::take(&mut self.created);
-        if created.is_empty() {
+        let system = std::mem::take(&mut self.system);
+        if created.is_empty() && system.is_empty() {
             return;
         }
         // A check may have left credentials on the connection, or broken it.
         if self.client.is_none() && self.client().is_err() {
             self.left_behind
-                .extend(created.iter().map(ToString::to_string));
+                .extend(created.iter().chain(&system).map(ToString::to_string));
             return;
         }
         let client = self.client.as_mut().expect("connected");
@@ -678,9 +691,17 @@ impl Session {
                 Err(Error::Server { .. }) => {}
                 Err(_) => {
                     self.left_behind.push(id.to_string());
+                    self.left_behind
+                        .extend(system.iter().map(ToString::to_string));
                     self.client = None;
                     return;
                 }
+            }
+        }
+        // The last one made first: a user before its credential.
+        for id in system.iter().rev() {
+            if client.destroy(id).send().is_err() && client.obliterate(id).send().is_err() {
+                self.left_behind.push(id.to_string());
             }
         }
     }

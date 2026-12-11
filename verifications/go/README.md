@@ -69,6 +69,18 @@ written to `<output>/<name>-results.md`. The program ends with 0 when the
 battery ran, whatever the server answered, and with an error when it could not
 run (wrong options, no connection). It removes every object it creates.
 
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and nothing
+else: a check that passes shows that the profile is enough for it. The report
+says which profile it was.
+
+```sh
+verifications/go/kmipkit-verify-go \
+    --host kms.example.com --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports json-https --profile acme-kms-1.2.0-profile.yaml
+```
+
 ## The sources
 
 | File | What it holds | In Rust |
@@ -86,6 +98,7 @@ run (wrong options, no connection). It removes every object it creates.
 | `checks_objects.go` | Object types, key formats, transparent keys | `checks/objects.rs` |
 | `checks_algorithms.go` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks_attributes.go` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+| `checks_versions.go` | What each KMIP version defines of its own: what the server lists in each, links and groups, what 2.1 and 3.0 add | `checks/versions.rs` |
 
 A check is a function `func(s *session) bool` given to `s.check`. A step
 that fails records why and returns false, and the check returns false in

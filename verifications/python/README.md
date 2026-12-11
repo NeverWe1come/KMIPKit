@@ -50,6 +50,20 @@ environment (`KMIPKIT_INTEROP_<OPTION>`). The report is written to
 whatever the server answered, and with 1 when it could not run (wrong
 options, no connection) or left objects on the server.
 
+## With a profile
+
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and
+nothing else: a check that passes shows that the profile is enough for it.
+The report says which profile it was.
+
+```sh
+.venv/bin/kmipkit-verify-python --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports json-https --profile acme-kms-1.2.0-profile.yaml
+```
+
 ## The sources
 
 | File | What it holds | In C | In Rust |
@@ -67,6 +81,7 @@ options, no connection) or left objects on the server.
 | `checks/objects.py` | Object types, key formats, transparent keys | `checks_objects.c` | `checks/objects.rs` |
 | `checks/algorithms.py` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks_algorithms.c` | `checks/algorithms.rs` |
 | `checks/attributes.py` | Every attribute, set by the client and by the server | `checks_attributes.c` | `checks/attributes.rs` |
+| `checks/versions.py` | What each KMIP version defines of its own, and what KMIP 3.0 adds | `checks_versions.c` | `checks/versions.rs` |
 
 A check is a function `body(s: Session, argument) -> bool` given to
 `Session.check()`. Every step that can fail returns a false value (`False`,

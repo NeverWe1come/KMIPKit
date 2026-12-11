@@ -12,6 +12,28 @@
 
 /* ---- checks_operations.c ---------------------------------------------------- */
 
+/* An enumeration value that may be absent (0), as Rust prints an Option:
+ * Some(...) or None. Kept by the session. */
+const char *maybe_enum(session *s, uint32_t tag, uint32_t value);
+/* The parameters of AES in GCM. */
+kmip_item *gcm(session *s);
+/* Create: an AES key that Encrypts and Decrypts, with `name` (NULL: none)
+ * and one more attribute (NULL: none), which the request becomes the owner
+ * of. The attributes go in the order the Rust verifier sends them. */
+bool create_aes(session *s, int32_t bits, const char *name, kmip_item *extra, const char **id);
+/* Query with these functions. */
+bool query(session *s, const char *step, const uint32_t *functions, size_t count,
+           kmip_query_response *answer);
+/* Locate the objects that have these attributes. */
+bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximum_items,
+            const int32_t *offset_items, kmip_locate_response *found);
+/* Re-key, with an Offset or without (NULL). */
+bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id);
+/* Set Defaults; NULL returns the server to its own. */
+bool set_defaults(session *s, const char *step, const kmip_item *defaults);
+/* Defaults Information with a Cryptographic Length of 256 for symmetric
+ * keys. Kept by the session. */
+kmip_item *length_defaults(session *s);
 /* Registers and activates a password as Secret Data to derive keys from. */
 bool register_password(session *s, kmip_bytes password, const char **id);
 /* Fails unless `from` has a Link of `link_type` to `to`. */
@@ -29,6 +51,8 @@ bool self_signed(session *s, const char *common_name, const char **certificate,
 EVP_PKEY *private_of(session *s, const kmip_item *block);
 /* The same for a public key. */
 EVP_PKEY *public_of(session *s, const kmip_item *block);
+/* A Certificate object with an X.509 certificate; kept by the session. */
+const kmip_item *certificate_object(session *s, kmip_bytes der);
 /* Registers and activates the RSA key pair of the run (local_rsa). */
 bool register_rsa(session *s, const char **private_id, const char **public_id);
 /* Registers and activates the EC key pair of the run on `curve` (an

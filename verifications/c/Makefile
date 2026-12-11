@@ -34,7 +34,7 @@ LIBS = -L$(KMIPKIT_LIB) -lkmipkit_c -Wl,-rpath,$(abspath $(KMIPKIT_LIB)) -lcrypt
 
 SOURCES = main.c options.c claims.c catalogue.c harness.c kit.c local.c report.c \
           checks_operations.c checks_messages.c checks_objects.c checks_algorithms.c \
-          checks_attributes.c util.c
+          checks_attributes.c checks_versions.c util.c
 OBJECTS = $(SOURCES:.c=.o)
 HEADERS = verify.h kit.h local.h checks.h $(wildcard $(KMIPKIT_INC)/*.h)
 

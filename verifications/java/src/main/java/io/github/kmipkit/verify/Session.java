@@ -8,6 +8,7 @@ import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.ObliterateRequest;
 import io.github.kmipkit.Request;
 import io.github.kmipkit.Response;
 import io.github.kmipkit.RevokeRequest;
@@ -41,6 +42,8 @@ public final class Session {
     private final List<Record> records = new ArrayList<>();
     /** Objects to destroy when the check ends. */
     private List<String> created = new ArrayList<>();
+    /** Users, groups and credentials (KMIP 3.0), destroyed after the rest. */
+    private List<String> system = new ArrayList<>();
     /** Of the running check. */
     private List<String> notes = new ArrayList<>();
     /** For names. */
@@ -209,6 +212,18 @@ public final class Session {
         }
     }
 
+    /**
+     * Remembers a user, a group or a credential to remove when the check ends.
+     * The standard does not say that Destroy does it, so where it is refused
+     * Obliterate is tried; one that neither removes is reported as left on the
+     * server, because it may let somebody in.
+     */
+    public void trackSystem(String id) {
+        if (id != null) {
+            system.add(id);
+        }
+    }
+
     /** Adds a fact to the record of the running check. */
     public void note(String note) {
         notes.add(note);
@@ -218,7 +233,9 @@ public final class Session {
     private void cleanUp() {
         List<String> objects = created;
         created = new ArrayList<>();
-        if (objects.isEmpty()) {
+        List<String> accounts = system;
+        system = new ArrayList<>();
+        if (objects.isEmpty() && accounts.isEmpty()) {
             return;
         }
         // A check may have left credentials on the connection, or broken it.
@@ -228,6 +245,7 @@ public final class Session {
             } catch (KmipException e) {
                 client = null;
                 leftBehind.addAll(objects);
+                leftBehind.addAll(accounts);
                 return;
             }
         }
@@ -249,10 +267,33 @@ public final class Session {
                     // by the check; anything else, that the object may still
                     // be there.
                     leftBehind.add(id);
+                    leftBehind.addAll(accounts);
                     dropClient();
-                    break;
+                    return;
                 }
             }
+        }
+        // The last one made first: a user before its credential.
+        for (int i = accounts.size() - 1; i >= 0; i--) {
+            if (!removeAccount(accounts.get(i))) {
+                leftBehind.add(accounts.get(i));
+            }
+        }
+    }
+
+    /** Destroy, or Obliterate if that fails: whether one of them removed the user, group or credential. */
+    private boolean removeAccount(String id) {
+        try {
+            client.destroy(new DestroyRequest().uniqueIdentifier(id));
+            return true;
+        } catch (KmipException e) {
+            // Obliterate may do it.
+        }
+        try {
+            client.obliterate(new ObliterateRequest().uniqueIdentifier(id));
+            return true;
+        } catch (KmipException e) {
+            return false;
         }
     }
 

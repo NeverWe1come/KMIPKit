@@ -339,6 +339,8 @@ public final class Kit {
         private int maskGeneratorHashingAlgorithm;
         private byte[] pSource;
         private Integer trailerField;
+        private int kemAlgorithm;
+        private byte[] contextString;
 
         public Parameters mode(int value) {
             blockCipherMode = value;
@@ -430,6 +432,16 @@ public final class Kit {
             return this;
         }
 
+        public Parameters kem(int value) {
+            kemAlgorithm = value;
+            return this;
+        }
+
+        public Parameters contextString(byte[] value) {
+            contextString = value.clone();
+            return this;
+        }
+
         /** The Cryptographic Parameters structure. */
         public Item item() {
             List<Item> fields = new ArrayList<>();
@@ -455,6 +467,10 @@ public final class Kit {
                 fields.add(Item.bytes(Tag.P_SOURCE, pSource));
             }
             integer(fields, Tag.TRAILER_FIELD, trailerField);
+            enumeration(fields, Tag.KEM_ALGORITHM, kemAlgorithm);
+            if (contextString != null) {
+                fields.add(Item.bytes(Tag.CONTEXT_STRING, contextString));
+            }
             return Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS, fields);
         }
 

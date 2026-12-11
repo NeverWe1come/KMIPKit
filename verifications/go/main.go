@@ -25,7 +25,8 @@
 //
 // The report is `<name>-results.md` in --output. With --claims, it compares
 // the outcomes with what the server's documentation says, which a file in
-// verifications/claims holds as data.
+// verifications/claims holds as data. With --profile, the flexible way is the
+// settings of that profile.
 //
 // The process ends with 0 when the verification was done, whatever the
 // server supports; with 1 when it could not be done (the server cannot be
@@ -168,12 +169,16 @@ func command() string {
 			parts = append(parts, "--"+name+" "+value)
 		}
 	}
-	if path := option("claims"); path != "" {
+	for _, name := range []string{"profile", "claims"} {
+		path := option(name)
+		if path == "" {
+			continue
+		}
 		// An absolute path says where the files of whoever ran it are.
 		if strings.HasPrefix(path, "/") && !strings.HasSuffix(path, "/") {
 			path = path[strings.LastIndex(path, "/")+1:]
 		}
-		parts = append(parts, "--claims "+path)
+		parts = append(parts, "--"+name+" "+path)
 	}
 	return strings.Join(parts, " ")
 }
@@ -196,6 +201,10 @@ func runVerification() (int, error) {
 			return 1, fmt.Errorf("--vendor %s: KMIPKit has tables for %s", vendor,
 				strings.Join(kmipkit.VendorProducts(), ", "))
 		}
+	}
+	profile, err := serverProfile()
+	if err != nil {
+		return 1, err
 	}
 	var documented *claims
 	if path := option("claims"); path != "" {
@@ -255,6 +264,7 @@ func runVerification() (int, error) {
 		checksObjects(s)
 		checksAlgorithms(s)
 		checksAttributes(s)
+		checksVersions(s)
 		passed, flexible := 0, 0
 		for _, r := range s.records {
 			if r.outcome.isPass() {
@@ -272,7 +282,7 @@ func runVerification() (int, error) {
 	}
 
 	r := &run{records: all, configs: configs, server: server, leftBehind: leftBehind,
-		claims: documented, vendor: product, command: command()}
+		claims: documented, vendor: product, profile: profile, command: command()}
 	document := r.render()
 	if option("only") != "" {
 		fmt.Println("partial run (--only): the report is not written")

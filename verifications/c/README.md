@@ -53,6 +53,12 @@ written to `<output>/<name>-results.md`. The program ends with 0 when the
 battery ran, whatever the server answered, and with an error when it could not
 run (wrong options, no connection).
 
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and
+nothing else: a check that passes shows that the profile is enough for it.
+The report says which profile it was.
+
 With `SANITIZE=1`, run it with `ASAN_OPTIONS=detect_leaks=1` to have leaks
 reported at the end.
 
@@ -73,6 +79,7 @@ reported at the end.
 | `checks_objects.c` | Object types, key formats, transparent keys | `checks/objects.rs` |
 | `checks_algorithms.c` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks_attributes.c` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+| `checks_versions.c` | What each KMIP version defines of its own: links and groups in each, the additions of 2.1, and those of 3.0 (users, groups, credentials, key encapsulation) | `checks/versions.rs` |
 | `util.c`, `verify.h`, `checks.h` | Text, lists, and what the files share | |
 
 A check is a function `bool body(session *s, const void *argument)` given to

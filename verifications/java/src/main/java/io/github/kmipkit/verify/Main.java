@@ -7,6 +7,7 @@ import io.github.kmipkit.Item;
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.Profile;
 import io.github.kmipkit.QueryRequest;
 import io.github.kmipkit.QueryResponse;
 import io.github.kmipkit.spec.QueryFunction;
@@ -16,6 +17,7 @@ import io.github.kmipkit.verify.checks.Attributes;
 import io.github.kmipkit.verify.checks.Messages;
 import io.github.kmipkit.verify.checks.Objects;
 import io.github.kmipkit.verify.checks.Operations;
+import io.github.kmipkit.verify.checks.Versions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -53,7 +55,8 @@ import java.util.Locale;
  *
  * <p>The report is {@code <name>-results.md} in --output. With --claims, it
  * compares the outcomes with what the server's documentation says, which a
- * file in verifications/claims holds as data.
+ * file in verifications/claims holds as data. With --profile, the flexible way
+ * is the settings of that profile.
  *
  * <p>The process ends with 0 when the verification was done, whatever the
  * server supports; with 1 when it could not be done (the server cannot be
@@ -194,13 +197,15 @@ public final class Main {
                 parts.add("--" + name + " " + Options.option(name));
             }
         }
-        String claims = Options.option("claims");
-        if (claims != null) {
-            // An absolute path says where the files of whoever ran it are.
-            int slash = claims.lastIndexOf('/');
-            String file = claims.startsWith("/") && slash >= 0 && slash + 1 < claims.length()
-                ? claims.substring(slash + 1) : claims;
-            parts.add("--claims " + file);
+        for (String name : new String[] {"profile", "claims"}) {
+            String path = Options.option(name);
+            if (path != null) {
+                // An absolute path says where the files of whoever ran it are.
+                int slash = path.lastIndexOf('/');
+                String file = path.startsWith("/") && slash >= 0 && slash + 1 < path.length()
+                    ? path.substring(slash + 1) : path;
+                parts.add("--" + name + " " + file);
+            }
         }
         return String.join(" ", parts);
     }
@@ -222,6 +227,12 @@ public final class Main {
                 throw new Problem("--vendor " + Options.option("vendor") + ": KMIPKit has tables for "
                     + String.join(", ", Kmip.vendorProducts()));
             }
+        }
+        Profile profile;
+        try {
+            profile = Options.profile();
+        } catch (IllegalArgumentException e) {
+            throw new Problem(e.getMessage());
         }
         Claims documented = null;
         if (Options.option("claims") != null) {
@@ -277,6 +288,7 @@ public final class Main {
             Objects.run(s);
             Algorithms.run(s);
             Attributes.run(s);
+            Versions.run(s);
             long passed = s.records().stream().filter(x -> x.outcome().isPass()).count();
             long flexible = s.records().stream().filter(x -> x.outcome().isPass() && !x.outcome().isStandardPass())
                 .count();
@@ -289,7 +301,8 @@ public final class Main {
 
         String document;
         try {
-            document = Report.render(new Report.Run(all, configs, server, leftBehind, documented, product, command()));
+            document = Report.render(new Report.Run(all, configs, server, leftBehind, documented, product, profile,
+                command()));
         } catch (IllegalStateException e) {
             throw new Problem(e.getMessage());
         }

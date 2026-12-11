@@ -1,6 +1,11 @@
 package io.github.kmipkit.verify;
 
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.Profile;
+import java.math.BigInteger;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +52,10 @@ public final class Options {
         new Flag("vendor", "NAME",
             "The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are "
                 + "written by name in the flexible way, and the checks of its extensions run."),
+        new Flag("profile", "FILE",
+            "A server profile (docs/profiles/format.md), as kmipkit-probe writes it: the flexible "
+                + "way is then its settings, at the newest version it lists, instead of every option "
+                + "that adapts to a server."),
         new Flag("claims", "FILE",
             "What the server's documentation says it supports, to compare with what is measured "
                 + "(see verifications/claims for the format)."),
@@ -168,6 +177,50 @@ public final class Options {
             }
         }
         return items;
+    }
+
+    /** What {@link #profile()} read; null before, and if --profile is not set. */
+    private static Profile profile;
+
+    /**
+     * The profile in the file --profile names, at the newest version it lists;
+     * null if it is not set. Read once.
+     *
+     * @throws IllegalArgumentException with what is wrong in it
+     */
+    public static Profile profile() {
+        String path = option("profile");
+        if (path == null || profile != null) {
+            return profile;
+        }
+        Path file = Path.of(path);
+        try {
+            Profile.load(file);
+        } catch (KmipException e) {
+            throw new IllegalArgumentException("--profile " + path + ": " + e.getMessage(), e);
+        }
+        // The binding does not say which versions a file lists, but the library
+        // has them all now: the newest one the file gives a profile for.
+        List<String> versions = new ArrayList<>(Profile.all().stream().map(Profile::version).distinct().toList());
+        versions.sort(Comparator.comparing(Options::versionNumber).reversed());
+        for (String version : versions) {
+            try {
+                profile = Profile.fromFile(file, version);
+                return profile;
+            } catch (KmipException e) {
+                // A version of another profile.
+            }
+        }
+        throw new IllegalArgumentException("--profile " + path + ": it lists no version");
+    }
+
+    /** The numbers of a version, to compare: {@code major.minor.patch}, each of 32 bits at most. */
+    private static BigInteger versionNumber(String version) {
+        BigInteger number = BigInteger.ZERO;
+        for (String part : version.split("\\.")) {
+            number = number.shiftLeft(64).add(new BigInteger(part));
+        }
+        return number;
     }
 
     /** The text of --help. */

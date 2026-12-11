@@ -44,6 +44,10 @@ static const struct flag FLAGS[] = {
     {"vendor", "NAME",
      "The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are "
      "written by name in the flexible way, and the checks of its extensions run."},
+    {"profile", "FILE",
+     "A server profile (docs/profiles/format.md), as kmipkit-probe writes it: the flexible "
+     "way is then its settings, at the newest version it lists, instead of every option "
+     "that adapts to a server."},
     {"claims", "FILE",
      "What the server's documentation says it supports, to compare with what is measured "
      "(see verifications/claims for the format)."},
@@ -245,6 +249,59 @@ bool option_list(const char *name, strings *items)
         start = end + 1;
     }
     return true;
+}
+
+/* Whether the version `a` of a product ("8.50.0") is later than `b`. */
+static bool is_later(const char *a, const char *b)
+{
+    for (;;) {
+        char *rest_a = NULL, *rest_b = NULL;
+        unsigned long part_a = strtoul(a, &rest_a, 10), part_b = strtoul(b, &rest_b, 10);
+        if (part_a != part_b) {
+            return part_a > part_b;
+        }
+        if (*rest_a != '.' || *rest_b != '.') {
+            return false;
+        }
+        a = rest_a + 1;
+        b = rest_b + 1;
+    }
+}
+
+/* What --profile gave. The library owns it. */
+static const kmip_profile *loaded_profile = NULL;
+
+char *options_load_profile(void)
+{
+    const char *path = option("profile");
+    if (path == NULL) {
+        return NULL;
+    }
+    kmip_error *error = NULL;
+    if (kmip_profile_load_file(path, NULL, NULL, &error) != KMIP_STATUS_OK) {
+        char *problem = format_text("--profile %s: %s", path, kmip_error_message(error));
+        kmip_error_free(error);
+        return problem;
+    }
+    /* The C ABI gives the profile of a file at a version, and does not list
+     * the versions of the file: each version the library knows is asked of
+     * it, those of the file among them now. */
+    for (size_t i = 0; i < kmip_profile_count(); i++) {
+        const char *version = kmip_profile_version(kmip_profile_at(i));
+        const kmip_profile *found = NULL;
+        if (kmip_profile_load_file(path, version, &found, NULL) == KMIP_STATUS_OK &&
+            (loaded_profile == NULL ||
+             is_later(kmip_profile_version(found), kmip_profile_version(loaded_profile)))) {
+            loaded_profile = found;
+        }
+    }
+    return loaded_profile != NULL ? NULL
+                                  : format_text("--profile %s: it lists no version", path);
+}
+
+const kmip_profile *options_profile(void)
+{
+    return loaded_profile;
 }
 
 char *options_usage(void)

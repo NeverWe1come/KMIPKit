@@ -288,6 +288,9 @@ class CryptoParameters:
     mask_generator_hashing_algorithm: int = 0
     p_source: bytes | None = None
     trailer_field: int | None = None
+    # KMIP 3.0.
+    kem_algorithm: int = 0
+    context_string: bytes | None = None
 
 
 def make_parameters(p: CryptoParameters) -> Item:
@@ -323,6 +326,9 @@ def make_parameters(p: CryptoParameters) -> Item:
     if p.p_source is not None:
         item.add(Item.bytes(Tag.P_SOURCE, p.p_source))
     integer(Tag.TRAILER_FIELD, p.trailer_field)
+    enumeration(Tag.KEM_ALGORITHM, p.kem_algorithm)
+    if p.context_string is not None:
+        item.add(Item.bytes(Tag.CONTEXT_STRING, p.context_string))
     return item
 
 

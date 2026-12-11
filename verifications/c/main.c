@@ -26,7 +26,8 @@
  *
  * The report is `<name>-results.md` in --output. With --claims, it compares
  * the outcomes with what the server's documentation says, which a file in
- * verifications/claims holds as data.
+ * verifications/claims holds as data. With --profile, the flexible way is
+ * the settings of that profile.
  *
  * The process ends with 0 when the verification was done, whatever the
  * server supports; with 1 when it could not be done (the server cannot be
@@ -229,14 +230,17 @@ static char *command(void)
                       option(shown[i]));
         }
     }
-    const char *claims_path = option("claims");
-    if (claims_path != NULL) {
+    static const char *const files[] = {"profile", "claims"};
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        const char *path = option(files[i]);
+        if (path == NULL) {
+            continue;
+        }
         /* An absolute path says where the files of whoever ran it are. */
-        const char *slash = strrchr(claims_path, '/');
-        const char *file = claims_path[0] == '/' && slash != NULL && slash[1] != '\0'
-                               ? slash + 1
-                               : claims_path;
-        text_addf(&parts, "%s--claims %s", parts.length > 0 ? " " : "", file);
+        const char *slash = strrchr(path, '/');
+        const char *file =
+            path[0] == '/' && slash != NULL && slash[1] != '\0' ? slash + 1 : path;
+        text_addf(&parts, "%s--%s %s", parts.length > 0 ? " " : "", files[i], file);
     }
     return parts.data;
 }
@@ -306,6 +310,10 @@ static int run_verification(char **problem)
             free(known.data);
             return 1;
         }
+    }
+    *problem = options_load_profile();
+    if (*problem != NULL) {
+        return 1;
     }
     claims *documented = NULL;
     if (option("claims") != NULL) {
@@ -384,6 +392,7 @@ static int run_verification(char **problem)
         checks_objects(&s);
         checks_algorithms(&s);
         checks_attributes(&s);
+        checks_versions(&s);
         size_t passed = 0, flexible = 0;
         for (size_t i = 0; i < s.records.count; i++) {
             const outcome *o = &s.records.items[i].outcome;
@@ -409,7 +418,7 @@ static int run_verification(char **problem)
 
     char *command_line = command();
     run r = {&all, configs, config_count, &server, &left_behind, documented, product,
-             command_line};
+             options_profile(), command_line};
     char *document = report_render(&r);
     free(command_line);
     if (option("only") != NULL) {

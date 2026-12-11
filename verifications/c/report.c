@@ -522,6 +522,32 @@ static void add_columns(text *w, const char *name, const uint32_t *versions, siz
     }
 }
 
+/* The settings of a profile, as its file writes them: `mask_names: number`. */
+static void add_profile(text *w, const kmip_profile *profile)
+{
+    text_addf(w, "the settings of the profile of %s %s (", kmip_profile_product(profile),
+              kmip_profile_version(profile));
+    size_t count = kmip_profile_entry_count(profile);
+    if (count == 0) {
+        text_add(w, "none");
+    }
+    for (size_t i = 0; i < count; i++) {
+        const kmip_profile_entry *entry = kmip_profile_entry_at(profile, i);
+        text_addf(w, "%s`%s: ", i > 0 ? ", " : "", entry->setting);
+        /* The C ABI names the value as the library does ("ByName"); the file
+         * writes it "by_name". */
+        for (const char *c = entry->value_name; *c != '\0'; c++) {
+            if (isupper((unsigned char)*c) && c != entry->value_name) {
+                text_add(w, "_");
+            }
+            char lower = (char)tolower((unsigned char)*c);
+            text_add_bytes(w, &lower, 1);
+        }
+        text_add(w, "`");
+    }
+    text_add(w, ")");
+}
+
 char *report_render(const run *r)
 {
     text out = {0};
@@ -618,14 +644,22 @@ char *report_render(const run *r)
     text_add(
         w,
         "Every check is tried **the standard way** first. If it does not pass, it is tried again, "
-        "from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values "
-        "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
-        "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
-        "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
-        "KMIP defines them, which are kept apart)");
-    if (r->vendor != NULL) {
-        text_addf(w, ", and the tags and values %s adds to KMIP declared and written by name",
-                  r->vendor);
+        "from the start, **the flexible way**: ");
+    if (r->profile != NULL) {
+        add_profile(w, r->profile);
+    } else {
+        text_add(
+            w,
+            "`EnumerationNames::Hexadecimal` (enumeration values "
+            "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
+            "`MaskNames::Number` (masks written as their numbers instead of the names of their "
+            "bits, the other form the Profiles define), `UnreadableAttributes::Keep` (a response "
+            "is read without the attributes that are not as "
+            "KMIP defines them, which are kept apart)");
+        if (r->vendor != NULL) {
+            text_addf(w, ", and the tags and values %s adds to KMIP declared and written by name",
+                      r->vendor);
+        }
     }
     text_add(
         w,

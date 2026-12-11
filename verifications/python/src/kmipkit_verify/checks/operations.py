@@ -1,5 +1,6 @@
 """One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
-server says it does not support included.
+server says it does not support included. Those KMIP 3.0 adds are in
+versions.py.
 
 The counterpart of verifications/c/checks_operations.c and
 verifications/rust/src/checks/operations.rs: the same checks, in the same
@@ -206,6 +207,17 @@ def protocol_version_label(version: Item) -> str:
     return f"{major}.{minor}"
 
 
+def version_pairs(versions: Sequence[Item] | None) -> list[tuple[int, int]]:
+    """The major and minor numbers of the Protocol Versions of a response."""
+    return [
+        (
+            _child_integer(one, Tag.PROTOCOL_VERSION_MAJOR),
+            _child_integer(one, Tag.PROTOCOL_VERSION_MINOR),
+        )
+        for one in versions or ()
+    ]
+
+
 def discover_without_list(s: Session, argument: Any) -> bool:
     answer = s.go("Discover Versions", DiscoverVersionsRequest())
     if answer is None:
@@ -232,19 +244,16 @@ def discover_with_list(s: Session, argument: Any) -> bool:
     answer = s.go("Discover Versions", DiscoverVersionsRequest(protocol_versions=versions))
     if answer is None:
         return False
-    # As Rust prints a list of pairs: [(2, 1), (2, 0)].
-    listed = (
-        "["
-        + ", ".join(
-            f"({_child_integer(one, Tag.PROTOCOL_VERSION_MAJOR)}, "
-            f"{_child_integer(one, Tag.PROTOCOL_VERSION_MINOR)})"
-            for one in answer.protocol_versions or ()
-        )
-        + "]"
-    )
+    listed = version_pairs(answer.protocol_versions)
+    # Those of the list the server also says it has without one.
+    everything = s.go("Discover Versions", DiscoverVersionsRequest())
+    if everything is None:
+        return False
+    asked = version_pairs(versions)
+    shared = [one for one in version_pairs(everything.protocol_versions) if one in asked]
     return s.ensure(
-        listed == "[(2, 1), (2, 0)]",
-        f"the server answered {listed}, expected the versions shared: 2.1, 2.0",
+        bool(listed) and listed == shared,
+        f"the server answered {listed}, expected the versions shared: {shared}",
     )
 
 

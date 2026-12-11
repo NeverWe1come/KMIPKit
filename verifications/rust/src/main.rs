@@ -206,6 +206,7 @@ fn run() -> Result<bool, String> {
         checks::objects::run(&mut session);
         checks::algorithms::run(&mut session);
         checks::attributes::run(&mut session);
+        checks::versions::run(&mut session);
         let passed = session
             .records
             .iter()

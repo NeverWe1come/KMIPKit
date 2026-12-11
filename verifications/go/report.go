@@ -31,7 +31,10 @@ type run struct {
 	leftBehind []string // objects the suite could not destroy
 	claims     *claims  // nil without --claims
 	vendor     string   // the product --vendor named, or ""
-	command    string   // the options that say what was verified
+	// profile is the one --profile gave: what the flexible way was; nil
+	// without it.
+	profile *kmipkit.Profile
+	command string // the options that say what was verified
 }
 
 // versionsOf are the versions of the configurations, in their order, each once.
@@ -47,6 +50,65 @@ func versionsOf(configs []config) []kmipkit.Version {
 		}
 	}
 	return found
+}
+
+// flexibleWay is what the flexible way of the run was, for the summary.
+func (r *run) flexibleWay() string {
+	if r.profile != nil {
+		settings := "none"
+		if entries := r.profile.Entries(); len(entries) > 0 {
+			texts := make([]string, len(entries))
+			for i, entry := range entries {
+				texts[i] = fmt.Sprintf("`%s: %s`", entry.Setting, settingText(entry.Value))
+			}
+			settings = strings.Join(texts, ", ")
+		}
+		return fmt.Sprintf("the settings of the profile of %s (%s)", r.profile, settings)
+	}
+	text := "`EnumerationNames::Hexadecimal` (enumeration values " +
+		"written as numbers in JSON and XML, the other form the KMIP Profiles define), " +
+		"`MaskNames::Number` (masks written as their numbers instead of the names of their bits, " +
+		"the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as " +
+		"KMIP defines them, which are kept apart)"
+	if r.vendor != "" {
+		text += fmt.Sprintf(", and the tags and values %s adds to KMIP declared and written by name", r.vendor)
+	}
+	return text
+}
+
+// settingText is the value of a setting of a profile as the profile files
+// write it ("number" for MaskNamesNumber): the package gives the constant,
+// not its name.
+func settingText(value any) string {
+	switch value {
+	case kmipkit.TagNamesByName, kmipkit.EnumerationNamesByName, kmipkit.MaskNamesByName,
+		kmipkit.ExtensionNamesByName:
+		return "by_name"
+	case kmipkit.TagNamesHexadecimal, kmipkit.EnumerationNamesHexadecimal, kmipkit.ExtensionNamesHexadecimal,
+		kmipkit.JSONNumbersHexadecimal, kmipkit.JSONDateTimesHexadecimal:
+		return "hexadecimal"
+	case kmipkit.MaskNamesNumber, kmipkit.JSONNumbersNumber:
+		return "number"
+	case kmipkit.JSONDateTimesText:
+		return "text"
+	case kmipkit.StructureTypesOmitted, kmipkit.XMLNamespaceOmitted:
+		return "omitted"
+	case kmipkit.StructureTypesWritten, kmipkit.XMLNamespaceWritten:
+		return "written"
+	case kmipkit.TextReadingLenient:
+		return "lenient"
+	case kmipkit.TextReadingStrict:
+		return "strict"
+	case kmipkit.UnreadableAttributesFail:
+		return "fail"
+	case kmipkit.UnreadableAttributesKeep:
+		return "keep"
+	case kmipkit.NegotiationUnreadableIsRefusal:
+		return "unreadable_is_refusal"
+	case kmipkit.NegotiationOnlyRefusals:
+		return "only_refusals"
+	}
+	return fmt.Sprint(value)
 }
 
 // mark is the mark of a table cell.
@@ -492,15 +554,7 @@ func (r *run) render() string {
 		"exchanged, and the result is not what it must be); **not in this version** (KMIPKit says " +
 		"the request does not exist in that KMIP version, so nothing was sent); **transport error**.\n\n")
 	w.WriteString("Every check is tried **the standard way** first. If it does not pass, it is tried again, " +
-		"from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values " +
-		"written as numbers in JSON and XML, the other form the KMIP Profiles define), " +
-		"`MaskNames::Number` (masks written as their numbers instead of the names of their bits, " +
-		"the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as " +
-		"KMIP defines them, which are kept apart)")
-	if r.vendor != "" {
-		fmt.Fprintf(w, ", and the tags and values %s adds to KMIP declared and written by name", r.vendor)
-	}
-	w.WriteString(". Passing either way counts as " +
+		"from the start, **the flexible way**: " + r.flexibleWay() + ". Passing either way counts as " +
 		"compatible, and the outcome says which; a check fails only if both ways fail, and then " +
 		"the outcome shown is that of the flexible way, the furthest the check got, with the " +
 		"standard way's failure as a note (\"the standard way: ...\") when it was another.\n\n")
