@@ -260,8 +260,9 @@ So: give the flag now, wherever the JVM is started.
 | Maven Surefire, Gradle | `argLine`, `jvmArgs`: [above](#in-a-maven-or-gradle-project). |
 
 The manifest of `kmipkit-0.2.0.jar` has `Enable-Native-Access: ALL-UNNAMED`
-too, but Java reads that attribute only from the jar given to `java -jar`,
-so for a library on the class path it changes nothing.
+too, but Java reads that attribute only from the jar given to `java -jar`:
+it serves the command of the jar ([the probe](probe.md#the-command)), and for
+a library on the class path it changes nothing.
 
 ## Finding the native library
 

@@ -72,6 +72,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [Batches and asynchronous operations](../java/batches.md)
   - [Threads, pools and asynchronous code](../java/concurrency.md)
   - [Answering the server](../java/server-requests.md)
+  - [The probe](../java/probe.md)
   - [Vendor extensions](../java/vendors.md)
   - [Diagnostics](../java/diagnostics.md)
   - [Errors](../java/errors.md)

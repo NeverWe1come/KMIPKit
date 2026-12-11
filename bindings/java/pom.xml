@@ -228,6 +228,11 @@
         <version>3.5.1</version>
         <configuration>
           <archive>
+            <!-- java -jar kmipkit-VERSION.jar: the command kmipkit-probe
+                 (docs/java/probe.md). -->
+            <manifest>
+              <mainClass>io.github.kmipkit.Probe</mainClass>
+            </manifest>
             <manifestEntries>
               <Automatic-Module-Name>io.github.kmipkit</Automatic-Module-Name>
               <!-- Read by Java only from the jar given to `java -jar`: for

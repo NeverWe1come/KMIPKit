@@ -41,6 +41,16 @@ native library alone is a release of the C library, not of the jar.
   `Client` does. They never carry a key, a password or data
   (docs/java/diagnostics.md, "The library's logs").
 
+- The [profile probe](../../docs/java/probe.md): `Probe.run` measures what a
+  server needs beyond the standard and gives its profile and a report
+  (`ProbeOptions`, `ProbeResult` with `ProbeFinding`, `ProbeObject` and
+  `ProbeLost`); `Probe.cleanup` finishes a run that was killed. It leaves
+  nothing of its own on the server that can be used, however the run ends:
+  an interruption of the thread and the end of the JVM clean up first.
+  `examples/ProbeExample.java`.
+- The command `kmipkit-probe`, the same as in every language: `java -jar
+  kmipkit-VERSION.jar`, and `Probe.command` to run it inside a program.
+
 ### Changed
 
 - The text of every error. `getMessage()` starts with where the error comes

@@ -192,16 +192,24 @@ final class TestServer {
         return repository.resolve("target/debug").resolve(name);
     }
 
-    /** How many objects the TLS server holds. */
-    synchronized int stored() {
+    /** Sends a line to the test server (docs/testing.md) and gives its answer. */
+    synchronized String ask(String line) {
         try {
-            in.write("stored?\n");
+            in.write(line + "\n");
             in.flush();
-            String line = out.readLine();
-            return Integer.parseInt(line.substring("stored ".length()));
+            String answer = out.readLine();
+            if (answer == null) {
+                throw new IllegalStateException("the test server ended at: " + line);
+            }
+            return answer;
         } catch (IOException failure) {
             throw new IllegalStateException(failure);
         }
+    }
+
+    /** How many objects the TLS server holds. */
+    int stored() {
+        return Integer.parseInt(ask("stored?").substring("stored ".length()));
     }
 
     Path file(String name) {

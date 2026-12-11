@@ -108,6 +108,21 @@ final class Upcalls {
         }
     }
 
+    /** The progress function of the probe, to a {@link ProbeOptions.Progress}. */
+    static final class Progress {
+        static final MemorySegment FUNCTION = stub("call", Native.KMIP_PROBE_PROGRESS, Progress.class);
+
+        private Progress() {}
+
+        static void call(MemorySegment user, long number, MemorySegment what) {
+            guarded(() -> {
+                if (target(user) instanceof ProbeOptions.Progress progress) {
+                    progress.request(number, Read.cText(what));
+                }
+            });
+        }
+    }
+
     /** What the asynchronous pool calls when an answer arrives. */
     interface Completion {
         void complete(int status, MemorySegment response, MemorySegment error);

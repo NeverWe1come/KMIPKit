@@ -19,6 +19,8 @@ bindings/java/
     spec/, vendors/                                      generated, but for
                                                          vendors/CosmianCertificateAttributes.java
     Client.java, ClientOptions.java, Item.java, ...      written by hand
+    Probe.java, ProbeOptions.java, ProbeResult.java, ...  written by hand: the probe
+                                                         and its command
     Shortcuts.java, AsyncShortcuts.java, Shortcut.java,
     CreateCall.java, GetCall.java, ...                   written by hand: the
                                                          shortcuts (shortcuts.md)
@@ -109,6 +111,7 @@ builds; the tests that need it are skipped when neither is there.
 | `ProfileLoadingTest` | Loading profiles from files and texts (the example profile, `crates/kmipkit/tests/profile-files/example-kms.yaml`), and detecting it on the server that says it is its product; what a refused file says. A loaded profile lasts as long as the JVM and every hint names it, so this class runs alone, in a JVM of its own, after the others: the surefire execution `profile-loading` of `pom.xml`, which the default one leaves out. |
 | `UnreadAnswerTest` | `keepUnreadAnswer`, against the test server's `--unreadable`: off by default; kept by the connection, the call (which comes first), a batch and the asynchronous pool; never in the message, the hint or `toString()`, nor in a serialized exception. |
 | `IdentifierCheckTest` | `identifierCheck`, against the test server's `--other-identifier`: a response about another object fails with `INVALID_RESPONSE`, whose message names both identifiers and whose hint names the Java setters; `OFF` on the call, the connection, `Client.setSettings`, a batch and the asynchronous pool, and a call's `MATCH` over the connection's `OFF`. Also that `exchangeTimeout` is accepted, and that a `Transport` whose exchange fails is closed at once and the client then fails with `CONNECTION` without sending anything. |
+| `ProbeTest` | The probe against servers that depart from KMIP: each [scenario](../testing.md#the-profile-probe) gives what every language gives; whatever ends the run (its end, an interruption, `System.exit`, Ctrl-C, SIGTERM, `kill -9` and then `--cleanup`), the server is as it was; the command writes byte for byte the files of the Rust library. |
 | `LayoutTest` | Every structure has the layout C gives it, computed from the header with C's rules, without a C compiler: a second reading, independent of the generator's. |
 | `CNamesTest` | The table of C names is the header's. |
 | `HintNamesTest` | Every hint of the library, as C writes it (`crates/kmipkit-ffi/tests/hints.txt`), read with the names of Java: no `kmip_`, `KMIP_`, `::`, assignment or snake_case name is left, and every `Class.member` it names is public in the jar. |

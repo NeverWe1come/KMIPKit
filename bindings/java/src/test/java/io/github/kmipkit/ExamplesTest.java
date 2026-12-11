@@ -30,6 +30,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The examples (bindings/java/examples) are Java this binding accepts, and
@@ -82,8 +83,8 @@ class ExamplesTest {
 
     @Test
     void theExamplesCompile() {
-        // Common.java and the thirteen examples: the same thirteen as in Rust and C.
-        assertEquals(14, sources.size(), sources::toString);
+        // Common.java and the fourteen examples: the same fourteen as in C.
+        assertEquals(15, sources.size(), sources::toString);
     }
 
     @Test
@@ -107,7 +108,7 @@ class ExamplesTest {
         command.add("--enable-native-access=ALL-UNNAMED");
         String library = System.getProperty(Library.PROPERTY);
         if (library != null) {
-            command.add("-D" + Library.PROPERTY + "=" + library);
+            command.add("-D" + Library.PROPERTY + "=" + Path.of(library).toAbsolutePath());
         }
         command.add("-classpath");
         command.add(System.getProperty("java.class.path") + File.pathSeparator + classes);
@@ -171,6 +172,27 @@ class ExamplesTest {
         variables.put("KMIP_PROFILE_PORT", String.valueOf(test.httpsPort));
         variables.put("KMIP_PROFILE_HTTPS", "1");
         runsAsShown("Profiles", "docs/java/connecting.md", variables);
+    }
+
+    /** The probe example, in a directory of its own, where it writes its files. */
+    @Test
+    void theProbeLeavesNothing(@TempDir Path directory) throws Exception {
+        TestServer test = TestServer.get();
+        String[] ports = test.ask("probe cosmian").split(" ");
+        Map<String, String> variables = new java.util.HashMap<>(server(test));
+        variables.put("KMIP_PORT", ports[1]);
+        variables.put("KMIP_HTTPS_PORT", ports[2]);
+        Process process = java("ProbeExample", variables).directory(directory.toFile()).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "it ends");
+        assertEquals(0, process.exitValue(), output);
+        for (String line : List.of("Cosmian KMS 5.30.0", "  mask_names: number", "and destroyed it")) {
+            assertTrue(output.contains(line), () -> line + " is not in:\n" + output);
+        }
+        Profile.validate(Files.readString(directory.resolve("profile.yaml")));
+        assertTrue(Files.exists(directory.resolve("report.md")));
+        assertTrue(Files.notExists(directory.resolve("kmipkit-probe.ledger")), "the ledger is gone");
+        assertTrue(test.ask("state " + ports[1]).startsWith("state untouched 0 1 "));
     }
 
     /** The listener example in a Java of its own; this test plays the server that pushes to it. */

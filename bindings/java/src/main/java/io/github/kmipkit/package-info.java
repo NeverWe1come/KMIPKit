@@ -74,6 +74,8 @@
  *       the settings of the connection ({@link ClientOptions#maskNames}...),
  *       of a {@link Call} and of a {@link Batch}, the most specific first
  *       ({@link MaskNames}, {@link EnumerationNames}, {@link TagNames}...).
+ *   <li><b>A server there is no profile for:</b> {@link Probe} measures what
+ *       it needs and writes its profile.
  * </ul>
  *
  * <h2>What it needs</h2>
