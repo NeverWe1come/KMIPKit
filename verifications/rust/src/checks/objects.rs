@@ -184,7 +184,7 @@ pub fn register_rsa(s: &mut Session) -> Checked<(Identifier, Identifier)> {
     let public = kit::register(
         s,
         ManagedObject::PublicKey(kit::key_block(
-            KeyFormatType::Pkcs8,
+            KeyFormatType::X509,
             &local::ok(key.public_key_to_der())?,
             CryptographicAlgorithm::Rsa,
             2048,
@@ -231,7 +231,7 @@ pub fn register_ec(s: &mut Session, curve: Nid) -> Checked<(Identifier, Identifi
     let public = kit::register(
         s,
         ManagedObject::PublicKey(kit::key_block(
-            KeyFormatType::Pkcs8,
+            KeyFormatType::X509,
             &local::ok(key.public_key_to_der())?,
             CryptographicAlgorithm::Ec,
             bits,
@@ -387,7 +387,7 @@ fn object_types(s: &mut Session) {
         AREA,
         "Public Key",
         "Register and Get",
-        "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get",
+        "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as X.509); Get",
         |s| {
             let (_private, public) = register_rsa(s)?;
             let object = kit::get(s, &public)?;
@@ -1070,7 +1070,7 @@ fn transparent_keys(s: &mut Session) {
         AREA,
         "EC Public Key",
         "Register in this structure and Get",
-        "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get (PKCS#8); Get (Transparent EC Public Key)",
+        "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get (Transparent EC Public Key)",
         |s| {
             let key = local::ec(Nid::X9_62_PRIME256V1);
             let material = KeyMaterial::TransparentEcPublicKey {
@@ -1082,7 +1082,6 @@ fn transparent_keys(s: &mut Session) {
                 ManagedObject::PublicKey(kit::transparent_block(material, CryptographicAlgorithm::Ec, 256)),
                 kit::key_attributes(CryptographicAlgorithm::Ec, 256, VERIFY),
             )?;
-            same_key(&public_of(&kit::get_block(s, &id, Some(KeyFormatType::Pkcs8))?)?, key)?;
             let transparent = kit::get_block(s, &id, Some(KeyFormatType::TransparentEcPublicKey))?;
             expect_format(&transparent, KeyFormatType::TransparentEcPublicKey)?;
             same_key(&public_of(&transparent)?, key)
@@ -1389,8 +1388,9 @@ fn fetch_in_format<T: HasPublic>(
     }
 }
 
-/// *Register* a key in `format` and *Get* it in the format every key can be
-/// returned in.
+/// *Register* a key in `format` and *Get* it in PKCS#8. An EC public key that
+/// was not registered so is got in its default format: KMIP defines PKCS#8
+/// as a format of private keys.
 #[allow(clippy::too_many_arguments)]
 fn register_in_format<T: HasPublic>(
     s: &mut Session,
@@ -1408,7 +1408,13 @@ fn register_in_format<T: HasPublic>(
         (ManagedObject::PublicKey(block), VERIFY)
     };
     let id = kit::register(s, object, kit::key_attributes(algorithm, bits, usage))?;
-    let block = kit::get_block(s, &id, Some(KeyFormatType::Pkcs8))?;
+    let returned =
+        if !private && algorithm == CryptographicAlgorithm::Ec && format != KeyFormatType::Pkcs8 {
+            KeyFormatType::TransparentEcPublicKey
+        } else {
+            KeyFormatType::Pkcs8
+        };
+    let block = kit::get_block(s, &id, Some(returned))?;
     if private {
         same_key(&private_of(&block)?, expected)
     } else {
@@ -1711,7 +1717,7 @@ fn ec_formats(s: &mut Session) {
         AREA,
         "EC Public Key: X.509",
         "Register in the format and Get",
-        "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)",
+        "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (Transparent EC Public Key)",
         |s| {
             let der = local::ok(key.public_key_to_der())?;
             register_in_format(
@@ -1861,7 +1867,7 @@ fn other_formats(s: &mut Session) {
         AREA,
         "Certificate: X.509",
         "Signature Verify with a registered certificate",
-        "Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier",
+        "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier",
         |s| {
             let key = local::rsa();
             let der = local::ok(local::certificate(key, "kmipkit-interop-verify"))?;
@@ -1871,7 +1877,7 @@ fn other_formats(s: &mut Session) {
                     certificate_type: CertificateType::X509.into(),
                     certificate_value: der,
                 }),
-                Vec::new(),
+                vec![Attribute::CryptographicUsageMask(VERIFY)],
             )?;
             let _ = kit::activate(s, &id);
             let data = b"verified with a certificate";

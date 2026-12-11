@@ -1,6 +1,7 @@
 //! One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
 //! server says it does not support included.
 
+use kmipkit::Version;
 use kmipkit::protocol::attributes::{
     Attribute, CryptographicParameters, Link, Name, RevocationReason, UsageLimits,
 };
@@ -1082,12 +1083,12 @@ fn cryptography(s: &mut Session) {
         OP,
         "Signature Verify",
         "RSA-2048, RSASSA-PSS with SHA-256, signed here",
-        "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature Verify (valid, then altered data)",
+        "Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature Verify (valid, then altered data)",
         |s| {
             let key = local::rsa();
             let spki = local::ok(key.public_key_to_der())?;
             let block = kit::key_block(
-                kmipkit::spec::KeyFormatType::Pkcs8,
+                kmipkit::spec::KeyFormatType::X509,
                 &spki,
                 CryptographicAlgorithm::Rsa,
                 2048,
@@ -1457,18 +1458,52 @@ pub fn register_password(s: &mut Session, password: &[u8]) -> Checked<Identifier
     Ok(id)
 }
 
-/// Fails unless `from` has a Link of `link_type` to `to`.
+/// The attribute that says `linked` is linked so: 2.x has one *Link* with its
+/// type inside; 3.0, an attribute for each type.
+fn link_attribute(version: Version, link_type: LinkType, linked: &Identifier) -> (Tag, Attribute) {
+    if version >= Version::V3_0 {
+        let linked = Identifier::Reference(linked.to_string());
+        match link_type {
+            LinkType::CertificateLink => {
+                return (Tag::CertificateLink, Attribute::CertificateLink(linked));
+            }
+            LinkType::PrivateKeyLink => {
+                return (Tag::PrivateKeyLink, Attribute::PrivateKeyLink(linked));
+            }
+            LinkType::PublicKeyLink => {
+                return (Tag::PublicKeyLink, Attribute::PublicKeyLink(linked));
+            }
+            LinkType::ReplacedObjectLink => {
+                return (
+                    Tag::ReplacedObjectLink,
+                    Attribute::ReplacedObjectLink(linked),
+                );
+            }
+            LinkType::ReplacementObjectLink => {
+                return (
+                    Tag::ReplacementObjectLink,
+                    Attribute::ReplacementObjectLink(linked),
+                );
+            }
+            _ => {}
+        }
+    }
+    let link = Link {
+        link_type: link_type.into(),
+        linked_object: linked.clone(),
+    };
+    (Tag::Link, Attribute::Link(link))
+}
+
+/// Fails unless `from` has a link of `link_type` to `to`.
 pub fn expect_link(
     s: &mut Session,
     from: &Identifier,
     link_type: LinkType,
     to: &Identifier,
 ) -> Checked {
-    let links = kit::attributes(s, from, &[Tag::Link])?;
-    let wanted = Attribute::Link(Link {
-        link_type: link_type.into(),
-        linked_object: to.clone(),
-    });
+    let (tag, wanted) = link_attribute(s.version(), link_type, to);
+    let links = kit::attributes(s, from, &[tag])?;
     ensure(links.contains(&wanted), || {
         format!(
             "{from} has no {} to {to}; its links: {links:?}",
@@ -1641,6 +1676,7 @@ fn certificates(s: &mut Session) {
             let (issuer_certificate, issuer_private, _public) = self_signed(s, &issuer_name)?;
             let common_name = s.name();
             let request = local::ok(local::certificate_request(local::rsa(), &common_name))?;
+            let (_, issuer_link) = link_attribute(s.version(), LinkType::PrivateKeyLink, &issuer_private);
             let certificate = s
                 .go("Certify a certificate request", |c| {
                     c.certify("")
@@ -1649,10 +1685,7 @@ fn certificates(s: &mut Session) {
                             r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
                             r.certificate_request_value = Some(request);
                         })
-                        .attribute(Attribute::Link(Link {
-                            link_type: LinkType::PrivateKeyLink.into(),
-                            linked_object: issuer_private.clone(),
-                        }))
+                        .attribute(issuer_link)
                 })?
                 .unique_identifier;
             s.track(&certificate);

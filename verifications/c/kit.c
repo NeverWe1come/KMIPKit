@@ -85,10 +85,32 @@ item_array kit_attribute_array(session *s, const kmip_attributes *attributes)
     return array;
 }
 
+/* The text of a Name; none if the item is another thing. KMIP 3.0 made a
+ * Text String of what is in 2.x a structure with the text and its type
+ * (make_name builds the structure, and the library writes it as the version
+ * has it): the same name is read back in either form. */
+static kmip_bytes name_text(const kmip_item *item)
+{
+    if (kmip_item_tag(item) != KMIP_TAG_NAME) {
+        return (kmip_bytes){0};
+    }
+    if (kmip_item_type(item) == KMIP_ITEM_TYPE_TEXT_STRING) {
+        return kmip_item_get_text(item);
+    }
+    if (child_enumeration(item, KMIP_TAG_NAME_TYPE) != KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING) {
+        return (kmip_bytes){0};
+    }
+    return kmip_item_get_text(kmip_item_child(item, KMIP_TAG_NAME_VALUE));
+}
+
 bool item_equal(const kmip_item *a, const kmip_item *b)
 {
     if (a == NULL || b == NULL) {
         return a == b;
+    }
+    kmip_bytes name = name_text(a), other = name_text(b);
+    if (name.data != NULL && other.data != NULL) {
+        return name.len == other.len && memcmp(name.data, other.data, name.len) == 0;
     }
     /* Two items are the same if they are written the same. */
     kmip_buffer first = KMIP_BUFFER_INIT, second = KMIP_BUFFER_INIT;
@@ -183,6 +205,36 @@ kmip_item *make_link(session *s, uint32_t link_type, const char *linked)
     kmip_item_add(item, kmip_item_unique_identifier(KMIP_TAG_LINKED_OBJECT_IDENTIFIER, linked,
                                                     session_version(s)));
     return item;
+}
+
+uint32_t link_tag(session *s, uint32_t link_type)
+{
+    if (session_version(s) < KMIP_VERSION_3_0) {
+        return KMIP_TAG_LINK;
+    }
+    switch (link_type) {
+    case KMIP_LINK_TYPE_CERTIFICATE_LINK:
+        return KMIP_TAG_CERTIFICATE_LINK;
+    case KMIP_LINK_TYPE_PRIVATE_KEY_LINK:
+        return KMIP_TAG_PRIVATE_KEY_LINK;
+    case KMIP_LINK_TYPE_PUBLIC_KEY_LINK:
+        return KMIP_TAG_PUBLIC_KEY_LINK;
+    case KMIP_LINK_TYPE_REPLACED_OBJECT_LINK:
+        return KMIP_TAG_REPLACED_OBJECT_LINK;
+    case KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK:
+        return KMIP_TAG_REPLACEMENT_OBJECT_LINK;
+    default:
+        return KMIP_TAG_LINK;
+    }
+}
+
+kmip_item *make_link_attribute(session *s, uint32_t link_type, const char *linked)
+{
+    uint32_t tag = link_tag(s, link_type);
+    if (tag == KMIP_TAG_LINK) {
+        return make_link(s, link_type, linked);
+    }
+    return kmip_item_reference(tag, linked);
 }
 
 kmip_item *make_reference(uint32_t attribute_tag)

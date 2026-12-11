@@ -189,7 +189,7 @@ public final class Operations {
 
     /** Whether the items are this one and no other. */
     private static boolean onlyItem(List<Item> items, Item item) {
-        return items.size() == 1 && items.get(0).equals(item);
+        return items.size() == 1 && Kit.itemEqual(items.get(0), item);
     }
 
     /** Lower-case hexadecimal; nothing for absent bytes. */
@@ -997,7 +997,7 @@ public final class Operations {
         KeyPair key = Local.rsa();
         byte[] spki = Local.publicKeyToDer(key.getPublic());
         Item object = Kit.makeKey(Tag.PUBLIC_KEY,
-            Kit.makeKeyBlock(KeyFormatType.PKCS_8, spki, CryptographicAlgorithm.RSA, 2048));
+            Kit.makeKeyBlock(KeyFormatType.X_509, spki, CryptographicAlgorithm.RSA, 2048));
         String publicId = Kit.register(s, object,
             Kit.keyAttributes(CryptographicAlgorithm.RSA, 2048, CryptographicUsageMask.VERIFY));
         Kit.activate(s, publicId);
@@ -1091,7 +1091,7 @@ public final class Operations {
             Operations::signPss);
         s.also(Area.BASE_OBJECT, "Signature Data");
         s.check(OP, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
-            "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature Verify (valid, then "
+            "Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature Verify (valid, then "
                 + "altered data)",
             Operations::signatureVerifyPss);
 
@@ -1229,8 +1229,8 @@ public final class Operations {
 
     /** Fails unless {@code from} has a Link of {@code linkType} to {@code to}. */
     public static void expectLink(Session s, String from, int linkType, String to) throws Fail {
-        List<Item> links = Kit.attributes(s, from, Tag.LINK);
-        Item wanted = Kit.makeLink(s, linkType, to);
+        List<Item> links = Kit.attributes(s, from, Kit.linkTag(s, linkType));
+        Item wanted = Kit.makeLinkAttribute(s, linkType, to);
         Session.ensure(Kit.itemsContain(links, wanted), () -> from + " has no " + Kit.enumName(Tag.LINK_TYPE, linkType)
             + " to " + to + "; its links: " + Kit.itemsLine(links));
     }
@@ -1384,7 +1384,7 @@ public final class Operations {
         Certified issuer = selfSigned(s, issuerName);
         String commonName = s.name();
         byte[] request = Local.certificateRequest(Local.rsa(), commonName);
-        Attributes attributes = new Attributes().addItem(Kit.makeLink(s, LinkType.PRIVATE_KEY_LINK, issuer.privateId()));
+        Attributes attributes = new Attributes().addItem(Kit.makeLinkAttribute(s, LinkType.PRIVATE_KEY_LINK, issuer.privateId()));
         String certificate = certify(s, "Certify a certificate request", null, CertificateRequestType.PKCS_10, request,
             attributes);
         expectCertificate(s, certificate, commonName);

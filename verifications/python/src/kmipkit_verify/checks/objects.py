@@ -343,7 +343,7 @@ def _register_pair(s: Session, key: Any, algorithm: int, bits: int) -> tuple[str
     if der is None:
         return None
     item = kit.make_key(
-        Tag.PUBLIC_KEY, kit.make_key_block(KeyFormatType.PKCS_8, der, algorithm, bits)
+        Tag.PUBLIC_KEY, kit.make_key_block(KeyFormatType.X_509, der, algorithm, bits)
     )
     public_id = kit.register(s, item, kit.key_attributes(algorithm, bits, PUBLIC_USAGE))
     if public_id is None:
@@ -717,7 +717,7 @@ def _object_types(s: Session) -> None:
         area,
         "Public Key",
         "Register and Get",
-        "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get",
+        "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as X.509); Get",
         _public_register_and_get,
     )
 
@@ -1462,7 +1462,7 @@ def _transparent_ec_public(s: Session, argument: Any) -> bool:
     )
     if identifier is None:
         return False
-    return _get_is_key(s, identifier, KeyFormatType.PKCS_8, 0, False, key) and _get_is_key(
+    return _get_is_key(
         s,
         identifier,
         KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY,
@@ -1606,7 +1606,7 @@ def _transparent_keys(s: Session) -> None:
         "EC Public Key",
         "Register in this structure and Get",
         "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get "
-        "(PKCS#8); Get (Transparent EC Public Key)",
+        "(Transparent EC Public Key)",
         _transparent_ec_public,
     )
     s.also(Area.KEY_FORMAT, "EC Public Key: Transparent EC Public Key")
@@ -1943,7 +1943,11 @@ def _register_in_format(s: Session, argument: Any) -> bool:
     )
     if identifier is None:
         return False
-    return _get_is_key(s, identifier, KeyFormatType.PKCS_8, 0, case.key.private, key)
+    # KMIP defines PKCS#8 as a format of private keys.
+    returned = KeyFormatType.PKCS_8
+    if not case.key.private and case.key.ec and case.key.format_type != KeyFormatType.PKCS_8:
+        returned = KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY
+    return _get_is_key(s, identifier, returned, 0, case.key.private, key)
 
 
 def _fetch_checks(s: Session, cases: tuple[_FormatCase, ...], registered: str) -> None:
@@ -2227,7 +2231,8 @@ def _ec_formats(s: Session) -> None:
                     True,
                     False,
                     KeyFormatType.X_509,
-                    "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)",
+                    "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (Transparent "
+                    "EC Public Key)",
                 ),
                 _Der.SPKI,
             ),
@@ -2366,7 +2371,8 @@ def _verify_with_certificate(s: Session, argument: Any) -> bool:
     der = local.ok(s, local.certificate(key, "kmipkit-interop-verify"))
     if der is None:
         return False
-    identifier = kit.register(s, _certificate_object(der))
+    usage = Attributes().add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)
+    identifier = kit.register(s, _certificate_object(der), usage)
     if identifier is None:
         return False
     # A server may or may not have certificates activated: either is fine.
@@ -2425,7 +2431,8 @@ def _other_formats(s: Session) -> None:
         area,
         "Certificate: X.509",
         "Signature Verify with a registered certificate",
-        "Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) "
+        "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "
+        "Signature Verify (PKCS#1 v1.5, SHA-256) "
         "with the certificate's identifier",
         _verify_with_certificate,
     )

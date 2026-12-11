@@ -171,6 +171,13 @@ func batchResponseAsJSON(results *kmipkit.BatchResults) (string, bool) {
 // leaving the Unique Identifier out, or written as the enumeration value.
 func batchIDPlaceholder(omitted bool) checkBody {
 	return func(s *session) bool {
+		// 2.x reads a request without it as the ID Placeholder; in 3.0 the
+		// placeholder is always written.
+		if omitted && s.version() >= kmipkit.Version30 {
+			s.setFailure(outcome{kind: outcomeNotInVersion,
+				text: "not in this version: KMIP 3.0 requires the Unique Identifier"})
+			return false
+		}
 		name := s.newName()
 		batch := kmipkit.NewBatch()
 		placeholder := kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)

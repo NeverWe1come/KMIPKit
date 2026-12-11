@@ -370,7 +370,7 @@ pub fn render(run: &Run<'_>) -> String {
         w,
         "> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit {}, \
          on {}. Do not edit it: run the verification again.\n",
-        env!("CARGO_PKG_VERSION"),
+        library_version(),
         now()
     )
     .unwrap();
@@ -792,6 +792,16 @@ fn detail(
             }
         }
     }
+}
+
+/// The version of the library this program is built with: the one of its
+/// manifest, not this program's own, which is never published.
+fn library_version() -> &'static str {
+    include_str!("../../../crates/kmipkit/Cargo.toml")
+        .lines()
+        .find_map(|line| line.strip_prefix("version = \""))
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("of this repository")
 }
 
 #[cfg(test)]

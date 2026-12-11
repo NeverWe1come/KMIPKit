@@ -250,7 +250,7 @@ public final class Objects {
             Kit.makeKeyBlock(KeyFormatType.PKCS_8, Local.privateKeyToPkcs8(key.getPrivate()), algorithm, bits));
         String privateId = Kit.register(s, privateObject, Kit.keyAttributes(algorithm, bits, PRIVATE_USAGE));
         Item publicObject = Kit.makeKey(Tag.PUBLIC_KEY,
-            Kit.makeKeyBlock(KeyFormatType.PKCS_8, Local.publicKeyToDer(key.getPublic()), algorithm, bits));
+            Kit.makeKeyBlock(KeyFormatType.X_509, Local.publicKeyToDer(key.getPublic()), algorithm, bits));
         String publicId = Kit.register(s, publicObject, Kit.keyAttributes(algorithm, bits, PUBLIC_USAGE));
         Kit.activate(s, privateId);
         Kit.activate(s, publicId);
@@ -462,7 +462,7 @@ public final class Objects {
         s.check(area, "Private Key", "Register and Get", "Register (Private Key, RSA 2048, PKCS#8); Get",
             Objects::privateRegisterAndGet);
         s.check(area, "Public Key", "Register and Get",
-            "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get", Objects::publicRegisterAndGet);
+            "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as X.509); Get", Objects::publicRegisterAndGet);
 
         s.check(area, "Certificate", "Register and Get", "Register (Certificate, X.509 DER); Get",
             Objects::certificateRegisterAndGet);
@@ -753,7 +753,6 @@ public final class Objects {
             Item.bytes(Tag.Q_STRING, Local.ecPoint(key)));
         String id = registerTransparent(s, Tag.PUBLIC_KEY, KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY, material,
             CryptographicAlgorithm.EC, 256, VERIFY);
-        getIsKey(s, id, KeyFormatType.PKCS_8, 0, false, key);
         getIsKey(s, id, KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY, KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY, false, key);
     }
 
@@ -878,7 +877,7 @@ public final class Objects {
         s.also(area, "EC Public Key");
 
         s.check(area, "EC Public Key", "Register in this structure and Get",
-            "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get (PKCS#8); Get"
+            "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get"
                 + " (Transparent EC Public Key)",
             Objects::transparentEcPublic);
         s.also(Area.KEY_FORMAT, "EC Public Key: Transparent EC Public Key");
@@ -1041,7 +1040,10 @@ public final class Objects {
             Item object = Kit.makeKey(c.isPrivate() ? Tag.PRIVATE_KEY : Tag.PUBLIC_KEY,
                 Kit.makeKeyBlock(c.format(), der, algorithm, bits));
             String id = Kit.register(s, object, Kit.keyAttributes(algorithm, bits, c.isPrivate() ? SIGN : VERIFY));
-            getIsKey(s, id, KeyFormatType.PKCS_8, 0, c.isPrivate(), c.key());
+            // KMIP defines PKCS#8 as a format of private keys.
+            boolean inDefault = !c.isPrivate() && c.ec() && c.format() != KeyFormatType.PKCS_8;
+            getIsKey(s, id, inDefault ? KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY : KeyFormatType.PKCS_8, 0,
+                c.isPrivate(), c.key());
         };
     }
 
@@ -1155,7 +1157,7 @@ public final class Objects {
         registerCheck(s, new FormatCase("EC Public Key: PKCS#8", true, false, KeyFormatType.PKCS_8),
             "Register (EC P-256 public key, SubjectPublicKeyInfo as PKCS#8); Get (PKCS#8)", DerKind.SPKI);
         registerCheck(s, new FormatCase("EC Public Key: X.509", true, false, KeyFormatType.X_509),
-            "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)", DerKind.SPKI);
+            "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (Transparent EC Public Key)", DerKind.SPKI);
 
         s.check(area, "Key Compression Type: EC Public Key Type Uncompressed", "Get asking for it",
             "Register (EC P-256 public key); Get (Key Format Type Transparent EC Public Key, Key Compression Type"
@@ -1245,7 +1247,8 @@ public final class Objects {
     private static void verifyWithCertificate(Session s) throws Fail {
         KeyPair key = Local.rsa();
         byte[] der = Local.certificate(key, "kmipkit-interop-verify");
-        String id = Kit.register(s, certificateObject(der), null);
+        String id = Kit.register(s, certificateObject(der),
+            new Attributes().addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY));
         // A server may or may not have certificates activated: either is fine.
         try {
             Kit.activate(s, id);
@@ -1283,7 +1286,8 @@ public final class Objects {
         // Verifying with the registered certificate shows the server reads
         // the key inside an X.509 certificate.
         s.check(area, "Certificate: X.509", "Signature Verify with a registered certificate",
-            "Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the"
+            "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 "
+                + "v1.5, SHA-256) with the"
                 + " certificate's identifier",
             Objects::verifyWithCertificate);
     }

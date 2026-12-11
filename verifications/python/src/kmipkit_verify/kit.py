@@ -71,11 +71,33 @@ def items_contain(items: Sequence[Item], item: Item) -> bool:
     return any(item_equal(one, item) for one in items)
 
 
+def name_text(item: Item) -> str | None:
+    """The text of a Name; None if the item is another thing. KMIP 3.0 made a
+    Text String of what is in 2.x a structure with the text and its type
+    (`make_name` builds the structure, and the library writes it as the
+    version has it): the same name is read back in either form."""
+    from kmipkit.constants import NameType
+
+    if item.tag != Tag.NAME:
+        return None
+    text = item.get_text()
+    if text is not None:
+        return text
+    if child_enumeration(item, Tag.NAME_TYPE) != NameType.UNINTERPRETED_TEXT_STRING:
+        return None
+    value = item.child(Tag.NAME_VALUE)
+    return value.get_text() if value is not None else None
+
+
 def item_equal(a: Item | None, b: Item | None) -> bool:
     """Whether two items are the same: tag, type and value, all the way down
-    (they are written the same)."""
+    (they are written the same), or the same Name in the form of two versions
+    (`name_text`)."""
     if a is None or b is None:
         return a is b
+    name, other = name_text(a), name_text(b)
+    if name is not None and other is not None:
+        return name == other
     return a == b
 
 
@@ -142,6 +164,32 @@ def make_link(s: Session, link_type: int, linked: str) -> Item:
         Item.enumeration(Tag.LINK_TYPE, link_type),
         Item.unique_identifier(Tag.LINKED_OBJECT_IDENTIFIER, linked, s.version),
     )
+
+
+def link_tag(s: Session, link_type: int) -> int:
+    """The tag of the attribute that holds a link of this type: 2.x has one
+    Link with its type inside; 3.0, an attribute for each type."""
+    from kmipkit.constants import LinkType, Version
+
+    if s.version < Version.V3_0:
+        return Tag.LINK
+    tags: dict[int, int] = {
+        LinkType.CERTIFICATE_LINK: Tag.CERTIFICATE_LINK,
+        LinkType.PRIVATE_KEY_LINK: Tag.PRIVATE_KEY_LINK,
+        LinkType.PUBLIC_KEY_LINK: Tag.PUBLIC_KEY_LINK,
+        LinkType.REPLACED_OBJECT_LINK: Tag.REPLACED_OBJECT_LINK,
+        LinkType.REPLACEMENT_OBJECT_LINK: Tag.REPLACEMENT_OBJECT_LINK,
+    }
+    return tags.get(link_type, Tag.LINK)
+
+
+def make_link_attribute(s: Session, link_type: int, linked: str) -> Item:
+    """The attribute that says `linked` is linked so, as the version has it
+    (`link_tag`)."""
+    tag = link_tag(s, link_type)
+    if tag == Tag.LINK:
+        return make_link(s, link_type, linked)
+    return Item.reference(tag, linked)
 
 
 def make_reference(attribute_tag: int) -> Item:

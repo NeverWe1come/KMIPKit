@@ -25,6 +25,7 @@ from kmipkit.constants import (
     ResultStatus,
     Status,
     Tag,
+    Version,
 )
 from kmipkit.operations import (
     ActivateRequest,
@@ -189,6 +190,10 @@ def id_placeholder(s: Session, argument: object) -> bool:
     """`argument`: whether the ID Placeholder is meant by leaving the Unique
     Identifier out, or written as the enumeration value."""
     omitted = bool(argument)
+    # 2.x reads a request without it as the ID Placeholder; in 3.0 the
+    # placeholder is always written.
+    if omitted and s.version >= Version.V3_0:
+        return s.fail_not_in_version("KMIP 3.0 requires the Unique Identifier")
     name = s.new_name()
     if s.client() is None:
         return False

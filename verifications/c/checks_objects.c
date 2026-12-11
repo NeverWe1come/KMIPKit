@@ -400,7 +400,7 @@ static bool register_pair(session *s, EVP_PKEY *key, uint32_t algorithm, int32_t
         return false;
     }
     object = keep_item(s, make_key(KMIP_TAG_PUBLIC_KEY,
-                                   make_key_block(KMIP_KEY_FORMAT_TYPE_PKCS_8, der, algorithm,
+                                   make_key_block(KMIP_KEY_FORMAT_TYPE_X_509, der, algorithm,
                                                   bits)));
     if (!kit_register(s, object, kit_key_attributes(s, algorithm, bits, PUBLIC_USAGE),
                       public_id)) {
@@ -1395,8 +1395,7 @@ static bool transparent_ec_public(session *s, const void *argument)
                               KMIP_CRYPTOGRAPHIC_ALGORITHM_EC, 256, VERIFY, &id)) {
         return false;
     }
-    return get_is_key(s, id, KMIP_KEY_FORMAT_TYPE_PKCS_8, 0, false, key) &&
-           get_is_key(s, id, KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY,
+    return get_is_key(s, id, KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY,
                       KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY, false, key);
 }
 
@@ -1530,7 +1529,7 @@ static void transparent_keys(session *s)
 
     check(s, AREA, "EC Public Key", "Register in this structure and Get",
           "Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get "
-          "(PKCS#8); Get (Transparent EC Public Key)",
+          "(Transparent EC Public Key)",
           transparent_ec_public, NULL);
     also(s, AREA_KEY_FORMAT, "EC Public Key: Transparent EC Public Key");
 
@@ -1806,8 +1805,9 @@ typedef struct register_case {
     der_kind der;
 } register_case;
 
-/* Register a key in the format of the case and Get it in the format every
- * key can be returned in. */
+/* Register a key in the format of the case and Get it in PKCS#8. An EC public
+ * key that was not registered so is got in its default format: KMIP defines
+ * PKCS#8 as a format of private keys. */
 static bool register_in_format(session *s, const void *argument)
 {
     const register_case *c = argument;
@@ -1843,7 +1843,11 @@ static bool register_in_format(session *s, const void *argument)
                       &id)) {
         return false;
     }
-    return get_is_key(s, id, KMIP_KEY_FORMAT_TYPE_PKCS_8, 0, c->key.private, key);
+    uint32_t returned = KMIP_KEY_FORMAT_TYPE_PKCS_8;
+    if (!c->key.private && c->key.ec && c->key.format != KMIP_KEY_FORMAT_TYPE_PKCS_8) {
+        returned = KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY;
+    }
+    return get_is_key(s, id, returned, 0, c->key.private, key);
 }
 
 /* Runs the checks "Get and Export asking for the format" of a table: what
@@ -2009,7 +2013,8 @@ static void ec_formats(session *s)
           "Register (EC P-256 public key, SubjectPublicKeyInfo as PKCS#8); Get (PKCS#8)"},
          DER_SPKI},
         {{"EC Public Key: X.509", true, false, KMIP_KEY_FORMAT_TYPE_X_509,
-          "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)"},
+          "Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (Transparent EC "
+          "Public Key)"},
          DER_SPKI},
     };
     register_checks(s, registered, sizeof registered / sizeof registered[0]);
@@ -2155,7 +2160,9 @@ static bool verify_with_certificate(session *s, const void *argument)
         return false;
     }
     const char *id = NULL;
-    if (!kit_register(s, certificate_object(s, der), NULL, &id)) {
+    kmip_attributes *verifies = keep_attributes(s);
+    kmip_attributes_add_mask(verifies, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, VERIFY);
+    if (!kit_register(s, certificate_object(s, der), verifies, &id)) {
         return false;
     }
     /* A server may or may not have certificates activated: either is fine. */
@@ -2209,7 +2216,8 @@ static void other_formats(session *s)
     /* Verifying with the registered certificate shows the server reads the
      * key inside an X.509 certificate. */
     check(s, AREA, "Certificate: X.509", "Signature Verify with a registered certificate",
-          "Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) "
+          "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "
+          "Signature Verify (PKCS#1 v1.5, SHA-256) "
           "with the certificate's identifier",
           verify_with_certificate, NULL);
 }

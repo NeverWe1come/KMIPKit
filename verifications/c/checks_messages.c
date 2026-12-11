@@ -306,6 +306,11 @@ static const char *response_as_json(session *s, const kmip_batch_results *result
 static bool id_placeholder(session *s, const void *argument)
 {
     bool omitted = *(const bool *)argument;
+    /* 2.x reads a request without it as the ID Placeholder; in 3.0 the
+     * placeholder is always written. */
+    if (omitted && session_version(s) >= KMIP_VERSION_3_0) {
+        return fail_not_in_version(s, "KMIP 3.0 requires the Unique Identifier");
+    }
     const char *name = new_name(s);
     kmip_batch *batch = new_batch(s);
     if (batch == NULL) {

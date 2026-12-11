@@ -1456,7 +1456,7 @@ def signature_verify_pss(s: Session, argument: Any) -> bool:
         return False
     item = kit.make_key(
         Tag.PUBLIC_KEY,
-        kit.make_key_block(KeyFormatType.PKCS_8, spki, CryptographicAlgorithm.RSA, 2048),
+        kit.make_key_block(KeyFormatType.X_509, spki, CryptographicAlgorithm.RSA, 2048),
     )
     public_id = kit.register(
         s,
@@ -1645,7 +1645,7 @@ def cryptography(s: Session) -> None:
         OP,
         "Signature Verify",
         "RSA-2048, RSASSA-PSS with SHA-256, signed here",
-        "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "
+        "Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature "
         "Verify (valid, then altered data)",
         signature_verify_pss,
     )
@@ -1904,10 +1904,10 @@ def register_password(s: Session, password: bytes) -> str | None:
 
 def expect_link(s: Session, source: str, link_type: int, target: str) -> bool:
     """Fails unless `source` has a Link of `link_type` to `target`."""
-    links = kit.attributes(s, source, [Tag.LINK])
+    links = kit.attributes(s, source, [kit.link_tag(s, link_type)])
     if links is None:
         return False
-    wanted = kit.make_link(s, link_type, target)
+    wanted = kit.make_link_attribute(s, link_type, target)
     return s.ensure(
         kit.items_contain(links, wanted),
         f"{source} has no {s.enum_name(Tag.LINK_TYPE, link_type)} to {target}; "
@@ -2121,7 +2121,9 @@ def certify_request(s: Session, argument: Any) -> bool:
     request = local.ok(s, local.certificate_request(local.rsa_key(), common_name))
     if request is None:
         return False
-    attributes = Attributes().add_item(kit.make_link(s, LinkType.PRIVATE_KEY_LINK, issuer_private))
+    attributes = Attributes().add_item(
+        kit.make_link_attribute(s, LinkType.PRIVATE_KEY_LINK, issuer_private)
+    )
     certificate = certify(
         s,
         "Certify a certificate request",

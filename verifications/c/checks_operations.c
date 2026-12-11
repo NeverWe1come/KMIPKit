@@ -1444,7 +1444,7 @@ static bool signature_verify_pss(session *s, const void *argument)
     }
     const kmip_item *object =
         keep_item(s, make_key(KMIP_TAG_PUBLIC_KEY,
-                              make_key_block(KMIP_KEY_FORMAT_TYPE_PKCS_8, spki,
+                              make_key_block(KMIP_KEY_FORMAT_TYPE_X_509, spki,
                                              KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048)));
     const char *public_id = NULL;
     if (!kit_register(s, object,
@@ -1620,7 +1620,7 @@ static void cryptography(session *s)
           sign_pss, NULL);
     also(s, AREA_BASE_OBJECT, "Signature Data");
     check(s, OP, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
-          "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "
+          "Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature "
           "Verify (valid, then altered data)",
           signature_verify_pss, NULL);
 
@@ -1864,10 +1864,10 @@ bool register_password(session *s, kmip_bytes password, const char **id)
 bool expect_link(session *s, const char *from, uint32_t link_type, const char *to)
 {
     item_array links;
-    if (!kit_attributes(s, from, &(uint32_t){KMIP_TAG_LINK}, 1, &links)) {
+    if (!kit_attributes(s, from, &(uint32_t){link_tag(s, link_type)}, 1, &links)) {
         return false;
     }
-    const kmip_item *wanted = keep_item(s, make_link(s, link_type, to));
+    const kmip_item *wanted = keep_item(s, make_link_attribute(s, link_type, to));
     return ensure(s, items_contain(links, wanted), "%s has no %s to %s; its links: %s", from,
                   enum_name(s, KMIP_TAG_LINK_TYPE, link_type), to, items_line(s, links));
 }
@@ -2057,7 +2057,7 @@ static bool certify_request(session *s, const void *argument)
     }
     kmip_attributes *attributes = keep_attributes(s);
     kmip_attributes_add_item(attributes,
-                             make_link(s, KMIP_LINK_TYPE_PRIVATE_KEY_LINK, issuer_private));
+                             make_link_attribute(s, KMIP_LINK_TYPE_PRIVATE_KEY_LINK, issuer_private));
     const char *certificate = NULL;
     if (!certify(s, "Certify a certificate request", NULL, KMIP_CERTIFICATE_REQUEST_TYPE_PKCS_10,
                  request, attributes, &certificate)) {

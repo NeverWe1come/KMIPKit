@@ -20,6 +20,7 @@ import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ItemType;
+import io.github.kmipkit.spec.LinkType;
 import io.github.kmipkit.spec.KeyFormatType;
 import io.github.kmipkit.spec.NameType;
 import io.github.kmipkit.spec.ObjectType;
@@ -110,9 +111,41 @@ public final class Kit {
         return null;
     }
 
-    /** Whether one of the items is equal to {@code item}: tag, type and value, all the way down. */
+    /**
+     * The text of a Name; null if the item is another thing. KMIP 3.0 made a
+     * Text String of what is in 2.x a structure with the text and its type
+     * ({@link #makeName} builds the structure, and the library writes it as
+     * the version has it): the same name is read back in either form.
+     */
+    private static String nameText(Item item) {
+        if (item.tag() != Tag.NAME) {
+            return null;
+        }
+        if (item.type() == ItemType.TEXT_STRING) {
+            return item.textValue();
+        }
+        if (childEnumeration(item, Tag.NAME_TYPE) != NameType.UNINTERPRETED_TEXT_STRING) {
+            return null;
+        }
+        Item value = item.child(Tag.NAME_VALUE);
+        return value != null ? value.textValue() : null;
+    }
+
+    /**
+     * Whether two items are the same: tag, type and value, all the way down,
+     * or the same Name in the form of two versions.
+     */
+    public static boolean itemEqual(Item a, Item b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        String name = nameText(a);
+        return name != null && name.equals(nameText(b)) || a.equals(b);
+    }
+
+    /** Whether one of the items is equal to {@code item} ({@link #itemEqual}). */
     public static boolean itemsContain(List<Item> items, Item item) {
-        return items.contains(item);
+        return items.stream().anyMatch(each -> itemEqual(each, item));
     }
 
     /**
@@ -191,6 +224,30 @@ public final class Kit {
     public static Item makeLink(Session s, int linkType, String linked) {
         return Item.structure(Tag.LINK, Item.enumeration(Tag.LINK_TYPE, linkType),
             Item.uniqueIdentifier(Tag.LINKED_OBJECT_IDENTIFIER, linked, s.version()));
+    }
+
+    /**
+     * The tag of the attribute that holds a link of this type: 2.x has one
+     * Link with its type inside; 3.0, an attribute for each type.
+     */
+    public static int linkTag(Session s, int linkType) {
+        if (s.version() != KmipVersion.V3_0) {
+            return Tag.LINK;
+        }
+        return switch (linkType) {
+            case LinkType.CERTIFICATE_LINK -> Tag.CERTIFICATE_LINK;
+            case LinkType.PRIVATE_KEY_LINK -> Tag.PRIVATE_KEY_LINK;
+            case LinkType.PUBLIC_KEY_LINK -> Tag.PUBLIC_KEY_LINK;
+            case LinkType.REPLACED_OBJECT_LINK -> Tag.REPLACED_OBJECT_LINK;
+            case LinkType.REPLACEMENT_OBJECT_LINK -> Tag.REPLACEMENT_OBJECT_LINK;
+            default -> Tag.LINK;
+        };
+    }
+
+    /** The attribute that says {@code linked} is linked so, as the version has it ({@link #linkTag}). */
+    public static Item makeLinkAttribute(Session s, int linkType, String linked) {
+        int tag = linkTag(s, linkType);
+        return tag == Tag.LINK ? makeLink(s, linkType, linked) : Item.reference(tag, linked);
     }
 
     /** An Attribute Reference to a standard attribute. */

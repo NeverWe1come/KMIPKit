@@ -386,7 +386,7 @@ func (s *session) objRegisterPair(key pkey, algorithm kmipkit.CryptographicAlgor
 	if !s.localOK(ok) {
 		return "", "", false
 	}
-	object = makeKey(kmipkit.TagPublicKey, makeKeyBlock(kmipkit.KeyFormatTypePKCS8, der, algorithm, bits))
+	object = makeKey(kmipkit.TagPublicKey, makeKeyBlock(kmipkit.KeyFormatTypeX509, der, algorithm, bits))
 	publicID, ok := s.register(object, kitKeyAttributes(algorithm, bits, objPublicUsage))
 	if !ok {
 		return "", "", false
@@ -740,7 +740,7 @@ func objObjectTypes(s *session) {
 	s.check(a, "Private Key", "Register and Get",
 		"Register (Private Key, RSA 2048, PKCS#8); Get", objPrivateRegisterAndGet)
 	s.check(a, "Public Key", "Register and Get",
-		"Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get",
+		"Register (Public Key, RSA 2048, SubjectPublicKeyInfo as X.509); Get",
 		objPublicRegisterAndGet)
 
 	s.check(a, "Certificate", "Register and Get", "Register (Certificate, X.509 DER); Get",
@@ -1279,9 +1279,8 @@ func objTransparentECPublic(s *session) bool {
 	if !ok {
 		return false
 	}
-	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, false, key) &&
-		s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentECPublicKey,
-			kmipkit.KeyFormatTypeTransparentECPublicKey, false, key)
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentECPublicKey,
+		kmipkit.KeyFormatTypeTransparentECPublicKey, false, key)
 }
 
 // objNumbersCase is a key of four or five numbers registered in its
@@ -1394,7 +1393,7 @@ func objTransparentKeys(s *session) {
 
 	s.check(a, "EC Public Key", "Register in this structure and Get",
 		"Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get "+
-			"(PKCS#8); Get (Transparent EC Public Key)",
+			"(Transparent EC Public Key)",
 		objTransparentECPublic)
 	s.also(areaKeyFormat, "EC Public Key: Transparent EC Public Key")
 
@@ -1698,7 +1697,12 @@ func objRegisterInFormat(s *session, c objRegisterCase) bool {
 	if !ok {
 		return false
 	}
-	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, c.key.private, key)
+	// KMIP defines PKCS#8 as a format of private keys.
+	returned := kmipkit.KeyFormatTypePKCS8
+	if !c.key.private && c.key.ec && c.key.format != kmipkit.KeyFormatTypePKCS8 {
+		returned = kmipkit.KeyFormatTypeTransparentECPublicKey
+	}
+	return s.objGetIsKey(id, returned, 0, c.key.private, key)
 }
 
 // objFetchChecks runs the checks "Get and Export asking for the format" of a
@@ -1842,7 +1846,7 @@ func objECFormats(s *session) {
 			"Register (EC P-256 public key, SubjectPublicKeyInfo as PKCS#8); Get (PKCS#8)"},
 			objDERSPKI},
 		{objFormatCase{"EC Public Key: X.509", true, false, kmipkit.KeyFormatTypeX509,
-			"Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)"},
+			"Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (Transparent EC Public Key)"},
 			objDERSPKI},
 	})
 
@@ -1969,7 +1973,8 @@ func objVerifyWithCertificate(s *session) bool {
 	if !s.localOK(ok) {
 		return false
 	}
-	id, ok := s.register(objCertificateObject(der), nil)
+	id, ok := s.register(objCertificateObject(der), kmipkit.NewAttributes().
+		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskVerify)))
 	if !ok {
 		return false
 	}
@@ -2020,7 +2025,8 @@ func objOtherFormats(s *session) {
 	// Verifying with the registered certificate shows the server reads the
 	// key inside an X.509 certificate.
 	s.check(a, "Certificate: X.509", "Signature Verify with a registered certificate",
-		"Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) "+
+		"Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "+
+			"Signature Verify (PKCS#1 v1.5, SHA-256) "+
 			"with the certificate's identifier",
 		objVerifyWithCertificate)
 }

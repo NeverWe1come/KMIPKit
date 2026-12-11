@@ -85,6 +85,11 @@ const char *items_line(session *s, item_array items);
 kmip_item *make_name(const char *name);
 /* A Link attribute of `link_type` to the object `linked`. */
 kmip_item *make_link(session *s, uint32_t link_type, const char *linked);
+/* The tag of the attribute that holds a link of this type, and the attribute:
+ * 2.x has one Link with its type inside (make_link); 3.0, an attribute for
+ * each type. */
+uint32_t link_tag(session *s, uint32_t link_type);
+kmip_item *make_link_attribute(session *s, uint32_t link_type, const char *linked);
 /* An Attribute Reference to a standard attribute. */
 kmip_item *make_reference(uint32_t attribute_tag);
 /* A key block whose key material is a byte string in `format`. `algorithm`

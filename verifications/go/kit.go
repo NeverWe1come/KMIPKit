@@ -83,11 +83,34 @@ func itemsContain(items []*kmipkit.Item, item *kmipkit.Item) bool {
 	return false
 }
 
+// nameText is the text of a Name. KMIP 3.0 made a Text String of what is in
+// 2.x a structure with the text and its type (makeName builds the structure,
+// and the library writes it as the version has it): the same name is read
+// back in either form.
+func nameText(item *kmipkit.Item) (string, bool) {
+	if item.Tag != kmipkit.TagName {
+		return "", false
+	}
+	if text, ok := item.AsText(); ok {
+		return text, true
+	}
+	if childEnumeration(item, kmipkit.TagNameType) != uint32(kmipkit.NameTypeUninterpretedTextString) {
+		return "", false
+	}
+	return item.Child(kmipkit.TagNameValue).AsText()
+}
+
 // itemEqual reports whether two items are the same: tag, type and value,
-// all the way down. Two items are the same if they are written the same.
+// all the way down, or the same Name in the form of two versions (nameText).
+// Two items are the same if they are written the same.
 func itemEqual(a, b *kmipkit.Item) bool {
 	if a == nil || b == nil {
 		return a == b
+	}
+	if name, ok := nameText(a); ok {
+		if other, ok := nameText(b); ok {
+			return name == other
+		}
 	}
 	first, err := kmipkit.Encode(a, kmipkit.EncodingTTLV)
 	if err != nil {
@@ -185,6 +208,37 @@ func (s *session) makeLink(linkType kmipkit.LinkType, linked string) *kmipkit.It
 	return kmipkit.Structure(kmipkit.TagLink,
 		kmipkit.Enumeration(kmipkit.TagLinkType, linkType),
 		s.uniqueIdentifier(kmipkit.TagLinkedObjectIdentifier, linked))
+}
+
+// linkTag is the tag of the attribute that holds a link of this type: 2.x has
+// one Link with its type inside; 3.0, an attribute for each type.
+func (s *session) linkTag(linkType kmipkit.LinkType) kmipkit.Tag {
+	if s.version() < kmipkit.Version30 {
+		return kmipkit.TagLink
+	}
+	switch linkType {
+	case kmipkit.LinkTypeCertificateLink:
+		return kmipkit.TagCertificateLink
+	case kmipkit.LinkTypePrivateKeyLink:
+		return kmipkit.TagPrivateKeyLink
+	case kmipkit.LinkTypePublicKeyLink:
+		return kmipkit.TagPublicKeyLink
+	case kmipkit.LinkTypeReplacedObjectLink:
+		return kmipkit.TagReplacedObjectLink
+	case kmipkit.LinkTypeReplacementObjectLink:
+		return kmipkit.TagReplacementObjectLink
+	}
+	return kmipkit.TagLink
+}
+
+// makeLinkAttribute is the attribute that says linked is linked so, as the
+// version has it (linkTag).
+func (s *session) makeLinkAttribute(linkType kmipkit.LinkType, linked string) *kmipkit.Item {
+	tag := s.linkTag(linkType)
+	if tag == kmipkit.TagLink {
+		return s.makeLink(linkType, linked)
+	}
+	return kmipkit.Reference(tag, linked)
 }
 
 // makeReference is an Attribute Reference to a standard attribute.

@@ -14,6 +14,7 @@ import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.LocateRequest;
 import io.github.kmipkit.LocateResponse;
 import io.github.kmipkit.QueryRequest;
@@ -32,6 +33,7 @@ import io.github.kmipkit.spec.UniqueIdentifier;
 import io.github.kmipkit.verify.Area;
 import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Kit;
+import io.github.kmipkit.verify.Outcome;
 import io.github.kmipkit.verify.Session;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -238,6 +240,11 @@ public final class Messages {
      * out.
      */
     private static void idPlaceholder(Session s, boolean omitted) throws Fail {
+        // 2.x reads a request without it as the ID Placeholder; in 3.0 the
+        // placeholder is always written.
+        if (omitted && s.version() == KmipVersion.V3_0) {
+            throw new Fail(Outcome.notInVersion("KMIP 3.0 requires the Unique Identifier"));
+        }
         String name = s.name();
         try (Batch batch = s.client().batch()) {
             Id placeholder = omitted ? null : Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER);

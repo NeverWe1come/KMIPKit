@@ -6,9 +6,9 @@ use kmipkit::protocol::Identifier;
 use kmipkit::spec::{
     AsynchronousIndicator, BatchErrorContinuationOption, QueryFunction, ResultStatus,
 };
-use kmipkit::{Error, codec};
+use kmipkit::{Error, Version, codec};
 
-use crate::harness::{Area, Fail, Session, ensure};
+use crate::harness::{Area, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 
 const AREA: Area = Area::Message;
@@ -79,6 +79,13 @@ fn batches(s: &mut Session) {
             variant,
             "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
             |s| {
+                // 2.x reads a request without it as the ID Placeholder; in
+                // 3.0 the placeholder is always written.
+                if omitted && s.version() >= Version::V3_0 {
+                    return Err(Fail(Outcome::NotInVersion(
+                        "KMIP 3.0 requires the Unique Identifier".into(),
+                    )));
+                }
                 let name = s.name();
                 let client = s.client()?;
                 let create = client

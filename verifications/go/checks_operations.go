@@ -1254,7 +1254,7 @@ func signatureVerifyPSS(s *session) bool {
 		return false
 	}
 	object := makeKey(kmipkit.TagPublicKey,
-		makeKeyBlock(kmipkit.KeyFormatTypePKCS8, spki, kmipkit.CryptographicAlgorithmRSA, 2048))
+		makeKeyBlock(kmipkit.KeyFormatTypeX509, spki, kmipkit.CryptographicAlgorithmRSA, 2048))
 	publicID, ok := s.register(object,
 		kitKeyAttributes(kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.CryptographicUsageMaskVerify))
 	if !ok || !s.activate(publicID) {
@@ -1400,7 +1400,7 @@ func cryptography(s *session) {
 		signPSS)
 	s.also(areaBaseObject, "Signature Data")
 	s.check(areaOperation, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
-		"Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "+
+		"Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature "+
 			"Verify (valid, then altered data)",
 		signatureVerifyPSS)
 
@@ -1618,11 +1618,11 @@ func (s *session) registerPassword(password []byte) (string, bool) {
 // expectLink fails unless the object from has a Link of linkType to the
 // object to.
 func (s *session) expectLink(from string, linkType kmipkit.LinkType, to string) bool {
-	links, ok := s.attributes(from, kmipkit.TagLink)
+	links, ok := s.attributes(from, s.linkTag(linkType))
 	if !ok {
 		return false
 	}
-	wanted := s.makeLink(linkType, to)
+	wanted := s.makeLinkAttribute(linkType, to)
 	return s.ensure(itemsContain(links, wanted), "%s has no %s to %s; its links: %s", from,
 		enumName(kmipkit.TagLinkType, uint32(linkType)), to, itemsLine(links))
 }
@@ -1796,7 +1796,7 @@ func certifyRequest(s *session) bool {
 	if !s.localOK(ok) {
 		return false
 	}
-	attributes := kmipkit.NewAttributes().Add(s.makeLink(kmipkit.LinkTypePrivateKeyLink, issuerPrivate))
+	attributes := kmipkit.NewAttributes().Add(s.makeLinkAttribute(kmipkit.LinkTypePrivateKeyLink, issuerPrivate))
 	certificate, ok := s.certify("Certify a certificate request", "", kmipkit.CertificateRequestTypePKCS10,
 		request, attributes)
 	if !ok {
