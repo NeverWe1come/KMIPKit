@@ -289,9 +289,13 @@ class OriginAndLogsTest {
         }
     }
 
+    /** java.util.logging holds a logger weakly: without this, its handler may go with it. */
+    private static Logger kept;
+
     /** A handler of java.util.logging for one line, and no more. */
     private static void onTheFirstLine(Runnable what) {
         Logger logger = Logger.getLogger(Logs.LOGGER);
+        kept = logger;
         logger.setLevel(Level.ALL);
         logger.setUseParentHandlers(false);
         AtomicBoolean done = new AtomicBoolean();
