@@ -33,7 +33,8 @@ says so, and the heading of the release gives the new number.
 - The library's logs, off by default: `kmip_log_set(level, function,
   context)` gives each line to a function of the program, or to the
   standard error with a null function; `kmip_log_level()` says the level in
-  force. Without changing the program, `KMIPKIT_LOG=debug` writes them to
+  force. It never waits for the function it sets, and can be called from
+  inside one. Without changing the program, `KMIPKIT_LOG=debug` writes them to
   the standard error, or to the file of `KMIPKIT_LOG_FILE`. The
   asynchronous pool logs its TLS and HTTPS as a client does. They never
   carry a key, a password or data
@@ -66,6 +67,10 @@ says so, and the heading of the release gives the new number.
   and after.
 - The library's own words are ASCII everywhere: a duration in a trace's
   text or a message is written `226.454us`, where it was `226.454µs`.
+- A message, a hint and a detail are one line each, whatever the server
+  said: a control character in it is written as an escape (`\n`).
+- In the events of a trace, only the hint is rewritten with the names of C:
+  the server's words are as they came.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`.
 - The format of a profile file is settled: a file with `format: 1` will be

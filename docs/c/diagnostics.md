@@ -359,11 +359,15 @@ case. A value that is not one leaves the logs off and says so in one line
 on the standard error. The file is appended to, never truncated, and made
 readable by its owner only (mode 0600 on Unix); if it cannot be opened,
 the lines go to the standard error, and one line says why.
+`kmip_abi_version` and `kmip_library_version` do not read the environment;
+every other function does, the first time.
 
 **From the program**, with `kmip_log_set`: the level (`KMIP_LOG_OFF` to
 `KMIP_LOG_TRACE`), and a `kmip_log_function` that receives each line, or
 null for the standard error. What the program says wins over the
-environment; `kmip_log_level` says the level in force.
+environment, and if `kmip_log_set` is called before anything else the
+environment is not read: its file is not opened. `kmip_log_level` says the
+level in force.
 
 ```c
 static void to_my_log(void *context, uint32_t level, const char *target, const char *text)
@@ -388,10 +392,19 @@ static void logs_off(void)
 
 The rules of the function: it is called from any thread, also from
 several at once, so what it writes to is protected; it must return; its
-texts are lent for the call only. When `kmip_log_set` returns, the
-function given before is no longer called and no call of it is still
-running, so its `context` can be freed. A line the function itself makes
-the library write is dropped, not sent back to it.
+texts are lent for the call only. A line the function itself makes the
+library write is dropped, not sent back to it. `kmip_log_set` does not call
+it: its first line is of what the library does next.
+
+**When `context` can be freed:**
+
+| `kmip_log_set` is called | What it waits for | The `context` given before |
+|---|---|---|
+| From outside the function | The calls of the functions it replaces, and of those replaced from inside. Never those of the function it sets. | Can be freed when it returns. |
+| From inside the function, by one thread or by several at once | Nothing. | Is not given to a new call, but calls of other threads, and this one, may still be using it: it can be freed once a later `kmip_log_set`, called from outside, returns. |
+
+As it waits for calls of the function, do not call it holding a lock the
+function takes.
 
 | Constant | `KMIPKIT_LOG` | What it adds |
 |---|---|---|
@@ -417,7 +430,7 @@ client, as events it can read field by field; the logs are the
 library's, for all of it, as lines for a person.
 `tests/c/logs.c` checks the logs from C, from the environment and from
 code, from several threads, at each level, and that no secret reaches
-them.
+them; `tests/logs.rs`, the rules above.
 
 ## Which library is loaded
 

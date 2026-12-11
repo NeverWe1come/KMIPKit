@@ -449,11 +449,21 @@ unsafe impl Sync for Tracer {}
 
 impl Tracer {
     fn tell(&self, event: &Event) {
-        // What the library says names Rust's functions: a C program knows
-        // the header's.
-        let text = memory::c_string(&crate::status::in_c(&event.to_string()));
-        let optional =
-            |text: Option<&str>| text.map(|text| memory::c_string(&crate::status::in_c(text)));
+        // A hint names Rust's functions: a C program knows the header's. The
+        // rest is as it is: it may be the server's words.
+        let in_c = match event {
+            Event::Failed {
+                error,
+                hint: Some(hint),
+            } => Some(Event::Failed {
+                error: error.clone(),
+                hint: Some(crate::status::in_c(hint)),
+            }),
+            _ => None,
+        };
+        let event = in_c.as_ref().unwrap_or(event);
+        let text = memory::c_string(&event.to_string());
+        let optional = |text: Option<&str>| text.map(memory::c_string);
         let pointer = |text: &Option<CString>| text.as_ref().map_or(ptr::null(), |t| t.as_ptr());
         let (mut message, mut host, mut error, mut hint) = (None, None, None, None);
         let mut told = kmip_event {
@@ -2126,7 +2136,7 @@ mod tests {
             user: ptr::null_mut(),
         };
         tracer.tell(&Event::Failed {
-            error: "connection failed: unexpected end of file".into(),
+            error: "KMIP server: request refused: \"`Client::poll`?\"".into(),
             hint: Some("is it HTTPS? use `ClientBuilder::https`".into()),
         });
         let told = TOLD.lock().unwrap();
@@ -2135,5 +2145,9 @@ mod tests {
             assert!(!text.contains("ClientBuilder"), "{text}");
         }
         assert!(told[1].contains("kmip_options.https"), "{}", told[1]);
+        assert!(
+            told[0].contains("\"`Client::poll`?\""),
+            "the server's words"
+        );
     }
 }

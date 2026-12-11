@@ -10,13 +10,13 @@
 
 use std::cell::Cell;
 use std::ffi::{CString, c_char, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, Once};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once};
 
 use kmipkit::logging::{self, LevelFilter};
 use log::{Level, Log, Metadata, Record};
 
-use crate::status::{Failure, guard, guard_value, kmip_status};
+use crate::status::{Failure, guard_logs, guard_value, kmip_status};
 
 /// What the environment says of the logs and how a line is written: the
 /// same code as that of the programs `kmipkit-probe` and `kmipkit-verify`.
@@ -47,65 +47,115 @@ pub const KMIP_LOG_TRACE: u32 = 5;
 /// with it, the level of the line (`KMIP_LOG_ERROR` to `KMIP_LOG_TRACE`),
 /// its target (`"kmipkit::client"`...) and its text, both lent for the call
 /// only. It may be called from any thread, also from several at once, and
-/// must return: it must not unwind into the library.
+/// must return: it must not unwind into the library. `kmip_log_set` says
+/// until when `context` is used.
 pub type kmip_log_function =
     Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char)>;
 
 /// Where the lines go.
 #[derive(Clone)]
 enum Sink {
-    Function {
-        function: unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char),
-        /// The caller's pointer, as a number: it is only given back.
-        context: usize,
-    },
+    Function(Arc<Function>),
     /// The standard error, or the file `KMIPKIT_LOG_FILE` names.
     Output(Output),
 }
 
-/// What comes before the hint in the line of a failure (`Hint` of
+/// A function of the program, as one `kmip_log_set` gave it: given again,
+/// even the same, it is another.
+struct Function {
+    call: unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char),
+    /// The caller's pointer, as a number: it is only given back.
+    context: usize,
+    /// How many calls of it are running. Changed only with [`STATE`] held.
+    running: AtomicUsize,
+}
+
+/// What comes before the hint in the line of a failure (`Failure` of
 /// `crates/kmipkit/src/logging.rs`); the bindings look for it too.
 const HINT: &str = "; hint: ";
-
-impl Sink {
-    /// Where the lines go, for the line that says so.
-    fn describe(&self) -> &'static str {
-        match self {
-            Sink::Function { .. } => "the program's function",
-            Sink::Output(output) => output.describe(),
-        }
-    }
-}
 
 struct State {
     level: LevelFilter,
     sink: Sink,
-    /// How many lines are being given to a function right now.
-    in_flight: usize,
+    /// The functions set before the one set now that still have calls
+    /// running: none is called again, and each leaves with its last call.
+    replaced: Vec<Arc<Function>>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     level: LevelFilter::Off,
     sink: Sink::Output(Output::Stderr),
-    in_flight: 0,
+    replaced: Vec::new(),
 });
 
-/// Signalled when a line given to a function returns.
+/// Signalled when the last call of a function that was replaced returns.
 static RETURNED: Condvar = Condvar::new();
 
 thread_local! {
-    /// Whether this thread is in the function lines are given to: a line
-    /// it logs then is dropped, and `kmip_log_set` from it does not wait
-    /// for itself.
+    /// Whether this thread is in a function lines are given to: a line it
+    /// logs then is dropped, and `kmip_log_set` from it waits for nobody.
     static IN_FUNCTION: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The state, for a moment. No function of the program is called while it is
+/// held.
 fn state() -> MutexGuard<'static, State> {
-    // The state is a level and a destination: consistent even if a thread
+    // The state is a level and destinations: consistent even if a thread
     // panicked while holding it.
     STATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A call of a function of the program, running while this lives: it counts
+/// until it is dropped, also by a panic.
+struct Running(Arc<Function>);
+
+impl Running {
+    /// Counts a call of `function`, which is the one set in the state held.
+    fn new(_held: &MutexGuard<'static, State>, function: &Arc<Function>) -> Running {
+        function.running.fetch_add(1, Ordering::Relaxed);
+        Running(Arc::clone(function))
+    }
+
+    fn call(&self, level: u32, target: &CString, text: &CString) {
+        let context = self.0.context as *mut c_void;
+        let _inside = Inside::enter();
+        // SAFETY: the function and its context are what the caller gave
+        // `kmip_log_set`, which says until when they stay valid: at least
+        // while a call is counted. The texts live for the call.
+        unsafe { (self.0.call)(context, level, target.as_ptr(), text.as_ptr()) };
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let mut state = state();
+        if self.0.running.fetch_sub(1, Ordering::Relaxed) > 1 {
+            return;
+        }
+        let before = state.replaced.len();
+        state.replaced.retain(|other| !Arc::ptr_eq(other, &self.0));
+        if state.replaced.len() < before {
+            RETURNED.notify_all();
+        }
+    }
+}
+
+/// This thread is in a function of the program while this lives.
+struct Inside;
+
+impl Inside {
+    fn enter() -> Inside {
+        IN_FUNCTION.with(|inside| inside.set(true));
+        Inside
+    }
+}
+
+impl Drop for Inside {
+    fn drop(&mut self) {
+        IN_FUNCTION.with(|inside| inside.set(false));
+    }
 }
 
 struct Logger;
@@ -113,55 +163,43 @@ struct Logger;
 static LOGGER: Logger = Logger;
 
 impl Log for Logger {
+    /// Only the library's lines: those of a crate it uses are not written by
+    /// the rules of `kmipkit::logging`, above all that of the secrets.
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.level() <= log::max_level()
+        metadata.level() <= log::max_level() && metadata.target().starts_with("kmipkit::")
     }
 
     fn log(&self, record: &Record<'_>) {
         if !self.enabled(record.metadata()) || IN_FUNCTION.with(Cell::get) {
             return;
         }
-        let sink = {
-            let mut state = state();
-            if record.level() > state.level {
-                return;
-            }
-            if matches!(state.sink, Sink::Function { .. }) {
-                state.in_flight += 1;
-            }
-            state.sink.clone()
-        };
+        // Everything that is made for the line is made before the function
+        // is taken, so that what is left is to call it.
         let text = record.args().to_string();
         // The hint at the end of a failure names what a C program knows, as
         // an error's does. Nothing else is touched: the rest may be the
-        // server's words.
-        let text = match text.rsplit_once(HINT) {
-            Some((failure, hint)) if record.level() == log::Level::Error => {
+        // server's words, which never have what comes before a hint
+        // (`logging::Failure` of the library).
+        let text = match text.split_once(HINT) {
+            Some((failure, hint)) if record.level() == Level::Error => {
                 format!("{failure}{HINT}{}", crate::status::in_c(hint))
             }
             _ => text,
         };
-        match sink {
-            Sink::Function { function, context } => {
-                let target = c_text(record.target());
-                let text = c_text(&text);
-                IN_FUNCTION.with(|inside| inside.set(true));
-                // SAFETY: the function and its context are what the caller
-                // gave `kmip_log_set`, which says they stay valid until it
-                // is called again; the texts live for the call.
-                unsafe {
-                    function(
-                        context as *mut c_void,
-                        level_number(record.level()),
-                        target.as_ptr(),
-                        text.as_ptr(),
-                    )
-                };
-                IN_FUNCTION.with(|inside| inside.set(false));
-                state().in_flight -= 1;
-                RETURNED.notify_all();
+        let (target, line) = (c_text(record.target()), c_text(&text));
+        let function = {
+            let state = state();
+            if record.level() > state.level {
+                return;
             }
-            Sink::Output(output) => output.write(record, &text),
+            match &state.sink {
+                Sink::Function(function) => Ok(Running::new(&state, function)),
+                Sink::Output(output) => Err(output.clone()),
+            }
+        };
+        match function {
+            Ok(running) => running.call(level_number(record.level()), &target, &line),
+            Err(output) => output.write(record, &text),
         }
     }
 
@@ -198,43 +236,71 @@ fn level_filter(level: u32) -> Option<LevelFilter> {
 /// Whether this crate's logger is the one of the process.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
-/// Sets the level and where the lines go, and waits for every line still
-/// being given to the function set before, but one this thread is giving.
+/// Sets the level and where the lines go. Then, unless this thread is in a
+/// function of the program, waits for the calls still running of every
+/// function replaced, now or before: not for those of the one set now, or
+/// set meanwhile, which may never be none.
 fn configure(level: LevelFilter, sink: Sink) {
     let mut state = state();
     state.level = level;
-    state.sink = sink;
     // Another program's logger is that program's to set.
     if INSTALLED.load(Ordering::SeqCst) {
         log::set_max_level(level);
     }
-    let own = usize::from(IN_FUNCTION.with(Cell::get));
-    while state.in_flight > own {
+    if let Sink::Function(function) = std::mem::replace(&mut state.sink, sink)
+        && function.running.load(Ordering::Relaxed) > 0
+    {
+        state.replaced.push(function);
+    }
+    // Two threads in functions of the program that waited here for each
+    // other would never go on.
+    if IN_FUNCTION.with(Cell::get) {
+        return;
+    }
+    let replaced = state.replaced.clone();
+    while replaced
+        .iter()
+        .any(|function| function.running.load(Ordering::Relaxed) > 0)
+    {
         state = RETURNED
             .wait(state)
             .unwrap_or_else(|poisoned| poisoned.into_inner());
     }
 }
 
-/// Installs the logger and reads the environment, once: what every
-/// function of the ABI does first (`status::guard` and its kin).
+/// Installs the logger and reads the environment, once: what every function
+/// of the ABI does first (`status::guard` and its kin) but those that only
+/// give the version (`status::guard_version`), which a binding calls before
+/// its program can say anything.
 pub(crate) fn init() {
-    static ONCE: Once = Once::new();
-    // Nothing here may unwind into C.
-    let _ = std::panic::catch_unwind(|| ONCE.call_once(install));
+    start(true);
 }
 
-fn install() {
-    {
-        // Another logger set first (a Rust program that links this crate
-        // and has its own): the lines go to it, and this one has none.
-        if log::set_logger(&LOGGER).is_err() {
-            return;
-        }
-        INSTALLED.store(true, Ordering::SeqCst);
-        log::set_max_level(LevelFilter::Off);
-        from_environment();
-    }
+/// Installs the logger without reading the environment, then or later, if
+/// nothing has read it yet: what `kmip_log_set` does first, so that no file
+/// of the environment's is opened nor line written if the program speaks
+/// first.
+pub(crate) fn init_by_program() {
+    start(false);
+}
+
+fn start(environment: bool) {
+    static ONCE: Once = Once::new();
+    // Nothing here may unwind into C.
+    let _ = std::panic::catch_unwind(|| {
+        ONCE.call_once(|| {
+            // Another logger set first (a Rust program that links this crate
+            // and has its own): the lines go to it, and this one has none.
+            if log::set_logger(&LOGGER).is_err() {
+                return;
+            }
+            INSTALLED.store(true, Ordering::SeqCst);
+            log::set_max_level(LevelFilter::Off);
+            if environment {
+                from_environment();
+            }
+        });
+    });
 }
 
 /// What `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` say ([`environment::read`]).
@@ -254,17 +320,29 @@ fn from_environment() {
 /// is off.
 ///
 /// What a program says here wins over the environment (`KMIPKIT_LOG`,
-/// `KMIPKIT_LOG_FILE`), which the library reads once, when it is first
-/// used. The logs are for developing and diagnosing a program; one in
-/// production leaves them off. They never carry a secret (keys, passwords,
-/// the data of cryptographic operations), but they do carry host names,
-/// object identifiers and names.
+/// `KMIPKIT_LOG_FILE`), which the library reads once, when it is first used
+/// (asking its version does not count): a program that calls this first has
+/// nothing of the environment's. The logs are for developing and diagnosing
+/// a program; one in production leaves them off. They never carry a secret
+/// (keys, passwords, the data of cryptographic operations), but they do
+/// carry host names, object identifiers and names.
 ///
-/// `function` may be called from any thread, also from several at once,
-/// and must return. When this returns, the function given before is no
-/// longer called, and no call of it is still running (but one of this very
-/// thread, if `kmip_log_set` is called from it): its `context` can then be
-/// freed. A line the function itself makes the library log is dropped.
+/// `function` may be called from any thread, also from several at once, and
+/// must return. The library holds no lock of its own during a call. It is not
+/// called by `kmip_log_set` itself: its first line is of what the library
+/// does next. A line the function itself makes the library log is dropped.
+///
+/// **When `context` can be freed.** When this returns, the functions given
+/// before are called no more and none of their calls is still running, so
+/// their contexts can be freed. It waits for those calls, so the caller holds
+/// no lock that `function` takes; it does not wait for calls of the function
+/// it sets.
+///
+/// Called from inside `function`, also by several threads at once, it changes
+/// the logs the same, but waits for nobody: the functions given before are
+/// not called again, and calls of them may still be running, this one among
+/// them. Their contexts can be freed once a later `kmip_log_set`, called from
+/// outside, returns.
 ///
 /// Returns `KMIP_STATUS_INVALID_ARGUMENT` for a level that is not one of
 /// the six, and changes nothing then.
@@ -274,24 +352,29 @@ pub unsafe extern "C" fn kmip_log_set(
     function: kmip_log_function,
     context: *mut c_void,
 ) -> kmip_status {
-    guard(std::ptr::null_mut(), || {
+    guard_logs(level_filter(level).is_some(), || {
         let level = level_filter(level).ok_or_else(|| {
             Failure::argument("the level of the logs is not one of KMIP_LOG_OFF to KMIP_LOG_TRACE")
         })?;
-        let sink = match function {
-            Some(function) => Sink::Function {
-                function,
-                context: context as usize,
-            },
-            None => Sink::Output(Output::Stderr),
-        };
-        let to = sink.describe();
-        configure(level, sink);
-        log::info!(
-            target: logging::FFI,
-            "conn=- call=- logs at {}, set by the program, to {to}",
-            level.as_str().to_lowercase()
-        );
+        match function {
+            Some(call) => configure(
+                level,
+                Sink::Function(Arc::new(Function {
+                    call,
+                    context: context as usize,
+                    running: AtomicUsize::new(0),
+                })),
+            ),
+            None => {
+                configure(level, Sink::Output(Output::Stderr));
+                log::info!(
+                    target: logging::FFI,
+                    "conn=- call=- logs at {}, set by the program, to {}",
+                    level.as_str().to_lowercase(),
+                    Output::Stderr.describe()
+                );
+            }
+        }
         Ok(())
     })
 }

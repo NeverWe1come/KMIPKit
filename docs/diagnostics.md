@@ -71,8 +71,12 @@ what a program decides by, and the two prefixes are kept.
 
 The library's own words are ASCII, in a message, a hint, a detail, a trace
 and a line of its logs, so that any console shows them; `cargo xtask check`
-holds it. What the server, the system or the program said is there as it
-came, in UTF-8.
+holds it. What the server, the system or the program said is there in
+UTF-8, and cannot pass for the library's: a control character in it (a line
+feed above all) and U+2028 and U+2029 are written as an escape (`\n`,
+`\u{1b}`), so a message, a hint, a detail and a line of the logs are one
+line each, whatever the server sends. Only the field that holds the server's
+*Result Message* alone (`result_message`) gives it untouched.
 
 ## Error kinds
 
@@ -319,6 +323,12 @@ ERROR kmipkit::client: conn=1 call=3 call failed (server error, SERVER): KMIP se
 time in UTC before each line that goes to the standard error or a file:
 `2026-12-10T21:21:54.361Z ERROR kmipkit::client: conn=1 call=3 ...`.)
 
+**One line is one line**, but for the messages at `trace`, which are written
+as a trace writes them. In an `error` line, what follows the first
+`; hint: ` is the library's hint: those characters in the server's words are
+escaped (`; hint\u{3a} `). Each language writes the hint with its own names,
+and nothing else of the line.
+
 **Turning them on.** From the program, or without touching it:
 
 | Language | From the program | Without changing it |
@@ -332,11 +342,25 @@ time in UTC before each line that goes to the standard error or a file:
 
 `KMIPKIT_LOG` takes `off`, `error`, `warn`, `info`, `debug` or `trace`,
 in any case. The native library reads it, and `KMIPKIT_LOG_FILE`, once,
-when it is first used (the two programs, when they start), and writes to the standard error or appends to the
-file, which it creates readable by its owner only. A value that is not a
-level leaves the logs off and says so in one line on the standard error
-(in Java's property, it leaves them as the variable says).
-**What the program sets wins** over the environment.
+when it is first used (asking its version does not count; the two programs,
+when they start), and writes to the standard error or appends to the file,
+which it creates readable by its owner only. A value that is not a level
+leaves the logs off and says so in one line on the standard error (in
+Java's property, it leaves them as the variable says).
+**What the program sets wins** over the environment, and if it is the first
+thing the program does, the environment is not read at all: its file is not
+opened, and no line is written but where the program said.
+
+**Turning them off or changing them.** When the call returns, no line is
+being written any more for what was set before: a line in flight goes to the
+logger it was for, and its call is waited for. So the call is not made
+holding a lock the logger needs. A logger may itself turn the logs off or
+change them while it is given a line, also when several threads do it at
+once: the change is made, and the lines other threads are writing are not
+waited for. The library holds no lock of its own while it calls a function
+of the program: a logger, a trace, a transport, a handler, the progress of
+a probe. At the end of the process the logs of Java and Python end before
+the language does, and cannot be turned on again; C and Go need nothing.
 
 **What a line never carries**: keys, passwords, plaintext, ciphertext, or
 any other Byte String or Big Integer; the messages are written as a trace

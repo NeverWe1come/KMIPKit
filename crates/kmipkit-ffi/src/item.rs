@@ -13,7 +13,7 @@ use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 
 use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_list};
 use crate::status::{
-    Failure, guard, guard_pointer, guard_value, guard_void, kmip_error, kmip_status,
+    Failure, guard, guard_pointer, guard_value, guard_version, guard_void, kmip_error, kmip_status,
 };
 
 /// An item of a message: a value with its tag, or a structure of items.
@@ -780,14 +780,14 @@ pub const KMIP_ABI_VERSION: u32 = 1;
 /// against a header with another number must not use it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_abi_version() -> u32 {
-    guard_value(0, || KMIP_ABI_VERSION)
+    guard_version(0, || KMIP_ABI_VERSION)
 }
 
 /// The version of the library (`"0.2.0"`), for information: which release
 /// it is. Whether a program can use it is `kmip_abi_version()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
-    guard_value(std::ptr::null(), || {
+    guard_version(std::ptr::null(), || {
         memory::static_text(env!("CARGO_PKG_VERSION"))
     })
 }

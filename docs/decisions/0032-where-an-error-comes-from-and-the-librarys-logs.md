@@ -132,6 +132,32 @@ answer was read past what KMIP defines.
   the same source (`crates/kmipkit-probe/src/logs/`, which the C library
   and the verification include). The crate `kmipkit` does not offer that
   logger: which one to use is the program's choice.
+- **What the program says comes first.** If `kmip_log_set` is called before
+  anything else, the environment is never read: no file of its is opened and
+  no line written where the program did not say. `kmip_abi_version` and
+  `kmip_library_version` do not count as a first use, since every binding
+  calls them when it loads, before its program can say anything.
+- **`kmip_log_set` never hangs, and never calls the function it sets.** It
+  waits for the calls of the functions it replaces, whose contexts can then
+  be freed, and for nothing else: not for the new one, which may never be
+  quiet. Called from inside a function, by one thread or several, it makes
+  the change and waits for nobody; the contexts then wait for the next call
+  from outside. Refusing it there was the alternative: a logger that ends
+  the logs when its disk is full would have had no way to. The line that
+  says at what level the logs are is written only where no function gets it
+  (the standard error): a program that sets a function while it holds the
+  lock of its log would otherwise wait for itself.
+- **No function of the program is called with a lock held**: a logger, a
+  trace, a transport, the progress of a probe.
+- **A text is one line, and the server cannot write the library's.** Every
+  message, hint, detail, reason of a `transport::Error` and line of the logs
+  (but a message at `trace`) has the control characters of whatever it
+  quotes escaped. In the line of a failure the first `; hint: ` is the
+  library's: a binding translates what follows it, and only that.
+- **The reasons of `transport::Error` keep their shape**: one line with
+  everything, OpenSSL's errors included, as before. The client's error is
+  what gives the message and the detail apart; a separate field in the
+  variants would have broken the programs that match them.
 - **Logs and the trace are two things.** A trace is the program's, for
   one client, as events it reads field by field; the logs are the
   library's, for all of it, as lines for a person. Neither replaces the

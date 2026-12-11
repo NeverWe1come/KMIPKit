@@ -610,7 +610,8 @@ const char *kmip_status_name(kmip_status status);
  * with it, the level of the line (`KMIP_LOG_ERROR` to `KMIP_LOG_TRACE`),
  * its target (`"kmipkit::client"`...) and its text, both lent for the call
  * only. It may be called from any thread, also from several at once, and
- * must return: it must not unwind into the library.
+ * must return: it must not unwind into the library. `kmip_log_set` says
+ * until when `context` is used.
  */
 typedef void (*kmip_log_function)(void *, uint32_t, const char *, const char *);
 
@@ -622,17 +623,29 @@ typedef void (*kmip_log_function)(void *, uint32_t, const char *, const char *);
  * is off.
  *
  * What a program says here wins over the environment (`KMIPKIT_LOG`,
- * `KMIPKIT_LOG_FILE`), which the library reads once, when it is first
- * used. The logs are for developing and diagnosing a program; one in
- * production leaves them off. They never carry a secret (keys, passwords,
- * the data of cryptographic operations), but they do carry host names,
- * object identifiers and names.
+ * `KMIPKIT_LOG_FILE`), which the library reads once, when it is first used
+ * (asking its version does not count): a program that calls this first has
+ * nothing of the environment's. The logs are for developing and diagnosing
+ * a program; one in production leaves them off. They never carry a secret
+ * (keys, passwords, the data of cryptographic operations), but they do
+ * carry host names, object identifiers and names.
  *
- * `function` may be called from any thread, also from several at once,
- * and must return. When this returns, the function given before is no
- * longer called, and no call of it is still running (but one of this very
- * thread, if `kmip_log_set` is called from it): its `context` can then be
- * freed. A line the function itself makes the library log is dropped.
+ * `function` may be called from any thread, also from several at once, and
+ * must return. The library holds no lock of its own during a call. It is not
+ * called by `kmip_log_set` itself: its first line is of what the library
+ * does next. A line the function itself makes the library log is dropped.
+ *
+ * **When `context` can be freed.** When this returns, the functions given
+ * before are called no more and none of their calls is still running, so
+ * their contexts can be freed. It waits for those calls, so the caller holds
+ * no lock that `function` takes; it does not wait for calls of the function
+ * it sets.
+ *
+ * Called from inside `function`, also by several threads at once, it changes
+ * the logs the same, but waits for nobody: the functions given before are
+ * not called again, and calls of them may still be running, this one among
+ * them. Their contexts can be freed once a later `kmip_log_set`, called from
+ * outside, returns.
  *
  * Returns `KMIP_STATUS_INVALID_ARGUMENT` for a level that is not one of
  * the six, and changes nothing then.

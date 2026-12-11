@@ -335,9 +335,16 @@ const PANICKED: &str = "the library panicked: this is a defect, report it";
 /// ready ([`crate::stack`]) and no panic out of it. The body has a frame of
 /// its own, so that nothing large is on the stack before that.
 fn run<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+    run_quietly(|| {
+        crate::logs::init();
+        body()
+    })
+}
+
+/// The same without the logs, which start by reading the environment.
+fn run_quietly<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
     #[inline(never)]
     fn within<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
-        crate::logs::init();
         catch_unwind(AssertUnwindSafe(body))
     }
     crate::stack::ready();
@@ -351,7 +358,29 @@ pub(crate) fn guard(
     error: *mut *mut kmip_error,
     body: impl FnOnce() -> Result<(), Failure>,
 ) -> kmip_status {
-    let details = match run(body) {
+    settle(error, run(body))
+}
+
+/// The same for `kmip_log_set`, whose word, if it is one (`said`), wins over
+/// the environment: if it comes first, the environment is never read.
+pub(crate) fn guard_logs(said: bool, body: impl FnOnce() -> Result<(), Failure>) -> kmip_status {
+    let done = run_quietly(|| {
+        if said {
+            crate::logs::init_by_program();
+        } else {
+            crate::logs::init();
+        }
+        body()
+    });
+    settle(ptr::null_mut(), done)
+}
+
+/// What a function that gives a status does with how its body ended.
+fn settle(
+    error: *mut *mut kmip_error,
+    done: std::thread::Result<Result<(), Failure>>,
+) -> kmip_status {
+    let details = match done {
         Ok(Ok(())) => return KMIP_STATUS_OK,
         Ok(Err(failure)) => failure.into_error(),
         Err(_) => Failure::Panicked.into_error(),
@@ -375,6 +404,13 @@ pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T 
 /// nothing to work on (0, `false`, null, no bytes).
 pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
     run(body).unwrap_or(fallback)
+}
+
+/// The same for a function that gives the version of the library or of its
+/// ABI: what a binding asks when it loads the library, before its program can
+/// say what it wants of the logs. The environment is not read yet.
+pub(crate) fn guard_version<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    run_quietly(body).unwrap_or(fallback)
 }
 
 /// The same for a function that returns nothing (a `_free`, the setters of
@@ -614,7 +650,7 @@ mod tests {
     use std::time::Duration;
 
     /// Every function of the ABI runs inside `catch_unwind`: its body is a
-    /// call of `guard`, `guard_pointer`, `guard_value` or `guard_void`
+    /// call of `guard` or one of its kin (`guard_pointer`, `guard_value`...)
     /// (after `use` lines and comments), or hands everything to another
     /// function that is (`unsafe { kmip_...(...) }`, or `launch` and `ask`
     /// of `aio.rs`, which are). A panic never reaches C, and a function
@@ -624,7 +660,14 @@ mod tests {
     #[test]
     fn every_function_of_the_abi_catches_a_panic() {
         const EXPORTED: &str = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn ";
-        const GUARDS: [&str; 4] = ["guard(", "guard_pointer(", "guard_value(", "guard_void("];
+        const GUARDS: [&str; 6] = [
+            "guard(",
+            "guard_pointer(",
+            "guard_value(",
+            "guard_void(",
+            "guard_version(",
+            "guard_logs(",
+        ];
         const DELEGATES: [&str; 3] = ["unsafe { kmip_", "unsafe { launch(", "unsafe { ask("];
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let (mut functions, mut unguarded) = (0, Vec::new());
