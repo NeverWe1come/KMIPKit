@@ -180,8 +180,9 @@ class Status(IntEnum):
     #: The caller gave something the ABI cannot use: a null pointer where one
     #: is required, text that is not UTF-8, a number that names nothing.
     INVALID_ARGUMENT = 0x64
-    #: A defect of the library: it panicked. Nothing is known about what was
-    #: sent.
+    #: The library could not do its part: it panicked, which is a defect, and
+    #: nothing is known about what was sent; or the system refused it a thread,
+    #: and nothing was sent (`kmip_error_nothing_was_sent`).
     INTERNAL = 0x65
 
 class Origin(IntEnum):

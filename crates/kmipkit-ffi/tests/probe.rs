@@ -178,6 +178,52 @@ fn a_run_stopped_from_another_thread() {
     assert!(state.starts_with("untouched 0 1 Create,Destroy"), "{state}");
 }
 
+/// A stop asked at any moment, of a server slow to accept: nothing is left,
+/// and the result says that the run was stopped.
+#[test]
+fn a_stop_at_any_moment() {
+    let ground = Ground::new("probe-moments", "tests/c/probe.c");
+    for (moment, state) in [
+        ("stop-before", "untouched 0 0"),
+        ("stop-connecting", "untouched 0 0"),
+        ("stop-creating", "untouched 0 0 Create,Destroy"),
+    ] {
+        let scenario = ground.server("slow");
+        let ports = [
+            scenario.server.tls_port.to_string(),
+            scenario.server.https_port.to_string(),
+        ];
+        printed(ground.command().arg(moment).args(ports), 0);
+        let found = scenario.state();
+        assert!(found.starts_with(state), "{moment}: {found}");
+        if moment != "stop-creating" {
+            assert_eq!(found.trim(), state, "{moment}");
+        }
+    }
+}
+
+/// A cleanup reads the fields it says: the others of the run it is about may
+/// point at what the program has freed.
+#[test]
+fn a_cleanup_reads_nothing_else() {
+    let ground = Ground::new("probe-freed", "tests/c/probe.c");
+    let scenario = ground.server("cosmian left");
+    let ports = [
+        scenario.server.tls_port.to_string(),
+        scenario.server.https_port.to_string(),
+    ];
+    printed(ground.command().arg("cleanup-of-freed").args(ports), 0);
+    let state = scenario.state();
+    assert!(state.starts_with("untouched 0 1 "), "{state}");
+}
+
+/// A thread the system does not give is not a mistake of the caller.
+#[test]
+fn no_thread_for_the_probe() {
+    let ground = Ground::new("probe-no-thread", "tests/c/probe.c");
+    printed(ground.command().arg("no-thread"), 0);
+}
+
 /// The example that calls the function: what it prints and writes, and
 /// nothing left, its ledger included.
 #[test]
@@ -249,8 +295,8 @@ fn until_lost(server: &Deviant, child: &mut Child) {
     }
 }
 
-/// Ctrl-C, SIGTERM: the command cleans up and ends with 1. Killed: its
-/// ledger is what `--cleanup` needs.
+/// Ctrl-C, SIGTERM, once or more: the command cleans up and ends with 1.
+/// Killed: its ledger is what `--cleanup` needs.
 #[test]
 fn the_command_is_told_to_end_or_killed() {
     let ground = Ground::new("probe-ended", "examples/kmipkit_probe.c");
@@ -264,10 +310,13 @@ fn the_command_is_told_to_end_or_killed() {
             .spawn()
             .unwrap();
         until_lost(&scenario.server, &mut child);
-        let sent = Command::new("kill")
-            .args([format!("-{signal}"), child.id().to_string()])
-            .status();
-        assert!(sent.unwrap().success());
+        for _ in 0..if signal == "KILL" { 1 } else { 3 } {
+            let sent = Command::new("kill")
+                .args([format!("-{signal}"), child.id().to_string()])
+                .status();
+            assert!(sent.unwrap().success());
+            thread::sleep(Duration::from_millis(50));
+        }
         let output = child.wait_with_output().unwrap();
         if signal == "KILL" {
             assert_eq!(output.status.code(), None);

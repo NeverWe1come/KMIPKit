@@ -22,10 +22,10 @@
 static kmip_probe_stop *stop;
 
 /* Ctrl-C ends the measuring, not the program: the probe then destroys what
- * it made, and says so. A second one ends the program. */
+ * it made, and says so. A second one does not cut that. */
 static void told_to_stop(int number)
 {
-    signal(number, SIG_DFL);
+    signal(number, told_to_stop); /* some systems forget it */
     kmip_probe_stop_now(stop);
 }
 

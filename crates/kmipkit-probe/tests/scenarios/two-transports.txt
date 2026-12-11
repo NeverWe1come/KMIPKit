@@ -2,6 +2,7 @@ server tags-in-hexadecimal,readable-attributes
 transports 1,3
 expect
 exit	0
+stopped	no
 run	ab12cd34
 identity	cosmian	Cosmian KMS		5.30.0
 finding	tag_names	2	hexadecimal		needs hexadecimal	14,15,16,17,18,19,43,44,45,46,47,48	JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#14, #15, #16, #17), hexadecimal works (#14, #16, #18, #19) / JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#43, #44, #45, #46), hexadecimal works (#43, #45, #47, #48)

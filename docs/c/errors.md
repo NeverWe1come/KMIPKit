@@ -52,7 +52,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 12 | `KMIP_STATUS_HTTP` | The HTTPS request was not answered with a KMIP message. | Perhaps. |
 | 13 | `KMIP_STATUS_LISTENER_CLOSED` | `kmip_listener_accept` on a listener that was closed (`kmip_listener_close`, or `kmip_listener_free` from another thread), before or while it waited. Not a failure: the end of accepting. | No. |
 | 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. Every argument is checked before anything is sent, the places for the answer too (a null or `{0}` response, a null `payload` or `results`): `kmip_error_nothing_was_sent` is true, and the server did nothing. |
-| 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program ([what a function returns then](safety.md#what-a-program-can-make-the-library-do)). | Not known. |
+| 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program ([what a function returns then](safety.md#what-a-program-can-make-the-library-do)). Or the system gave no thread for [a probe](probe.md). | Not known; nothing, if there was no thread (`kmip_error_nothing_was_sent`). |
 
 `kmip_status_name` gives the name of a status without its prefix
 (`"TIMEOUT"`), or null for a number that is not one.

@@ -2,6 +2,7 @@ server cosmian
 stop Locate (a Name no object has)
 expect
 exit	1
+stopped	yes
 run	ab12cd34
 problem	the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed
 problem	no profile was written: the run did not finish

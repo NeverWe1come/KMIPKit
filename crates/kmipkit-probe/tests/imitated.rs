@@ -418,7 +418,8 @@ fn a_run_that_is_killed_and_cleaned_up() {
     }
 }
 
-/// SIGTERM: the command cleans up and ends with 1.
+/// SIGTERM, and then more of them and Ctrl-C: the command cleans up, to the
+/// end, and ends with 1.
 #[cfg(unix)]
 #[test]
 fn a_run_that_is_told_to_end() {
@@ -433,11 +434,14 @@ fn a_run_that_is_told_to_end() {
         .spawn()
         .unwrap();
     until_lost(&server, &mut child);
-    let told = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(told.success());
+    for signal in ["-TERM", "-INT", "-TERM"] {
+        let told = Command::new("kill")
+            .args([signal, &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(told.success());
+        thread::sleep(Duration::from_millis(50));
+    }
     let output = child.wait_with_output().unwrap();
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{text}");
@@ -1310,4 +1314,62 @@ fn a_server_without_a_name() {
     assert_eq!(probe.identity.name(), Some("Acme KMS"));
     let profile = probe.profile.unwrap();
     assert!(profile.contains("product: \"Acme KMS\""), "{profile}");
+}
+
+/// A stop asked at any moment, of a server slow to accept: what was asked
+/// for is waited for, nothing more is measured, the key is destroyed, and
+/// the run says that it was stopped.
+#[test]
+fn a_stop_at_any_moment() {
+    let after = Duration::from_millis(100);
+    for (moment, keys) in [
+        ("before", 0),
+        ("connecting", 0),
+        ("creating", 1),
+        ("twice", 1),
+    ] {
+        let (server, mut options, certificates) = started(&[Deviation::Slow]);
+        owned_by_others(&server, &certificates);
+        let before = server.state().live();
+        let asked = server.operations().len();
+        let stop = Arc::new(AtomicBool::new(moment == "before"));
+        options.stop = Some(Arc::clone(&stop));
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let stops = move |stop: &Arc<AtomicBool>, times: u32| {
+            let stop = Arc::clone(stop);
+            thread::spawn(move || {
+                for _ in 0..times {
+                    thread::sleep(after);
+                    stop.store(true, Ordering::SeqCst);
+                }
+            });
+        };
+        if moment == "connecting" {
+            stops(&stop, 1);
+        }
+        let (told_of, stop_at) = (Arc::clone(&told), Arc::clone(&stop));
+        options.progress = Some(Progress::new(move |_, what| {
+            told_of.lock().unwrap().push(what.to_string());
+            if what.starts_with("Create ") && keys == 1 {
+                stops(&stop_at, if moment == "twice" { 8 } else { 1 });
+            }
+        }));
+        let probe = kmipkit_probe::run(&options);
+        assert!(probe.stopped, "{moment}: {}", probe.report);
+        assert_eq!(probe.exit, Exit::Failed, "{moment}");
+        assert_eq!(probe.profile, None, "{moment}");
+        assert_eq!(probe.objects.len(), keys, "{moment}");
+        assert_eq!(server.state().live(), before, "{moment}");
+        let told = told.lock().unwrap();
+        match moment {
+            "before" | "connecting" => {
+                assert_eq!(server.operations().len(), asked, "{moment}");
+                assert!(told.is_empty(), "{moment}: {told:?}");
+            }
+            // Nobody is told of what is not sent.
+            _ => assert!(told.last().unwrap().starts_with("Create "), "{told:?}"),
+        }
+    }
+    let (_server, options, _certificates) = started(&[Deviation::ReadableAttributes]);
+    assert!(!kmipkit_probe::run(&options).stopped);
 }

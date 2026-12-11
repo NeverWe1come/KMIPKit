@@ -473,7 +473,8 @@ Build with the address sanitizer and run again: it says where
 ([the mistakes, and what finds them](memory.md#the-mistakes-and-what-finds-them)).
 
 `KMIP_STATUS_INTERNAL` is the library's defect, not the program's: a
-panic, caught at the boundary. Report it.
+panic, caught at the boundary. Report it. (From a `kmip_probe_*` function it
+may be that the system gave no thread, as its message says.)
 
 ## Still stuck
 

@@ -1,6 +1,7 @@
 server cosmian lose-create
 expect
 exit	0
+stopped	no
 run	ab12cd34
 identity	cosmian	Cosmian KMS		5.30.0
 finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#30, #32, #64, #65), hexadecimal works (#30, #32, #68, #69) / JSON/HTTPS 2.0: standard works; by_name works (#81, #83, #115, #116), hexadecimal works (#81, #83, #119, #120)

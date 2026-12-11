@@ -19,8 +19,9 @@ pub const KMIP_STATUS_OK: u32 = 0;
 /// The caller gave something the ABI cannot use: a null pointer where one
 /// is required, text that is not UTF-8, a number that names nothing.
 pub const KMIP_STATUS_INVALID_ARGUMENT: u32 = 100;
-/// A defect of the library: it panicked. Nothing is known about what was
-/// sent.
+/// The library could not do its part: it panicked, which is a defect, and
+/// nothing is known about what was sent; or the system refused it a thread,
+/// and nothing was sent (`kmip_error_nothing_was_sent`).
 pub const KMIP_STATUS_INTERNAL: u32 = 101;
 
 /// Where an error comes from (`kmip_error_origin`): the library, with no
@@ -73,6 +74,8 @@ pub(crate) enum Failure {
     Hinted(String, String),
     /// The library's answer.
     Library(Error),
+    /// The system refused what the library needs to start: nothing was sent.
+    System(String),
     /// The library panicked: a defect. What `guard` reports for a panic it
     /// catches, for a place that learns of the panic after it was caught.
     Panicked,
@@ -109,6 +112,11 @@ impl Failure {
                 details
             }
             Failure::Library(error) => kmip_error::of(&error),
+            Failure::System(message) => {
+                let mut details = kmip_error::plain(KMIP_STATUS_INTERNAL, &message);
+                details.nothing_was_sent = true;
+                details
+            }
             Failure::Panicked => kmip_error::plain(KMIP_STATUS_INTERNAL, PANICKED),
         }
     }

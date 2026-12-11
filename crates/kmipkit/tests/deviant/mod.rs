@@ -20,6 +20,7 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+use std::time::Duration;
 
 use kmipkit::codec::{Naming, json, xml};
 use kmipkit::protocol::message::{RequestMessage, ResponseHeader, ResponseMessage};
@@ -98,11 +99,18 @@ pub enum Deviation {
     GetRefused,
     /// Does not say the *State* of an object.
     NoStates,
+    /// Takes [`SLOW`] to accept a connection, and as much to answer
+    /// *Create*.
+    Slow,
 }
+
+/// What [`Deviation::Slow`] waits: long enough for a program to do
+/// something meanwhile.
+const SLOW: Duration = Duration::from_millis(400);
 
 impl Deviation {
     /// Every one, with its name on the command line of the test server.
-    pub const ALL: [(&'static str, Deviation); 26] = [
+    pub const ALL: [(&'static str, Deviation); 27] = [
         ("masks-as-numbers", Deviation::MasksAsNumbers),
         ("no-masks", Deviation::NoMasks),
         ("no-underscores", Deviation::NoUnderscores),
@@ -132,6 +140,7 @@ impl Deviation {
         ("destroy-refused", Deviation::DestroyRefused),
         ("get-refused", Deviation::GetRefused),
         ("no-states", Deviation::NoStates),
+        ("slow", Deviation::Slow),
     ];
 
     /// Those of Cosmian KMS 5.30.0
@@ -234,8 +243,9 @@ impl Deviant {
             faulted: AtomicBool::new(false),
         });
         let (tls, https) = (Arc::clone(&shared), Arc::clone(&shared));
+        let slow = has(Deviation::Slow);
         Deviant {
-            tls_port: listen(certificates, move |mut stream| {
+            tls_port: listen(certificates, slow, move |mut stream| {
                 while let Some(request) = read_message(&mut stream) {
                     let Some(answer) = tls.answer(&request) else {
                         return;
@@ -245,7 +255,7 @@ impl Deviant {
                     }
                 }
             }),
-            https_port: listen(certificates, move |stream| {
+            https_port: listen(certificates, slow, move |stream| {
                 let mut stream = BufReader::new(stream);
                 while let Some(request) = read_request(&mut stream) {
                     let (status, body) = match https.answer_http(&request) {
@@ -402,7 +412,12 @@ type Stream = openssl::ssl::SslStream<std::net::TcpStream>;
 /// its own: the port. Also on `::1` where it can: a program that connects to
 /// `localhost` tries it first, and Windows takes two seconds to say that
 /// nothing listens, in each of the hundred connections of a run.
-fn listen(certificates: &Certificates, serve: impl Fn(Stream) + Clone + Send + 'static) -> u16 {
+/// If `slow`, each waits [`SLOW`] before its handshake.
+fn listen(
+    certificates: &Certificates,
+    slow: bool,
+    serve: impl Fn(Stream) + Clone + Send + 'static,
+) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let listeners = [Some(listener), TcpListener::bind(("::1", port)).ok()];
@@ -411,6 +426,9 @@ fn listen(certificates: &Certificates, serve: impl Fn(Stream) + Clone + Send + '
         let serve = serve.clone();
         thread::spawn(move || {
             for connection in listener.incoming() {
+                if slow {
+                    thread::sleep(SLOW);
+                }
                 let Ok(Ok(stream)) = connection.map(|tcp| acceptor.accept(tcp)) else {
                     continue;
                 };
@@ -440,6 +458,9 @@ impl Shared {
             .filter_map(|item| item.operation.known())
             .collect();
         self.operations.lock().unwrap().extend(&operations);
+        if self.has(Deviation::Slow) && operations.contains(&Operation::Create) {
+            thread::sleep(SLOW);
+        }
         let old_layout = self.has(Deviation::OldLayout)
             && message.is_some_and(|message| message.header.version == Version::V3_0);
         let answer = self.server.lock().unwrap().handle(request);

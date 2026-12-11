@@ -275,6 +275,10 @@ pub struct Probe {
     pub run: String,
     /// How it ended.
     pub exit: Exit,
+    /// Whether it was told to stop ([`Options::stop`]) before it had
+    /// measured everything: the cleanup ran to its end all the same, and
+    /// there is no profile.
+    pub stopped: bool,
     /// Why it did not end with [`Exit::Done`].
     pub problems: Vec<String>,
     /// What the server said of itself.
@@ -535,6 +539,7 @@ pub fn run(options: &Options) -> Probe {
     Probe {
         run,
         exit,
+        stopped: interrupted,
         problems,
         identity,
         findings,

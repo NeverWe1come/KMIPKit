@@ -415,8 +415,9 @@ typedef uint32_t kmip_status;
 #define KMIP_STATUS_INVALID_ARGUMENT 100u
 
 /**
- * A defect of the library: it panicked. Nothing is known about what was
- * sent.
+ * The library could not do its part: it panicked, which is a defect, and
+ * nothing is known about what was sent; or the system refused it a thread,
+ * and nothing was sent (`kmip_error_nothing_was_sent`).
  */
 #define KMIP_STATUS_INTERNAL 101u
 
@@ -4069,7 +4070,8 @@ typedef struct kmip_probe_options {
     void *progress_user;
     /**
      * What stops the run. Null: nothing but its end. It may be freed once
-     * the run has started.
+     * the run has started, which the first call of `progress` shows, and by
+     * the thread that called `kmip_probe_run` once it has returned.
      */
     const kmip_probe_stop *stop;
 } kmip_probe_options;
@@ -4185,11 +4187,12 @@ typedef struct kmip_probe_lost {
 kmip_probe_stop *kmip_probe_stop_new(void);
 
 /**
- * Tells the runs that have this stop to end: the request under way is
- * waited for, no other is sent but those of the cleanup, and the run
- * returns with `KMIP_PROBE_EXIT_FAILED` and no profile. From any thread, as many
- * times as wanted, and from a signal handler: it only writes one flag. Null
- * is accepted.
+ * Tells the runs that have this stop to end: the connection or the request
+ * under way is waited for, no other is sent but those of the cleanup, and
+ * the run returns once that has ended, with `kmip_probe_result_stopped`,
+ * `KMIP_PROBE_EXIT_FAILED` and no profile. At any moment, before the run
+ * starts included; from any thread, as many times as wanted, and from a
+ * signal handler: it only writes one flag. Null is accepted.
  */
 void kmip_probe_stop_now(const kmip_probe_stop *stop);
 
@@ -4222,8 +4225,9 @@ kmip_status kmip_probe_run(
  * Destroys what a run that was killed left, and nothing else: the objects
  * `ledger` lists, and those with the names of `run`. One of the two is
  * needed. Of the other options it reads `connection`, the ports and
- * `transports`, which are those of the run. `result` receives what it did,
- * with a report and without a profile, to free with
+ * `transports`, which are those of the run, and `read_only`, which it
+ * refuses; whatever the rest point at may have been freed. `result`
+ * receives what it did, with a report and without a profile, to free with
  * `kmip_probe_result_free`. Nothing stops it, and it can be repeated: a
  * ledger whose run left nothing says so from then on.
  */
@@ -4241,8 +4245,8 @@ kmip_status kmip_probe_cleanup(
  * process should end with, also when the arguments are wrong.
  *
  * `stop` may be null. The program catches the signals, not this function:
- * the one `kmipkit-probe` installs calls `kmip_probe_stop_now` at the first
- * Ctrl-C or SIGTERM and ends the process at the second.
+ * what `kmipkit-probe` installs calls `kmip_probe_stop_now` at each Ctrl-C
+ * or SIGTERM, and this returns once its cleanup has ended.
  */
 kmip_status kmip_probe_command(
     const char *const *arguments,
@@ -4257,6 +4261,13 @@ kmip_status kmip_probe_command(
  * `KMIP_PROBE_EXIT_FAILED` if `result` is null.
  */
 uint32_t kmip_probe_result_exit(const kmip_probe_result *result);
+
+/**
+ * Whether the run was told to stop (`kmip_probe_stop_now`) before it had
+ * measured everything: it destroyed its objects all the same, and has no
+ * profile. False for a cleanup, which nothing stops, and for null.
+ */
+bool kmip_probe_result_stopped(const kmip_probe_result *result);
 
 /**
  * The identifier of the run, in the names of its objects. Null if `result`

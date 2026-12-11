@@ -42,7 +42,8 @@ says so, and the heading of the release gives the new number.
 - The [profile probe](../../docs/c/probe.md): `kmip_probe_run` measures what
   a server needs beyond the standard and gives its profile and a report as
   texts; `kmip_probe_cleanup` finishes a run that was killed;
-  `kmip_probe_stop_now` stops one from another thread or a signal handler;
+  `kmip_probe_stop_now` stops one at any moment, from another thread or a
+  signal handler, and `kmip_probe_result_stopped` says that it was;
   `kmip_probe_command` is the whole command `kmipkit-probe`. It leaves
   nothing of its own on the server that can be used, however the run ends.
   It works in a thread of the library's own, so the stack of the thread that

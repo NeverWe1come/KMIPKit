@@ -150,7 +150,8 @@ pub struct kmip_probe_options {
     /// What that function is given as its first argument.
     pub progress_user: *mut c_void,
     /// What stops the run. Null: nothing but its end. It may be freed once
-    /// the run has started.
+    /// the run has started, which the first call of `progress` shows, and by
+    /// the thread that called `kmip_probe_run` once it has returned.
     pub stop: *const kmip_probe_stop,
 }
 
@@ -219,6 +220,7 @@ pub struct kmip_probe_lost {
 /// `kmip_probe_result_free`; everything it gives lives as long as it does.
 pub struct kmip_probe_result {
     exit: u32,
+    stopped: bool,
     run: CString,
     problems: Vec<CString>,
     vendor_identification: Option<CString>,
@@ -310,7 +312,11 @@ fn in_its_own_thread<T>(
                 take_stack();
                 Across(work.take()(progress))
             })
-            .map_err(|error| Failure::argument(format!("cannot start the probe: {error}")))?;
+            .map_err(|error| {
+                Failure::System(format!(
+                    "the system gave no thread for the probe, which did nothing: {error}"
+                ))
+            })?;
         // Until the probe is over and its `Progress` with it.
         for (number, what, answer) in asked {
             if let Some(told) = told {
@@ -377,15 +383,22 @@ unsafe fn told(options: *const kmip_probe_options) -> Result<Option<Told>, Failu
     }))
 }
 
-/// The options of the program, in the types of the probe, without the
-/// progress function.
+/// A text of the options, null for none; `name` is for what is said of it.
 ///
 /// # Safety
-/// `options` is null or points to a `kmip_probe_options` that keeps the
-/// rules of the header.
-unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
+/// `pointer` is null or points to C text.
+unsafe fn text_at(pointer: *const c_char, name: &str) -> Result<Option<String>, Failure> {
     // SAFETY: the caller's promise.
-    let options: kmip_probe_options = unsafe { memory::sized(options) }?;
+    unsafe { memory::text(pointer) }.map_err(|f| f.at(name))
+}
+
+/// What a run and a cleanup both read of the options: the connection, the
+/// ports, the transports, the run and its ledger. No other field is looked
+/// at: those of a run may point at what the program has freed since.
+///
+/// # Safety
+/// Those fields of `options` keep the rules of the header.
+unsafe fn read_shared(options: &kmip_probe_options) -> Result<Options, Failure> {
     if options.connection.is_null() {
         return Err(Failure::argument("connection is required"));
     }
@@ -399,9 +412,6 @@ unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
              transports and the vendor have fields of their own in `kmip_probe_options`",
         ));
     }
-    // SAFETY: every text of the options is null or C text.
-    let text = |pointer, name: &str| unsafe { memory::text(pointer) }.map_err(|f| f.at(name));
-
     // SAFETY: the caller's promise, of every one of these.
     let mut read = Options::new(unsafe { host_of(&connection) }?);
     // SAFETY: the same.
@@ -410,7 +420,8 @@ unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
     read.credential = unsafe { credential_of(&connection) }?;
     // SAFETY: the same.
     read.versions = unsafe { versions_of(&connection.versions) }?;
-    if let Some(path) = text(connection.https_path, "https_path")? {
+    // SAFETY: the same.
+    if let Some(path) = unsafe { text_at(connection.https_path, "https_path") }? {
         read.https_path = path;
     }
     if options.tls_port != 0 {
@@ -434,12 +445,30 @@ unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
             }
         }
     }
+    // SAFETY: the same.
+    read.run_id = unsafe { text_at(options.run, "run") }?;
+    // SAFETY: the same.
+    read.ledger = unsafe { text_at(options.ledger, "ledger") }?.map(Into::into);
+    Ok(read)
+}
+
+/// The options of a run, in the types of the probe, without the progress
+/// function.
+///
+/// # Safety
+/// `options` is null or points to a `kmip_probe_options` that keeps the
+/// rules of the header.
+unsafe fn read(options: *const kmip_probe_options) -> Result<Options, Failure> {
+    // SAFETY: the caller's promise.
+    let options: kmip_probe_options = unsafe { memory::sized(options) }?;
+    // SAFETY: the same.
+    let mut read = unsafe { read_shared(&options) }?;
+    // SAFETY: every text of the options is null or C text.
+    let text = |pointer, name: &str| unsafe { text_at(pointer, name) };
     read.vendor = text(options.vendor, "vendor")?.map(|vendor| vendor.to_lowercase());
     read.product = text(options.product, "product")?;
     read.product_version = text(options.product_version, "product_version")?;
-    read.run_id = text(options.run, "run")?;
     read.date = text(options.date, "date")?;
-    read.ledger = text(options.ledger, "ledger")?.map(Into::into);
     read.read_only = options.read_only;
     read.record = options.record;
     if let Some(transcript) = text(options.replay, "replay")? {
@@ -552,6 +581,7 @@ impl kmip_probe_result {
         let mut owner = kmip_owner::default();
         kmip_probe_result {
             exit: exit_number(exit),
+            stopped: false,
             run: memory::c_string(run),
             problems: problems.iter().map(|text| memory::c_string(text)).collect(),
             vendor_identification: None,
@@ -579,6 +609,7 @@ impl kmip_probe_result {
             &probe.lost,
             &probe.report,
         );
+        result.stopped = probe.stopped;
         result.vendor_identification = text(&probe.identity.vendor_identification);
         result.server_name = text(&probe.identity.server_name);
         result.product_name = text(&probe.identity.product_name);
@@ -618,11 +649,12 @@ pub unsafe extern "C" fn kmip_probe_stop_new() -> *mut kmip_probe_stop {
     })
 }
 
-/// Tells the runs that have this stop to end: the request under way is
-/// waited for, no other is sent but those of the cleanup, and the run
-/// returns with `KMIP_PROBE_EXIT_FAILED` and no profile. From any thread, as many
-/// times as wanted, and from a signal handler: it only writes one flag. Null
-/// is accepted.
+/// Tells the runs that have this stop to end: the connection or the request
+/// under way is waited for, no other is sent but those of the cleanup, and
+/// the run returns once that has ended, with `kmip_probe_result_stopped`,
+/// `KMIP_PROBE_EXIT_FAILED` and no profile. At any moment, before the run
+/// starts included; from any thread, as many times as wanted, and from a
+/// signal handler: it only writes one flag. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_probe_stop_now(stop: *const kmip_probe_stop) {
     // Not through `guard_void`, which may start the logger: a signal handler
@@ -689,8 +721,9 @@ pub unsafe extern "C" fn kmip_probe_run(
 /// Destroys what a run that was killed left, and nothing else: the objects
 /// `ledger` lists, and those with the names of `run`. One of the two is
 /// needed. Of the other options it reads `connection`, the ports and
-/// `transports`, which are those of the run. `result` receives what it did,
-/// with a report and without a profile, to free with
+/// `transports`, which are those of the run, and `read_only`, which it
+/// refuses; whatever the rest point at may have been freed. `result`
+/// receives what it did, with a report and without a profile, to free with
 /// `kmip_probe_result_free`. Nothing stops it, and it can be repeated: a
 /// ledger whose run left nothing says so from then on.
 #[unsafe(no_mangle)]
@@ -703,12 +736,16 @@ pub unsafe extern "C" fn kmip_probe_cleanup(
         place_for(result)?;
         in_its_own_thread(None, |_| {
             // SAFETY: the caller's promise (kmipkit.h).
-            let options = unsafe { read(options) }?;
+            let options: kmip_probe_options = unsafe { memory::sized(options) }?;
             if options.read_only {
                 return Err(Failure::argument(
                     "a cleanup destroys objects: it cannot be read_only",
                 ));
             }
+            // SAFETY: the same.
+
+            let options = unsafe { read_shared(&options) }?;
+            options.validate().map_err(Failure::argument)?;
             let cleanup = kmipkit_probe::cleanup_run(&options).map_err(Failure::argument)?;
             let done = kmip_probe_result::of_cleanup(&cleanup);
             // SAFETY: the caller gave a place for one pointer (kmipkit.h).
@@ -726,8 +763,8 @@ pub unsafe extern "C" fn kmip_probe_cleanup(
 /// process should end with, also when the arguments are wrong.
 ///
 /// `stop` may be null. The program catches the signals, not this function:
-/// the one `kmipkit-probe` installs calls `kmip_probe_stop_now` at the first
-/// Ctrl-C or SIGTERM and ends the process at the second.
+/// what `kmipkit-probe` installs calls `kmip_probe_stop_now` at each Ctrl-C
+/// or SIGTERM, and this returns once its cleanup has ended.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_probe_command(
     arguments: *const *const c_char,
@@ -781,6 +818,14 @@ pub unsafe extern "C" fn kmip_probe_result_exit(result: *const kmip_probe_result
     guard_value(KMIP_PROBE_EXIT_FAILED, || {
         of(result).map_or(KMIP_PROBE_EXIT_FAILED, |r| r.exit)
     })
+}
+
+/// Whether the run was told to stop (`kmip_probe_stop_now`) before it had
+/// measured everything: it destroyed its objects all the same, and has no
+/// profile. False for a cleanup, which nothing stops, and for null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_probe_result_stopped(result: *const kmip_probe_result) -> bool {
+    guard_value(false, || of(result).is_some_and(|r| r.stopped))
 }
 
 /// The identifier of the run, in the names of its objects. Null if `result`

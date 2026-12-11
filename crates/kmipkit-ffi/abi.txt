@@ -1215,6 +1215,7 @@ function kmip_probe_result_report(const kmip_probe_result *) -> const char *
 function kmip_probe_result_run(const kmip_probe_result *) -> const char *
 function kmip_probe_result_server_name(const kmip_probe_result *) -> const char *
 function kmip_probe_result_server_version(const kmip_probe_result *) -> const char *
+function kmip_probe_result_stopped(const kmip_probe_result *) -> bool
 function kmip_probe_result_transcript(const kmip_probe_result *) -> const char *
 function kmip_probe_result_vendor_identification(const kmip_probe_result *) -> const char *
 function kmip_probe_run(const kmip_probe_options *, kmip_probe_result **, kmip_error **) -> kmip_status

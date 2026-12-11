@@ -2,6 +2,7 @@ server locate-ignores-names,active-keys,keeps-records left
 cleanup
 expect
 exit	1
+stopped	no
 run	ab12cd34
 problem	an object may be left on the server: kmipkit-probe-ab12cd34-1 to kmipkit-probe-ab12cd34-32 (32 names): this server does not look for objects by their Name: for a name no object has, Locate gave 3. Nothing Locate gave was used or touched
 identity				

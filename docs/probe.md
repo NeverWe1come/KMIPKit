@@ -17,6 +17,7 @@ It decides by rules, with the same result for the same answers, and it
 - [Installing it](#installing-it)
 - [Running it](#running-it)
 - [What it leaves on the server](#what-it-leaves-on-the-server)
+- [Stopping a run](#stopping-a-run)
 - [If a run is cut](#if-a-run-is-cut)
 - [What the account needs](#what-the-account-needs)
 - [How each setting is measured](#how-each-setting-is-measured)
@@ -86,9 +87,12 @@ that is the name in its certificate): `localhost` is tried in IPv6 first, and
 Windows takes some two seconds to say that nobody listens there, each time
 the probe connects.
 
-The two files are named after what the server says of itself (`kmip-server`
-if it says nothing), whatever `--product` says. A second run in the same
-directory writes over them: give each server its own `--out`.
+The two files are named after the product: `--product` and
+`--product-version`, or else what the server says of itself (`kmip-server`
+if it says nothing). **No file that is there is written over**: if one of
+the two is, both take a number (`cosmian-kms-5.30.0-2-report.md`), and the
+command prints the names it used. A file of `--transcript` that is there is
+refused before anything is sent.
 
 To send nothing that creates or changes anything, add `--read-only`. All
 but two settings are measured the same.
@@ -128,11 +132,18 @@ Two settings cannot be measured without an object:
 `kmipkit-probe-<run>-<n>`, with the random identifier of the run. It
 activates, revokes, destroys and reads the objects it made and no others:
 it never adds or changes an attribute, and never reads the key material of
-anyone. An object is its own when the server gave its identifier in the
-answer to the request that made it. What *Locate* gives is not trusted: a
-server that does not read the *Name* it is asked for may answer with every
-object the client can see. So:
+anyone. What the server says is not trusted: an answer may name the object
+of somebody else, and a server that does not read the *Name* it is asked for
+may answer *Locate* with every object the client can see. So:
 
+- When the server has made an object, the first thing the probe asks is its
+  *Name* and its *Object Type* (*Get Attributes*). With another name or
+  another type, the identifier is of somebody else's object: it is not
+  touched, and the name of the probe's is reported as one that may be left.
+  With no name, or if the server does not answer that, the object is taken
+  for the probe's, because the answer to its own request says so, unless
+  the identifier is one that a *Locate* had shown before, or that another
+  request had given.
 - Before any search by name, the probe asks *Locate* for a name no object
   has. If the server gives something for it, nothing that *Locate* gives is
   used.
@@ -158,6 +169,9 @@ the reason, and the exit code is 1. That does not mean it is there: a
 server may not have made it, or may not keep the name of every object
 (Cosmian KMS 5.30.0 keeps none of a certificate). Look for it with the
 server's own tools.
+
+**Its ledger and its transcript are their owner's alone** (on Unix, mode
+`0600`), and neither has a password or a key.
 
 ### What KMIP cannot erase
 
@@ -197,11 +211,32 @@ If not even a record may stay, use `--read-only`, or run the probe against
 a test installation of the same version: what a product needs does not
 depend on what it stores.
 
+## Stopping a run
+
+Ctrl-C or SIGTERM for the command; for a program,
+[what its language has](#as-a-library). The rule is one, in every language:
+
+**A stop can be asked at any moment, and as many times as wanted. It stops
+the measuring, the cleanup runs to its end, the call does not return before
+that, and the caller learns that the run was stopped.**
+
+| When it is asked | What happens |
+|---|---|
+| Before the run starts | Nothing is sent. |
+| While the probe connects, or waits for an answer | That is waited for, at most `--timeout`. Nothing else is measured. |
+| From the function that is told each request | That request is not sent, and the function is not called again. |
+| Again, while the cleanup runs | The cleanup goes on: no second Ctrl-C cuts it. |
+| When the program ends | It ends after the cleanup, if the language lets a program wait: [Java](java/probe.md#stopping-it) and [Python](python/probe.md#stopping-it) do it alone; in Go, C and Rust the program waits for the call before it ends. |
+
+The run ends with code 1 and the report, without a profile, and the settings
+it did not reach are *not probed*. The cleanup is short: some requests for
+each object of the run, each waited for at most `--timeout`. To end the
+process without it, kill it (`kill -9`): its ledger is then what finishes.
+
 ## If a run is cut
 
-A process that is killed (`kill -9`, a power cut, a second Ctrl-C while it
-is cleaning up, which [Java](java/probe.md#the-command) ignores) cannot
-finish. The probe writes each name in a **ledger**
+A process that is killed (`kill -9`, a power cut) cannot finish. The probe
+writes each name in a **ledger**
 before it asks for the object, and the identifier as soon as it has it:
 `kmipkit-probe-<run>.ledger`, in the directory of `--out`. If the ledger
 cannot be made, nothing is measured; if a line of it cannot be written, the
@@ -215,12 +250,29 @@ kmipkit-probe --cleanup --host kms.example.com \
 ```
 
 destroys what the ledgers of that directory list, checks it as above, and
-writes a report, `kmipkit-probe-<run>-cleanup.md`. Ledgers of runs that
-ended clean are passed over. If the
-server says now that an object of the ledger has another name, its
-identifier is of somebody else's object: it is not touched, and the report
-says so. The ledger has the host and the ports of its run, and `--cleanup`
-does nothing with the ledger of another server: give them as they were then.
+writes a report for each, `kmipkit-probe-<run>-cleanup.md`, with a number if
+it is there. Ledgers of runs that ended clean are passed over. A ledger or a
+report that fails is said, and does not stop the others; the exit code is
+then 1. So it is if the directory has no ledger.
+
+**A ledger is not believed.** Time has passed and the file may have changed,
+so each object must be proved to be the probe's: the server must say that it
+has exactly the name in the ledger, and the type. If it says another name,
+none, or does not answer, the object is not touched, and the report has it
+under *Objects that may be left*. There is one exception: a certificate
+without a name, if the ledger says it is one, the server says so too, and
+its subject is the one the probe gives (`O=KMIPKit probe`, and the name as
+`CN`). Cosmian KMS 5.30.0 keeps no name of a certificate, so this is how
+those of a run are proved there; one made while that server did not read the
+subject cannot be, and has to be destroyed by hand.
+
+The ledger has the server of its run (the host, the two ports, the HTTPS
+path and the name its certificate is checked against), and `--cleanup` does
+nothing with the ledger of another: give them as they were then. It also has
+the transport, the version and the settings the run had found to work, which
+are tried first, so a server that does not read the standard forms is
+cleaned up too. On Unix, a ledger that is a symbolic link, that another user
+owns, or that others can write is refused.
 
 Without the ledger, `--cleanup --run 3f09c2b7` looks for the names of that
 run, from `kmipkit-probe-3f09c2b7-1` to `-32`. KMIP has no search by the
@@ -360,9 +412,9 @@ differ. To try yours all the same, give it another name with `--product`.
 
 Those of the connection are the ones of `kmipkit-verify`. Each can be given
 in the environment too: `--tls-port` is `KMIPKIT_PROBE_TLS_PORT`. A flag
-wins. An option without a value is on when its variable has any text, so
-`KMIPKIT_PROBE_INSECURE=0` turns `--insecure` **on**: leave the variable out
-to have it off.
+wins. The variable of an option without a value is `1`, `true`, `yes` or
+`on`, or `0`, `false`, `no` or `off`, in any case; with anything else the
+command says so and does nothing.
 
 | Option | What it is |
 |---|---|
@@ -376,10 +428,22 @@ to have it off.
 | `--vendor NAME` | The product's [vendor tables](vendors.md), if KMIPKit has them (`cosmian`): the profile then has `vendor`, and `extension_names` is measured. |
 | `--product NAME`, `--product-version X.Y.Z` | What the profile says the product is, instead of what the server says. |
 | `--read-only` | Send nothing that creates or changes anything. |
-| `--out DIR` | Where the files go. Default: the current directory. |
-| `--cleanup`, `--run ID` | [Finish a run that was cut](#if-a-run-is-cut). Without `--cleanup`, `--run` sets the identifier of this run. |
-| `--transcript FILE` | Also write every exchange, without credentials or key material, to play the run back. |
+| `--out DIR` | Where the files go, never over one that is there. Default: the current directory. |
+| `--cleanup`, `--run ID` | [Finish a run that was cut](#if-a-run-is-cut). Without `--cleanup`, `--run` sets the identifier of this run. Not with `--replay` or `--transcript`. |
+| `--transcript FILE` | Also write every exchange in a new file, [without credentials or key material](#what-a-transcript-has), to play the run back. |
 | `--replay FILE`, `--date YYYY-MM-DD` | Play a transcript back instead of talking to a server: the same `--run`, `--date`, `--vendor`... as the run it records. |
+
+### What a transcript has
+
+Every request and answer, in TTLV and in the text that was sent, without
+what may be secret: the *Authentication* of the requests is taken out, the
+bytes of every Byte String and Big Integer are zeros (but a certificate and
+the number of a request), and so is everything inside *Key Value*, *Key
+Material*, *Opaque Data Value*, *Credential*, *Password* and the others that
+hold secrets. **An answer that could not be read is left out**, because
+nobody can say what it has: the transcript says that there was one. Like the
+report, it has the names and the messages of the server: read it before you
+publish it.
 
 ## As a library
 
@@ -390,7 +454,7 @@ the profile and the report as values:
 |---|---|---|---|
 | [Rust](#from-rust) | `kmipkit_probe::run` | `kmipkit_probe::cleanup_run` | The flag `Options::stop` |
 | [C](c/probe.md) | `kmip_probe_run` | `kmip_probe_cleanup` | `kmip_probe_stop_now`, from any thread or a signal handler |
-| [Java](java/probe.md) | `Probe.run` | `Probe.cleanup` | `Thread.interrupt()`, and the end of the JVM |
+| [Java](java/probe.md) | `Probe.run` | `Probe.cleanup` | `Thread.interrupt()`, or the end of the JVM |
 | [Python](python/probe.md) | `kmipkit.probe.run` | `kmipkit.probe.cleanup` | Ctrl-C (`KeyboardInterrupt`), or a `ProbeStop` |
 | [Go](go/probe.md) | `kmipkit.Probe` | `kmipkit.ProbeCleanup` | The end of the context |
 
@@ -398,8 +462,9 @@ In all of them:
 
 - What is measured, the rules of [what it leaves](#what-it-leaves-on-the-server)
   and the result are the same: there is one implementation.
-- However the run ends, the cleanup has run when the call returns. The
-  library catches no signal: the program does, as each language's page says.
+- However the run ends, the cleanup has run when the call returns
+  ([the rule](#stopping-a-run)). The library catches no signal: the program
+  does, as each language's page says.
 - The only file it writes is the ledger, if it is given a path. Without one,
   nothing says what a process that is killed had made: only the identifier
   of the run, if the program knows it, finds it again.

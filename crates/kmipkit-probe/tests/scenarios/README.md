@@ -34,6 +34,7 @@ probe (`kmipkit-probe 0.1.0`) is written `kmipkit-probe X.Y.Z`.
 | Line | Parts |
 | --- | --- |
 | `exit` | The exit code. |
+| `stopped` | `yes` if the run was told to stop before it had measured everything, else `no`. |
 | `run` | The identifier of the run. |
 | `problem` | One line for each problem. |
 | `identity` | Vendor Identification, Server Name, Product Name, Server Version. |

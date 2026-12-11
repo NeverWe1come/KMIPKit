@@ -19,6 +19,9 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   and writes the profile (`format: 1`) and a report of every request
   ([guide](../../docs/probe.md),
   [decision 0033](../../docs/decisions/0033-the-profile-probe.md)).
+- One rule to stop a run (`Options::stop`; Ctrl-C and SIGTERM for the
+  command): at any moment and as many times as wanted, it stops the
+  measuring, and the cleanup runs to its end. `Probe::stopped` says it.
 - No trace: it makes objects only for `unreadable_attributes` and, with
   `--vendor cosmian`, `extension_names`; destroys them after success, an
   error, a panic, Ctrl-C and SIGTERM; and checks with the server that they

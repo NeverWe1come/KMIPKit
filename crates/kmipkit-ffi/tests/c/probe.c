@@ -15,6 +15,19 @@
  *   probe stop-from-a-thread <tls port> <https port>
  *
  * stops a run from another thread, and frees the stop while it ends.
+ *
+ *   probe stop-before|stop-connecting|stop-creating <tls port> <https port>
+ *
+ * stops a run before it starts, while the server takes its time to accept
+ * its connection, or to answer the request that makes its key.
+ *
+ *   probe cleanup-of-freed <tls port> <https port>
+ *
+ * cleans up with the options of a run whose other fields point nowhere.
+ *
+ *   probe no-thread
+ *
+ * runs where the system gives no thread (Linux).
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -24,6 +37,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <time.h>
 
 #include "kmipkit.h"
 
@@ -56,6 +71,7 @@ static const char *or_nothing(const char *text)
 static void print(const kmip_probe_result *result)
 {
     printf("exit\t%u\n", (unsigned)kmip_probe_result_exit(result));
+    printf("stopped\t%s\n", kmip_probe_result_stopped(result) ? "yes" : "no");
     printf("run\t%s\n", kmip_probe_result_run(result));
     for (size_t i = 0; i < kmip_probe_result_problem_count(result); i++) {
         printf("problem\t%s\n", kmip_probe_result_problem_at(result, i));
@@ -373,6 +389,7 @@ static int stop_from_a_thread(char **arguments)
     CHECK(kmip_probe_run(&options, &result, &error) == KMIP_STATUS_OK);
     CHECK(pthread_join(other, NULL) == 0);
     CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(kmip_probe_result_stopped(result));
     CHECK(strstr(kmip_probe_result_problem_at(result, 0), "interrupted") != NULL);
     CHECK(kmip_probe_result_profile(result) == NULL);
     CHECK(kmip_probe_result_object_count(result) == 1);
@@ -382,16 +399,162 @@ static int stop_from_a_thread(char **arguments)
     return EXIT_SUCCESS;
 }
 
+/* Stops a run a tenth of a second after it is started. */
+struct late {
+    kmip_probe_stop *stop;
+    pthread_t thread;
+    bool started;
+    size_t told;
+    bool creating;
+};
+
+static void *stops_late(void *user)
+{
+    struct late *late = user;
+    struct timespec moment = {0, 100 * 1000 * 1000};
+    nanosleep(&moment, NULL);
+    kmip_probe_stop_now(late->stop);
+    kmip_probe_stop_now(late->stop);
+    return NULL;
+}
+
+static void start_late(struct late *late)
+{
+    late->started = true;
+    CHECK(pthread_create(&late->thread, NULL, stops_late, late) == 0);
+}
+
+static void told_late(void *user, uint64_t number, const char *what)
+{
+    (void)number;
+    struct late *late = user;
+    late->told++;
+    if (late->creating && strncmp(what, "Create ", 7) == 0) {
+        start_late(late);
+    }
+}
+
+static int stop_at_a_moment(const char *moment, char **arguments)
+{
+    kmip_options connection = connection_to_the_server();
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.connection = &connection;
+    options.tls_port = (uint16_t)atoi(arguments[0]);
+    options.https_port = (uint16_t)atoi(arguments[1]);
+    struct late late = {.stop = kmip_probe_stop_new()};
+    late.creating = strcmp(moment, "stop-creating") == 0;
+    options.stop = late.stop;
+    options.progress = told_late;
+    options.progress_user = &late;
+    if (strcmp(moment, "stop-before") == 0) {
+        kmip_probe_stop_now(late.stop);
+    } else if (!late.creating) {
+        start_late(&late);
+    }
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_probe_run(&options, &result, &error) == KMIP_STATUS_OK);
+    if (late.started) {
+        CHECK(pthread_join(late.thread, NULL) == 0);
+    }
+    kmip_probe_stop_free(late.stop);
+    CHECK(kmip_probe_result_stopped(result));
+    CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(kmip_probe_result_profile(result) == NULL);
+    CHECK(kmip_probe_result_object_count(result) == (late.creating ? 1 : 0));
+    CHECK(late.creating == (late.told != 0));
+    kmip_probe_result_free(result);
+    return EXIT_SUCCESS;
+}
+
+static void never_told(void *user, uint64_t number, const char *what)
+{
+    (void)user, (void)number, (void)what;
+    CHECK(false);
+}
+
+static int cleanup_of_freed(char **arguments)
+{
+    kmip_options connection = connection_to_the_server();
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.connection = &connection;
+    options.tls_port = (uint16_t)atoi(arguments[0]);
+    options.https_port = (uint16_t)atoi(arguments[1]);
+    options.run = "ab12cd34";
+    /* Where nothing is: looking there ends the process. */
+    char *nowhere = (char *)0x10;
+    options.vendor = nowhere;
+    options.product = nowhere;
+    options.product_version = nowhere;
+    options.date = nowhere;
+    options.replay = nowhere;
+    options.stop = (const kmip_probe_stop *)(void *)nowhere;
+    options.progress = never_told;
+    options.progress_user = nowhere;
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_probe_cleanup(&options, &result, &error) == KMIP_STATUS_OK);
+    CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_DONE);
+    CHECK(!kmip_probe_result_stopped(result));
+    CHECK(kmip_probe_result_object_count(result) == 1);
+    kmip_probe_result_free(result);
+    return EXIT_SUCCESS;
+}
+
+static int no_thread(void)
+{
+    kmip_options connection = KMIP_OPTIONS_INIT;
+    connection.host = "127.0.0.1";
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.connection = &connection;
+    options.tls_port = 1;
+    options.https_port = 1;
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+#ifdef __linux__
+    /* Each thread counts as a process of its user. */
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_NPROC, &before) == 0);
+    const struct rlimit none = {0, before.rlim_max};
+    CHECK(setrlimit(RLIMIT_NPROC, &none) == 0);
+    kmip_status status = kmip_probe_run(&options, &result, &error);
+    CHECK(setrlimit(RLIMIT_NPROC, &before) == 0);
+    if (status == KMIP_STATUS_OK) {
+        /* The superuser has no such limit. */
+        kmip_probe_result_free(result);
+        printf("no limit\n");
+        return EXIT_SUCCESS;
+    }
+    CHECK(status == KMIP_STATUS_INTERNAL);
+    CHECK(kmip_error_nothing_was_sent(error));
+    CHECK(strstr(kmip_error_message(error), "no thread") != NULL);
+    kmip_error_free(error);
+    printf("refused\n");
+#endif
+    return EXIT_SUCCESS;
+}
+
 int main(int count, char **arguments)
 {
     CHECK(count > 1);
     if (strcmp(arguments[1], "misuse") == 0) {
         return misuse();
     }
+    if (strcmp(arguments[1], "no-thread") == 0) {
+        return no_thread();
+    }
     CHECK(count > 2);
     if (strcmp(arguments[1], "stop-from-a-thread") == 0) {
         CHECK(count == 4);
         return stop_from_a_thread(arguments + 2);
+    }
+    if (strcmp(arguments[1], "cleanup-of-freed") == 0) {
+        CHECK(count == 4);
+        return cleanup_of_freed(arguments + 2);
+    }
+    if (strncmp(arguments[1], "stop-", 5) == 0) {
+        CHECK(count == 4);
+        return stop_at_a_moment(arguments[1], arguments + 2);
     }
     return scenario(count - 1, arguments + 1);
 }

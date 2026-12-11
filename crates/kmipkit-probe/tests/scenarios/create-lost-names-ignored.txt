@@ -1,6 +1,7 @@
 server locate-ignores-names,active-keys,keeps-records lose-create
 expect
 exit	1
+stopped	no
 run	ab12cd34
 problem	an object may be left on the server: kmipkit-probe-ab12cd34-1: this server does not look for objects by their Name: for a name no object has, Locate gave 3. Nothing Locate gave was used or touched
 identity	cosmian	Cosmian KMS		5.30.0

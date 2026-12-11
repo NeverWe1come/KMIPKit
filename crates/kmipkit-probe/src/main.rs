@@ -3,8 +3,9 @@
 //! server. `kmipkit-probe --help` lists the options; `docs/probe.md` is the
 //! guide.
 //!
-//! Ctrl-C or SIGTERM stops the measuring and runs the cleanup; a second one
-//! ends the process at once (the ledger then lets `--cleanup` finish).
+//! Ctrl-C or SIGTERM stops the measuring and runs the cleanup, to its end: a
+//! second one does not cut it. A process that is killed leaves the ledger,
+//! with which `--cleanup` finishes.
 
 mod logs;
 
@@ -24,14 +25,12 @@ fn main() -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-/// Ctrl-C and SIGTERM set the flag the run looks at; a second one ends the
-/// process.
+/// Ctrl-C and SIGTERM set the flag the run looks at, each time they come.
 fn stop_on_signals() -> Result<Arc<AtomicBool>, String> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {
-        signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(&stop))
-            .and_then(|_| signal_hook::flag::register(signal, Arc::clone(&stop)))
+        signal_hook::flag::register(signal, Arc::clone(&stop))
             .map_err(|error| format!("cannot catch signal {signal}: {error}"))?;
     }
     Ok(stop)

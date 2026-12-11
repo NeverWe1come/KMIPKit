@@ -3,6 +3,7 @@ vendor cosmian
 read-only
 expect
 exit	0
+stopped	no
 run	ab12cd34
 identity	cosmian	Cosmian KMS		5.30.0
 finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#29, #31, #63, #64), hexadecimal works (#29, #31, #67, #68) / JSON/HTTPS 2.0: standard works; by_name works (#80, #82, #114, #115), hexadecimal works (#80, #82, #118, #119)

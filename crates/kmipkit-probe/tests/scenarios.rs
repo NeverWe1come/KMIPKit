@@ -91,12 +91,18 @@ fn given(asked: &str) -> String {
     let mut profile = None;
     if cleanup {
         let done = kmipkit_probe::cleanup_run(&options).unwrap();
-        begins(&mut text, done.exit, &done.run, &done.problems);
+        begins(&mut text, done.exit, false, &done.run, &done.problems);
         text.push_str("identity\t\t\t\t\n");
         ends(&mut text, &done.objects, &done.lost);
     } else {
         let probe = kmipkit_probe::run(&options);
-        begins(&mut text, probe.exit, &probe.run, &probe.problems);
+        begins(
+            &mut text,
+            probe.exit,
+            probe.stopped,
+            &probe.run,
+            &probe.problems,
+        );
         let identity = &probe.identity;
         let said = [
             &identity.vendor_identification,
@@ -121,8 +127,14 @@ fn given(asked: &str) -> String {
     text.replace(version, "kmipkit-probe X.Y.Z")
 }
 
-fn begins(text: &mut String, exit: Exit, run: &str, problems: &[String]) {
-    writeln!(text, "exit\t{}\nrun\t{run}", exit.code()).unwrap();
+fn begins(text: &mut String, exit: Exit, stopped: bool, run: &str, problems: &[String]) {
+    let stopped = if stopped { "yes" } else { "no" };
+    writeln!(
+        text,
+        "exit\t{}\nstopped\t{stopped}\nrun\t{run}",
+        exit.code()
+    )
+    .unwrap();
     for problem in problems {
         writeln!(text, "problem\t{problem}").unwrap();
     }

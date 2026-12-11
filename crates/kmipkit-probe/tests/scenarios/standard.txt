@@ -1,6 +1,7 @@
 server readable-attributes
 expect
 exit	0
+stopped	no
 run	ab12cd34
 identity	cosmian	Cosmian KMS		5.30.0
 finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#16, #17, #18, #19), hexadecimal works (#16, #18, #20, #21) / JSON/HTTPS 2.0: standard works; by_name works (#45, #46, #47, #48), hexadecimal works (#45, #47, #49, #50) / XML/HTTPS 2.1: standard works; by_name works (#16, #18, #74, #75), hexadecimal works (#16, #18, #76, #77) / XML/HTTPS 2.0: standard works; by_name works (#45, #47, #91, #92), hexadecimal works (#45, #47, #93, #94)

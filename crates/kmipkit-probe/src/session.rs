@@ -272,7 +272,7 @@ impl Session {
         cleanup: bool,
     ) -> (usize, Result<O::Response, Error>) {
         let number = self.log.len() + 1;
-        if !cleanup {
+        if !cleanup && !self.interrupted() {
             self.tell(number, what);
         }
         let result = if !cleanup && self.interrupted() {
@@ -314,7 +314,9 @@ impl Session {
         settings: Settings,
     ) -> (usize, Result<B::Response, Error>) {
         let number = self.log.len() + 1;
-        self.tell(number, what);
+        if !self.interrupted() {
+            self.tell(number, what);
+        }
         let result = if self.interrupted() {
             Err(Error::Transport(transport::Error::Configuration(
                 "the run was interrupted".into(),

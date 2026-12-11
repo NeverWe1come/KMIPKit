@@ -9,9 +9,9 @@
  *
  * All of it is in the library (kmip_probe_command): the options, the files
  * and the exit code are those of the command of every other language
- * (docs/probe.md). What a program adds is the signals: the first Ctrl-C or
- * SIGTERM stops the measuring, and the library destroys what it had made
- * before it returns; the second ends the program there.
+ * (docs/probe.md). What a program adds is the signals: Ctrl-C or SIGTERM
+ * stops the measuring, and the library destroys what it had made before it
+ * returns. A second one does not cut that.
  */
 
 #include "common.h"
@@ -23,9 +23,7 @@ static kmip_probe_stop *stop;
 static void told_to_stop(int number)
 {
     /* Only what a signal handler may do. */
-    signal(SIGINT, SIG_DFL);
-    signal(SIGTERM, SIG_DFL);
-    (void)number;
+    signal(number, told_to_stop); /* some systems forget it */
     kmip_probe_stop_now(stop);
 }
 

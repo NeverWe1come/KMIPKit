@@ -51,8 +51,9 @@ meanwhile. The probe works in a thread of the library's own, with a stack of
 its own, while the thread that called waits: a caller with a small stack
 cannot cut it.
 
-**What is an error.** Only options that cannot be
-(`KMIP_STATUS_INVALID_ARGUMENT`, before anything is sent). A setting the
+**What is an error.** Options that cannot be
+(`KMIP_STATUS_INVALID_ARGUMENT`), and a system that gives no thread
+(`KMIP_STATUS_INTERNAL`): both before anything is sent. A setting the
 server refuses, a server that does not answer and a run that was stopped are
 results: `kmip_probe_result_exit` says how it ended and
 `kmip_probe_result_problem_at` why.
@@ -85,6 +86,7 @@ A text that is not there is null.
 | Function | What it gives |
 |---|---|
 | `kmip_probe_result_exit` | `KMIP_PROBE_EXIT_DONE` (0), `KMIP_PROBE_EXIT_FAILED` (1) or `KMIP_PROBE_EXIT_NEEDS_PERSON` (2): [the exit codes of the command](../probe.md#running-it). |
+| `kmip_probe_result_stopped` | Whether it was [told to stop](#stopping-it) before it had measured everything. |
 | `kmip_probe_result_run` | The identifier of the run. |
 | `kmip_probe_result_problem_count`, `kmip_probe_result_problem_at` | Why it did not end with `KMIP_PROBE_EXIT_DONE`. |
 | `kmip_probe_result_vendor_identification`, `kmip_probe_result_server_name`, `kmip_probe_result_product_name`, `kmip_probe_result_server_version` | What the server said of itself. |
@@ -126,8 +128,9 @@ the object, what the server answered to *Destroy* (`destroyed`), and what
 ## Stopping it
 
 Whatever ends the run, its cleanup runs before the function returns: the end
-of the measure, a failure, or a stop. To stop it, give it a `kmip_probe_stop`
-and call `kmip_probe_stop_now` from another thread or from a signal handler
+of the measure, a failure, or a stop, at any moment
+([the rule](../probe.md#stopping-a-run)). To stop it, give it a
+`kmip_probe_stop` and call `kmip_probe_stop_now` from another thread or from a signal handler
 (it only writes a flag):
 
 ```c
@@ -137,7 +140,7 @@ static kmip_probe_stop *stop;
 
 static void told_to_stop(int number)
 {
-    signal(number, SIG_DFL); /* a second Ctrl-C ends the program */
+    signal(number, told_to_stop); /* some systems forget it */
     kmip_probe_stop_now(stop);
 }
 
@@ -154,9 +157,14 @@ static kmip_status measure(kmip_probe_options *options, kmip_probe_result **resu
 }
 ```
 
-The request under way is waited for (at most `timeout_ms`), the cleanup runs,
-and the result has `KMIP_PROBE_EXIT_FAILED`, no profile, and the settings that were
-not reached as `KMIP_PROBE_OUTCOME_NOT_PROBED`.
+The connection or the request under way is waited for (at most `timeout_ms`),
+the cleanup runs, and `kmip_probe_result_stopped` says it: the result has
+`KMIP_PROBE_EXIT_FAILED`, no profile, and the settings that were not reached as
+`KMIP_PROBE_OUTCOME_NOT_PROBED`. Told to stop before it starts, a run sends
+nothing.
+
+A program that ends (`exit`, the return of `main`) while another thread is in
+`kmip_probe_run` cuts the run. Stop it and wait for that thread first.
 
 The library catches no signal. **A program that does not catch them dies of a
 Ctrl-C in the middle of a run**, and the objects of the run stay on the
@@ -179,8 +187,12 @@ if (kmip_probe_cleanup(&cleanup, &result, &error) == KMIP_STATUS_OK) {
 }
 ```
 
-`result` has the objects, what remains of them and a report. The server and
-the ports must be those of the run. It can be repeated, and nothing stops it.
+`result` has the objects, what remains of them and a report. The server, the
+ports, `https_path` and `server_name` must be those of the run; the function
+reads no other field of the options but `transports`, `run` and `read_only`,
+which it refuses. It can be repeated, and nothing stops it. What the server
+does not prove to be of the run [is not
+touched](../probe.md#if-a-run-is-cut), and is in `kmip_probe_result_lost_at`.
 
 **Without a ledger**, a process that is killed leaves nothing that says what
 it had made. If the program knows the identifier of the run (it set `run`
@@ -189,7 +201,7 @@ names, which works only on a server that looks objects up by name and says
 the *Name* of each. Without either, the objects have to be found with the
 tools of the server: their names start with `kmipkit-probe-`.
 
-The ledger is the only file the library writes. The run needs a path where
+The ledger is the only file the library writes, its owner's alone. The run needs a path where
 there is no file yet: if it cannot make the file, it measures nothing and
 ends with `KMIP_PROBE_EXIT_FAILED`. Once nothing is left the file can be deleted;
 the library does not.
@@ -215,9 +227,9 @@ code; the program adds the signals:
  *
  * All of it is in the library (kmip_probe_command): the options, the files
  * and the exit code are those of the command of every other language
- * (docs/probe.md). What a program adds is the signals: the first Ctrl-C or
- * SIGTERM stops the measuring, and the library destroys what it had made
- * before it returns; the second ends the program there.
+ * (docs/probe.md). What a program adds is the signals: Ctrl-C or SIGTERM
+ * stops the measuring, and the library destroys what it had made before it
+ * returns. A second one does not cut that.
  */
 
 #include "common.h"
@@ -229,9 +241,7 @@ static kmip_probe_stop *stop;
 static void told_to_stop(int number)
 {
     /* Only what a signal handler may do. */
-    signal(SIGINT, SIG_DFL);
-    signal(SIGTERM, SIG_DFL);
-    (void)number;
+    signal(number, told_to_stop); /* some systems forget it */
     kmip_probe_stop_now(stop);
 }
 

@@ -2,6 +2,7 @@ server cosmian left
 cleanup
 expect
 exit	0
+stopped	no
 run	ab12cd34
 identity				
 object	fake-3	kmipkit-probe-ab12cd34-1	an object found by its name	2	Get Attributes answers State Destroyed (#42); Get gives nothing (#41)	destroyed after Revoke (#7: refused: Wrong Key Lifecycle State (fake-3 is active); #8: done; #9: done)

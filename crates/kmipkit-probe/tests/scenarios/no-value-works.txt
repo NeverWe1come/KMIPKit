@@ -1,6 +1,7 @@
 server no-masks,readable-attributes
 expect
 exit	2
+stopped	no
 run	ab12cd34
 problem	mask_names: no value works
 identity	cosmian	Cosmian KMS		5.30.0

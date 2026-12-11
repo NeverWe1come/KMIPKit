@@ -3509,11 +3509,12 @@ final class Native {
         Library.function("kmip_probe_stop_now", FunctionDescriptor.ofVoid(ADDRESS));
 
     /**
-     * Tells the runs that have this stop to end: the request under way is
-     * waited for, no other is sent but those of the cleanup, and the run
-     * returns with {@code KMIP_PROBE_EXIT_FAILED} and no profile. From any thread, as many
-     * times as wanted, and from a signal handler: it only writes one flag. Null
-     * is accepted.
+     * Tells the runs that have this stop to end: the connection or the request
+     * under way is waited for, no other is sent but those of the cleanup, and
+     * the run returns once that has ended, with {@code kmip_probe_result_stopped},
+     * {@code KMIP_PROBE_EXIT_FAILED} and no profile. At any moment, before the run
+     * starts included; from any thread, as many times as wanted, and from a
+     * signal handler: it only writes one flag. Null is accepted.
      *
      * Only in a library built with its feature {@code probe} (the default).
      */
@@ -3576,8 +3577,9 @@ final class Native {
      * Destroys what a run that was killed left, and nothing else: the objects
      * {@code ledger} lists, and those with the names of {@code run}. One of the two is
      * needed. Of the other options it reads {@code connection}, the ports and
-     * {@code transports}, which are those of the run. {@code result} receives what it did,
-     * with a report and without a profile, to free with
+     * {@code transports}, which are those of the run, and {@code read_only}, which it
+     * refuses; whatever the rest point at may have been freed. {@code result}
+     * receives what it did, with a report and without a profile, to free with
      * {@code kmip_probe_result_free}. Nothing stops it, and it can be repeated: a
      * ledger whose run left nothing says so from then on.
      *
@@ -3603,8 +3605,8 @@ final class Native {
      * process should end with, also when the arguments are wrong.
      *
      * {@code stop} may be null. The program catches the signals, not this function:
-     * the one {@code kmipkit-probe} installs calls {@code kmip_probe_stop_now} at the first
-     * Ctrl-C or SIGTERM and ends the process at the second.
+     * what {@code kmipkit-probe} installs calls {@code kmip_probe_stop_now} at each Ctrl-C
+     * or SIGTERM, and this returns once its cleanup has ended.
      *
      * Only in a library built with its feature {@code probe} (the default).
      */
@@ -3629,6 +3631,24 @@ final class Native {
     static int kmip_probe_result_exit(MemorySegment result) {
         try {
             return (int) KMIP_PROBE_RESULT_EXIT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_STOPPED =
+        Library.function("kmip_probe_result_stopped", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+
+    /**
+     * Whether the run was told to stop ({@code kmip_probe_stop_now}) before it had
+     * measured everything: it destroyed its objects all the same, and has no
+     * profile. False for a cleanup, which nothing stops, and for null.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static boolean kmip_probe_result_stopped(MemorySegment result) {
+        try {
+            return (boolean) KMIP_PROBE_RESULT_STOPPED.invokeExact(result);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -4252,6 +4272,7 @@ final class Native {
         "kmip_probe_cleanup",
         "kmip_probe_command",
         "kmip_probe_result_exit",
+        "kmip_probe_result_stopped",
         "kmip_probe_result_run",
         "kmip_probe_result_problem_count",
         "kmip_probe_result_problem_at",
