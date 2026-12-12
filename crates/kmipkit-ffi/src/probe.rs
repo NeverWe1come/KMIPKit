@@ -397,6 +397,7 @@ fn not_of_a_probe(options: &kmip_options) -> Option<&'static str> {
         (!options.retry.is_null(), "retry"),
         (options.connection != 0, "connection"),
         (options.trace.is_some(), "trace"),
+        (options.request_hook.is_some(), "request_hook"),
         (options.tag_names != 0, "tag_names"),
         (options.mask_names != 0, "mask_names"),
         (options.json_numbers != 0, "json_numbers"),

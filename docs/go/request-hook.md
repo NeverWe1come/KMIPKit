@@ -1,0 +1,249 @@
+# Checking requests before they leave
+
+What a request hook is, what it sees and its rules are the same in every
+language and are explained once in [request-hook.md](../request-hook.md);
+this page is how it is written and given in Go.
+
+## The function
+
+A request hook is a `kmipkit.RequestHook`, `func(message *kmipkit.Item)
+kmipkit.Verdict`. It is given the request message as an `Item`, without the
+credentials of its header, and returns a `Verdict`:
+
+| It returns | What happens |
+|---|---|
+| `kmipkit.Send()` | The message is sent as it is. |
+| `kmipkit.Refuse(reason)` | The call fails with an `*Error` of `StatusRefused`, whose message carries `reason`; nothing is sent. |
+| `kmipkit.Fill(message)` | This message is sent instead: the same one with fields added ([the rules](../request-hook.md#filling)). |
+
+Anything else refuses the request too, with what went wrong as its reason:
+a panic in the hook, the zero `Verdict` (a hook that says nothing) and
+`Fill(nil)`. A request the rule could not judge is not sent.
+
+## Refusing
+
+This hook refuses every *Destroy*:
+
+```go
+// noDestroy refuses every Destroy: this program never destroys keys.
+func noDestroy(message *kmipkit.Item) kmipkit.Verdict {
+	for _, item := range message.Children(kmipkit.TagBatchItem) {
+		operation, _ := item.Child(kmipkit.TagOperation).AsEnumeration()
+		if kmipkit.Operation(operation) == kmipkit.OperationDestroy {
+			return kmipkit.Refuse("this program never destroys keys")
+		}
+	}
+	return kmipkit.Send()
+}
+```
+
+The call fails with `StatusRefused` (`OriginLibrary`, `NothingWasSent`
+true), and nothing is sent:
+
+```go
+func destroyRefused(ctx context.Context, client *kmipkit.Client, key string) error {
+	// From now on, every Destroy of this client is refused before it leaves.
+	if err := client.SetRequestHook(noDestroy); err != nil {
+		return err
+	}
+	_, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(key)))
+	if errors.Is(err, kmipkit.StatusRefused) {
+		// Nothing was sent: the hook's reason is in the message.
+		fmt.Println("error:", err)
+	}
+	return err
+}
+```
+
+<!-- go-error: request-hook -->
+```text
+error: KMIPKit: the request was refused before it was sent: this program never destroys keys
+hint: a function given to the client (`Options.RequestHook`) decided not to send it; its reason is in the message. Nothing reached the server.
+```
+
+## Filling
+
+The `Item` the hook is given is its own, decoded for it: the hook can
+change it and return it in `Fill`, or build another. This one puts every
+new key in a group, unless the program named one:
+
+```go
+// withGroup puts the group in every Attributes inside item that has none.
+func withGroup(item *kmipkit.Item, group string) {
+	for _, child := range item.Items {
+		withGroup(child, group)
+	}
+	if item.Tag == kmipkit.TagAttributes && item.Child(kmipkit.TagObjectGroup) == nil {
+		item.Add(kmipkit.Text(kmipkit.TagObjectGroup, group))
+	}
+}
+
+// grouped puts every new key in the group "by-policy", if the program named none.
+func grouped(message *kmipkit.Item) kmipkit.Verdict {
+	for _, item := range message.Children(kmipkit.TagBatchItem) {
+		operation, _ := item.Child(kmipkit.TagOperation).AsEnumeration()
+		if kmipkit.Operation(operation) == kmipkit.OperationCreate {
+			withGroup(item, "by-policy")
+		}
+	}
+	return kmipkit.Fill(message)
+}
+```
+
+A message that changes or takes away what the program wrote makes the
+call fail with `StatusRefused` ([the rules](../request-hook.md#filling)).
+
+## Giving it to a client
+
+Where the client is made, in its `Options`; every client of a `Pool` made
+with them, and an `AsyncPool`, asks it too:
+
+```go
+func connectPoliced(options kmipkit.Options) (*kmipkit.Client, error) {
+	options.RequestHook = grouped
+	return kmipkit.Connect(&options)
+}
+```
+
+On a client that exists, `client.SetRequestHook(hook)` sets another from
+its next request, and `client.SetRequestHook(nil)` stops asking. A client
+lent by a pool gets the pool's back when it is given back.
+
+## The rules in Go
+
+Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
+
+- **It runs on the goroutine that makes the call**, inside it: every
+  goroutine using a `Pool`, perhaps several at once, so what it shares must
+  be safe for them.
+- **With an `AsyncPool` it runs on the pool's thread**: it must not block,
+  nor wait for a `Pending` of the pool.
+- **The message holds the request's values**, key material included for a
+  *Register*: the bytes it was decoded from are erased when the hook
+  returns, but the `Item` stays in memory until it is collected
+  (`item.Wipe()` erases it before).
+
+## A whole program
+
+A rule for every key the program makes: only AES, and every new key in a
+group. It runs against any server, and against the
+[test server](../../bindings/go/examples/README.md):
+
+<!-- go-example: bindings/go/examples/request_hook/main.go -->
+```go
+// One rule for every key the program makes, in one place: a function that
+// sees each request before it leaves (Options.RequestHook). This one
+// refuses to make a key of any algorithm but AES, and puts every new key in
+// a group when the program did not name one.
+//
+//	go run ./examples/request_hook
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+)
+
+// group is the group the rule puts new keys in.
+const group = "kmipkit-example-by-policy"
+
+// withGroup puts the group in every Attributes inside item that has none.
+func withGroup(item *kmipkit.Item) {
+	for _, child := range item.Items {
+		withGroup(child)
+	}
+	if item.Tag == kmipkit.TagAttributes && item.Child(kmipkit.TagObjectGroup) == nil {
+		item.Add(kmipkit.Text(kmipkit.TagObjectGroup, group))
+	}
+}
+
+// policy is the rule: given every request message (without the credentials
+// of its header), it says to send it as it is (kmipkit.Send), to refuse it
+// (kmipkit.Refuse) or to send it with fields added (kmipkit.Fill). A batch
+// is one message: every request in it is looked at. The message is the
+// hook's own: what it changes counts only if it is returned in Fill.
+func policy(message *kmipkit.Item) kmipkit.Verdict {
+	for _, item := range message.Children(kmipkit.TagBatchItem) {
+		operation, _ := item.Child(kmipkit.TagOperation).AsEnumeration()
+		if kmipkit.Operation(operation) != kmipkit.OperationCreate {
+			continue
+		}
+		if found := item.Find(kmipkit.TagCryptographicAlgorithm); found != nil {
+			algorithm, _ := found.AsEnumeration()
+			if kmipkit.CryptographicAlgorithm(algorithm) != kmipkit.CryptographicAlgorithmAES {
+				// Refused, not changed: the program asked for this algorithm.
+				return kmipkit.Refuse(fmt.Sprintf("%v keys are not allowed, only AES",
+					kmipkit.CryptographicAlgorithm(algorithm)))
+			}
+		}
+		withGroup(item)
+	}
+	return kmipkit.Fill(message)
+}
+
+func example(ctx context.Context, client *kmipkit.Client) error {
+	// 1. A key the rule lets through, filled with the group. What would be
+	//    sent shows it, without sending anything.
+	request := kmipkit.NewAESKeyRequest(256)
+	preview, err := client.PreviewRequest(request, nil)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(preview, group) {
+		fmt.Printf("the request carries the group %s, which the program did not write\n", group)
+	}
+	created, err := client.Create(ctx, request)
+	if err != nil {
+		return err
+	}
+	key := created.UniqueIdentifier.Text
+	fmt.Printf("created %s\n", key)
+	defer func() {
+		common.Retire(ctx, client, key)
+		fmt.Printf("destroyed %s\n", key)
+	}()
+
+	// 2. A key the rule refuses: nothing reaches the server.
+	refused, err := client.CreateSymmetricKey(ctx, kmipkit.CryptographicAlgorithmTripleDES, 192)
+	var failure *kmipkit.Error
+	switch {
+	case err == nil:
+		fmt.Fprintln(os.Stderr, "the rule let a Triple DES key through")
+		common.Retire(ctx, client, refused.UniqueIdentifier.Text)
+	case errors.As(err, &failure) && failure.Kind == kmipkit.StatusRefused:
+		fmt.Printf("refused: %s\n", failure.Message)
+	default:
+		return err
+	}
+
+	// 3. Without the rule, requests go as the program wrote them.
+	return client.SetRequestHook(nil)
+}
+
+func main() {
+	// Given where the client is made: every request of this client, and of
+	// every client of a pool made with these options, passes through it.
+	options := common.Options()
+	options.RequestHook = policy
+	client, err := kmipkit.Connect(options)
+	if err == nil {
+		err = example(context.Background(), client)
+		client.Close()
+	}
+	common.Exit(err)
+}
+```
+
+<!-- go-output: request_hook -->
+```text
+the request carries the group kmipkit-example-by-policy, which the program did not write
+created fake-1
+refused: KMIPKit: the request was refused before it was sent: 3DES keys are not allowed, only AES
+destroyed fake-1
+```

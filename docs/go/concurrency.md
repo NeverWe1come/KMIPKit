@@ -217,7 +217,7 @@ takes the requests the others build, as a `Client` does.
 - **`Pool.Close`** closes the pool. A client still lent keeps working; the
   pool's memory goes when the last one is given back.
 - **What is changed on a lent client** (`SetSettings`, `SetTrace`,
-  `AddCredential`...) is that borrower's until `Close`: the next one gets
+  `SetRequestHook`, `AddCredential`...) is that borrower's until `Close`: the next one gets
   the connection as the pool's `Options` say. The pool itself, which all
   its goroutines share, has no settings to change once made; a request
   that needs others says so in its `CallOptions`
@@ -327,13 +327,16 @@ background, and how it compares with the other languages, is in
 
 ## Which goroutine runs your functions
 
-The library calls Go in three places: `Options.Trace`, a `Transport`'s
-`Exchange`, and the functions of a `Handler`.
+The library calls Go in four places: `Options.Trace`,
+`Options.RequestHook`, a `Transport`'s `Exchange`, and the functions of a
+`Handler`.
 
 | Function | Runs on |
 |---|---|
 | `Options.Trace` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it |
 | `Options.Trace` of an `AsyncPool` | the pool's thread (a C thread Go adopts for the call) |
+| `Options.RequestHook` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it, before the request is sent |
+| `Options.RequestHook` of an `AsyncPool` | the pool's thread |
 | `Transport.Exchange` | the goroutine that made the call, inside it |
 | `Handler` functions | the goroutine that called `Serve` |
 

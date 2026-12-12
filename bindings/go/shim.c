@@ -35,6 +35,20 @@ kmip_status kmipkit_go_set_trace(kmip_client *client, uintptr_t handle, kmip_err
     return kmip_client_set_trace(client, kmipkit_go_trace, (void *)handle, error);
 }
 
+void kmipkit_go_options_request_hook(kmip_options *options, uintptr_t handle)
+{
+    options->request_hook = kmipkit_go_request_hook;
+    options->request_hook_user = (void *)handle;
+}
+
+kmip_status kmipkit_go_set_request_hook(kmip_client *client, uintptr_t handle, kmip_error **error)
+{
+    if (handle == 0) {
+        return kmip_client_set_request_hook(client, NULL, NULL, error);
+    }
+    return kmip_client_set_request_hook(client, kmipkit_go_request_hook, (void *)handle, error);
+}
+
 kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_client **client,
                                    kmip_error **error)
 {
@@ -81,6 +95,12 @@ void kmipkit_go_log(void *context, uint32_t level, const char *target, const cha
 void kmipkit_go_trace(void *user, const kmip_event *event)
 {
     goTrace((uintptr_t)user, (kmip_event *)event);
+}
+
+void kmipkit_go_request_hook(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    /* Go only reads the message: cgo has no const. */
+    goRequestHook((uintptr_t)user, (uint8_t *)message, len, verdict);
 }
 
 void kmipkit_go_exchange(void *user, const uint8_t *request, size_t len, kmip_reply *reply)

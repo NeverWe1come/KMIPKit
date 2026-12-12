@@ -108,6 +108,56 @@ final class Upcalls {
         }
     }
 
+    /**
+     * The request hook: a {@link RequestHook} asked about each request
+     * message. What it throws, or a null it returns, refuses the request.
+     */
+    static final class RequestHooks {
+        static final MemorySegment FUNCTION = stub("call", Native.KMIP_REQUEST_HOOK, RequestHooks.class);
+
+        private RequestHooks() {}
+
+        static void call(MemorySegment user, MemorySegment message, long length, MemorySegment verdict) {
+            guarded(() -> {
+                String refused;
+                try {
+                    RequestHook hook = (RequestHook) target(user);
+                    byte[] bytes = message.reinterpret(length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
+                    Verdict said;
+                    try {
+                        said = hook.check(Item.decode(Encoding.TTLV, bytes));
+                    } finally {
+                        java.util.Arrays.fill(bytes, (byte) 0);
+                    }
+                    switch (said) {
+                        case Verdict.Send send -> {
+                            return;
+                        }
+                        case Verdict.Refuse refuse -> refused = refuse.reason();
+                        case Verdict.Fill fill -> {
+                            byte[] filled = fill.message().encode(Encoding.TTLV);
+                            try (Marshal marshal = new Marshal()) {
+                                MemorySegment error = marshal.pointer();
+                                KmipException.check(Native.kmip_verdict_fill(verdict, marshal.cBytes(filled),
+                                    filled.length, error), error);
+                            } finally {
+                                java.util.Arrays.fill(filled, (byte) 0);
+                            }
+                            return;
+                        }
+                        case null -> refused = "the request hook returned null, not a Verdict";
+                    }
+                } catch (Throwable failure) {
+                    refused = "the request hook failed: "
+                        + (failure.getMessage() != null ? failure.getMessage() : failure.toString());
+                }
+                try (Marshal marshal = new Marshal()) {
+                    Native.kmip_verdict_refuse(verdict, marshal.cText(refused.replace('\0', ' ')), MemorySegment.NULL);
+                }
+            });
+        }
+    }
+
     /** The progress function of the probe, to a {@link ProbeOptions.Progress}. */
     static final class Progress {
         static final MemorySegment FUNCTION = stub("call", Native.KMIP_PROBE_PROGRESS, Progress.class);

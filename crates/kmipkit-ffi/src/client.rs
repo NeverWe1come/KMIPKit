@@ -12,14 +12,15 @@ use zeroize::Zeroizing;
 use kmipkit::client::{
     ClientBuilder, Connection, EnumerationNames, Event, ExtensionNames, IdentifierCheck,
     JsonDateTimes, JsonNumbers, MaskNames, Negotiation, Pool, PooledClient, Retry, Settings,
-    StructureTypes, TagNames, TextReading, UnreadableAttributes, XmlNamespace,
+    StructureTypes, TagNames, TextReading, UnreadableAttributes, Verdict, XmlNamespace,
 };
 use kmipkit::profiles;
 use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::message::RequestMessage;
 use kmipkit::spec::{self, Enumeration, Tag};
 use kmipkit::transport::tls::{TlsConfig, TlsVersion};
 use kmipkit::transport::{self, Encoding, Transport};
-use kmipkit::ttlv::Limits;
+use kmipkit::ttlv::{self, Limits};
 use kmipkit::vendors::{self, Product, ProductVersion, Vendor};
 use kmipkit::{Client, Secret, Version};
 
@@ -132,6 +133,26 @@ pub struct kmip_event {
 /// function and its `user` must stay valid as long as the client or the
 /// pool they were given to.
 pub type kmip_trace_function = Option<unsafe extern "C" fn(*mut c_void, *const kmip_event)>;
+
+/// What a request hook says of a request message, lent to the hook for its
+/// call: the message is sent as it is unless the hook calls
+/// `kmip_verdict_refuse` or `kmip_verdict_fill` on it.
+pub struct kmip_verdict {
+    said: Verdict,
+}
+
+/// A request hook: asked about every request message before it leaves,
+/// with the `request_hook_user` given with it, the message in TTLV
+/// (without the credentials of its header; the bytes live only during the
+/// call), and the verdict to fill. It is not asked about the messages that
+/// agree on the KMIP version. It is called by the thread that makes the
+/// call; the clients of a pool each call it, perhaps at the same time, and
+/// those of an asynchronous client or pool call it on the thread of the
+/// pool. So it must be quick and must not block. The function and its
+/// `user` must stay valid as long as the client or the pool they were
+/// given to. `kmipkit-agility` gives one; a program can write its own.
+pub type kmip_request_hook =
+    Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_verdict)>;
 
 /// Everything that can be said of a connection. Only `host` is required:
 /// what is zero or null is the default of the library.
@@ -292,6 +313,14 @@ pub struct kmip_options {
     /// Older than `minimum_tls_version` fails with
     /// `KMIP_STATUS_CONFIGURATION` when connecting.
     pub maximum_tls_version: u32,
+    /// A function asked about every request message before it leaves: to
+    /// send it, refuse it (the call fails with `KMIP_STATUS_REFUSED` and
+    /// nothing is sent) or send it with fields added. Null, the default:
+    /// nothing is asked, and what the program wrote is sent. Every client
+    /// of a pool asks it. See `kmip_request_hook`.
+    pub request_hook: kmip_request_hook,
+    /// What that function is given as its first argument.
+    pub request_hook_user: *mut c_void,
 }
 
 /// KMIP 2.0.
@@ -558,6 +587,128 @@ unsafe fn retry_of(given: *const kmip_retry, field: &str) -> Result<Option<Retry
         retry = retry.also([operation]);
     }
     Ok(Some(retry))
+}
+
+/// What a request hook of C needs to be called from a closure.
+struct RequestHook {
+    function: unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_verdict),
+    user: *mut c_void,
+}
+
+// SAFETY: the header asks for a function, and a `user`, that can be used
+// from whichever thread uses the client.
+unsafe impl Send for RequestHook {}
+// SAFETY: as above.
+unsafe impl Sync for RequestHook {}
+
+impl RequestHook {
+    fn ask(&self, message: &RequestMessage) -> Verdict {
+        let bytes = match message.encode().map(|tree| ttlv::encode(&tree)) {
+            Ok(Ok(bytes)) => Zeroizing::new(bytes),
+            // The core encodes the same message right after: its error says
+            // what is wrong, and the hook has nothing to judge.
+            _ => return Verdict::Send,
+        };
+        let mut verdict = kmip_verdict {
+            said: Verdict::Send,
+        };
+        // SAFETY: the function the caller gave, with the user it gave; the
+        // bytes and the verdict live until it returns.
+        unsafe { (self.function)(self.user, bytes.as_ptr(), bytes.len(), &mut verdict) };
+        verdict.said
+    }
+}
+
+fn request_hook(
+    function: kmip_request_hook,
+    user: *mut c_void,
+) -> Option<impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static> {
+    let hook = RequestHook {
+        function: function?,
+        user,
+    };
+    Some(move |message: &RequestMessage| hook.ask(message))
+}
+
+/// Refuses the request a request hook was asked about: the call fails with
+/// `KMIP_STATUS_REFUSED`, whose message carries `reason` (UTF-8, required),
+/// and nothing is sent. Only during the call of the hook.
+///
+/// # Safety
+/// `verdict` is the one the hook was given; `reason` is null or C text;
+/// `error` is null or a place for a pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_verdict_refuse(
+    verdict: *mut kmip_verdict,
+    reason: *const c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the verdict the library lent the hook (kmipkit.h).
+        let verdict =
+            unsafe { verdict.as_mut() }.ok_or_else(|| Failure::argument("verdict is required"))?;
+        // A reason that cannot be read still refuses: a hook that meant to
+        // refuse never lets the request through by mistake.
+        verdict.said = Verdict::Refuse(
+            "the request hook refused it, with a reason that could not be read".to_string(),
+        );
+        // SAFETY: the caller's promise: null or C text.
+        let reason = unsafe { memory::text(reason) }?
+            .ok_or_else(|| Failure::argument("reason is required"))?;
+        verdict.said = Verdict::Refuse(reason);
+        Ok(())
+    })
+}
+
+/// Sends, in place of the request a request hook was asked about, the
+/// request message `message` (TTLV, `len` bytes, read before this returns):
+/// the same message with fields added. Only its batch items are taken, and
+/// they may only add to what the program wrote; anything else fails the
+/// call with `KMIP_STATUS_REFUSED`. A message that is not a KMIP request
+/// fails here with `KMIP_STATUS_INVALID_ARGUMENT`, and the request is then
+/// refused, not sent as it was. Only during the call of the hook.
+///
+/// # Safety
+/// `verdict` is the one the hook was given; `message` points to `len`
+/// bytes; `error` is null or a place for a pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_verdict_fill(
+    verdict: *mut kmip_verdict,
+    message: *const u8,
+    len: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the verdict the library lent the hook (kmipkit.h).
+        let verdict =
+            unsafe { verdict.as_mut() }.ok_or_else(|| Failure::argument("verdict is required"))?;
+        // Until the message is read, the request is refused: a fill that
+        // fails never sends the message as it was.
+        verdict.said = Verdict::Refuse(
+            "the request hook gave back a message that could not be read".to_string(),
+        );
+        // SAFETY: the caller's promise: `len` bytes at `message`.
+        let bytes = unsafe { (kmip_bytes { data: message, len }).read() }
+            .map(Zeroizing::new)
+            .ok_or_else(|| Failure::argument("message is required"))?;
+        let read = ttlv::decode(&bytes)
+            .map_err(|e| e.to_string())
+            .and_then(|tree| RequestMessage::decode(&tree).map_err(|e| e.to_string()));
+        match read {
+            Ok(filled) => {
+                verdict.said = Verdict::Fill(filled);
+                Ok(())
+            }
+            Err(why) => {
+                verdict.said = Verdict::Refuse(format!(
+                    "the request hook gave back a message that is not a KMIP request: {why}"
+                ));
+                Err(Failure::argument(format!(
+                    "message is not a KMIP request message: {why}"
+                )))
+            }
+        }
+    })
 }
 
 fn tracer(
@@ -1578,6 +1729,9 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     if let Some(trace) = tracer(options.trace, options.trace_user) {
         builder = builder.trace(trace);
     }
+    if let Some(hook) = request_hook(options.request_hook, options.request_hook_user) {
+        builder = builder.request_hook(hook);
+    }
     Ok(builder)
 }
 
@@ -1789,6 +1943,27 @@ pub unsafe extern "C" fn kmip_client_set_trace(
         match tracer(trace, user) {
             Some(trace) => client.set_trace(trace),
             None => client.set_trace(|_| {}),
+        }
+        Ok(())
+    })
+}
+
+/// Sets the function asked about every request message from now on
+/// (`kmip_options.request_hook`); null stops asking, and every request is
+/// sent as the program wrote it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_set_request_hook(
+    client: *mut kmip_client,
+    hook: kmip_request_hook,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        match request_hook(hook, user) {
+            Some(hook) => client.set_request_hook(hook),
+            None => client.clear_request_hook(),
         }
         Ok(())
     })
@@ -2188,5 +2363,59 @@ mod tests {
             told[0].contains("\"`Client::poll`?\""),
             "the server's words"
         );
+    }
+
+    /// A verdict answered with arguments that cannot be used refuses: a
+    /// hook that meant to refuse, or to fill, never lets the request
+    /// through as it was by mistake.
+    #[test]
+    fn a_verdict_given_bad_arguments_refuses() {
+        use crate::status::KMIP_STATUS_INVALID_ARGUMENT;
+
+        let refused = |verdict: &kmip_verdict| matches!(verdict.said, Verdict::Refuse(_));
+        let mut verdict = kmip_verdict {
+            said: Verdict::Send,
+        };
+        // SAFETY: a verdict of this test; a null reason; no error asked for.
+        let status =
+            unsafe { kmip_verdict_refuse(&mut verdict, std::ptr::null(), std::ptr::null_mut()) };
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+        assert!(refused(&verdict), "a null reason");
+
+        let mut verdict = kmip_verdict {
+            said: Verdict::Send,
+        };
+        let latin1 = b"cl\xe9\0";
+        // SAFETY: C text that is not UTF-8.
+        let status = unsafe {
+            kmip_verdict_refuse(&mut verdict, latin1.as_ptr().cast(), std::ptr::null_mut())
+        };
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+        assert!(refused(&verdict), "a reason that is not UTF-8");
+
+        let mut verdict = kmip_verdict {
+            said: Verdict::Send,
+        };
+        // SAFETY: a null message.
+        let status =
+            unsafe { kmip_verdict_fill(&mut verdict, std::ptr::null(), 0, std::ptr::null_mut()) };
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+        assert!(refused(&verdict), "no message");
+
+        let mut verdict = kmip_verdict {
+            said: Verdict::Send,
+        };
+        let junk = [1u8, 2, 3];
+        // SAFETY: three bytes that are not TTLV.
+        let status = unsafe {
+            kmip_verdict_fill(
+                &mut verdict,
+                junk.as_ptr(),
+                junk.len(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+        assert!(refused(&verdict), "not a message");
     }
 }

@@ -1,0 +1,100 @@
+# Checking requests before they leave
+
+A client can be given a function, the **request hook**, that sees every
+request message before it is sent, and says one of three things:
+
+- **send it** as it is;
+- **refuse it**, with a reason: the call fails with the kind of error
+  `REFUSED`, and nothing reaches the server;
+- **fill it**: send it with fields the program did not write, such as the
+  length of a key or the group it goes in.
+
+Nothing is asked by default, and the library sends what the program wrote.
+The hook is the one point through which every request passes, whatever
+the call: a single request, a batch, the synchronous or the asynchronous
+client, every client of a pool. So a rule written there holds for the
+whole program, and no call can forget it.
+
+It is what [`kmipkit-agility`](decisions/0036-crypto-agility-a-package-of-its-own.md)
+uses to apply a policy of algorithms to every request: that package gives
+the client a hook. A program can also write its own: to refuse an
+operation it must never make, to put every new key in a group, to measure
+or to log in a way of its own.
+
+How each language gives it: [Rust](rust/request-hook.md),
+[C](c/request-hook.md), [Java](java/request-hook.md),
+[Python](python/request-hook.md), [Go](go/request-hook.md).
+
+## What the hook sees
+
+- **The whole request message**, as it will be sent: header and batch
+  items. Rust gives it as a `RequestMessage`; C and the bindings as the
+  bytes of its TTLV, which their item functions read.
+- **Without the credentials of the header.** The hook decides on what is
+  asked, not on who asks, and never holds a password. The message that is
+  sent keeps them.
+- **A batch as one message**, once: the hook sees all its requests
+  together, and a refusal fails the whole batch.
+- **Not the agreement on the KMIP version**: the *Discover Versions* that
+  a client sends while it connects, before it has a hook to ask.
+- **`preview` and `validate` too.** They show what would be sent, so they
+  show what the hook makes of it; a refusal makes them fail the same way.
+
+## Refusing
+
+The call fails before anything is written to the connection:
+
+| | |
+|---|---|
+| Kind of error | `REFUSED`, number 14 in every language |
+| Origin | The library |
+| Nothing was sent | Always true: asking again sends nothing either, unless the hook changes its mind |
+| Message | `KMIPKit: the request was refused before it was sent: ` and the hook's reason |
+
+The reason is the hook's: say in it what was refused and why, for whoever
+reads the error.
+
+## Filling
+
+The hook gives back a request message: the same one with fields added. The
+library takes only its batch items (the header stays the client's, with
+its credentials), and checks that they only add to what the program
+wrote:
+
+- every field the program wrote is still there, with the same value, and
+  in the same order;
+- new fields may go anywhere between them, inside structures too;
+- a new field never has the tag of one the program wrote in the same
+  structure: a second *Unique Identifier* or *Cryptographic Algorithm*,
+  read by a server that takes the first, would change the program's
+  choice without changing its field. A field the program did not write may
+  be added more than once (two *Names* where it wrote none);
+- the batch has the same number of items.
+
+A message that changes or takes away anything the program wrote fails the
+call with `REFUSED`, and is not sent. A field that the KMIP version of the
+connection does not have fails it with `INVALID_REQUEST`. A rule that
+wants another value than the program's refuses the request and says so:
+it never changes the program's choice behind its back.
+
+The [trace](diagnostics.md) shows the message as it was sent, filled.
+
+## The rules of a hook
+
+- **It runs inside the call**, on the thread that makes it; with a pool,
+  on any of the threads that use the pool, perhaps several at once; with
+  an asynchronous client or pool, on the thread that runs it. It must be
+  quick and must not block: a hook that waits for the network makes every
+  request wait. A policy that comes from somewhere else is fetched apart
+  and kept where the hook reads it.
+- **It must not use the client it was given to**: that client is in the
+  middle of the request.
+- **What it is given lives only during the call**: the message, and in C
+  the verdict. What is to be kept is copied.
+- **It fails closed.** A hook that fails (an exception, a panic), answers
+  something that is not a verdict, or refuses with a reason that cannot be
+  read, refuses the request: a request the rule could not judge is not
+  sent.
+- **It is set where the client is made**, and every client of a pool
+  made there asks it; or on a client that exists, which then asks the new
+  one from its next request. Setting none stops asking.

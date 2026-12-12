@@ -36,14 +36,17 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     private final ReentrantLock lock = new ReentrantLock();
     /** The number the trace function is registered with, or NULL. */
     private MemorySegment traceUser;
+    /** The number the request hook is registered with, or NULL. */
+    private MemorySegment hookUser;
     private final Pool pool;
 
-    private Client(MemorySegment pointer, MemorySegment traceUser, Pool pool) {
+    private Client(MemorySegment pointer, MemorySegment traceUser, MemorySegment hookUser, Pool pool) {
         this.traceUser = traceUser;
+        this.hookUser = hookUser;
         this.pool = pool;
         // What the cleaner runs must not refer to this client; it keeps the
         // pool, which must outlive the clients it lent.
-        Holder holder = new Holder(traceUser);
+        Holder holder = new Holder(traceUser, hookUser);
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_client_free(freed);
             holder.release();
@@ -51,17 +54,21 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
         this.holder = holder;
     }
 
-    /** The trace registration the cleaner releases, which may change. */
+    /** The registrations the cleaner releases, which may change. */
     private static final class Holder {
         private volatile MemorySegment traceUser;
+        private volatile MemorySegment hookUser;
 
-        Holder(MemorySegment traceUser) {
+        Holder(MemorySegment traceUser, MemorySegment hookUser) {
             this.traceUser = traceUser;
+            this.hookUser = hookUser;
         }
 
         void release() {
-            if (!traceUser.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(traceUser);
+            for (MemorySegment user : new MemorySegment[] {traceUser, hookUser}) {
+                if (!user.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(user);
+                }
             }
         }
     }
@@ -78,16 +85,20 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      */
     public static Client connect(ClientOptions options) {
         Consumer<Event> trace = options.trace();
+        RequestHook hook = options.requestHook();
         MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            int status = Native.kmip_connect(options.write(marshal, user), out, error);
+            int status = Native.kmip_connect(options.write(marshal, user, hookUser), out, error);
             KmipException.check(status, error);
-            return new Client(out.get(ADDRESS, 0), user, null);
+            return new Client(out.get(ADDRESS, 0), user, hookUser, null);
         } catch (Throwable failure) {
-            if (!user.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(user);
+            for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
+                if (!registered.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(registered);
+                }
             }
             throw failure;
         }
@@ -124,7 +135,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_client_over(structure, version == null ? 0 : version.number(), out, error);
             KmipException.check(status, error);
-            return new Client(out.get(ADDRESS, 0), MemorySegment.NULL, null);
+            return new Client(out.get(ADDRESS, 0), MemorySegment.NULL, MemorySegment.NULL, null);
         } catch (Throwable failure) {
             Upcalls.unregister(user);
             throw failure;
@@ -133,7 +144,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
 
     /** A client a pool lent. */
     static Client lent(MemorySegment pointer, Pool pool) {
-        return new Client(pointer, MemorySegment.NULL, pool);
+        return new Client(pointer, MemorySegment.NULL, MemorySegment.NULL, pool);
     }
 
     /**
@@ -163,7 +174,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     private void refuseReentry() {
         if (lock.isHeldByCurrentThread()) {
             throw new IllegalStateException("the client is in a call on this thread: a function the library "
-                + "calls (trace, transport, handler) cannot use or close the client it runs under");
+                + "calls (trace, request hook, transport, handler) cannot use or close the client it runs under");
         }
     }
 
@@ -470,6 +481,36 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             }
             traceUser = user;
             holder.traceUser = user;
+            return null;
+        });
+    }
+
+    /**
+     * Sets the function asked about every request message from now on
+     * ({@link ClientOptions#requestHook}). A client lent by a pool gets the
+     * pool's back when it is closed.
+     *
+     * @param hook the function, or null to stop asking: every request is then
+     *     sent as the program wrote it
+     */
+    public void setRequestHook(RequestHook hook) {
+        with(() -> {
+            MemorySegment user = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_set_request_hook(pointer(),
+                    hook == null ? MemorySegment.NULL : Upcalls.RequestHooks.FUNCTION, user, error), error);
+            } catch (Throwable failure) {
+                if (!user.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(user);
+                }
+                throw failure;
+            }
+            if (!hookUser.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(hookUser);
+            }
+            hookUser = user;
+            holder.hookUser = user;
             return null;
         });
     }

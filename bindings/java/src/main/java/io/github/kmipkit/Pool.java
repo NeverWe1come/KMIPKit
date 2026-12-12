@@ -37,11 +37,13 @@ public final class Pool implements AutoCloseable {
     /** The clients lent and not given back: weakly, so that a lost one is collected. */
     private final Set<Client> lent = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
-    private Pool(MemorySegment pointer, MemorySegment traceUser) {
+    private Pool(MemorySegment pointer, MemorySegment traceUser, MemorySegment hookUser) {
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_pool_free(freed);
-            if (!traceUser.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(traceUser);
+            for (MemorySegment user : new MemorySegment[] {traceUser, hookUser}) {
+                if (!user.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(user);
+                }
             }
         }, null);
     }
@@ -56,15 +58,19 @@ public final class Pool implements AutoCloseable {
      */
     public static Pool open(ClientOptions options, int size) {
         Consumer<Event> trace = options.trace();
+        RequestHook hook = options.requestHook();
         MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            KmipException.check(Native.kmip_pool_new(options.write(marshal, user), size, out, error), error);
-            return new Pool(out.get(ADDRESS, 0), user);
+            KmipException.check(Native.kmip_pool_new(options.write(marshal, user, hookUser), size, out, error), error);
+            return new Pool(out.get(ADDRESS, 0), user, hookUser);
         } catch (Throwable failure) {
-            if (!user.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(user);
+            for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
+                if (!registered.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(registered);
+                }
             }
             throw failure;
         }

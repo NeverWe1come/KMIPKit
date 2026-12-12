@@ -228,7 +228,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 45] = [
+const NAMES_IN_C: [(&str, &str); 46] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
@@ -284,6 +284,10 @@ const NAMES_IN_C: [(&str, &str); 45] = [
     (
         "`ClientBuilder::exchange_timeout`",
         "`kmip_options.exchange_timeout_ms`",
+    ),
+    (
+        "`ClientBuilder::request_hook`",
+        "`kmip_options.request_hook`",
     ),
     ("`ClientBuilder::retry`", "`kmip_options.retry`"),
     ("`ClientBuilder::trace`", "`kmip_options.trace`"),

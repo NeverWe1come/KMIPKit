@@ -147,7 +147,7 @@ pub fn generate(root: &Path) -> Result<String, String> {
 
 /// What the documentation of the kinds of error calls by its Rust name, and
 /// what the header calls it.
-const STATUS_NAMES_IN_C: [(&str, &str); 9] = [
+const STATUS_NAMES_IN_C: [(&str, &str); 11] = [
     (
         "[`ClientBuilder::retry`](super::ClientBuilder::retry)",
         "`kmip_options.retry`",
@@ -163,6 +163,11 @@ const STATUS_NAMES_IN_C: [(&str, &str); 9] = [
     (" ([`Error::NotPerformed`])", ""),
     ("`Listener::close`", "`kmip_listener_close`"),
     ("`accept` waited", "`kmip_listener_accept` waited"),
+    (
+        "[`ClientBuilder::request_hook`](super::ClientBuilder::request_hook)",
+        "`kmip_options.request_hook`",
+    ),
+    (" ([`Error::Refused`])", ""),
 ];
 
 /// The statuses that are the kinds of error of the library: the numbers of

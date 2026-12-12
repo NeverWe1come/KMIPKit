@@ -108,7 +108,8 @@ with Pool(dataclasses.replace(options, pool_wait_ms=5_000), 2) as pool:
   next used.
 - Hold a client for one unit of work, not for the life of a thread, or the
   other threads wait.
-- A lent client can be changed (`set_trace`, `add_vendor`...); when it is
+- A lent client can be changed (`set_trace`, `set_request_hook`,
+  `add_vendor`...); when it is
   given back, the pool's own settings come back with it, whatever the
   borrower changed.
 - With `concurrent.futures.ThreadPoolExecutor`, a pool the size of the
@@ -253,6 +254,8 @@ own thread:
 |---|---|---|
 | A trace of a `Client` or a `Pool` (`Options.trace`) | The thread that made the call | the call |
 | A trace of an `AsyncPool` | The pool's own thread | it works on a request |
+| A request hook of a `Client` or a `Pool` (`Options.request_hook`) | The thread that made the call | the call, before the request is sent |
+| A request hook of an `AsyncPool` | The pool's own thread | it works on a request |
 | `exchange` and `close` of a transport (`Client.over`) | The thread that made the call, or closed the client | the call |
 | The methods of a `Handler` | The thread that called `serve` (or `respond`) | serving |
 | What resumes a coroutine of an `AsyncPool` | Its event loop, through `call_soon_threadsafe` | |

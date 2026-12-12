@@ -113,7 +113,7 @@ print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
 
 <!-- python-output: guide#batch-placeholder -->
 ```text
-fake-30 fake-30
+fake-31 fake-31
 2 results; 264 bytes of TTLV
 ```
 

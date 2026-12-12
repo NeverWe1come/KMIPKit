@@ -377,7 +377,8 @@ func buildExamples(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	build := goCommand(t, ".", "", "build", "-o", dir+string(filepath.Separator),
-		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener")
+		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener",
+		"./examples/request_hook")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("the examples do not build:\n%s", out)
 	}
@@ -418,7 +419,7 @@ func TestDocumentationOutputs(t *testing.T) {
 	twoServers := append(append([]string{}, server...),
 		"KMIP_PROFILE_PORT="+strconv.Itoa(int(s.httpsPort)), "KMIP_PROFILE_HTTPS=1")
 	for name, page := range map[string]string{"quickstart": "docs/go.md", "batch": "docs/go/batches.md",
-		"profiles": "docs/go/connecting.md"} {
+		"profiles": "docs/go/connecting.md", "request_hook": "docs/go/request-hook.md"} {
 		environment := server
 		if name == "profiles" {
 			environment = twoServers
@@ -551,6 +552,19 @@ func errorCases(s *testServer) map[string]func() error {
 		"not-in-version":   send(&kmipkit.DeactivateRequest{UniqueIdentifier: kmipkit.TextID("x")}),
 		"not-supported":    send(&kmipkit.CheckRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
 		"not-found-object": send(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
+		"request-hook": func() error {
+			client, err := kmipkit.Connect(with(func(o *kmipkit.Options) {
+				o.RequestHook = func(*kmipkit.Item) kmipkit.Verdict {
+					return kmipkit.Refuse("this program never destroys keys")
+				}
+			}))
+			if err != nil {
+				return err
+			}
+			defer client.Close()
+			_, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID("nothing")))
+			return err
+		},
 		"pool": func() error {
 			pool, err := kmipkit.NewPool(with(func(o *kmipkit.Options) { o.PoolWait = 200 * time.Millisecond }), 1)
 			if err != nil {

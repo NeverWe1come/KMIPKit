@@ -205,6 +205,14 @@ extern "C" {
  */
 #define KMIP_STATUS_LISTENER_CLOSED 13u
 
+/**
+ * The request hook the program gave the client
+ * (`kmip_options.request_hook`)
+ * refused the request, or gave back one that changes what the program
+ * wrote. Nothing was sent.
+ */
+#define KMIP_STATUS_REFUSED 14u
+
 /* ---- The objects C only sees pointers to ---- */
 
 /**
@@ -238,6 +246,13 @@ typedef struct kmip_attributes kmip_attributes;
  * a time.
  */
 typedef struct kmip_client kmip_client;
+
+/**
+ * What a request hook says of a request message, lent to the hook for its
+ * call: the message is sent as it is unless the hook calls
+ * `kmip_verdict_refuse` or `kmip_verdict_fill` on it.
+ */
+typedef struct kmip_verdict kmip_verdict;
 
 /**
  * A server profile: one product at one version, and the settings that make
@@ -891,6 +906,22 @@ const kmip_item *kmip_item_child(const kmip_item *item, uint32_t tag);
  * itself), looking in depth and in order; null if there is none.
  */
 const kmip_item *kmip_item_find(const kmip_item *item, uint32_t tag);
+
+/**
+ * The item at `index` of a structure the caller owns, to change it
+ * (`kmip_item_add`), or null. It belongs to the structure and is not
+ * freed. It lasts until the structure itself is next changed: adding to
+ * the structure may move its items, so ask for the item again after it.
+ */
+kmip_item *kmip_item_at_mut(kmip_item *item, size_t index);
+
+/**
+ * What `kmip_item_find` finds, in an item the caller owns, to change it
+ * (`kmip_item_add`); null if there is none. It belongs to `item` and is
+ * not freed. It lasts until a structure that holds it is next changed:
+ * adding to one may move its items, so find it again after that.
+ */
+kmip_item *kmip_item_find_mut(kmip_item *item, uint32_t tag);
 
 /**
  * The value of an Integer. False, and `out` untouched, if it is not one.
@@ -1854,6 +1885,20 @@ typedef struct kmip_event {
 typedef void (*kmip_trace_function)(void *, const kmip_event *);
 
 /**
+ * A request hook: asked about every request message before it leaves,
+ * with the `request_hook_user` given with it, the message in TTLV
+ * (without the credentials of its header; the bytes live only during the
+ * call), and the verdict to fill. It is not asked about the messages that
+ * agree on the KMIP version. It is called by the thread that makes the
+ * call; the clients of a pool each call it, perhaps at the same time, and
+ * those of an asynchronous client or pool call it on the thread of the
+ * pool. So it must be quick and must not block. The function and its
+ * `user` must stay valid as long as the client or the pool they were
+ * given to. `kmipkit-agility` gives one; a program can write its own.
+ */
+typedef void (*kmip_request_hook)(void *, const uint8_t *, size_t, kmip_verdict *);
+
+/**
  * Everything that can be said of a connection. Only `host` is required:
  * what is zero or null is the default of the library.
  */
@@ -2114,6 +2159,18 @@ typedef struct kmip_options {
      * `KMIP_STATUS_CONFIGURATION` when connecting.
      */
     uint32_t maximum_tls_version;
+    /**
+     * A function asked about every request message before it leaves: to
+     * send it, refuse it (the call fails with `KMIP_STATUS_REFUSED` and
+     * nothing is sent) or send it with fields added. Null, the default:
+     * nothing is asked, and what the program wrote is sent. Every client
+     * of a pool asks it. See `kmip_request_hook`.
+     */
+    kmip_request_hook request_hook;
+    /**
+     * What that function is given as its first argument.
+     */
+    void *request_hook_user;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -2323,6 +2380,28 @@ typedef struct kmip_options {
  * An operation failed.
  */
 #define KMIP_EVENT_FAILED 5u
+
+/**
+ * Refuses the request a request hook was asked about: the call fails with
+ * `KMIP_STATUS_REFUSED`, whose message carries `reason` (UTF-8, required),
+ * and nothing is sent. Only during the call of the hook.
+ */
+kmip_status kmip_verdict_refuse(kmip_verdict *verdict, const char *reason, kmip_error **error);
+
+/**
+ * Sends, in place of the request a request hook was asked about, the
+ * request message `message` (TTLV, `len` bytes, read before this returns):
+ * the same message with fields added. Only its batch items are taken, and
+ * they may only add to what the program wrote; anything else fails the
+ * call with `KMIP_STATUS_REFUSED`. A message that is not a KMIP request
+ * fails here with `KMIP_STATUS_INVALID_ARGUMENT`, and the request is then
+ * refused, not sent as it was. Only during the call of the hook.
+ */
+kmip_status kmip_verdict_fill(
+    kmip_verdict *verdict,
+    const uint8_t *message,
+    size_t len,
+    kmip_error **error);
 
 /**
  * Whether the library has a profile for `product` (`"Cosmian KMS"`) at
@@ -2761,6 +2840,17 @@ kmip_status kmip_client_settings(
 kmip_status kmip_client_set_trace(
     kmip_client *client,
     kmip_trace_function trace,
+    void *user,
+    kmip_error **error);
+
+/**
+ * Sets the function asked about every request message from now on
+ * (`kmip_options.request_hook`); null stops asking, and every request is
+ * sent as the program wrote it.
+ */
+kmip_status kmip_client_set_request_hook(
+    kmip_client *client,
+    kmip_request_hook hook,
     void *user,
     kmip_error **error);
 

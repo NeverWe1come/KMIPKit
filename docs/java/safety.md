@@ -60,16 +60,17 @@ outlive the client.
 
 ## Functions the library calls
 
-Three kinds of function of the program are called by the library, from
+Four kinds of function of the program are called by the library, from
 native code, inside a call the program made:
 
 | Function | Called during |
 |---|---|
 | A trace (`Consumer<Event>`) | Any request of the client or pool it was given to. |
+| A request hook (`RequestHook`) | Any request of the client or pool it was given to, before it is sent ([checking requests](request-hook.md)). |
 | `Transport.exchange` | Any request of the client made with `Client.over`. |
 | The functions of a `Handler` | `client.serve`, `connection.serve`, `Kmip.respond`. |
 
-Rules for all three:
+Rules for all four:
 
 - **They cannot use or close the object the call is for**: the client (and
   its batch and its pool), the connection being served. Doing so throws
@@ -77,7 +78,8 @@ Rules for all three:
   call still uses or waiting for itself. Other objects (another client, a
   queue, a logger) they may use.
 - **Nothing they throw crosses into native code.** What a trace throws is
-  dropped, and the request goes on. What a `Transport` throws fails the
+  dropped, and the request goes on. What a request hook throws refuses
+  the request, with what it threw as the reason. What a `Transport` throws fails the
   request, as a `KmipException` with its message. What a handler's function
   throws refuses the server's request
   ([which way](server-requests.md#what-a-handlers-function-does)). An

@@ -9,7 +9,9 @@ use std::time::Duration;
 
 #[cfg(doc)]
 use super::Retry;
+use super::Verdict;
 use super::core::{self, Core};
+use super::hook::Hook;
 use super::trace::Tracer;
 use super::{Batch, BatchResults, Call, ClientBuilder, Connection, Error, Event};
 use super::{CallOptions, Negotiation, Settings, UnreadableAttributes};
@@ -179,6 +181,22 @@ impl Client {
     /// makes the call and must not block.
     pub fn set_trace(&mut self, function: impl Fn(&Event) + Send + Sync + 'static) {
         self.core.tracer = Some(Tracer::new(function));
+    }
+
+    /// Asks `function` about every request message from now on, before it
+    /// leaves: see [`ClientBuilder::request_hook`]. The function is called
+    /// from the task that makes the call and must not block.
+    pub fn set_request_hook(
+        &mut self,
+        function: impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static,
+    ) {
+        self.core.hook = Some(Hook::new(function));
+    }
+
+    /// Stops asking the request hook: see
+    /// [`Client::clear_request_hook`](crate::Client::clear_request_hook).
+    pub fn clear_request_hook(&mut self) {
+        self.core.hook = None;
     }
 
     /// The KMIP version this client speaks.

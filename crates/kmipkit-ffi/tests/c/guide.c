@@ -21,6 +21,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -808,6 +809,127 @@ static void *worker(void *argument)
 }
 /* [/pool-worker] */
 
+/* --- Checking requests before they leave (docs/c/request-hook.md) ---------- */
+
+/* [hook-refuse] */
+/* Refuses every Destroy: this program never destroys keys. */
+static void no_destroy(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    (void)user;
+    kmip_item *request = NULL;
+    if (kmip_item_decode(KMIP_ENCODING_TTLV, message, len, &request, NULL) != KMIP_STATUS_OK) {
+        kmip_verdict_refuse(verdict, "the request could not be read", NULL);
+        return;
+    }
+    for (size_t i = 0; i < kmip_item_count(request); i++) {
+        const kmip_item *item = kmip_item_at(request, i);
+        uint32_t operation = 0;
+        if (kmip_item_tag(item) == KMIP_TAG_BATCH_ITEM &&
+            kmip_item_get_enumeration(kmip_item_child(item, KMIP_TAG_OPERATION), &operation) &&
+            operation == KMIP_OPERATION_DESTROY) {
+            kmip_verdict_refuse(verdict, "this program never destroys keys", NULL);
+        }
+    }
+    kmip_item_free(request);
+}
+/* [/hook-refuse] */
+
+/* [hook-fill] */
+/* Puts every new key in the group `user` points to, if the program did not say one. */
+static void grouped(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    const char *group = user;
+    kmip_item *request = NULL;
+    if (kmip_item_decode(KMIP_ENCODING_TTLV, message, len, &request, NULL) != KMIP_STATUS_OK) {
+        kmip_verdict_refuse(verdict, "the request could not be read", NULL);
+        return;
+    }
+    bool added = false;
+    for (size_t i = 0; i < kmip_item_count(request); i++) {
+        kmip_item *item = kmip_item_at_mut(request, i);
+        uint32_t operation = 0;
+        if (kmip_item_tag(item) != KMIP_TAG_BATCH_ITEM ||
+            !kmip_item_get_enumeration(kmip_item_child(item, KMIP_TAG_OPERATION), &operation) ||
+            operation != KMIP_OPERATION_CREATE) {
+            continue;
+        }
+        kmip_item *attributes = kmip_item_find_mut(item, KMIP_TAG_ATTRIBUTES);
+        if (attributes != NULL && kmip_item_child(attributes, KMIP_TAG_OBJECT_GROUP) == NULL) {
+            added |= kmip_item_add(attributes, kmip_item_text(KMIP_TAG_OBJECT_GROUP, group));
+        }
+    }
+    if (added) {
+        kmip_buffer filled = KMIP_BUFFER_INIT;
+        kmip_error *error = NULL;
+        if (kmip_item_encode(request, KMIP_ENCODING_TTLV, &filled, &error) == KMIP_STATUS_OK) {
+            /* Read before this returns: the buffer is freed right after. */
+            kmip_verdict_fill(verdict, filled.data, filled.len, NULL);
+        } else {
+            kmip_verdict_refuse(verdict, kmip_error_message(error), NULL);
+            kmip_error_free(error);
+        }
+        kmip_buffer_free(&filled);
+    }
+    kmip_item_free(request);
+}
+/* [/hook-fill] */
+
+static void checking_requests(kmip_options options)
+{
+    kmip_error *error = NULL;
+    kmip_client *client = NULL;
+    /* [hook-set] */
+    options.request_hook = grouped;
+    options.request_hook_user = "by-policy"; /* given back to `grouped` as `user` */
+    /* [/hook-set] */
+    CHECK(kmip_connect(&options, &client, &error) == KMIP_STATUS_OK);
+
+    kmip_attributes *attributes = kmip_attributes_new();
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+
+    /* What would be sent is what the hook says: the group is in it. */
+    char *text = NULL;
+    CHECK(kmip_request_preview(client, KMIP_OPERATION_CREATE, &request, NULL, &text, &error) ==
+          KMIP_STATUS_OK);
+    CHECK(text != NULL && strstr(text, "by-policy") != NULL);
+    kmip_string_free(text);
+
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+    CHECK(kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK);
+    kmip_attributes_free(attributes);
+    char *id = strdup(created.unique_identifier.text);
+    kmip_response_free(&created);
+
+    part("hook-refused");
+    /* [hook-change] */
+    /* From now on, every Destroy of this client is refused before it leaves. */
+    kmip_client_set_request_hook(client, no_destroy, NULL, &error);
+    kmip_destroy_request destroying = KMIP_DESTROY_REQUEST_INIT;
+    destroying.unique_identifier.text = id;
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+    kmip_status status = kmip_destroy(client, &destroying, &destroyed, &error);
+    if (status == KMIP_STATUS_REFUSED) {
+        /* Nothing was sent: the hook's reason is in the message. */
+        printf("%s: %s\n", kmip_status_name(status), kmip_error_message(error));
+        kmip_error_free(error);
+        error = NULL;
+    }
+    kmip_response_free(&destroyed);
+    /* [/hook-change] */
+    CHECK(status == KMIP_STATUS_REFUSED);
+
+    /* A null hook stops asking: the key can go. */
+    CHECK(kmip_client_set_request_hook(client, NULL, NULL, &error) == KMIP_STATUS_OK);
+    destroy(client, id);
+    free(id);
+    kmip_client_free(client);
+}
+
 static void several_threads(kmip_options options)
 {
     kmip_error *error = NULL;
@@ -957,6 +1079,7 @@ int main(void)
     a_vendors_names();
     what_goes_wrong(options);
     seeing_what_happens(options);
+    checking_requests(options);
     several_threads(options);
 #ifndef KMIP_NO_ASYNC
     without_waiting(options);
