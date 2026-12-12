@@ -26,6 +26,7 @@ import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ItemType;
 import io.github.kmipkit.spec.KeyFormatType;
+import io.github.kmipkit.spec.KeyValueLocationType;
 import io.github.kmipkit.spec.LinkType;
 import io.github.kmipkit.spec.NistKeyType;
 import io.github.kmipkit.spec.ObjectType;
@@ -423,7 +424,13 @@ public final class Attributes {
         /** A certificate the server issued with Certify. */
         ISSUED_CERTIFICATE("Certify (a certificate the server issues)"),
         /** A registered opaque object. */
-        OPAQUE_OBJECT("Register (Opaque Object)");
+        OPAQUE_OBJECT("Register (Opaque Object)"),
+        /**
+         * A symmetric key registered without its Key Value, which is kept
+         * elsewhere: the only object KMIP says has Key Value Present, and the
+         * one a client gives a Key Value Location (4.28 and 4.27 of KMIP 2.1).
+         */
+        KEY_WITHOUT_VALUE("Register (AES-256 key without its Key Value, with a Key Value Location)");
 
         final String sent;
 
@@ -474,10 +481,28 @@ public final class Attributes {
                         Item.bytes(Tag.OPAQUE_DATA_VALUE, Kit.bytes(95, 64)));
                     return Kit.register(s, opaque, null);
                 }
+                case KEY_WITHOUT_VALUE: {
+                    // A key block with no Key Value: the format, the algorithm
+                    // and the length, and nothing else.
+                    Item block = Item.structure(Tag.KEY_BLOCK,
+                        Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+                        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+                        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256));
+                    return Kit.register(s, Kit.makeKey(Tag.SYMMETRIC_KEY, block),
+                        Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE)
+                            .addItem(keyValueLocation()));
+                }
                 default:
                     throw new IllegalStateException(name());
             }
         }
+    }
+
+    /** Where the Key Value of {@link Fixture#KEY_WITHOUT_VALUE} is said to be. */
+    private static Item keyValueLocation() {
+        return Item.structure(Tag.KEY_VALUE_LOCATION,
+            Item.text(Tag.KEY_VALUE_LOCATION_VALUE, "kmipkit-interop-elsewhere"),
+            Item.enumeration(Tag.KEY_VALUE_LOCATION_TYPE, KeyValueLocationType.UNINTERPRETED_TEXT_STRING));
     }
 
     /** Revoke: the key was compromised, at a date the server is told. */
@@ -587,8 +612,10 @@ public final class Attributes {
         all.add(new ServerAttribute("Initial Date", Tag.INITIAL_DATE, Fixture.NEW_KEY, null));
         all.add(new ServerAttribute("Key Format Type", Tag.KEY_FORMAT_TYPE, Fixture.NEW_KEY,
             Attributes::isASymmetricKeyFormat));
-        all.add(new ServerAttribute("Key Value Location", Tag.KEY_VALUE_LOCATION, Fixture.NEW_KEY, null));
-        all.add(new ServerAttribute("Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.NEW_KEY, Attributes::isTrue));
+        all.add(new ServerAttribute("Key Value Location", Tag.KEY_VALUE_LOCATION, Fixture.KEY_WITHOUT_VALUE,
+            a -> Kit.itemEqual(a, keyValueLocation())));
+        all.add(new ServerAttribute("Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.KEY_WITHOUT_VALUE,
+            Attributes::isFalse));
         all.add(new ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, null));
         all.add(new ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, null));
         all.add(new ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY,

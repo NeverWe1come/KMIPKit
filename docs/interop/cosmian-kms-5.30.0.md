@@ -7,8 +7,8 @@
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
 | Checks | 585 in each of the six configurations: 3510 |
-| Pass | 2467: 1718 with the library as it is by default, and 749 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
-| Do not pass | 1043. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
+| Pass | 2479: 1726 with the library as it is by default, and 753 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
+| Do not pass | 1031. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
 | Defects of the library found | None that contradicts the standard |
 
 | Document | What it is |
@@ -75,13 +75,13 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
-| 2.0 TTLV/HTTPS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
-| 2.0 JSON/HTTPS | 585 | 39 | 366 | 67 | 2 | 49 | 62 | 0 |
-| 2.1 TTLV/TLS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
-| 2.1 TTLV/HTTPS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
-| 2.1 JSON/HTTPS | 585 | 41 | 371 | 76 | 2 | 58 | 37 | 0 |
-| **Total** | 3510 | 1718 | 749 | 425 | 4 | 317 | 297 | 0 |
+| 2.0 TTLV/TLS | 585 | 408 | 3 | 66 | 0 | 46 | 62 | 0 |
+| 2.0 TTLV/HTTPS | 585 | 408 | 3 | 66 | 0 | 46 | 62 | 0 |
+| 2.0 JSON/HTTPS | 585 | 39 | 368 | 67 | 2 | 47 | 62 | 0 |
+| 2.1 TTLV/TLS | 585 | 415 | 3 | 75 | 0 | 55 | 37 | 0 |
+| 2.1 TTLV/HTTPS | 585 | 415 | 3 | 75 | 0 | 55 | 37 | 0 |
+| 2.1 JSON/HTTPS | 585 | 41 | 373 | 76 | 2 | 56 | 37 | 0 |
+| **Total** | 3510 | 1726 | 753 | 425 | 4 | 305 | 297 | 0 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
@@ -536,8 +536,8 @@ Claims from: README, "Attributes".
 | Group Link | — | — | N/A | N/A | – | – |  |
 | Initial Date | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Key Format Type | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Key Value Location | ✅ | ✅ | ❌ | ❌ | 0/3 | 0/3 | ≠ |
-| Key Value Present | ✅ | ✅ | ❌ | ❌ | 0/3 | 0/3 | ≠ |
+| Key Value Location | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
+| Key Value Present | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Last Change Date | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Lease Time | ✅ | ✅ | ❌ | ❌ | 0/3 | 0/3 | ≠ |
 | Link | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 12/12 (4 🔧) | 12/12 (4 🔧) | ≠ |

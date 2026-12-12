@@ -664,8 +664,24 @@ typedef enum fixture {
                          * generated */
     CERTIFICATE,        /* a registered X.509 certificate */
     ISSUED_CERTIFICATE, /* a certificate the server issued with Certify */
-    OPAQUE_OBJECT       /* a registered opaque object */
+    OPAQUE_OBJECT,      /* a registered opaque object */
+    KEY_WITHOUT_VALUE   /* a symmetric key registered without its Key Value,
+                         * which is kept elsewhere: the only object KMIP says
+                         * has Key Value Present, and the one a client gives
+                         * a Key Value Location (4.28 and 4.27 of KMIP 2.1) */
 } fixture;
+
+/* Where the Key Value of KEY_WITHOUT_VALUE is said to be. */
+static kmip_item *make_key_value_location(void)
+{
+    kmip_item *location = kmip_item_structure(KMIP_TAG_KEY_VALUE_LOCATION);
+    kmip_item_add(location,
+                  kmip_item_text(KMIP_TAG_KEY_VALUE_LOCATION_VALUE, "kmipkit-interop-elsewhere"));
+    kmip_item_add(location,
+                  kmip_item_enumeration(KMIP_TAG_KEY_VALUE_LOCATION_TYPE,
+                                        KMIP_KEY_VALUE_LOCATION_TYPE_UNINTERPRETED_TEXT_STRING));
+    return location;
+}
 
 static const char *fixture_sent(fixture f)
 {
@@ -688,6 +704,8 @@ static const char *fixture_sent(fixture f)
         return "Certify (a certificate the server issues)";
     case OPAQUE_OBJECT:
         return "Register (Opaque Object)";
+    case KEY_WITHOUT_VALUE:
+        return "Register (AES-256 key without its Key Value, with a Key Value Location)";
     }
     return "";
 }
@@ -772,6 +790,21 @@ static bool fixture_make(session *s, fixture f, const char **id)
         kmip_item_add(opaque, kmip_item_bytes(KMIP_TAG_OPAQUE_DATA_VALUE, data.data, data.len));
         return kit_register(s, opaque, NULL, id);
     }
+    case KEY_WITHOUT_VALUE: {
+        /* A key block with no Key Value: the format, the algorithm and the
+         * length, and nothing else. */
+        kmip_item *block = kmip_item_structure(KMIP_TAG_KEY_BLOCK);
+        kmip_item_add(block,
+                      kmip_item_enumeration(KMIP_TAG_KEY_FORMAT_TYPE, KMIP_KEY_FORMAT_TYPE_RAW));
+        kmip_item_add(block, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                                   KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+        kmip_item_add(block, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+        const kmip_item *key = keep_item(s, make_key(KMIP_TAG_SYMMETRIC_KEY, block));
+        kmip_attributes *attributes =
+            kit_key_attributes(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256, CIPHER_USAGE);
+        kmip_attributes_add_item(attributes, make_key_value_location());
+        return kit_register(s, key, attributes, id);
+    }
     }
     return false;
 }
@@ -854,6 +887,14 @@ static bool is_a_symmetric_key_format(const kmip_item *attribute)
            is_enumeration(attribute, KMIP_KEY_FORMAT_TYPE_TRANSPARENT_SYMMETRIC_KEY);
 }
 
+static bool is_the_location_given(const kmip_item *attribute)
+{
+    kmip_item *given = make_key_value_location();
+    bool same = item_equal(attribute, given);
+    kmip_item_free(given);
+    return same;
+}
+
 static bool is_a_public_key_link(const kmip_item *attribute)
 {
     return child_enumeration(attribute, KMIP_TAG_LINK_TYPE) == KMIP_LINK_TYPE_PUBLIC_KEY_LINK;
@@ -934,8 +975,9 @@ static const server_attribute SERVER_ATTRIBUTES[] = {
     {"Fresh", KMIP_TAG_FRESH, NEW_KEY, is_true},
     {"Initial Date", KMIP_TAG_INITIAL_DATE, NEW_KEY, NULL},
     {"Key Format Type", KMIP_TAG_KEY_FORMAT_TYPE, NEW_KEY, is_a_symmetric_key_format},
-    {"Key Value Location", KMIP_TAG_KEY_VALUE_LOCATION, NEW_KEY, NULL},
-    {"Key Value Present", KMIP_TAG_KEY_VALUE_PRESENT, NEW_KEY, is_true},
+    {"Key Value Location", KMIP_TAG_KEY_VALUE_LOCATION, KEY_WITHOUT_VALUE,
+     is_the_location_given},
+    {"Key Value Present", KMIP_TAG_KEY_VALUE_PRESENT, KEY_WITHOUT_VALUE, is_false},
     {"Last Change Date", KMIP_TAG_LAST_CHANGE_DATE, NEW_KEY, NULL},
     {"Lease Time", KMIP_TAG_LEASE_TIME, NEW_KEY, NULL},
     {"Link", KMIP_TAG_LINK, EC_PRIVATE_KEY, is_a_public_key_link},

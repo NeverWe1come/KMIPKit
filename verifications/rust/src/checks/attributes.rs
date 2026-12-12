@@ -6,16 +6,16 @@ use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     AlternativeName, ApplicationSpecificInformation, Attribute, CryptographicDomainParameters,
-    CryptographicParameters, Link, Name, RevocationReason, RotateName, UsageLimits,
-    VendorAttribute,
+    CryptographicParameters, KeyValueLocation, Link, Name, RevocationReason, RotateName,
+    UsageLimits, VendorAttribute,
 };
-use kmipkit::protocol::objects::{Certificate, ManagedObject, OpaqueObject};
+use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject, OpaqueObject};
 use kmipkit::protocol::operations::{AttributeReference, GetAttributesRequest};
 use kmipkit::spec::{
     AlternativeNameType, BlockCipherMode, CertificateType, CryptographicAlgorithm,
-    CryptographicUsageMask, Enumeration, KeyFormatType, LinkType, NistKeyType, ObjectType,
-    PaddingMethod, ProtectionLevel, ProtectionStorageMask, RecommendedCurve, RevocationReasonCode,
-    State, Tag, UsageLimitsUnit,
+    CryptographicUsageMask, Enumeration, KeyFormatType, KeyValueLocationType, LinkType,
+    NistKeyType, ObjectType, PaddingMethod, ProtectionLevel, ProtectionStorageMask,
+    RecommendedCurve, RevocationReasonCode, State, Tag, UsageLimitsUnit,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
@@ -402,6 +402,18 @@ enum Fixture {
     IssuedCertificate,
     /// A registered opaque object.
     OpaqueObject,
+    /// A symmetric key registered without its Key Value, which is kept
+    /// elsewhere: the only object KMIP says has Key Value Present, and the
+    /// one a client gives a Key Value Location (4.28 and 4.27 of KMIP 2.1).
+    KeyWithoutValue,
+}
+
+/// Where the Key Value of [`Fixture::KeyWithoutValue`] is said to be.
+fn key_value_location() -> KeyValueLocation {
+    KeyValueLocation {
+        value: "kmipkit-interop-elsewhere".into(),
+        location_type: KeyValueLocationType::UninterpretedTextString.into(),
+    }
 }
 
 impl Fixture {
@@ -418,6 +430,9 @@ impl Fixture {
             Fixture::Certificate => "Register (Certificate, X.509, self-signed here)",
             Fixture::IssuedCertificate => "Certify (a certificate the server issues)",
             Fixture::OpaqueObject => "Register (Opaque Object)",
+            Fixture::KeyWithoutValue => {
+                "Register (AES-256 key without its Key Value, with a Key Value Location)"
+            }
         }
     }
 
@@ -476,6 +491,23 @@ impl Fixture {
                     opaque_data_value: kit::bytes(95, 64).into(),
                 }),
                 Vec::new(),
+            ),
+            Fixture::KeyWithoutValue => kit::register(
+                s,
+                ManagedObject::SymmetricKey(KeyBlock {
+                    key_format_type: KeyFormatType::Raw.into(),
+                    key_compression_type: None,
+                    key_value: None,
+                    cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+                    cryptographic_length: Some(256),
+                    key_wrapping_data: None,
+                }),
+                vec![
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                    Attribute::CryptographicLength(256),
+                    Attribute::CryptographicUsageMask(cipher_usage()),
+                    Attribute::KeyValueLocation(key_value_location()),
+                ],
             ),
         }
     }
@@ -641,12 +673,17 @@ fn set_by_the_server(s: &mut Session) {
                 |a| matches!(a, Attribute::KeyFormatType(format) if *format == KeyFormatType::Raw || *format == KeyFormatType::TransparentSymmetricKey),
             ),
         ),
-        ("Key Value Location", Tag::KeyValueLocation, F::NewKey, None),
+        (
+            "Key Value Location",
+            Tag::KeyValueLocation,
+            F::KeyWithoutValue,
+            Some(|a| *a == Attribute::KeyValueLocation(key_value_location())),
+        ),
         (
             "Key Value Present",
             Tag::KeyValuePresent,
-            F::NewKey,
-            Some(|a| *a == Attribute::KeyValuePresent(true)),
+            F::KeyWithoutValue,
+            Some(|a| *a == Attribute::KeyValuePresent(false)),
         ),
         ("Last Change Date", Tag::LastChangeDate, F::NewKey, None),
         ("Lease Time", Tag::LeaseTime, F::NewKey, None),

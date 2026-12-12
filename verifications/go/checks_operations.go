@@ -2026,16 +2026,58 @@ func (s *session) validate(request *kmipkit.ValidateRequest, what string) bool {
 		"%s is %s", what, indicator)
 }
 
+// validateValue is Validate of one X.509 certificate sent in the request:
+// what the server says of it.
+func (s *session) validateValue(step string, der []byte) (kmipkit.ValidityIndicator, bool) {
+	certificate := kmipkit.Structure(kmipkit.TagCertificate,
+		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
+		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
+	answer := &kmipkit.ValidateResponse{}
+	if !s.send(step, &kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}}, answer) {
+		return 0, false
+	}
+	s.note("Validity Indicator: %s", enumName(kmipkit.TagValidityIndicator, uint32(answer.ValidityIndicator)))
+	return answer.ValidityIndicator, true
+}
+
 func validateInRequest(s *session) bool {
 	der, ok := localCertificate(localEC("prime256v1"), "kmipkit-interop-validate")
 	if !s.localOK(ok) {
 		return false
 	}
-	certificate := kmipkit.Structure(kmipkit.TagCertificate,
-		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
-		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
-	return s.validate(&kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}},
-		"a valid self-signed certificate")
+	indicator, ok := s.validateValue("Validate", der)
+	if !ok {
+		return false
+	}
+	if indicator == kmipkit.ValidityIndicatorValid {
+		return true
+	}
+	// Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and nothing
+	// makes it trust a certificate no authority it knows signed: one it
+	// issued, sent back by value, it has to.
+	s.note("the server does not hold valid a self-signed certificate it does not know, " +
+		"which KMIP leaves to its policy: the certificate sent is one the server " +
+		"issued, read with Get")
+	commonName := s.newName()
+	certificate, ok := s.issued(commonName)
+	if !ok {
+		return false
+	}
+	read, ok := s.get(certificate)
+	if !ok {
+		return false
+	}
+	if read == nil || read.Tag != kmipkit.TagCertificate || read.Child(kmipkit.TagCertificateValue) == nil {
+		return s.failWrong("Get does not return a Certificate")
+	}
+	indicator, ok = s.validateValue("Validate a certificate the server issued",
+		childBytes(read, kmipkit.TagCertificateValue))
+	if !ok {
+		return false
+	}
+	return s.ensure(indicator == kmipkit.ValidityIndicatorValid,
+		"a certificate the server issued, sent in the request, is %s",
+		enumName(kmipkit.TagValidityIndicator, uint32(indicator)))
 }
 
 func validateOnServer(s *session) bool {

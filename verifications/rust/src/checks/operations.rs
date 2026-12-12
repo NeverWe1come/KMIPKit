@@ -1692,6 +1692,25 @@ pub fn issued(s: &mut Session, common_name: &str) -> Checked<Identifier> {
     }
 }
 
+/// *Validate* of one X.509 certificate sent in the request: what the server
+/// says of it.
+fn validate_value(
+    s: &mut Session,
+    step: &str,
+    der: Vec<u8>,
+) -> Checked<Enumerated<ValidityIndicator>> {
+    let answer = s.go(step, |c| {
+        c.validate().with(|request| {
+            request.certificates = vec![Certificate {
+                certificate_type: CertificateType::X509.into(),
+                certificate_value: der,
+            }];
+        })
+    })?;
+    s.note(format!("Validity Indicator: {}", answer.validity_indicator));
+    Ok(answer.validity_indicator)
+}
+
 /// *Certify* of a PKCS#10 request made here, with nothing else: the server
 /// chooses who signs. The certificate.
 fn certify_request(s: &mut Session, common_name: &str) -> Checked<Identifier> {
@@ -1897,24 +1916,31 @@ fn certificates(s: &mut Session) {
                 local::ec(Nid::X9_62_PRIME256V1),
                 "kmipkit-interop-validate",
             ))?;
-            let answer = s.go("Validate", |c| {
-                c.validate().with(|request| {
-                    request.certificates = vec![Certificate {
-                        certificate_type: CertificateType::X509.into(),
-                        certificate_value: der,
-                    }];
-                })
-            })?;
-            s.note(format!("Validity Indicator: {}", answer.validity_indicator));
-            ensure(
-                answer.validity_indicator == ValidityIndicator::Valid,
-                || {
-                    format!(
-                        "a valid self-signed certificate is {}",
-                        answer.validity_indicator
-                    )
-                },
-            )
+            if validate_value(s, "Validate", der)? == ValidityIndicator::Valid {
+                return Ok(());
+            }
+            // Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and
+            // nothing makes it trust a certificate no authority it knows
+            // signed: one it issued, sent back by value, it has to.
+            s.note(
+                "the server does not hold valid a self-signed certificate it does not know, \
+                 which KMIP leaves to its policy: the certificate sent is one the server \
+                 issued, read with Get",
+            );
+            let common_name = s.name();
+            let certificate = issued(s, &common_name)?;
+            let read = s.go("Get", |c| c.get(&certificate))?;
+            let ManagedObject::Certificate(read) = read.object else {
+                return Err(Fail::wrong("Get does not return a Certificate"));
+            };
+            let indicator = validate_value(
+                s,
+                "Validate a certificate the server issued",
+                read.certificate_value,
+            )?;
+            ensure(indicator == ValidityIndicator::Valid, || {
+                format!("a certificate the server issued, sent in the request, is {indicator}")
+            })
         },
     );
     s.check(

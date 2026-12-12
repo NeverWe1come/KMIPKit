@@ -242,13 +242,13 @@ Two servers have been verified, with the five programs
 check had the same outcome in the five.
 
 - **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3510
-  checks, 1718 pass the standard way and 749 more only the flexible way, 425
-  are refused, 4 are library errors, 317 wrong results and 297 not in the
+  checks, 1726 pass the standard way and 753 more only the flexible way, 425
+  are refused, 4 are library errors, 305 wrong results and 297 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
 - **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746
-  checks, 1131 pass, all the standard way; 431 are refused, 6 are library
-  errors, 67 wrong results, 108 not in the version and 3 transport errors
+  checks, 1140 pass, all the standard way; 431 are refused, 6 are library
+  errors, 58 wrong results, 108 not in the version and 3 transport errors
   (TLS 1.3, which the server refuses)
   ([the analysis](../docs/interop/utimaco-eskm-8.54.9-discrepancies.md)).
 

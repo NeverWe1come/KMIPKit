@@ -604,7 +604,19 @@ const (
 	fixtureCertificate                      // a registered X.509 certificate
 	fixtureIssuedCertificate                // a certificate the server issued with Certify
 	fixtureOpaqueObject                     // a registered opaque object
+	// A symmetric key registered without its Key Value, which is kept
+	// elsewhere: the only object KMIP says has Key Value Present, and the
+	// one a client gives a Key Value Location (4.28 and 4.27 of KMIP 2.1).
+	fixtureKeyWithoutValue
 )
+
+// keyValueLocation is where the Key Value of fixtureKeyWithoutValue is said
+// to be.
+func keyValueLocation() *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagKeyValueLocation,
+		kmipkit.Text(kmipkit.TagKeyValueLocationValue, "kmipkit-interop-elsewhere"),
+		kmipkit.Enumeration(kmipkit.TagKeyValueLocationType, kmipkit.KeyValueLocationTypeUninterpretedTextString))
+}
 
 func (f fixture) sent() string {
 	switch f {
@@ -626,6 +638,8 @@ func (f fixture) sent() string {
 		return "Certify (a certificate the server issues)"
 	case fixtureOpaqueObject:
 		return "Register (Opaque Object)"
+	case fixtureKeyWithoutValue:
+		return "Register (AES-256 key without its Key Value, with a Key Value Location)"
 	}
 	return ""
 }
@@ -689,6 +703,15 @@ func (f fixture) make(s *session) (string, bool) {
 		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
 			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),
 			kmipkit.Bytes(kmipkit.TagOpaqueDataValue, kitBytes(95, 64))), nil)
+	case fixtureKeyWithoutValue:
+		// A key block with no Key Value: the format, the algorithm and the
+		// length, and nothing else.
+		block := kmipkit.Structure(kmipkit.TagKeyBlock,
+			kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
+			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
+			kmipkit.Integer(kmipkit.TagCryptographicLength, 256))
+		return s.register(makeKey(kmipkit.TagSymmetricKey, block),
+			kitKeyAttributes(kmipkit.CryptographicAlgorithmAES, 256, cipherUsage).Add(keyValueLocation()))
 	}
 	return "", false
 }
@@ -749,6 +772,10 @@ func hasADigestValue(attribute *kmipkit.Item) bool {
 func isASymmetricKeyFormat(attribute *kmipkit.Item) bool {
 	return isEnumeration(attribute, uint32(kmipkit.KeyFormatTypeRaw)) ||
 		isEnumeration(attribute, uint32(kmipkit.KeyFormatTypeTransparentSymmetricKey))
+}
+
+func isTheLocationGiven(attribute *kmipkit.Item) bool {
+	return itemEqual(attribute, keyValueLocation())
 }
 
 func isAPublicKeyLink(attribute *kmipkit.Item) bool {
@@ -817,8 +844,8 @@ var serverAttributes = []serverAttribute{
 	{"Fresh", kmipkit.TagFresh, fixtureNewKey, isTrue},
 	{"Initial Date", kmipkit.TagInitialDate, fixtureNewKey, nil},
 	{"Key Format Type", kmipkit.TagKeyFormatType, fixtureNewKey, isASymmetricKeyFormat},
-	{"Key Value Location", kmipkit.TagKeyValueLocation, fixtureNewKey, nil},
-	{"Key Value Present", kmipkit.TagKeyValuePresent, fixtureNewKey, isTrue},
+	{"Key Value Location", kmipkit.TagKeyValueLocation, fixtureKeyWithoutValue, isTheLocationGiven},
+	{"Key Value Present", kmipkit.TagKeyValuePresent, fixtureKeyWithoutValue, isFalse},
 	{"Last Change Date", kmipkit.TagLastChangeDate, fixtureNewKey, nil},
 	{"Lease Time", kmipkit.TagLeaseTime, fixtureNewKey, nil},
 	{"Link", kmipkit.TagLink, fixtureECPrivateKey, isAPublicKeyLink},

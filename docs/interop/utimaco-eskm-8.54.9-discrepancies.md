@@ -38,19 +38,19 @@ standard way and, if that does not pass, the flexible way.
 
 | | TTLV/TLS |
 |---|---:|
-| KMIP 2.0 | 364 |
-| KMIP 2.1 | 386 |
-| KMIP 3.0 | 381 |
+| KMIP 2.0 | 367 |
+| KMIP 2.1 | 389 |
+| KMIP 3.0 | 384 |
 
 No check passes only the flexible way. Most of what does not pass is what
 this server does not offer and refuses cleanly: algorithms that are not FIPS
 approved, Curve25519 and Curve448, post-quantum algorithms, HKDF and the NIST
 800-108 derivations, PGP keys, PKCS#11, XML and JSON. The rest is below.
 
-- **Of what the vendor documents as supported, 178 of 206 pass with every
+- **Of what the vendor documents as supported, 184 of 206 pass with every
   check** ([below](#against-what-the-server-documents)): 106 operations,
   objects, attributes and others, in each of KMIP 2.0 and 2.1. Each of the
-  other 28, in 14 rows, has its reason.
+  other 22, in 11 rows, has its reason.
 - **This is the first real server that speaks KMIP 3.0 to the library.** The
   library needed no change. The verifications did
   ([below](#what-the-runs-found-in-the-verifications)).
@@ -188,14 +188,14 @@ The aim is that everything the ESKM documents as supported in KMIP 2.0 and
 2.1 passes, and that what does not has a reason written here. The guide
 (the User Guide of 8.54: tables 43, 165 and 166, and what it says of
 batches, credentials, TLS and IPv6) documents 106 rows of the report as
-supported: 206 claims, counting each of KMIP 2.0 and 2.1. **178 pass with
-every check.** The other 28 are 14 rows, the same in both versions.
+supported: 206 claims, counting each of KMIP 2.0 and 2.1. **184 pass with
+every check.** The other 22 are 11 rows, the same in both versions.
 
 It started at 143 of 198, with the report of 8.50.0. What moved it:
 
 | What | Rows it turned green |
 |---|---|
-| Checks that asked for more than KMIP does, corrected ([the list](#what-the-runs-found-in-the-verifications)) | Cancel, Poll, Process, Recover, Encrypt, Sensitive, Get Usage Allocation, Re-certify, the attributes of a certificate (six rows), Split Key |
+| Checks that asked for more than KMIP does, corrected ([the list](#what-the-runs-found-in-the-verifications)) | Cancel, Poll, Process, Recover, Encrypt, Sensitive, Get Usage Allocation, Re-certify, the attributes of a certificate (six rows), Split Key, Validate, Key Value Location, Key Value Present |
 | A group of objects created on the appliance, with permissions for the user's group | Object Group |
 | New checks of what the guide documents and nothing checked | TLS 1.2, and one more check in Certify, Create Split Key and Credential |
 
@@ -210,17 +210,14 @@ It started at 143 of 198, with the report of 8.50.0. What moved it:
 | Import | 0 of 2 | The identifier asked for is not kept. | ESKM, [E7](#e7-import-does-not-keep-the-identifier) |
 | Query | 11 of 12 | *Query Extension Map*: *Extension Type* is an Integer. | ESKM, [E1](#e1-extension-type-is-an-integer) |
 | Locate | 30 of 33 (2.1) | By *Usage Limits* it also finds objects without the attribute. The other two are attributes the guide does not document (*Protection Storage Mask*, *Quantum Safe*). | ESKM for the first; not claimed, the others |
-| Validate | 1 of 2 | A certificate the server issued is Valid. A self-signed one sent in the request is Invalid. | Not analysed: it may have to be signed by an authority the server trusts, which KMIP leaves to the server. |
 | Cryptographic Domain Parameters | 0 of 1 | It is read after creating an EC key pair, and none can be created. | Undetermined, [E6](#e6-no-ec-key-pair-can-be-created) |
 | Link | 2 of 4 | One check needs an EC key pair (E6). The other reads the link from a certificate to its public key, and the server certifies only requests, whose key is not an object on it. | E6, and nothing to measure |
-| Key Value Location, Key Value Present | 0 of 1 each | *Get Attributes* does not return them. | Not analysed |
 | Credential | 2 of 4 | A made-up *Username and Password*, and a made-up *Device*, are refused (*Permission Denied*), as they should be. | Not measured: the run has no password of a user, only its certificate. |
 | IPv6 | not tried | The run was given no IPv6 address of the server. | Not measured |
 
-So, of the 14 rows: 7 are the server doing otherwise than its guide and KMIP
+So, of the 11 rows: 7 are the server doing otherwise than its guide and KMIP
 say (Certify, Create Split Key, Join Split Key, Delete Attribute, Import,
-Query, Locate); 2 depend on E6 (Cryptographic Domain Parameters, Link); 3
-are not analysed (Validate, Key Value Location, Key Value Present); 2 were
+Query, Locate); 2 depend on E6 (Cryptographic Domain Parameters, Link); 2 were
 not measured, for want of a password and of an IPv6 address (Credential,
 IPv6). None is a defect of the library. The differences have not been
 reported to the vendor.
@@ -251,8 +248,6 @@ The report has these failures, and whose they are is not decided:
 - 3.0: *Get* by a Name Reference: *Object Not Found*.
 - 3.0: *Create Key Pair* of ML-KEM and ML-DSA is refused without a
   Cryptographic Length. *Encapsulate* with RSA: *Feature Not Supported*.
-- *Validate*: a self-signed certificate is Invalid, also one that is a
-  certificate authority.
 - *Signature Verify* with a registered certificate: refused without a
   Cryptographic Usage Mask, and with one, `BAD_DATA`.
 - *MAC*: needs Cryptographic Parameters with the Cryptographic Algorithm,
@@ -262,8 +257,8 @@ The report has these failures, and whose they are is not decided:
   enabled`. With the PKCS#10 request sent again it passes. The console has
   no setting of that name.
 - *Register* of a wrapped key: it comes back unwrapped.
-- Attributes the server should set and does not return: Key Value Present,
-  Key Value Location, Opaque Data Type, the three of rotation.
+- Attributes the server should set and does not return: Opaque Data Type,
+  the three of rotation.
 
 ## What the runs found in the verifications
 
@@ -291,6 +286,8 @@ that asked for more than KMIP does, or for something of its own making:
 | Re-certify, Validate and the attributes of a certificate the server issued | Needed *Certify* of a public key from attributes. | If that is refused, a PKCS#10 request, which the server signs with its authority; *Re-certify* sends the request again if the server asks. |
 | Create Split Key | Gave one *Name* to all the parts (`NOT_UNIQUE`). | No *Name*. |
 | Split Key, *Get* of a part | Parts of a key the server makes. | Parts of an existing key. |
+| Validate of a certificate in the request | Held that a self-signed certificate made for the check, which no authority the server knows signed, must be Valid. Whom a server trusts is its policy (2.1, 6.1.57). By hand: this server holds Valid, by value and by identifier, what its Local CA signed, and that authority itself. | If the self-signed one is not Valid, a certificate the server issued, read with *Get* and sent by value, with a note. |
+| Key Value Present, Key Value Location | Read after *Create*. KMIP has the server set Key Value Present when a key is registered without its Key Value, and lets the client say then where it is (2.1, 4.28, 4.27). | *Register* of a key without its Key Value, with a Key Value Location: Key Value Present is false and the location is the one sent. |
 
 All run again against Cosmian KMS 5.30.0.
 

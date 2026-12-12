@@ -7,9 +7,9 @@
 | KMIP versions | 2.0, 2.1 and 3.0 |
 | Transports and encodings | TTLV over TLS. The server offers no KMIP over HTTPS, JSON or XML. |
 | Checks | 582 in each of the three configurations: 1746 |
-| Pass | 1131, all with the library as it is by default |
+| Pass | 1140, all with the library as it is by default |
 | Do not pass | 615, of which 108 are not in that version of KMIP. Most are algorithms and operations the server does not offer and refuses cleanly; the rest are the discrepancies below. |
-| Of what the vendor documents | 178 of 206 pass with every check (KMIP 2.0 and 2.1). The other 28, in 14 rows, each have a reason. |
+| Of what the vendor documents | 184 of 206 pass with every check (KMIP 2.0 and 2.1). The other 22, in 11 rows, each have a reason. |
 | Defects of the library found | None by the runs. Reading KMIP 3.0 for it found one, fixed in commit `2d7803f`: `retire` sent *Revoke* in 3.0, which always marks the object Compromised. |
 
 | Document | What it is |
@@ -43,15 +43,14 @@ outcome for every check.
 ## Against what the server documents
 
 The vendor's guide documents 106 rows of the report as supported in KMIP
-2.0 and 2.1: 206 claims, of which 178 pass with every check. The report of
+2.0 and 2.1: 206 claims, of which 184 pass with every check. The report of
 8.50.0 had 143 of 198; the difference is checks that asked for more than
 KMIP does, now corrected, a group of objects created on the appliance, and
-new checks. The 14 rows that are not all green, with whose each is, are in
+new checks. The 11 rows that are not all green, with whose each is, are in
 the
 [analysis](utimaco-eskm-8.54.9-discrepancies.md#against-what-the-server-documents):
 seven are the server doing otherwise than its guide and KMIP say, two
-depend on EC key pairs, which it does not create, three are not analysed,
-and two were not measured (a password credential, IPv6). None is a defect
+depend on EC key pairs, which it does not create, and two were not measured (a password credential, IPv6). None is a defect
 of the library.
 
 How the appliance was set for the run: a Local CA chosen in the KMIP server
@@ -92,10 +91,10 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 582 | 364 | 0 | 134 | 2 | 19 | 62 | 1 |
-| 2.1 TTLV/TLS | 582 | 386 | 0 | 134 | 2 | 22 | 37 | 1 |
-| 3.0 TTLV/TLS | 582 | 381 | 0 | 163 | 2 | 26 | 9 | 1 |
-| **Total** | 1746 | 1131 | 0 | 431 | 6 | 67 | 108 | 3 |
+| 2.0 TTLV/TLS | 582 | 367 | 0 | 134 | 2 | 16 | 62 | 1 |
+| 2.1 TTLV/TLS | 582 | 389 | 0 | 134 | 2 | 19 | 37 | 1 |
+| 3.0 TTLV/TLS | 582 | 384 | 0 | 163 | 2 | 23 | 9 | 1 |
+| **Total** | 1746 | 1140 | 0 | 431 | 6 | 58 | 108 | 3 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
@@ -177,7 +176,7 @@ Claims from: User Guide, table 165 (operations by the KMIP version that brings t
 | Set Endpoint Role | — | — |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  |
 | Sign | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
 | Signature Verify | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
-| Validate | ✅ | ✅ |  | ⚠️ | ⚠️ | ⚠️ | 1/2 | 1/2 | 1/2 | ≠ |
+| Validate | ✅ | ✅ |  | ✅ | ✅ | ✅ | 2/2 | 2/2 | 2/2 |  |
 
 - **Certify**: Off by default: it needs a Local CA chosen in the KMIP server settings and the Certify permission of the group.
 - **Create Split Key**: The guide does not say that only an existing key can be split.
@@ -511,8 +510,8 @@ Claims from: User Guide, table 43 (KMIP Attributes) and section 3.3.2.
 | Group Link | — | — |  | N/A | N/A | ❌ | – | – | 0/1 |  |
 | Initial Date | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
 | Key Format Type | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
-| Key Value Location | ✅ | ✅ |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 | ≠ |
-| Key Value Present | ✅ | ✅ |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 | ≠ |
+| Key Value Location | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
+| Key Value Present | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
 | Last Change Date | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
 | Lease Time | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |
 | Link | ✅ | ✅ |  | ⚠️ | ⚠️ | ❌ | 2/4 | 2/4 | 0/1 | ≠ |

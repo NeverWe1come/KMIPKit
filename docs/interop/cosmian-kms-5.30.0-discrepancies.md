@@ -50,10 +50,10 @@ flexible way):
 
 | | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS |
 |---|---:|---:|---:|
-| KMIP 2.0 | 409 (3) | 409 (3) | 405 (366) |
-| KMIP 2.1 | 416 (3) | 416 (3) | 412 (371) |
+| KMIP 2.0 | 411 (3) | 411 (3) | 407 (368) |
+| KMIP 2.1 | 418 (3) | 418 (3) | 414 (373) |
 
-A check that does not pass is not necessarily a defect: of the 169 that do not
+A check that does not pass is not necessarily a defect: of the 167 that do not
 pass in KMIP 2.1 over TTLV, most are features Cosmian documents as missing
 (clean refusals), 37 are things KMIP 2.1 does not define (most of them, of 3.0), and the rest are the
 discrepancies below. After the run, a *Locate* with no attributes shows no
@@ -603,7 +603,11 @@ them as supported.
 
 ### D15. *Lease Time*, *Opaque Data Type*, *Key Value Present*, *Key Value Location*
 
-**What happens.** *Get Attributes* never returns these four.
+**What happens.** *Get Attributes* never returns *Lease Time* or *Opaque
+Data Type*. *Key Value Present* and *Key Value Location* it returns where
+KMIP has them, on a key registered without its Key Value: until 2026-12-12
+the check read them after *Create*, where KMIP does not require them, and
+they counted here as not returned.
 
 **Reproduction.** Attributes, the four rows, checks *set by the server: ...*.
 
@@ -613,8 +617,8 @@ them as supported.
 |---|---|---|
 | *Lease Time* | Spec 2.1 §4.30 (2.0 §4.30): "A server SHALL store in this attribute the maximum Lease Time it is able to serve"; its rules table (Table 89; 2.0, Table 87) has "SHALL always have a value: No". The server gives no leases (*Obtain Lease* is not supported), so it has none to store. An earlier version of this document, and the issue filed with it, quoted the table wrongly. | **Cosmian README** (marked supported) |
 | *Opaque Data Type* | Spec 2.1 §4.37 (2.0 §4.37): it is the type given at *Register* and SHALL be set by the server. The value registered is returned inside the object by *Get*, not as an attribute. | **Cosmian KMS** |
-| *Key Value Present* | Spec 2.1 §4.28: "SHALL be created by the server if the Key Value is absent from the Key Block in a Register request." Not required on a key the server generated. | As *Key Value Location* |
-| *Key Value Location* | Spec 2.1 §4.27: "MAY be specified by the client when the Key Value is omitted from the Key Block in a Register request." Not expected on a key the server generated. | **Cosmian README** (marked supported; registering a key without its value was not tried, so the claim is not disproved: **Undetermined** for that case) |
+| *Key Value Present* | Spec 2.1 §4.28: "SHALL be created by the server if the Key Value is absent from the Key Block in a Register request." Not required on a key the server generated. | **None**: on a key registered without its Key Value it is false, as it should be. |
+| *Key Value Location* | Spec 2.1 §4.27: "MAY be specified by the client when the Key Value is omitted from the Key Block in a Register request." Not expected on a key the server generated. | **None**: given at *Register* of a key without its Key Value, it is returned as sent. |
 
 ### D16. *Asynchronous Indicator* Mandatory is answered synchronously
 

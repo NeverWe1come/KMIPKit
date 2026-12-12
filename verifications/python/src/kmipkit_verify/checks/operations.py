@@ -2347,17 +2347,56 @@ def validate(s: Session, request: ValidateRequest, what: str) -> bool:
     )
 
 
-def validate_in_request(s: Session, argument: Any) -> bool:
-    der = local.ok(s, local.certificate(local.ec_key(local.Curve.P256), "kmipkit-interop-validate"))
-    if der is None:
-        return False
+def validate_value(s: Session, step: str, der: bytes) -> int | None:
+    """Validate of one X.509 certificate sent in the request: what the server
+    says of it."""
     certificate = Item.structure(
         Tag.CERTIFICATE,
         Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
         Item.bytes(Tag.CERTIFICATE_VALUE, der),
     )
-    return validate(
-        s, ValidateRequest(certificates=[certificate]), "a valid self-signed certificate"
+    answer = s.go(step, ValidateRequest(certificates=[certificate]))
+    if answer is None:
+        return None
+    indicator = s.enum_name(Tag.VALIDITY_INDICATOR, answer.validity_indicator)
+    s.note(f"Validity Indicator: {indicator}")
+    return int(answer.validity_indicator)
+
+
+def validate_in_request(s: Session, argument: Any) -> bool:
+    der = local.ok(s, local.certificate(local.ec_key(local.Curve.P256), "kmipkit-interop-validate"))
+    if der is None:
+        return False
+    indicator = validate_value(s, "Validate", der)
+    if indicator is None:
+        return False
+    if indicator == ValidityIndicator.VALID:
+        return True
+    # Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and nothing
+    # makes it trust a certificate no authority it knows signed: one it
+    # issued, sent back by value, it has to.
+    s.note(
+        "the server does not hold valid a self-signed certificate it does not know, "
+        "which KMIP leaves to its policy: the certificate sent is one the server "
+        "issued, read with Get"
+    )
+    common_name = s.new_name()
+    certificate = issued(s, common_name)
+    if certificate is None:
+        return False
+    read = kit.get(s, certificate)
+    if read is None:
+        return False
+    value = kit.child_bytes(read, Tag.CERTIFICATE_VALUE) if read.tag == Tag.CERTIFICATE else None
+    if value is None:
+        return s.fail_wrong("Get does not return a Certificate")
+    indicator = validate_value(s, "Validate a certificate the server issued", value)
+    if indicator is None:
+        return False
+    name = s.enum_name(Tag.VALIDITY_INDICATOR, indicator)
+    return s.ensure(
+        indicator == ValidityIndicator.VALID,
+        f"a certificate the server issued, sent in the request, is {name}",
     )
 
 

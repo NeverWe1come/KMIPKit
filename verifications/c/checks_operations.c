@@ -2303,14 +2303,10 @@ static bool validate(session *s, const kmip_validate_request *request, const cha
                   "%s is %s", what, indicator);
 }
 
-static bool validate_in_request(session *s, const void *argument)
+/* Validate of one X.509 certificate sent in the request: what the server
+ * says of it. */
+static bool validate_value(session *s, const char *step, kmip_bytes der, uint32_t *indicator)
 {
-    (void)argument;
-    kmip_bytes der;
-    if (!local_ok(s, local_certificate(s, local_ec(NID_X9_62_prime256v1),
-                                       "kmipkit-interop-validate", &der))) {
-        return false;
-    }
     kmip_item *certificate = keep_item(s, kmip_item_structure(KMIP_TAG_CERTIFICATE));
     kmip_item_add(certificate,
                   kmip_item_enumeration(KMIP_TAG_CERTIFICATE_TYPE, KMIP_CERTIFICATE_TYPE_X_509));
@@ -2319,7 +2315,57 @@ static bool validate_in_request(session *s, const void *argument)
     kmip_validate_request request = KMIP_VALIDATE_REQUEST_INIT;
     request.certificates.items = certificates;
     request.certificates.count = 1;
-    return validate(s, &request, "a valid self-signed certificate");
+    kmip_validate_response answer = KMIP_VALIDATE_RESPONSE_INIT;
+    if (!GO(s, step, kmip_validate, &request, &answer)) {
+        return false;
+    }
+    note(s, "Validity Indicator: %s",
+         enum_name(s, KMIP_TAG_VALIDITY_INDICATOR, answer.validity_indicator));
+    *indicator = answer.validity_indicator;
+    return true;
+}
+
+static bool validate_in_request(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes der;
+    if (!local_ok(s, local_certificate(s, local_ec(NID_X9_62_prime256v1),
+                                       "kmipkit-interop-validate", &der))) {
+        return false;
+    }
+    uint32_t indicator = 0;
+    if (!validate_value(s, "Validate", der, &indicator)) {
+        return false;
+    }
+    if (indicator == KMIP_VALIDITY_INDICATOR_VALID) {
+        return true;
+    }
+    /* Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and nothing
+     * makes it trust a certificate no authority it knows signed: one it
+     * issued, sent back by value, it has to. */
+    note(s, "the server does not hold valid a self-signed certificate it does not know, "
+            "which KMIP leaves to its policy: the certificate sent is one the server "
+            "issued, read with Get");
+    const char *common_name = new_name(s);
+    const char *certificate = NULL;
+    if (!issued(s, common_name, &certificate)) {
+        return false;
+    }
+    const kmip_item *read = NULL;
+    if (!kit_get(s, certificate, &read)) {
+        return false;
+    }
+    if (kmip_item_tag(read) != KMIP_TAG_CERTIFICATE ||
+        kmip_item_child(read, KMIP_TAG_CERTIFICATE_VALUE) == NULL) {
+        return fail_wrong(s, "Get does not return a Certificate");
+    }
+    if (!validate_value(s, "Validate a certificate the server issued",
+                        child_bytes(read, KMIP_TAG_CERTIFICATE_VALUE), &indicator)) {
+        return false;
+    }
+    return ensure(s, indicator == KMIP_VALIDITY_INDICATOR_VALID,
+                  "a certificate the server issued, sent in the request, is %s",
+                  enum_name(s, KMIP_TAG_VALIDITY_INDICATOR, indicator));
 }
 
 static bool validate_on_server(session *s, const void *argument)

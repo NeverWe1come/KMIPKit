@@ -1587,12 +1587,38 @@ public final class Operations {
             () -> what + " is " + indicator);
     }
 
-    private static void validateInRequest(Session s) throws Fail {
-        byte[] der = Local.certificate(Local.ec(Ec.Curve.P256), "kmipkit-interop-validate");
+    /** Validate of one X.509 certificate sent in the request: what the server says of it. */
+    private static int validateValue(Session s, String step, byte[] der) throws Fail {
         Item certificate = Item.structure(Tag.CERTIFICATE,
             Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
             Item.bytes(Tag.CERTIFICATE_VALUE, der));
-        validate(s, new ValidateRequest().certificates(List.of(certificate)), "a valid self-signed certificate");
+        ValidateResponse answer = s.go(step, new ValidateRequest().certificates(List.of(certificate)));
+        s.note("Validity Indicator: " + Kit.enumName(Tag.VALIDITY_INDICATOR, answer.validityIndicator()));
+        return answer.validityIndicator();
+    }
+
+    private static void validateInRequest(Session s) throws Fail {
+        byte[] der = Local.certificate(Local.ec(Ec.Curve.P256), "kmipkit-interop-validate");
+        if (validateValue(s, "Validate", der) == ValidityIndicator.VALID) {
+            return;
+        }
+        // Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and
+        // nothing makes it trust a certificate no authority it knows signed:
+        // one it issued, sent back by value, it has to.
+        s.note("the server does not hold valid a self-signed certificate it does not know, "
+            + "which KMIP leaves to its policy: the certificate sent is one the server "
+            + "issued, read with Get");
+        String certificate = issued(s, s.name());
+        Item read = Kit.get(s, certificate);
+        byte[] value = read != null && read.tag() == Tag.CERTIFICATE
+            ? Kit.childBytes(read, Tag.CERTIFICATE_VALUE) : null;
+        if (value == null) {
+            throw Fail.wrong("Get does not return a Certificate");
+        }
+        int indicator = validateValue(s, "Validate a certificate the server issued", value);
+        Session.ensure(indicator == ValidityIndicator.VALID,
+            () -> "a certificate the server issued, sent in the request, is "
+                + Kit.enumName(Tag.VALIDITY_INDICATOR, indicator));
     }
 
     private static void validateOnServer(Session s) throws Fail {

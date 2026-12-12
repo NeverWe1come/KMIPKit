@@ -26,6 +26,7 @@ from kmipkit.constants import (
     CryptographicUsageMask,
     ItemType,
     KeyFormatType,
+    KeyValueLocationType,
     LinkType,
     NistKeyType,
     ObjectType,
@@ -688,6 +689,21 @@ class Fixture(Enum):
     ISSUED_CERTIFICATE = "Certify (a certificate the server issues)"
     # a registered opaque object
     OPAQUE_OBJECT = "Register (Opaque Object)"
+    # a symmetric key registered without its Key Value, which is kept
+    # elsewhere: the only object KMIP says has Key Value Present, and the one
+    # a client gives a Key Value Location (4.28 and 4.27 of KMIP 2.1)
+    KEY_WITHOUT_VALUE = "Register (AES-256 key without its Key Value, with a Key Value Location)"
+
+
+def _key_value_location() -> Item:
+    """Where the Key Value of `Fixture.KEY_WITHOUT_VALUE` is said to be."""
+    return Item.structure(
+        Tag.KEY_VALUE_LOCATION,
+        Item.text(Tag.KEY_VALUE_LOCATION_VALUE, "kmipkit-interop-elsewhere"),
+        Item.enumeration(
+            Tag.KEY_VALUE_LOCATION_TYPE, KeyValueLocationType.UNINTERPRETED_TEXT_STRING
+        ),
+    )
 
 
 def _revoke_as_compromised(s: Session, identifier: str) -> bool:
@@ -759,6 +775,19 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         return kit.register(s, certificate)
     if fixture is Fixture.ISSUED_CERTIFICATE:
         return issued(s, CERTIFICATE_NAME)
+    if fixture is Fixture.KEY_WITHOUT_VALUE:
+        # A key block with no Key Value: the format, the algorithm and the
+        # length, and nothing else.
+        block = Item.structure(
+            Tag.KEY_BLOCK,
+            Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+            Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
+        )
+        attributes = kit.key_attributes(CryptographicAlgorithm.AES, 256, CIPHER_USAGE).add_item(
+            _key_value_location()
+        )
+        return kit.register(s, kit.make_key(Tag.SYMMETRIC_KEY, block), attributes)
     data = kit.kit_bytes(95, 64)
     opaque = Item.structure(
         Tag.OPAQUE_OBJECT,
@@ -836,6 +865,10 @@ def _is_a_symmetric_key_format(attribute: Item | None) -> bool:
     return _is_enumeration(attribute, KeyFormatType.RAW) or _is_enumeration(
         attribute, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY
     )
+
+
+def _is_the_location_given(attribute: Item | None) -> bool:
+    return kit.item_equal(attribute, _key_value_location())
 
 
 def _is_a_public_key_link(attribute: Item | None) -> bool:
@@ -957,8 +990,15 @@ SERVER_ATTRIBUTES = (
     ServerAttribute(
         "Key Format Type", Tag.KEY_FORMAT_TYPE, Fixture.NEW_KEY, _is_a_symmetric_key_format
     ),
-    ServerAttribute("Key Value Location", Tag.KEY_VALUE_LOCATION, Fixture.NEW_KEY, None),
-    ServerAttribute("Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.NEW_KEY, _is_true),
+    ServerAttribute(
+        "Key Value Location",
+        Tag.KEY_VALUE_LOCATION,
+        Fixture.KEY_WITHOUT_VALUE,
+        _is_the_location_given,
+    ),
+    ServerAttribute(
+        "Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.KEY_WITHOUT_VALUE, _is_false
+    ),
     ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, None),
     ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, None),
     ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY, _is_a_public_key_link),
