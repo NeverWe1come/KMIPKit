@@ -4,8 +4,7 @@
 //! new version (*Put*) to the stores that hand it their turn (*Set
 //! Endpoint Role*), keeping what each answered.
 
-use std::collections::HashMap;
-use std::io::Read;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -212,16 +211,6 @@ fn now() -> i64 {
         })
 }
 
-/// Whether `name` can be the name of a policy file: letters, digits, `-`,
-/// `_` and `.`, not first. The rule of [`Source::folder`](crate::Source::folder).
-fn plain(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-}
-
 impl State {
     /// Reads the folder, publishes what changed and is valid, and pushes
     /// it. Returns the names of the policies with a new version.
@@ -243,51 +232,54 @@ impl State {
     }
 
     fn read_folder(&self) -> Vec<String> {
-        let entries = match std::fs::read_dir(&self.folder) {
-            Ok(entries) => entries,
+        let files = match crate::folder::files(&self.folder) {
+            Ok(files) => files,
             Err(error) => {
-                log::warn!(target: LOG_TARGET, "{}: {error}; the policies published stay", self.folder.display());
+                log::warn!(target: LOG_TARGET, "{error}; the policies published stay");
                 return Vec::new();
             }
         };
-        let mut seen = Vec::new();
+        let mut named: BTreeMap<&str, Vec<&crate::folder::File>> = BTreeMap::new();
+        for file in &files {
+            match &file.name {
+                Ok(name) => named.entry(name).or_default().push(file),
+                Err(why) => {
+                    // Keyed by its path: it says no name.
+                    let path = file.path.display();
+                    self.left_out(&format!("\0{path}"), why.clone(), || {
+                        format!("{path}: {why}; left out")
+                    });
+                }
+            }
+        }
+        let seen: Vec<String> = named.keys().map(ToString::to_string).collect();
         let mut changed = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(name) = path
-                .extension()
-                .filter(|extension| *extension == "yaml")
-                .and_then(|_| path.file_stem())
-                .and_then(|stem| stem.to_str())
-                .filter(|stem| plain(stem))
-                .map(str::to_string)
-            else {
+        for (name, files) in named {
+            if let [file] = files[..] {
+                if let Some(published) = self.read_policy(name, &file.path, &file.bytes) {
+                    changed.push(published.name.clone());
+                    let replaced = lock(&self.policies).insert(name.to_string(), published);
+                    self.retire(replaced);
+                }
                 continue;
+            }
+            let paths: Vec<String> = files
+                .iter()
+                .map(|file| file.path.display().to_string())
+                .collect();
+            let why = format!(
+                "{} files say name: {name}, {}; neither is published",
+                files.len(),
+                paths.join(", ")
+            );
+            let kept = if lock(&self.policies).contains_key(name) {
+                "; the version published stays"
+            } else {
+                ""
             };
-            // A file, or a link to one; never a pipe, which would block.
-            match std::fs::metadata(&path) {
-                Ok(metadata) if metadata.is_file() => {}
-                Ok(_) => {
-                    let why = "not a file".to_string();
-                    self.left_out(&name, why.clone(), || {
-                        format!("policy {name:?}: {}: {why}; left out", path.display())
-                    });
-                    continue;
-                }
-                Err(error) => {
-                    let why = error.to_string();
-                    self.left_out(&name, why.clone(), || {
-                        format!("policy {name:?}: {}: {why}; left out", path.display())
-                    });
-                    continue;
-                }
-            }
-            seen.push(name.clone());
-            if let Some(published) = self.read_policy(&name, &path) {
-                changed.push(published.name.clone());
-                let replaced = lock(&self.policies).insert(name, published);
-                self.retire(replaced);
-            }
+            self.left_out(name, why.clone(), || {
+                format!("policy {name:?}: {why}{kept}")
+            });
         }
         let gone: Vec<Published> = {
             let mut policies = lock(&self.policies);
@@ -328,18 +320,8 @@ impl State {
     }
 
     /// The policy `name` in the file `path`, if it is a valid new version.
-    fn read_policy(&self, name: &str, path: &Path) -> Option<Published> {
-        let mut bytes = Vec::new();
-        let read = std::fs::File::open(path)
-            .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes));
-        if let Err(error) = read {
-            let why = error.to_string();
-            self.left_out(name, why.clone(), || {
-                format!("policy {name:?}: {}: {why}; left out", path.display())
-            });
-            return None;
-        }
-        let digest = openssl::sha::sha256(&bytes);
+    fn read_policy(&self, name: &str, path: &Path, bytes: &[u8]) -> Option<Published> {
+        let digest = openssl::sha::sha256(bytes);
         if lock(&self.policies)
             .get(name)
             .is_some_and(|published| published.digest == digest)
@@ -353,7 +335,7 @@ impl State {
         let checked = if bytes.len() > MAX_BYTES {
             Err(format!("over {MAX_BYTES} bytes"))
         } else {
-            std::str::from_utf8(&bytes)
+            std::str::from_utf8(bytes)
                 .map_err(|_| "not UTF-8 text".to_string())
                 .and_then(|text| self.check(name, text))
         };
@@ -371,7 +353,7 @@ impl State {
         let published = Published {
             name: name.to_string(),
             id: format!("{name}-{}", &hex(&digest)[..16]),
-            text: Arc::new(bytes),
+            text: Arc::new(bytes.to_vec()),
             digest,
             changed: now(),
         };
@@ -591,8 +573,9 @@ impl CentralBuilder {
 
 /// A small central server of policies (decision 0036, point 5).
 ///
-/// It reads the policies from a folder of its own, `<name>.yaml` as in
-/// [`Source::folder`](crate::Source::folder), and checks each new version
+/// It reads the policies from a folder of its own, each named by the
+/// `name:` inside, as [`Source::folder`](crate::Source::folder) reads
+/// them, and checks each new version
 /// before publishing it; it accepts no policy over the network. A store
 /// reads them with [`Source::central`](crate::Source::central) (or
 /// [`Source::kmip`](crate::Source::kmip), without the pushes): each policy

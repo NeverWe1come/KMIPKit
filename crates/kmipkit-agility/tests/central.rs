@@ -241,9 +241,14 @@ fn an_invalid_file_is_not_published() {
     write(&folder, "payments", &policy("payments", "Rc4", "AES"));
     assert!(server.refresh().is_empty());
     assert_eq!(version_of(&server, "payments"), before);
-    // A file named otherwise inside is not published either.
-    write(&folder, "billing", &policy("payments", "DES", "AES"));
+    // A second file that says the same name: neither is published.
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "copy", &policy("payments", "DES, RC4", "AES"));
     assert!(server.refresh().is_empty());
+    assert_eq!(version_of(&server, "payments"), before);
+    // The file's own name does not matter: the name inside does.
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    assert_eq!(server.refresh(), ["payments"]);
     assert_eq!(server.policies().len(), 1);
 }
 

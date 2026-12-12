@@ -27,7 +27,9 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   does is logged (`LOG_TARGET`) and given to `Guard::on_finding` as a
   `Finding`. `Guard::set_policy` and `Guard::set_mode` change them while the
   program runs.
-- `Store`: policies read from a `Source` (`Source::folder`, or
+- `Store`: policies read from a `Source` (`Source::folder`: every
+  `*.yaml` and `*.yml` file of a folder, each the policy its `name:` says,
+  whatever the file is called; or
   `Source::kmip`: an *Opaque Object* found by name on a KMIP server), kept
   up to date by fingerprint on a thread of its own (`StoreBuilder::every`)
   or by `Store::refresh`, each new version checked whole before it is put

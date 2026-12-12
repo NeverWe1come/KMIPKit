@@ -189,26 +189,29 @@ fn a_store_told_to_refuse_refuses_everything_until_the_policy_is_back() {
 }
 
 #[test]
-fn the_first_read_fails_if_the_policy_cannot_be_had_or_is_not_the_one_asked_for() {
+fn a_policy_is_the_file_that_says_its_name_whatever_it_is_called() {
     let folder = folder("first");
     let store = Store::builder(Source::folder(&folder)).build();
     let error = store.guard("payments", Mode::Enforce).unwrap_err();
     assert!(matches!(error, StoreError::Unavailable(_)), "{error}");
-    let error = store.guard("../payments", Mode::Enforce).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("not a policy name a folder can hold"),
-        "{error}"
-    );
 
+    // The file is called orders.yaml; the policy inside, payments.
     write(&folder, "orders", &policy("DES"));
     let error = store.guard("orders", Mode::Enforce).unwrap_err();
-    assert!(matches!(error, StoreError::Invalid(_)), "{error}");
-    assert!(
-        error.to_string().contains("is named \"payments\" inside"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("says name: orders"), "{error}");
+    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    assert!(refused(&guard, CryptographicAlgorithm::Des));
+
+    // A second file with the same name: neither is read, and the version
+    // in force stays.
+    std::fs::write(folder.join("copy.yml"), policy("AES")).unwrap();
+    assert_eq!(kinds(&store), [ChangeKind::Unavailable]);
+    let error = Store::builder(Source::folder(&folder))
+        .build()
+        .guard("payments", Mode::Enforce)
+        .unwrap_err();
+    assert!(error.to_string().contains("neither is read"), "{error}");
+    assert!(refused(&guard, CryptographicAlgorithm::Des));
 }
 
 #[test]
@@ -438,16 +441,12 @@ fn without_a_policy_warn_mode_sends_and_reports_and_a_set_policy_lifts_the_refus
 }
 
 #[test]
-fn a_folder_holds_only_plain_names_and_small_texts() {
+fn a_folder_reads_any_name_and_only_small_texts() {
     let folder = folder("limits");
     let store = Store::builder(Source::folder(&folder)).build();
-    for name in [".payments", "a/b", "", "pay ments"] {
-        let error = store.guard(name, Mode::Enforce).unwrap_err();
-        assert!(
-            error.to_string().contains("not a policy name"),
-            "{name:?}: {error}"
-        );
-    }
+    // A name is never a path: any text is a name.
+    std::fs::write(folder.join("odd.yaml"), "format: 1\nname: \"../a b\"\n").unwrap();
+    store.guard("../a b", Mode::Enforce).unwrap();
     std::fs::write(folder.join("big.yaml"), vec![b'#'; 256 * 1024 + 1]).unwrap();
     let error = store.guard("big", Mode::Enforce).unwrap_err();
     assert!(error.to_string().contains("over 262144 bytes"), "{error}");

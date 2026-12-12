@@ -52,7 +52,7 @@ kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem -
 
 | Option | What it is | Default |
 |---|---|---|
-| `--folder <folder>` | The policies: `<name>.yaml`, read again every `--every` | required |
+| `--folder <folder>` | The policies: every `*.yaml` and `*.yml` file, each the policy its `name:` says; read again every `--every` | required |
 | `--certificate <file>` | The server's certificate in PEM, and the chain after it | required |
 | `--key <file>` | Its private key in PEM | required |
 | `--ca <file>` | The authorities the programs' certificates must be signed by, in PEM | required |
@@ -79,11 +79,14 @@ knows of each program.
 Whoever administers the policies writes them in the server's folder, as
 for a store of a folder:
 
-- **One file per policy**, `<name>.yaml`, holding `name: <name>`. A name
-  has letters, digits, `-`, `_` and `.`, not first. A link to a file is
+- **One file per policy**, named as you like, ending in `.yaml` or
+  `.yml`: the policy is the `name:` inside. Two files that say the same
+  name are both left out, and logged, and the version published stays.
+  Files in folders of the folder are not read. A link to a file is
   read as the file (as Kubernetes mounts a ConfigMap); a folder, a pipe or
   anything else that is not a file is left out, and logged once.
-- **Write a new version whole**: to another file in the folder, then
+- **Write a new version whole**: to another file in the folder, whose
+  name does not end in `.yaml` or `.yml` (`.payments.yaml.new`), then
   renamed over the old one. A file read half written is invalid at best.
 - **Each new version is checked** before it is published: an invalid file
   is logged once and left out, and the version published stays. With

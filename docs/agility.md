@@ -74,12 +74,13 @@ in the guards it gives:
 
 | Source | A policy is | Its fingerprint |
 |---|---|---|
-| A folder | the file `<name>.yaml` in it | the SHA-256 of the file |
+| A folder | the file of it that says `name:` the policy's name, whatever the file is called (`*.yaml` or `*.yml`) | the SHA-256 of the file |
 | A KMIP server (the KMS itself, or [the central server](agility/central-server.md)) | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
 
-The name inside a policy is the name it is kept under: a file
-`payments.yaml` or an object named `payments` holds `name: payments`, or it
-is invalid.
+A policy is named by the `name:` inside it. In a folder the file may be
+called anything; two files that say the same name are an error, and
+neither is read. On a KMIP server the object named `payments` holds
+`name: payments`, or it is invalid.
 
 - **Refreshing.** Given an interval, the store refreshes on a thread of its
   own; without one, the program calls *refresh* when it wants. Each refresh

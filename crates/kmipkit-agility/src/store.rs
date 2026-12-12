@@ -1,7 +1,6 @@
 //! Policies kept outside the program, read from a source and refreshed in
 //! the background (decision 0036, point 4).
 
-use std::io::Read;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -45,8 +44,11 @@ impl std::fmt::Debug for Source {
 }
 
 impl Source {
-    /// A folder: the policy `payments` is the file `payments.yaml` in it,
-    /// and its fingerprint is the SHA-256 of the file.
+    /// A folder: the policy `payments` is the file of it that says
+    /// `name: payments`, whatever it is called. Every `*.yaml` and `*.yml`
+    /// file of the folder is read (not its folders); two files with the
+    /// same name are an error, and neither is read. The fingerprint is
+    /// the SHA-256 of the file.
     pub fn folder(folder: impl Into<PathBuf>) -> Source {
         Source(Kind::Folder(folder.into()))
     }
@@ -111,31 +113,48 @@ impl Source {
     fn fetch(&self, name: &str, held: &[String]) -> Result<Fetched, String> {
         match &self.0 {
             Kind::Folder(folder) => {
-                // A name is a file in the folder, never a path out of it.
-                let plain = !name.is_empty()
-                    && !name.starts_with('.')
-                    && name
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-                if !plain {
+                let files = crate::folder::files(folder)?;
+                let (mut named, others): (Vec<_>, Vec<_>) = files
+                    .into_iter()
+                    .partition(|file| file.name.as_deref() == Ok(name));
+                if named.len() > 1 {
+                    let paths: Vec<_> = named.iter().map(|file| file.path.display()).collect();
                     return Err(format!(
-                        "{name:?} is not a policy name a folder can hold (letters, digits, '-', '_' and '.', not first)"
+                        "{} files say name: {name}, {}; neither is read",
+                        named.len(),
+                        paths
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ));
                 }
-                let path = folder.join(format!("{name}.yaml"));
-                let mut bytes = Vec::new();
-                std::fs::File::open(&path)
-                    .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
-                    .map_err(|error| format!("{}: {error}", path.display()))?;
-                if bytes.len() > MAX_BYTES {
-                    return Err(format!("{}: over {MAX_BYTES} bytes", path.display()));
-                }
-                let fingerprint = hex(&openssl::sha::sha256(&bytes));
+                let Some(file) = named.pop() else {
+                    // A file it could not read may have been the one.
+                    let unread: Vec<String> = others
+                        .iter()
+                        .filter_map(|file| {
+                            file.name
+                                .as_ref()
+                                .err()
+                                .map(|why| format!("{}: {why}", file.path.display()))
+                        })
+                        .collect();
+                    let unread = if unread.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (not read: {})", unread.join("; "))
+                    };
+                    return Err(format!(
+                        "no file of {} says name: {name}{unread}",
+                        folder.display()
+                    ));
+                };
+                let fingerprint = hex(&openssl::sha::sha256(&file.bytes));
                 if held.contains(&fingerprint) {
                     return Ok(Fetched::Held(fingerprint));
                 }
-                let text = String::from_utf8(bytes)
-                    .map_err(|_| format!("{}: not UTF-8 text", path.display()))?;
+                let text = String::from_utf8(file.bytes).expect("named: read as UTF-8");
                 Ok(Fetched::New(fingerprint, text))
             }
             Kind::Kmip {

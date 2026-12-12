@@ -53,7 +53,7 @@ known.
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
 | `serial` | no | A whole number, 0 if not given, raised with every new version. A store that asks for [signed policies](#signed-policies) takes a new version only if its serial is higher than the one in force. |
-| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also the name the policy is kept under (the file `<name>.yaml`, the object named `<name>`), and a policy kept under another name is invalid. |
+| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also how the policy is found: in a folder, the file that says it, whatever the file is called; on a KMIP server, the object named so. Any text: it is never a path. |
 | `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
 | `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
 

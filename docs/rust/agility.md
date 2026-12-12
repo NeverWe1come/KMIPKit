@@ -381,7 +381,7 @@ each new version in force in the guards it gives
 
 | Item | What it is |
 |---|---|
-| `Source::folder(path)` | The policy `name` is the file `name.yaml` in the folder. |
+| `Source::folder(path)` | The policy `name` is the file of the folder (`*.yaml` or `*.yml`, whatever it is called) that says `name: name`. Two such files are an error. |
 | `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policy is said to be unavailable. |
 | `Source::central(connect)` | A [central server](#a-central-server): read as `Source::kmip` reads, and, on a connection of its own, the store listens to the new versions the server pushes. |
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
@@ -860,7 +860,7 @@ with its settings on the command line. A store listens to it with
 
 | Item | What it is |
 |---|---|
-| `CentralServer::builder(folder, listener)` | A `CentralBuilder`: the policies in `folder` (`<name>.yaml`), and how to listen, a `kmipkit::transport::listener::ListenerConfig` with the server's certificate (`identity_files`) and the authority of the programs' certificates (`ca_file`). |
+| `CentralServer::builder(folder, listener)` | A `CentralBuilder`: the policies in `folder` (every `*.yaml` and `*.yml` file, each named by its `name:`), and how to listen, a `kmipkit::transport::listener::ListenerConfig` with the server's certificate (`identity_files`) and the authority of the programs' certificates (`ca_file`). |
 | `.address(address)` | Where to listen: `0.0.0.0:5696` by default; port 0 for any free one. |
 | `.every(interval)` | How often the folder is read: `DEFAULT_EVERY`, 1 second, by default. |
 | `.ping_every(interval)` | How often each store that listens is asked (*Query*) whether it is there, when nothing else was sent: `DEFAULT_PING`, 10 seconds, by default. Keep it well under the stores' client timeout (30 seconds by default). |

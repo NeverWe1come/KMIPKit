@@ -18,7 +18,8 @@ Usage:
   kmipkit-agility-server --folder <folder> --certificate <server.pem> --key <server.key> --ca <ca.pem> [options]
 
 Required:
-  --folder <folder>         the policies, <name>.yaml; read again every --every
+  --folder <folder>         the policies: every *.yaml and *.yml file, each the policy
+                            its name: says; read again every --every
   --certificate <file>      the server's certificate in PEM (and the chain after it)
   --key <file>              its private key in PEM
   --ca <file>               the authorities the clients' certificates must be signed by, in PEM

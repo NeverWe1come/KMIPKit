@@ -61,6 +61,7 @@
 mod central;
 mod channel;
 mod engine;
+mod folder;
 mod names;
 mod policy;
 mod signature;
