@@ -423,7 +423,10 @@ pub enum ChangeKind {
     /// A new version says `deprecated: true`: the policy is no longer
     /// applied. The store keeps its name and serial.
     Deprecated,
-    /// The source no longer gives the policy, and it is no longer applied.
+    /// The source no longer gives the policy, and it is no longer applied:
+    /// a central server no longer gives it to the program. (From a folder,
+    /// a policy no file says any more is [`Invalid`](ChangeKind::Invalid),
+    /// and stays in force.)
     Withdrawn,
     /// The source no longer gives the policy, and it stays in force: with
     /// signatures ([`StoreBuilder::signed_by`]), only a signed deprecation
@@ -823,6 +826,14 @@ impl Shared {
                     format!(
                         "not found, and these were not read: {}; the version in force stays",
                         listing.unread.join("; ")
+                    ),
+                )
+            } else if matches!(self.source.0, Kind::Folder(_)) {
+                // A file removed by mistake takes nothing away (0037).
+                (
+                    ChangeKind::Invalid,
+                    format!(
+                        "no file says name: {name}; the version in force stays: a policy is taken away by a version that says deprecated: true"
                     ),
                 )
             } else if !self.trusted.is_empty() {

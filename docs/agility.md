@@ -86,11 +86,12 @@ gives the program, all applied at once
   out of the set: its rules no longer apply and its recipes are gone. The
   store keeps its name and serial, so an older version cannot bring it
   back if it is signed. A later version without the mark restores it.
-- **Taken away**: a policy the source no longer gives (a file removed, a
-  policy no longer meant for the program) is no longer applied. With
-  signatures, only a signed deprecation takes one away: the store keeps it
-  and reports it. A folder emptied, or a file that cannot be read, takes
-  nothing away.
+- **Taken away**: a policy a central server no longer gives the program is
+  no longer applied. With signatures, only a signed deprecation takes one
+  away: the store keeps it and reports it. From a folder, a file removed,
+  a folder emptied, or a file that cannot be read takes nothing away: it
+  is reported, and the version in force stays. To take a policy away,
+  deprecate it.
 
 Where a store reads its set:
 

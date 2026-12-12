@@ -229,24 +229,29 @@ fn a_deprecated_policy_is_no_longer_applied_and_can_be_restored() {
 }
 
 #[test]
-fn a_policy_no_longer_given_is_withdrawn_unless_signatures_are_asked() {
-    let folder = folder("withdrawn");
+fn a_file_removed_takes_no_policy_away_and_a_signed_deprecation_does() {
+    let folder = folder("removed");
     write(&folder, "a", &policy("payments", 1, "DES", ""));
     write(&folder, "b", &policy("base", 1, "RC4", ""));
     let store = Store::builder(Source::folder(&folder)).build();
     let guard = store.guard(Mode::Enforce).unwrap();
     std::fs::remove_file(folder.join("a.yaml")).unwrap();
-    assert_eq!(
-        kinds(&store),
-        [("payments".to_string(), ChangeKind::Withdrawn)]
+    let changes = store.refresh();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].kind, ChangeKind::Invalid);
+    assert!(
+        changes[0].message.contains("deprecated: true"),
+        "{changes:?}"
     );
-    assert!(refusal(&guard, CryptographicAlgorithm::Des).is_none());
+    assert!(store.refresh().is_empty(), "reported once");
+    assert!(refusal(&guard, CryptographicAlgorithm::Des).is_some());
 
-    // Signed: only a signed deprecation takes a policy away.
+    // Signed: a signed deprecation takes it away, and an older version,
+    // signed then, cannot undo it.
     let key = openssl::pkey::PKey::generate_ed25519().unwrap();
     let signing = SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
     let trusted = TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
-    let folder = self::folder("kept");
+    let folder = self::folder("signed-deprecation");
     write(
         &folder,
         "a",
@@ -261,11 +266,6 @@ fn a_policy_no_longer_given_is_withdrawn_unless_signatures_are_asked() {
         .signed_by(trusted)
         .build();
     let guard = store.guard(Mode::Enforce).unwrap();
-    std::fs::remove_file(folder.join("a.yaml")).unwrap();
-    assert_eq!(kinds(&store), [("payments".to_string(), ChangeKind::Kept)]);
-    assert_eq!(kinds(&store), []);
-    assert!(refusal(&guard, CryptographicAlgorithm::Des).is_some());
-    // A signed deprecation does.
     write(
         &folder,
         "a",
@@ -278,7 +278,6 @@ fn a_policy_no_longer_given_is_withdrawn_unless_signatures_are_asked() {
         [("payments".to_string(), ChangeKind::Deprecated)]
     );
     assert!(refusal(&guard, CryptographicAlgorithm::Des).is_none());
-    // And an older version, signed then, cannot undo it.
     write(
         &folder,
         "a",

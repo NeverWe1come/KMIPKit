@@ -233,6 +233,62 @@ fn every_policy_given_is_applied_and_a_new_one_reaches_the_store() {
 }
 
 #[test]
+fn a_policy_no_longer_given_is_withdrawn_or_with_signatures_kept() {
+    let certificates = Certificates::new();
+    let folder = folder("withdrawn");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "billing", &policy("billing", "RC4", "AES"));
+    let server = server(&certificates, &folder);
+    let store = store(&certificates, &server).build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    let (sender, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = sender.send((change.policy.clone(), change.kind));
+    });
+    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
+    server.refresh();
+    store.refresh();
+    assert_eq!(
+        changes.recv_timeout(Duration::from_secs(10)).unwrap(),
+        ("billing".to_string(), ChangeKind::Withdrawn)
+    );
+    assert_eq!(guard.policies().len(), 1);
+    assert!(!guard_refuses_rc4(&guard));
+
+    // With signatures, the store keeps it.
+    let key = openssl::pkey::PKey::generate_ed25519().unwrap();
+    let signing =
+        kmipkit_agility::SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+    let trusted = kmipkit_agility::TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
+    let folder = self::folder("kept");
+    write(
+        &folder,
+        "payments",
+        &signing.sign(&policy("payments", "DES", "AES")).unwrap(),
+    );
+    write(
+        &folder,
+        "billing",
+        &signing.sign(&policy("billing", "RC4", "AES")).unwrap(),
+    );
+    let server = self::server(&certificates, &folder);
+    let store = self::store(&certificates, &server)
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
+    server.refresh();
+    let kinds: Vec<ChangeKind> = store
+        .refresh()
+        .into_iter()
+        .map(|change| change.kind)
+        .collect();
+    assert_eq!(kinds, [ChangeKind::Kept]);
+    assert!(store.refresh().is_empty(), "reported once");
+    assert!(guard_refuses_rc4(&guard));
+}
+
+#[test]
 fn an_invalid_file_is_not_published() {
     let certificates = Certificates::new();
     let folder = folder("invalid");

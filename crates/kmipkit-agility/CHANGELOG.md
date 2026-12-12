@@ -34,9 +34,10 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `Store::guard(mode)` takes no name; `Guard::policies` and
   `Store::policies` (`StoredPolicy`) say what is held. The key
   `deprecated: true` (`Policy::deprecated`) takes a policy out of the set
-  (`ChangeKind::Deprecated`); a policy the source no longer gives is
-  withdrawn (`ChangeKind::Withdrawn`), or, with signatures, kept
-  (`ChangeKind::Kept`); a folder emptied takes nothing away.
+  (`ChangeKind::Deprecated`); a policy a central server no longer gives
+  is withdrawn (`ChangeKind::Withdrawn`), or, with signatures, kept
+  (`ChangeKind::Kept`); a file removed from a folder, or the folder
+  emptied, takes nothing away.
   `Source::kmip(connect, names)` names the policies to read on a KMS;
   `Source::central` reads every policy the server gives, and listens once
   the first guard has read them.
