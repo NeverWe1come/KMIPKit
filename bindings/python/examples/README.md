@@ -31,6 +31,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it, which the program only prints. |
 | [`probe.py`](probe.py) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/python/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_PYTHON` set for `kmipkit.enable_logging`). Written with the request form (`operations.CreateRequest`), the one example that is. |
+| [`request_hook.py`](request_hook.py) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`Options.request_hook`, [the guide](../../../docs/python/request-hook.md)). |
 
 ## Running them
 
@@ -80,8 +81,8 @@ No KMIP server at hand? The test server of the repository answers *Create*,
 *Decrypt* (a XOR with the key, not a cipher), *Discover Versions* and
 *Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)): enough for
-`quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`
-and `profiles.py` (its HTTPS port as the second server). The others need
+`quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`,
+`request_hook.py` and `profiles.py` (its HTTPS port as the second server). The others need
 what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
 wrapping, certificates). It makes its own certificates in the
 directory given, prints `ready <TLS port> <HTTPS port>`, and stops when its

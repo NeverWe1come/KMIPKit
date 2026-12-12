@@ -65,7 +65,7 @@
 //!
 //! When it fails, the [`Error`] says what happened, its
 //! [`hint`](Error::hint) what may fix it, and its [`kind`](Error::kind)
-//! which of thirteen kinds it is: what a program decides by.
+//! which of fourteen kinds it is: what a program decides by.
 //!
 //! ```no_run
 //! # use kmipkit::Client;

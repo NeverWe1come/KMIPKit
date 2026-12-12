@@ -446,6 +446,24 @@ type Options struct {
 	// asynchronous pool, the thread of the pool). It must not use the
 	// client.
 	Trace func(Event)
+	// RequestHook is asked about every request message before it leaves:
+	// to send it, refuse it (the call fails with StatusRefused and nothing
+	// is sent) or send it with fields added (docs/request-hook.md). Every
+	// client of a pool made with these options asks it. Nil, the default:
+	// nothing is asked, and what the program wrote is sent.
+	RequestHook RequestHook
+}
+
+// optionHandles are the handles of the functions of Options given to the
+// library: the trace and the request hook, 0 when there is none.
+type optionHandles struct {
+	trace cgo.Handle
+	hook  cgo.Handle
+}
+
+func (h optionHandles) delete() {
+	deleteHandle(h.trace)
+	deleteHandle(h.hook)
 }
 
 // milliseconds is a duration as the library takes it: 0 the default,
@@ -509,12 +527,12 @@ func (a *arena) vendor(vendor Vendor) C.kmip_vendor {
 // options writes the options into C memory. trace is the handle of the
 // trace function, made here if there is one: the caller keeps it as long as
 // what is made with the options lives, and deletes it then.
-func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
+func (a *arena) options(options *Options) (*C.kmip_options, optionHandles) {
 	c := (*C.kmip_options)(a.alloc(C.sizeof_kmip_options))
 	c.size = C.sizeof_kmip_options
 	if options == nil {
 		a.fail(argumentError("no options"))
-		return c, 0
+		return c, optionHandles{}
 	}
 	c.host = a.cTextOrNil(options.Host)
 	c.port = C.uint16_t(options.Port)
@@ -572,12 +590,16 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.retry = a.retry("Retry", options.Retry)
 	c.connect_retry = a.retry("ConnectRetry", options.ConnectRetry)
 	c.connection = C.uint32_t(options.Connection)
-	var trace cgo.Handle
+	var handles optionHandles
 	if options.Trace != nil {
-		trace = cgo.NewHandle(options.Trace)
-		C.kmipkit_go_options_trace(c, C.uintptr_t(trace))
+		handles.trace = cgo.NewHandle(options.Trace)
+		C.kmipkit_go_options_trace(c, C.uintptr_t(handles.trace))
 	}
-	return c, trace
+	if options.RequestHook != nil {
+		handles.hook = cgo.NewHandle(options.RequestHook)
+		C.kmipkit_go_options_request_hook(c, C.uintptr_t(handles.hook))
+	}
+	return c, handles
 }
 
 // retry is a Retry as the library takes it, or nil for nil; name is the

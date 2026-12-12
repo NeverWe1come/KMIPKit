@@ -97,6 +97,14 @@ public enum ErrorKind {
     LISTENER_CLOSED(13),
 
     /**
+     * The request hook the program gave the client
+     * ({@code ClientOptions.requestHook})
+     * refused the request, or gave back one that changes what the program
+     * wrote. Nothing was sent.
+     */
+    REFUSED(14),
+
+    /**
      * The caller gave something the ABI cannot use: a null pointer where one
      * is required, text that is not UTF-8, a number that names nothing.
      */

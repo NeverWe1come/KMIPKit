@@ -83,7 +83,7 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
 - Hold a client for one unit of work, not for the life of a thread, or the
   other threads wait.
 - What is changed on a lent client (`setSettings`, `addCredential`,
-  `addVendor`, `setTrace`, `setUnreadableAttributes`) lasts until it is
+  `addVendor`, `setTrace`, `setRequestHook`, `setUnreadableAttributes`) lasts until it is
   given back: the next borrower has the pool's settings. The pool itself
   (and an `AsyncPool`) has no settings to change once opened: its threads
   share them, and a request that needs others says so with a `Call`.
@@ -290,6 +290,8 @@ None of those is tested by this project.
 |---|---|
 | A trace (`ClientOptions.trace`, `client.setTrace`) of a `Client` | The thread that called the client. |
 | A trace of an `AsyncPool` | The library's thread: it must be quick and must not block. |
+| A request hook (`ClientOptions.requestHook`, `client.setRequestHook`) of a `Client` or `Pool` | The thread that called the client, before the request is sent. |
+| A request hook of an `AsyncPool` | The library's thread: it must be quick and must not block. |
 | A `Transport` | The thread that called the client. |
 | The functions of a `Handler` | The thread that called `serve` (or `Kmip.respond`). |
 | What is chained to a future of an `AsyncPool` | The pool's executor. |

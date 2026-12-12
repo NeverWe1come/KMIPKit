@@ -30,10 +30,11 @@ field has, and says when to use it.
 | [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is, and which profile there is for it. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_JAVA` set for `Kmip.enableLogging`). Written in the request form. |
 | [`ProbeExample.java`](ProbeExample.java) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/java/probe.md)); nothing is left on the server, also after Ctrl-C. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. The jar with `java -jar` is the same as a command. |
+| [`RequestHookExample.java`](RequestHookExample.java) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`ClientOptions.requestHook`, [the guide](../../../docs/java/request-hook.md)). |
 | [`ListenerExample.java`](ListenerExample.java) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
-(Five names end with `Example` so that they do not hide the classes of the
-binding: `Pool`, `AsyncPool`, `Batch`, `Probe`, `Listener`.)
+(Six names end with `Example` so that they do not hide the classes of the
+binding: `Pool`, `AsyncPool`, `Batch`, `Probe`, `Listener`, `RequestHook`.)
 
 ## Running them
 
@@ -99,8 +100,8 @@ The server the tests of this repository use carries out *Create*,
 saying which product it is)
 ([the fake server](../../../docs/testing.md#the-fake-server)); not *Create
 Key Pair*, *Re-key*, *Sign* or *Certify*. That is enough for
-`Quickstart`, `BatchExample` and `Profiles` (its HTTPS port as the second
-server); the others are written for a real server. From the root of the repository:
+`Quickstart`, `BatchExample`, `RequestHookExample` and `Profiles` (its
+HTTPS port as the second server); the others are written for a real server. From the root of the repository:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

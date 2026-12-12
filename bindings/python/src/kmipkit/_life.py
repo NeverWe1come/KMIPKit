@@ -62,7 +62,7 @@ class Life:
             if me in self._threads:
                 raise RuntimeError(
                     f"the {self._what} is already in a call on this thread: a function "
-                    "it calls (trace, transport, handler) cannot use it"
+                    "it calls (trace, request hook, transport, handler) cannot use it"
                 )
             while self._one_at_a_time and self._calls and not self._closing:
                 self._state.wait()
@@ -131,7 +131,7 @@ class Life:
             if me in self._threads:
                 raise RuntimeError(
                     f"the {self._what} cannot be closed by a function it calls "
-                    "(trace, transport, handler): close it after the call returns"
+                    "(trace, request hook, transport, handler): close it after the call returns"
                 )
 
     def finalize(self) -> None:

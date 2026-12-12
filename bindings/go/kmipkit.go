@@ -183,6 +183,9 @@ const (
 	StatusInvalidArgument Status = C.KMIP_STATUS_INVALID_ARGUMENT
 	// StatusInternal: the library panicked, a defect to report.
 	StatusInternal Status = C.KMIP_STATUS_INTERNAL
+	// StatusRefused: the request hook (Options.RequestHook) refused the
+	// request; its reason is in the message. Nothing was sent.
+	StatusRefused Status = C.KMIP_STATUS_REFUSED
 )
 
 // String is the name of the status ("TIMEOUT", "SERVER"...).

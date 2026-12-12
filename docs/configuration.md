@@ -154,6 +154,7 @@ would go on with the wrong key; a server that follows KMIP never trips it
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `.trace(function)` | nothing | Who is told about every exchange, reconnection and retry ([diagnostics.md](diagnostics.md#tracing-every-exchange)). | Finding out why something fails, or logging every exchange. |
+| `.request_hook(function)` | nothing: every request is sent as the program wrote it | A function asked about every request before it leaves: send it, refuse it (kind `Refused`, nothing sent), or send it with fields added ([request-hook.md](request-hook.md)). Every client of a pool made with it asks it; `set_request_hook` and `clear_request_hook` change it on a client. | One rule for every request of the program in one place: an algorithm not allowed, a field every new key must have. |
 | `.keep_unread_answer(bytes)` | 0: nothing is kept | How many bytes of an answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) are kept in the error, for `Error::unread_answer` ([diagnostics.md](diagnostics.md#an-answer-that-cannot-be-read)). At most `UnreadAnswer::MAX`, 1 MiB; a longer answer is kept truncated, and says so. Also per call and per batch, before the connection; in `Settings`. No profile sets it. | Diagnosing a server whose answers are not read, and only then: the answer can hold secrets. |
 
 `keep_unread_answer` is off by default because what it keeps is the

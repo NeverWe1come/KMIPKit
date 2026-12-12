@@ -116,6 +116,41 @@ Trace = Callable[[Event], None]
 
 
 @dataclass(frozen=True)
+class Send:
+    """What a request hook returns to send a request as it is."""
+
+
+@dataclass(frozen=True)
+class Refuse:
+    """What a request hook returns to refuse a request: the call raises
+    `Refused`, whose message carries `reason`, and nothing is sent."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class Fill:
+    """What a request hook returns to send another request message in place
+    of the one it was given: the same one with fields added. Only its batch
+    items are taken, and they may only add to what the program wrote;
+    anything else makes the call raise `Refused`."""
+
+    message: Item
+
+
+Verdict = Send | Refuse | Fill
+"""What a request hook says of a request: `Send()` sends it as it is,
+`Refuse(reason)` refuses it, `Fill(message)` sends that message instead.
+Anything else, `None` included (a hook that returns nothing), refuses it:
+a request the rule could not judge is not sent."""
+
+RequestHook = Callable[[Item], Verdict]
+"""A function asked about every request message before it leaves: given
+the message (an `Item`, without the credentials of its header), it returns
+a `Verdict`. See `Options.request_hook`."""
+
+
+@dataclass(frozen=True)
 class ProfileNote:
     """Why a profile sets a setting: the fields of the `INTEROP` note the
     library keeps with it (docs/interop.md in the repository).
@@ -655,6 +690,11 @@ class Options:
         connection: `Connection`: one connection kept open, or one per request.
         trace: A function told what the client does (`Event`). It is called
             by the thread that uses the client, or the pool's thread.
+        request_hook: A function asked about every request message before
+            it leaves (`RequestHook`): to send it, refuse it or send it with
+            fields added. None, the default: nothing is asked. It is called
+            by the thread that uses the client, by every client of a pool,
+            or by the pool's thread, and must be quick.
     """
 
     host: str
@@ -705,6 +745,7 @@ class Options:
     connect_retry: Retry | None = None
     connection: int = 0
     trace: Trace | None = None
+    request_hook: RequestHook | None = None
 
     def with_settings(self, settings: Settings) -> Options:
         """A copy of these options with what `settings` says over their own
@@ -804,6 +845,47 @@ def _trace_function(trace: Trace | None) -> Any:
     return _ffi.kmip_trace_function(called)
 
 
+def _request_hook_function(hook: RequestHook | None) -> Any:
+    """The C function of a request hook, or a null one; to keep alive as
+    long as the client it is given to."""
+    if hook is None:
+        return _ffi.kmip_request_hook()
+
+    def refuse(verdict: int, reason: str) -> None:
+        text = reason.replace("\0", " ").encode("utf-8", "replace")
+        _lib().kmip_verdict_refuse(verdict, text, None)
+
+    def called(user: int | None, data: int, length: int, verdict: int) -> None:
+        del user
+        # Nothing may cross back into C: a hook that fails refuses, so that
+        # a request its rule could not judge is not sent.
+        try:
+            try:
+                said = hook(Item.decode(string_at(data, length)))
+                if isinstance(said, Send):
+                    pass
+                elif isinstance(said, Refuse):
+                    refuse(verdict, str(said.reason))
+                elif isinstance(said, Fill):
+                    filled = said.message.encode()
+                    array, size = buffer(filled, "the message of Fill")
+                    try:
+                        error = c_void_p()
+                        status = _lib().kmip_verdict_fill(verdict, array, size, byref(error))
+                        check(status, error)
+                    finally:
+                        wipe(array)
+                else:
+                    returned = type(said).__name__
+                    refuse(verdict, f"the request hook returned {returned}, not a Verdict")
+            except BaseException as error:  # noqa: BLE001
+                refuse(verdict, f"the request hook failed: {reason_of(error).decode()}")
+        except BaseException:  # noqa: BLE001
+            _lib().kmip_verdict_refuse(verdict, b"the request hook failed", None)
+
+    return _ffi.kmip_request_hook(called)
+
+
 def _settings_to_c(settings: Settings) -> Any:
     """A `kmip_settings` from `settings`, each value checked."""
     if not isinstance(settings, Settings):
@@ -820,8 +902,8 @@ def options_to_c(
     keep: _convert.Keep,
     wrap_trace: Callable[[Trace], Trace] | None = None,
 ) -> tuple[Any, Any]:
-    """A `kmip_options` from `options`, and its trace function, which is to be
-    kept alive as long as what is made with them. Every value is checked
+    """A `kmip_options` from `options`, and its trace and request hook
+    functions, which are to be kept alive as long as what is made with them. Every value is checked
     against the type C gives it. `wrap_trace`, if given, is handed the
     trace of the options (when there is one) and gives the function C is to
     call in its place."""
@@ -906,7 +988,9 @@ def options_to_c(
         given = wrap_trace(given)
     trace = _trace_function(given)
     c.trace = trace
-    return c, trace
+    hook = _request_hook_function(options.request_hook)
+    c.request_hook = hook
+    return c, (trace, hook)
 
 
 # ---------------------------------------------------------------------------
@@ -1355,6 +1439,20 @@ class Client(Operations):
         error = c_void_p()
         with self._life.call() as handle:
             status = _lib().kmip_client_set_trace(handle, function, None, byref(error))
+            check(status, error)
+            # The functions given before are kept too, until the client is
+            # freed: the library may be in one of them.
+            self._keep_alive.append(function)
+
+    def set_request_hook(self, hook: RequestHook | None) -> None:
+        """Sets the function asked about every request message from now on
+        (`Options.request_hook`); None stops asking, and every request is
+        sent as the program wrote it. A client lent by a pool gets the
+        pool's back when it is given back."""
+        function = _request_hook_function(hook)
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = _lib().kmip_client_set_request_hook(handle, function, None, byref(error))
             check(status, error)
             # The functions given before are kept too, until the client is
             # freed: the library may be in one of them.

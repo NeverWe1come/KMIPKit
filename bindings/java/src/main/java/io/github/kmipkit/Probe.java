@@ -148,24 +148,29 @@ public final class Probe {
         }
         Consumer<Event> trace = options.connection().trace();
         MemorySegment traceUser = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        // Given to the library as the other bindings give it, which refuses
+        // it: a probe sends its own requests.
+        RequestHook hook = options.connection().requestHook();
+        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
         MemorySegment progressUser = MemorySegment.NULL;
         try (Running running = new Running()) {
             progressUser = Upcalls.register(running.before(options.progress()));
             MemorySegment toldUser = progressUser;
-            return running.inAThread(() -> call(options, function, traceUser, toldUser, running.stop));
+            return running.inAThread(() -> call(options, function, traceUser, hookUser, toldUser, running.stop));
         } finally {
             Upcalls.unregister(traceUser);
+            Upcalls.unregister(hookUser);
             Upcalls.unregister(progressUser);
         }
     }
 
     private static ProbeResult call(ProbeOptions options, Function function, MemorySegment traceUser,
-                                    MemorySegment progressUser, MemorySegment stop) {
+                                    MemorySegment hookUser, MemorySegment progressUser, MemorySegment stop) {
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
             int status = function.call(
-                options.write(marshal, traceUser, progressUser, stop), out, error);
+                options.write(marshal, traceUser, hookUser, progressUser, stop), out, error);
             KmipException.check(status, error);
             MemorySegment result = out.get(ADDRESS, 0);
             try {

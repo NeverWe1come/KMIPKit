@@ -192,7 +192,7 @@ What makes this easy with KMIPKit:
   stored with your data.
 - **Keys and data come out as bytes.** (`to_vec()` above makes a copy that
   is yours to erase; see [secrets.md](../secrets.md).)
-- **Errors reduce to a number**: thirteen kinds, the same in every language
+- **Errors reduce to a number**: fourteen kinds, the same in every language
   ([diagnostics.md](../diagnostics.md#error-kinds)).
 - **A client is a plain value**, or a pool that lends one. No
   initialisation call, no background thread unless you use the

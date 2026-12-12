@@ -43,7 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
  *   <li>The ones the fake server of the tests can answer are run against it,
  *       each in a Java of its own as a reader would run it, and print what
  *       the guide shows after {@code <!-- output: Name -->}: the quickstart,
- *       the batch, the profiles (with the HTTPS port of the same server as
+ *       the batch, the request hook, the profiles (with the HTTPS port of the same server as
  *       the second server) and the listener.
  * </ul>
  */
@@ -83,8 +83,8 @@ class ExamplesTest {
 
     @Test
     void theExamplesCompile() {
-        // Common.java and the fourteen examples: the same fourteen as in C.
-        assertEquals(15, sources.size(), sources::toString);
+        // Common.java and the fifteen examples: the same fifteen as in C.
+        assertEquals(16, sources.size(), sources::toString);
     }
 
     @Test
@@ -162,6 +162,11 @@ class ExamplesTest {
     @Test
     void theBatchPrintsWhatTheGuideShows() throws Exception {
         runsAsShown("BatchExample", "docs/java/batches.md");
+    }
+
+    @Test
+    void theRequestHookPrintsWhatTheGuideShows() throws Exception {
+        runsAsShown("RequestHookExample", "docs/java/request-hook.md");
     }
 
     /** Two servers: the TLS port of the test server, and its HTTPS port with the profile of Cosmian KMS. */

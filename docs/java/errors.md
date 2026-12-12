@@ -196,10 +196,11 @@ KMIP server: Check refused (Operation Not Supported): "Check is not supported"
 | `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `HTTP` | 12 | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
 | `LISTENER_CLOSED` | 13 | `listener.accept()` on a listener that was closed (`listener.close()`), before or while it waited. Not a failure: the end of accepting. | No. |
+| `REFUSED` | 14 | The request hook (`ClientOptions.Builder.requestHook`) refused the request, or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
 | `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`objectType: is required`, the setter's name), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for; a profile the library does not have, a version not written `major.minor.patch` (`Profile.find`), a profile file that cannot be read or is refused, or that lacks the version asked for (`Profile.fromFile`, `Profile.load`, `Profile.validate`). | No. |
 | `INTERNAL` | 101 | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
-The first thirteen are the library's, the same in every language; what to do
+The first fourteen are the library's, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#error-kinds). The last two exist
 only across the C ABI. `INVALID_ARGUMENT` is a mistake of the program;

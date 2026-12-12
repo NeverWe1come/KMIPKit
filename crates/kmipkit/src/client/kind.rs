@@ -83,11 +83,16 @@ pub enum ErrorKind {
     /// `accept` waited for a server: not a failure, the end of accepting.
     /// Nothing was sent.
     ListenerClosed = 13,
+    /// The request hook the program gave the client
+    /// ([`ClientBuilder::request_hook`](super::ClientBuilder::request_hook))
+    /// refused the request, or gave back one that changes what the program
+    /// wrote ([`Error::Refused`]). Nothing was sent.
+    Refused = 14,
 }
 
 impl ErrorKind {
     /// Every kind, in the order of its number.
-    pub const ALL: [ErrorKind; 13] = [
+    pub const ALL: [ErrorKind; 14] = [
         ErrorKind::Configuration,
         ErrorKind::Connection,
         ErrorKind::Timeout,
@@ -101,6 +106,7 @@ impl ErrorKind {
         ErrorKind::NoCommonVersion,
         ErrorKind::Http,
         ErrorKind::ListenerClosed,
+        ErrorKind::Refused,
     ];
 
     /// The number of this kind: the same in every version of the library
@@ -131,6 +137,7 @@ impl ErrorKind {
             ErrorKind::NoCommonVersion => "NO_COMMON_VERSION",
             ErrorKind::Http => "HTTP",
             ErrorKind::ListenerClosed => "LISTENER_CLOSED",
+            ErrorKind::Refused => "REFUSED",
         }
     }
 
@@ -159,7 +166,8 @@ impl ErrorKind {
             | ErrorKind::PoolTimeout
             | ErrorKind::NoCommonVersion
             | ErrorKind::Http
-            | ErrorKind::ListenerClosed => Origin::Library,
+            | ErrorKind::ListenerClosed
+            | ErrorKind::Refused => Origin::Library,
         }
     }
 
@@ -174,6 +182,7 @@ impl ErrorKind {
                 | ErrorKind::InvalidRequest
                 | ErrorKind::PoolTimeout
                 | ErrorKind::ListenerClosed
+                | ErrorKind::Refused
         )
     }
 }
@@ -288,6 +297,7 @@ impl Error {
             Error::NotPerformed => ErrorKind::NotPerformed,
             Error::PoolTimeout { .. } => ErrorKind::PoolTimeout,
             Error::NoCommonVersion { .. } => ErrorKind::NoCommonVersion,
+            Error::Refused(_) => ErrorKind::Refused,
         }
     }
 
@@ -338,13 +348,14 @@ mod tests {
                 (11, "NO_COMMON_VERSION"),
                 (12, "HTTP"),
                 (13, "LISTENER_CLOSED"),
+                (14, "REFUSED"),
             ]
         );
         for kind in ErrorKind::ALL {
             assert_eq!(ErrorKind::from_code(kind.code()), Some(kind));
         }
         assert_eq!(ErrorKind::from_code(0), None);
-        assert_eq!(ErrorKind::from_code(14), None);
+        assert_eq!(ErrorKind::from_code(15), None);
     }
 
     /// The origin of every kind: what ADR 0032 decides. The C ABI and every

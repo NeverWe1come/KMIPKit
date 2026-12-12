@@ -41,6 +41,7 @@ from kmipkit import (
     Client,
     CryptographicParameters,
     Event,
+    Fill,
     Handler,
     Id,
     InvalidResponse,
@@ -53,9 +54,13 @@ from kmipkit import (
     Pool,
     Profile,
     Refusal,
+    Refuse,
+    Refused,
+    Send,
     ServerError,
     Settings,
     SymmetricKey,
+    Verdict,
     mask_describe,
     operations,
     respond,
@@ -67,6 +72,7 @@ from kmipkit.constants import (
     CryptographicUsageMask,
     Encoding,
     EventKind,
+    ItemType,
     KeyFormatType,
     MaskNames,
     ObjectType,
@@ -650,6 +656,63 @@ def _preview() -> None:
         client.validate_request(request)  # raises what send would, sends nothing
         print(client.preview_request(request))
         # [/preview]
+
+
+# [hook-refuse]
+def no_destroy(message: Item) -> Verdict:
+    """Refuses every Destroy: this program never destroys keys."""
+    for item in message.children(Tag.BATCH_ITEM):
+        operation = item.child(Tag.OPERATION)
+        if operation is not None and operation.get_enumeration() == Operation.DESTROY:
+            return Refuse("this program never destroys keys")
+    return Send()  # sent as it is
+    # [/hook-refuse]
+
+
+# [hook-fill]
+def with_group(item: Item, group: str) -> Item:
+    """A copy of `item` with an Object Group in every Attributes that has none."""
+    if item.type != ItemType.STRUCTURE:
+        return item
+    copy = Item.structure(item.tag, *(with_group(child, group) for child in item))
+    if item.tag == Tag.ATTRIBUTES and item.child(Tag.OBJECT_GROUP) is None:
+        copy.add(Item.text(Tag.OBJECT_GROUP, group))
+    return copy
+
+
+def grouped(message: Item) -> Verdict:
+    """Puts every new key in the group "by-policy", if the program named none."""
+    filled = Item.structure(message.tag)
+    for item in message:
+        operation = item.child(Tag.OPERATION)
+        creates = operation is not None and operation.get_enumeration() == Operation.CREATE
+        filled.add(with_group(item, "by-policy") if creates else item)
+    return Fill(filled)
+    # [/hook-fill]
+
+
+@part
+def _hook_refused() -> None:
+    # [hook-set]
+    policed = dataclasses.replace(options, request_hook=grouped)
+    # [/hook-set]
+    request = operations.CreateRequest(
+        object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+    )
+    with Client(policed) as client:
+        assert "by-policy" in client.preview_request(request)
+        key = client.send(request).unique_identifier
+        # [hook-change]
+        # From now on, every Destroy of this client is refused before it leaves.
+        client.set_request_hook(no_destroy)
+        try:
+            client.destroy(key)
+        except Refused as error:
+            # Nothing was sent: the hook's reason is in the message.
+            print(error)
+        # [/hook-change]
+        client.set_request_hook(None)
+        client.destroy(key)
 
 
 @part

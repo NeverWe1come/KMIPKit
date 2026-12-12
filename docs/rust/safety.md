@@ -45,9 +45,9 @@ a pool opens more than one connection, and a thread that waits for the
 server does not hold the others back
 ([a pool for several threads](concurrency.md#a-pool-for-several-threads)).
 
-The function given to `.trace(..)` must be `Send + Sync`. It is called on
-the thread that makes the call, by every client of a pool, so it can be
-called from several threads at once.
+The functions given to `.trace(..)` and `.request_hook(..)` must be
+`Send + Sync`. They are called on the thread that makes the call, by every
+client of a pool, so they can be called from several threads at once.
 
 A thread that panics while it holds a `PooledClient` does not break the
 pool: the client goes back as the thread unwinds, and a poisoned lock is

@@ -31,7 +31,7 @@ client.destroy(key)
 
 <!-- python-output: guide#shortcuts -->
 ```text
-fake-3: 32 bytes
+fake-4: 32 bytes
 RequestMessage
   RequestHeader
     ProtocolVersion

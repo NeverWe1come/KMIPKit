@@ -121,6 +121,7 @@ applied by itself, the program gives the profile here.
 | `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `Client.set_trace` changes it later. |
+| `request_hook` | `None` | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `Client.set_request_hook` changes it later. |
 
 Of these, the twelve that a [`Call`](#call) also has (`tag_names`,
 `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
@@ -128,7 +129,8 @@ Of these, the twelve that a [`Call`](#call) also has (`tag_names`,
 `unreadable_attributes`, `keep_unread_answer`, `identifier_check`) change
 on a connected client with
 `Client.set_settings` ([below](#changing-a-connected-client)),
-`vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
+`vendors` with `Client.add_vendor`, `trace` with `Client.set_trace` and
+`request_hook` with `Client.set_request_hook`. The
 rest belongs to the connection, which is open already: TLS, the transport,
 the version and `negotiation`. A call or a batch says otherwise for itself.
 
@@ -232,7 +234,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, maximum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, exchange_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, identifier_check=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, maximum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, exchange_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, identifier_check=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None, request_hook=None)
 ```
 
 ## Retry

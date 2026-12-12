@@ -399,8 +399,8 @@ func (r *probeRun) call(options *ProbeOptions, f func(*C.kmip_probe_options,
 	a := r.arena
 	c := (*C.kmip_probe_options)(a.alloc(C.sizeof_kmip_probe_options))
 	c.size = C.sizeof_kmip_probe_options
-	connection, trace := a.options(options.Connection)
-	defer deleteHandle(trace)
+	connection, handles := a.options(options.Connection)
+	defer handles.delete()
 	c.connection = connection
 	c.tls_port = C.uint16_t(options.TLSPort)
 	c.https_port = C.uint16_t(options.HTTPSPort)

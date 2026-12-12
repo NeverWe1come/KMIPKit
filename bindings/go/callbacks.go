@@ -28,6 +28,59 @@ func goTrace(user C.uintptr_t, event *C.kmip_event) {
 	}
 }
 
+//export goRequestHook
+func goRequestHook(user C.uintptr_t, message *C.uint8_t, length C.size_t, verdict *C.kmip_verdict) {
+	a := newArena()
+	defer a.free()
+	// What the hook panics with, or what makes its answer unusable, refuses
+	// the request: a request the rule could not judge is not sent. Only a
+	// Send, or a Fill the library takes, leaves it to be sent.
+	refuse, refused := true, "the request hook returned no Verdict"
+	defer func() {
+		if failure := recover(); failure != nil {
+			refuse, refused = true, fmt.Sprint("the request hook panicked: ", failure)
+		}
+		if refuse {
+			C.kmip_verdict_refuse(verdict, a.cMessage(refused), nil)
+		}
+	}()
+	hook := cgo.Handle(user).Value().(RequestHook)
+	bytes := goBytes(unsafe.Pointer(message), length)
+	// The request message, key material included: erased however the hook
+	// ends. What it copied is its own.
+	defer clear(bytes)
+	item, err := Decode(EncodingTTLV, bytes)
+	if err != nil {
+		refused = "the request hook could not be given the message: " + err.Error()
+		return
+	}
+	said := hook(item)
+	switch said.said {
+	case saidSend:
+		refuse = false
+	case saidRefuse:
+		refused = said.reason
+	case saidFill:
+		if said.message == nil {
+			refused = "the request hook gave back no message to fill"
+			return
+		}
+		filled, err := Encode(said.message, EncodingTTLV)
+		if err != nil {
+			refused = "the request hook gave back a message that cannot be written: " + err.Error()
+			return
+		}
+		defer clear(filled)
+		data := a.bytes(filled)
+		var failure *C.kmip_error
+		if status := C.kmip_verdict_fill(verdict, data.data, data.len, &failure); status != C.KMIP_STATUS_OK {
+			refused = "the request hook gave back a message that cannot be sent: " + newError(status, failure).Error()
+			return
+		}
+		refuse = false
+	}
+}
+
 //export goExchange
 func goExchange(user C.uintptr_t, request *C.uint8_t, length C.size_t, reply *C.kmip_reply) {
 	a := newArena()

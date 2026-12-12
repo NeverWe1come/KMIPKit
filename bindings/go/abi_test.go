@@ -14,6 +14,11 @@ import (
 // must be called by the binding: TestEveryABIFunctionIsUsed fails when the
 // header gains one that is in neither place.
 var noWrapper = map[string]string{
+	// An Item is a Go value, read from the library's tree whole: there is
+	// no tree of the library to change in place.
+	"kmip_item_at_mut":   "items are Go values, changed in Go",
+	"kmip_item_find_mut": "items are Go values, changed in Go",
+
 	// One function behind all: the binding sends with the _with forms, and
 	// a nil CallOptions is what the plain ones do.
 	"kmip_send":       "kmip_send_with with a null call is the same",
