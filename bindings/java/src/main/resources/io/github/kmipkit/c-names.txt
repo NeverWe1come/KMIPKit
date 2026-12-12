@@ -1959,6 +1959,7 @@ kmip_options.encoding	ClientOptions.encoding
 kmip_options.enumeration_names	ClientOptions.enumerationNames
 kmip_options.exchange_timeout_ms	ClientOptions.exchangeTimeout
 kmip_options.extension_names	ClientOptions.extensionNames
+kmip_options.groups	ClientOptions.groups
 kmip_options.host	ClientOptions.host
 kmip_options.https	ClientOptions.https
 kmip_options.https_path	ClientOptions.httpsPath

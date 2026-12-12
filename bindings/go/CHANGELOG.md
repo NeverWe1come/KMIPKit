@@ -20,6 +20,9 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- `Options.Groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what
+  TLS agreed on (`TLSDetails`: version, cipher suite, group).
 - `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
   server keeps its *Data* output instead of returning it, for a later
   request of the batch to name (`DataOutputOf`). The example `reencrypt`

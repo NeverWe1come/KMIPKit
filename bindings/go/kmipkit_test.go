@@ -463,6 +463,23 @@ func TestBatch(t *testing.T) {
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "empty batch")
 }
 
+// The client offers the groups it is told, and says which one TLS agreed on.
+func TestTLSDetails(t *testing.T) {
+	s := needServer(t)
+	options := s.options()
+	options.Groups = "secp384r1"
+	client := s.connect(t, options)
+	details, ok := client.TLSDetails()
+	expect(t, ok && details.Version == "TLSv1.3" && details.CipherSuite != "", "details")
+	expect(t, details.Group == "secp384r1", "group")
+	options.Groups = "NO-SUCH-GROUP"
+	_, err := kmipkit.Connect(options)
+	expect(t, errors.Is(err, kmipkit.StatusConfiguration), "a group OpenSSL does not have")
+	client.Close()
+	_, ok = client.TLSDetails()
+	expect(t, !ok, "closed")
+}
+
 // An ephemeral Decrypt keeps its output on the server for the Encrypt after
 // it: the plaintext does not come back.
 func TestBatchEphemeral(t *testing.T) {

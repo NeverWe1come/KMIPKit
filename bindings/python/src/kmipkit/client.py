@@ -29,7 +29,7 @@ from ._core import _given as _given_settings
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
-from .constants import EventKind, Negotiation, ServeEnd, Version, VersionFrom
+from .constants import EventKind, Negotiation, ServeEnd, TlsDetail, Version, VersionFrom
 from .errors import check, in_python
 from .item import Item, _take_string
 from .operations import DestroyResponse, Operations, QueryResponse
@@ -113,6 +113,28 @@ class Event:
 
 
 Trace = Callable[[Event], None]
+
+
+@dataclass(frozen=True)
+class TlsDetails:
+    """What TLS agreed on for a connection (`Client.tls_details`): a program
+    checks with it that a server accepted what was asked of it, such as a
+    post-quantum group (`Options.groups`).
+
+    Attributes:
+        version: The version, as OpenSSL names it: `"TLSv1.3"`, `"TLSv1.2"`.
+        cipher_suite: The cipher suite, by its OpenSSL name
+            (`"TLS_AES_256_GCM_SHA384"`).
+        group: The key exchange group, by its name in the IANA registry of
+            TLS Supported Groups (`"X25519MLKEM768"`, `"x25519"`,
+            `"secp256r1"`), the name `Options.groups` takes; a group without
+            a name there is its number (`"0x11ee"`). None when the key
+            exchange used no group (TLS 1.2 with RSA key transport).
+    """
+
+    version: str
+    cipher_suite: str | None
+    group: str | None
 
 
 @dataclass(frozen=True)
@@ -611,6 +633,11 @@ class Options:
             For tests only.
         cipher_list: The TLS 1.2 ciphers, in OpenSSL's syntax.
         cipher_suites: The TLS 1.3 cipher suites, in OpenSSL's syntax.
+        groups: The key exchange groups to offer, in order of preference, in
+            OpenSSL's syntax: `"X25519MLKEM768:x25519"`. None: OpenSSL's
+            list. A hybrid post-quantum group needs OpenSSL 3.5 or later;
+            one this OpenSSL does not have is a `ConfigurationError` when
+            connecting. `Client.tls_details` says which one TLS agreed on.
         minimum_tls_version: `TlsVersion.TLS_1_2` or `TLS_1_3`. 0: TLS 1.2.
         maximum_tls_version: The newest TLS offered, to see whether a server
             accepts an older one. 0: the newest OpenSSL has. Older than
@@ -712,6 +739,7 @@ class Options:
     insecure_skip_verification: bool = False
     cipher_list: str | None = None
     cipher_suites: str | None = None
+    groups: str | None = None
     minimum_tls_version: int = 0
     maximum_tls_version: int = 0
     https: bool = False
@@ -918,6 +946,7 @@ def options_to_c(
         "server_name",
         "cipher_list",
         "cipher_suites",
+        "groups",
     ):
         value = getattr(options, name)
         if value is not None:
@@ -1162,6 +1191,21 @@ class Client(Operations):
         with self._life.call() as handle:
             version: int = _lib().kmip_client_version(handle)
         return Version(version)
+
+    @property
+    def tls_details(self) -> TlsDetails | None:
+        """What TLS agreed on for the connection this client has open: the
+        version, the cipher suite and the key exchange group. Over HTTPS,
+        those of the last connection opened. None when no connection is open
+        (after a failure, until the next request opens another)."""
+        with self._life.call() as handle:
+            version, suite, group = (
+                _take_string(_lib().kmip_client_copy_tls_detail(handle, detail))
+                for detail in (TlsDetail.VERSION, TlsDetail.CIPHER_SUITE, TlsDetail.GROUP)
+            )
+        if version is None:
+            return None
+        return TlsDetails(version=version, cipher_suite=suite, group=group)
 
     # ---- Sending ---------------------------------------------------------
 

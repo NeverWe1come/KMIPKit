@@ -21,6 +21,10 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- `kmip_options.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and
+  `kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_*)` says what TLS
+  agreed on: the version, the cipher suite or the group.
 - `kmip_batch_set_ephemeral(batch, receipt, &error)` marks a request of a
   batch *Ephemeral*: the server keeps its *Data* output instead of
   returning it, for a later request of the batch to name

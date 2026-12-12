@@ -1562,6 +1562,16 @@ impl Client {
         self.core.version
     }
 
+    /// What TLS agreed on for the connection this client has open: the
+    /// version, the cipher suite and the key exchange group
+    /// ([`TlsDetails`](transport::tls::TlsDetails)). Over HTTPS, those of
+    /// the last connection opened. `None` when no connection is open (after
+    /// a failure, until the next request opens another) or the transport
+    /// does not say ([`Transport::tls_details`]).
+    pub fn tls_details(&self) -> Option<transport::tls::TlsDetails> {
+        self.transport.as_ref()?.tls_details()
+    }
+
     /// Exchanges roles with the server (*Set Endpoint Role*) and answers the
     /// requests it then sends on this connection: objects it pushes,
     /// notifications, queries (see [`s2c`]).

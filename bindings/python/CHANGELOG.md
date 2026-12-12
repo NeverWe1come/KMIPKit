@@ -20,6 +20,9 @@ of the package (docs/releases.md).
 
 ### Added
 
+- `Options.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.tls_details` says what
+  TLS agreed on (`TlsDetails`: version, cipher suite, group).
 - `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
   server keeps its *Data* output instead of returning it, for a later
   request of the batch to name (`DataSource.output_of`);

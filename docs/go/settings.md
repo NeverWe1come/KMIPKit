@@ -138,6 +138,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 | `MaximumTLSVersion` | the newest | The newest TLS offered: `TLS12` to see whether a server accepts TLS 1.2. |
 | `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
+| `Groups` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `Client.TLSDetails` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 
 ## Server compatibility
 

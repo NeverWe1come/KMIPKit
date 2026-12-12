@@ -282,6 +282,44 @@ func (c *Client) Close() error {
 // Version is the version of KMIP the client speaks.
 func (c *Client) Version() Version { return c.version }
 
+// TLSDetails is what TLS agreed on for a connection: the version, the cipher
+// suite and the key exchange group (Client.TLSDetails). A program checks
+// with it that a server accepted what was asked of it, such as a
+// post-quantum group (Options.Groups).
+type TLSDetails struct {
+	// Version is the version, as OpenSSL names it: "TLSv1.3", "TLSv1.2".
+	Version string
+	// CipherSuite is the cipher suite, by its OpenSSL name
+	// ("TLS_AES_256_GCM_SHA384").
+	CipherSuite string
+	// Group is the key exchange group, by its name in the IANA registry of
+	// TLS Supported Groups ("X25519MLKEM768", "x25519", "secp256r1"), the
+	// name Options.Groups takes; a group without a name there is its number
+	// ("0x11ee"). "" when the key exchange used no group (TLS 1.2 with RSA
+	// key transport).
+	Group string
+}
+
+// TLSDetails is what TLS agreed on for the connection the client has open.
+// Over HTTPS, that of the last connection opened. false when no connection
+// is open (after a failure, until the next request opens another) or the
+// client is closed.
+func (c *Client) TLSDetails() (TLSDetails, bool) {
+	var details TLSDetails
+	err := c.with(func(client *C.kmip_client) error {
+		detail := func(which C.uint32_t) string {
+			return takeText(C.kmip_client_copy_tls_detail(client, which))
+		}
+		details = TLSDetails{
+			Version:     detail(C.KMIP_TLS_DETAIL_VERSION),
+			CipherSuite: detail(C.KMIP_TLS_DETAIL_CIPHER_SUITE),
+			Group:       detail(C.KMIP_TLS_DETAIL_GROUP),
+		}
+		return nil
+	})
+	return details, err == nil && details.Version != ""
+}
+
 // with runs f with the C client, one goroutine at a time.
 func (c *Client) with(f func(client *C.kmip_client) error) error {
 	c.mu.Lock()

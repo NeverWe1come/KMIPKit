@@ -16,6 +16,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `TlsConfig::groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`. `Client::tls_details` and
+  `aio::Client::tls_details` (and `Transport::tls_details`) say what TLS
+  agreed on: the version, the cipher suite and the group, by its IANA name.
+  The group is read from the session OpenSSL writes, so the crate still has
+  no `unsafe` code.
 - `Batch::ephemeral(&receipt)` marks a request of a batch *Ephemeral*: the
   server keeps its *Data* output instead of returning it, for a later
   request of the batch to name (`Data::OutputOf`). KMIP 2.x writes it as

@@ -142,6 +142,7 @@ What is sent again and what is not:
 | `minimum_tls_version` | `KMIP_TLS_1_2` | `TlsConfig::minimum_version`. The other is `KMIP_TLS_1_3`. |
 | `maximum_tls_version` | the newest | `TlsConfig::maximum_version` |
 | `cipher_list`, `cipher_suites` | OpenSSL's | `TlsConfig::cipher_list`, `cipher_suites` |
+| `groups` | OpenSSL's | `TlsConfig::groups` |
 
 ### Server compatibility
 

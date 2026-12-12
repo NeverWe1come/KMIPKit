@@ -47,6 +47,7 @@ public final class ClientOptions {
     private static final long INSECURE = offset("insecure_skip_verification");
     private static final long CIPHER_LIST = offset("cipher_list");
     private static final long CIPHER_SUITES = offset("cipher_suites");
+    private static final long GROUPS = offset("groups");
     private static final long MINIMUM_TLS = offset("minimum_tls_version");
     private static final long MAXIMUM_TLS = offset("maximum_tls_version");
     private static final long HTTPS = offset("https");
@@ -105,6 +106,7 @@ public final class ClientOptions {
     private boolean insecureSkipVerification;
     private String cipherList;
     private String cipherSuites;
+    private String groups;
     private TlsVersion minimumTlsVersion;
     private TlsVersion maximumTlsVersion;
     private boolean https;
@@ -307,6 +309,21 @@ public final class ClientOptions {
      */
     public ClientOptions cipherSuites(String suites) {
         this.cipherSuites = suites;
+        return this;
+    }
+
+    /**
+     * The key exchange groups to offer, in order of preference, in OpenSSL's
+     * syntax: {@code "X25519MLKEM768:x25519"}. Default: OpenSSL's list. A
+     * hybrid post-quantum group needs OpenSSL 3.5 or later; one this OpenSSL
+     * does not have fails with {@link ErrorKind#CONFIGURATION} when
+     * connecting. {@link Client#tlsDetails()} says which one TLS agreed on.
+     *
+     * @param groups the groups, separated by colons
+     * @return these options
+     */
+    public ClientOptions groups(String groups) {
+        this.groups = groups;
         return this;
     }
 
@@ -897,6 +914,7 @@ public final class ClientOptions {
         o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
         o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
         o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites, "ClientOptions.cipherSuites"));
+        o.set(ADDRESS, GROUPS, marshal.cText(groups, "ClientOptions.groups"));
         o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
         o.set(JAVA_INT, MAXIMUM_TLS, maximumTlsVersion == null ? 0 : maximumTlsVersion.number());
         o.set(JAVA_BOOLEAN, HTTPS, https);

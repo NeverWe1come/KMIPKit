@@ -280,7 +280,8 @@ final class Structs {
         JAVA_INT.withName("identifier_check"),
         JAVA_INT.withName("maximum_tls_version"),
         ADDRESS.withName("request_hook"),
-        ADDRESS.withName("request_hook_user"));
+        ADDRESS.withName("request_hook_user"),
+        ADDRESS.withName("groups"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a

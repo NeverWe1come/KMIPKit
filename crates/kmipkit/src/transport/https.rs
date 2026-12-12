@@ -28,7 +28,7 @@ use openssl::ssl::SslStream;
 
 use zeroize::Zeroizing;
 
-use super::tls::TlsConfig;
+use super::tls::{TlsConfig, TlsDetails};
 use super::{Encoding, Error, Received, Transport};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -54,6 +54,8 @@ pub struct HttpsTransport {
     names: Naming,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<super::tls::Socket>>,
+    /// What TLS agreed on for the last connection opened.
+    details: TlsDetails,
     /// [`Transport::limit_next_exchange`].
     next_limit: Option<Option<Duration>>,
 }
@@ -62,8 +64,10 @@ impl HttpsTransport {
     /// Opens a connection to `host:port` and completes the TLS handshake.
     /// Requests go to [`DEFAULT_PATH`] in TTLV until told otherwise.
     pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<HttpsTransport, Error> {
+        let stream = config.open(host, port)?;
         Ok(HttpsTransport {
-            stream: Some(config.open(host, port)?),
+            details: TlsDetails::of(stream.ssl()),
+            stream: Some(stream),
             next_limit: None,
             host: host.to_string(),
             port,
@@ -151,6 +155,12 @@ impl Transport for HttpsTransport {
         Some(self.encoding)
     }
 
+    /// Those of the last connection opened: each request may open another,
+    /// with the same settings.
+    fn tls_details(&self) -> Option<TlsDetails> {
+        Some(self.details.clone())
+    }
+
     fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
         self.next_limit = Some(limit);
         true
@@ -186,7 +196,11 @@ impl HttpsTransport {
         let head = self.head(body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
-            None => self.config.open(&self.host, self.port)?,
+            None => {
+                let stream = self.config.open(&self.host, self.port)?;
+                self.details = TlsDetails::of(stream.ssl());
+                stream
+            }
         };
         // The connection is dropped, and so closed, if this fails.
         let deadline = super::tls::deadline(limit);

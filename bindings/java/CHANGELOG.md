@@ -20,6 +20,9 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- `ClientOptions.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.tlsDetails()` says
+  what TLS agreed on (`TlsDetails`: version, cipher suite, group).
 - `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
   server keeps its *Data* output instead of returning it, for a later
   request of the batch to name (`OperationData.outputOf`). The example

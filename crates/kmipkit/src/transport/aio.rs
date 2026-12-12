@@ -32,7 +32,7 @@ use super::https::{
     Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, interim_seen,
     is_interim, request_head, status, text_line, too_large,
 };
-use super::tls::{TlsConfig, with_verification};
+use super::tls::{TlsConfig, TlsDetails, with_verification};
 use super::{Encoding, Error, Received, lines};
 use crate::codec::Naming;
 use crate::ttlv::{self, Limits};
@@ -95,9 +95,20 @@ pub trait AsyncTransport: Send {
         let _ = limit;
         false
     }
+
+    /// What [`Transport::tls_details`](super::Transport::tls_details) is
+    /// for the synchronous client. `None`, the default: not TLS, or not
+    /// known.
+    fn tls_details(&self) -> Option<TlsDetails> {
+        None
+    }
 }
 
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
+    fn tls_details(&self) -> Option<TlsDetails> {
+        (**self).tls_details()
+    }
+
     fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
         (**self).limit_next_exchange(limit)
     }
@@ -339,6 +350,12 @@ impl AsyncTlsTransport {
             .map(|cipher| cipher.name())
     }
 
+    /// What TLS agreed on for this connection: version, cipher suite and
+    /// key exchange group.
+    pub fn details(&self) -> TlsDetails {
+        TlsDetails::of(self.stream.ssl())
+    }
+
     /// One exchange, writing and reading JSON and XML as `naming` says, or
     /// as the transport was told.
     async fn exchange(
@@ -367,6 +384,10 @@ impl AsyncTlsTransport {
 impl AsyncTransport for AsyncTlsTransport {
     fn encoding(&self) -> Option<Encoding> {
         Some(self.encoding)
+    }
+
+    fn tls_details(&self) -> Option<TlsDetails> {
+        Some(self.details())
     }
 
     fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
@@ -409,6 +430,8 @@ pub struct AsyncHttpsTransport {
     names: Naming,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<TcpStream>>,
+    /// What TLS agreed on for the last connection opened.
+    details: TlsDetails,
     /// [`AsyncTransport::limit_next_exchange`].
     next_limit: Option<Option<Duration>>,
 }
@@ -421,8 +444,10 @@ impl AsyncHttpsTransport {
         port: u16,
         config: &TlsConfig,
     ) -> Result<AsyncHttpsTransport, Error> {
+        let stream = open(host, port, config).await?;
         Ok(AsyncHttpsTransport {
-            stream: Some(open(host, port, config).await?),
+            details: TlsDetails::of(stream.ssl()),
+            stream: Some(stream),
             next_limit: None,
             host: host.to_string(),
             port,
@@ -472,7 +497,11 @@ impl AsyncHttpsTransport {
         let head = request_head(&self.path, &self.host, self.port, self.encoding, body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
-            None => open(&self.host, self.port, &self.config).await?,
+            None => {
+                let stream = open(&self.host, self.port, &self.config).await?;
+                self.details = TlsDetails::of(stream.ssl());
+                stream
+            }
         };
         // If this fails or is given up, the connection is dropped, and so
         // closed.
@@ -499,6 +528,12 @@ impl AsyncHttpsTransport {
 impl AsyncTransport for AsyncHttpsTransport {
     fn encoding(&self) -> Option<Encoding> {
         Some(self.encoding)
+    }
+
+    /// Those of the last connection opened: each request may open another,
+    /// with the same settings.
+    fn tls_details(&self) -> Option<TlsDetails> {
+        Some(self.details.clone())
     }
 
     fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {

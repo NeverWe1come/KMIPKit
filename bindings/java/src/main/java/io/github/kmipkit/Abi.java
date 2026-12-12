@@ -337,6 +337,25 @@ public final class Abi {
     public static final int VERSION_FROM_SERVER_VERSION = 1;
 
     /**
+     * The TLS version of the connection, as OpenSSL names it ({@code "TLSv1.3"}):
+     * for {@code kmip_client_copy_tls_detail}.
+     */
+    public static final int TLS_DETAIL_VERSION = 1;
+
+    /**
+     * The cipher suite, by its OpenSSL name ({@code "TLS_AES_256_GCM_SHA384"}).
+     */
+    public static final int TLS_DETAIL_CIPHER_SUITE = 2;
+
+    /**
+     * The key exchange group, by its name in the IANA registry of TLS
+     * Supported Groups ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}), the
+     * name {@code kmip_options.groups} takes; a group without a name there is its
+     * number ({@code "0x11ee"}).
+     */
+    public static final int TLS_DETAIL_GROUP = 3;
+
+    /**
      * The server closed the connection.
      */
     public static final int SERVE_END_CLOSED = 1;

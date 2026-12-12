@@ -215,6 +215,9 @@ async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries()
         .unwrap();
     assert_eq!(transport.tls_version(), "TLSv1.3");
     let mut client = Client::over(transport, Version::V2_1);
+    let details = client.tls_details().unwrap();
+    assert_eq!(details.version, "TLSv1.3");
+    assert!(details.cipher_suite.is_some() && details.group.is_some());
     client.get(id).send().await.unwrap();
     assert!(client.get(id).send().await.is_err());
     assert!(
@@ -516,6 +519,7 @@ async fn https_connections_the_server_closes_and_chunked_responses() {
     let mut client = Client::over(transport, Version::V3_0);
     use_a_key(&mut client).await;
     assert_eq!(seen.lock().unwrap().len(), 4);
+    assert_eq!(client.tls_details().unwrap().version, "TLSv1.3");
     // The server serves one connection at a time.
     drop(client);
 

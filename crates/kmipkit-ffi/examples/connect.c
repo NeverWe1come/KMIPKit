@@ -52,6 +52,7 @@ static kmip_status example(kmip_error **error)
      *   options.encoding = KMIP_ENCODING_JSON;         JSON instead of TTLV
      *   options.versions = one KMIP_VERSION_2_1;       do not ask, speak this version
      *   options.username, options.password             a user name and password too
+     *   options.groups = "X25519MLKEM768:x25519";      a post-quantum key exchange first
      */
     if (getenv("KMIP_PORT") != NULL) {
         options.port = (uint16_t)strtoul(getenv("KMIP_PORT"), NULL, 10);
@@ -67,6 +68,19 @@ static kmip_status example(kmip_error **error)
     uint32_t version = kmip_client_version(client);
     printf("connected to %s, speaking KMIP %u.%u\n", host, (unsigned)(version >> 8),
            (unsigned)(version & 0xFF));
+    /*
+     * What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)
+     * when both ends have OpenSSL 3.5 or something like it. Each is text to
+     * free; null if there is none.
+     */
+    char *tls = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_VERSION);
+    char *suite = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_CIPHER_SUITE);
+    char *group = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_GROUP);
+    printf("TLS: %s, %s, group %s\n", tls ? tls : "?", suite ? suite : "?",
+           group ? group : "none");
+    kmip_string_free(tls);
+    kmip_string_free(suite);
+    kmip_string_free(group);
 
     /*
      * A response is a structure the library fills. What its fields point to

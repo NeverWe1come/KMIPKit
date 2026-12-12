@@ -44,6 +44,8 @@ fn example() -> Result<(), Error> {
     //   .encoding(Encoding::Json)           JSON instead of TTLV
     //   .version(Version::V2_1)             do not ask, speak this version
     //   .credential(Credential::...)        a user name and password too
+    // and on the TlsConfig:
+    //   .groups("X25519MLKEM768:x25519")    a post-quantum key exchange first
     let mut builder = Client::builder(&host).tls(tls);
     if let Ok(port) = env::var("KMIP_PORT") {
         builder = builder.port(port.parse().expect("KMIP_PORT is a number"));
@@ -52,6 +54,13 @@ fn example() -> Result<(), Error> {
     // Connecting agrees on the newest KMIP version both ends speak.
     let mut client = builder.connect()?;
     println!("connected to {host}, speaking KMIP {}", client.version());
+    // What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)
+    // when both ends have OpenSSL 3.5 or something like it.
+    if let Some(tls) = client.tls_details() {
+        let suite = tls.cipher_suite.as_deref().unwrap_or("?");
+        let group = tls.group.as_deref().unwrap_or("none");
+        println!("TLS: {}, {suite}, group {group}", tls.version);
+    }
 
     let versions = client.discover_versions().send()?;
     let versions: Vec<String> = versions

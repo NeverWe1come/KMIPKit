@@ -92,6 +92,9 @@ number KMIP_TEXT_READING_LENIENT 1
 number KMIP_TEXT_READING_STRICT 2
 number KMIP_TLS_1_2 12
 number KMIP_TLS_1_3 13
+number KMIP_TLS_DETAIL_CIPHER_SUITE 2
+number KMIP_TLS_DETAIL_GROUP 3
+number KMIP_TLS_DETAIL_VERSION 1
 number KMIP_UNREADABLE_ATTRIBUTES_FAIL 1
 number KMIP_UNREADABLE_ATTRIBUTES_KEEP 2
 number KMIP_UNREAD_ANSWER_MAX 1048576
@@ -284,6 +287,7 @@ struct-sized kmip_check_response
 opaque kmip_client
 function kmip_client_add_credential(kmip_client *, const kmip_item *, kmip_error **) -> kmip_status
 function kmip_client_add_vendor(kmip_client *, const kmip_vendor *, kmip_error **) -> kmip_status
+function kmip_client_copy_tls_detail(kmip_client *, uint32_t) -> char *
 function kmip_client_free(kmip_client *) -> void
 function kmip_client_over(const kmip_transport *, uint32_t, kmip_client **, kmip_error **) -> kmip_status
 function kmip_client_remove_credential(kmip_client *, const kmip_item *, bool *, kmip_error **) -> kmip_status
@@ -1125,6 +1129,7 @@ struct-sized kmip_options
     uint32_t maximum_tls_version
     kmip_request_hook request_hook
     void * request_hook_user
+    const char * groups
 opaque kmip_owner
 struct-sized kmip_ping_request
     size_t size
