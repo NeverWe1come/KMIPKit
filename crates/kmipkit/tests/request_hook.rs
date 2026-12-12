@@ -178,6 +178,18 @@ fn a_hook_may_add_fields_but_not_change_or_remove_them() {
 }
 
 #[test]
+fn a_field_added_that_the_version_does_not_have_fails_before_anything_is_sent() {
+    // KMIP 3.0 has no Object Group.
+    let shared = Shared::new(&[Version::V3_0]);
+    let mut client = Client::over(shared.clone(), Version::V3_0);
+    client.set_request_hook(grouped);
+    let error = client.create_aes_key(256).send().unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error:?}");
+    assert!(error.to_string().contains("Object Group"), "{error}");
+    assert!(shared.0.lock().unwrap().received.is_empty());
+}
+
+#[test]
 fn a_batch_is_one_message_to_the_hook_and_is_refused_whole() {
     let shared = Shared::new(&[Version::V2_1]);
     let mut client = Client::over(shared.clone(), Version::V2_1);
