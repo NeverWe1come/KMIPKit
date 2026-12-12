@@ -59,8 +59,15 @@ fn example(client: &mut Client, old: &Identifier, new: &Identifier) -> Result<()
 
     // 2. One message: decrypt with the old key, and encrypt with the new one
     //    what that decrypt produced. `Data::OutputOf` names the output of
-    //    the last Decrypt of the batch instead of bytes.
-    let decrypt = client.decrypt(old, ciphertext.to_vec()).into_request();
+    //    the last Decrypt of the batch instead of bytes. The IV and the tag
+    //    the server chose (AES-GCM has both) go back with the ciphertext.
+    let decrypt = client
+        .decrypt(old, ciphertext.to_vec())
+        .with(|request| {
+            request.iv_counter_nonce = stored.iv_counter_nonce.clone();
+            request.authenticated_encryption_tag = stored.authenticated_encryption_tag.clone();
+        })
+        .into_request();
     let encrypt = client
         .encrypt(new, Data::OutputOf(kmipkit::spec::Data::Decrypt.into()))
         .into_request();
@@ -74,15 +81,23 @@ fn example(client: &mut Client, old: &Identifier, new: &Identifier) -> Result<()
 
     let came_back = results.get(&decrypted)?.data;
     println!("the plaintext came back: {}", came_back.is_some());
-    let rewrapped = results.get(&encrypted)?.data.expect("the new ciphertext");
+    // Store what decrypting it needs: the ciphertext, its IV and its tag.
+    let rewrapped = results.get(&encrypted)?;
+    let new_ciphertext = rewrapped.data.expect("the new ciphertext");
     println!(
         "encrypted again with the new key: {} bytes",
-        rewrapped.len()
+        new_ciphertext.len()
     );
 
     // 3. The new ciphertext opens with the new key; the old key can now be
     //    retired.
-    let opened = client.decrypt(new, rewrapped.to_vec()).send()?;
+    let opened = client
+        .decrypt(new, new_ciphertext.to_vec())
+        .with(|request| {
+            request.iv_counter_nonce = rewrapped.iv_counter_nonce;
+            request.authenticated_encryption_tag = rewrapped.authenticated_encryption_tag;
+        })
+        .send()?;
     let opened = opened.data.expect("the server returns the plaintext");
     assert_eq!(&opened[..], plaintext);
     println!("the new key opens it: {}", String::from_utf8_lossy(&opened));

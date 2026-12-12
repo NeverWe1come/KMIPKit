@@ -103,7 +103,8 @@ func (b *Batch) Add(request Request, response Response) Receipt {
 // no Data.
 //
 // KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the Ephemeral
-// enumeration Data. It fails if receipt is not of a request of this batch.
+// enumeration Data. It fails if receipt is beyond the requests of this
+// batch; a receipt of another batch is not detected.
 func (b *Batch) Ephemeral(receipt Receipt) error {
 	if receipt < 0 || int(receipt) >= len(b.entries) {
 		return argumentError("the receipt is not of a request of this batch")

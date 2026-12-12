@@ -203,13 +203,22 @@ without the plaintext ever reaching the program:
 <!-- python-example: bindings/python/examples/reencrypt.py#batch -->
 ```python
 batch = Batch()
-decrypted = batch.decrypt(old, ciphertext)
+decrypted = batch.decrypt(
+    old,
+    stored.data,
+    iv_counter_nonce=stored.iv_counter_nonce,
+    authenticated_encryption_tag=stored.authenticated_encryption_tag,
+)
 encrypted = batch.encrypt(new, DataSource.output_of(Data.DECRYPT))
 # The plaintext stays on the server: the answer to the decrypt has no
 # data.
 batch.ephemeral(decrypted)
 results = client.send_batch(batch)
 ```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
 
 - **`batch.ephemeral(receipt)`** marks a request already added; a receipt
   of another batch is a `ValueError`. KMIP 2.0 and 2.1 write it as the

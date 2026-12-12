@@ -56,17 +56,21 @@ public final class ReencryptExample {
         // 1. Data encrypted some time ago with the old key: what a program
         //    has stored.
         byte[] plaintext = "the payroll of December".getBytes(StandardCharsets.UTF_8);
-        byte[] ciphertext = client.encrypt(oldKey, plaintext).send().data();
+        EncryptResponse stored = client.encrypt(oldKey, plaintext).send();
 
         // 2. One message: decrypt with the old key, and encrypt with the new
         //    one what that decrypt produced. OperationData.outputOf(Data.DECRYPT)
         //    names the output of the last Decrypt of the batch instead of bytes.
+        //    The IV and the tag the server chose (AES-GCM has both) go back
+        //    with the ciphertext.
         // [batch]
         BatchResults results;
         Receipt<DecryptResponse> decrypted;
         Receipt<EncryptResponse> encrypted;
         try (Batch batch = client.batch()) {
-            decrypted = batch.add(new DecryptRequest().uniqueIdentifier(oldKey).data(ciphertext));
+            decrypted = batch.add(new DecryptRequest().uniqueIdentifier(oldKey).data(stored.data())
+                .ivCounterNonce(stored.ivCounterNonce())
+                .authenticatedEncryptionTag(stored.authenticatedEncryptionTag()));
             encrypted = batch.add(new EncryptRequest().uniqueIdentifier(newKey)
                 .data(OperationData.outputOf(Data.DECRYPT)));
             // The plaintext stays on the server: the answer to the decrypt
@@ -77,12 +81,16 @@ public final class ReencryptExample {
         // [/batch]
 
         System.out.println("the plaintext came back: " + (results.get(decrypted).data() != null));
-        byte[] rewrapped = results.get(encrypted).data();
-        System.out.println("encrypted again with the new key: " + rewrapped.length + " bytes");
+        // What decrypting it needs is kept: the ciphertext, its IV and its tag.
+        EncryptResponse rewrapped = results.get(encrypted);
+        System.out.println("encrypted again with the new key: " + rewrapped.data().length + " bytes");
 
         // 3. The new ciphertext opens with the new key; the old key can now be
         //    retired.
-        byte[] opened = client.decrypt(newKey, rewrapped).send().data();
+        byte[] opened = client.decrypt(newKey, rewrapped.data())
+            .with(request -> request.ivCounterNonce(rewrapped.ivCounterNonce())
+                .authenticatedEncryptionTag(rewrapped.authenticatedEncryptionTag()))
+            .send().data();
         if (!Arrays.equals(opened, plaintext)) {
             throw new IllegalStateException("the new key did not open it");
         }

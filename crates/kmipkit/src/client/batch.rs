@@ -164,8 +164,8 @@ impl<'c, C> Batch<'c, C> {
     /// The response of that request comes without its *Data*
     /// (`data: None`). KMIP 2.0 and 2.1 write it as the Boolean true; KMIP
     /// 3.0 as the *Ephemeral* enumeration *Data*: "only the Data tag is
-    /// omitted from the Response Payload". Fails if `receipt` is not of a
-    /// request of this batch.
+    /// omitted from the Response Payload". Fails if `receipt` is beyond the
+    /// requests of this batch; a receipt of another batch is not detected.
     ///
     /// [`Data::OutputOf`]: crate::protocol::operations::Data::OutputOf
     pub fn ephemeral<O>(&mut self, receipt: &Receipt<O>) -> Result<(), Error> {

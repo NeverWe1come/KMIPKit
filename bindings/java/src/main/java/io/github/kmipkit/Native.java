@@ -2762,7 +2762,8 @@ final class Native {
      * be changed under encrypted data without the plaintext reaching the
      * program: <em>Decrypt</em> with the old key, ephemeral, then <em>Encrypt</em> with the
      * new one of the output of that <em>Decrypt</em>. Its response then has no data.
-     * Fails if {@code receipt} is not of a request of this batch.
+     * Fails if {@code receipt} is beyond the requests of this batch; a receipt of
+     * another batch is not detected.
      */
     static int kmip_batch_set_ephemeral(MemorySegment batchPointer, long receipt, MemorySegment error) {
         try {

@@ -369,10 +369,13 @@ mod docs_rust_batches_3 {
         let new_key: kmipkit::protocol::Identifier = todo!();
         let data: Vec<u8> = todo!();
         let ciphertext: Vec<u8> = todo!();
+        let iv: Vec<u8> = todo!();
+        let tag: Vec<u8> = todo!();
         use kmipkit::protocol::operations::Data;
         use kmipkit::spec;
 
-        let decrypt = client.decrypt(&old_key, ciphertext).into_request();
+        // The ciphertext, and the IV and the tag its Encrypt returned.
+        let decrypt = client.decrypt(&old_key, ciphertext).iv(iv).tag(tag).into_request();
         let encrypt = client
             .encrypt(&new_key, Data::OutputOf(spec::Data::Decrypt.into()))
             .into_request();
@@ -384,7 +387,8 @@ mod docs_rust_batches_3 {
         let results = batch.send()?;
 
         assert!(results.get(&decrypted)?.data.is_none());
-        let rewrapped = results.get(&encrypted)?.data;
+        // Kept: data, iv_counter_nonce and authenticated_encryption_tag.
+        let rewrapped = results.get(&encrypted)?;
         Ok(())
     }
 }

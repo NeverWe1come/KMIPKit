@@ -33,12 +33,15 @@ func reencrypt(ctx context.Context, client *kmipkit.Client, oldKey, newKey strin
 
 	// 2. One message: decrypt with the old key, and encrypt with the new one
 	//    what that decrypt produced. DataOutputOf(DataDecrypt) names the
-	//    output of the last Decrypt of the batch instead of bytes.
+	//    output of the last Decrypt of the batch instead of bytes. The IV
+	//    and the tag the server chose (AES-GCM has both) go back with the
+	//    ciphertext.
 	// [batch]
 	batch := kmipkit.NewBatch()
 	var decrypted kmipkit.DecryptResponse
 	var encrypted kmipkit.EncryptResponse
-	decrypt := batch.Add(kmipkit.NewDecryptRequest(kmipkit.TextID(oldKey), stored.Data), &decrypted)
+	decrypt := batch.Add(kmipkit.NewDecryptRequest(kmipkit.TextID(oldKey), stored.Data,
+		kmipkit.WithIV(stored.IVCounterNonce), kmipkit.WithTag(stored.AuthenticatedEncryptionTag)), &decrypted)
 	encrypt := batch.Add(&kmipkit.EncryptRequest{
 		UniqueIdentifier: kmipkit.TextID(newKey),
 		Data:             kmipkit.DataOutputOf(kmipkit.DataDecrypt),
@@ -57,11 +60,13 @@ func reencrypt(ctx context.Context, client *kmipkit.Client, oldKey, newKey strin
 		return err
 	}
 	fmt.Printf("the plaintext came back: %t\n", decrypted.Data != nil)
+	// What decrypting it needs is kept: the ciphertext, its IV and its tag.
 	fmt.Printf("encrypted again with the new key: %d bytes\n", len(encrypted.Data))
 
 	// 3. The new ciphertext opens with the new key; the old key can now be
 	//    retired.
-	opened, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(newKey), encrypted.Data))
+	opened, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(newKey), encrypted.Data,
+		kmipkit.WithIV(encrypted.IVCounterNonce), kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag)))
 	if err != nil {
 		return err
 	}

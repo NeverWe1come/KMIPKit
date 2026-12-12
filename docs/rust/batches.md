@@ -122,7 +122,8 @@ program:
 use kmipkit::protocol::operations::Data;
 use kmipkit::spec;
 
-let decrypt = client.decrypt(&old_key, ciphertext).into_request();
+// The ciphertext, and the IV and the tag its Encrypt returned.
+let decrypt = client.decrypt(&old_key, ciphertext).iv(iv).tag(tag).into_request();
 let encrypt = client
     .encrypt(&new_key, Data::OutputOf(spec::Data::Decrypt.into()))
     .into_request();
@@ -134,8 +135,13 @@ batch.ephemeral(&decrypted)?;          // its output stays on the server
 let results = batch.send()?;
 
 assert!(results.get(&decrypted)?.data.is_none());
-let rewrapped = results.get(&encrypted)?.data;
+// Kept: data, iv_counter_nonce and authenticated_encryption_tag.
+let rewrapped = results.get(&encrypted)?;
 ```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
 
 - **`batch.ephemeral(&receipt)`** marks a request already added. KMIP 2.0
   and 2.1 write it as the Boolean true, KMIP 3.0 as the *Ephemeral*
