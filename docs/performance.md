@@ -174,8 +174,9 @@ on.
 
 [`crates/kmipkit-bench/cloud/run.sh`](../crates/kmipkit-bench/cloud/run.sh)
 does all of it on two machines of a cloud, from yours: it builds there,
-starts Cosmian KMS and the instant server on one, measures from the other,
-and brings the reports back.
+starts Cosmian KMS and then the instant server on one, on the same ports
+(5696 and 9998, the only ones the client needs to reach), measures from
+the other, and brings the reports back.
 
 ## The reports
 
