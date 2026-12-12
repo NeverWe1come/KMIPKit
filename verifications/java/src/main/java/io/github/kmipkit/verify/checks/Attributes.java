@@ -110,6 +110,18 @@ public final class Attributes {
      * The server may add what it computes (the count of Usage Limits).
      */
     private static boolean has(List<Item> found, Item expected) {
+        if (expected.tag() == Tag.PROTECTION_STORAGE_MASK) {
+            // KMIP 3.0, 4.50: the attribute records which of the requested
+            // values were used, so any of them, and only them.
+            Integer asked = expected.integerValue();
+            for (Item mask : found) {
+                Integer value = mask.tag() == Tag.PROTECTION_STORAGE_MASK ? mask.integerValue() : null;
+                if (asked != null && value != null && value != 0 && (value & asked) == value) {
+                    return true;
+                }
+            }
+            return false;
+        }
         if (expected.tag() != Tag.USAGE_LIMITS) {
             return Kit.itemsContain(found, expected);
         }
@@ -423,6 +435,11 @@ public final class Attributes {
         CERTIFICATE("Register (Certificate, X.509, self-signed here)"),
         /** A certificate the server issued with Certify. */
         ISSUED_CERTIFICATE("Certify (a certificate the server issues)"),
+        /**
+         * A certificate the server issued with Certify of a public key it
+         * holds, which the certificate links to.
+         */
+        KEY_CERTIFICATE("Certify (of a public key the server holds)"),
         /** A registered opaque object. */
         OPAQUE_OBJECT("Register (Opaque Object)"),
         /**
@@ -475,6 +492,12 @@ public final class Attributes {
                 }
                 case ISSUED_CERTIFICATE:
                     return Operations.issued(s, CERTIFICATE_NAME);
+                case KEY_CERTIFICATE:
+                    // KMIP links the certificate to the public key it
+                    // certifies (2.1, 6.1.7): only if the server holds that
+                    // key. A PKCS#10 request has its key in it, which is no
+                    // object of the server.
+                    return Operations.selfSigned(s, CERTIFICATE_NAME).certificate();
                 case OPAQUE_OBJECT: {
                     Item opaque = Item.structure(Tag.OPAQUE_OBJECT,
                         Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
@@ -591,7 +614,7 @@ public final class Attributes {
             Fixture.ISSUED_CERTIFICATE, null));
         all.add(new ServerAttribute("X.509 Certificate Subject", Tag.X_509_CERTIFICATE_SUBJECT,
             Fixture.ISSUED_CERTIFICATE, null));
-        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.KEY_CERTIFICATE, null));
         all.add(new ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.CERTIFICATE, Attributes::isX509));
         all.add(new ServerAttribute("Compromise Date", Tag.COMPROMISE_DATE, Fixture.COMPROMISED_KEY, null));
         all.add(new ServerAttribute("Compromise Occurrence Date", Tag.COMPROMISE_OCCURRENCE_DATE,

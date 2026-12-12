@@ -974,17 +974,21 @@ fn asymmetric_encryption(s: &mut Session) {
         );
     }
 
-    s.check(
-        Area::Encryption,
-        "RSA-OAEP with AES-128-GCM (hybrid)",
-        "an RSA key, Cryptographic Algorithm AES",
-        "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); Decrypt with the private key",
-        |s| {
-            let (private, public) = register_rsa(s)?;
-            let parameters = kit::padded(CryptographicAlgorithm::Aes, None, None);
-            round_trip(s, &public, &private, Some(parameters))
-        },
-    );
+    // KMIP has no hybrid encryption with an RSA key: the scheme is one Cosmian
+    // KMS adds, tried only against it (`--vendor cosmian`).
+    if s.server_is("cosmian") {
+        s.check(
+            Area::Encryption,
+            "RSA-OAEP with AES-128-GCM (hybrid)",
+            "an RSA key, Cryptographic Algorithm AES",
+            "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); Decrypt with the private key",
+            |s| {
+                let (private, public) = register_rsa(s)?;
+                let parameters = kit::padded(CryptographicAlgorithm::Aes, None, None);
+                round_trip(s, &public, &private, Some(parameters))
+            },
+        );
+    }
 
     for (variant, curve) in [
         ("P-256", RecommendedCurve::P256),

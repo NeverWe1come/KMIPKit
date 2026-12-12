@@ -957,8 +957,9 @@ def signature_verify_is_counted(s: Session, argument: Any) -> bool:
 def certify_counter_starts_at_0(s: Session, argument: Any) -> bool:
     if not since(s, Version.V3_0, "Certify Counter"):
         return False
+    # KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
     pair = kit.create_key_pair(s, CryptographicAlgorithm.RSA, 2048, 0, SIGN, VERIFY)
-    return pair is not None and expect_count(s, pair[0], Tag.CERTIFY_COUNTER, 0)
+    return pair is not None and expect_count(s, pair[1], Tag.CERTIFY_COUNTER, 0)
 
 
 def security_category_of_ml_dsa(s: Session, argument: Any) -> bool:
@@ -1018,7 +1019,7 @@ def attributes(s: Session) -> None:
         Area.ATTRIBUTE,
         "Certify Counter",
         "0 for a key never used",
-        "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+        "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
         certify_counter_starts_at_0,
     )
     s.check(

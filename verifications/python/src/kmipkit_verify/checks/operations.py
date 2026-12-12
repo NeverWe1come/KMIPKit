@@ -2777,10 +2777,14 @@ def set_constraints_and_clear(s: Session, argument: Any) -> bool:
 
 
 def get_no_constraints(s: Session, argument: Any) -> bool:
-    none = get_constraints(s)
-    if isinstance(none, _Failed):
+    # KMIP 3.0, 6.1.28: the constraints being applied, which may be the
+    # server's own: any it says.
+    answer = get_constraints(s)
+    if isinstance(answer, _Failed):
         return False
-    return s.ensure(no_constraints(none), f"Get Constraints returned {maybe_line(none)}")
+    if answer is not None:
+        s.note(f"{len(answer)} constraints of the server")
+    return True
 
 
 def set_defaults(s: Session, step: str, defaults: Item | None) -> bool:
@@ -2840,7 +2844,7 @@ def sessions(s: Session) -> None:
     s.check(
         OP,
         "Get Constraints",
-        "with no constraints set",
+        "with no constraints set by the client",
         "Get Constraints",
         get_no_constraints,
     )

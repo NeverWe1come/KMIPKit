@@ -6,10 +6,10 @@
 | When | 2026-12-12 |
 | KMIP versions | 3.0 only (the Committee Specification Draft 02, the same text as the library's) |
 | Transports and encodings | TTLV over TLS 1.3. The server offers no KMIP over HTTPS, JSON or XML, and no TLS 1.2. |
-| Checks | 582 |
+| Checks | 581 |
 | Pass | 276, all with the library as it is by default |
-| Do not pass | 306, of which 8 are not in KMIP 3.0. Most are algorithms and formats the server does not offer and refuses cleanly (it keeps private keys in its engine, and has no EC); the rest are the discrepancies below. |
-| Defects of the library found | None. The runs found two defects of the verifications themselves, fixed: the Rust one computed AES-CCM wrongly on its own side, and it called an *Export* without its object a library error where the other four languages called it a wrong result. |
+| Do not pass | 305, of which 8 are not in KMIP 3.0. Most are algorithms and formats the server does not offer and refuses cleanly (it keeps private keys in its engine, and has no EC); the rest are the discrepancies below. |
+| Defects of the library found | None. The runs found defects of the verifications themselves, all fixed: they are listed after the differences. |
 
 Below the tables: [the differences](#the-differences), each with whose it is,
 and the defects the runs found in the verifications; and
@@ -36,7 +36,8 @@ What this says about the library:
 - The differences have not been reported to PQCToday.
 
 The same verification written in C, Java, Python and Go gives the same
-outcome for every check.
+outcome for every check (run again on 2026-12-12 after the fixes of the
+verifications).
 
 ## Its profile
 
@@ -84,8 +85,8 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3.0 TTLV/TLS | 582 | 276 | 0 | 201 | 6 | 90 | 8 | 1 |
-| **Total** | 582 | 276 | 0 | 201 | 6 | 90 | 8 | 1 |
+| 3.0 TTLV/TLS | 581 | 276 | 0 | 201 | 6 | 89 | 8 | 1 |
+| **Total** | 581 | 276 | 0 | 201 | 6 | 89 | 8 | 1 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
@@ -126,7 +127,7 @@ A check that is the evidence for two tables (for example, *Query Server Informat
 | Get | ✅ | 3/3 |  |  |
 | Get Attribute List | ✅ | 1/1 |  |  |
 | Get Attributes | ✅ | 3/3 |  |  |
-| Get Constraints | ❌ | 0/1 |  | The verification: [P24](#p24-get-constraints-with-none-set) Get Constraints with none set |
+| Get Constraints | ✅ | 1/1 |  |  |
 | Get Usage Allocation | ❌ | 0/1 |  | Refused by the server ([checks](#check-1-get-usage-allocation)) |
 | Hash | ✅ | 1/1 |  |  |
 | Import | ⚠️ | 1/2 |  | The server: [P15](#p15-import-ignores-the-state-and-the-key-wrap-type-it-is-given) Import ignores the State and the Key Wrap Type it is given |
@@ -349,7 +350,7 @@ A check that is the evidence for two tables (for example, *Query Server Informat
 | 3DES-CBC | ❌ | 0/1 |  | Refused by the server ([checks](#check-10-3des-cbc)) |
 | RSA-OAEP | ⚠️ | 4/5 |  | Refused by the server ([checks](#check-10-rsa-oaep)) |
 | RSA PKCS#1 v1.5 | ❌ | 0/1 |  | Refused by the server ([checks](#check-10-rsa-pkcs1-v15)) |
-| RSA-OAEP with AES-128-GCM (hybrid) | ✅ | 1/1 |  |  |
+| RSA-OAEP with AES-128-GCM (hybrid) | · | – |  |  |
 | ECIES (NIST curves) | ❌ | 0/3 |  | Refused by the server ([checks](#check-10-ecies-nist-curves)) |
 | Salsa sealed box (X25519) | ❌ | 0/1 |  | Refused by the server ([checks](#check-10-salsa-sealed-box-x25519)) |
 
@@ -497,7 +498,7 @@ A check that is the evidence for two tables (for example, *Query Server Informat
 | Protect Stop Date | ⚠️ | 1/2 |  | The server: [P10](#p10-create-keeps-only-some-of-the-attributes-it-is-given) Create keeps only some of the attributes it is given |
 | Protection Level | ❌ | 0/2 |  | The server: [P7](#p7-add-attribute-does-not-read-protection-level-or-protection-period) Add Attribute does not read Protection Level or Protection Period; The server: [P10](#p10-create-keeps-only-some-of-the-attributes-it-is-given) Create keeps only some of the attributes it is given |
 | Protection Period | ❌ | 0/2 |  | The server: [P7](#p7-add-attribute-does-not-read-protection-level-or-protection-period) Add Attribute does not read Protection Level or Protection Period; The server: [P10](#p10-create-keeps-only-some-of-the-attributes-it-is-given) Create keeps only some of the attributes it is given |
-| Protection Storage Mask | ❌ | 0/1 |  | The server: [P11](#p11-get-attributes-cannot-be-asked-for-some-attributes) Get Attributes cannot be asked for some attributes; The verification: [P31](#p31-protection-storage-mask-read-back-with-the-value-that-was-asked-for) Protection Storage Mask read back with the value that was asked for |
+| Protection Storage Mask | ❌ | 0/1 |  | The server: [P11](#p11-get-attributes-cannot-be-asked-for-some-attributes) Get Attributes cannot be asked for some attributes |
 | Quantum Safe | ⚠️ | 1/2 |  | Refused by the server ([checks](#check-16-quantum-safe)) |
 | Random Number Generator | ✅ | 1/1 |  |  |
 | Revocation Reason | ❌ | 0/1 |  | The server: [P11](#p11-get-attributes-cannot-be-asked-for-some-attributes) Get Attributes cannot be asked for some attributes |
@@ -693,12 +694,6 @@ The check sends Create with the Asynchronous Indicator, gets a pending answer, a
 
 Set Defaults with a default length for symmetric keys succeeds, but Query with Query Defaults Information returns nothing. The server's `ops/query.rs` always answers an empty list. KMIP 3.0 6.1.47 says it returns the defaults "that the server SHALL use on Cryptographic Objects if the client omits them", and 6.1.60 Set Defaults sets them.
 
-### P24. Get Constraints with none set
-
-*Whose:* the verification. *Rows:* 1 Get Constraints.
-
-The check expects Get Constraints to return no constraints when the client set none. The server reports the limits of its engine as constraints (`ops/allocation_and_config.rs`). KMIP 3.0 6.1.28 returns "the constraints that are being applied", and nothing says a server applies none of its own. The check asks more than KMIP says.
-
 ### P25. Query Validations returns no Validation Information
 
 *Whose:* neither. *Rows:* 5 Validation Information.
@@ -735,11 +730,6 @@ The check registers a ChaCha20 key and asks Encrypt with Cryptographic Algorithm
 
 Two checks of this row set the generic Link attribute, which KMIP 3.0 replaced with one attribute for each kind of link (4.35); the suite marks them "not in this version". The other two were refused: Certify (the server is not a certificate authority) and Create Key Pair of EC (not offered). No check shows a fault. The row is marked as failed and not as N/A only because of the refusals.
 
-### P31. Protection Storage Mask read back with the value that was asked for
-
-*Whose:* the verification. *Rows:* 16 Protection Storage Mask.
-
-The check creates a key with Protection Storage Mask 9 and expects to read 9 back. The server stores 1 (Software), the only storage it has. KMIP 3.0 4.50 says the attribute "records which of the requested mask values have been used", so 1 is a right answer and the check is too strict. In this run the server returned nothing at all because of P11, which is its own fault.
 
 What the server does not offer, and refuses cleanly, is in the report and
 not repeated here. The most of it: the algorithm EC (it creates no EC key
@@ -757,6 +747,11 @@ authority. *Encapsulate* takes only ML-KEM and its hybrids, not RSA.
 | The Rust verification computed AES-CCM on its own side with `openssl::symm::encrypt_aead`, which sets the length of the tag after the key: OpenSSL then refuses any tag but one of 12 bytes, and the check failed with "the local OpenSSL computation failed" whatever the server did. The other servers refuse CCM, so no published report was wrong. | `verifications/rust/src/local.rs`: the nonce's and the tag's lengths first, as C, Java, Python and Go did. |
 | An *Export* response without its object was a "library error" in the Rust verification, and a "wrong result" in the other four. | The Rust one now says what the others say: the object is the server's to send. |
 | A server that closes the connection after each answer could not be verified. | `--connection per-request` in the five verifications ([options](../../verifications/README.md)). |
+| *Get Constraints* with no constraints set by the client expected none; KMIP 3.0 (6.1.28) returns the constraints being applied, and the server applies its own. | The check passes on any answer, and notes how many constraints the server reports. |
+| *Protection Storage Mask* set to 9 had to be read back as 9; KMIP 3.0 (4.50) records which of the requested values were used. | Any of them, and only them, passes. The row still fails here because of P11. |
+| *Certify Counter* was read on the private key, which KMIP 3.0 (4.13.1) does not give it (found on the ESKM). | It is read on the public key. |
+| The *Link* of a certificate issued from a PKCS#10 request was expected, when the server holds no key to link it to (found on the ESKM). | The row asks a certificate of a public key the server holds. |
+| "RSA-OAEP with AES-128-GCM", a scheme of Cosmian KMS and not of KMIP, was tried on every server (found on the ESKM). | Only with `--vendor cosmian`. |
 
 <!-- The list below is copied from the report by `cargo xtask server-pages`. -->
 
@@ -872,8 +867,8 @@ One line per check: what was sent and, when the check noted something, what the 
     - *all attributes, accepting a Text String as Short Unique Identifier*: pass. Sent: Create; Get Attributes with no Attribute Reference.
         - noted: attributes: Unique Identifier, Object Type, Cryptographic Algorithm, Cryptographic Usage Mask, State, Initial Date, Cryptographic Length, Name, Last Change Date, Original Creation Date, Sensitive, Extractable, Always Sensitive, Never Extractable, Fresh, Short Unique Identifier, Object Class, Key Format Type, Lease Time, Protection Storage Mask, Digest, Random Number Generator
 - <a id="check-1-get-constraints"></a>**Get Constraints**
-    - *with no constraints set*. Sent: Get Constraints.
-        - every configuration: wrong result: Get Constraints returned Some(Constraints { constraints: [Constraint { object_types: Some(ObjectTypes { object_types: [Certificate, SymmetricKey, PublicKey, PrivateKey, SplitKey, SecretData, OpaqueObject, PgpKey, CertificateRequest] }), object_groups: None, attributes: None }] })
+    - *with no constraints set by the client*: pass. Sent: Get Constraints.
+        - noted: 1 constraints of the server
 - <a id="check-1-get-usage-allocation"></a>**Get Usage Allocation**
     - *a key with Usage Limits*. Sent: Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10).
         - every configuration: server refuses Get Usage Allocation: Attribute Not Found: KMIP AttributeNotFound (0x00000021): UID "urn:pqctoday:obj:\<id\>" has no Usage Limits attribute
@@ -1560,9 +1555,7 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-10-rsa-pkcs1-v15"></a>**RSA PKCS#1 v1.5**
     - *Padding Method PKCS1 v1.5*. Sent: Register an RSA-2048 pair made here; Activate; Encrypt with the public key and decrypt with OpenSSL; encrypt with OpenSSL and Decrypt with the private key.
         - every configuration: server refuses Encrypt: Unsupported Cryptographic Parameters: KMIP UnsupportedCryptographicParameters (0x0000003e): RSA Encrypt/Decrypt: Padding Method PKCS1 v1.5 (0x08) is not supported (engine implements RSAES-OAEP only)
-- <a id="check-10-rsa-oaep-with-aes-128-gcm-hybrid"></a>**RSA-OAEP with AES-128-GCM (hybrid)**
-    - *an RSA key, Cryptographic Algorithm AES*: pass. Sent: Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); Decrypt with the private key.
-        - noted: 256 bytes of ciphertext for 32 of plaintext; IV/Counter/Nonce absent, tag absent
+- <a id="check-10-rsa-oaep-with-aes-128-gcm-hybrid"></a>**RSA-OAEP with AES-128-GCM (hybrid)**: nothing tried.
 - <a id="check-10-ecies-nist-curves"></a>**ECIES (NIST curves)**
     - *P-256*. Sent: Create Key Pair (EC, the curve; Encrypt / Decrypt); Activate; Encrypt with the public key, no Cryptographic Parameters; Decrypt with the private key.
         - every configuration: server refuses Create Key Pair: Invalid Attribute Value: KMIP InvalidAttributeValue (0x0000002d): unrecognised CryptographicAlgorithm "EC"
@@ -1835,7 +1828,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute ActivationDate(4102444800)); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
     - *set by the server: Activation Date after Create (AES-256); Activate*: pass. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
-        - noted: the server's value: ActivationDate(1797070447)
+        - noted: the server's value: ActivationDate(1797080128)
     - *a date in the past at Create makes the key Active*: pass. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
 - <a id="check-16-alternative-name"></a>**Alternative Name**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
@@ -1873,7 +1866,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Certificate Type after Register (Certificate, X.509, self-signed here)*: pass. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Type).
         - noted: the server's value: CertificateType(X509)
 - <a id="check-16-certify-counter"></a>**Certify Counter**
-    - *0 for a key never used*. Sent: Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key.
+    - *0 for a key never used*. Sent: Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key.
         - every configuration: wrong result: Get Attributes does not return the attribute, which a key always has
 - <a id="check-16-comment"></a>**Comment**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
@@ -1881,11 +1874,11 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
 - <a id="check-16-compromise-date"></a>**Compromise Date**
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*: pass. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
-        - noted: the server's value: CompromiseDate(1797070449)
+        - noted: the server's value: CompromiseDate(1797080130)
 - <a id="check-16-compromise-occurrence-date"></a>**Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
-        - every configuration: wrong result: the attribute is CompromiseOccurrenceDate(1797070449)
-        - noted: the server's value: CompromiseOccurrenceDate(1797070449)
+        - every configuration: wrong result: the attribute is CompromiseOccurrenceDate(1797080130)
+        - noted: the server's value: CompromiseOccurrenceDate(1797080130)
 - <a id="check-16-contact-information"></a>**Contact Information**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute ContactInformation("kmipkit-interop@example.com")); Get Attributes (the attribute).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -1926,10 +1919,10 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
 - <a id="check-16-destroy-date"></a>**Destroy Date**
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*: pass. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
-        - noted: the server's value: DestroyDate(1797070449)
+        - noted: the server's value: DestroyDate(1797080130)
 - <a id="check-16-digest"></a>**Digest**
     - *set by the server: Digest after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Digest).
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([173, 242, 149, 138, 128, 198, 197, 255, 62, 13, 79, 229, 58, 189, 15, 179, 16, 140, 159, 93, 156, 53, 247, 9, 54, 158, 188, 46, 154, 11, 122, 75]), key_format_type: None })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([102, 37, 24, 4, 38, 226, 122, 170, 36, 28, 2, 245, 156, 201, 207, 140, 188, 33, 195, 169, 102, 12, 143, 66, 9, 153, 172, 152, 220, 7, 3, 181]), key_format_type: None })
 - <a id="check-16-digital-signature-algorithm"></a>**Digital Signature Algorithm**
     - *set by the server: Digital Signature Algorithm after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Digital Signature Algorithm).
         - every configuration: server refuses Certify a certificate request: Permission Denied: KMIP PermissionDenied (0x0000000c): Certify: server is not configured as a Certificate Authority (no --ca-key designated)
@@ -1954,7 +1947,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the client when a key is created*: pass. Sent: Create Group (Name); Create (AES-256, Group Link); Get Attributes (Group Link).
 - <a id="check-16-initial-date"></a>**Initial Date**
     - *set by the server: Initial Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Initial Date).
-        - noted: the server's value: InitialDate(1797070449)
+        - noted: the server's value: InitialDate(1797080130)
 - <a id="check-16-key-format-type"></a>**Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - noted: the server's value: KeyFormatType(Raw)
@@ -1966,7 +1959,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
 - <a id="check-16-last-change-date"></a>**Last Change Date**
     - *set by the server: Last Change Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Last Change Date).
-        - noted: the server's value: LastChangeDate(1797070449)
+        - noted: the server's value: LastChangeDate(1797080130)
 - <a id="check-16-lease-time"></a>**Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Lease Time).
         - noted: the server's value: LeaseTime(3600)
@@ -1975,8 +1968,8 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: not in this version: Link does not exist in KMIP 3.0
     - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - every configuration: not in this version: Link does not exist in KMIP 3.0
-    - *set by the server: Link after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Link).
-        - every configuration: server refuses Certify a certificate request: Permission Denied: KMIP PermissionDenied (0x0000000c): Certify: server is not configured as a Certificate Authority (no --ca-key designated)
+    - *set by the server: Link after Certify (of a public key the server holds)*. Sent: Certify (of a public key the server holds); Get Attributes (Link).
+        - every configuration: server refuses Certify: Permission Denied: KMIP PermissionDenied (0x0000000c): Certify: server is not configured as a Certificate Authority (no --ca-key designated)
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
     - *set by the server: Link after Create Key Pair (EC, P-256)*. Sent: Create Key Pair (EC, P-256); Get Attributes (Link).
         - every configuration: server refuses Create Key Pair: Invalid Attribute Value: KMIP InvalidAttributeValue (0x0000002d): unrecognised CryptographicAlgorithm "EC"
@@ -2010,7 +2003,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
 - <a id="check-16-original-creation-date"></a>**Original Creation Date**
     - *set by the server: Original Creation Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Original Creation Date).
-        - noted: the server's value: OriginalCreationDate(1797070449)
+        - noted: the server's value: OriginalCreationDate(1797080130)
 - <a id="check-16-pkcs12-friendly-name"></a>**PKCS#12 Friendly Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -2084,7 +2077,7 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-16-short-unique-identifier"></a>**Short Unique Identifier**
     - *set by the server, as the library reads it*: pass. Sent: Create (AES-256); Get Attributes (Short Unique Identifier).
     - *set by the server, accepting a Text String where the standard has a Byte String*: pass. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
-        - noted: 8 bytes: "@\\"\\u{5ca}3�'z"
+        - noted: 8 bytes: "�dB\\u{e}sUz\\u{1a}"
 - <a id="check-16-sign-counter"></a>**Sign Counter**
     - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter).
         - every configuration: wrong result: Get Attributes does not return the attribute, which a key always has

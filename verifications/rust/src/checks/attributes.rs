@@ -19,7 +19,7 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
-use super::operations::issued;
+use super::operations::{issued, self_signed};
 use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 use crate::local;
@@ -63,6 +63,11 @@ fn has(found: &[Attribute], expected: &Attribute) -> bool {
     found.iter().any(|attribute| match (attribute, expected) {
         (Attribute::UsageLimits(found), Attribute::UsageLimits(expected)) => {
             found.total == expected.total && found.unit == expected.unit
+        }
+        // KMIP 3.0, 4.50: the attribute records which of the requested
+        // values were used, so any of them, and only them.
+        (Attribute::ProtectionStorageMask(found), Attribute::ProtectionStorageMask(asked)) => {
+            *found != ProtectionStorageMask::default() && (*found & *asked) == *found
         }
         _ => attribute == expected,
     })
@@ -400,6 +405,9 @@ enum Fixture {
     Certificate,
     /// A certificate the server issued with Certify.
     IssuedCertificate,
+    /// A certificate the server issued with Certify of a public key it
+    /// holds, which the certificate links to.
+    KeyCertificate,
     /// A registered opaque object.
     OpaqueObject,
     /// A symmetric key registered without its Key Value, which is kept
@@ -429,6 +437,7 @@ impl Fixture {
             Fixture::EcPrivateKey => "Create Key Pair (EC, P-256)",
             Fixture::Certificate => "Register (Certificate, X.509, self-signed here)",
             Fixture::IssuedCertificate => "Certify (a certificate the server issues)",
+            Fixture::KeyCertificate => "Certify (of a public key the server holds)",
             Fixture::OpaqueObject => "Register (Opaque Object)",
             Fixture::KeyWithoutValue => {
                 "Register (AES-256 key without its Key Value, with a Key Value Location)"
@@ -484,6 +493,10 @@ impl Fixture {
                 )
             }
             Fixture::IssuedCertificate => issued(s, CERTIFICATE_NAME),
+            // KMIP links the certificate to the public key it certifies
+            // (2.1, 6.1.7): only if the server holds that key. A PKCS#10
+            // request has its key in it, which is no object of the server.
+            Fixture::KeyCertificate => self_signed(s, CERTIFICATE_NAME).map(|(c, _, _)| c),
             Fixture::OpaqueObject => kit::register(
                 s,
                 ManagedObject::OpaqueObject(OpaqueObject {
@@ -592,7 +605,7 @@ fn set_by_the_server(s: &mut Session) {
             F::IssuedCertificate,
             None,
         ),
-        ("Link", Tag::Link, F::IssuedCertificate, None),
+        ("Link", Tag::Link, F::KeyCertificate, None),
         (
             "Certificate Type",
             Tag::CertificateType,

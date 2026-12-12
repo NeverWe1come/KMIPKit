@@ -2423,11 +2423,16 @@ func setConstraintsAndClear(s *session) bool {
 }
 
 func getNoConstraints(s *session) bool {
-	none, ok := s.getConstraints()
+	// KMIP 3.0, 6.1.28: the constraints being applied, which may be the
+	// server's own: any it says.
+	constraints, ok := s.getConstraints()
 	if !ok {
 		return false
 	}
-	return s.ensure(noConstraints(none), "Get Constraints returned %s", maybeLine(none))
+	if constraints != nil {
+		s.note("%d constraints of the server", len(constraints.Items))
+	}
+	return true
 }
 
 // setDefaults is Set Defaults; nil returns the server to its own.
@@ -2465,7 +2470,8 @@ func sessions(s *session) {
 		"Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "+
 			"Get Constraints",
 		setConstraintsAndClear)
-	s.check(areaOperation, "Get Constraints", "with no constraints set", "Get Constraints", getNoConstraints)
+	s.check(areaOperation, "Get Constraints", "with no constraints set by the client", "Get Constraints",
+		getNoConstraints)
 
 	s.check(areaOperation, "Set Defaults", "a default Cryptographic Length for symmetric keys",
 		"Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults "+

@@ -823,10 +823,11 @@ fn attributes(s: &mut Session) {
         Area::Attribute,
         "Certify Counter",
         "0 for a key never used",
-        "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+        "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
         |s| {
             since(s, Version::V3_0, "Certify Counter")?;
-            let (private, _) = kit::create_key_pair(
+            // KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
+            let (_, public) = kit::create_key_pair(
                 s,
                 CryptographicAlgorithm::Rsa,
                 Some(2048),
@@ -834,7 +835,7 @@ fn attributes(s: &mut Session) {
                 SIGN,
                 VERIFY,
             )?;
-            expect_count(s, &private, Tag::CertifyCounter, 0)
+            expect_count(s, &public, Tag::CertifyCounter, 0)
         },
     );
     s.check(
