@@ -41,7 +41,8 @@ import java.util.List;
  * what it encrypted, how the key in use is found again, whether a batch can
  * re-encrypt without the plaintext leaving the server, and the attributes
  * that say how safe a key must be. Each row measures something a later
- * choice of the library depends on (docs/decisions/0036-crypto-agility.md).
+ * choice of the library depends on
+ * (docs/decisions/0036-crypto-agility-a-package-of-its-own.md).
  *
  * <p>The counterpart of verifications/rust/src/checks/agility.rs: the same
  * checks, in the same order, with the same rows, variants and texts.
@@ -190,7 +191,8 @@ public final class Agility {
         s.check(AREA, "Locate by Name and State: the key in use after Re-key", "Name and State Active",
             "Create (with a Name); Activate; Re-key; Locate (Name, State Active)", Agility::byNameAndState);
         s.check(AREA, "Locate by Rotate Name and Rotate Latest", "after Re-key",
-            "Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+            "Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; Locate (Rotate "
+                + "Name, Rotate Latest true)",
             Agility::byRotateName);
     }
 
@@ -214,8 +216,15 @@ public final class Agility {
         // The library refuses it too, in other words: the check says it as
         // the Rust one does.
         Versions.since(s, KmipVersion.V2_1, "Rotate Name");
+        // As the test case TC-REKEY-4: Rotate Latest is the server's to keep
+        // for a key that rotates (2.1 Table 134), and with no interval the
+        // server rotates nothing itself.
         Item rotate = io.github.kmipkit.verify.checks.Attributes.rotateName(s, s.name());
-        String old = Operations.createAes(s, 256, null, rotate);
+        Attributes attributes = Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE)
+            .addItem(rotate).addBoolean(Tag.ROTATE_AUTOMATIC, true);
+        String old = Kit.text(s.go("Create",
+            new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
+        s.track(old);
         Kit.activate(s, old);
         String created = reKeyed(s, old, null);
         locateTheOne(s, new Attributes().addItem(rotate).addBoolean(Tag.ROTATE_LATEST, true), created,
@@ -249,10 +258,7 @@ public final class Agility {
             try {
                 results = batch.send();
             } catch (KmipException e) {
-                if (e.isConnectionFailure()) {
-                    s.reconnect();
-                }
-                throw Session.fail("Batch", e);
+                throw Session.fail("Batch", s.keep(e));
             }
         }
         byte[] cameBack;
@@ -282,9 +288,9 @@ public final class Agility {
                 + "to the second; Get Attributes (Link)",
             Agility::replacementLinks);
         s.check(AREA, "Rotate Automatic: a short interval rotates the key",
-            "Rotate Interval of 1 second, 3 seconds later",
-            "Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get Attributes (Link: "
-                + "Replacement Object, Rotate Generation)",
+            "Rotate Interval of 3 seconds, 4 seconds later",
+            "Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get Attributes (Link: "
+                + "Replacement Object, Rotate Generation) of it and of each replacement",
             Agility::rotateAutomatic);
     }
 
@@ -318,22 +324,33 @@ public final class Agility {
     private static void rotateAutomatic(Session s) throws Fail {
         Versions.since(s, KmipVersion.V2_1, "Rotate Automatic");
         Attributes attributes = Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE)
-            .addBoolean(Tag.ROTATE_AUTOMATIC, true).addInterval(Tag.ROTATE_INTERVAL, 1);
+            .addBoolean(Tag.ROTATE_AUTOMATIC, true).addInterval(Tag.ROTATE_INTERVAL, 3);
         String id = Kit.text(s.go("Create",
             new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
         s.track(id);
         Kit.activate(s, id);
-        sleep(3000);
+        sleep(4000);
         // A key the server rotated links to its replacement (2.1 §4.48:
-        // Rotate Automatic), which is destroyed with the rest.
+        // Rotate Automatic). The replacement rotates in turn (Re-key copies
+        // Rotate Automatic and Rotate Interval), so every generation is
+        // followed and destroyed with the rest; with an interval of 3 seconds
+        // the next is not due before the cleanup.
         List<String> replacements = replacements(s, id);
-        for (String replacement : replacements) {
-            s.track(replacement);
+        List<String> pending = new ArrayList<>(replacements);
+        List<String> seen = new ArrayList<>(List.of(id));
+        while (!pending.isEmpty()) {
+            String next = pending.remove(pending.size() - 1);
+            if (seen.contains(next)) {
+                continue;
+            }
+            s.track(next);
+            pending.addAll(replacements(s, next));
+            seen.add(next);
         }
         Item generation = Kit.attribute(s, id, Tag.ROTATE_GENERATION);
         s.note("Rotate Generation of the key: " + Kit.itemLine(generation) + "; its replacements: "
             + Operations.quoted(replacements));
-        Session.ensure(!replacements.isEmpty(), "the key has no replacement 3 seconds later");
+        Session.ensure(!replacements.isEmpty(), "the key has no replacement 4 seconds later");
     }
 
     private static void sleep(long milliseconds) {
@@ -378,10 +395,7 @@ public final class Agility {
             created = client.send(protectedKey(true));
         } catch (KmipException e) {
             if (e.kind() != ErrorKind.SERVER) {
-                if (e.isConnectionFailure()) {
-                    s.reconnect();
-                }
-                throw Session.fail("Create", e);
+                throw Session.fail("Create", s.keep(e));
             }
             s.note("refused: " + Kit.enumName(Tag.RESULT_REASON, e.resultReason()) + " "
                 + (e.resultMessage() == null ? "None" : "\"" + e.resultMessage() + "\""));
@@ -419,34 +433,34 @@ public final class Agility {
         Session.ensure(Arrays.equals(Kit.childBytes(got, Tag.OPAQUE_DATA_VALUE), value), "Get returned other bytes");
         Item digest = Kit.attribute(s, id, Tag.DIGEST);
         s.note("Digest: " + (digest != null ? "present" : "absent"));
+        // 2.1 Table 87: it "SHALL always have a value", set at Register.
         Long before = lastChange(s, id);
+        if (before == null) {
+            throw Fail.wrong("Register left no Last Change Date");
+        }
         sleep(1100);
         Operations.addAttribute(s, id, Kit.makeName(s.name()));
         Long after = lastChange(s, id);
-        s.note("Last Change Date before: " + maybe(before) + "; after: " + maybe(after));
-        Session.ensure(after != null && (before == null || after > before),
-            "Last Change Date did not move after the change");
+        s.note("Last Change Date before: " + before + "; after: " + maybe(after));
+        Session.ensure(after != null && after > before, "Last Change Date did not move after the change");
     }
 
     // ---- Enforcing
 
     private static void enforcing(Session s) {
-        s.check(AREA, "Protect Stop Date: past it, Encrypt is refused", "2 seconds after Create, 3 seconds later",
-            "Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+        s.check(AREA, "Protect Stop Date: past it, Encrypt is refused", "5 seconds after Create, 7 seconds later",
+            "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
             Agility::protectStopDate);
         s.check(AREA, "Set Constraints: a Create outside them is refused", "symmetric keys of 256 bits only",
             "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "
-                + "Create (AES-256); Set Constraints (none)",
+                + "Create (AES-256); Set Constraints (none, or else empty)",
             Agility::createOutsideConstraints);
     }
 
     /** Passes the check if the server refused; otherwise fails it with the error. */
     private static void refused(Session s, String step, KmipException e) throws Fail {
         if (e.kind() != ErrorKind.SERVER) {
-            if (e.isConnectionFailure()) {
-                s.reconnect();
-            }
-            throw Session.fail(step, e);
+            throw Session.fail(step, s.keep(e));
         }
         s.note("refused: " + Kit.enumName(Tag.RESULT_REASON, e.resultReason()) + " "
             + (e.resultMessage() == null ? "None" : "\"" + e.resultMessage() + "\""));
@@ -455,13 +469,15 @@ public final class Agility {
     private static void protectStopDate(Session s) throws Fail {
         long now = System.currentTimeMillis() / 1000;
         Attributes attributes = Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE)
-            .addDateTime(Tag.PROTECT_STOP_DATE, now + 2);
+            .addDateTime(Tag.PROTECT_STOP_DATE, now + 5);
         String id = Kit.text(s.go("Create",
             new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
         s.track(id);
         Kit.activate(s, id);
         s.go("Encrypt before the date", new EncryptRequest().uniqueIdentifier(id).data(PLAINTEXT));
-        sleep(3000);
+        // The margins allow the clocks of the two sides to differ by a second
+        // or two.
+        sleep(7000);
         Client client = s.client();
         // 2.1 §4.41: after it the key "SHALL NOT be used for applying
         // cryptographic protection (e.g., encryption or wrapping)".
@@ -485,10 +501,7 @@ public final class Agility {
                 client.send(new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes));
             return new Sent(Kit.text(created.uniqueIdentifier()), null);
         } catch (KmipException e) {
-            if (e.isConnectionFailure()) {
-                s.reconnect();
-            }
-            return new Sent(null, e);
+            return new Sent(null, s.keep(e));
         }
     }
 
@@ -497,6 +510,9 @@ public final class Agility {
             Item.structure(Tag.OBJECT_TYPES, Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)),
             Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))));
         Operations.setConstraints(s, "Set Constraints", constraints);
+        // 2.1 §6.1.52 says what the constraints are, not how a server applies
+        // them: this row measures whether it refuses a Create that does not
+        // meet them.
         Sent outside = null;
         Sent inside = null;
         Fail first = null;
@@ -506,9 +522,16 @@ public final class Agility {
         } catch (Fail f) {
             first = f;
         }
-        // Whatever happened, the server must not keep the constraints.
+        // Whatever happened, the server must not keep the constraints: cleared
+        // as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+        // server refuses that, with an empty Constraints (2.1 Table 325 has
+        // the field REQUIRED).
         try {
-            Operations.setConstraints(s, "Set Constraints (none)", null);
+            try {
+                Operations.setConstraints(s, "Set Constraints (none)", null);
+            } catch (Fail none) {
+                Operations.setConstraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS));
+            }
         } catch (Fail f) {
             if (first == null) {
                 first = f;

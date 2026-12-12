@@ -4,7 +4,8 @@
  * what it encrypted, how the key in use is found again, whether a batch can
  * re-encrypt without the plaintext leaving the server, and the attributes
  * that say how safe a key must be. Each row measures something a later
- * choice of the library depends on (docs/decisions/0036-crypto-agility.md).
+ * choice of the library depends on
+ * (docs/decisions/0036-crypto-agility-a-package-of-its-own.md).
  *
  * The counterpart of verifications/rust/src/checks/agility.rs: the same
  * checks, in the same order, with the same rows, variants and texts.
@@ -314,10 +315,27 @@ static kmip_item *make_rotate_name(session *s, const char *value)
 static bool locate_rotate_latest(session *s, const void *argument)
 {
     (void)argument;
+    /* As the test case TC-REKEY-4: Rotate Latest is the server's to keep for
+     * a key that rotates (2.1 Table 134), and with no interval the server
+     * rotates nothing itself. */
     const char *rotate_name = new_name(s);
-    const char *old = NULL, *new_id = NULL;
-    if (!create_aes(s, 256, NULL, make_rotate_name(s, rotate_name), &old) ||
-        !kit_activate(s, old) || !re_key(s, old, NULL, &new_id)) {
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    kmip_attributes_add_item(attributes, make_rotate_name(s, rotate_name));
+    kmip_attributes_add_boolean(attributes, KMIP_TAG_ROTATE_AUTOMATIC, true);
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+    if (!GO(s, "Create", kmip_create, &request, &created)) {
+        return false;
+    }
+    const char *old = created.unique_identifier.text, *new_id = NULL;
+    track(s, old);
+    if (!kit_activate(s, old) || !re_key(s, old, NULL, &new_id)) {
         return false;
     }
     kmip_attributes *wanted = keep_attributes(s);
@@ -339,7 +357,8 @@ static void finding_the_key_in_use(session *s)
           "Create (with a Name); Activate; Re-key; Locate (Name, State Active)",
           locate_name_and_state, NULL);
     check(s, AREA, "Locate by Rotate Name and Rotate Latest", "after Re-key",
-          "Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+          "Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; "
+          "Locate (Rotate Name, Rotate Latest true)",
           locate_rotate_latest, NULL);
 }
 
@@ -385,13 +404,12 @@ static bool batch_re_encrypt(session *s, const void *argument)
     if (!batch_ok(s, "Batch", status, error)) {
         return false;
     }
+    /* Settled as GO() settles a request: a failure of the transport makes
+     * the next request open another connection. */
     kmip_batch_results *results = NULL;
-    status = kmip_batch_send(batch, &results, &error);
-    if (status != KMIP_STATUS_OK) {
-        if (kmip_error_is_connection_failure(error)) {
-            session_reconnect(s);
-        }
-        return fail_step(s, "Batch", status, error);
+    status = kmip_batch_send(batch, &results, &s->error);
+    if (!session_settle(s, "Batch", status, NULL)) {
+        return false;
     }
     keep_results(s, results);
 
@@ -492,6 +510,35 @@ static bool replacements_of(session *s, const char *id, names *out)
     return true;
 }
 
+/* Tracks every generation after `id`, whose replacements are `first`: each
+ * replacement and, in turn, what replaced it. The list of those seen keeps a
+ * loop of links from going on forever. */
+static bool track_generations(session *s, const char *id, const names *first)
+{
+    strings pending = {0}, seen = {0};
+    strings_add(&seen, id);
+    for (size_t i = 0; i < first->count; i++) {
+        strings_add(&pending, first->items[i]);
+    }
+    bool followed = true;
+    while (followed && pending.count > 0) {
+        char *next = pending.items[--pending.count];
+        if (!strings_contain(&seen, next)) {
+            track(s, next);
+            names more;
+            followed = replacements_of(s, next, &more);
+            for (size_t i = 0; followed && i < more.count; i++) {
+                strings_add(&pending, more.items[i]);
+            }
+            strings_add(&seen, next);
+        }
+        free(next);
+    }
+    strings_free(&pending);
+    strings_free(&seen);
+    return followed;
+}
+
 static bool rotate_automatic(session *s, const void *argument)
 {
     (void)argument;
@@ -501,7 +548,7 @@ static bool rotate_automatic(session *s, const void *argument)
     kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
     kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
     kmip_attributes_add_boolean(attributes, KMIP_TAG_ROTATE_AUTOMATIC, true);
-    kmip_attributes_add_interval(attributes, KMIP_TAG_ROTATE_INTERVAL, 1);
+    kmip_attributes_add_interval(attributes, KMIP_TAG_ROTATE_INTERVAL, 3);
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
@@ -514,15 +561,15 @@ static bool rotate_automatic(session *s, const void *argument)
     if (!kit_activate(s, id)) {
         return false;
     }
-    wait_ms(3000);
+    wait_ms(4000);
     /* A key the server rotated links to its replacement (2.1 §4.48: Rotate
-     * Automatic), which is destroyed with the rest. */
+     * Automatic). The replacement rotates in turn (Re-key copies Rotate
+     * Automatic and Rotate Interval), so every generation is followed and
+     * destroyed with the rest; with an interval of 3 seconds the next is not
+     * due before the cleanup. */
     names replacements;
-    if (!replacements_of(s, id, &replacements)) {
+    if (!replacements_of(s, id, &replacements) || !track_generations(s, id, &replacements)) {
         return false;
-    }
-    for (size_t i = 0; i < replacements.count; i++) {
-        track(s, replacements.items[i]);
     }
     const kmip_item *generation = NULL;
     if (!kit_attribute(s, id, KMIP_TAG_ROTATE_GENERATION, &generation)) {
@@ -531,7 +578,7 @@ static bool rotate_automatic(session *s, const void *argument)
     note(s, "Rotate Generation of the key: %s; its replacements: %s",
          generation == NULL ? "None" : keep_format(s, "Some(%s)", item_line(s, generation)),
          ids_line(s, replacements.items, replacements.count));
-    return ensure(s, replacements.count > 0, "the key has no replacement 3 seconds later");
+    return ensure(s, replacements.count > 0, "the key has no replacement 4 seconds later");
 }
 
 static void replacing(session *s)
@@ -542,9 +589,10 @@ static void replacing(session *s)
           "Replaced Object) to the second; Get Attributes (Link)",
           replacement_links, NULL);
     check(s, AREA, "Rotate Automatic: a short interval rotates the key",
-          "Rotate Interval of 1 second, 3 seconds later",
-          "Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get "
-          "Attributes (Link: Replacement Object, Rotate Generation)",
+          "Rotate Interval of 3 seconds, 4 seconds later",
+          "Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get "
+          "Attributes (Link: Replacement Object, Rotate Generation) of it and of each "
+          "replacement",
           rotate_automatic, NULL);
 }
 
@@ -659,6 +707,10 @@ static bool opaque_last_change(session *s, const void *argument)
     if (!last_change(s, id, &had_before, &before)) {
         return false;
     }
+    /* 2.1 Table 87: it "SHALL always have a value", set at Register. */
+    if (!had_before) {
+        return fail_wrong(s, "Register left no Last Change Date");
+    }
     wait_ms(1100);
     kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
@@ -668,9 +720,9 @@ static bool opaque_last_change(session *s, const void *argument)
         !last_change(s, id, &has_after, &after)) {
         return false;
     }
-    note(s, "Last Change Date before: %s; after: %s", maybe_date(s, had_before, before),
+    note(s, "Last Change Date before: %lld; after: %s", (long long)before,
          maybe_date(s, has_after, after));
-    return ensure(s, has_after && (!had_before || after > before),
+    return ensure(s, has_after && after > before,
                   "Last Change Date did not move after the change");
 }
 
@@ -688,7 +740,7 @@ static bool protect_stop_date(session *s, const void *argument)
 {
     (void)argument;
     const char *id = NULL;
-    kmip_item *stop = kmip_item_date_time(KMIP_TAG_PROTECT_STOP_DATE, (int64_t)time(NULL) + 2);
+    kmip_item *stop = kmip_item_date_time(KMIP_TAG_PROTECT_STOP_DATE, (int64_t)time(NULL) + 5);
     if (!create_aes(s, 256, NULL, stop, &id) || !kit_activate(s, id)) {
         return false;
     }
@@ -699,7 +751,9 @@ static bool protect_stop_date(session *s, const void *argument)
     if (!GO(s, "Encrypt before the date", kmip_encrypt, &request, &before)) {
         return false;
     }
-    wait_ms(3000);
+    /* The margins allow the clocks of the two sides to differ by a second or
+     * two. */
+    wait_ms(7000);
     /* 2.1 §4.41: after it the key "SHALL NOT be used for applying
      * cryptographic protection (e.g., encryption or wrapping)". */
     kmip_encrypt_response after = KMIP_ENCRYPT_RESPONSE_INIT;
@@ -751,15 +805,26 @@ static bool create_outside_constraints(session *s, const void *argument)
     if (!set_constraints(s, "Set Constraints", constraints)) {
         return false;
     }
+    /* 2.1 §6.1.52 says what the constraints are, not how a server applies
+     * them: this row measures whether it refuses a Create that does not meet
+     * them. */
     const char *outside = NULL, *inside = NULL;
     bool created_outside = create_sized(s, "Create (AES-128)", 128, &outside);
     outcome refused = set_aside(s);
     bool created_inside = create_sized(s, "Create (AES-256)", 256, &inside);
     outcome failed = set_aside(s);
-    /* Whatever happened, the server must not keep the constraints; if that
-     * goes wrong, it is the failure that counts, then that of the AES-256
-     * key. */
-    if (!set_constraints(s, "Set Constraints (none)", NULL) || !created_inside) {
+    /* Whatever happened, the server must not keep the constraints: cleared as
+     * the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
+     * refuses that, with an empty Constraints (2.1 Table 325 has the field
+     * REQUIRED). If that goes wrong, it is the failure that counts, then that
+     * of the AES-256 key. */
+    bool cleared = set_constraints(s, "Set Constraints (none)", NULL);
+    if (!cleared) {
+        forgive(s);
+        cleared = set_constraints(s, "Set Constraints (empty)",
+                                  keep_item(s, kmip_item_structure(KMIP_TAG_CONSTRAINTS)));
+    }
+    if (!cleared || !created_inside) {
         drop_aside(refused);
         return fail_again(s, failed);
     }
@@ -780,13 +845,13 @@ static bool create_outside_constraints(session *s, const void *argument)
 static void enforcing(session *s)
 {
     check(s, AREA, "Protect Stop Date: past it, Encrypt is refused",
-          "2 seconds after Create, 3 seconds later",
-          "Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+          "5 seconds after Create, 7 seconds later",
+          "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
           protect_stop_date, NULL);
     check(s, AREA, "Set Constraints: a Create outside them is refused",
           "symmetric keys of 256 bits only",
           "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
-          "Create (AES-128); Create (AES-256); Set Constraints (none)",
+          "Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
           create_outside_constraints, NULL);
 }
 

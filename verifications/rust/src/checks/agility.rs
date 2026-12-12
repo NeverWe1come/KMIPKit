@@ -4,7 +4,7 @@
 //! can re-encrypt without the plaintext leaving the server, and the
 //! attributes that say how safe a key must be. Each row measures something
 //! a later choice of the library depends on
-//! (`docs/decisions/0036-crypto-agility.md`).
+//! (`docs/decisions/0036-crypto-agility-a-package-of-its-own.md`).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -208,14 +208,18 @@ fn finding_the_key_in_use(s: &mut Session) {
         AREA,
         "Locate by Rotate Name and Rotate Latest",
         "after Re-key",
-        "Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+        "Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
         |s| {
+            // As the test case TC-REKEY-4: Rotate Latest is the server's to
+            // keep for a key that rotates (2.1 Table 134), and with no
+            // interval the server rotates nothing itself.
             let rotate_name = s.name();
             let old = s
                 .go("Create", |c| {
                     c.create_aes_key(256)
                         .usage(cipher_usage())
                         .attribute(Attribute::RotateName(RotateName::new(rotate_name.clone())))
+                        .attribute(Attribute::RotateAutomatic(true))
                 })?
                 .unique_identifier;
             s.track(&old);
@@ -257,7 +261,8 @@ fn re_encrypting(s: &mut Session) {
             batch
                 .ephemeral(&decrypted)
                 .map_err(|e| Session::fail("Batch", e))?;
-            let results = batch.send().map_err(|e| Session::fail("Batch", e))?;
+            let sent = batch.send();
+            let results = s.keep(sent).map_err(|e| Session::fail("Batch", e))?;
             let came_back = results
                 .get(&decrypted)
                 .map_err(|e| Session::fail("Decrypt (Ephemeral)", e))?
@@ -314,32 +319,42 @@ fn replacing(s: &mut Session) {
     s.check(
         AREA,
         "Rotate Automatic: a short interval rotates the key",
-        "Rotate Interval of 1 second, 3 seconds later",
-        "Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get Attributes (Link: Replacement Object, Rotate Generation)",
+        "Rotate Interval of 3 seconds, 4 seconds later",
+        "Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get Attributes (Link: Replacement Object, Rotate Generation) of it and of each replacement",
         |s| {
             let id = s
                 .go("Create", |c| {
                     c.create_aes_key(256)
                         .usage(cipher_usage())
                         .attribute(Attribute::RotateAutomatic(true))
-                        .attribute(Attribute::RotateInterval(1))
+                        .attribute(Attribute::RotateInterval(3))
                 })?
                 .unique_identifier;
             s.track(&id);
             kit::activate(s, &id)?;
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_secs(4));
             // A key the server rotated links to its replacement (2.1
-            // §4.48: Rotate Automatic), which is destroyed with the rest.
+            // §4.48: Rotate Automatic). The replacement rotates in turn (Re-key
+            // copies Rotate Automatic and Rotate Interval), so every
+            // generation is followed and destroyed with the rest; with an
+            // interval of 3 seconds the next is not due before the cleanup.
             let replacements = replacements(s, &id)?;
-            for replacement in &replacements {
-                s.track(replacement);
+            let mut pending = replacements.clone();
+            let mut seen = vec![id.clone()];
+            while let Some(next) = pending.pop() {
+                if seen.contains(&next) {
+                    continue;
+                }
+                s.track(&next);
+                pending.extend(self::replacements(s, &next)?);
+                seen.push(next);
             }
             let generation = kit::attribute(s, &id, Tag::RotateGeneration)?;
             s.note(format!(
                 "Rotate Generation of the key: {generation:?}; its replacements: {replacements:?}"
             ));
             ensure(!replacements.is_empty(), || {
-                "the key has no replacement 3 seconds later".into()
+                "the key has no replacement 4 seconds later".into()
             })
         },
     );
@@ -382,7 +397,8 @@ fn protection(s: &mut Session) {
             s.track(&created.unique_identifier);
             let mut request = protected(s.client()?);
             request.attributes.push(Attribute::QuantumSafe(true));
-            let result = s.client()?.send(&request);
+            let sent = s.client()?.send(&request);
+            let result = s.keep(sent);
             match result {
                 Err(Error::Server { reason, message, .. }) => {
                     s.note(format!("refused: {reason:?} {message:?}"));
@@ -426,13 +442,15 @@ fn policy_objects(s: &mut Session) {
             }
             let digest = kit::attribute(s, &id, Tag::Digest)?;
             s.note(format!("Digest: {}", if digest.is_some() { "present" } else { "absent" }));
-            let before = last_change(s, &id)?;
+            // 2.1 Table 87: it "SHALL always have a value", set at Register.
+            let before = last_change(s, &id)?
+                .ok_or_else(|| Fail::wrong("Register left no Last Change Date"))?;
             std::thread::sleep(Duration::from_millis(1100));
             let name = Attribute::Name(Name::new(s.name()));
             s.go("Add Attribute", |c| c.add_attribute(&id, name))?;
             let after = last_change(s, &id)?;
-            s.note(format!("Last Change Date before: {before:?}; after: {after:?}"));
-            ensure(after.is_some() && after > before, || {
+            s.note(format!("Last Change Date before: {before}; after: {after:?}"));
+            ensure(after.is_some_and(|after| after > before), || {
                 "Last Change Date did not move after the change".into()
             })
         },
@@ -453,8 +471,8 @@ fn enforcing(s: &mut Session) {
     s.check(
         AREA,
         "Protect Stop Date: past it, Encrypt is refused",
-        "2 seconds after Create, 3 seconds later",
-        "Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+        "5 seconds after Create, 7 seconds later",
+        "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
         |s| {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -463,16 +481,19 @@ fn enforcing(s: &mut Session) {
                 .go("Create", |c| {
                     c.create_aes_key(256)
                         .usage(cipher_usage())
-                        .attribute(Attribute::ProtectStopDate(now + 2))
+                        .attribute(Attribute::ProtectStopDate(now + 5))
                 })?
                 .unique_identifier;
             s.track(&id);
             kit::activate(s, &id)?;
             s.go("Encrypt before the date", |c| c.encrypt(&id, PLAINTEXT))?;
-            std::thread::sleep(Duration::from_secs(3));
+            // The margins allow the clocks of the two sides to differ by a
+            // second or two.
+            std::thread::sleep(Duration::from_secs(7));
             // 2.1 §4.41: after it the key "SHALL NOT be used for applying
             // cryptographic protection (e.g., encryption or wrapping)".
-            match s.client()?.encrypt(&id, PLAINTEXT).send() {
+            let sent = s.client()?.encrypt(&id, PLAINTEXT).send();
+            match s.keep(sent) {
                 Err(Error::Server {
                     reason, message, ..
                 }) => {
@@ -490,7 +511,7 @@ fn enforcing(s: &mut Session) {
         AREA,
         "Set Constraints: a Create outside them is refused",
         "symmetric keys of 256 bits only",
-        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none)",
+        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
         |s| {
             let constraints = Constraints {
                 constraints: vec![Constraint {
@@ -502,10 +523,23 @@ fn enforcing(s: &mut Session) {
                 }],
             };
             s.go("Set Constraints", |c| c.set_constraints(Some(constraints)))?;
+            // 2.1 §6.1.52 says what the constraints are, not how a server
+            // applies them: this row measures whether it refuses a Create
+            // that does not meet them.
             let outside = s.client().map(|c| c.create_aes_key(128).usage(cipher_usage()).send());
+            let outside = outside.map(|result| s.keep(result));
             let inside = s.client().map(|c| c.create_aes_key(256).usage(cipher_usage()).send());
-            // Whatever happened, the server must not keep the constraints.
-            let cleared = s.go("Set Constraints (none)", |c| c.set_constraints(None));
+            let inside = inside.map(|result| s.keep(result));
+            // Whatever happened, the server must not keep the constraints:
+            // cleared as the test cases TC-MD-22 to 24 do (no Constraints),
+            // and, if a server refuses that, with an empty Constraints
+            // (2.1 Table 325 has the field REQUIRED).
+            let cleared = match s.go("Set Constraints (none)", |c| c.set_constraints(None)) {
+                Ok(cleared) => Ok(cleared),
+                Err(_) => s.go("Set Constraints (empty)", |c| {
+                    c.set_constraints(Some(Constraints::default()))
+                }),
+            };
             let (outside, inside) = (outside?, inside?);
             for created in [&outside, &inside].into_iter().flatten() {
                 s.track(&created.unique_identifier);

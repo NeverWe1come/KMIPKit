@@ -3,7 +3,8 @@ Name of a key goes when it is re-keyed, whether the old key still opens what
 it encrypted, how the key in use is found again, whether a batch can
 re-encrypt without the plaintext leaving the server, and the attributes
 that say how safe a key must be. Each row measures something a later choice
-of the library depends on (docs/decisions/0036-crypto-agility.md).
+of the library depends on
+(docs/decisions/0036-crypto-agility-a-package-of-its-own.md).
 
 The counterpart of verifications/rust/src/checks/agility.rs: the same
 checks, in the same order, with the same rows, variants and texts.
@@ -42,7 +43,6 @@ from ..catalogue import Area
 from ..harness import Session, is_transport_failure
 from ..kit import CIPHER_USAGE
 from .attributes import OPAQUE_DATA_TYPE
-from .messages import send_batch
 from .operations import (
     add_attribute,
     create_aes,
@@ -257,9 +257,26 @@ def _by_rotate_name(s: Session, argument: Any) -> bool:
     # Rust one does.
     if not since(s, Version.V2_1, "Rotate Name"):
         return False
+    # As the test case TC-REKEY-4: Rotate Latest is the server's to keep for a
+    # key that rotates (2.1 Table 134), and with no interval the server
+    # rotates nothing itself.
     rotate_name = s.new_name()
-    old = create_aes(s, 256, None, _rotate_name(s, rotate_name))
-    if old is None or not kit.activate(s, old):
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+        .add_item(_rotate_name(s, rotate_name))
+        .add_boolean(Tag.ROTATE_AUTOMATIC, True)
+    )
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return False
+    old = str(created.unique_identifier)
+    s.track(old)
+    if not kit.activate(s, old):
         return False
     new = _re_key(s, old)
     if new is None:
@@ -282,7 +299,8 @@ def finding_the_key_in_use(s: Session) -> None:
         AREA,
         "Locate by Rotate Name and Rotate Latest",
         "after Re-key",
-        "Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+        "Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; "
+        "Locate (Rotate Name, Rotate Latest true)",
         _by_rotate_name,
     )
 
@@ -304,9 +322,17 @@ def _ephemeral_batch(s: Session, argument: Any) -> bool:
         EncryptRequest(unique_identifier=new, data=DataSource.output_of(Data.DECRYPT))
     )
     batch.ephemeral(decrypted)
-    results = send_batch(s, "Batch", batch)
-    if results is None:
+    client = s.client()
+    if client is None:
         return False
+    try:
+        results = client.send_batch(batch)
+    except KmipError as error:
+        # As s.go() settles a request: a failure of the transport makes the
+        # next request open another connection.
+        if is_transport_failure(error.kind):
+            s.reconnect()
+        return s.fail_step("Batch", error)
     try:
         came_back = results.get(decrypted).data
     except KmipError as error:
@@ -389,7 +415,7 @@ def _rotate_automatic(s: Session, argument: Any) -> bool:
         .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
         .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
         .add_boolean(Tag.ROTATE_AUTOMATIC, True)
-        .add_interval(Tag.ROTATE_INTERVAL, 1)
+        .add_interval(Tag.ROTATE_INTERVAL, 3)
     )
     created = s.go(
         "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
@@ -400,14 +426,27 @@ def _rotate_automatic(s: Session, argument: Any) -> bool:
     s.track(identifier)
     if not kit.activate(s, identifier):
         return False
-    time.sleep(3)
+    time.sleep(4)
     # A key the server rotated links to its replacement (2.1 §4.48: Rotate
-    # Automatic), which is destroyed with the rest.
+    # Automatic). The replacement rotates in turn (Re-key copies Rotate
+    # Automatic and Rotate Interval), so every generation is followed and
+    # destroyed with the rest; with an interval of 3 seconds the next is not
+    # due before the cleanup.
     replacements = _replacements(s, identifier)
     if replacements is None:
         return False
-    for replacement in replacements:
-        s.track(replacement)
+    pending = list(replacements)
+    seen = [identifier]
+    while pending:
+        following = pending.pop()
+        if following in seen:
+            continue
+        s.track(following)
+        more = _replacements(s, following)
+        if more is None:
+            return False
+        pending.extend(more)
+        seen.append(following)
     generation = kit.attribute(s, identifier, Tag.ROTATE_GENERATION)
     if isinstance(generation, kit.Failed):
         return False
@@ -415,7 +454,7 @@ def _rotate_automatic(s: Session, argument: Any) -> bool:
         f"Rotate Generation of the key: {kit.item_line(generation)}; its replacements: "
         f"{quoted(replacements)}"
     )
-    return s.ensure(bool(replacements), "the key has no replacement 3 seconds later")
+    return s.ensure(bool(replacements), "the key has no replacement 4 seconds later")
 
 
 def replacing(s: Session) -> None:
@@ -430,9 +469,10 @@ def replacing(s: Session) -> None:
     s.check(
         AREA,
         "Rotate Automatic: a short interval rotates the key",
-        "Rotate Interval of 1 second, 3 seconds later",
-        "Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get "
-        "Attributes (Link: Replacement Object, Rotate Generation)",
+        "Rotate Interval of 3 seconds, 4 seconds later",
+        "Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get "
+        "Attributes (Link: Replacement Object, Rotate Generation) of it and of each "
+        "replacement",
         _rotate_automatic,
     )
 
@@ -530,16 +570,18 @@ def _opaque_last_change(s: Session, argument: Any) -> bool:
     before = _last_change(s, identifier)
     if isinstance(before, kit.Failed):
         return False
+    # 2.1 Table 87: it "SHALL always have a value", set at Register.
+    if before is None:
+        return s.fail_wrong("Register left no Last Change Date")
     time.sleep(1.1)
     if not add_attribute(s, identifier, kit.make_name(s.new_name())):
         return False
     after = _last_change(s, identifier)
     if isinstance(after, kit.Failed):
         return False
-    s.note(f"Last Change Date before: {_maybe(before)}; after: {_maybe(after)}")
+    s.note(f"Last Change Date before: {before}; after: {_maybe(after)}")
     return s.ensure(
-        after is not None and (before is None or after > before),
-        "Last Change Date did not move after the change",
+        after is not None and after > before, "Last Change Date did not move after the change"
     )
 
 
@@ -588,7 +630,7 @@ def _refused(s: Session, step: str, error: KmipError) -> bool:
 
 
 def _protect_stop_date(s: Session, argument: Any) -> bool:
-    created = s.go("Create", _aes(256, int(time.time()) + 2))
+    created = s.go("Create", _aes(256, int(time.time()) + 5))
     if created is None:
         return False
     identifier = str(created.unique_identifier)
@@ -598,7 +640,9 @@ def _protect_stop_date(s: Session, argument: Any) -> bool:
     encrypt = EncryptRequest(unique_identifier=identifier, data=PLAINTEXT)
     if s.go("Encrypt before the date", encrypt) is None:
         return False
-    time.sleep(3)
+    # The margins allow the clocks of the two sides to differ by a second or
+    # two.
+    time.sleep(7)
     client = s.client()
     if client is None:
         return False
@@ -639,10 +683,21 @@ def _create_outside_constraints(s: Session, argument: Any) -> bool:
     )
     if not set_constraints(s, "Set Constraints", constraints):
         return False
+    # 2.1 §6.1.52 says what the constraints are, not how a server applies
+    # them: this row measures whether it refuses a Create that does not meet
+    # them.
     outside = _send_create(s, 128)
     inside = _send_create(s, 256) if outside is not None else None
-    # Whatever happened, the server must not keep the constraints.
+    # Whatever happened, the server must not keep the constraints: cleared as
+    # the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
+    # refuses that, with an empty Constraints (2.1 Table 325 has the field
+    # REQUIRED).
     cleared = set_constraints(s, "Set Constraints (none)", None)
+    if not cleared:
+        # Without a connection, that failure was recorded first and counts.
+        if outside is not None and inside is not None:
+            s.forgive()
+        cleared = set_constraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS))
     for created in (outside, inside):
         if isinstance(created, str):
             s.track(created)
@@ -659,8 +714,8 @@ def enforcing(s: Session) -> None:
     s.check(
         AREA,
         "Protect Stop Date: past it, Encrypt is refused",
-        "2 seconds after Create, 3 seconds later",
-        "Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+        "5 seconds after Create, 7 seconds later",
+        "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
         _protect_stop_date,
     )
     s.check(
@@ -668,7 +723,7 @@ def enforcing(s: Session) -> None:
         "Set Constraints: a Create outside them is refused",
         "symmetric keys of 256 bits only",
         "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
-        "Create (AES-128); Create (AES-256); Set Constraints (none)",
+        "Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
         _create_outside_constraints,
     )
 

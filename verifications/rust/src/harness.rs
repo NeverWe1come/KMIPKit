@@ -613,6 +613,18 @@ impl Session {
         Ok(())
     }
 
+    /// The result of a request a check sent on the client itself, to read
+    /// the server's refusal: as the other requests, a failure of the
+    /// transport makes the next request open another connection.
+    pub fn keep<T>(&mut self, result: Result<T, Error>) -> Result<T, Error> {
+        if let Err(error) = &result
+            && is_transport_failure(error.kind())
+        {
+            self.client = None;
+        }
+        result
+    }
+
     /// Forgets the connection, so that the next request opens a clean one.
     pub fn reconnect(&mut self) {
         self.client = None;

@@ -245,8 +245,8 @@ same outcome in the five: against Cosmian KMS on 2026-12-12, with the table
 existed.
 
 - **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3588
-  checks, 1760 pass the standard way and 767 more only the flexible way, 437
-  are refused, 4 are library errors, 314 wrong results and 306 not in the
+  checks, 1756 pass the standard way and 765 more only the flexible way, 437
+  are refused, 4 are library errors, 320 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
 - **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746

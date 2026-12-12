@@ -5,12 +5,14 @@ package main
 // what it encrypted, how the key in use is found again, whether a batch can
 // re-encrypt without the plaintext leaving the server, and the attributes
 // that say how safe a key must be. Each row measures something a later
-// choice of the library depends on (docs/decisions/0036-crypto-agility.md).
+// choice of the library depends on
+// (docs/decisions/0036-crypto-agility-a-package-of-its-own.md).
 //
 // The counterpart of verifications/rust/src/checks/agility.rs.
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
@@ -225,8 +227,11 @@ func locateByNameAndState(s *session) bool {
 }
 
 func locateByRotateNameAndLatest(s *session) bool {
+	// As the test case TC-REKEY-4: Rotate Latest is the server's to keep for
+	// a key that rotates (2.1 Table 134), and with no interval the server
+	// rotates nothing itself.
 	value := s.newName()
-	old, ok := s.agilityCreate(256, "", rotateName(s, value))
+	old, ok := s.agilityCreate(256, "", rotateName(s, value), kmipkit.Boolean(kmipkit.TagRotateAutomatic, true))
 	if !ok || !s.activate(old) {
 		return false
 	}
@@ -245,7 +250,8 @@ func agilityFindingTheKeyInUse(s *session) {
 	s.check(areaAgility, "Locate by Name and State: the key in use after Re-key", "Name and State Active",
 		"Create (with a Name); Activate; Re-key; Locate (Name, State Active)", locateByNameAndState)
 	s.check(areaAgility, "Locate by Rotate Name and Rotate Latest", "after Re-key",
-		"Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+		"Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; Locate (Rotate "+
+			"Name, Rotate Latest true)",
 		locateByRotateNameAndLatest)
 }
 
@@ -271,8 +277,14 @@ func batchEphemeralReEncrypt(s *session) bool {
 	if err := batch.Ephemeral(decryptReceipt); err != nil {
 		return s.failStep("Batch", err)
 	}
-	results, ok := s.sendBatch("Batch", batch)
-	if !ok {
+	client := s.connection()
+	if client == nil {
+		return false
+	}
+	// Settled as send settles a request: a failure of the transport makes
+	// the next request open another connection.
+	results, err := client.SendBatch(ctx, batch)
+	if !s.settle("Batch", err) {
 		return false
 	}
 	if answer := results.Err(decryptReceipt); answer != nil {
@@ -355,19 +367,35 @@ func (s *session) agilityReplacements(id string) ([]string, bool) {
 func rotateAutomaticShortInterval(s *session) bool {
 	id, ok := s.agilityCreate(256, "",
 		kmipkit.Boolean(kmipkit.TagRotateAutomatic, true),
-		kmipkit.Interval(kmipkit.TagRotateInterval, 1))
+		kmipkit.Interval(kmipkit.TagRotateInterval, 3))
 	if !ok || !s.activate(id) {
 		return false
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(4 * time.Second)
 	// A key the server rotated links to its replacement (2.1 §4.48: Rotate
-	// Automatic), which is destroyed with the rest.
+	// Automatic). The replacement rotates in turn (Re-key copies Rotate
+	// Automatic and Rotate Interval), so every generation is followed and
+	// destroyed with the rest; with an interval of 3 seconds the next is not
+	// due before the cleanup.
 	replacements, ok := s.agilityReplacements(id)
 	if !ok {
 		return false
 	}
-	for _, replacement := range replacements {
-		s.track(replacement)
+	pending := slices.Clone(replacements)
+	seen := []string{id}
+	for len(pending) > 0 {
+		next := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if slices.Contains(seen, next) {
+			continue
+		}
+		s.track(next)
+		more, ok := s.agilityReplacements(next)
+		if !ok {
+			return false
+		}
+		pending = append(pending, more...)
+		seen = append(seen, next)
 	}
 	generation, ok := s.attribute(id, kmipkit.TagRotateGeneration)
 	if !ok {
@@ -375,7 +403,7 @@ func rotateAutomaticShortInterval(s *session) bool {
 	}
 	s.note("Rotate Generation of the key: %s; its replacements: %s", optionalLine(generation),
 		quotedList(replacements))
-	return s.ensure(len(replacements) > 0, "the key has no replacement 3 seconds later")
+	return s.ensure(len(replacements) > 0, "the key has no replacement 4 seconds later")
 }
 
 func agilityReplacing(s *session) {
@@ -384,9 +412,9 @@ func agilityReplacing(s *session) {
 			"Object) to the second; Get Attributes (Link)",
 		replacementLinksByTheClient)
 	s.check(areaAgility, "Rotate Automatic: a short interval rotates the key",
-		"Rotate Interval of 1 second, 3 seconds later",
-		"Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get Attributes (Link: "+
-			"Replacement Object, Rotate Generation)",
+		"Rotate Interval of 3 seconds, 4 seconds later",
+		"Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get Attributes (Link: "+
+			"Replacement Object, Rotate Generation) of it and of each replacement",
 		rotateAutomaticShortInterval)
 }
 
@@ -485,9 +513,13 @@ func opaqueLastChangeDate(s *session) bool {
 	} else {
 		s.note("Digest: absent")
 	}
+	// 2.1 Table 87: it "SHALL always have a value", set at Register.
 	before, beforeLine, ok := s.agilityLastChange(id)
 	if !ok {
 		return false
+	}
+	if beforeLine == "None" {
+		return s.failWrong("Register left no Last Change Date")
 	}
 	time.Sleep(1100 * time.Millisecond)
 	if !s.send("Add Attribute", &kmipkit.AddAttributeRequest{
@@ -500,9 +532,9 @@ func opaqueLastChangeDate(s *session) bool {
 	if !ok {
 		return false
 	}
-	s.note("Last Change Date before: %s; after: %s", beforeLine, afterLine)
-	// Present after the change, and later than before (or than nothing).
-	moved := afterLine != "None" && (beforeLine == "None" || after > before)
+	s.note("Last Change Date before: %d; after: %s", before, afterLine)
+	// Present after the change, and later than before.
+	moved := afterLine != "None" && after > before
 	return s.ensure(moved, "Last Change Date did not move after the change")
 }
 
@@ -528,7 +560,7 @@ func (s *session) agilityRefused(step string, err error) bool {
 
 func protectStopDateRefusesEncrypt(s *session) bool {
 	id, ok := s.agilityCreate(256, "",
-		kmipkit.DateTime(kmipkit.TagProtectStopDate, time.Now().Add(2*time.Second)))
+		kmipkit.DateTime(kmipkit.TagProtectStopDate, time.Now().Add(5*time.Second)))
 	if !ok || !s.activate(id) {
 		return false
 	}
@@ -536,7 +568,9 @@ func protectStopDateRefusesEncrypt(s *session) bool {
 	if !s.send("Encrypt before the date", encrypt, &kmipkit.EncryptResponse{}) {
 		return false
 	}
-	time.Sleep(3 * time.Second)
+	// The margins allow the clocks of the two sides to differ by a second or
+	// two.
+	time.Sleep(7 * time.Second)
 	client := s.connection()
 	if client == nil {
 		return false
@@ -581,14 +615,27 @@ func setConstraintsRefusesCreate(s *session) bool {
 	if !s.setConstraints("Set Constraints", constraints) {
 		return false
 	}
+	// 2.1 §6.1.52 says what the constraints are, not how a server applies
+	// them: this row measures whether it refuses a Create that does not meet
+	// them.
 	outside, connected, outsideErr := s.agilitySendCreate(128)
 	var inside string
 	var insideErr error
 	if connected {
 		inside, connected, insideErr = s.agilitySendCreate(256)
 	}
-	// Whatever happened, the server must not keep the constraints.
+	// Whatever happened, the server must not keep the constraints: cleared
+	// as the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
+	// refuses that, with an empty Constraints (2.1 Table 325 has the field
+	// REQUIRED).
 	cleared := s.setConstraints("Set Constraints (none)", nil)
+	if !cleared {
+		// Without a connection, that failure was recorded first and counts.
+		if connected {
+			s.forgive()
+		}
+		cleared = s.setConstraints("Set Constraints (empty)", kmipkit.Structure(kmipkit.TagConstraints))
+	}
 	for _, id := range []string{outside, inside} {
 		if id != "" {
 			s.track(id)
@@ -607,11 +654,11 @@ func setConstraintsRefusesCreate(s *session) bool {
 }
 
 func agilityEnforcing(s *session) {
-	s.check(areaAgility, "Protect Stop Date: past it, Encrypt is refused", "2 seconds after Create, 3 seconds later",
-		"Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+	s.check(areaAgility, "Protect Stop Date: past it, Encrypt is refused", "5 seconds after Create, 7 seconds later",
+		"Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
 		protectStopDateRefusesEncrypt)
 	s.check(areaAgility, "Set Constraints: a Create outside them is refused", "symmetric keys of 256 bits only",
 		"Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "+
-			"Create (AES-256); Set Constraints (none)",
+			"Create (AES-256); Set Constraints (none, or else empty)",
 		setConstraintsRefusesCreate)
 }
