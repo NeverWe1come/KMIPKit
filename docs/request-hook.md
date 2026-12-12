@@ -15,11 +15,14 @@ the call: a single request, a batch, the synchronous or the asynchronous
 client, every client of a pool. So a rule written there holds for the
 whole program, and no call can forget it.
 
-It is what [`kmipkit-agility`](decisions/0036-crypto-agility-a-package-of-its-own.md)
-uses to apply a policy of algorithms to every request: that package gives
-the client a hook. A program can also write its own: to refuse an
-operation it must never make, to put every new key in a group, to measure
-or to log in a way of its own.
+**It is a building block, not where policies are written.** A policy of
+algorithms (only AES, how each key is made) is a file that
+[`kmipkit-agility`](decisions/0036-crypto-agility-a-package-of-its-own.md)
+reads, keeps up to date and applies through this hook, with no code of
+the program's; that package is being built. A program writes a hook of its
+own for what a policy does not cover: to refuse an operation it must never
+make, or to measure or log in a way of its own. The examples on these pages
+write a small rule by hand only to show what a hook can answer.
 
 How each language gives it: [Rust](rust/request-hook.md),
 [C](c/request-hook.md), [Java](java/request-hook.md),
