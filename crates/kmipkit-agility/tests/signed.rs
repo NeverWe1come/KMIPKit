@@ -102,29 +102,70 @@ fn a_policy_changed_unsigned_or_signed_by_another_key_is_invalid() {
 }
 
 #[test]
-fn only_keys_that_sign_the_text_itself_are_taken() {
+fn any_key_openssl_verifies_with_is_taken() {
     let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
-    let error = SigningKey::from_pem(&rsa.private_key_to_pem_pkcs8().unwrap()).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("Ed25519, Ed448, ML-DSA or SLH-DSA"),
-        "{error}"
-    );
-    let error = TrustedKey::from_pem(&rsa.public_key_to_pem().unwrap()).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("Ed25519, Ed448, ML-DSA or SLH-DSA"),
-        "{error}"
-    );
+    let p256 = openssl::ec::EcKey::generate(
+        &openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1).unwrap(),
+    )
+    .unwrap();
+    let p256 = PKey::from_ec_key(p256).unwrap();
+    let ed448 = PKey::generate_ed448().unwrap();
+    for (key, digest, line) in [
+        (&rsa, None, "# kmipkit-signature: sha256:"),
+        (&rsa, Some("sha384"), "# kmipkit-signature: sha384:"),
+        (&p256, None, "# kmipkit-signature: sha256:"),
+        (&p256, Some("sha3-256"), "# kmipkit-signature: sha3-256:"),
+        (&ed448, None, "# kmipkit-signature: "),
+    ] {
+        let signing = SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+        let trusted = TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
+        let signed = match digest {
+            None => signing.sign(POLICY).unwrap(),
+            Some(digest) => signing.sign_with(POLICY, Some(digest)).unwrap(),
+        };
+        let last = signed.lines().last().unwrap();
+        assert!(last.starts_with(line), "{last}");
+        Policy::from_signed_yaml(&signed, &[trusted]).unwrap();
+    }
     let error = TrustedKey::from_pem(b"not a key").unwrap_err();
     assert!(error.to_string().contains("not a public key"), "{error}");
+}
 
-    let ed448 = PKey::generate_ed448().unwrap();
-    let signing = SigningKey::from_pem(&ed448.private_key_to_pem_pkcs8().unwrap()).unwrap();
-    let trusted = TrustedKey::from_pem(&ed448.public_key_to_pem().unwrap()).unwrap();
-    Policy::from_signed_yaml(&signing.sign(POLICY).unwrap(), &[trusted]).unwrap();
+#[test]
+fn a_digest_is_named_by_its_openssl_name_only() {
+    let (signing, trusted) = keys();
+    let error = signing.sign_with(POLICY, Some("sha 256")).unwrap_err();
+    assert!(
+        error.to_string().contains("not the name of a digest"),
+        "{error}"
+    );
+    let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+    let error = SigningKey::from_pem(&rsa.private_key_to_pem_pkcs8().unwrap())
+        .unwrap()
+        .sign_with(POLICY, Some("no-such-digest"))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("not a digest this OpenSSL knows"),
+        "{error}"
+    );
+    // A line that names an unknown digest, or a digest for a key that
+    // signs the text itself, is refused.
+    let signed = signing.sign(POLICY).unwrap();
+    let renamed = signed.replace("# kmipkit-signature: ", "# kmipkit-signature: whirl-9:");
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            &renamed,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("does not know")
+    );
+    let renamed = signed.replace("# kmipkit-signature: ", "# kmipkit-signature: sha256:");
+    assert!(
+        invalid(Policy::from_signed_yaml(&renamed, &[trusted]))
+            .contains("not one of a trusted key")
+    );
 }
 
 fn folder(test: &str) -> PathBuf {
@@ -241,20 +282,31 @@ fn signatures_made_by_the_openssl_command_line_are_accepted() {
 }
 
 #[test]
-fn keys_that_sign_a_digest_or_do_not_sign_are_refused() {
-    for name in ["rsa-pss.pub", "sm2.pub"] {
-        let error = TrustedKey::from_pem(&fixture(name)).unwrap_err();
-        assert!(
-            error.to_string().contains("of another kind"),
-            "{name}: {error}"
-        );
+fn signatures_with_a_digest_made_by_the_openssl_command_line_are_accepted() {
+    for (signed, key) in [
+        ("signed-by-openssl-rsa-pss.yaml", "rsa-pss.pub"),
+        ("signed-by-openssl-ecdsa.yaml", "ecdsa-p384.pub"),
+    ] {
+        let text = String::from_utf8(fixture(signed)).unwrap();
+        let trusted = TrustedKey::from_pem(&fixture(key)).unwrap();
+        Policy::from_signed_yaml(&text, &[trusted]).unwrap();
     }
+    // SM2 is taken as a key; its signatures name their digest (sm3:).
+    TrustedKey::from_pem(&fixture("sm2.pub")).unwrap();
+}
+
+#[test]
+fn keys_that_do_not_verify_are_refused_when_given() {
     if let Some(result) = newer_key("ml-kem-768.pub") {
-        assert!(result.unwrap_err().contains("of another kind"));
+        let error = result.unwrap_err();
+        assert!(error.contains("does not verify signatures"), "{error}");
     }
     let x25519 = PKey::generate_x25519().unwrap();
     let error = TrustedKey::from_pem(&x25519.public_key_to_pem().unwrap()).unwrap_err();
-    assert!(error.to_string().contains("of another kind"), "{error}");
+    assert!(
+        error.to_string().contains("does not verify signatures"),
+        "{error}"
+    );
 }
 
 #[test]

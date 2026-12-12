@@ -53,8 +53,10 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   Placeholder* and stops them at a failure, and still gives the versions
   replaced lately to *Get*.
 - Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
-  (Ed25519, Ed448, ML-DSA or SLH-DSA), `Policy::from_signed_yaml`, and
-  `SigningKey::sign` for whoever signs. The signature is the policy's last
+  (any key OpenSSL verifies with), `Policy::from_signed_yaml`, and
+  `SigningKey::sign` (or `sign_with`, naming the digest) for whoever signs.
+  A key that signs a digest names it in the signature line (`sha256:`),
+  SHA-256 when the line names none. The signature is the policy's last
   line (`SIGNATURE_PREFIX`), over the bytes before it; the `openssl`
   command line makes the same signatures. A signed policy is replaced only
   by one with a higher `serial` (`Policy::serial`), a new optional key of

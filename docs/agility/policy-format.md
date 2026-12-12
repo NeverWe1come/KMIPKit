@@ -367,7 +367,12 @@ policy, then one last line with the signature:
 
 ```text
 # kmipkit-signature: <the signature, in base64 on one line>
+# kmipkit-signature: sha256:<the signature, in base64 on one line>
 ```
+
+The second form is for keys that sign a digest of the text: the line names
+the digest first, by the name OpenSSL knows it by (`sha256`, `sha384`,
+`sha3-256`, `sm3`...). A line that names none means SHA-256 for those keys.
 
 The signature is over the exact bytes before that line, the last newline
 included; nothing may follow the line but its own line ending. The YAML
@@ -385,11 +390,17 @@ in force while it runs; a program that starts again takes the signed
 version it finds, so the [local floor](../agility.md#where-policies-are-kept-the-store)
 stays the defence of what must never be allowed.
 
-**The key** is one that signs the text itself, with no digest to agree on:
-**Ed25519**, **Ed448**, **ML-DSA** or **SLH-DSA** (post-quantum, with
-OpenSSL 3.5 or later). Any other kind (RSA, EC, RSA-PSS, SM2, ML-KEM...)
-is refused when the key is read. The library signs (`SigningKey::sign` in
-Rust), and so does the `openssl` command line. A key pair:
+**The key** is any key OpenSSL verifies with
+([decision 0037](../decisions/0037-the-central-server-who-gets-what.md)):
+
+| Key | Signs | The line |
+|---|---|---|
+| Ed25519, Ed448, ML-DSA, SLH-DSA (the last two with OpenSSL 3.5 or later) | the text itself | the signature alone |
+| RSA (PKCS #1 v1.5), RSA-PSS (PSS, as its key says), ECDSA, DSA, SM2 | a digest of the text | `<digest>:` and the signature; SHA-256 unless another is named |
+
+A key that cannot verify (X25519, ML-KEM...) is refused when it is read.
+The library signs (`SigningKey::sign`, or `sign_with` to name the digest,
+in Rust), and so does the `openssl` command line. A key pair:
 
 ```bash
 openssl genpkey -algorithm ed25519 -out signing.pem
@@ -399,12 +410,15 @@ openssl genpkey -algorithm ed25519 -out signing.pem
 openssl pkey -in signing.pem -pubout -out trusted.pem
 ```
 
-`-algorithm ML-DSA-65` makes a post-quantum key the same way. The program
-is given `trusted.pem`; only whoever signs has `signing.pem`.
+`-algorithm ML-DSA-65` makes a post-quantum key the same way, and
+`-algorithm EC -pkeyopt ec_paramgen_curve:P-256` or `-algorithm RSA` a key
+that signs a digest. The program is given `trusted.pem`; only whoever signs
+has `signing.pem`.
 
 To sign `payments.yaml`: remove the signature it has, if any; end it with a
 newline, if it lacks one; then add the signature line. The three commands
-can be run again on a file already signed:
+can be run again on a file already signed. With an Ed25519, Ed448, ML-DSA
+or SLH-DSA key:
 
 ```bash
 sed -i '/^# kmipkit-signature: /d' payments.yaml
@@ -418,14 +432,27 @@ sed -i -e '$a\' payments.yaml
 printf '# kmipkit-signature: %s\n' "$(openssl pkeyutl -sign -rawin -inkey signing.pem -in payments.yaml | openssl base64 -A)" >> payments.yaml
 ```
 
+With an RSA, ECDSA, DSA or SM2 key the last command is instead (`-sha384`
+and `sha384:` for SHA-384, and so on):
+
+```bash
+printf '# kmipkit-signature: sha256:%s\n' "$(openssl dgst -sha256 -sign signing.pem payments.yaml | openssl base64 -A)" >> payments.yaml
+```
+
 To check a signed file as the store will:
 
 ```bash
-head -n -1 payments.yaml > body.yaml && tail -n 1 payments.yaml | cut -c22- | openssl base64 -d -A > signature.bin
+head -n -1 payments.yaml > body.yaml && tail -n 1 payments.yaml | sed 's/^# kmipkit-signature: \([a-z0-9-]*:\)\{0,1\}//' | openssl base64 -d -A > signature.bin
 ```
 
 ```bash
 openssl pkeyutl -verify -rawin -pubin -inkey trusted.pem -in body.yaml -sigfile signature.bin
+```
+
+or, for a key that signs a digest:
+
+```bash
+openssl dgst -sha256 -verify trusted.pem -signature signature.bin body.yaml
 ```
 
 Every byte counts: a signed file whose line endings are changed (Git on

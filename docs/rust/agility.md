@@ -718,9 +718,10 @@ policies signed with its private key
 
 | Item | What it is |
 |---|---|
-| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: Ed25519, Ed448, ML-DSA or SLH-DSA. Fails with `SignatureError` for another kind of key (RSA, EC, RSA-PSS, SM2, ML-KEM...). |
+| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: any key OpenSSL verifies with (Ed25519, Ed448, ML-DSA, SLH-DSA, RSA, RSA-PSS, ECDSA, DSA, SM2). Fails with `SignatureError` for a key that cannot verify (X25519, ML-KEM...). |
 | `SigningKey::from_pem(pem)` | A private key (`-----BEGIN PRIVATE KEY-----`) that signs, for whoever administers the policies. |
-| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64); a signature it had, and blank lines at the end, are dropped, and lines keep their ending (`\r\n` if the text has any). |
+| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64; `sha256:` before it for a key that signs a digest); a signature it had, and blank lines at the end, are dropped, and lines keep their ending (`\r\n` if the text has any). |
+| `signing_key.sign_with(text, Some("sha384"))` | The same with another digest, by the name OpenSSL knows it by, for a key that signs a digest; `None` for one that signs the text itself. |
 | `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
 | `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given), and takes a new version only if its `serial` is higher than the one in force. |
 | `policy.serial()` | The policy's `serial`, 0 if it has none. |
@@ -785,7 +786,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(folder)?;
 
     // 1. An Ed25519 key pair: the private key signs, the public key is what
-    //    the program trusts. ML-DSA and Ed448 keys work the same way.
+    //    the program trusts. ML-DSA, ECDSA and RSA keys work the same way.
     let pair = PKey::generate_ed25519()?;
     let signing = SigningKey::from_pem(&pair.private_key_to_pem_pkcs8()?)?;
     let trusted = TrustedKey::from_pem(&pair.public_key_to_pem()?)?;

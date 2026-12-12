@@ -45,7 +45,7 @@ The same code is the crate's documentation, where it is compiled.
 
 The policy can be kept up to date by a store instead, from a folder or a
 KMIP server, refreshed in the background, and optionally only if signed
-(Ed25519, Ed448, ML-DSA or SLH-DSA):
+(by any key OpenSSL verifies with):
 
 ```rust
 use std::time::Duration;

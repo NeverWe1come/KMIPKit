@@ -98,8 +98,8 @@ neither is read. On a KMIP server the object named `payments` holds
   from outside can lower it, and a policy whose recipes break it is
   invalid. Its rules are reported as `floor/<rule>`.
 - **Signed policies**, optional: a store given one or more public keys
-  accepts only policies signed with a matching private key (Ed25519, Ed448,
-  ML-DSA or SLH-DSA), wherever they come from. A version not signed, changed
+  accepts only policies signed with a matching private key (of any
+  kind OpenSSL verifies with: Ed25519, ML-DSA, ECDSA, RSA...), wherever they come from. A version not signed, changed
   after it was signed, or not later than the one in force (its `serial`),
   is invalid: reported, and the previous one stays. The signature is the
   policy's last line ([its format](agility/policy-format.md#signed-policies)).

@@ -40,7 +40,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(folder)?;
 
     // 1. An Ed25519 key pair: the private key signs, the public key is what
-    //    the program trusts. ML-DSA and Ed448 keys work the same way.
+    //    the program trusts. ML-DSA, ECDSA and RSA keys work the same way.
     let pair = PKey::generate_ed25519()?;
     let signing = SigningKey::from_pem(&pair.private_key_to_pem_pkcs8()?)?;
     let trusted = TrustedKey::from_pem(&pair.public_key_to_pem()?)?;
