@@ -1035,7 +1035,8 @@ mod tests {
     fn the_workflow_knows_every_package() {
         let workflow = fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
         let names = PACKAGES.map(|package| package.name);
-        assert!(workflow.contains(&format!("options: [all, {}]", names.join(", "))));
+        // `crates` after the packages: the two crates to crates.io again.
+        assert!(workflow.contains(&format!("options: [all, {}, crates]", names.join(", "))));
         let loops = workflow
             .lines()
             .filter(|line| line.trim_start().starts_with("for package in "))

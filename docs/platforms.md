@@ -42,6 +42,43 @@ C, Java, Python and Go load the native library `kmipkit_c`
 language's standard library
 ([supply chain](evaluating/supply-chain.md#what-each-binding-adds)).
 
+## OpenSSL: installed apart, or inside
+
+TLS is done with OpenSSL ([decision 0008](decisions/0008-tls-with-openssl.md)).
+Whether a program's machine needs it installed depends on the language and
+the system:
+
+| Language | Linux | macOS | Windows |
+|---|---|---|---|
+| Python, wheel from PyPI | Inside | Inside | Inside |
+| Java, Go, C, with a release archive of the C library | Installed: OpenSSL 3 (every supported distribution has it) | Inside | Inside |
+| Rust (the crate, compiled into the program) | Installed, with its headers, to build | Installed, with its headers, to build | Installed, with its headers, to build |
+| Any language, the library built from source | Installed, unless built with `vendored-openssl` | The same | The same |
+
+Why:
+
+- **Linux: the system's.** Every distribution has OpenSSL 3 and keeps it
+  up to date: a fix of a vulnerability reaches every program at once,
+  without a new release of KMIPKit, and a system's FIPS provider and
+  configuration are used. A library with its own OpenSSL would lose both.
+- **macOS and Windows: inside.** Neither system has an OpenSSL a library
+  can link to (each has TLS of its own), and a library that needed one
+  installed by hand would not load on a machine without it. The cost: a
+  fix of OpenSSL needs a new release of the C library, of the Python
+  package and of the probe, and there is no FIPS provider.
+- **Python: always inside.** A wheel must carry what it needs (the
+  `manylinux` rules do not let it link the system's `libssl`), as every
+  wheel that uses OpenSSL does.
+- **Rust: the program's choice.** The crate is compiled into each program,
+  and, as is usual in Rust, links the system's OpenSSL. To carry OpenSSL
+  inside the program instead, add to its `Cargo.toml`
+  `openssl = { version = "0.10", features = ["vendored"] }`: Cargo then
+  builds OpenSSL from source for every crate of the program, KMIPKit
+  included (it needs Perl and `make`, and takes a few minutes).
+
+Which OpenSSL each file of a release carries, and how a fix of OpenSSL is
+released, is in [releases](releases.md#openssl-in-the-prebuilt-libraries).
+
 ## Prebuilt libraries of a release
 
 The release workflow builds the C library, and the Python wheels that

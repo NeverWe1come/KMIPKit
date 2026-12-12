@@ -13,7 +13,7 @@ race detector.
 | cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
 | The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): the archive of a release of the C library ([how](#from-a-release-archive)), or built from this repository ([how](#from-source)) | It is the client: the Go package is its interface. Building it from source needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
 | pkg-config | on Linux and macOS, unless the tag `kmipkit_manual` is used | How the package finds the library and its headers ([below](#how-the-native-library-is-found)). |
-| At run time | `libkmipkit_c` (unless linked statically), of the same ABI, and OpenSSL 3's `libssl` and `libcrypto` (unless the library carries OpenSSL, as the macOS and Windows archives of a release do) | What the program loads when it starts. |
+| At run time | `libkmipkit_c` (unless linked statically), of the same ABI, and OpenSSL 3's `libssl` and `libcrypto` (unless the library carries OpenSSL, as the macOS and Windows archives of a release do: nothing to install there, [why](../platforms.md#openssl-installed-apart-or-inside)) | What the program loads when it starts. |
 
 The package imports nothing outside the standard library: `go.mod` has no
 `require`.

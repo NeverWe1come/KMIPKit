@@ -58,9 +58,9 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: The package to build (and release, with publish)
+        description: "The package to build (and release, with publish). crates: kmipkit and kmipkit-probe to crates.io again, once tagged"
         type: choice
-        options: [all, rust, c, java, python, go, probe]
+        options: [all, rust, c, java, python, go, probe, crates]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -233,7 +233,22 @@ jobs:
             elif [ -n "$only" ] && [ "$version" != "$only_version" ] && [ "$dry_run" != true ]; then
               what="not at $only_version yet: the branch is being stabilised"
             elif [ "$EVENT" = workflow_dispatch ]; then
-              if [ "$CHOSEN" != all ] && [ "$CHOSEN" != "$package" ]; then
+              if [ "$CHOSEN" = crates ] && { [ "$package" = rust ] || [ "$package" = probe ]; }; then
+                # crates.io's trusted publishing refuses a run started by
+                # another workflow (workflow_run), as releases from main
+                # are: their crates are published by this run, started by
+                # hand, from what is tagged, if nothing of the crate
+                # changed since.
+                if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+                  what="not tagged yet: nothing to publish to crates.io"
+                elif ! git diff --quiet "$tag" HEAD -- crates/kmipkit crates/kmipkit-probe Cargo.lock; then
+                  echo "::error::$package: the crates changed since $tag: publish them from the tag's commit"
+                  exit 1
+                else
+                  build+=("$package")
+                  if [ "$PUBLISH" = true ]; then release+=("$package"); what="tagged: to crates.io"; else what="built (dry run)"; fi
+                fi
+              elif [ "$CHOSEN" != all ] && [ "$CHOSEN" != "$package" ]; then
                 what="not chosen"
               elif git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
                 what="built; already tagged"
@@ -1088,10 +1103,17 @@ jobs:
         if: steps.there.outputs.publish == 'true'
         env:
           TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [ -n "$TOKEN" ]; then
             echo "Authentication: the secret CARGO_REGISTRY_TOKEN of the environment crates-io."
             echo "with=token" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = workflow_run ]; then
+            # crates.io's trusted publishing refuses a run started by another
+            # workflow: the crates go in a run started by hand.
+            echo "::warning::crates.io's trusted publishing does not accept a run started by another workflow: publish the crates with gh workflow run release.yml --ref main -f package=crates -f publish=true"
+            echo "**Not published to crates.io yet**: start \`gh workflow run release.yml --ref main -f package=crates -f publish=true\` (docs/releases.md, crates.io)." >> "$GITHUB_STEP_SUMMARY"
+            echo "with=later" >> "$GITHUB_OUTPUT"
           else
             echo "Authentication: crates.io's trusted publishing."
             echo "with=trusted" >> "$GITHUB_OUTPUT"
@@ -1102,7 +1124,7 @@ jobs:
       # One after the other: cargo waits until crates.io has the first
       # before it ends, and the second needs it.
       - name: Publish
-        if: steps.there.outputs.publish == 'true'
+        if: steps.there.outputs.publish == 'true' && steps.auth.outputs.with != 'later'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.trusted.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
         run: |
@@ -1112,7 +1134,7 @@ jobs:
           done < "$RUNNER_TEMP/publish.txt"
       # What crates.io serves is what the release has.
       - name: What crates.io has
-        if: steps.there.outputs.publish == 'true'
+        if: steps.there.outputs.publish == 'true' && steps.auth.outputs.with != 'later'
         env:
           WITH: ${{ steps.auth.outputs.with }}
         run: |

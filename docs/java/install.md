@@ -25,7 +25,7 @@ Where the program runs:
 | | Version | For |
 |---|---|---|
 | A Java runtime | 22 or later | The Foreign Function & Memory API (`java.lang.foreign`) is final from Java 22. Java 21 and earlier cannot load the classes: they are compiled for 22. |
-| OpenSSL | 3.0 or later | The shared libraries (`libssl.so.3`, `libcrypto.so.3`), for a library built from source or from a Linux archive of a C release. The macOS and Windows archives carry OpenSSL built in ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)). |
+| OpenSSL | 3.0 or later | The shared libraries (`libssl.so.3`, `libcrypto.so.3`), for a library built from source or from a Linux archive of a C release. The macOS and Windows archives carry OpenSSL built in: nothing to install there ([why](../platforms.md#openssl-installed-apart-or-inside)). |
 
 To build the jar and the library from source, also:
 

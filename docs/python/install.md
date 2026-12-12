@@ -28,7 +28,8 @@ clone of the repository is the way to a commit that is not released.
 | OpenSSL | 3.0 or later, with its headers (and `pkg-config` on Linux and macOS) | Building the library, which links to the system's OpenSSL; at run time, its shared libraries (`libssl`, `libcrypto`). A wheel needs neither: its library has OpenSSL built in ([wheels](#installing-a-wheel-file-you-have)). |
 | A C compiler | `cc`, `clang` or MSVC | The build of the `openssl-sys` crate. |
 
-With a wheel from PyPI, only the first line applies.
+With a wheel from PyPI, only the first line applies: OpenSSL is inside the
+wheel, on every system ([why](../platforms.md#openssl-installed-apart-or-inside)).
 On Debian and Ubuntu that is
 `sudo apt install build-essential pkg-config libssl-dev python3-venv` and
 Rust from <https://rustup.rs>. On macOS, OpenSSL is Homebrew's. What each

@@ -13,7 +13,7 @@ package manager has it ([releases](../releases.md#c)).
 | | Needed | For |
 |---|---|---|
 | Rust | 1.94 or later, with cargo | Building the library. Not needed with a release archive, nor afterwards: a program that uses the library needs no Rust. |
-| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). |
+| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). The macOS and Windows archives of a release carry it; the Linux ones use the system's ([why](../platforms.md#openssl-installed-apart-or-inside)). |
 | A C compiler | `cc`, `gcc`, `clang` or MSVC | Your program, and the build of the `openssl-sys` crate. |
 | pkg-config | On Linux and macOS | The build finds OpenSSL with it; your program can find KMIPKit with it. |
 | make, or CMake 3.21 or later | Optional | `make install`, and building the examples. |

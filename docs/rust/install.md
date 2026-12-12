@@ -27,6 +27,17 @@ sudo apt install build-essential pkg-config libssl-dev
 If the build does not find OpenSSL, see
 [troubleshooting](troubleshooting.md#the-build-does-not-find-openssl).
 
+The program links the system's OpenSSL, which must then be on the machine
+where it runs. To carry OpenSSL inside the program instead, built from
+source, add to its `Cargo.toml`:
+
+```toml
+openssl = { version = "0.10", features = ["vendored"] }
+```
+
+Why each language does what it does:
+[OpenSSL: installed apart, or inside](../platforms.md#openssl-installed-apart-or-inside).
+
 ## From crates.io
 
 The crate is published on [crates.io](https://crates.io/crates/kmipkit),

@@ -490,6 +490,20 @@ downloads what crates.io serves and puts both SHA-256 in its summary. docs.rs bu
 every crate published on crates.io, with the settings of
 `[package.metadata.docs.rs]` in `crates/kmipkit/Cargo.toml`.
 
+**A release from `main` publishes the crates in a second run, started by
+hand.** crates.io's trusted publishing refuses a run that another workflow
+started (`workflow_run`), as a release from `main` is: there the job
+publishes nothing and its summary says to start
+
+```sh
+gh workflow run release.yml --ref main -f package=crates -f publish=true
+```
+
+That run takes `kmipkit` and `kmipkit-probe` as they are tagged: it fails
+if either crate changed since its tag, makes no tag or GitHub release
+again, and publishes what crates.io has not got, after the same approval.
+(Found with 0.4.0, the first release with trusted publishing.)
+
 **How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
 environment when it is set; with crates.io's trusted publishing when it is
 not, as now. The summary says which. The first publish of a crate needs a
