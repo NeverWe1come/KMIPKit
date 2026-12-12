@@ -72,13 +72,14 @@ _CLAIM_SYMBOL = {
     Claim.NO: "❌",
     Claim.NOT_APPLICABLE: "N/A",
     Claim.UNLISTED: "—",
+    Claim.NOT_COVERED: "",
 }
 
 
 def _disagrees(claim: Claim, mark: Mark) -> bool:
     """Whether what was measured is not what the documentation says.
     Something that works and is not documented counts: it is worth a marker."""
-    if mark is Mark.NOTHING:
+    if mark is Mark.NOTHING or claim is Claim.NOT_COVERED:
         return False
     if claim is Claim.YES:
         return mark is not Mark.YES
@@ -450,7 +451,9 @@ def render(run: Run) -> str:
     if claims is not None:
         w(
             "- **Claimed**: what the server's documentation says. ✅ supported, ❌ not "
-            "implemented, N/A not defined in that KMIP version, — not mentioned.\n"
+            "implemented, N/A not defined in that KMIP version, — not mentioned. An empty "
+            "cell: the documentation that was transcribed does not cover that KMIP version or "
+            "that table, and nothing is compared.\n"
         )
     w(
         "- **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, "
@@ -549,7 +552,8 @@ def render(run: Run) -> str:
     if claims is not None:
         w(
             "Rows where the outcome is what the documentation says (not implemented, or not "
-            "mentioned and refused), for the record of what was sent and what came back.\n\n"
+            "mentioned and refused) or the documentation does not cover, for the record of "
+            "what was sent and what came back.\n\n"
         )
     else:
         w("What was sent and what came back.\n\n")

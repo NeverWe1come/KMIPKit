@@ -3,9 +3,11 @@ package io.github.kmipkit.verify;
 import io.github.kmipkit.KmipVersion;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What a server's documentation says it supports, read from a file, so that
@@ -23,7 +25,12 @@ public final class Claims {
         /** Not defined in that KMIP version. */
         NOT_APPLICABLE,
         /** Not mentioned. */
-        UNLISTED
+        UNLISTED,
+        /**
+         * Not covered: the file says nothing of that KMIP version, or has no section for the table.
+         * Nothing is compared.
+         */
+        NOT_COVERED
     }
 
     private record Row(List<Claim> claims, String remark) {}
@@ -32,6 +39,8 @@ public final class Claims {
     private String source = "";
     private final List<KmipVersion> versions = new ArrayList<>();
     private final Map<Area, String> sources = new EnumMap<>(Area.class);
+    /** The tables the file has a section for. */
+    private final Set<Area> tables = EnumSet.noneOf(Area.class);
     private final Map<String, Row> rows = new LinkedHashMap<>();
 
     private Claims() {}
@@ -87,6 +96,7 @@ public final class Claims {
             String key = line.substring(1, line.length() - 1).strip();
             for (Catalogue.Table t : Catalogue.TABLES) {
                 if (t.key().equals(key)) {
+                    tables.add(t.area());
                     return t;
                 }
             }
@@ -176,11 +186,17 @@ public final class Claims {
         return source;
     }
 
-    /** What is claimed about a row in a KMIP version: UNLISTED if the file does not have the row or the version. */
+    /**
+     * What is claimed about a row in a KMIP version: NOT_COVERED if the file does not have the
+     * version or a section for the table, UNLISTED if it has both and not the row.
+     */
     public Claim claim(Area area, String row, KmipVersion version) {
-        Row found = rows.get(key(area, row));
         int index = versions.indexOf(version);
-        return found == null || index < 0 ? Claim.UNLISTED : found.claims.get(index);
+        if (index < 0 || !tables.contains(area)) {
+            return Claim.NOT_COVERED;
+        }
+        Row found = rows.get(key(area, row));
+        return found == null ? Claim.UNLISTED : found.claims.get(index);
     }
 
     /** The remark about a row; empty if there is none. */

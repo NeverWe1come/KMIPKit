@@ -32,6 +32,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- The built-in profile of Utimaco ESKM 8.50.0 and 8.54.9: `Profile.find` with
+  `"utimaco_eskm"`.
 - `ClientOptions.maximumTlsVersion`: the newest TLS offered, to see whether
   a server accepts TLS 1.2.
 - `spec.Pkcs11Function`: the number of each function of PKCS#11 3.0 for

@@ -1189,7 +1189,7 @@ public final class Local {
     }
 
     /** A certificate read from DER: what the checks look at. */
-    public record X509(byte[] der, List<String[]> subject, PublicKey publicKey) {}
+    public record X509(byte[] der, List<String[]> subject, List<String[]> issuer, PublicKey publicKey) {}
 
     /** The long names OpenSSL gives to the attributes of a name. */
     private static String attributeName(String oid) {
@@ -1217,24 +1217,38 @@ public final class Local {
         try {
             List<Der.Node> tbs = Der.parse(der).children().get(0).children();
             int at = tbs.get(0).tag() == 0xA0 ? 1 : 0;
-            Der.Node subject = tbs.get(at + 4);
-            List<String[]> entries = new ArrayList<>();
-            for (Der.Node rdn : subject.children()) {
-                for (Der.Node attribute : rdn.children()) {
-                    List<Der.Node> pair = attribute.children();
-                    entries.add(new String[] {attributeName(pair.get(0).oid()), pair.get(1).text()});
-                }
-            }
-            return new X509(der.clone(), entries, publicKeyFromDer(tbs.get(at + 5).encoded()));
+            return new X509(der.clone(), entriesOf(tbs.get(at + 4)), entriesOf(tbs.get(at + 2)),
+                publicKeyFromDer(tbs.get(at + 5).encoded()));
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             throw failed(e);
         }
     }
 
+    /** The attributes of a name, in order: the long name of each and its value. */
+    private static List<String[]> entriesOf(Der.Node name) {
+        List<String[]> entries = new ArrayList<>();
+        for (Der.Node rdn : name.children()) {
+            for (Der.Node attribute : rdn.children()) {
+                List<Der.Node> pair = attribute.children();
+                entries.add(new String[] {attributeName(pair.get(0).oid()), pair.get(1).text()});
+            }
+        }
+        return entries;
+    }
+
     /** The subject of a certificate as the Rust verifier prints it: [countryName = "ES", commonName = "..."]. */
     public static String subject(X509 certificate) {
+        return printed(certificate.subject());
+    }
+
+    /** The issuer of a certificate, written the same way. */
+    public static String issuer(X509 certificate) {
+        return printed(certificate.issuer());
+    }
+
+    private static String printed(List<String[]> name) {
         List<String> parts = new ArrayList<>();
-        for (String[] entry : certificate.subject()) {
+        for (String[] entry : name) {
             parts.add(entry[0] + " = \"" + entry[1] + "\"");
         }
         return "[" + String.join(", ", parts) + "]";

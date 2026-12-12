@@ -19,7 +19,7 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
-use super::operations::self_signed;
+use super::operations::issued;
 use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 use crate::local;
@@ -416,7 +416,7 @@ impl Fixture {
             Fixture::ReplacementKey => "Create (AES-256); Activate; Re-key",
             Fixture::EcPrivateKey => "Create Key Pair (EC, P-256)",
             Fixture::Certificate => "Register (Certificate, X.509, self-signed here)",
-            Fixture::IssuedCertificate => "Create Key Pair (RSA-2048); Certify (self-signed)",
+            Fixture::IssuedCertificate => "Certify (a certificate the server issues)",
             Fixture::OpaqueObject => "Register (Opaque Object)",
         }
     }
@@ -468,7 +468,7 @@ impl Fixture {
                     Vec::new(),
                 )
             }
-            Fixture::IssuedCertificate => Ok(self_signed(s, CERTIFICATE_NAME)?.0),
+            Fixture::IssuedCertificate => issued(s, CERTIFICATE_NAME),
             Fixture::OpaqueObject => kit::register(
                 s,
                 ManagedObject::OpaqueObject(OpaqueObject {

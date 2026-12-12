@@ -560,6 +560,22 @@ func localSubject(certificate x509) string {
 	return C.GoString(text)
 }
 
+// localIssuer is the issuer of a certificate, written the same way.
+func localIssuer(certificate x509) string {
+	text := C.lc_issuer(certificate)
+	if text == nil {
+		return "[]"
+	}
+	defer C.free(unsafe.Pointer(text))
+	return C.GoString(text)
+}
+
+// localSamePublicKey reports whether the public key of certificate is that
+// of key.
+func localSamePublicKey(certificate x509, key pkey) bool {
+	return C.lc_same_public_key(certificate, key) == 1
+}
+
 // localX509Verify reports whether certificate is signed by key.
 func localX509Verify(certificate x509, key pkey) bool {
 	return C.lc_x509_verify(certificate, key) == 1

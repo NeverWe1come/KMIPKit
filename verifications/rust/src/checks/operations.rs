@@ -4,7 +4,8 @@
 
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{
-    Attribute, CryptographicParameters, Link, Name, RevocationReason, UsageLimits,
+    ApplicationSpecificInformation, Attribute, CryptographicParameters, Link, Name,
+    RevocationReason, UsageLimits,
 };
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
@@ -454,25 +455,31 @@ fn life_cycle(s: &mut Session) {
         OP,
         "Locate",
         "Maximum Items and Offset Items",
-        "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2",
+        "Create three keys with one Application Specific Information; Locate (the attribute) with Maximum Items 2, then Offset Items 2",
         |s| {
-            let group = s.name();
+            // What marks the three keys is an attribute a client makes up
+            // and every version has. An Object Group, which this used, is
+            // on some servers a group somebody has to create first.
+            let group = ApplicationSpecificInformation {
+                namespace: s.name(),
+                data: Some("paging".into()),
+            };
             let mut ids = Vec::new();
             for _ in 0..3 {
                 let id = s
                     .go("Create", |c| {
                         c.create_aes_key(128)
                             .usage(cipher_usage())
-                            .attribute(Attribute::ObjectGroup(group.clone()))
+                            .attribute(Attribute::ApplicationSpecificInformation(group.clone()))
                     })?
                     .unique_identifier;
                 s.track(&id);
                 ids.push(id);
             }
-            let by_group = || Attribute::ObjectGroup(group.clone());
+            let by_group = || Attribute::ApplicationSpecificInformation(group.clone());
             let all = s.go("Locate", |c| c.locate().attribute(by_group()))?;
             ensure(all.unique_identifiers.len() == 3, || {
-                format!("Locate (Object Group) found {} of 3", all.unique_identifiers.len())
+                format!("Locate (the attribute) found {} of 3", all.unique_identifiers.len())
             })?;
             let first = s.go("Locate", |c| c.locate().attribute(by_group()).maximum_items(2))?;
             ensure(first.unique_identifiers.len() == 2, || {
@@ -1666,6 +1673,41 @@ pub fn self_signed(
     Ok((certificate, private, public))
 }
 
+/// A certificate the server issued, for a check that needs one and does not
+/// care how it was asked for: [`self_signed`], and if the server refuses to
+/// certify a public key from attributes, a PKCS#10 request made here, which
+/// the server signs with an authority of its own.
+pub fn issued(s: &mut Session, common_name: &str) -> Checked<Identifier> {
+    match self_signed(s, common_name) {
+        Ok((certificate, _private, _public)) => Ok(certificate),
+        Err(Fail(Outcome::Refused { .. })) => {
+            let certificate = certify_request(s, common_name)?;
+            s.note(
+                "the server did not certify a public key from attributes: the certificate \
+                 is of a PKCS#10 request, signed by an authority of the server",
+            );
+            Ok(certificate)
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// *Certify* of a PKCS#10 request made here, with nothing else: the server
+/// chooses who signs. The certificate.
+fn certify_request(s: &mut Session, common_name: &str) -> Checked<Identifier> {
+    let request = local::ok(local::certificate_request(local::rsa(), common_name))?;
+    let certified = s.go("Certify a certificate request", |c| {
+        c.certify("").with(|r| {
+            r.unique_identifier = None;
+            r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
+            r.certificate_request_value = Some(request);
+        })
+    });
+    let certificate = certifying(s, certified)?.unique_identifier;
+    s.track(&certificate);
+    Ok(certificate)
+}
+
 /// What a refusal of Certify or Re-certify often means: the server signs
 /// with a certificate authority of its own, and has none, or the user may
 /// not use it.
@@ -1790,14 +1832,50 @@ fn certificates(s: &mut Session) {
 
     s.check(
         OP,
-        "Re-certify",
-        "a self-signed certificate",
-        "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
+        "Certify",
+        "a PKCS#10 certificate request, signed by an authority of the server",
+        "Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject and the public key are those of the request",
         |s| {
             let common_name = s.name();
-            let (certificate, _private, _public) = self_signed(s, &common_name)?;
+            let certificate = certify_request(s, &common_name)?;
+            expect_certificate(s, &certificate, &common_name)?;
+            let ManagedObject::Certificate(issued) = kit::get(s, &certificate)? else {
+                return Err(Fail::wrong("Get did not return a certificate"));
+            };
+            let issued = local::ok(openssl::x509::X509::from_der(&issued.certificate_value))?;
+            let key = local::ok(issued.public_key())?;
+            s.note(format!("issuer: {:?}", issued.issuer_name()));
+            ensure(key.public_eq(local::rsa()), || {
+                "the certificate does not have the public key of the request".into()
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Re-certify",
+        "a certificate the server issued",
+        "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get Attributes (Link)",
+        |s| {
+            let common_name = s.name();
+            let certificate = issued(s, &common_name)?;
             let _ = kit::activate(s, &certificate);
-            let renewed = s.go("Re-certify", |c| c.re_certify(&certificate));
+            let mut renewed = s.go("Re-certify", |c| c.re_certify(&certificate));
+            // A server that does not keep the request a certificate came
+            // from has nothing to renew it with: the request goes again.
+            if matches!(renewed, Err(Fail(Outcome::Refused { .. }))) {
+                let request = local::ok(local::certificate_request(local::rsa(), &common_name))?;
+                let again = s.go("Re-certify with a certificate request", |c| {
+                    c.re_certify(&certificate).with(|r| {
+                        r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
+                        r.certificate_request_value = Some(request);
+                    })
+                });
+                if again.is_ok() {
+                    s.note("the server renews the certificate with its request sent again");
+                    renewed = again;
+                }
+            }
             let renewed = certifying(s, renewed)?.unique_identifier;
             s.track(&renewed);
             ensure(renewed != certificate, || {
@@ -1843,10 +1921,10 @@ fn certificates(s: &mut Session) {
         OP,
         "Validate",
         "a certificate on the server",
-        "Certify (self-signed); Validate (Unique Identifier)",
+        "Certify; Validate (Unique Identifier)",
         |s| {
             let common_name = s.name();
-            let (certificate, _private, _public) = self_signed(s, &common_name)?;
+            let certificate = issued(s, &common_name)?;
             let answer = s.go("Validate", |c| {
                 c.validate()
                     .with(|request| request.unique_identifiers = vec![certificate.clone()])
@@ -1856,7 +1934,7 @@ fn certificates(s: &mut Session) {
                 answer.validity_indicator == ValidityIndicator::Valid,
                 || {
                     format!(
-                        "a valid self-signed certificate is {}",
+                        "a certificate the server issued is {}",
                         answer.validity_indicator
                     )
                 },
@@ -1911,12 +1989,34 @@ fn split_keys(s: &mut Session) {
         );
         if method == SplitKeyMethod::Xor {
             s.check(
+                OP,
+                "Create Split Key",
+                "an existing key, XOR",
+                "Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, XOR); Get Attributes of each part (Object Type)",
+                |s| {
+                    let original = kit::create_aes(s, 256, cipher_usage())?;
+                    let ids = create_split_key(s, method, parts, threshold, Some(&original))?;
+                    ensure(ids.len() == parts as usize, || {
+                        format!("the server returned {} identifiers for {parts} parts", ids.len())
+                    })?;
+                    for (index, id) in ids.iter().enumerate() {
+                        let found = kit::attribute(s, id, Tag::ObjectType)?;
+                        ensure(
+                            found == Some(Attribute::ObjectType(ObjectType::SplitKey.into())),
+                            || format!("the Object Type of part {} is {found:?}", index + 1),
+                        )?;
+                    }
+                    Ok(())
+                },
+            );
+            s.check(
                 Area::ObjectType,
                 "Split Key",
                 "Get a part that Create Split Key made",
-                "Create Split Key (3 parts, XOR, AES-256); Get each part",
+                "Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
                 |s| {
-                    let ids = create_split_key(s, method, parts, threshold, None)?;
+                    let original = kit::create_aes(s, 256, cipher_usage())?;
+                    let ids = create_split_key(s, method, parts, threshold, Some(&original))?;
                     for (index, id) in ids.iter().enumerate() {
                         let object = kit::get(s, id)?;
                         let ManagedObject::SplitKey(split) = &object else {
@@ -1981,7 +2081,8 @@ fn create_split_key(
     threshold: i32,
     of: Option<&Identifier>,
 ) -> Checked<Vec<Identifier>> {
-    let name = s.name();
+    // No Name: it would be one Name on every part, which a server may
+    // refuse as not unique.
     let created = s.go("Create Split Key", |c| {
         let call = c
             .create_split_key(parts, threshold, method)
@@ -1989,8 +2090,7 @@ fn create_split_key(
                 CryptographicAlgorithm::Aes.into(),
             ))
             .attribute(Attribute::CryptographicLength(256))
-            .attribute(Attribute::CryptographicUsageMask(cipher_usage()))
-            .name(name);
+            .attribute(Attribute::CryptographicUsageMask(cipher_usage()));
         match of {
             Some(id) => call.of(id),
             None => call,
@@ -2183,7 +2283,7 @@ fn unsupported(s: &mut Session) {
         OP,
         "Get Usage Allocation",
         "a key with Usage Limits",
-        "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)",
+        "Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)",
         |s| {
             let id = s
                 .go("Create", |c| {
@@ -2197,6 +2297,9 @@ fn unsupported(s: &mut Session) {
                 })?
                 .unique_identifier;
             s.track(&id);
+            // An allocation is of the use of the key, and a key is used
+            // once it is Active: a server may refuse it before.
+            kit::activate(s, &id)?;
             s.go("Get Usage Allocation", |c| c.get_usage_allocation(&id, 10))
                 .map(|_| ())
         },

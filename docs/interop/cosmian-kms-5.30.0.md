@@ -6,9 +6,9 @@
 | When | 2026-12-07 to 2026-12-11 |
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
-| Checks | 583 in each of the six configurations: 3498 |
-| Pass | 2461: 1714 with the library as it is by default, and 747 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
-| Do not pass | 1037. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
+| Checks | 585 in each of the six configurations: 3510 |
+| Pass | 2467: 1718 with the library as it is by default, and 749 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
+| Do not pass | 1043. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
 | Defects of the library found | None that contradicts the standard |
 
 | Document | What it is |
@@ -29,7 +29,7 @@ What this says about the library, and what it does not:
   come close to those of TTLV. The
   server's [profile](#its-profile) sets that and the rest it needs.
 - XML has not met a real server. KMIP 3.0 has:
-  [Utimaco ESKM](utimaco-eskm-8.50.0.md).
+  [Utimaco ESKM](utimaco-eskm-8.54.9.md).
 - It is one server, one version, one configuration. Another server is
   another report.
 
@@ -75,19 +75,19 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 583 | 405 | 3 | 65 | 0 | 48 | 62 | 0 |
-| 2.0 TTLV/HTTPS | 583 | 405 | 3 | 65 | 0 | 48 | 62 | 0 |
-| 2.0 JSON/HTTPS | 583 | 39 | 365 | 66 | 2 | 49 | 62 | 0 |
-| 2.1 TTLV/TLS | 583 | 412 | 3 | 74 | 0 | 57 | 37 | 0 |
-| 2.1 TTLV/HTTPS | 583 | 412 | 3 | 74 | 0 | 57 | 37 | 0 |
-| 2.1 JSON/HTTPS | 583 | 41 | 370 | 75 | 2 | 58 | 37 | 0 |
-| **Total** | 3498 | 1714 | 747 | 419 | 4 | 317 | 297 | 0 |
+| 2.0 TTLV/TLS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
+| 2.0 TTLV/HTTPS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
+| 2.0 JSON/HTTPS | 585 | 39 | 366 | 67 | 2 | 49 | 62 | 0 |
+| 2.1 TTLV/TLS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
+| 2.1 TTLV/HTTPS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
+| 2.1 JSON/HTTPS | 585 | 41 | 371 | 76 | 2 | 58 | 37 | 0 |
+| **Total** | 3510 | 1718 | 749 | 425 | 4 | 317 | 297 | 0 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
 ### How to read the tables
 
-- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned.
+- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned. An empty cell: the documentation that was transcribed does not cover that KMIP version or that table, and nothing is compared.
 - **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did not; N/A KMIPKit does not send it in that version because the standard does not define it there; · nothing was tried. When the transports disagree the cell lists them.
 - **Passed**: checks passed / checks run for that version, over every transport; in brackets, how many of them only the flexible way.
 - **≠**: what was measured is not what is claimed (or works without being documented). Every ≠, 🔧 and ⚠️ is explained in the detail list at the end.
@@ -103,13 +103,13 @@ Claims from: README, "Operations by KMIP Version".
 | Adjust Attribute | — | — | ❌ | ❌ | 0/3 | 0/3 |  |
 | Archive | ❌ | ❌ | ❌ | ❌ | 0/3 | 0/3 |  |
 | Cancel | ❌ | ❌ | ❌ | ❌ | 0/3 | 0/3 |  |
-| Certify | ✅ | ✅ | ⚠️ | ⚠️ | 6/9 (2 🔧) | 6/9 (2 🔧) | ≠ |
+| Certify | ✅ | ✅ | ⚠️ | ⚠️ | 6/12 (2 🔧) | 6/12 (2 🔧) | ≠ |
 | Check | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Create | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Create Credential | — | — | N/A | N/A | – | – |  |
 | Create Group | — | — | N/A | N/A | – | – |  |
 | Create Key Pair | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Create Split Key | ✅ | ✅ | ⚠️ | ⚠️ | 3/12 (1 🔧) | 3/12 (1 🔧) | ≠ |
+| Create Split Key | ✅ | ✅ | ⚠️ | ⚠️ | 6/15 (2 🔧) | 6/15 (2 🔧) | ≠ |
 | Create User | — | — | N/A | N/A | – | – |  |
 | Deactivate | — | — | N/A | N/A | – | – |  |
 | Decapsulate | — | — | N/A | N/A | – | – |  |
@@ -189,9 +189,9 @@ Claims from: `messages.md`, "Batch semantics".
 
 | Connection | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 | |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| TLS 1.2 | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| TLS 1.3 | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| IPv6 | — | — | · | · | – | – |  |
+| TLS 1.2 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| TLS 1.3 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| IPv6 |  |  | · | · | – | – |  |
 
 ## 4. Managed objects
 
@@ -582,11 +582,11 @@ Claims from: README, "Attributes".
 
 | Rule | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 | |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| Query Operations: only operations of the version | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| Query Objects: only object types of the version | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| Get Attributes: every attribute as the version defines it | — | — | 🔧 | 🔧 | 3/3 (3 🔧) | 3/3 (3 🔧) | ≠ |
-| Links: Link (2.0, 2.1), an attribute for each type (3.0) | — | — | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Groups: Object Group (2.0, 2.1), Group Link (3.0) | — | — | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Unique Identifier: a Name Reference (3.0) | — | — | N/A | N/A | – | – |  |
+| Query Operations: only operations of the version |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| Query Objects: only object types of the version |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| Get Attributes: every attribute as the version defines it |  |  | 🔧 | 🔧 | 3/3 (3 🔧) | 3/3 (3 🔧) |  |
+| Links: Link (2.0, 2.1), an attribute for each type (3.0) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
+| Groups: Object Group (2.0, 2.1), Group Link (3.0) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
+| Unique Identifier: a Name Reference (3.0) |  |  | N/A | N/A | – | – |  |
 
 <!-- End of the tables of the report. -->

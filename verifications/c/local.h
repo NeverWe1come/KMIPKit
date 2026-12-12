@@ -125,5 +125,9 @@ X509 *local_x509_from_der(session *s, kmip_bytes der);
 /* The subject of a certificate as the Rust verifier prints it:
  * [countryName = "ES", commonName = "..."]. Kept by the session. */
 const char *local_subject(session *s, X509 *certificate);
+/* The issuer, written the same way. Kept by the session. */
+const char *local_issuer(session *s, X509 *certificate);
+/* Whether the public key of the certificate is that of `key`. */
+bool local_same_public_key(X509 *certificate, EVP_PKEY *key);
 
 #endif /* KMIPKIT_VERIFY_LOCAL_H */

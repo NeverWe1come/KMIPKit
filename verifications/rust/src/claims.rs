@@ -2,7 +2,7 @@
 //! the report can compare it with what the checks measure. The format is
 //! described at the top of `verifications/claims/cosmian-kms-5.30.0.claims`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kmipkit::Version;
 
@@ -20,6 +20,9 @@ pub enum Claim {
     NotApplicable,
     /// Not mentioned.
     Unlisted,
+    /// Not covered: the file says nothing of that KMIP version, or has no
+    /// section for the table. Nothing is compared.
+    NotCovered,
 }
 
 /// The claims about one row.
@@ -40,6 +43,8 @@ pub struct Claims {
     /// The KMIP versions they tell apart.
     pub versions: Vec<Version>,
     sources: BTreeMap<Area, String>,
+    /// The tables the file has a section for.
+    tables: BTreeSet<Area>,
     rows: BTreeMap<(Area, String), Row>,
 }
 
@@ -62,7 +67,9 @@ impl Claims {
             }
             if let Some(key) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 let found = TABLES.iter().find(|t| t.key == key);
-                table = Some(found.ok_or_else(|| wrong(format!("no table is called {key}")))?);
+                let found = found.ok_or_else(|| wrong(format!("no table is called {key}")))?;
+                claims.tables.insert(found.area);
+                table = Some(found);
                 continue;
             }
             if let Some((name, rest)) = line.split_once(" = ") {
@@ -119,13 +126,19 @@ impl Claims {
         Ok(claims)
     }
 
-    /// What is claimed about a row in a KMIP version: [`Claim::Unlisted`]
-    /// if the file does not have the row or the version.
+    /// What is claimed about a row in a KMIP version: [`Claim::NotCovered`]
+    /// if the file does not have the version or a section for the table,
+    /// [`Claim::Unlisted`] if it has both and not the row.
     pub fn claim(&self, area: Area, row: &str, version: Version) -> Claim {
-        let column = self.versions.iter().position(|v| *v == version);
-        match (self.rows.get(&(area, row.to_string())), column) {
-            (Some(row), Some(column)) => row.claims[column],
-            _ => Claim::Unlisted,
+        let Some(column) = self.versions.iter().position(|v| *v == version) else {
+            return Claim::NotCovered;
+        };
+        if !self.tables.contains(&area) {
+            return Claim::NotCovered;
+        }
+        match self.rows.get(&(area, row.to_string())) {
+            Some(row) => row.claims[column],
+            None => Claim::Unlisted,
         }
     }
 
@@ -162,22 +175,32 @@ mod tests {
         assert_eq!(claim("Get Constraints", Version::V2_1), Claim::Yes);
         // A row the file does not have, and a version it does not cover.
         assert_eq!(claim("Adjust Attribute", Version::V2_1), Claim::Unlisted);
-        assert_eq!(claim("Activate", Version::V3_0), Claim::Unlisted);
+        assert_eq!(claim("Activate", Version::V3_0), Claim::NotCovered);
+        // A table the file has no section for.
+        assert_eq!(
+            claims.claim(Area::Connection, "TLS 1.2", Version::V2_1),
+            Claim::NotCovered
+        );
         assert!(claims.source_of(Area::Operation).is_some());
         assert!(!claims.remark(Area::ObjectType, "Opaque Object").is_empty());
     }
 
     #[test]
     fn the_eskm_claims_are_read() {
-        let text = include_str!("../../claims/utimaco-eskm-8.50.0.claims");
+        let text = include_str!("../../claims/utimaco-eskm-8.54.9.claims");
         let claims = Claims::parse(text).expect("the file is well formed");
-        assert_eq!(claims.product, "Utimaco ESKM 8.50.0");
+        assert_eq!(claims.product, "Utimaco ESKM 8.54.9");
         let claim = |row, version| claims.claim(Area::Operation, row, version);
         assert_eq!(claim("Certify", Version::V2_1), Claim::Yes);
         assert_eq!(claim("Ping", Version::V2_0), Claim::NotApplicable);
-        // The guide does not mention it, and details nothing of KMIP 3.0.
+        // The guide does not mention it.
         assert_eq!(claim("Login", Version::V2_1), Claim::Unlisted);
-        assert_eq!(claim("Certify", Version::V3_0), Claim::Unlisted);
+        // It says nothing of KMIP 3.0, and has no table of key formats.
+        assert_eq!(claim("Certify", Version::V3_0), Claim::NotCovered);
+        assert_eq!(
+            claims.claim(Area::KeyFormat, "Symmetric Key: Raw", Version::V2_1),
+            Claim::NotCovered
+        );
         assert_eq!(
             claims.claim(Area::Attribute, "Rotate Name", Version::V2_1),
             Claim::Unlisted

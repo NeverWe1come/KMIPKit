@@ -745,6 +745,11 @@ outcome set_aside(session *s)
     return aside;
 }
 
+void drop_aside(outcome aside)
+{
+    outcome_free(&aside);
+}
+
 bool fail_again(session *s, outcome aside)
 {
     if (aside.kind != OUTCOME_PASS) {

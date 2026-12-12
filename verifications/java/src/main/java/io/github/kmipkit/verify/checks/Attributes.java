@@ -421,7 +421,7 @@ public final class Attributes {
         /** A registered X.509 certificate. */
         CERTIFICATE("Register (Certificate, X.509, self-signed here)"),
         /** A certificate the server issued with Certify. */
-        ISSUED_CERTIFICATE("Create Key Pair (RSA-2048); Certify (self-signed)"),
+        ISSUED_CERTIFICATE("Certify (a certificate the server issues)"),
         /** A registered opaque object. */
         OPAQUE_OBJECT("Register (Opaque Object)");
 
@@ -467,7 +467,7 @@ public final class Attributes {
                     return Kit.register(s, certificate, null);
                 }
                 case ISSUED_CERTIFICATE:
-                    return Operations.selfSigned(s, CERTIFICATE_NAME).certificate();
+                    return Operations.issued(s, CERTIFICATE_NAME);
                 case OPAQUE_OBJECT: {
                     Item opaque = Item.structure(Tag.OPAQUE_OBJECT,
                         Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),

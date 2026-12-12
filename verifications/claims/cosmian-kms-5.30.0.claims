@@ -22,7 +22,9 @@
 # its claims; a row is "Name = claim claim", one claim per version (or one
 # for all of them): yes, no, n/a (not defined in that KMIP version) or -
 # (not mentioned). A remark shown under the table may follow after " | ".
-# Rows that are not here count as not mentioned.
+# Rows that are not here count as not mentioned. A table with no section
+# here, and a KMIP version that "versions:" does not name, are not covered:
+# the report leaves their claims empty and compares nothing.
 
 product: Cosmian KMS 5.30.0
 source: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms> at tag `5.30.0`, read on 2026-12-07

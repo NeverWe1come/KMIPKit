@@ -718,11 +718,29 @@ _LONG_NAMES = {
 }
 
 
+def same_public_key(certificate_: x509.Certificate, key: PrivateKey) -> bool:
+    """Whether the public key of a certificate is that of `key`."""
+    spki = serialization.PublicFormat.SubjectPublicKeyInfo
+    der = serialization.Encoding.DER
+    ours: bytes = key.public_key().public_bytes(der, spki)
+    theirs: bytes = certificate_.public_key().public_bytes(der, spki)
+    return ours == theirs
+
+
 def subject_of(certificate_: x509.Certificate) -> str:
     """The subject of a certificate as the Rust verifier prints it:
     [countryName = "ES", commonName = "..."]."""
+    return _name_of(certificate_.subject)
+
+
+def issuer_of(certificate_: x509.Certificate) -> str:
+    """The issuer of a certificate, written the same way."""
+    return _name_of(certificate_.issuer)
+
+
+def _name_of(name: x509.Name) -> str:
     parts = []
-    for attribute in certificate_.subject:
+    for attribute in name:
         field = _LONG_NAMES.get(attribute.oid, attribute.oid.dotted_string)
         value = attribute.value if isinstance(attribute.value, str) else ""
         parts.append(f'{field} = "{value}"')

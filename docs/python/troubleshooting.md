@@ -348,7 +348,8 @@ second refuses the request; when its message sounds like it, the hint says
 which setting writes the other form and which profiles the library has:
 `mask_names = MaskNames.NUMBER` in `Options` or `Call` writes their numbers
 instead ... its profile (`Options.profile`) sets everything it needs:
-`Profile.find("Cosmian KMS", "5.30.0")`. `Client.detect_profile` asks the
+`Profile.find("Cosmian KMS", "5.30.0")`, `Profile.find("Utimaco ESKM",
+"8.54.9")`. `Client.detect_profile` asks the
 server which product it is and names the profile there is for it, built in
 or loaded .... A request refused as malformed in JSON or XML, on a
 connection without a profile, when nothing more precise is known, has a

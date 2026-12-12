@@ -126,8 +126,44 @@ pub static COSMIAN_KMS: Table = Table {
     ],
 };
 
+/// Utimaco ESKM at `version` (`"8.50.0"`): how a connection talks to it.
+///
+/// Prepared for 8.50.0, 8.54.9; any other version is [`Error::UnknownVersion`], and
+/// one not written `major.minor.patch` [`Error::InvalidVersion`].
+/// From `profiles/utimaco-eskm/profile.yaml`; measured: kmipkit-probe 0.1.0, run 2b4e31bf of 2026-12-11: TTLV/TLS (KMIP 3.0, 2.1, 2.0); its report lists every request; given by hand: the product (Utimaco ESKM), its version (8.54.9), its vendor (Utimaco).
+///
+/// What it sets:
+///
+/// - `unreadable_attributes`: `UnreadableAttributes::Keep` (since 8.50.0). A response is read without the attributes that cannot be read, which are kept, as they arrived, in its unread_attributes field, instead of failing.
+pub fn utimaco_eskm(version: &str) -> Result<Profile, Error> {
+    UTIMACO_ESKM.at(version)
+}
+
+/// The table of [`utimaco_eskm`].
+pub static UTIMACO_ESKM: Table = Table {
+    product: "Utimaco ESKM",
+    name: "utimaco_eskm",
+    vendor: None,
+    versions: &[ProductVersion::new(8, 50, 0), ProductVersion::new(8, 54, 9)],
+    identifies: None,
+    source: "kmipkit-probe 0.1.0, run 2b4e31bf of 2026-12-11: TTLV/TLS (KMIP 3.0, 2.1, 2.0); its report lists every request; given by hand: the product (Utimaco ESKM), its version (8.54.9), its vendor (Utimaco)",
+    built_in: true,
+    entries: &[Entry {
+        setting: Setting::UnreadableAttributes(UnreadableAttributes::Keep),
+        since: ProductVersion::new(8, 50, 0),
+        until: None,
+        note: Note {
+            date: "2026-12-11",
+            change: "A response is read without the attributes that cannot be read, which are kept, as they arrived, in its unread_attributes field, instead of failing.",
+            reason: "The server answers Get Attributes with attributes that are not as KMIP defines them: TTLV/TLS 2.1: not read (#8: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Object Class) (Object Class does not exist in KMIP 2.1)); read with keep (#9); TTLV/TLS 2.0: not read (#10: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Object Class) (Object Class does not exist in KMIP 2.0)); read with keep (#11).",
+            standard: "An attribute has the type KMIP defines for it in the version of the message (KMIP 2.1 §4, Attributes), and nothing says what a client does with a response that has one otherwise: failing stays the default.",
+            tested: "kmipkit-probe 0.1.0, run 2b4e31bf of 2026-12-11: requests #7, #8, #9, #10, #11 of its report",
+        },
+    }],
+};
+
 /// Every profile this library was built with.
-pub static ALL: [&Table; 1] = [&COSMIAN_KMS];
+pub static ALL: [&Table; 2] = [&COSMIAN_KMS, &UTIMACO_ESKM];
 
 /// The vendor tables a profile may name (`vendor:`), by the name of their directory in `vendors/`.
 #[allow(dead_code)]

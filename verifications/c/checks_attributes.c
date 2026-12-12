@@ -685,7 +685,7 @@ static const char *fixture_sent(fixture f)
     case CERTIFICATE:
         return "Register (Certificate, X.509, self-signed here)";
     case ISSUED_CERTIFICATE:
-        return "Create Key Pair (RSA-2048); Certify (self-signed)";
+        return "Certify (a certificate the server issues)";
     case OPAQUE_OBJECT:
         return "Register (Opaque Object)";
     }
@@ -763,8 +763,7 @@ static bool fixture_make(session *s, fixture f, const char **id)
         return kit_register(s, certificate, NULL, id);
     }
     case ISSUED_CERTIFICATE: {
-        const char *private_id = NULL, *public_id = NULL;
-        return self_signed(s, CERTIFICATE_NAME, id, &private_id, &public_id);
+        return issued(s, CERTIFICATE_NAME, id);
     }
     case OPAQUE_OBJECT: {
         kmip_bytes data = kit_bytes(s, 95, 64);

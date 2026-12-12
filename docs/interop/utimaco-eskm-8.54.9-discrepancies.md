@@ -1,63 +1,72 @@
-# Utimaco ESKM 8.50.0: discrepancies
+# Utimaco ESKM 8.54.9: discrepancies
 
-Analysis of the results in [`utimaco-eskm-8.50.0-results.md`](utimaco-eskm-8.50.0-results.md),
+Analysis of the results in [`utimaco-eskm-8.54.9-results.md`](utimaco-eskm-8.54.9-results.md),
 which `kmipkit-verify` (`verifications/rust`) generates.
 
-- Server: Utimaco Enterprise Secure Key Manager 8.50.0, the virtual appliance
+- Server: Utimaco Enterprise Secure Key Manager 8.54.9, the virtual appliance
   (vESKM) on Hyper-V with a trial licence, KMIP on port 5696 (TTLV over TLS,
   mutual TLS). The server answers *Query* with the vendor identification
   `Utimaco Inc.` and no server name or version, which is why the report is
-  titled "KMIP server".
+  titled "KMIP server". The same appliance was first measured as 8.50.0, on
+  2026-12-11 ([what changed](#from-8500-to-8549)).
 - Configuration: a local certificate authority signs the server's and the
-  client's certificates; client certificate authentication; one user, with
-  every KMIP permission of its group turned on (several are off as the
-  appliance comes). The server refuses some algorithms as not FIPS approved.
-- Client: KMIPKit 0.3.0, the verifications at commit `a3973f4`, KMIP 2.0, 2.1
-  and 3.0, run on 2026-12-11.
-- Claims: the published report compares none. The vendor's guide has since
-  been transcribed
-  ([`utimaco-eskm-8.50.0.claims`](../../verifications/claims/utimaco-eskm-8.50.0.claims),
-  from the User Guide of 8.54), and
-  [what it documents is compared below](#against-what-the-server-documents);
-  the next run of the server will have it in the tables.
+  client's certificates, and is the one chosen for *Certify* and
+  *Re-certify*; client certificate authentication; one user, with every KMIP
+  permission of its group turned on, also on the group of objects
+  `kmipkit-interop-group`, created for the run. The server refuses some
+  algorithms as not FIPS approved.
+- Client: KMIPKit 0.3.0 and what is unreleased after it, KMIP 2.0, 2.1 and
+  3.0, run on 2026-12-12.
+- Claims:
+  [`utimaco-eskm-8.54.9.claims`](../../verifications/claims/utimaco-eskm-8.54.9.claims),
+  transcribed from the vendor's User Guide of 8.54. It covers KMIP 2.0 and
+  2.1, and the operations, managed objects and attributes: the guide details
+  nothing of 3.0 and has no tables of formats or algorithms.
 - Standards: the OASIS *KMIP Specification* 2.0, 2.1 and 3.0 in `KMIP-Docs/`.
 
 "Verified" means a check of the suite showed it. "`kmipkit-probe`" means the
 probe's report has the requests. "By hand" means a request
 made apart from the suite showed it, with the library's Python package; what
 was sent is described. "Not analysed" means the report has the failure and
-nobody has yet decided whose it is.
+nobody has yet decided whose it is. What was measured by hand on 8.50.0 (E4,
+E5, E9) was not measured again on 8.54.9.
 
 ## Headline
 
-575 checks in each of three configurations (1725 in total), each tried the
+582 checks in each of three configurations (1746 in total), each tried the
 standard way and, if that does not pass, the flexible way.
 
 | | TTLV/TLS |
 |---|---:|
-| KMIP 2.0 | 339 |
-| KMIP 2.1 | 360 |
-| KMIP 3.0 | 358 |
+| KMIP 2.0 | 364 |
+| KMIP 2.1 | 386 |
+| KMIP 3.0 | 381 |
 
 No check passes only the flexible way. Most of what does not pass is what
 this server does not offer and refuses cleanly: algorithms that are not FIPS
 approved, Curve25519 and Curve448, post-quantum algorithms, HKDF and the NIST
 800-108 derivations, PGP keys, PKCS#11, XML and JSON. The rest is below.
 
+- **Of what the vendor documents as supported, 178 of 206 pass with every
+  check** ([below](#against-what-the-server-documents)): 106 operations,
+  objects, attributes and others, in each of KMIP 2.0 and 2.1. Each of the
+  other 28, in 14 rows, has its reason.
 - **This is the first real server that speaks KMIP 3.0 to the library.** The
-  library needed no change. The verifications did: five defects of theirs
-  were found and fixed ([below](#what-the-run-found-in-the-verifications)).
+  library needed no change. The verifications did
+  ([below](#what-the-runs-found-in-the-verifications)).
 - **One setting is needed, and only in 2.x:** `UnreadableAttributes::Keep`
-  (E2). `kmipkit-probe` 0.1.0 measured it; the report of the verification
-  does not show it, because the verification reads a full *Get Attributes*
-  with that setting already on.
+  (E2). `kmipkit-probe` measured it on both versions, and it is the built-in
+  profile `utimaco_eskm`; the report of the verification does not show it,
+  because the verification reads a full *Get Attributes* with that setting
+  already on.
 - **No defect of the library that contradicts the standard was found.** The
   six "library error" of the report are the library refusing the answer of
-  E1.
+  E1. The three "transport error" are the server refusing TLS 1.3, which it
+  does not document.
 - **What only KMIP 3.0 has is mostly not measured.** *Deactivate*,
   *Obliterate*, *Create User*, *Create Group* and *Create Credential* answer
-  *Permission Denied* to the user of the run. Over 3.0 the library's `retire`
-  sends *Deactivate*, so it needs that permission.
+  *Permission Denied* to the user of the run, and the console has no
+  permission for them. Over 3.0 the library's `retire` sends *Deactivate*.
 - The same verification in C, Java, Python and Go gives the same outcome for
   every check.
 
@@ -103,6 +112,9 @@ only 2.1 and 2.0. The server answers the three, which is right. The check was
 corrected in commit `a3973f4`.
 
 ## E4. RSA key wrapping is always PKCS#1 v1.5
+
+Measured on 8.50.0. On 8.54.9 the server refuses to wrap with an RSA key at
+all ([above](#from-8500-to-8549)).
 
 *Get* with a *Key Wrapping Specification* (Wrapping Method Encrypt, an RSA
 public key, Encoding Option No Encoding) was sent with five sets of
@@ -174,92 +186,88 @@ The verifications registered their public keys as PKCS#8 and now use X.509.
 
 The aim is that everything the ESKM documents as supported in KMIP 2.0 and
 2.1 passes, and that what does not has a reason written here. The guide
-(the User Guide of 8.54: tables 43, 165 and 166) was transcribed on
-2026-12-12 and compared with the report of 2026-12-11. It documents 99 rows
-of the report as supported in each of 2.0 and 2.1 (operations, managed
-objects, attributes): 198 claims. 143 are measured as passing with every
-check; 55 are not, in 28 rows. The guide details nothing of KMIP 3.0, and
-has no tables of base objects, key formats or algorithms.
+(the User Guide of 8.54: tables 43, 165 and 166, and what it says of
+batches, credentials, TLS and IPv6) documents 106 rows of the report as
+supported: 206 claims, counting each of KMIP 2.0 and 2.1. **178 pass with
+every check.** The other 28 are 14 rows, the same in both versions.
+
+It started at 143 of 198, with the report of 8.50.0. What moved it:
+
+| What | Rows it turned green |
+|---|---|
+| Checks that asked for more than KMIP does, corrected ([the list](#what-the-runs-found-in-the-verifications)) | Cancel, Poll, Process, Recover, Encrypt, Sensitive, Get Usage Allocation, Re-certify, the attributes of a certificate (six rows), Split Key |
+| A group of objects created on the appliance, with permissions for the user's group | Object Group |
+| New checks of what the guide documents and nothing checked | TLS 1.2, and one more check in Certify, Create Split Key and Credential |
+
+### What does not pass, and why
+
+| Row | Passes | What does not | Whose |
+|---|---|---|---|
+| Certify | 1 of 3 | The server certifies a PKCS#10 request with its Local CA, and that passes. It refuses to certify a public key from attributes (*Permission Denied* if a subject is given, `KERR4058:Missing CertificateValue` if only a *Certificate Type*), and so also the check that first needs a self-signed issuer. | ESKM: KMIP has both forms (2.1, 6.1.7), the guide does not say only one is offered. By hand. |
+| Create Split Key | 1 of 5 | An existing key is split, with XOR and GF(2^8). With no *Unique Identifier*, where KMIP has the server make the key, it answers `NO_BYTES`. GF(2^16) and the prime field: *Feature Not Supported*. | ESKM. By hand. |
+| Join Split Key | 2 of 4 | The two methods above cannot make the parts. | ESKM |
+| Delete Attribute | 1 of 2 | By *Current Attribute*: *Item Not Found*, for a *Name* and for a *Contact Information* the object has. By reference it passes. | ESKM. By hand. |
+| Import | 0 of 2 | The identifier asked for is not kept. | ESKM, [E7](#e7-import-does-not-keep-the-identifier) |
+| Query | 11 of 12 | *Query Extension Map*: *Extension Type* is an Integer. | ESKM, [E1](#e1-extension-type-is-an-integer) |
+| Locate | 30 of 33 (2.1) | By *Usage Limits* it also finds objects without the attribute. The other two are attributes the guide does not document (*Protection Storage Mask*, *Quantum Safe*). | ESKM for the first; not claimed, the others |
+| Validate | 1 of 2 | A certificate the server issued is Valid. A self-signed one sent in the request is Invalid. | Not analysed: it may have to be signed by an authority the server trusts, which KMIP leaves to the server. |
+| Cryptographic Domain Parameters | 0 of 1 | It is read after creating an EC key pair, and none can be created. | Undetermined, [E6](#e6-no-ec-key-pair-can-be-created) |
+| Link | 2 of 4 | One check needs an EC key pair (E6). The other reads the link from a certificate to its public key, and the server certifies only requests, whose key is not an object on it. | E6, and nothing to measure |
+| Key Value Location, Key Value Present | 0 of 1 each | *Get Attributes* does not return them. | Not analysed |
+| Credential | 2 of 4 | A made-up *Username and Password*, and a made-up *Device*, are refused (*Permission Denied*), as they should be. | Not measured: the run has no password of a user, only its certificate. |
+| IPv6 | not tried | The run was given no IPv6 address of the server. | Not measured |
+
+So, of the 14 rows: 7 are the server doing otherwise than its guide and KMIP
+say (Certify, Create Split Key, Join Split Key, Delete Attribute, Import,
+Query, Locate); 2 depend on E6 (Cryptographic Domain Parameters, Link); 3
+are not analysed (Validate, Key Value Location, Key Value Present); 2 were
+not measured, for want of a password and of an IPv6 address (Credential,
+IPv6). None is a defect of the library. The differences have not been
+reported to the vendor.
 
 KMIP 1.0 to 1.4 and TLS 1.0 and 1.1, which the server also has, are outside
 this: the library speaks KMIP 2.0, 2.1 and 3.0 over TLS 1.2 or later.
 
-### The check asked for more than KMIP does: fixed
+## From 8.50.0 to 8.54.9
 
-Six rows failed because of the check, not of the server or the library. The
-checks are corrected in the five languages; the rows have not been measured
-again against the server yet.
+The appliance was upgraded between the two runs. Apart from what the
+corrected checks changed, these outcomes are other than on 8.50.0:
 
-| Row | What the check did | What KMIP says, and the check now |
+| What | 8.50.0 | 8.54.9 |
 |---|---|---|
-| Cancel, Poll, Process | Sent a value nobody was given and took the refusal *Invalid Asynchronous Correlation Value* as a failure. | That reason is the one KMIP gives these operations for it (2.1, 6.1.5, 6.1.38, 6.1.39): the server has the operation. It passes, with a note. |
-| Recover | Sent *Recover* of an object that was never archived. | *Recover* is for an archived object (2.1, 6.1.42): *Archive* first, then *Recover*, then *Get*. |
-| Encrypt (AES-GCM, IV from the server) | Sent no IV and no *Random IV*. | A client asks the server for the IV with *Random IV* in the Cryptographic Parameters (2.1, 4.16, 6.1.17): the check sets it. |
-| Sensitive (set on an existing object) | Sent *Add Attribute*; the server, which gives every object the attribute, answers *Attribute Single Valued*. | That is the answer KMIP gives *Add Attribute* for it (2.1, 6.1.2): the check then sends *Modify Attribute*. |
+| 3DES keys, HMAC-SHA1 keys | Created and used | Refused: `NOT_FIPS_APPROVED` |
+| *Get* of a key wrapped with an RSA key (PKCS#1 v1.5, OAEP) | PKCS#1 v1.5 whatever was asked for (E4) | Refused: *Cryptographic Failure*, `CRYPTO`, also for PKCS#1 v1.5 |
 
-### The server has to be set up for it
-
-Thirteen rows need something of the appliance that the run did not have.
-None is a defect of anybody until it is tried with it.
-
-| Rows | What is refused | What the guide says it needs |
-|---|---|---|
-| Certify, Re-certify; Validate (a certificate on the server); Certificate Length, Certificate Type, Digital Signature Algorithm, X.509 Certificate Identifier, Issuer and Subject; Link (set by *Certify*) | *Certify*: *Permission Denied* | They are off as the appliance comes: a Local CA has to be chosen in the KMIP server settings (*Local CA Certificate for Certify/Re-certify*), besides the permissions of the group. The run had the permissions and no Local CA chosen. |
-| Object Group; Locate (*Maximum Items and Offset Items*, *by Object Group*, which create objects in a group) | *Create* with an *Object Group*: *Permission Denied* | Permissions go from a group of users to a group of objects: the user needs them on the group the check names, or the server's option that maps or drops the *Object Group*. |
-| Get Usage Allocation | *Permission Denied* | Each operation is a permission of the group; this one was not given, or is refused otherwise. To be looked at on the appliance. |
-
-### The server does otherwise
-
-Nine rows where the server does not do what its guide and KMIP say, as far
-as the run shows. They are to be reported to the vendor.
-
-| Rows | What happens | |
-|---|---|---|
-| Import | The identifier asked for is not kept. | [E7](#e7-import-does-not-keep-the-identifier) |
-| Query (*Query Extension Map*) | *Extension Type* is an Integer. | [E1](#e1-extension-type-is-an-integer) |
-| Cryptographic Domain Parameters; Link (after *Create Key Pair*, EC) | No EC key pair can be created. | [E6](#e6-no-ec-key-pair-can-be-created) |
-| Create Split Key, Join Split Key, Split Key | *Create Split Key* is refused: `NO_BYTES` for XOR and GF(2^8), *Feature Not Supported* for GF(2^16) and the prime field; from an existing key, `NOT_UNIQUE`. | Not analysed: what the server wants in the request is not known. |
-| Delete Attribute (*by Current Attribute*) | *Item Not Found* for a *Name* the object has. By reference it passes. | Not analysed |
-| Validate (a certificate in the request) | A valid self-signed certificate is Invalid. | Not analysed: the server may want its issuer among its trusted authorities. |
-| Key Value Location, Key Value Present | *Get Attributes* does not return them. | Not analysed |
-| Locate (*by Usage Limits*) | Also finds objects without the attribute. | Not analysed |
-
-*Locate* has two more checks that fail for attributes the guide does not
-document (*Protection Storage Mask*, *Quantum Safe*: the server refuses to
-create an object with them), so its row is not all green even with the
-rest solved.
+Whether the appliance was set otherwise by the upgrade, or the software
+does otherwise, was not found out.
 
 ## Not analysed
 
 The report has these failures, and whose they are is not decided:
 
 - 3.0: *Deactivate*, *Obliterate*, *Create User*, *Create Group*, *Create
-  Credential*: *Permission Denied*. Also *Create* with an *Object Group*, in
-  2.0 and 2.1.
+  Credential*: *Permission Denied*. The console lists 53 KMIP permissions,
+  and none is of these.
 - 3.0: *Get* by a Name Reference: *Object Not Found*.
 - 3.0: *Create Key Pair* of ML-KEM and ML-DSA is refused without a
   Cryptographic Length. *Encapsulate* with RSA: *Feature Not Supported*.
-- *Certify*, *Re-certify*: *Permission Denied* with every KMIP permission on.
-  The checks of the attributes of a certificate fail with them.
 - *Validate*: a self-signed certificate is Invalid, also one that is a
   certificate authority.
 - *Signature Verify* with a registered certificate: refused without a
   Cryptographic Usage Mask, and with one, `BAD_DATA`.
-- *Encrypt* with AES-GCM and no IV: refused; the server generates none.
 - *MAC*: needs Cryptographic Parameters with the Cryptographic Algorithm,
   and does not take it from the key.
 - AES-CMAC and ChaCha20: *Cryptographic Failure*.
-- *Create Split Key*: `NO_BYTES`.
-- *Delete Attribute* by Current Attribute: *Item Not Found*.
+- *Re-certify* with nothing but the certificate: `KERR4062:StoreCA not
+  enabled`. With the PKCS#10 request sent again it passes. The console has
+  no setting of that name.
 - *Register* of a wrapped key: it comes back unwrapped.
-- *Locate* by Usage Limits also finds objects without the attribute.
 - Attributes the server should set and does not return: Key Value Present,
   Key Value Location, Opaque Data Type, the three of rotation.
 
-## What the run found in the verifications
+## What the runs found in the verifications
 
-All fixed in commit `4c4a713`, in the five languages, and run again against
-Cosmian KMS 5.30.0 with the same results as before:
+From the run on 8.50.0, fixed in commit `4c4a713`:
 
 | Defect | Fix |
 |---|---|
@@ -268,6 +276,23 @@ Cosmian KMS 5.30.0 with the same results as before:
 | In 3.0 the checks looked for the *Link* of 2.x; 3.0 has an attribute for each type of link. | The attribute of the version. |
 | A certificate to verify with was registered with no Cryptographic Usage Mask. | It has one. |
 | The ID Placeholder by leaving the *Unique Identifier* out counted as an error of the library in 3.0, where the field is required. | "Not in this version". |
+
+From comparing with what the server documents, on 8.54.9. Each was a check
+that asked for more than KMIP does, or for something of its own making:
+
+| Check | What it did | What it does now |
+|---|---|---|
+| Cancel, Poll, Process of a value nobody was given | Took *Invalid Asynchronous Correlation Value* as a failure. | That reason is the one KMIP gives these operations for it (2.1, 6.1.5, 6.1.38, 6.1.39): it passes, with a note. |
+| Recover | Of an object never archived. | *Archive*, *Recover*, *Get* (2.1, 6.1.42). |
+| Encrypt, the IV from the server | Sent no IV and no *Random IV*. | *Random IV* in the Cryptographic Parameters (2.1, 4.16, 6.1.17). |
+| An attribute set on an existing object | *Add Attribute*, also when the server gave the object the attribute on creating it (*Sensitive*). | *Modify Attribute* when the answer is *Attribute Single Valued*. |
+| Get Usage Allocation | Of a key not yet Active. | *Activate* first. |
+| Locate with Maximum Items and Offset Items | Marked its three keys with an *Object Group* of a new name, which this server refuses: a group is made by an administrator. | An *Application Specific Information*, which also exists in 3.0. |
+| Re-certify, Validate and the attributes of a certificate the server issued | Needed *Certify* of a public key from attributes. | If that is refused, a PKCS#10 request, which the server signs with its authority; *Re-certify* sends the request again if the server asks. |
+| Create Split Key | Gave one *Name* to all the parts (`NOT_UNIQUE`). | No *Name*. |
+| Split Key, *Get* of a part | Parts of a key the server makes. | Parts of an existing key. |
+
+All run again against Cosmian KMS 5.30.0.
 
 ## What was left on the server
 

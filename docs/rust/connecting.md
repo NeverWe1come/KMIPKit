@@ -31,7 +31,7 @@ Every setting, with its default, is in
 [configuration.md](../configuration.md).
 
 When the server is a product the library has a profile for (today
-Cosmian KMS 5.30.0), name it: the profile sets what that server needs
+Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9), name it: the profile sets what that server needs
 beyond KMIP, each setting with its reason, and a server that follows KMIP
 needs none ([a server's profile](#a-servers-profile)).
 

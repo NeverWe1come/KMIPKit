@@ -16,6 +16,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `profiles::utimaco_eskm`: the built-in profile of Utimaco ESKM 8.50.0 and 8.54.9, as
+  `kmipkit-probe` measured it (`UnreadableAttributes::Keep`).
 - `TlsConfig::maximum_version`: the newest TLS offered, to see whether a
   server accepts TLS 1.2. Older than the minimum is a `Configuration` error.
 - `spec::Pkcs11Function`: the number of each function of PKCS#11 3.0 for

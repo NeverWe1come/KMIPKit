@@ -165,6 +165,7 @@ The profiles built into the library:
 | Function | Product | Versions known | Vendor tables | What it sets, and the server measured |
 |---|---|---|---|---|
 | `profiles::cosmian_kms(version)` | Cosmian KMS | 5.30.0 | `vendors::cosmian` | [Cosmian KMS 5.30.0](interop/cosmian-kms-5.30.0.md#its-profile) |
+| `profiles::utimaco_eskm(version)` | Utimaco ESKM | 8.50.0, 8.54.9 | none | [Utimaco ESKM 8.54.9](interop/utimaco-eskm-8.54.9.md#its-profile) |
 
 A server that is not in the table gets its profile from a file
 ([loading one](#loading-a-profile-at-run-time)), which

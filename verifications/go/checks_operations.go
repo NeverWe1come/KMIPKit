@@ -477,19 +477,27 @@ func locateBySeveral(s *session) bool {
 }
 
 func locatePages(s *session) bool {
-	group := s.newName()
+	// What marks the three keys is an attribute a client makes up and every
+	// version has. An Object Group, which this used, is on some servers a
+	// group somebody has to create first.
+	namespace := s.newName()
+	group := func() *kmipkit.Item {
+		return kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
+			kmipkit.Text(kmipkit.TagApplicationNamespace, namespace),
+			kmipkit.Text(kmipkit.TagApplicationData, "paging"))
+	}
 	for range 3 {
-		if _, ok := s.createAESNamed(128, "", kmipkit.Text(kmipkit.TagObjectGroup, group)); !ok {
+		if _, ok := s.createAESNamed(128, "", group()); !ok {
 			return false
 		}
 	}
-	byGroup := kmipkit.NewAttributes().AddText(kmipkit.TagObjectGroup, group)
+	byGroup := kmipkit.NewAttributes().Add(group())
 
 	all, ok := s.locate(byGroup, nil, nil)
 	if !ok {
 		return false
 	}
-	if !s.ensure(len(all.UniqueIdentifiers) == 3, "Locate (Object Group) found %d of 3",
+	if !s.ensure(len(all.UniqueIdentifiers) == 3, "Locate (the attribute) found %d of 3",
 		len(all.UniqueIdentifiers)) {
 		return false
 	}
@@ -651,8 +659,8 @@ func lifeCycle(s *session) {
 		"Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
 		locateBySeveral)
 	s.check(areaOperation, "Locate", "Maximum Items and Offset Items",
-		"Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "+
-			"then Offset Items 2",
+		"Create three keys with one Application Specific Information; Locate (the attribute) "+
+			"with Maximum Items 2, then Offset Items 2",
 		locatePages)
 	s.check(areaOperation, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
 		"Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate "+
@@ -1805,6 +1813,38 @@ func (s *session) selfSigned(commonName string) (certificate, privateID, publicI
 	return certificate, privateID, publicID, ok
 }
 
+// issued is a certificate the server issued, for a check that needs one and
+// does not care how it was asked for: selfSigned, and if the server refuses
+// to certify a public key from attributes, a PKCS#10 request made here,
+// which the server signs with an authority of its own.
+func (s *session) issued(commonName string) (string, bool) {
+	certificate, _, _, ok := s.selfSigned(commonName)
+	if ok {
+		return certificate, true
+	}
+	if !s.wasRefused() {
+		return "", false
+	}
+	s.forgive()
+	certificate, ok = s.certifyARequest(commonName)
+	if !ok {
+		return "", false
+	}
+	s.note("the server did not certify a public key from attributes: the certificate " +
+		"is of a PKCS#10 request, signed by an authority of the server")
+	return certificate, true
+}
+
+// certifyARequest is Certify of a PKCS#10 request made here, with nothing
+// else: the server chooses who signs. The certificate.
+func (s *session) certifyARequest(commonName string) (string, bool) {
+	request, ok := localCertificateRequest(localRSA(), commonName)
+	if !s.localOK(ok) {
+		return "", false
+	}
+	return s.certify("Certify a certificate request", "", kmipkit.CertificateRequestTypePKCS10, request, nil)
+}
+
 // getCertificate is Get: the certificate id, and its parse (nil if the
 // object is not a certificate).
 func (s *session) getCertificate(id string) (*kmipkit.Item, x509, bool) {
@@ -1906,9 +1946,30 @@ func certifyRequest(s *session) bool {
 	return s.ensure(verified == 1, "the certificate is not signed by the issuer")
 }
 
-func reCertifySelfSigned(s *session) bool {
+func certifyRequestAlone(s *session) bool {
 	commonName := s.newName()
-	certificate, _, _, ok := s.selfSigned(commonName)
+	certificate, ok := s.certifyARequest(commonName)
+	if !ok {
+		return false
+	}
+	if !s.expectCertificate(certificate, commonName) {
+		return false
+	}
+	_, issued, ok := s.getCertificate(certificate)
+	if !ok {
+		return false
+	}
+	if issued == nil {
+		return s.failWrong("Get did not return a certificate")
+	}
+	s.note("issuer: %s", localIssuer(issued))
+	return s.ensure(localSamePublicKey(issued, localRSA()),
+		"the certificate does not have the public key of the request")
+}
+
+func reCertifyIssued(s *session) bool {
+	commonName := s.newName()
+	certificate, ok := s.issued(commonName)
 	if !ok {
 		return false
 	}
@@ -1917,23 +1978,44 @@ func reCertifySelfSigned(s *session) bool {
 		s.forgive()
 	}
 	answer := &kmipkit.ReCertifyResponse{}
-	if !s.send("Re-certify", &kmipkit.ReCertifyRequest{UniqueIdentifier: kmipkit.TextID(certificate)}, answer) {
+	renewed := s.send("Re-certify", &kmipkit.ReCertifyRequest{UniqueIdentifier: kmipkit.TextID(certificate)}, answer)
+	// A server that does not keep the request a certificate came from has
+	// nothing to renew it with: the request goes again.
+	if !renewed && s.wasRefused() {
+		refusal := s.failure
+		s.forgive()
+		request, ok := localCertificateRequest(localRSA(), commonName)
+		if !s.localOK(ok) {
+			return false
+		}
+		renewed = s.send("Re-certify with a certificate request", &kmipkit.ReCertifyRequest{
+			UniqueIdentifier:        kmipkit.TextID(certificate),
+			CertificateRequestType:  kmipkit.CertificateRequestTypePKCS10,
+			CertificateRequestValue: request,
+		}, answer)
+		if renewed {
+			s.note("the server renews the certificate with its request sent again")
+		} else {
+			s.failed, s.failure = true, refusal
+		}
+	}
+	if !renewed {
 		s.certifying()
 		return false
 	}
-	renewed := answer.UniqueIdentifier.Text
-	s.track(renewed)
-	if !s.ensure(renewed != certificate, "Re-certify returned the same Unique Identifier") {
+	renewedID := answer.UniqueIdentifier.Text
+	s.track(renewedID)
+	if !s.ensure(renewedID != certificate, "Re-certify returned the same Unique Identifier") {
 		return false
 	}
-	return s.expectCertificate(renewed, commonName) &&
-		s.expectLink(renewed, kmipkit.LinkTypeReplacedObjectLink, certificate) &&
-		s.expectLink(certificate, kmipkit.LinkTypeReplacementObjectLink, renewed)
+	return s.expectCertificate(renewedID, commonName) &&
+		s.expectLink(renewedID, kmipkit.LinkTypeReplacedObjectLink, certificate) &&
+		s.expectLink(certificate, kmipkit.LinkTypeReplacementObjectLink, renewedID)
 }
 
 // validate is Validate, and what the server must say of a valid
-// self-signed certificate.
-func (s *session) validate(request *kmipkit.ValidateRequest) bool {
+// certificate, which what names in the failure.
+func (s *session) validate(request *kmipkit.ValidateRequest, what string) bool {
 	answer := &kmipkit.ValidateResponse{}
 	if !s.send("Validate", request, answer) {
 		return false
@@ -1941,7 +2023,7 @@ func (s *session) validate(request *kmipkit.ValidateRequest) bool {
 	indicator := enumName(kmipkit.TagValidityIndicator, uint32(answer.ValidityIndicator))
 	s.note("Validity Indicator: %s", indicator)
 	return s.ensure(answer.ValidityIndicator == kmipkit.ValidityIndicatorValid,
-		"a valid self-signed certificate is %s", indicator)
+		"%s is %s", what, indicator)
 }
 
 func validateInRequest(s *session) bool {
@@ -1952,16 +2034,18 @@ func validateInRequest(s *session) bool {
 	certificate := kmipkit.Structure(kmipkit.TagCertificate,
 		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
 		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
-	return s.validate(&kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}})
+	return s.validate(&kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}},
+		"a valid self-signed certificate")
 }
 
 func validateOnServer(s *session) bool {
 	commonName := s.newName()
-	certificate, _, _, ok := s.selfSigned(commonName)
+	certificate, ok := s.issued(commonName)
 	if !ok {
 		return false
 	}
-	return s.validate(&kmipkit.ValidateRequest{UniqueIdentifiers: []kmipkit.ID{kmipkit.TextID(certificate)}})
+	return s.validate(&kmipkit.ValidateRequest{UniqueIdentifiers: []kmipkit.ID{kmipkit.TextID(certificate)}},
+		"a certificate the server issued")
 }
 
 func certificates(s *session) {
@@ -1983,13 +2067,19 @@ func certificates(s *session) {
 			"issuer's certificate",
 		certifyRequest)
 
-	s.check(areaOperation, "Re-certify", "a self-signed certificate",
-		"Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)", reCertifySelfSigned)
+	s.check(areaOperation, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
+		"Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); "+
+			"Get; the subject and the public key are those of the request",
+		certifyRequestAlone)
+
+	s.check(areaOperation, "Re-certify", "a certificate the server issued",
+		"Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without "+
+			"one; Get; Get Attributes (Link)", reCertifyIssued)
 
 	s.check(areaOperation, "Validate", "a certificate in the request",
 		"Validate (Certificate: self-signed, made here)", validateInRequest)
 	s.check(areaOperation, "Validate", "a certificate on the server",
-		"Certify (self-signed); Validate (Unique Identifier)", validateOnServer)
+		"Certify; Validate (Unique Identifier)", validateOnServer)
 }
 
 // ---- Create Split Key, Join Split Key ------------------------------------------------
@@ -2014,7 +2104,9 @@ var splitMethods = []splitMethod{
 // createSplitKey is Create Split Key: AES-256 parts of a new key, or of the
 // key of ("": a new one).
 func (s *session) createSplitKey(how splitMethod, of string) ([]kmipkit.ID, bool) {
-	attributes := aes256Attributes().AddName(s.newName(), 0)
+	// No Name: it would be one Name on every part, which a server may refuse
+	// as not unique.
+	attributes := aes256Attributes()
 	created := &kmipkit.CreateSplitKeyResponse{}
 	if !s.send("Create Split Key", &kmipkit.CreateSplitKeyRequest{
 		ObjectType:        kmipkit.ObjectTypeSplitKey,
@@ -2032,9 +2124,20 @@ func (s *session) createSplitKey(how splitMethod, of string) ([]kmipkit.ID, bool
 	return created.UniqueIdentifiers, true
 }
 
-func createSplitKeyNew(how splitMethod) checkBody {
+// createSplitKeyNew is Create Split Key of a new key, or, with existing, of a
+// key created first: the parts are as many as asked for, and each is a Split
+// Key.
+func createSplitKeyNew(how splitMethod, existing bool) checkBody {
 	return func(s *session) bool {
-		ids, ok := s.createSplitKey(how, "")
+		of := ""
+		if existing {
+			original, ok := s.createAES(256, cipherUsage)
+			if !ok {
+				return false
+			}
+			of = original
+		}
+		ids, ok := s.createSplitKey(how, of)
 		if !ok {
 			return false
 		}
@@ -2058,7 +2161,11 @@ func createSplitKeyNew(how splitMethod) checkBody {
 
 func getSplitKeyParts(how splitMethod) checkBody {
 	return func(s *session) bool {
-		ids, ok := s.createSplitKey(how, "")
+		original, ok := s.createAES(256, cipherUsage)
+		if !ok {
+			return false
+		}
+		ids, ok := s.createSplitKey(how, original)
 		if !ok {
 			return false
 		}
@@ -2120,10 +2227,15 @@ func splitKeys(s *session) {
 		s.check(areaOperation, "Create Split Key", fmt.Sprintf("a new key, %s", how.label),
 			fmt.Sprintf("Create Split Key (%d parts, threshold %d, %s, AES-256); Get "+
 				"Attributes (Object Type) of each part", how.parts, how.threshold, how.label),
-			createSplitKeyNew(how))
+			createSplitKeyNew(how, false))
 		if how.method == kmipkit.SplitKeyMethodXOR {
+			s.check(areaOperation, "Create Split Key", "an existing key, XOR",
+				"Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, "+
+					"XOR); Get Attributes of each part (Object Type)",
+				createSplitKeyNew(how, true))
 			s.check(areaObjectType, "Split Key", "Get a part that Create Split Key made",
-				"Create Split Key (3 parts, XOR, AES-256); Get each part", getSplitKeyParts(how))
+				"Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
+				getSplitKeyParts(how))
 		}
 		s.check(areaOperation, "Join Split Key",
 			fmt.Sprintf("the threshold of the parts of an existing key, %s", how.label),
@@ -2368,6 +2480,11 @@ func getUsageAllocation(s *session) bool {
 	if !ok {
 		return false
 	}
+	// An allocation is of the use of the key, and a key is used once it is
+	// Active: a server may refuse it before.
+	if !s.activate(id) {
+		return false
+	}
 	return s.send("Get Usage Allocation", &kmipkit.GetUsageAllocationRequest{
 		UniqueIdentifier: kmipkit.TextID(id),
 		UsageLimitsCount: 10,
@@ -2468,7 +2585,7 @@ func unsupported(s *session) {
 	s.check(areaOperation, "Recover", "a key", "Create; Archive; Recover; Get", recoverKey)
 	s.check(areaOperation, "Obtain Lease", "a key", "Create; Obtain Lease", obtainLease)
 	s.check(areaOperation, "Get Usage Allocation", "a key with Usage Limits",
-		"Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", getUsageAllocation)
+		"Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)", getUsageAllocation)
 	s.check(areaOperation, "Cancel", "an unknown Asynchronous Correlation Value",
 		"Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "+
 			"value is not one of its own", cancelUnknown)

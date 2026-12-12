@@ -396,6 +396,8 @@ outcome set_aside(session *s);
 /* Records what set_aside() gave, unless the attempt has failed since: that
  * failure then counts. Always returns false. */
 bool fail_again(session *s, outcome aside);
+/* Forgets what set_aside() gave: the check went on and it does not count. */
+void drop_aside(outcome aside);
 
 /* A name no other object of this run has, kept by the session. */
 const char *new_name(session *s);
@@ -457,7 +459,10 @@ typedef enum claim {
     CLAIM_YES,            /* supported */
     CLAIM_NO,             /* not implemented */
     CLAIM_NOT_APPLICABLE, /* not defined in that KMIP version */
-    CLAIM_UNLISTED        /* not mentioned */
+    CLAIM_UNLISTED,       /* not mentioned */
+    /* Not covered: the file says nothing of that KMIP version, or has no
+     * section for the table. Nothing is compared. */
+    CLAIM_NOT_COVERED
 } claim;
 
 typedef struct claims claims;
@@ -468,7 +473,8 @@ claims *claims_parse(const char *file_text, char **problem);
 void claims_free(claims *c);
 const char *claims_product(const claims *c);
 const char *claims_source(const claims *c);
-/* What is claimed about a row in a KMIP version: CLAIM_UNLISTED if the file
+/* What is claimed about a row in a KMIP version: CLAIM_NOT_COVERED if the
+ * file does not have the version or a section for the table; CLAIM_UNLISTED if the file
  * does not have the row or the version. */
 claim claims_claim(const claims *c, area a, const char *row, uint32_t version);
 /* The remark about a row; empty if there is none. */

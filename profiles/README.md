@@ -16,6 +16,7 @@ for why.
 | Directory | Product | Versions |
 |---|---|---|
 | [`cosmian-kms/`](cosmian-kms/profile.yaml) | Cosmian KMS | 5.30.0 |
+| [`utimaco-eskm/`](utimaco-eskm/profile.yaml) | Utimaco ESKM | 8.50.0, 8.54.9 |
 
 The same file can be loaded by a program at run time, without building the
 library again (`Profile::from_file`, and its equivalent in every language):

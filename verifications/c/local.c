@@ -743,9 +743,28 @@ X509 *local_x509_from_der(session *s, kmip_bytes der)
     return certificate;
 }
 
+static const char *print_name(session *s, X509_NAME *name);
+
 const char *local_subject(session *s, X509 *certificate)
 {
-    X509_NAME *name = X509_get_subject_name(certificate);
+    return print_name(s, X509_get_subject_name(certificate));
+}
+
+const char *local_issuer(session *s, X509 *certificate)
+{
+    return print_name(s, X509_get_issuer_name(certificate));
+}
+
+bool local_same_public_key(X509 *certificate, EVP_PKEY *key)
+{
+    EVP_PKEY *of_certificate = X509_get0_pubkey(certificate);
+    bool same = of_certificate != NULL && EVP_PKEY_eq(of_certificate, key) == 1;
+    ERR_clear_error();
+    return same;
+}
+
+static const char *print_name(session *s, X509_NAME *name)
+{
     text printed = {0};
     text_add(&printed, "[");
     for (int i = 0; i < X509_NAME_entry_count(name); i++) {

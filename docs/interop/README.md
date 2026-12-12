@@ -8,8 +8,8 @@ server.
 
 | Server | KMIP versions | Transports and encodings | Checks that pass | Profile |
 |---|---|---|---|---|
-| [Cosmian KMS 5.30.0](cosmian-kms-5.30.0.md) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | 2461 of 3498 (1714 with the library as it is by default) | Built in: `profiles::cosmian_kms` |
-| [Utimaco ESKM 8.50.0](utimaco-eskm-8.50.0.md) | 2.0, 2.1, 3.0 | TTLV over TLS | 1057 of 1725, all with the library as it is by default | One setting; written by the probe |
+| [Cosmian KMS 5.30.0](cosmian-kms-5.30.0.md) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | 2467 of 3510 (1718 with the library as it is by default) | Built in: `profiles::cosmian_kms` |
+| [Utimaco ESKM 8.54.9](utimaco-eskm-8.54.9.md) | 2.0, 2.1, 3.0 | TTLV over TLS | 1131 of 1746, all with the library as it is by default | Built in: `profiles::utimaco_eskm` |
 
 A check that does not pass is most often something the server does not
 offer and refuses cleanly, or something its KMIP version does not define:

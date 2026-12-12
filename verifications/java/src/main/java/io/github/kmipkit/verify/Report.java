@@ -66,6 +66,7 @@ public final class Report {
             case NO -> "❌";
             case NOT_APPLICABLE -> "N/A";
             case UNLISTED -> "—";
+            case NOT_COVERED -> "";
         };
     }
 
@@ -82,6 +83,7 @@ public final class Report {
             case NO -> m != Mark.NO;
             case NOT_APPLICABLE -> m != Mark.NOT_APPLICABLE;
             case UNLISTED -> !(m == Mark.NO || m == Mark.NOT_APPLICABLE);
+            case NOT_COVERED -> false;
         };
     }
 
@@ -494,7 +496,9 @@ public final class Report {
         w.append("### How to read the tables\n\n");
         if (claims != null) {
             w.append("- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, "
-                + "N/A not defined in that KMIP version, — not mentioned.\n");
+                + "N/A not defined in that KMIP version, — not mentioned. An empty cell: the documentation "
+                + "that was transcribed does not cover that KMIP version or that table, and nothing is "
+                + "compared.\n");
         }
         w.append("- **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, "
             + "some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did "
@@ -622,7 +626,8 @@ public final class Report {
         w.append("## ").append(number).append(". Other checks that did not pass the standard way\n\n");
         if (claims != null) {
             w.append("Rows where the outcome is what the documentation says (not implemented, or not "
-                + "mentioned and refused), for the record of what was sent and what came back.\n\n");
+                + "mentioned and refused) or the documentation does not cover, for the record of what was "
+                + "sent and what came back.\n\n");
         } else {
             w.append("What was sent and what came back.\n\n");
         }

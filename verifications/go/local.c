@@ -763,9 +763,28 @@ X509 *lc_x509_from_der(const uint8_t *der, size_t len)
     return d2i_X509(NULL, &cursor, (long)len);
 }
 
+static char *print_name(X509_NAME *name);
+
 char *lc_subject(X509 *certificate)
 {
-    X509_NAME *name = X509_get_subject_name(certificate);
+    return print_name(X509_get_subject_name(certificate));
+}
+
+char *lc_issuer(X509 *certificate)
+{
+    return print_name(X509_get_issuer_name(certificate));
+}
+
+int lc_same_public_key(X509 *certificate, EVP_PKEY *key)
+{
+    EVP_PKEY *of_certificate = X509_get0_pubkey(certificate);
+    int same = of_certificate != NULL && EVP_PKEY_eq(of_certificate, key) == 1;
+    ERR_clear_error();
+    return same;
+}
+
+static char *print_name(X509_NAME *name)
+{
     size_t size = 2, used = 0;
     char *printed = malloc(size);
     if (printed == NULL) {

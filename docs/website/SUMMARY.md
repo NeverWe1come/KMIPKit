@@ -570,9 +570,9 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [Discrepancies](../interop/cosmian-kms-5.30.0-discrepancies.md)
   - [What to change, and where](../interop/cosmian-kms-5.30.0-interop-changes.md)
   - [The whole report](../interop/cosmian-kms-5.30.0-results.md)
-- [Utimaco ESKM 8.50.0](../interop/utimaco-eskm-8.50.0.md)
-  - [Discrepancies](../interop/utimaco-eskm-8.50.0-discrepancies.md)
-  - [The whole report](../interop/utimaco-eskm-8.50.0-results.md)
+- [Utimaco ESKM 8.54.9](../interop/utimaco-eskm-8.54.9.md)
+  - [Discrepancies](../interop/utimaco-eskm-8.54.9-discrepancies.md)
+  - [The whole report](../interop/utimaco-eskm-8.54.9-results.md)
 
 # Others
 

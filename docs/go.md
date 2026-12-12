@@ -256,7 +256,7 @@ export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the serve
 ```
 
 **When the server is a product the library has a profile for** (today
-Cosmian KMS 5.30.0), say so in the `Options`: the library then writes and
+Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9), say so in the `Options`: the library then writes and
 reads what that product needs where it departs from KMIP, and nothing else
 changes in the program
 ([a server's profile](go/connecting.md#a-servers-profile)):

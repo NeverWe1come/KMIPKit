@@ -498,14 +498,23 @@ public final class Operations {
         Session.ensure(none.isEmpty(), () -> "Locate with another Cryptographic Length still found " + idsLine(none));
     }
 
+    /** The Application Specific Information that marks the keys of {@link #locatePages}. */
+    private static Item pagingMark(String namespace) {
+        return Item.structure(Tag.APPLICATION_SPECIFIC_INFORMATION, Item.text(Tag.APPLICATION_NAMESPACE, namespace),
+            Item.text(Tag.APPLICATION_DATA, "paging"));
+    }
+
     private static void locatePages(Session s) throws Fail {
-        String group = s.name();
+        // What marks the three keys is an attribute a client makes up and
+        // every version has. An Object Group, which this used, is on some
+        // servers a group somebody has to create first.
+        String namespace = s.name();
         for (int i = 0; i < 3; i++) {
-            createAes(s, 128, null, Item.text(Tag.OBJECT_GROUP, group));
+            createAes(s, 128, null, pagingMark(namespace));
         }
-        Attributes byGroup = new Attributes().addText(Tag.OBJECT_GROUP, group);
+        Attributes byGroup = new Attributes().addItem(pagingMark(namespace));
         List<Id> all = locate(s, byGroup);
-        Session.ensure(all.size() == 3, () -> "Locate (Object Group) found " + all.size() + " of 3");
+        Session.ensure(all.size() == 3, () -> "Locate (the attribute) found " + all.size() + " of 3");
         Integer[] located = new Integer[1];
         List<Id> first = locate(s, byGroup, 2, null, located);
         Session.ensure(first.size() == 2, () -> "Maximum Items 2 returned " + first.size());
@@ -617,7 +626,8 @@ public final class Operations {
             "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
             Operations::locateBySeveral);
         s.check(OP, "Locate", "Maximum Items and Offset Items",
-            "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2",
+            "Create three keys with one Application Specific Information; Locate (the attribute) with Maximum "
+                + "Items 2, then Offset Items 2",
             Operations::locatePages);
         s.check(OP, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
             "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate again with Offset"
@@ -1403,6 +1413,35 @@ public final class Operations {
         return new Certified(certificate, pair.privateId(), pair.publicId());
     }
 
+    /**
+     * A certificate the server issued, for a check that needs one and does
+     * not care how it was asked for: {@link #selfSigned}, and if the server
+     * refuses to certify a public key from attributes, a PKCS#10 request made
+     * here, which the server signs with an authority of its own.
+     */
+    public static String issued(Session s, String commonName) throws Fail {
+        try {
+            return selfSigned(s, commonName).certificate();
+        } catch (Fail f) {
+            if (!f.wasRefused()) {
+                throw f;
+            }
+        }
+        String certificate = certifyRequest(s, commonName);
+        s.note("the server did not certify a public key from attributes: the certificate "
+            + "is of a PKCS#10 request, signed by an authority of the server");
+        return certificate;
+    }
+
+    /**
+     * Certify of a PKCS#10 request made here, with nothing else: the server
+     * chooses who signs. The certificate.
+     */
+    private static String certifyRequest(Session s, String commonName) throws Fail {
+        byte[] request = Local.certificateRequest(Local.rsa(), commonName);
+        return certify(s, "Certify a certificate request", null, CertificateRequestType.PKCS_10, request, null);
+    }
+
     /** Get: the certificate {@code id}, parsed; null (and the object in {@code object}) if it is not one. */
     private static Local.X509 getCertificate(Session s, String id, Item[] object) throws Fail {
         object[0] = Kit.get(s, id);
@@ -1482,32 +1521,70 @@ public final class Operations {
         Session.ensure(signedBy(issued, issuerCertificate), "the certificate is not signed by the issuer");
     }
 
-    private static void reCertifySelfSigned(Session s) throws Fail {
+    private static void certifyRequestAlone(Session s) throws Fail {
         String commonName = s.name();
-        Certified made = selfSigned(s, commonName);
+        String certificate = certifyRequest(s, commonName);
+        expectCertificate(s, certificate, commonName);
+        Local.X509 issued = getCertificate(s, certificate, new Item[1]);
+        if (issued == null) {
+            throw Fail.wrong("Get did not return a certificate");
+        }
+        s.note("issuer: " + Local.issuer(issued));
+        boolean same = Arrays.equals(Local.publicKeyToDer(issued.publicKey()),
+            Local.publicKeyToDer(Local.rsa().getPublic()));
+        Session.ensure(same, "the certificate does not have the public key of the request");
+    }
+
+    /** Re-certify, and if the server refuses it, again with the PKCS#10 request of the certificate. */
+    private static Id reCertify(Session s, String certificate, String commonName) throws Fail {
+        try {
+            return s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(certificate)).uniqueIdentifier();
+        } catch (Fail refusal) {
+            if (!refusal.wasRefused()) {
+                throw refusal;
+            }
+            // A server that does not keep the request a certificate came
+            // from has nothing to renew it with: the request goes again.
+            byte[] request = Local.certificateRequest(Local.rsa(), commonName);
+            Id renewed;
+            try {
+                renewed = s.go("Re-certify with a certificate request",
+                    new ReCertifyRequest().uniqueIdentifier(certificate)
+                        .certificateRequestType(CertificateRequestType.PKCS_10)
+                        .certificateRequestValue(request)).uniqueIdentifier();
+            } catch (Fail again) {
+                throw refusal;
+            }
+            s.note("the server renews the certificate with its request sent again");
+            return renewed;
+        }
+    }
+
+    private static void reCertifyIssued(Session s) throws Fail {
+        String commonName = s.name();
+        String certificate = issued(s, commonName);
         // Whether the server activates certificates or not does not matter.
         try {
-            Kit.activate(s, made.certificate());
+            Kit.activate(s, certificate);
         } catch (Fail f) {
             // Forgiven.
         }
-        Id id = certifying(s,
-            () -> s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(made.certificate())).uniqueIdentifier());
+        Id id = certifying(s, () -> reCertify(s, certificate, commonName));
         s.track(id);
         String renewed = Kit.text(id);
-        Session.ensure(!made.certificate().equals(renewed), "Re-certify returned the same Unique Identifier");
+        Session.ensure(!certificate.equals(renewed), "Re-certify returned the same Unique Identifier");
         expectCertificate(s, renewed, commonName);
-        expectLink(s, renewed, LinkType.REPLACED_OBJECT_LINK, made.certificate());
-        expectLink(s, made.certificate(), LinkType.REPLACEMENT_OBJECT_LINK, renewed);
+        expectLink(s, renewed, LinkType.REPLACED_OBJECT_LINK, certificate);
+        expectLink(s, certificate, LinkType.REPLACEMENT_OBJECT_LINK, renewed);
     }
 
-    /** Validate, and what the server must say of a valid self-signed certificate. */
-    private static void validate(Session s, ValidateRequest request) throws Fail {
+    /** Validate, and what the server must say of a valid certificate, which {@code what} names in the failure. */
+    private static void validate(Session s, ValidateRequest request, String what) throws Fail {
         ValidateResponse answer = s.go("Validate", request);
         String indicator = Kit.enumName(Tag.VALIDITY_INDICATOR, answer.validityIndicator());
         s.note("Validity Indicator: " + indicator);
         Session.ensure(answer.validityIndicator() == ValidityIndicator.VALID,
-            () -> "a valid self-signed certificate is " + indicator);
+            () -> what + " is " + indicator);
     }
 
     private static void validateInRequest(Session s) throws Fail {
@@ -1515,12 +1592,13 @@ public final class Operations {
         Item certificate = Item.structure(Tag.CERTIFICATE,
             Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
             Item.bytes(Tag.CERTIFICATE_VALUE, der));
-        validate(s, new ValidateRequest().certificates(List.of(certificate)));
+        validate(s, new ValidateRequest().certificates(List.of(certificate)), "a valid self-signed certificate");
     }
 
     private static void validateOnServer(Session s) throws Fail {
-        Certified made = selfSigned(s, s.name());
-        validate(s, new ValidateRequest().uniqueIdentifiers(List.of(Id.of(made.certificate()))));
+        String certificate = issued(s, s.name());
+        validate(s, new ValidateRequest().uniqueIdentifiers(List.of(Id.of(certificate))),
+            "a certificate the server issued");
     }
 
     private static void certificates(Session s) {
@@ -1540,12 +1618,19 @@ public final class Operations {
                 + "to the issuer's private key); Get; verify the signature with the issuer's certificate",
             Operations::certifyPkcs10);
 
-        s.check(OP, "Re-certify", "a self-signed certificate",
-            "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)", Operations::reCertifySelfSigned);
+        s.check(OP, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
+            "Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject "
+                + "and the public key are those of the request",
+            Operations::certifyRequestAlone);
+
+        s.check(OP, "Re-certify", "a certificate the server issued",
+            "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get "
+                + "Attributes (Link)",
+            Operations::reCertifyIssued);
 
         s.check(OP, "Validate", "a certificate in the request", "Validate (Certificate: self-signed, made here)",
             Operations::validateInRequest);
-        s.check(OP, "Validate", "a certificate on the server", "Certify (self-signed); Validate (Unique Identifier)",
+        s.check(OP, "Validate", "a certificate on the server", "Certify; Validate (Unique Identifier)",
             Operations::validateOnServer);
     }
 
@@ -1563,7 +1648,9 @@ public final class Operations {
 
     /** Create Split Key: AES-256 parts of a new key, or of the key {@code of}. */
     private static List<Id> createSplitKey(Session s, SplitMethod how, String of) throws Fail {
-        Attributes attributes = aes256Attributes().addName(s.name());
+        // No Name: it would be one Name on every part, which a server may
+        // refuse as not unique.
+        Attributes attributes = aes256Attributes();
         CreateSplitKeyRequest request = new CreateSplitKeyRequest().objectType(ObjectType.SPLIT_KEY)
             .splitKeyParts(how.parts()).splitKeyThreshold(how.threshold()).splitKeyMethod(how.method())
             .attributes(attributes);
@@ -1577,8 +1664,10 @@ public final class Operations {
         return ids;
     }
 
-    private static void createSplitKeyNew(Session s, SplitMethod how) throws Fail {
-        List<Id> ids = createSplitKey(s, how, null);
+    /** Create Split Key of a new key, or, with {@code existing}, of a key created first. */
+    private static void createSplitKeyNew(Session s, SplitMethod how, boolean existing) throws Fail {
+        String of = existing ? Kit.createAes(s, 256, Kit.CIPHER_USAGE) : null;
+        List<Id> ids = createSplitKey(s, how, of);
         Session.ensure(ids.size() == how.parts(),
             () -> "the server returned " + ids.size() + " identifiers for " + how.parts() + " parts");
         Item splitKey = Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SPLIT_KEY);
@@ -1590,7 +1679,8 @@ public final class Operations {
     }
 
     private static void getSplitKeyParts(Session s, SplitMethod how) throws Fail {
-        List<Id> ids = createSplitKey(s, how, null);
+        String original = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        List<Id> ids = createSplitKey(s, how, original);
         for (int i = 0; i < ids.size(); i++) {
             Item object = Kit.get(s, ids.get(i).text());
             int part = i + 1;
@@ -1626,10 +1716,15 @@ public final class Operations {
             s.check(OP, "Create Split Key", "a new key, " + how.label(),
                 "Create Split Key (" + how.parts() + " parts, threshold " + how.threshold() + ", " + how.label()
                     + ", AES-256); Get Attributes (Object Type) of each part",
-                x -> createSplitKeyNew(x, how));
+                x -> createSplitKeyNew(x, how, false));
             if (how.method() == SplitKeyMethod.XOR) {
+                s.check(OP, "Create Split Key", "an existing key, XOR",
+                    "Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, XOR); "
+                        + "Get Attributes of each part (Object Type)",
+                    x -> createSplitKeyNew(x, how, true));
                 s.check(Area.OBJECT_TYPE, "Split Key", "Get a part that Create Split Key made",
-                    "Create Split Key (3 parts, XOR, AES-256); Get each part", x -> getSplitKeyParts(x, how));
+                    "Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
+                    x -> getSplitKeyParts(x, how));
             }
             s.check(OP, "Join Split Key", "the threshold of the parts of an existing key, " + how.label(),
                 "Register (AES-256); Create Split Key (of that key, " + how.parts() + " parts, threshold "
@@ -1805,6 +1900,9 @@ public final class Operations {
         Item limits = Item.structure(Tag.USAGE_LIMITS, Item.longInteger(Tag.USAGE_LIMITS_TOTAL, 1000),
             Item.enumeration(Tag.USAGE_LIMITS_UNIT, UsageLimitsUnit.OBJECT));
         String id = createAes(s, 256, null, limits);
+        // An allocation is of the use of the key, and a key is used once it
+        // is Active: a server may refuse it before.
+        Kit.activate(s, id);
         s.go("Get Usage Allocation", new GetUsageAllocationRequest().uniqueIdentifier(id).usageLimitsCount(10));
     }
 
@@ -1861,7 +1959,7 @@ public final class Operations {
         s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", x -> x.go("Obtain Lease",
             new ObtainLeaseRequest().uniqueIdentifier(Kit.createAes(x, 256, Kit.CIPHER_USAGE))));
         s.check(OP, "Get Usage Allocation", "a key with Usage Limits",
-            "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", Operations::getUsageAllocation);
+            "Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)", Operations::getUsageAllocation);
         s.check(OP, "Cancel", "an unknown Asynchronous Correlation Value",
             "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
                 + "of its own",

@@ -10,7 +10,7 @@ as the standard says. This page is about meeting real ones:
 - [Verifying a server completely](#verifying-a-server-completely): some
   580 checks and a report.
 - [Servers tested](#servers-tested): the record. Two so far, Cosmian KMS
-  5.30.0 and Utimaco ESKM 8.50.0.
+  5.30.0 and Utimaco ESKM 8.54.9 (first as 8.50.0).
 - [Marking code written for a server](#marking-code-written-for-a-server):
   the `INTEROP` note.
 
@@ -173,7 +173,9 @@ accommodates it is decided afterwards.
 | 2026-12-10 | Cosmian KMS 5.30.0, measured by `kmipkit-probe` 0.1.0 (`--vendor cosmian`) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | The same six settings as `profiles/cosmian-kms/profile.yaml`. Its five other settings: four work as the standard says, and `xml_namespace` cannot be measured without XML. [What was left on the server](probe.md#what-kmip-cannot-erase): the records of the six objects, *Destroyed*. |
 
 | 2026-12-11 | Utimaco ESKM 8.50.0 (virtual appliance, mutual TLS), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | One setting needed, in 2.0 and 2.1: `unreadable_attributes: keep` (the server sends *Object Class*, an attribute of 3.0). The record of its one object is left, *Destroyed*. |
-| 2026-12-11 | Utimaco ESKM 8.50.0, the complete verification in Rust, C, Java, Python and Go | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 339, 360 and 358 of 575 checks pass, the same in the five languages. [Report and analysis](interop/utimaco-eskm-8.50.0.md). The server offers no KMIP over HTTPS, JSON or XML. |
+| 2026-12-11 | Utimaco ESKM 8.50.0, the complete verification in Rust, C, Java, Python and Go | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 339, 360 and 358 of 575 checks pass, the same in the five languages. The server offers no KMIP over HTTPS, JSON or XML. The report is in the history of the repository (commit `afc069d`). |
+| 2026-12-12 | Utimaco ESKM 8.54.9 (the same appliance, upgraded), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | The same one setting, now the built-in profile `utimaco_eskm`. |
+| 2026-12-12 | Utimaco ESKM 8.54.9, the complete verification in the five languages, compared with what its guide documents | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 364, 386 and 381 of 582 checks pass, the same in the five languages; 178 of the 206 things the guide documents pass with every check. [Report and analysis](interop/utimaco-eskm-8.54.9.md). |
 
 No other server has been tested.
 
@@ -234,7 +236,7 @@ The documents of a verified server are kept in `docs/interop/`:
 - [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
   what the library could change for this server, and what to report instead.
 
-To generate the first again (a minute or two; 583 checks in each of six
+To generate the first again (a minute or two; 585 checks in each of six
 configurations), with the server in a container
 ([`verifications/cosmian`](../verifications/cosmian/README.md)); the
 workflow `interop.yml` does the same every night, in the five languages,
@@ -254,8 +256,8 @@ The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c`
 (built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (of 3498
-checks, 1714 pass the standard way and 747 more only the flexible way: over
+both give the same numbers in each of the six configurations (of 3510
+checks, 1718 pass the standard way and 749 more only the flexible way: over
 JSON the library writes masks by name by default, which this server
 refuses, and its profile writes numbers); the reports are the same line for
 line, but for how some notes print a value.

@@ -43,6 +43,11 @@ bool expect_link(session *s, const char *from, uint32_t link_type, const char *t
  * way it reads it. Gives the certificate, the private and the public key. */
 bool self_signed(session *s, const char *common_name, const char **certificate,
                  const char **private_id, const char **public_id);
+/* A certificate the server issued, for a check that needs one and does not
+ * care how it was asked for: self_signed(), and if the server refuses to
+ * certify a public key from attributes, a PKCS#10 request made here, which
+ * the server signs with an authority of its own. */
+bool issued(session *s, const char *common_name, const char **certificate);
 
 /* ---- checks_objects.c ------------------------------------------------------- */
 

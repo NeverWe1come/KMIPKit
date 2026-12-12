@@ -32,7 +32,7 @@ field, with its default, is in [settings](settings.md); when to change each
 is in [configuration.md](../configuration.md).
 
 When the server is a product the library has a profile for (today
-Cosmian KMS 5.30.0), the same `Options` says so, and the library then does
+Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9), the same `Options` says so, and the library then does
 what that product needs where it departs from KMIP
 ([a server's profile](#a-servers-profile)):
 

@@ -32,6 +32,7 @@ struct claims {
     size_t version_count;
     struct table_source *sources;
     size_t source_count;
+    bool covered[AREA_VERSION + 1]; /* the tables the file has a section for */
     struct claim_row *rows;
     size_t row_count;
 };
@@ -144,6 +145,9 @@ static char *read_line(claims *c, const table **current, const char *line)
         char *problem = found == NULL ? format_text("no table is called %s", key) : NULL;
         free(key);
         *current = found;
+        if (found != NULL) {
+            c->covered[found->area] = true;
+        }
         return problem;
     }
     const char *equals = strstr(line, " = ");
@@ -266,16 +270,17 @@ const char *claims_source(const claims *c)
 
 claim claims_claim(const claims *c, area a, const char *row, uint32_t version)
 {
-    const struct claim_row *found = find_row(c, a, row);
-    if (found == NULL) {
-        return CLAIM_UNLISTED;
-    }
+    size_t column = c->version_count;
     for (size_t i = 0; i < c->version_count; i++) {
         if (c->versions[i] == version) {
-            return found->claims[i];
+            column = i;
         }
     }
-    return CLAIM_UNLISTED;
+    if (column == c->version_count || !c->covered[a]) {
+        return CLAIM_NOT_COVERED;
+    }
+    const struct claim_row *found = find_row(c, a, row);
+    return found == NULL ? CLAIM_UNLISTED : found->claims[column];
 }
 
 const char *claims_remark(const claims *c, area a, const char *row)

@@ -584,19 +584,30 @@ def locate_by_several(s: Session, argument: Any) -> bool:
 
 
 def locate_pages(s: Session, argument: Any) -> bool:
-    group = s.new_name()
+    # What marks the three keys is an attribute a client makes up and every
+    # version has. An Object Group, which this used, is on some servers a
+    # group somebody has to create first.
+    namespace = s.new_name()
+
+    def group() -> Item:
+        return Item.structure(
+            Tag.APPLICATION_SPECIFIC_INFORMATION,
+            Item.text(Tag.APPLICATION_NAMESPACE, namespace),
+            Item.text(Tag.APPLICATION_DATA, "paging"),
+        )
+
     for _ in range(3):
-        if create_aes(s, 128, None, Item.text(Tag.OBJECT_GROUP, group)) is None:
+        if create_aes(s, 128, None, group()) is None:
             return False
 
     def by_group() -> Attributes:
-        return Attributes().add_text(Tag.OBJECT_GROUP, group)
+        return Attributes().add_item(group())
 
     every = locate(s, by_group())
     if every is None:
         return False
     count = len(every.unique_identifiers or ())
-    if not s.ensure(count == 3, f"Locate (Object Group) found {count} of 3"):
+    if not s.ensure(count == 3, f"Locate (the attribute) found {count} of 3"):
         return False
     first = locate(s, by_group(), 2)
     if first is None:
@@ -802,8 +813,8 @@ def life_cycle(s: Session) -> None:
         OP,
         "Locate",
         "Maximum Items and Offset Items",
-        "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
-        "then Offset Items 2",
+        "Create three keys with one Application Specific Information; Locate (the attribute) "
+        "with Maximum Items 2, then Offset Items 2",
         locate_pages,
     )
     s.check(
@@ -2062,7 +2073,7 @@ def certify(
     public_id: str | None,
     certificate_request_type: int,
     certificate_request: bytes | None,
-    attributes: Attributes,
+    attributes: Attributes | None,
 ) -> str | None:
     """Certify the public key `public_id` (None: the request says which) with
     these attributes."""
@@ -2101,6 +2112,38 @@ def self_signed(s: Session, common_name: str) -> tuple[str, str, str] | None:
     if certificate is None:
         return None
     return certificate, private_id, public_id
+
+
+def issued(s: Session, common_name: str) -> str | None:
+    """A certificate the server issued, for a check that needs one and does
+    not care how it was asked for: `self_signed`, and if the server refuses to
+    certify a public key from attributes, a PKCS#10 request made here, which
+    the server signs with an authority of its own."""
+    made = self_signed(s, common_name)
+    if made is not None:
+        return made[0]
+    if not s.was_refused():
+        return None
+    s.forgive()
+    certificate = certify_a_request(s, common_name)
+    if certificate is None:
+        return None
+    s.note(
+        "the server did not certify a public key from attributes: the certificate "
+        "is of a PKCS#10 request, signed by an authority of the server"
+    )
+    return certificate
+
+
+def certify_a_request(s: Session, common_name: str) -> str | None:
+    """Certify of a PKCS#10 request made here, with nothing else: the server
+    chooses who signs. The certificate."""
+    request = local.ok(s, local.certificate_request(local.rsa_key(), common_name))
+    if request is None:
+        return None
+    return certify(
+        s, "Certify a certificate request", None, CertificateRequestType.PKCS_10, request, None
+    )
 
 
 def get_certificate(s: Session, identifier: str) -> tuple[Item, x509.Certificate | None] | None:
@@ -2229,16 +2272,53 @@ def certify_request(s: Session, argument: Any) -> bool:
     return s.ensure(verified, "the certificate is not signed by the issuer")
 
 
-def re_certify_self_signed(s: Session, argument: Any) -> bool:
+def certify_request_alone(s: Session, argument: Any) -> bool:
     common_name = s.new_name()
-    made = self_signed(s, common_name)
-    if made is None:
+    certificate = certify_a_request(s, common_name)
+    if certificate is None:
         return False
-    certificate = made[0]
+    if not expect_certificate(s, certificate, common_name):
+        return False
+    got = get_certificate(s, certificate)
+    if got is None:
+        return False
+    parsed = got[1]
+    if parsed is None:
+        return s.fail_wrong("Get did not return a certificate")
+    s.note(f"issuer: {local.issuer_of(parsed)}")
+    same = local.same_public_key(parsed, local.rsa_key())
+    return s.ensure(same, "the certificate does not have the public key of the request")
+
+
+def re_certify_issued(s: Session, argument: Any) -> bool:
+    common_name = s.new_name()
+    certificate = issued(s, common_name)
+    if certificate is None:
+        return False
     # Whether the server activates certificates or not does not matter.
     if not kit.activate(s, certificate):
         s.forgive()
     answer = s.go("Re-certify", ReCertifyRequest(unique_identifier=certificate))
+    # A server that does not keep the request a certificate came from has
+    # nothing to renew it with: the request goes again.
+    if answer is None and s.was_refused():
+        refusal = s.set_aside()
+        request = local.ok(s, local.certificate_request(local.rsa_key(), common_name))
+        if request is None:
+            return False
+        answer = s.go(
+            "Re-certify with a certificate request",
+            ReCertifyRequest(
+                unique_identifier=certificate,
+                certificate_request_type=CertificateRequestType.PKCS_10,
+                certificate_request_value=request,
+            ),
+        )
+        if answer is not None:
+            s.note("the server renews the certificate with its request sent again")
+        else:
+            s.forgive()
+            s.put_back(refusal)
     if answer is None:
         certifying(s)
         return False
@@ -2253,8 +2333,9 @@ def re_certify_self_signed(s: Session, argument: Any) -> bool:
     )
 
 
-def validate(s: Session, request: ValidateRequest) -> bool:
-    """Validate, and what the server must say of a valid self-signed certificate."""
+def validate(s: Session, request: ValidateRequest, what: str) -> bool:
+    """Validate, and what the server must say of a valid certificate (`what`
+    names it in the failure)."""
     answer = s.go("Validate", request)
     if answer is None:
         return False
@@ -2262,7 +2343,7 @@ def validate(s: Session, request: ValidateRequest) -> bool:
     s.note(f"Validity Indicator: {indicator}")
     return s.ensure(
         answer.validity_indicator == ValidityIndicator.VALID,
-        f"a valid self-signed certificate is {indicator}",
+        f"{what} is {indicator}",
     )
 
 
@@ -2275,15 +2356,19 @@ def validate_in_request(s: Session, argument: Any) -> bool:
         Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
         Item.bytes(Tag.CERTIFICATE_VALUE, der),
     )
-    return validate(s, ValidateRequest(certificates=[certificate]))
+    return validate(
+        s, ValidateRequest(certificates=[certificate]), "a valid self-signed certificate"
+    )
 
 
 def validate_on_server(s: Session, argument: Any) -> bool:
     common_name = s.new_name()
-    made = self_signed(s, common_name)
-    if made is None:
+    certificate = issued(s, common_name)
+    if certificate is None:
         return False
-    return validate(s, ValidateRequest(unique_identifiers=[made[0]]))
+    return validate(
+        s, ValidateRequest(unique_identifiers=[certificate]), "a certificate the server issued"
+    )
 
 
 def certificates(s: Session) -> None:
@@ -2317,10 +2402,20 @@ def certificates(s: Session) -> None:
 
     s.check(
         OP,
+        "Certify",
+        "a PKCS#10 certificate request, signed by an authority of the server",
+        "Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); "
+        "Get; the subject and the public key are those of the request",
+        certify_request_alone,
+    )
+
+    s.check(
+        OP,
         "Re-certify",
-        "a self-signed certificate",
-        "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
-        re_certify_self_signed,
+        "a certificate the server issued",
+        "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without "
+        "one; Get; Get Attributes (Link)",
+        re_certify_issued,
     )
 
     s.check(
@@ -2334,7 +2429,7 @@ def certificates(s: Session) -> None:
         OP,
         "Validate",
         "a certificate on the server",
-        "Certify (self-signed); Validate (Unique Identifier)",
+        "Certify; Validate (Unique Identifier)",
         validate_on_server,
     )
 
@@ -2365,8 +2460,9 @@ SPLIT_METHODS = (
 
 def create_split_key(s: Session, how: SplitMethod, of: str | None) -> list[str] | None:
     """Create Split Key: AES-256 parts of a new key, or of the key `of`."""
+    # No Name: it would be one Name on every part, which a server may refuse
+    # as not unique.
     attributes = aes_256_attributes()
-    attributes.add_name(s.new_name(), 0)
     request = CreateSplitKeyRequest(
         object_type=ObjectType.SPLIT_KEY,
         unique_identifier=of,
@@ -2385,7 +2481,18 @@ def create_split_key(s: Session, how: SplitMethod, of: str | None) -> list[str] 
 
 
 def create_split_key_new(s: Session, how: SplitMethod) -> bool:
-    ids = create_split_key(s, how, None)
+    return expect_split_parts(s, how, create_split_key(s, how, None))
+
+
+def create_split_key_existing(s: Session, how: SplitMethod) -> bool:
+    original = kit.create_aes(s, 256, CIPHER_USAGE)
+    if original is None:
+        return False
+    return expect_split_parts(s, how, create_split_key(s, how, original))
+
+
+def expect_split_parts(s: Session, how: SplitMethod, ids: list[str] | None) -> bool:
+    """The parts are as many as asked for, and each is a Split Key."""
     if ids is None:
         return False
     if not s.ensure(
@@ -2407,7 +2514,10 @@ def create_split_key_new(s: Session, how: SplitMethod) -> bool:
 
 
 def get_split_key_parts(s: Session, how: SplitMethod) -> bool:
-    ids = create_split_key(s, how, None)
+    original = kit.create_aes(s, 256, CIPHER_USAGE)
+    if original is None:
+        return False
+    ids = create_split_key(s, how, original)
     if ids is None:
         return False
     for i, one in enumerate(ids):
@@ -2466,10 +2576,19 @@ def split_keys(s: Session) -> None:
         )
         if how.method == SplitKeyMethod.XOR:
             s.check(
+                OP,
+                "Create Split Key",
+                "an existing key, XOR",
+                "Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, "
+                "XOR); Get Attributes of each part (Object Type)",
+                create_split_key_existing,
+                how,
+            )
+            s.check(
                 Area.OBJECT_TYPE,
                 "Split Key",
                 "Get a part that Create Split Key made",
-                "Create Split Key (3 parts, XOR, AES-256); Get each part",
+                "Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
                 get_split_key_parts,
                 how,
             )
@@ -2737,6 +2856,10 @@ def get_usage_allocation(s: Session, argument: Any) -> bool:
     identifier = create_aes(s, 256, None, limits)
     if identifier is None:
         return False
+    # An allocation is of the use of the key, and a key is used once it is
+    # Active: a server may refuse it before.
+    if not kit.activate(s, identifier):
+        return False
     request = GetUsageAllocationRequest(unique_identifier=identifier, usage_limits_count=10)
     return s.go("Get Usage Allocation", request) is not None
 
@@ -2835,7 +2958,7 @@ def unsupported(s: Session) -> None:
         OP,
         "Get Usage Allocation",
         "a key with Usage Limits",
-        "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)",
+        "Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)",
         get_usage_allocation,
     )
     s.check(

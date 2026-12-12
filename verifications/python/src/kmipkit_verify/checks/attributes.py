@@ -59,7 +59,7 @@ from .. import kit, local
 from ..catalogue import Area
 from ..harness import Session, Way
 from ..kit import CIPHER_USAGE
-from .operations import self_signed
+from .operations import issued
 
 AREA = Area.ATTRIBUTE
 
@@ -685,7 +685,7 @@ class Fixture(Enum):
     # a registered X.509 certificate
     CERTIFICATE = "Register (Certificate, X.509, self-signed here)"
     # a certificate the server issued with Certify
-    ISSUED_CERTIFICATE = "Create Key Pair (RSA-2048); Certify (self-signed)"
+    ISSUED_CERTIFICATE = "Certify (a certificate the server issues)"
     # a registered opaque object
     OPAQUE_OBJECT = "Register (Opaque Object)"
 
@@ -758,8 +758,7 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         )
         return kit.register(s, certificate)
     if fixture is Fixture.ISSUED_CERTIFICATE:
-        made = self_signed(s, CERTIFICATE_NAME)
-        return made[0] if made is not None else None
+        return issued(s, CERTIFICATE_NAME)
     data = kit.kit_bytes(95, 64)
     opaque = Item.structure(
         Tag.OPAQUE_OBJECT,

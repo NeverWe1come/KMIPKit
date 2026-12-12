@@ -1,6 +1,6 @@
 # Cosmian KMS 5.30.0: KMIP interoperability results
 
-> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit 0.3.0, on 2026-12-11 23:08 UTC. Do not edit it: run the verification again.
+> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit 0.3.0, on 2026-12-12 01:02 UTC. Do not edit it: run the verification again.
 
 | | |
 |---|---|
@@ -24,19 +24,19 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 583 | 405 | 3 | 65 | 0 | 48 | 62 | 0 |
-| 2.0 TTLV/HTTPS | 583 | 405 | 3 | 65 | 0 | 48 | 62 | 0 |
-| 2.0 JSON/HTTPS | 583 | 39 | 365 | 66 | 2 | 49 | 62 | 0 |
-| 2.1 TTLV/TLS | 583 | 412 | 3 | 74 | 0 | 57 | 37 | 0 |
-| 2.1 TTLV/HTTPS | 583 | 412 | 3 | 74 | 0 | 57 | 37 | 0 |
-| 2.1 JSON/HTTPS | 583 | 41 | 370 | 75 | 2 | 58 | 37 | 0 |
-| **Total** | 3498 | 1714 | 747 | 419 | 4 | 317 | 297 | 0 |
+| 2.0 TTLV/TLS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
+| 2.0 TTLV/HTTPS | 585 | 406 | 3 | 66 | 0 | 48 | 62 | 0 |
+| 2.0 JSON/HTTPS | 585 | 39 | 366 | 67 | 2 | 49 | 62 | 0 |
+| 2.1 TTLV/TLS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
+| 2.1 TTLV/HTTPS | 585 | 413 | 3 | 75 | 0 | 57 | 37 | 0 |
+| 2.1 JSON/HTTPS | 585 | 41 | 371 | 76 | 2 | 58 | 37 | 0 |
+| **Total** | 3510 | 1718 | 749 | 425 | 4 | 317 | 297 | 0 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
 ### How to read the tables
 
-- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned.
+- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned. An empty cell: the documentation that was transcribed does not cover that KMIP version or that table, and nothing is compared.
 - **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did not; N/A KMIPKit does not send it in that version because the standard does not define it there; · nothing was tried. When the transports disagree the cell lists them.
 - **Passed**: checks passed / checks run for that version, over every transport; in brackets, how many of them only the flexible way.
 - **≠**: what was measured is not what is claimed (or works without being documented). Every ≠, 🔧 and ⚠️ is explained in the detail list at the end.
@@ -52,13 +52,13 @@ Claims from: README, "Operations by KMIP Version".
 | Adjust Attribute | — | — | ❌ | ❌ | 0/3 | 0/3 |  |
 | Archive | ❌ | ❌ | ❌ | ❌ | 0/3 | 0/3 |  |
 | Cancel | ❌ | ❌ | ❌ | ❌ | 0/3 | 0/3 |  |
-| Certify | ✅ | ✅ | ⚠️ | ⚠️ | 6/9 (2 🔧) | 6/9 (2 🔧) | ≠ |
+| Certify | ✅ | ✅ | ⚠️ | ⚠️ | 6/12 (2 🔧) | 6/12 (2 🔧) | ≠ |
 | Check | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Create | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
 | Create Credential | — | — | N/A | N/A | – | – |  |
 | Create Group | — | — | N/A | N/A | – | – |  |
 | Create Key Pair | ✅ | ✅ | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Create Split Key | ✅ | ✅ | ⚠️ | ⚠️ | 3/12 (1 🔧) | 3/12 (1 🔧) | ≠ |
+| Create Split Key | ✅ | ✅ | ⚠️ | ⚠️ | 6/15 (2 🔧) | 6/15 (2 🔧) | ≠ |
 | Create User | — | — | N/A | N/A | – | – |  |
 | Deactivate | — | — | N/A | N/A | – | – |  |
 | Decapsulate | — | — | N/A | N/A | – | – |  |
@@ -138,9 +138,9 @@ Claims from: `messages.md`, "Batch semantics".
 
 | Connection | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 | |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| TLS 1.2 | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| TLS 1.3 | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| IPv6 | — | — | · | · | – | – |  |
+| TLS 1.2 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| TLS 1.3 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| IPv6 |  |  | · | · | – | – |  |
 
 ## 4. Managed objects
 
@@ -531,12 +531,12 @@ Claims from: README, "Attributes".
 
 | Rule | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 | |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| Query Operations: only operations of the version | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| Query Objects: only object types of the version | — | — | ✅ | ✅ | 3/3 | 3/3 | ≠ |
-| Get Attributes: every attribute as the version defines it | — | — | 🔧 | 🔧 | 3/3 (3 🔧) | 3/3 (3 🔧) | ≠ |
-| Links: Link (2.0, 2.1), an attribute for each type (3.0) | — | — | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Groups: Object Group (2.0, 2.1), Group Link (3.0) | — | — | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
-| Unique Identifier: a Name Reference (3.0) | — | — | N/A | N/A | – | – |  |
+| Query Operations: only operations of the version |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| Query Objects: only object types of the version |  |  | ✅ | ✅ | 3/3 | 3/3 |  |
+| Get Attributes: every attribute as the version defines it |  |  | 🔧 | 🔧 | 3/3 (3 🔧) | 3/3 (3 🔧) |  |
+| Links: Link (2.0, 2.1), an attribute for each type (3.0) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
+| Groups: Object Group (2.0, 2.1), Group Link (3.0) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ |
+| Unique Identifier: a Name Reference (3.0) |  |  | N/A | N/A | – | – |  |
 
 ## 18. Rows where measured and claimed differ
 
@@ -562,6 +562,8 @@ Claims from: README, "Attributes".
     - *a PKCS#10 certificate request, signed by an issuer on the server*. Sent: Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; verify the signature with the issuer's certificate.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 872
+    - *a PKCS#10 certificate request, signed by an authority of the server*. Sent: Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject and the public key are those of the request.
+        - every configuration: server refuses Certify a certificate request: Feature Not Supported: Not Supported: Certify: issuing a certificate from a CSR requires an issuer; set a Link of type PrivateKeyLink to the issuer private key (and CertificateLink to the issuer certificate) in the request Attributes
 - **Check**
     - *Cryptographic Usage Mask*. Sent: Create (Encrypt\|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -578,6 +580,9 @@ Claims from: README, "Attributes".
     - *a new key, XOR*. Sent: Create Split Key (3 parts, threshold 3, XOR, AES-256); Get Attributes (Object Type) of each part.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Split Key: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 852
+    - *an existing key, XOR*. Sent: Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, XOR); Get Attributes of each part (Object Type).
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *a new key, Polynomial Sharing GF(2^8)*. Sent: Create Split Key (5 parts, threshold 3, Polynomial Sharing GF(2^8), AES-256); Get Attributes (Object Type) of each part.
         - every configuration: server refuses Create Split Key: Feature Not Supported: Not Supported: CreateSplitKey: split_key_method PolynomialSharingGf28 (M-of-N polynomial sharing) is not yet implemented; only XOR (n-of-n) is supported. Use split_key_method=XOR with split_key_threshold == split_key_parts.
     - *a new key, Polynomial Sharing GF(2^16)*. Sent: Create Split Key (5 parts, threshold 3, Polynomial Sharing GF(2^16), AES-256); Get Attributes (Object Type) of each part.
@@ -669,7 +674,7 @@ Claims from: README, "Attributes".
     - *by several attributes*. Sent: Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 869
-    - *Maximum Items and Offset Items*. Sent: Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2.
+    - *Maximum Items and Offset Items*. Sent: Create three keys with one Application Specific Information; Locate (the attribute) with Maximum Items 2, then Offset Items 2.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
     - *by State*. Sent: Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active).
@@ -759,9 +764,9 @@ Claims from: README, "Attributes".
         - KMIP 2.0, every transport: not in this version: Operation Ping does not exist in KMIP 2.0
         - KMIP 2.1, every transport: pass
 - **Re-certify**
-    - *a self-signed certificate*. Sent: Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link).
+    - *a certificate the server issued*. Sent: Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 872
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
 - **Re-key**
     - *an Active AES key*. Sent: Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -804,9 +809,9 @@ Claims from: README, "Attributes".
     - *a certificate in the request*. Sent: Validate (Certificate: self-signed, made here).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Validate: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
-    - *a certificate on the server*. Sent: Certify (self-signed); Validate (Unique Identifier).
+    - *a certificate on the server*. Sent: Certify; Validate (Unique Identifier).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
 ### Messages: batches and the Asynchronous Indicator
 
 - **Batch: several operations in one message**
@@ -828,12 +833,6 @@ Claims from: README, "Attributes".
     - *on a Create*. Sent: Create (AES-256) with the Asynchronous Indicator in the header.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 942
-### Connection: TLS and the network
-
-- **TLS 1.2**
-    - *nothing newer offered*: pass. Sent: Query (Server Information), offering TLS 1.2 at most.
-- **TLS 1.3**
-    - *nothing older accepted*: pass. Sent: Query (Server Information), accepting TLS 1.3 only.
 ### Managed objects
 
 - **Certificate**
@@ -865,7 +864,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Sign\|Decrypt\|UnwrapKey (should start with 0x) at line 1 column 690
 - **Split Key**
-    - *Get a part that Create Split Key made*. Sent: Create Split Key (3 parts, XOR, AES-256); Get each part.
+    - *Get a part that Create Split Key made*. Sent: Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part.
         - every configuration: server refuses Get: Sensitive: DENIED
     - *Register and Get*. Sent: Register (Split Key: part 1 of 3, threshold 3, XOR, Raw key block); Get.
         - every configuration: server refuses Register: Feature Not Supported: Not Supported: Register is not yet supported for objects of type : SplitKey
@@ -1792,19 +1791,19 @@ Claims from: README, "Attributes".
         - every configuration: wrong result: Get Attributes does not return the attribute
     - *set by the server: Certificate Issuer CN after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Issuer CN).
         - every configuration: wrong result: Get Attributes does not return the attribute
-    - *set by the server: Certificate Subject CN after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Subject CN).
+    - *set by the server: Certificate Subject CN after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Subject CN).
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **Certificate Length**
     - *set by the server: Certificate Length after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
-    - *set by the server: Certificate Length after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Length).
+    - *set by the server: Certificate Length after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
 - **Certificate Type**
-    - *set by the server: Certificate Type after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Type).
+    - *set by the server: Certificate Type after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: Certificate Type after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
@@ -1879,7 +1878,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Digital Signature Algorithm**
-    - *set by the server: Digital Signature Algorithm after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Digital Signature Algorithm).
+    - *set by the server: Digital Signature Algorithm after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
     - *set by the server: Digital Signature Algorithm after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -1928,9 +1927,9 @@ Claims from: README, "Attributes".
     - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-    - *set by the server: Link after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Link).
+    - *set by the server: Link after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: Link after Create Key Pair (EC, P-256)*. Sent: Create Key Pair (EC, P-256); Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign (should start with 0x) at line 1 column 969
@@ -2120,33 +2119,22 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **X.509 Certificate Identifier**
-    - *set by the server: X.509 Certificate Identifier after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Identifier).
+    - *set by the server: X.509 Certificate Identifier after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Identifier).
         - every configuration: wrong result: Get Attributes does not return the attribute
     - *set by the server: X.509 Certificate Identifier after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Identifier).
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **X.509 Certificate Issuer**
-    - *set by the server: X.509 Certificate Issuer after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Issuer).
+    - *set by the server: X.509 Certificate Issuer after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Issuer).
         - every configuration: wrong result: Get Attributes does not return the attribute
     - *set by the server: X.509 Certificate Issuer after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Issuer).
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **X.509 Certificate Subject**
-    - *set by the server: X.509 Certificate Subject after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Subject).
+    - *set by the server: X.509 Certificate Subject after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Subject).
         - every configuration: wrong result: Get Attributes does not return the attribute
     - *set by the server: X.509 Certificate Subject after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Subject).
         - every configuration: wrong result: Get Attributes does not return the attribute
 ### What each KMIP version defines
 
-- **Query Operations: only operations of the version**
-    - *the answer in this version*: pass. Sent: Query (Query Operations).
-        - noted: 39 operations listed
-        - noted: 42 operations listed
-- **Query Objects: only object types of the version**
-    - *the answer in this version*: pass. Sent: Query (Query Objects).
-        - noted: 8 object types listed
-- **Get Attributes: every attribute as the version defines it**
-    - *all those of a symmetric key*. Sent: Create (AES-256); Get Attributes with no Attribute Reference.
-        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass only the flexible way; the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Links: Link (2.0, 2.1), an attribute for each type (3.0)**
     - *between the keys of a pair*. Sent: Create Key Pair (RSA-2048); Get Attributes of each key (its link to the other).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -2157,7 +2145,7 @@ Claims from: README, "Attributes".
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
 ## 19. Other checks that did not pass the standard way
 
-Rows where the outcome is what the documentation says (not implemented, or not mentioned and refused), for the record of what was sent and what came back.
+Rows where the outcome is what the documentation says (not implemented, or not mentioned and refused) or the documentation does not cover, for the record of what was sent and what came back.
 
 ### Operations by KMIP version
 
@@ -2220,7 +2208,7 @@ Rows where the outcome is what the documentation says (not implemented, or not m
         - KMIP 2.0, every transport: not in this version: Operation Get Constraints does not exist in KMIP 2.0
         - KMIP 2.1, every transport: pass
 - **Get Usage Allocation**
-    - *a key with Usage Limits*. Sent: Create (Usage Limits: 1000 objects); Get Usage Allocation (10).
+    - *a key with Usage Limits*. Sent: Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10).
         - every configuration: server refuses Get Usage Allocation: Operation Not Supported: Operation not supported by this server: GetUsageAllocation
 - **Interop**
     - *Begin*. Sent: Interop (Begin, an identifier).
@@ -2485,6 +2473,10 @@ Rows where the outcome is what the documentation says (not implemented, or not m
         - KMIP 2.1, every transport: not in this version: Signature Verify Counter does not exist in KMIP 2.1
 ### What each KMIP version defines
 
+- **Get Attributes: every attribute as the version defines it**
+    - *all those of a symmetric key*. Sent: Create (AES-256); Get Attributes with no Attribute Reference.
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass only the flexible way; the standard way: library error at Get Attributes: the response cannot be read: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **Unique Identifier: a Name Reference (3.0)**
     - *Get of an object by its Name*. Sent: Create (AES-256, Name); Get (Unique Identifier: a Name Reference).
         - KMIP 2.0, every transport: not in this version: Name Reference does not exist in KMIP 2.0
@@ -2529,6 +2521,10 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 872
         - noted: subject: [countryName = "ES", organizationName = "KMIPKit interoperability", commonName = "\<name\>"]
+    - *a PKCS#10 certificate request, signed by an authority of the server*. Sent: Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject and the public key are those of the request.
+        - every configuration: server refuses Certify a certificate request: Feature Not Supported: Not Supported: Certify: issuing a certificate from a CSR requires an issuer; set a Link of type PrivateKeyLink to the issuer private key (and CertificateLink to the issuer certificate) in the request Attributes
+        - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
 - **Check**
     - *Cryptographic Usage Mask*. Sent: Create (Encrypt\|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -2566,6 +2562,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *a new key, XOR*. Sent: Create Split Key (3 parts, threshold 3, XOR, AES-256); Get Attributes (Object Type) of each part.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Split Key: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 852
+    - *an existing key, XOR*. Sent: Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, XOR); Get Attributes of each part (Object Type).
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *a new key, Polynomial Sharing GF(2^8)*. Sent: Create Split Key (5 parts, threshold 3, Polynomial Sharing GF(2^8), AES-256); Get Attributes (Object Type) of each part.
         - every configuration: server refuses Create Split Key: Feature Not Supported: Not Supported: CreateSplitKey: split_key_method PolynomialSharingGf28 (M-of-N polynomial sharing) is not yet implemented; only XOR (n-of-n) is supported. Use split_key_method=XOR with split_key_threshold == split_key_parts.
         - noted: the standard way: server refuses Create Split Key: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 871
@@ -2671,7 +2670,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport: not in this version: Operation Get Constraints does not exist in KMIP 2.0
         - KMIP 2.1, every transport: pass
 - **Get Usage Allocation**
-    - *a key with Usage Limits*. Sent: Create (Usage Limits: 1000 objects); Get Usage Allocation (10).
+    - *a key with Usage Limits*. Sent: Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10).
         - every configuration: server refuses Get Usage Allocation: Operation Not Supported: Operation not supported by this server: GetUsageAllocation
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
 - **Hash**
@@ -2710,7 +2709,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *by several attributes*. Sent: Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 869
-    - *Maximum Items and Offset Items*. Sent: Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2.
+    - *Maximum Items and Offset Items*. Sent: Create three keys with one Application Specific Information; Locate (the attribute) with Maximum Items 2, then Offset Items 2.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
         - noted: Located Items: None
@@ -2900,9 +2899,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *with a certificate request*. Sent: Re-Provision (Certificate Request: PKCS#10).
         - every configuration: server refuses Re-Provision: Operation Not Supported: Operation not supported by this server: ReProvision
 - **Re-certify**
-    - *a self-signed certificate*. Sent: Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link).
+    - *a certificate the server issued*. Sent: Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 872
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
         - noted: subject: [commonName = "\<name\>", countryName = "ES", organizationName = "KMIPKit interoperability"]
 - **Re-key**
     - *an Active AES key*. Sent: Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both.
@@ -2963,9 +2962,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Validate: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
         - noted: Validity Indicator: Valid
-    - *a certificate on the server*. Sent: Certify (self-signed); Validate (Unique Identifier).
+    - *a certificate on the server*. Sent: Certify; Validate (Unique Identifier).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
         - noted: Validity Indicator: Valid
 ### Messages: batches and the Asynchronous Indicator
 
@@ -3044,9 +3043,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Sign\|Decrypt\|UnwrapKey (should start with 0x) at line 1 column 690
 - **Split Key**
-    - *Get a part that Create Split Key made*. Sent: Create Split Key (3 parts, XOR, AES-256); Get each part.
+    - *Get a part that Create Split Key made*. Sent: Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part.
         - every configuration: server refuses Get: Sensitive: DENIED
-        - noted: the standard way: server refuses Create Split Key: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 852
+        - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
     - *Register and Get*. Sent: Register (Split Key: part 1 of 3, threshold 3, XOR, Raw key block); Get.
         - every configuration: server refuses Register: Feature Not Supported: Not Supported: Register is not yet supported for objects of type : SplitKey
         - noted: the standard way: server refuses Register: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 680
@@ -4153,12 +4152,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Activation Date after Create (AES-256); Activate*. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: ActivationDate(1797030449)
-        - noted: the server's value: ActivationDate(1797030456)
-        - noted: the server's value: ActivationDate(1797030467)
-        - noted: the server's value: ActivationDate(1797030474)
-        - noted: the server's value: ActivationDate(1797030482)
-        - noted: the server's value: ActivationDate(1797030494)
+        - noted: the server's value: ActivationDate(1797037279)
+        - noted: the server's value: ActivationDate(1797037286)
+        - noted: the server's value: ActivationDate(1797037297)
+        - noted: the server's value: ActivationDate(1797037305)
+        - noted: the server's value: ActivationDate(1797037312)
+        - noted: the server's value: ActivationDate(1797037324)
     - *a date in the past at Create makes the key Active*. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 761
@@ -4195,22 +4194,22 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Certificate Issuer CN after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Issuer CN).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
-    - *set by the server: Certificate Subject CN after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Subject CN).
+    - *set by the server: Certificate Subject CN after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Subject CN).
         - every configuration: wrong result: Get Attributes does not return the attribute
-        - noted: the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
 - **Certificate Length**
     - *set by the server: Certificate Length after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
         - noted: the server's value: CertificateLength(810)
-    - *set by the server: Certificate Length after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Length).
+    - *set by the server: Certificate Length after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Length).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
         - noted: the server's value: CertificateLength(841)
 - **Certificate Type**
-    - *set by the server: Certificate Type after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Certificate Type).
+    - *set by the server: Certificate Type after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Certificate Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
         - noted: the server's value: CertificateType(X509)
     - *set by the server: Certificate Type after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Certificate Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4231,12 +4230,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: CompromiseDate(1797030450)
-        - noted: the server's value: CompromiseDate(1797030457)
-        - noted: the server's value: CompromiseDate(1797030468)
-        - noted: the server's value: CompromiseDate(1797030475)
-        - noted: the server's value: CompromiseDate(1797030483)
-        - noted: the server's value: CompromiseDate(1797030494)
+        - noted: the server's value: CompromiseDate(1797037280)
+        - noted: the server's value: CompromiseDate(1797037287)
+        - noted: the server's value: CompromiseDate(1797037298)
+        - noted: the server's value: CompromiseDate(1797037306)
+        - noted: the server's value: CompromiseDate(1797037313)
+        - noted: the server's value: CompromiseDate(1797037324)
 - **Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4289,12 +4288,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DeactivationDate(1797030450)
-        - noted: the server's value: DeactivationDate(1797030457)
-        - noted: the server's value: DeactivationDate(1797030468)
-        - noted: the server's value: DeactivationDate(1797030475)
-        - noted: the server's value: DeactivationDate(1797030483)
-        - noted: the server's value: DeactivationDate(1797030494)
+        - noted: the server's value: DeactivationDate(1797037280)
+        - noted: the server's value: DeactivationDate(1797037287)
+        - noted: the server's value: DeactivationDate(1797037298)
+        - noted: the server's value: DeactivationDate(1797037306)
+        - noted: the server's value: DeactivationDate(1797037313)
+        - noted: the server's value: DeactivationDate(1797037325)
 - **Deactivation Reason**
     - *set by the server: the one Deactivate gave*. Sent: Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason).
         - KMIP 2.0, every transport: not in this version: Deactivation Reason does not exist in KMIP 2.0
@@ -4314,26 +4313,26 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DestroyDate(1797030450)
-        - noted: the server's value: DestroyDate(1797030457)
-        - noted: the server's value: DestroyDate(1797030468)
-        - noted: the server's value: DestroyDate(1797030475)
-        - noted: the server's value: DestroyDate(1797030483)
-        - noted: the server's value: DestroyDate(1797030494)
+        - noted: the server's value: DestroyDate(1797037280)
+        - noted: the server's value: DestroyDate(1797037287)
+        - noted: the server's value: DestroyDate(1797037298)
+        - noted: the server's value: DestroyDate(1797037306)
+        - noted: the server's value: DestroyDate(1797037313)
+        - noted: the server's value: DestroyDate(1797037325)
 - **Digest**
     - *set by the server: Digest after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Digest).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([130, 234, 195, 179, 145, 7, 208, 220, 67, 149, 61, 50, 164, 53, 161, 3, 165, 6, 187, 96, 57, 188, 27, 145, 70, 41, 190, 116, 144, 0, 48, 217]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([207, 197, 138, 189, 57, 35, 20, 134, 229, 248, 69, 221, 15, 125, 239, 91, 111, 72, 134, 129, 36, 165, 68, 109, 89, 60, 148, 16, 133, 53, 102, 48]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([125, 103, 98, 198, 214, 98, 212, 103, 123, 178, 176, 141, 111, 205, 219, 113, 167, 246, 206, 9, 87, 12, 68, 137, 134, 255, 148, 36, 167, 165, 35, 39]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([185, 81, 196, 59, 244, 20, 164, 68, 229, 78, 212, 233, 189, 104, 176, 203, 126, 26, 186, 93, 62, 132, 138, 60, 242, 212, 180, 116, 112, 162, 29, 214]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([16, 200, 144, 180, 217, 143, 213, 137, 49, 132, 255, 201, 135, 158, 183, 80, 20, 121, 208, 208, 162, 68, 131, 233, 15, 93, 43, 186, 214, 253, 196, 20]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([165, 41, 167, 103, 171, 57, 39, 232, 152, 126, 178, 31, 165, 190, 183, 191, 0, 16, 241, 26, 151, 144, 210, 41, 107, 45, 223, 152, 117, 35, 134, 142]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([9, 88, 139, 191, 235, 160, 114, 78, 64, 226, 238, 217, 167, 142, 5, 141, 62, 243, 65, 37, 54, 46, 166, 211, 138, 127, 119, 8, 144, 145, 82, 137]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([255, 15, 207, 57, 211, 130, 37, 17, 95, 27, 99, 139, 144, 63, 228, 133, 40, 184, 17, 147, 13, 33, 14, 26, 240, 121, 22, 93, 29, 234, 101, 215]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([199, 200, 141, 4, 250, 115, 255, 34, 13, 83, 38, 140, 114, 227, 141, 124, 60, 231, 203, 223, 78, 88, 75, 251, 27, 72, 58, 126, 111, 78, 195, 40]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([218, 109, 250, 206, 34, 193, 85, 107, 238, 254, 35, 228, 41, 185, 205, 51, 169, 55, 116, 62, 73, 255, 222, 175, 103, 226, 162, 60, 196, 17, 59, 236]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([220, 29, 229, 195, 115, 52, 54, 79, 44, 137, 114, 166, 204, 153, 165, 55, 228, 67, 158, 168, 171, 26, 221, 88, 228, 251, 191, 130, 108, 172, 85, 134]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([168, 13, 83, 12, 201, 124, 91, 84, 83, 234, 192, 249, 163, 224, 162, 87, 232, 156, 231, 214, 32, 119, 19, 227, 13, 129, 198, 23, 242, 101, 107, 8]), key_format_type: Some(Raw) })
 - **Digital Signature Algorithm**
-    - *set by the server: Digital Signature Algorithm after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Digital Signature Algorithm).
+    - *set by the server: Digital Signature Algorithm after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
-        - noted: the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: Digital Signature Algorithm after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
@@ -4369,12 +4368,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Initial Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Initial Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: InitialDate(1797030450)
-        - noted: the server's value: InitialDate(1797030457)
-        - noted: the server's value: InitialDate(1797030468)
-        - noted: the server's value: InitialDate(1797030475)
-        - noted: the server's value: InitialDate(1797030483)
-        - noted: the server's value: InitialDate(1797030495)
+        - noted: the server's value: InitialDate(1797037280)
+        - noted: the server's value: InitialDate(1797037288)
+        - noted: the server's value: InitialDate(1797037298)
+        - noted: the server's value: InitialDate(1797037306)
+        - noted: the server's value: InitialDate(1797037313)
+        - noted: the server's value: InitialDate(1797037325)
 - **Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4392,12 +4391,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Last Change Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Last Change Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: LastChangeDate(1797030450)
-        - noted: the server's value: LastChangeDate(1797030457)
-        - noted: the server's value: LastChangeDate(1797030468)
-        - noted: the server's value: LastChangeDate(1797030475)
-        - noted: the server's value: LastChangeDate(1797030483)
-        - noted: the server's value: LastChangeDate(1797030495)
+        - noted: the server's value: LastChangeDate(1797037280)
+        - noted: the server's value: LastChangeDate(1797037288)
+        - noted: the server's value: LastChangeDate(1797037299)
+        - noted: the server's value: LastChangeDate(1797037306)
+        - noted: the server's value: LastChangeDate(1797037313)
+        - noted: the server's value: LastChangeDate(1797037325)
 - **Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Lease Time).
         - every configuration: server refuses Obtain Lease: Operation Not Supported: Operation not supported by this server: ObtainLease
@@ -4409,9 +4408,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*. Sent: Create (AES-256); Add Attribute (Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-    - *set by the server: Link after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Link).
+    - *set by the server: Link after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
-        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
         - noted: the server's value: Link(Link { link_type: CertificateLink, linked_object: Id("\<id\>") })
     - *set by the server: Link after Create Key Pair (EC, P-256)*. Sent: Create Key Pair (EC, P-256); Get Attributes (Link).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4463,12 +4462,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Original Creation Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Original Creation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: OriginalCreationDate(1797030450)
-        - noted: the server's value: OriginalCreationDate(1797030457)
-        - noted: the server's value: OriginalCreationDate(1797030468)
-        - noted: the server's value: OriginalCreationDate(1797030475)
-        - noted: the server's value: OriginalCreationDate(1797030483)
-        - noted: the server's value: OriginalCreationDate(1797030495)
+        - noted: the server's value: OriginalCreationDate(1797037280)
+        - noted: the server's value: OriginalCreationDate(1797037288)
+        - noted: the server's value: OriginalCreationDate(1797037299)
+        - noted: the server's value: OriginalCreationDate(1797037306)
+        - noted: the server's value: OriginalCreationDate(1797037313)
+        - noted: the server's value: OriginalCreationDate(1797037325)
 - **PKCS#12 Friendly Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4540,9 +4539,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: RotateDate(1797030475)
-        - noted: the server's value: RotateDate(1797030483)
-        - noted: the server's value: RotateDate(1797030495)
+        - noted: the server's value: RotateDate(1797037306)
+        - noted: the server's value: RotateDate(1797037313)
+        - noted: the server's value: RotateDate(1797037325)
 - **Rotate Generation**
     - *set by the server: Rotate Generation after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Generation).
         - KMIP 2.0, every transport: not in this version: Rotate Generation does not exist in KMIP 2.0
@@ -4624,12 +4623,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server, accepting a Text String where the standard has a Byte String*. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: 64 bytes: "7998d9dc3305fbdaef57414c57dc65f1ce8cd889e9905dcd88a9a160d288ab97"
-        - noted: 64 bytes: "4edbff93bda1ecf8f7a42e3344cba3f25f2c047d0ba0e25162b4e76db833ea21"
-        - noted: 64 bytes: "2d7598b02e9b72d328a419d4a230225fb4e56bb1ba64846b8030960bc2be4433"
-        - noted: 64 bytes: "bb267acdcae34bee6ae2bc08ecd9245cdff4339c6d578b9f578a48f42a0d0e92"
-        - noted: 64 bytes: "5b9164a16a4fa94bc8688e675f27bcabb49abfa3c6f9d097577a12e5a6f696fe"
-        - noted: 64 bytes: "9a06ea31f380abede65b3d2c580211d8c6a9d99c092f85ce55542ebbe43ed09e"
+        - noted: 64 bytes: "b11742213e6be4f769877317e12faf88b71fa0b48318a62d9b9a8d8d9172e799"
+        - noted: 64 bytes: "6b43cf273a2020bdef4dde8074dc9cb618e1320972c09bcfe0d15f3a2adda945"
+        - noted: 64 bytes: "7169c72d74115b67bad13d9c43508b81bcfba9f59b1c1051bec25c656542e7c0"
+        - noted: 64 bytes: "8b3c78a93eebe632ac08e5fa0b337cd4b0d24a91fcbefebbf749671a430b9dbb"
+        - noted: 64 bytes: "ded010ea9bd93fc0ed193cc4a395c2f8e42a0cb2c780839e87c6bde0eb7ffd42"
+        - noted: 64 bytes: "e7a5adc90e0f70956af568822c04534ee72a1078fcce5545a4d01ecce954c6f9"
 - **Sign Counter**
     - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter).
         - KMIP 2.0, every transport: not in this version: Sign Counter does not exist in KMIP 2.0
@@ -4671,23 +4670,23 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
 - **X.509 Certificate Identifier**
-    - *set by the server: X.509 Certificate Identifier after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Identifier).
+    - *set by the server: X.509 Certificate Identifier after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Identifier).
         - every configuration: wrong result: Get Attributes does not return the attribute
-        - noted: the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: X.509 Certificate Identifier after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Identifier).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
 - **X.509 Certificate Issuer**
-    - *set by the server: X.509 Certificate Issuer after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Issuer).
+    - *set by the server: X.509 Certificate Issuer after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Issuer).
         - every configuration: wrong result: Get Attributes does not return the attribute
-        - noted: the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: X.509 Certificate Issuer after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Issuer).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType
 - **X.509 Certificate Subject**
-    - *set by the server: X.509 Certificate Subject after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (X.509 Certificate Subject).
+    - *set by the server: X.509 Certificate Subject after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Subject).
         - every configuration: wrong result: Get Attributes does not return the attribute
-        - noted: the standard way: server refuses Create Key Pair: Invalid Message: Invalid value for integer hex String: Sign\|CertificateSign (should start with 0x) at line 1 column 873
+        - noted: the standard way: server refuses Certify a certificate request: Unknown Enumeration: Unknown enumeration value: "PKCS_10" for CertificateRequestType
     - *set by the server: X.509 Certificate Subject after Register (Certificate, X.509, self-signed here)*. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Subject).
         - every configuration: wrong result: Get Attributes does not return the attribute
         - noted: the standard way: server refuses Register: Unknown Enumeration: Unknown enumeration value: "X_509" for CertificateType

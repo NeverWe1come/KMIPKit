@@ -32,6 +32,8 @@ of the package (docs/releases.md).
 
 ### Added
 
+- The built-in profile of Utimaco ESKM 8.50.0 and 8.54.9: `Profile.find` with
+  `"utimaco_eskm"`.
 - `Options.maximum_tls_version`: the newest TLS offered, to see whether a
   server accepts TLS 1.2.
 - `constants.Pkcs11Function`: the number of each function of PKCS#11 3.0 for

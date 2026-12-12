@@ -559,24 +559,36 @@ static bool locate_by_several(session *s, const void *argument)
                   ids_line(s, none.unique_identifiers));
 }
 
+/* The Application Specific Information that marks the keys of locate_pages(). */
+static kmip_item *paging_mark(const char *namespace_)
+{
+    kmip_item *mark = kmip_item_structure(KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION);
+    kmip_item_add(mark, kmip_item_text(KMIP_TAG_APPLICATION_NAMESPACE, namespace_));
+    kmip_item_add(mark, kmip_item_text(KMIP_TAG_APPLICATION_DATA, "paging"));
+    return mark;
+}
+
 static bool locate_pages(session *s, const void *argument)
 {
     (void)argument;
-    const char *group = new_name(s);
+    /* What marks the three keys is an attribute a client makes up and every
+     * version has. An Object Group, which this used, is on some servers a
+     * group somebody has to create first. */
+    const char *namespace_ = new_name(s);
     for (int i = 0; i < 3; i++) {
         const char *id = NULL;
-        if (!create_aes(s, 128, NULL, kmip_item_text(KMIP_TAG_OBJECT_GROUP, group), &id)) {
+        if (!create_aes(s, 128, NULL, paging_mark(namespace_), &id)) {
             return false;
         }
     }
     kmip_attributes *by_group = keep_attributes(s);
-    kmip_attributes_add_text(by_group, KMIP_TAG_OBJECT_GROUP, group);
+    kmip_attributes_add_item(by_group, paging_mark(namespace_));
 
     kmip_locate_response all = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, by_group, NULL, NULL, &all)) {
         return false;
     }
-    if (!ensure(s, all.unique_identifiers.count == 3, "Locate (Object Group) found %zu of 3",
+    if (!ensure(s, all.unique_identifiers.count == 3, "Locate (the attribute) found %zu of 3",
                 all.unique_identifiers.count)) {
         return false;
     }
@@ -760,8 +772,8 @@ static void life_cycle(session *s)
           "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
           locate_by_several, NULL);
     check(s, OP, "Locate", "Maximum Items and Offset Items",
-          "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
-          "then Offset Items 2",
+          "Create three keys with one Application Specific Information; Locate (the attribute) "
+          "with Maximum Items 2, then Offset Items 2",
           locate_pages, NULL);
     check(s, OP, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
           "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, "
@@ -2064,6 +2076,36 @@ bool self_signed(session *s, const char *common_name, const char **certificate,
     return certify(s, "Certify", *public_id, 0, (kmip_bytes){NULL, 0}, attributes, certificate);
 }
 
+/* Certify of a PKCS#10 request made here, with nothing else: the server
+ * chooses who signs. Gives the certificate. */
+static bool certify_a_request(session *s, const char *common_name, const char **certificate)
+{
+    kmip_bytes request;
+    if (!local_ok(s, local_certificate_request(s, local_rsa(), common_name, &request))) {
+        return false;
+    }
+    return certify(s, "Certify a certificate request", NULL, KMIP_CERTIFICATE_REQUEST_TYPE_PKCS_10,
+                   request, NULL, certificate);
+}
+
+bool issued(session *s, const char *common_name, const char **certificate)
+{
+    const char *private_id = NULL, *public_id = NULL;
+    if (self_signed(s, common_name, certificate, &private_id, &public_id)) {
+        return true;
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    forgive(s);
+    if (!certify_a_request(s, common_name, certificate)) {
+        return false;
+    }
+    note(s, "the server did not certify a public key from attributes: the certificate "
+            "is of a PKCS#10 request, signed by an authority of the server");
+    return true;
+}
+
 /* Get: the certificate `id`, parsed; kept by the session. */
 static bool get_certificate(session *s, const char *id, const kmip_item **object, X509 **parsed)
 {
@@ -2173,12 +2215,36 @@ static bool certify_request(session *s, const void *argument)
     return ensure(s, verified == 1, "the certificate is not signed by the issuer");
 }
 
-static bool re_certify_self_signed(session *s, const void *argument)
+static bool certify_request_alone(session *s, const void *argument)
 {
     (void)argument;
     const char *common_name = new_name(s);
-    const char *certificate = NULL, *private_id = NULL, *public_id = NULL;
-    if (!self_signed(s, common_name, &certificate, &private_id, &public_id)) {
+    const char *certificate = NULL;
+    if (!certify_a_request(s, common_name, &certificate)) {
+        return false;
+    }
+    if (!expect_certificate(s, certificate, common_name)) {
+        return false;
+    }
+    const kmip_item *object = NULL;
+    X509 *parsed = NULL;
+    if (!get_certificate(s, certificate, &object, &parsed)) {
+        return false;
+    }
+    if (parsed == NULL) {
+        return fail_wrong(s, "Get did not return a certificate");
+    }
+    note(s, "issuer: %s", local_issuer(s, parsed));
+    return ensure(s, local_same_public_key(parsed, local_rsa()),
+                  "the certificate does not have the public key of the request");
+}
+
+static bool re_certify_issued(session *s, const void *argument)
+{
+    (void)argument;
+    const char *common_name = new_name(s);
+    const char *certificate = NULL;
+    if (!issued(s, common_name, &certificate)) {
         return false;
     }
     /* Whether the server activates certificates or not does not matter. */
@@ -2188,7 +2254,28 @@ static bool re_certify_self_signed(session *s, const void *argument)
     kmip_re_certify_request request = KMIP_RE_CERTIFY_REQUEST_INIT;
     request.unique_identifier.text = certificate;
     kmip_re_certify_response answer = KMIP_RE_CERTIFY_RESPONSE_INIT;
-    if (!GO(s, "Re-certify", kmip_re_certify, &request, &answer)) {
+    bool renewed_it = GO(s, "Re-certify", kmip_re_certify, &request, &answer);
+    /* A server that does not keep the request a certificate came from has
+     * nothing to renew it with: the request goes again. */
+    if (!renewed_it && was_refused(s)) {
+        outcome refusal = set_aside(s);
+        kmip_bytes again;
+        if (!local_ok(s, local_certificate_request(s, local_rsa(), common_name, &again))) {
+            return false;
+        }
+        request.certificate_request_type = KMIP_CERTIFICATE_REQUEST_TYPE_PKCS_10;
+        request.certificate_request_value = again;
+        renewed_it = GO(s, "Re-certify with a certificate request", kmip_re_certify, &request,
+                        &answer);
+        if (renewed_it) {
+            drop_aside(refusal);
+            note(s, "the server renews the certificate with its request sent again");
+        } else {
+            forgive(s);
+            fail_again(s, refusal);
+        }
+    }
+    if (!renewed_it) {
         return certifying(s);
     }
     const char *renewed = answer.unique_identifier.text;
@@ -2202,8 +2289,9 @@ static bool re_certify_self_signed(session *s, const void *argument)
            expect_link(s, certificate, KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, renewed);
 }
 
-/* Validate, and what the server must say of a valid self-signed certificate. */
-static bool validate(session *s, const kmip_validate_request *request)
+/* Validate, and what the server must say of a valid certificate, which
+ * `what` names in the failure. */
+static bool validate(session *s, const kmip_validate_request *request, const char *what)
 {
     kmip_validate_response answer = KMIP_VALIDATE_RESPONSE_INIT;
     if (!GO(s, "Validate", kmip_validate, request, &answer)) {
@@ -2212,7 +2300,7 @@ static bool validate(session *s, const kmip_validate_request *request)
     const char *indicator = enum_name(s, KMIP_TAG_VALIDITY_INDICATOR, answer.validity_indicator);
     note(s, "Validity Indicator: %s", indicator);
     return ensure(s, answer.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID,
-                  "a valid self-signed certificate is %s", indicator);
+                  "%s is %s", what, indicator);
 }
 
 static bool validate_in_request(session *s, const void *argument)
@@ -2231,22 +2319,22 @@ static bool validate_in_request(session *s, const void *argument)
     kmip_validate_request request = KMIP_VALIDATE_REQUEST_INIT;
     request.certificates.items = certificates;
     request.certificates.count = 1;
-    return validate(s, &request);
+    return validate(s, &request, "a valid self-signed certificate");
 }
 
 static bool validate_on_server(session *s, const void *argument)
 {
     (void)argument;
     const char *common_name = new_name(s);
-    const char *certificate = NULL, *private_id = NULL, *public_id = NULL;
-    if (!self_signed(s, common_name, &certificate, &private_id, &public_id)) {
+    const char *certificate = NULL;
+    if (!issued(s, common_name, &certificate)) {
         return false;
     }
     kmip_id held = id_of(certificate);
     kmip_validate_request request = KMIP_VALIDATE_REQUEST_INIT;
     request.unique_identifiers.items = &held;
     request.unique_identifiers.count = 1;
-    return validate(s, &request);
+    return validate(s, &request, "a certificate the server issued");
 }
 
 static void certificates(session *s)
@@ -2269,14 +2357,20 @@ static void certificates(session *s)
           "issuer's certificate",
           certify_request, NULL);
 
-    check(s, OP, "Re-certify", "a self-signed certificate",
-          "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
-          re_certify_self_signed, NULL);
+    check(s, OP, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
+          "Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); "
+          "Get; the subject and the public key are those of the request",
+          certify_request_alone, NULL);
+
+    check(s, OP, "Re-certify", "a certificate the server issued",
+          "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without "
+          "one; Get; Get Attributes (Link)",
+          re_certify_issued, NULL);
 
     check(s, OP, "Validate", "a certificate in the request",
           "Validate (Certificate: self-signed, made here)", validate_in_request, NULL);
     check(s, OP, "Validate", "a certificate on the server",
-          "Certify (self-signed); Validate (Unique Identifier)", validate_on_server, NULL);
+          "Certify; Validate (Unique Identifier)", validate_on_server, NULL);
 }
 
 /* ---- Create Split Key, Join Split Key ------------------------------------------------ */
@@ -2302,8 +2396,9 @@ static const split_method SPLIT_METHODS[] = {
 static bool create_split_key(session *s, const split_method *how, const char *of,
                              kmip_id_list *ids)
 {
+    /* No Name: it would be one Name on every part, which a server may refuse
+     * as not unique. */
     kmip_attributes *attributes = aes_256_attributes(s);
-    kmip_attributes_add_name(attributes, new_name(s), 0);
     kmip_create_split_key_request request = KMIP_CREATE_SPLIT_KEY_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SPLIT_KEY;
     request.unique_identifier.text = of;
@@ -2322,13 +2417,9 @@ static bool create_split_key(session *s, const split_method *how, const char *of
     return true;
 }
 
-static bool create_split_key_new(session *s, const void *argument)
+/* The parts are as many as asked for, and each is a Split Key. */
+static bool expect_split_parts(session *s, const split_method *how, kmip_id_list ids)
 {
-    const split_method *how = argument;
-    kmip_id_list ids;
-    if (!create_split_key(s, how, NULL, &ids)) {
-        return false;
-    }
     if (!ensure(s, ids.count == (size_t)how->parts,
                 "the server returned %zu identifiers for %d parts", ids.count,
                 (int)how->parts)) {
@@ -2349,11 +2440,29 @@ static bool create_split_key_new(session *s, const void *argument)
     return true;
 }
 
-static bool get_split_key_parts(session *s, const void *argument)
+static bool create_split_key_new(session *s, const void *argument)
 {
     const split_method *how = argument;
     kmip_id_list ids;
-    if (!create_split_key(s, how, NULL, &ids)) {
+    return create_split_key(s, how, NULL, &ids) && expect_split_parts(s, how, ids);
+}
+
+static bool create_split_key_existing(session *s, const void *argument)
+{
+    const split_method *how = argument;
+    const char *original = NULL;
+    kmip_id_list ids;
+    return kit_create_aes(s, 256, CIPHER_USAGE, &original) &&
+           create_split_key(s, how, original, &ids) && expect_split_parts(s, how, ids);
+}
+
+static bool get_split_key_parts(session *s, const void *argument)
+{
+    const split_method *how = argument;
+    const char *original = NULL;
+    kmip_id_list ids;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &original) ||
+        !create_split_key(s, how, original, &ids)) {
         return false;
     }
     for (size_t i = 0; i < ids.count; i++) {
@@ -2421,9 +2530,13 @@ static void split_keys(session *s)
         free(variant);
         free(sent);
         if (how->method == KMIP_SPLIT_KEY_METHOD_XOR) {
+            check(s, OP, "Create Split Key", "an existing key, XOR",
+                  "Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, "
+                  "XOR); Get Attributes of each part (Object Type)",
+                  create_split_key_existing, how);
             check(s, AREA_OBJECT_TYPE, "Split Key", "Get a part that Create Split Key made",
-                  "Create Split Key (3 parts, XOR, AES-256); Get each part", get_split_key_parts,
-                  how);
+                  "Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
+                  get_split_key_parts, how);
         }
         variant = format_text("the threshold of the parts of an existing key, %s", how->label);
         sent = format_text("Register (AES-256); Create Split Key (of that key, %d parts, "
@@ -2737,6 +2850,11 @@ static bool get_usage_allocation(session *s, const void *argument)
     if (!create_aes(s, 256, NULL, limits, &id)) {
         return false;
     }
+    /* An allocation is of the use of the key, and a key is used once it is
+     * Active: a server may refuse it before. */
+    if (!kit_activate(s, id)) {
+        return false;
+    }
     kmip_get_usage_allocation_request request = KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.usage_limits_count = 10;
@@ -2885,7 +3003,7 @@ static void unsupported(session *s)
     check(s, OP, "Recover", "a key", "Create; Archive; Recover; Get", recover_key, NULL);
     check(s, OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease, NULL);
     check(s, OP, "Get Usage Allocation", "a key with Usage Limits",
-          "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", get_usage_allocation,
+          "Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)", get_usage_allocation,
           NULL);
     check(s, OP, "Cancel", "an unknown Asynchronous Correlation Value",
           "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the "

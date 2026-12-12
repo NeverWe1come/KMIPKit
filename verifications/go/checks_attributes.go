@@ -623,7 +623,7 @@ func (f fixture) sent() string {
 	case fixtureCertificate:
 		return "Register (Certificate, X.509, self-signed here)"
 	case fixtureIssuedCertificate:
-		return "Create Key Pair (RSA-2048); Certify (self-signed)"
+		return "Certify (a certificate the server issues)"
 	case fixtureOpaqueObject:
 		return "Register (Opaque Object)"
 	}
@@ -684,8 +684,7 @@ func (f fixture) make(s *session) (string, bool) {
 			kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
 			kmipkit.Bytes(kmipkit.TagCertificateValue, der)), nil)
 	case fixtureIssuedCertificate:
-		certificate, _, _, ok := s.selfSigned(attributeCertificateName)
-		return certificate, ok
+		return s.issued(attributeCertificateName)
 	case fixtureOpaqueObject:
 		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
 			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),

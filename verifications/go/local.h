@@ -111,6 +111,10 @@ X509 *lc_x509_from_der(const uint8_t *der, size_t len);
 /* The subject as the Rust verifier prints it: [countryName = "ES", ...];
  * for the caller to free(). */
 char *lc_subject(X509 *certificate);
+/* The issuer, written the same way. */
+char *lc_issuer(X509 *certificate);
+/* Whether the public key of the certificate is that of key. */
+int lc_same_public_key(X509 *certificate, EVP_PKEY *key);
 /* Whether `certificate` is signed by `key`. */
 int lc_x509_verify(X509 *certificate, EVP_PKEY *key);
 /* The public key of a certificate, for the caller to free. */

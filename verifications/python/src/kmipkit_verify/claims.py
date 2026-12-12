@@ -20,6 +20,9 @@ class Claim(Enum):
     NO = "no"
     NOT_APPLICABLE = "n/a"
     UNLISTED = "-"
+    NOT_COVERED = "not covered"
+    """The file says nothing of that KMIP version, or has no section for the
+    table: nothing is compared. Never written in a file."""
 
 
 class ClaimsError(Exception):
@@ -40,6 +43,8 @@ class Claims:
     """Where they were read."""
     versions: list[int] = field(default_factory=list)
     sources: dict[Area, str] = field(default_factory=dict)
+    tables: set[Area] = field(default_factory=set)
+    """The tables the file has a section for."""
     rows: dict[tuple[Area, str], _Row] = field(default_factory=dict)
 
     @classmethod
@@ -64,6 +69,7 @@ class Claims:
             found = next((t for t in TABLES if t.key == key), None)
             if found is None:
                 raise ClaimsError(f"no table is called {key}")
+            self.tables.add(found.area)
             return found
         if " = " in line:
             if current is None:
@@ -112,9 +118,13 @@ class Claims:
         self.rows[(table.area, name)] = _Row(read, remark.strip() if bar else "")
 
     def claim(self, area: Area, row: str, version: int) -> Claim:
-        """What is claimed about a row in a KMIP version."""
+        """What is claimed about a row in a KMIP version: NOT_COVERED if the
+        file does not have the version or a section for the table, UNLISTED
+        if it has both and not the row."""
+        if version not in self.versions or area not in self.tables:
+            return Claim.NOT_COVERED
         found = self.rows.get((area, row))
-        if found is None or version not in self.versions:
+        if found is None:
             return Claim.UNLISTED
         return found.claims[self.versions.index(version)]
 

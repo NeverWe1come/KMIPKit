@@ -68,6 +68,8 @@ static const char *claim_symbol(claim c)
         return "❌";
     case CLAIM_NOT_APPLICABLE:
         return "N/A";
+    case CLAIM_NOT_COVERED:
+        return "";
     default:
         return "—";
     }
@@ -77,7 +79,7 @@ static const char *claim_symbol(claim c)
  * that works and is not documented counts: it is worth a marker. */
 static bool disagrees(claim c, mark m)
 {
-    if (m == MARK_NOTHING) {
+    if (m == MARK_NOTHING || c == CLAIM_NOT_COVERED) {
         return false;
     }
     switch (c) {
@@ -692,7 +694,9 @@ char *report_render(const run *r)
     if (r->claims != NULL) {
         text_add(w,
                  "- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, "
-                 "N/A not defined in that KMIP version, — not mentioned.\n");
+                 "N/A not defined in that KMIP version, — not mentioned. An empty cell: the documentation "
+                 "that was transcribed does not cover that KMIP version or that table, and nothing is "
+                 "compared.\n");
     }
     text_add(
         w,
@@ -829,7 +833,8 @@ char *report_render(const run *r)
     if (r->claims != NULL) {
         text_add(w,
                  "Rows where the outcome is what the documentation says (not implemented, or not "
-                 "mentioned and refused), for the record of what was sent and what came back.\n\n");
+                 "mentioned and refused) or the documentation does not cover, for the record of what was "
+                 "sent and what came back.\n\n");
     } else {
         text_add(w, "What was sent and what came back.\n\n");
     }

@@ -33,6 +33,8 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- The built-in profile of Utimaco ESKM 8.50.0 and 8.54.9: `kmip_profile_find` with
+  `"utimaco_eskm"`.
 - `kmip_options.maximum_tls_version`: the newest TLS offered, to see whether
   a server accepts TLS 1.2. Older than `minimum_tls_version` is
   `KMIP_STATUS_CONFIGURATION`.

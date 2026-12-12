@@ -211,7 +211,10 @@ A claims file says, row by row, what a server's documentation claims. The
 format is described at the top of
 [`claims/cosmian-kms-5.30.0.claims`](claims/cosmian-kms-5.30.0.claims); the
 tables and rows are those of [`rust/src/catalogue.rs`](rust/src/catalogue.rs).
-A row that is not in the file counts as not mentioned.
+A row that is not in the file counts as not mentioned, and a row that is not
+mentioned and works is marked as a difference. A table the file has no
+section for, and a KMIP version its `versions:` line does not name, are not
+covered: their Claimed cells are empty and nothing is compared.
 
 ## Adding a check
 
@@ -238,15 +241,16 @@ Two servers have been verified, with the five programs
 ([the record](../docs/interop.md#servers-tested)). On 2026-12-11 every
 check had the same outcome in the five.
 
-- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3468
-  checks, 1684 pass the standard way and 747 more only the flexible way, 419
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3510
+  checks, 1718 pass the standard way and 749 more only the flexible way, 425
   are refused, 4 are library errors, 317 wrong results and 297 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
-- **Utimaco ESKM 8.50.0**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1725
-  checks, 1057 pass, all the standard way; 480 are refused, 6 are library
-  errors, 74 wrong results and 108 not in the version
-  ([the analysis](../docs/interop/utimaco-eskm-8.50.0-discrepancies.md)).
+- **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746
+  checks, 1131 pass, all the standard way; 431 are refused, 6 are library
+  errors, 67 wrong results, 108 not in the version and 3 transport errors
+  (TLS 1.3, which the server refuses)
+  ([the analysis](../docs/interop/utimaco-eskm-8.54.9-discrepancies.md)).
 
 XML is accepted by the programs and has not met a server yet. What another
 server shows to be an assumption about Cosmian in a check is a defect of the

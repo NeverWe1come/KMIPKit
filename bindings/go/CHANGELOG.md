@@ -30,6 +30,8 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- The built-in profile of Utimaco ESKM 8.50.0 and 8.54.9: `FindProfile` with
+  `"utimaco_eskm"`.
 - `Options.MaximumTLSVersion`: the newest TLS offered, to see whether a
   server accepts TLS 1.2.
 - `PKCS11Function`: the number of each function of PKCS#11 3.0 for

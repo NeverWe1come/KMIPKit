@@ -107,6 +107,7 @@ fn claim_symbol(claim: Claim) -> &'static str {
         Claim::No => "❌",
         Claim::NotApplicable => "N/A",
         Claim::Unlisted => "—",
+        Claim::NotCovered => "",
     }
 }
 
@@ -114,7 +115,7 @@ fn claim_symbol(claim: Claim) -> &'static str {
 /// the documentation says nothing.
 fn agrees(claim: Claim, mark: Mark) -> Option<bool> {
     match (claim, mark) {
-        (_, Mark::Nothing) => None,
+        (_, Mark::Nothing) | (Claim::NotCovered, _) => None,
         (Claim::Yes, mark) => Some(mark == Mark::Yes),
         (Claim::No, mark) => Some(mark == Mark::No),
         (Claim::NotApplicable, mark) => Some(mark == Mark::NotApplicable),
@@ -528,7 +529,9 @@ pub fn render(run: &Run<'_>) -> String {
         writeln!(
             w,
             "- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, \
-             N/A not defined in that KMIP version, — not mentioned."
+             N/A not defined in that KMIP version, — not mentioned. An empty cell: the \
+             documentation that was transcribed does not cover that KMIP version or that table, \
+             and nothing is compared."
         )
         .unwrap();
     }
@@ -689,7 +692,8 @@ pub fn render(run: &Run<'_>) -> String {
         writeln!(
             w,
             "Rows where the outcome is what the documentation says (not implemented, or not \
-             mentioned and refused), for the record of what was sent and what came back.\n"
+             mentioned and refused) or the documentation does not cover, for the record of what \
+             was sent and what came back.\n"
         )
         .unwrap();
     } else {
@@ -926,5 +930,19 @@ mod tests {
         assert!(report.contains("| Archive | ✅ | ❌ | 0/2 | ≠ |"));
         assert!(report.contains("- **Archive**: Since 1.1."));
         assert!(report.contains("Rows where measured and claimed differ"));
+    }
+
+    #[test]
+    fn what_the_claims_do_not_cover_is_not_compared() {
+        // The file has no section for the operations, and nothing of 2.0.
+        let claims = Claims::parse(
+            "product: Some KMS 1.2\nsource: its manual\nversions: 2.1\n\
+             [messages]\nBatch: ID Placeholder = yes\n",
+        )
+        .expect("well formed");
+        let report = rendered(&[Version::V2_1], Some(&claims));
+        assert!(report.contains("| Get |  | ✅ | 2/2 |  |"));
+        assert!(report.contains("| Archive |  | ❌ | 0/2 |  |"));
+        assert!(report.contains("An empty cell: the documentation"));
     }
 }
