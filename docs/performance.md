@@ -5,13 +5,13 @@ TLS and the network, or in the server. Everything here was measured with
 `kmipkit-bench` (`crates/kmipkit-bench`), which anyone can run again
 ([below](#measuring-it-yourself)).
 
-> **These are the first numbers, from a laptop.** Client and server ran on
-> one machine (WSL 2, 8 logical cores), so they took processor time from
-> each other, and there was no real network. Compare the rows with each
-> other; do not take the absolute numbers as what a production machine
-> gives. On this machine two runs of the same scenario differ by up to 10%.
-> The numbers from two machines in a cloud, client and server apart,
-> against a real KMS, will replace them.
+> **Measured on 2026-12-12 on two small machines of AWS** (us-east-1, one
+> availability zone): the client a `c7i-flex.large` and the server a
+> `m7i-flex.large`, 2 virtual processors each (Intel Xeon Platinum 8488C),
+> Ubuntu 24.04, KMIPKit 0.3.0 built in release. Two runs gave the same
+> numbers within a few percent. With 2 processors on each side, the rows
+> with many connections at once show the limit of the machines, not of the
+> library; [run it](#measuring-it-yourself) on bigger ones to see more.
 
 ## Three ways of measuring
 
@@ -21,27 +21,27 @@ of the server. To tell them apart, the same calls are measured three ways:
 | | What answers | What is measured |
 |---|---|---|
 | **Without a network** | A server in the same process, which answers at once from a cache | The library alone: building the request, writing it, reading the response, checking it |
-| **An instant server** | `kmipkit-bench`'s own server, over TLS, which answers at once from a cache | The library, TLS and the network: everything but a key manager |
-| **A real KMS** | Cosmian KMS, in Docker | What an application sees |
+| **An instant server** | `kmipkit-bench`'s own server, over TLS, on the other machine, which answers at once from a cache | The library, TLS and the network: everything but a key manager |
+| **A real KMS** | Cosmian KMS 5.30.0, in Docker on the other machine (SQLite) | What an application sees |
 
 Each scenario warms up for a second, not counted, and is then measured for
 five. The times are of one call, from the moment the application makes it
-to the moment it has the typed response: the median (p50) and the 95th and
-99th percentiles.
+to the moment it has the typed response: the median (p50) and the 99th
+percentile.
 
 ## In short
 
 | | Result |
 |---|---|
-| The library's own time for a *Get* of a key | **2.2 µs** |
-| One connection, one request after another, against the instant server | **18,800 *Get* per second**, p50 47 µs, p99 120 µs |
-| The same, in batches of 100 requests | **300,000 *Get* per second** |
-| 64 connections at once (synchronous pool, 64 threads) | **425,000 *Get* per second** |
-| A new TLS connection for every request | 593 per second, 1.6 ms each |
+| The library's own time for a *Get* of a key | **3.3 µs** |
+| *Get* from Cosmian KMS, one connection, one request after another | **3,300 per second**, p50 284 µs, p99 613 µs |
+| The same from the instant server: the library, TLS and the network | **7,750 per second**, p50 120 µs, p99 359 µs |
+| From the instant server, in batches of 100 | **207,000 *Get* per second** |
+| From the instant server, 64 connections at once | **91,000 *Get* per second** (the client's 2 processors are the limit) |
+| A new TLS connection for every request | 2.4 ms each, against 120 µs on an open one |
 
-Against the instant server, the library is about 5% of a call; the rest is
-TLS, the kernel and the server's side. Against a real KMS, which does work
-of its own and stores keys, the library's share is smaller still.
+**The library is about 1% of a call to Cosmian KMS** (3.3 of 284 µs). The
+network and TLS take about 117 µs of it, and the server the rest.
 
 ## Where the time goes
 
@@ -49,101 +49,107 @@ of its own and stores keys, the library's share is smaller still.
 
 | Call, without a network | Time |
 |---|---:|
-| *Get* of an AES-256 key | 2.2 µs |
-| *Create* of an AES-256 key | 1.7 µs |
-| *Encrypt* of 1 KiB | 2.9 µs |
-| *Encrypt* of 64 KiB | 111 µs |
-| A batch of 100 *Get* | 213 µs (2.1 µs each) |
+| *Get* of an AES-256 key | 3.3 µs |
+| *Create* of an AES-256 key | 2.6 µs |
+| *Encrypt* of 1 KiB | 4.1 µs |
+| *Encrypt* of 64 KiB | 127 µs |
+| A batch of 100 *Get* | 298 µs (3.0 µs each) |
 
 Most of a call is writing and reading the message. In TTLV, the encoding of
-KMIP, a *Get* response of 280 bytes is read in 0.5 µs; the rest of the
-2.2 µs is building the typed request and response and checking them
+KMIP, a *Get* response of 280 bytes is read in 0.6 µs; the rest of the
+3.3 µs is building the typed request and response and checking them
 (identifiers, versions, the attributes of the answer).
 
 The 64 KiB of *Encrypt* are copied a few times (into the request, the
-message, the response): about 110 µs, which a real server's encryption and
+message, the response): about 125 µs, which a real server's encryption and
 network outweigh.
 
 ### The transport and the encoding
 
-| *Get*, one connection | p50 | Per second |
-|---|---:|---:|
-| TTLV over TLS | 48 µs | 17,800 |
-| TTLV over HTTPS | 53 µs | 16,800 |
-| JSON over HTTPS | 80 µs | 10,900 |
-| XML over HTTPS | 75 µs | 11,600 |
+| *Get*, one connection | Instant server, p50 | Cosmian KMS, p50 | Cosmian KMS, per second |
+|---|---:|---:|---:|
+| TTLV over TLS | 120 µs | 294 µs | 3,200 |
+| TTLV over HTTPS | 146 µs | 327 µs | 2,950 |
+| JSON over HTTPS | 150 µs | 397 µs | 2,440 |
+| XML over HTTPS | 148 µs | (Cosmian has no XML) | |
 
-HTTPS adds its headers, about 6 µs. JSON and XML add the most: a text is
-longer than TTLV and is parsed, and every name in it is looked up (the
-*Get* response is read in 11 µs from JSON, against 0.5 µs from TTLV). Byte
-strings (keys, data) are written as hexadecimal: twice the size, and 64 KiB
-of data takes 0.1 to 0.2 ms to write, and as much to read.
+HTTPS adds its headers, about 25 µs over the network. On the client, JSON
+and XML cost about 20 µs more than TTLV for a *Get*: a text is longer and is
+parsed, and every name in it is looked up (the *Get* response is read in
+12 µs from JSON, against 0.6 µs from TTLV). Against Cosmian KMS, JSON adds
+70 µs, most of it the server's. Byte strings (keys, data) are written as
+hexadecimal: twice the size, and 64 KiB of data takes 0.1 to 0.3 ms to
+write, and as much to read.
 
 **TTLV over TLS is the fastest. Use JSON or XML when the server needs them.**
 
 ### Profiles
 
-A [profile](profiles.md) costs nothing that can be measured: with the
-profile of Cosmian KMS 5.30.0 a *Get* takes the same time, over every
-transport, within 3%.
+A [profile](profiles.md) costs nothing that can be told from the noise: with
+the profile of Cosmian KMS 5.30.0 a *Get* takes the same time against the
+instant server, over every transport, and against Cosmian KMS within 5%,
+either way.
 
 ### Connections
 
-| *Get*, TTLV over TLS | p50 | Per second |
-|---|---:|---:|
-| The connection kept open (the default) | 47 µs | 19,000 |
-| A new connection for each request (`Connection::PerRequest`) | 1.6 ms | 593 |
+| *Get*, TTLV over TLS | Instant server, p50 | Per second | Cosmian KMS, p50 | Per second |
+|---|---:|---:|---:|---:|
+| The connection kept open (the default) | 116 µs | 8,080 | 287 µs | 3,260 |
+| A new connection for each request (`Connection::PerRequest`) | 2.37 ms | 419 | 2.51 ms | 395 |
 
-A new connection costs a TCP connection and a TLS handshake. OpenSSL's
-context (the authorities, the client's certificate and key) is made once,
-on a client's first connection, and kept: until 2026-12-12 it was made again
-for each connection, reading the system's authorities each time, and a new
-connection took 5.3 ms. **Keep the connection open** (the default), or use
-a pool; open one per request only when the network or the server does not
-keep idle connections.
+A new connection costs a TCP connection and a TLS handshake, two more round
+trips and the server's and client's cryptography. OpenSSL's context (the
+authorities, the client's certificate and key) is made once, on a client's
+first connection, and kept: until 2026-12-12 it was made again for each
+connection, reading the system's authorities each time, which cost about
+3 ms more. **Keep the connection open** (the default), or use a pool; open
+one per request only when the network or the server does not keep idle
+connections.
 
 ### Batches
 
-| *Get*, one connection | Time of the message | *Get* per second |
-|---|---:|---:|
-| 1 per message | 47 µs | 20,000 |
-| 10 per message | 72 µs | 131,000 |
-| 100 per message | 325 µs | 300,000 |
+| *Get*, one connection | Instant server, time of the message | *Get* per second | Cosmian KMS, time of the message | *Get* per second |
+|---|---:|---:|---:|---:|
+| 1 per message | 125 µs | 7,450 | 295 µs | 3,150 |
+| 10 per message | 151 µs | 61,300 | 1.06 ms | 8,880 |
+| 100 per message | 465 µs | 207,000 | 8.49 ms | 11,800 |
 
 A batch pays the round trip once. **When an application has many requests
 ready at once, a batch is the cheapest way to send them**: Batches in
 [Rust](rust/batches.md), [C](c/batches.md), [Java](java/batches.md),
-[Python](python/batches.md) and [Go](go/batches.md).
+[Python](python/batches.md) and [Go](go/batches.md). How much it gains then
+depends on the server: Cosmian KMS takes about 85 µs for each *Get* of a
+batch, so beyond 10 its batches gain little.
 
 ### Concurrency
 
-| *Get*, TTLV over TLS | At once | Per second | p50 | p99 |
-|---|---:|---:|---:|---:|
-| Synchronous pool, threads | 1 | 19,700 | 48 µs | 104 µs |
-| | 4 | 62,600 | 61 µs | 105 µs |
-| | 16 | 206,000 | 70 µs | 217 µs |
-| | 64 | 425,000 | 119 µs | 561 µs |
-| Asynchronous pool, tokio tasks | 1 | 19,000 | 50 µs | 109 µs |
-| | 4 | 58,500 | 64 µs | 138 µs |
-| | 16 | 108,000 | 127 µs | 502 µs |
-| | 64 | 176,000 | 307 µs | 1.84 ms |
+| *Get*, TTLV over TLS | At once | Instant server, per second | p50 | p99 | Cosmian KMS, per second | p50 | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Synchronous pool, threads | 1 | 7,850 | 118 µs | 363 µs | 3,160 | 297 µs | 638 µs |
+| | 4 | 27,400 | 147 µs | 259 µs | 6,510 | 597 µs | 1.09 ms |
+| | 16 | 81,700 | 192 µs | 328 µs | 6,670 | 2.13 ms | 7.09 ms |
+| | 64 | 88,000 | 613 µs | 1.76 ms | 6,480 | 8.54 ms | 40.3 ms |
+| Asynchronous pool, tokio tasks | 1 | 7,420 | 127 µs | 356 µs | 3,280 | 288 µs | 625 µs |
+| | 4 | 27,600 | 146 µs | 242 µs | 6,570 | 594 µs | 1.07 ms |
+| | 16 | 82,000 | 192 µs | 301 µs | 6,720 | 1.97 ms | 8.09 ms |
+| | 64 | 91,400 | 699 µs | 1.11 ms | 6,450 | 8.50 ms | 43.2 ms |
 
-Each worker has a connection of its own. Throughput grows with the
-connections until the machine runs out of processors: here, client and
-server share 8 of them. The asynchronous pool did less with 16 and 64 tasks
-than the synchronous one with as many threads; on one machine shared with
-the server that is not yet a conclusion about either, and the measurement
-on two machines will say.
+Each worker has a connection of its own. Against the instant server,
+throughput grows with the connections until the client's 2 processors are
+busy, at about 90,000 per second. Cosmian KMS, on its 2 processors, gives
+about 6,600 per second from 4 connections on: past that, more connections
+only make each call wait longer. **The synchronous and the asynchronous pool
+do the same**, within a few percent.
 
 ## What to do
 
 - Keep connections open, and share them with a pool between threads or
-  tasks.
+  tasks: as many connections as the server can serve at once, not more.
 - Send requests that are ready together as a batch.
 - Use TTLV over TLS unless the server needs HTTPS, JSON or XML.
 - A profile can be used freely: it costs nothing measurable.
-- For the shortest latency, the server is what matters: the library's 2 µs
-  is a small part of a call to any real KMS.
+- For the shortest latency, the network and the server are what matter: the
+  library's 3 µs is about 1% of a call to a real KMS.
 
 ## Measuring it yourself
 
@@ -182,5 +188,9 @@ the other, and brings the reports back.
 
 | Report | Measured against |
 |---|---|
-| [Without a network](performance/laptop-without-network.md) | Nothing: the library alone, on the laptop |
-| [The instant server](performance/laptop-instant-server.md) | The instant server, on the same laptop |
+| [AWS: without a network](performance/aws-codec.md) | Nothing: the library alone, on the client machine |
+| [AWS: the instant server on the same machine](performance/aws-local.md) | The instant server, on the loopback interface of the client machine |
+| [AWS: the instant server on the other machine](performance/aws-instant.md) | The instant server, over the network |
+| [AWS: Cosmian KMS 5.30.0](performance/aws-cosmian.md) | Cosmian KMS, over the network |
+| [Laptop: without a network](performance/laptop-without-network.md) | Nothing: the library alone, on a laptop (WSL 2, 8 logical cores) |
+| [Laptop: the instant server](performance/laptop-instant-server.md) | The instant server, on the same laptop |

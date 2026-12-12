@@ -164,7 +164,7 @@ the current state is described.
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
 | More than two real servers tested | Two: Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9. [Interop](../interop/README.md) |
 | Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met one server, over TTLV; no server tested offers XML. |
-| Benchmarks | On a laptop only, client and server on one machine: the library's own time, and the transports, batches, connections and concurrency against a server that answers at once. Not yet on two machines, against a real KMS, or for the C, Java, Python and Go bindings. [Performance](../performance.md) |
+| Benchmarks | On two small machines of AWS (2 processors each): the library's own time, and the transports, profiles, batches, connections and concurrency against a server that answers at once and against Cosmian KMS 5.30.0. Not yet for the C, Java, Python and Go bindings, nor on machines big enough to find the library's own limit with many connections. [Performance](../performance.md) |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
 | Static analysis of the Java and C code | CodeQL covers Rust and the workflows; SonarCloud covers Rust, Python, Go and the workflows. [Security](security.md#sonarcloud) |

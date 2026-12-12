@@ -44,10 +44,11 @@ By default a client keeps its connection open: one TLS handshake serves
 every request. With `.connection(Connection::PerRequest)` it opens a
 connection for each message and closes it when the response arrives, so
 nothing stays open while the program is idle. That costs a handshake per
-request (about 1.6 ms on one machine, against 47 µs for a request on an open
-connection: [performance](performance.md#connections)); it is for servers or
-networks that do not keep idle connections, and for programs that talk to
-the server rarely. The certificates are read once either way: a client
+request (about 2.4 ms between two machines of one cloud zone, against
+120 µs for a request on an open connection:
+[performance](performance.md#connections)); it is for servers or networks
+that do not keep idle connections, and for programs that talk to the
+server rarely. The certificates are read once either way: a client
 makes OpenSSL's context on its first connection and keeps it.
 
 Retries work the same either way. A pool of per-request clients keeps
