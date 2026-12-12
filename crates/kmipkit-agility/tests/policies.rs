@@ -473,7 +473,7 @@ fn a_recipe_its_own_rules_refuse_makes_the_policy_invalid() {
     let problem = invalid(&text);
     assert_eq!(
         problem,
-        "recipes.payments-dek: its own rules refuse it: Cryptographic Length 128 is not allowed (allowed: at least 256)"
+        "line 4, column 3: recipes.payments-dek: its own rules refuse it in KMIP 2.0: rule \"aes-256\": Cryptographic Length 128 is not allowed (allowed: at least 256)"
     );
 }
 
@@ -529,4 +529,283 @@ fn every_example_of_the_reference_of_the_format_is_valid() {
         blocks += 1;
     }
     assert!(blocks >= 9, "{blocks} blocks");
+}
+
+/// A policy of a few rules, for the tests below.
+fn rules(text: &str) -> Guard {
+    let policy = Policy::from_yaml(&format!("format: 1\nname: test\nrules:\n{text}"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    Guard::new(policy, Mode::Enforce)
+}
+
+fn create_in(version: Version, attributes: Vec<Ttlv>) -> RequestMessage {
+    RequestMessage::new(version, vec![create(attributes)])
+}
+
+#[test]
+fn a_rule_on_name_reads_its_text_in_every_version() {
+    let guard = rules(
+        "  - rule: prefix\n    operations: [Create]\n    field: Name\n    allow: [payments-*]\n",
+    );
+    let text_name = |text: &str| Ttlv::new(Tag::Name, Value::TextString(text.into()));
+    for (version, named) in [
+        (Version::V2_0, name("payments-1")),
+        (Version::V2_1, name("payments-1")),
+        (Version::V3_0, text_name("payments-1")),
+    ] {
+        assert_eq!(
+            guard.decide(&create_in(version, vec![named])),
+            Verdict::Send,
+            "{version}"
+        );
+    }
+    for (version, named) in [
+        (Version::V2_1, name("orders-1")),
+        (Version::V3_0, text_name("orders-1")),
+    ] {
+        let reason = refusal(guard.decide(&create_in(version, vec![named])));
+        assert!(
+            reason.contains("Name orders-1 is not allowed"),
+            "{version}: {reason}"
+        );
+    }
+
+    let guard = rules(
+        "  - rule: no-test\n    field: Cryptographic Length\n    when:\n      Name: test-*\n    allow: {at_least: 256}\n",
+    );
+    let request = create_in(Version::V2_1, aes(128, "test-1"));
+    assert!(matches!(guard.decide(&request), Verdict::Refuse(_)));
+    assert_eq!(
+        guard.decide(&create_in(Version::V2_1, aes(128, "prod-1"))),
+        Verdict::Send
+    );
+}
+
+#[test]
+fn nothing_is_filled_in_a_search() {
+    let guard = rules("  - rule: group\n    field: Object Group\n    fill: payments\n");
+    let locate = message(vec![RequestBatchItem::new(
+        Operation::Locate,
+        vec![Ttlv::structure(Tag::Attributes, vec![name("payments-old")])],
+    )]);
+    assert_eq!(guard.decide(&locate), Verdict::Send);
+    assert!(matches!(
+        guard.decide(&message(vec![create(aes(256, "x"))])),
+        Verdict::Fill(_)
+    ));
+}
+
+#[test]
+fn a_value_the_version_does_not_have_is_not_filled_in() {
+    let guard = rules(
+        "  - rule: pq\n    operations: [Create]\n    field: Cryptographic Algorithm\n    fill: ML-KEM-768\n",
+    );
+    let bare = |version| {
+        create_in(
+            version,
+            vec![Ttlv::new(Tag::CryptographicLength, Value::Integer(256))],
+        )
+    };
+    assert_eq!(guard.decide(&bare(Version::V2_1)), Verdict::Send);
+    assert!(matches!(
+        guard.decide(&bare(Version::V3_0)),
+        Verdict::Fill(_)
+    ));
+}
+
+#[test]
+fn warn_mode_reports_every_rule_past_a_refusal() {
+    let guard = rules(
+        "  - rule: d1\n    field: Cryptographic Algorithm\n    deny: DES\n  - rule: d2\n    field: Cryptographic Length\n    deny: 56\n  - rule: w\n    field: Cryptographic Length\n    warn: 56\n",
+    );
+    guard.set_mode(Mode::Warn);
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&found);
+    guard.on_finding(move |finding| kept.lock().unwrap().push(finding.rule.clone()));
+    let mut attributes = aes(56, "x");
+    attributes[0] = enumeration(
+        Tag::CryptographicAlgorithm,
+        CryptographicAlgorithm::Des.value(),
+    );
+    assert_eq!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Send
+    );
+    let mut found = found.lock().unwrap().clone();
+    found.sort();
+    assert_eq!(found, ["d1", "d2", "w"]);
+}
+
+#[test]
+fn a_field_filled_in_a_refused_request_is_reported_as_not_enforced() {
+    let (guard, findings) = watched(Mode::Enforce);
+    let mut attributes = aes(256, "payments-1");
+    attributes[0] = enumeration(
+        Tag::CryptographicAlgorithm,
+        CryptographicAlgorithm::Des.value(),
+    );
+    assert!(matches!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Refuse(_)
+    ));
+    let findings = findings.lock().unwrap();
+    let filled = findings
+        .iter()
+        .find(|f| f.kind == FindingKind::Filled)
+        .unwrap();
+    assert!(!filled.enforced);
+}
+
+#[test]
+fn values_have_the_type_of_their_field() {
+    // Object Group is a text: "2019" is the text, not a number.
+    let guard = rules("  - rule: g\n    field: Object Group\n    deny: [\"2019\"]\n");
+    let mut attributes = aes(256, "x");
+    attributes.push(Ttlv::new(
+        Tag::ObjectGroup,
+        Value::TextString("2019".into()),
+    ));
+    assert!(matches!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Refuse(_)
+    ));
+
+    let mistakes = [
+        (
+            "field: Cryptographic Length\n    allow: [256, abc]",
+            "Cryptographic Length is a number, not \"abc\"",
+        ),
+        (
+            "field: Rotate Automatic\n    allow: True",
+            "Rotate Automatic is true or false, not \"True\"",
+        ),
+        (
+            "field: Object Group\n    allow: {at_least: 1}",
+            "Object Group is not a number",
+        ),
+        (
+            "field: Cryptographic Length\n    allow: {at_least: 300, at_most: 100}",
+            "nothing is in it",
+        ),
+        (
+            "operations: []\n    field: Name\n    require: true",
+            "an empty list",
+        ),
+        (
+            "field: Cryptographic Algorithm\n    deny: []",
+            "at least one value",
+        ),
+    ];
+    for (rule, expected) in mistakes {
+        let text = format!("format: 1\nname: x\nrules:\n  - rule: a\n    {rule}\n");
+        let problem = invalid(&text);
+        assert!(problem.contains(expected), "{rule}\n  gave: {problem}");
+    }
+}
+
+#[test]
+fn a_recipe_makes_what_create_makes_and_sets_what_the_program_may() {
+    let recipe = |body: &str| format!("format: 1\nname: x\nrecipes:\n  k:\n{body}");
+    let mistakes = [
+        (
+            "    object_type: Private Key\n",
+            "a recipe makes a \"Symmetric Key\"",
+        ),
+        (
+            "    object_type: Symmetric Key\n    attributes:\n      State: Active\n",
+            "the server sets the state",
+        ),
+        (
+            "    object_type: Symmetric Key\n    attributes:\n      Cryptographic Usage Mask: []\n",
+            "at least one value",
+        ),
+    ];
+    for (body, expected) in mistakes {
+        let problem = invalid(&recipe(body));
+        assert!(problem.contains(expected), "{body}\n  gave: {problem}");
+    }
+}
+
+#[test]
+fn a_recipe_is_checked_as_the_request_it_makes() {
+    // What a recipe leaves out and a rule requires.
+    let problem = invalid(
+        "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes:\n      Cryptographic Algorithm: AES\nrules:\n  - rule: usage\n    operations: [Create]\n    field: Cryptographic Usage Mask\n    require: true\n",
+    );
+    assert!(
+        problem.contains("rule \"usage\": Cryptographic Usage Mask is required"),
+        "{problem}"
+    );
+    // What a rule fills in and another refuses.
+    let problem = invalid(
+        "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes:\n      Cryptographic Algorithm: AES\nrules:\n  - rule: short\n    field: Cryptographic Length\n    fill: 128\n  - rule: long\n    field: Cryptographic Length\n    allow: {at_least: 256}\n",
+    );
+    assert!(problem.contains("rule \"long\""), "{problem}");
+    // A rule on the name is the request's: the program names the key.
+    Policy::from_yaml(
+        "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes:\n      Cryptographic Algorithm: AES\nrules:\n  - rule: prefix\n    field: Name\n    allow: payments-*\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_rule_for_one_key_of_a_pair_looks_at_that_key_only() {
+    Policy::from_yaml(
+        "
+format: 1
+name: x
+recipes:
+  signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ECDSA
+      Cryptographic Length: 256
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+rules:
+  - rule: public-usage
+    object_types: [Public Key]
+    field: Cryptographic Usage Mask
+    allow: [Verify, Encrypt]
+  - rule: private-usage
+    object_types: [Private Key]
+    field: Cryptographic Usage Mask
+    allow: [Sign, Decrypt]
+",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn the_limits_of_the_yaml_hold() {
+    let big = format!("format: 1\nname: x\n# {}\n", "a".repeat(256 * 1024));
+    assert!(invalid(&big).contains("at most 262144"));
+    let deep = "format: 1\nname: x\nrules:\n  - rule: a\n    when:\n      Name:\n        - [x]\n";
+    assert!(
+        invalid(deep).contains("nested too deep"),
+        "{}",
+        invalid(deep)
+    );
+    let long = format!(
+        "format: 1\nname: x\nrules:\n  - rule: a\n    field: Name\n    deny: [{}]\n",
+        vec!["x"; 1025].join(", ")
+    );
+    assert!(invalid(&long).contains("at most 1024 items"));
+    assert!(invalid("format: 1\nname: !!str x\n").contains("tags"));
+    assert!(invalid("format: 1\nname: &n x\nrules: *n\n").contains("not allowed"));
+}
+
+#[test]
+fn the_error_shown_in_the_format_is_the_one_given() {
+    let format = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/agility/policy-format.md"
+    ))
+    .unwrap();
+    let problem = invalid(
+        "format: 1\nname: x\nrules:\n  - rule: modes\n    field: Block Cipher Mode\n    deny: [ECB, ECD]\n",
+    );
+    assert!(format.contains(&format!("\n{problem}\n")), "{problem}");
 }

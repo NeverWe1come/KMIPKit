@@ -1,6 +1,6 @@
 # A policy that moves signatures to post-quantum algorithms: new signing
-# keys are ML-DSA, and a signature made with a classical algorithm is
-# reported. ML-DSA exists in KMIP 3.0 and on servers that have it.
+# keys are ML-DSA, and a signature request that names a classical
+# algorithm (in its Cryptographic Parameters) is reported. ML-DSA exists in KMIP 3.0 and on servers that have it.
 format: 1
 name: post-quantum
 
@@ -15,7 +15,8 @@ recipes:
       Cryptographic Usage Mask: Verify
 
 rules:
-  # New key pairs are post-quantum.
+  # New key pairs are post-quantum signature keys: any other algorithm, ML-KEM
+  # included, is refused for a key pair.
   - rule: post-quantum-key-pairs
     operations: [Create Key Pair]
     field: Cryptographic Algorithm
@@ -27,8 +28,9 @@ rules:
       - SLH-DSA-SHA2-192s
       - SLH-DSA-SHA2-256s
 
-  # A classical signature still goes out, and is reported, while keys are
-  # being moved.
+  # A signature request that names a classical algorithm still goes out,
+  # and is reported, while keys are being moved. One that names none is not
+  # seen: the rule looks at the request, not at the key it uses.
   - rule: classical-signatures
     operations: [Sign, Signature Verify]
     field: Cryptographic Algorithm

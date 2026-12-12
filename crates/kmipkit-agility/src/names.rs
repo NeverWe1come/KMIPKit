@@ -37,6 +37,44 @@ pub fn kind(tag: Tag) -> Kind {
     }
 }
 
+/// The type of a field that holds neither an enumeration nor a mask, as a
+/// policy compares it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scalar {
+    /// An Integer, Long Integer, Interval or Date-Time.
+    Number,
+    /// A Text String.
+    Text,
+    /// A Boolean.
+    Boolean,
+}
+
+/// The type of the value of `tag`, if it is an attribute `kmipkit` reads:
+/// the first type it reads it with, in some version. `None` for a field
+/// that is not an attribute (or is a structure in every version).
+pub fn scalar(tag: Tag) -> Option<Scalar> {
+    let candidates = [
+        (Value::Integer(0), Scalar::Number),
+        (Value::Interval(0), Scalar::Number),
+        (Value::LongInteger(0), Scalar::Number),
+        (Value::DateTime(0), Scalar::Number),
+        (Value::TextString(String::new()), Scalar::Text),
+        (Value::Boolean(false), Scalar::Boolean),
+    ];
+    for (value, scalar) in candidates {
+        let item = Ttlv::new(tag, value);
+        let read = [Version::V2_1, Version::V3_0, Version::V2_0]
+            .iter()
+            .any(|version| {
+                matches!(Attribute::decode(&item, *version), Ok(attribute) if !matches!(attribute, Attribute::Other(_)))
+            });
+        if read {
+            return Some(scalar);
+        }
+    }
+    None
+}
+
 /// The tag the specification calls `name`.
 pub fn tag(name: &str) -> Option<Tag> {
     Tag::from_name(name)
@@ -171,6 +209,16 @@ pub fn unknown_name(tag: Tag, text: &str) -> String {
             "{text:?} is not a value of {}: the names are the specification's",
             tag.name()
         )
+    }
+}
+
+/// Whether `item` is an attribute `kmipkit` reads and writes in `version`,
+/// with a value that version has: its type, and for an enumeration, its
+/// value (*ML-KEM-768* is of KMIP 3.0 only).
+pub fn attribute_in(item: &Ttlv, version: Version) -> bool {
+    match Attribute::decode(item, version) {
+        Ok(Attribute::Other(_)) | Err(_) => false,
+        Ok(attribute) => attribute.encode(version).is_ok(),
     }
 }
 

@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
+use kmipkit::Version;
 use kmipkit::spec::{Enumeration, ObjectType, Operation, Tag};
 use kmipkit::ttlv::Ttlv;
 
-use crate::engine::{self, Item};
-use crate::names::{self, Kind};
+use crate::engine;
+use crate::names::{self, Kind, Scalar};
 use crate::yaml::{self, Node, Position, Problem, problem};
 
 /// The version of the format this crate reads: the value of `format:`.
@@ -214,7 +215,16 @@ impl Policy {
 
     /// Reads and checks the policy in the file at `path`.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Policy, PolicyError> {
-        let text = std::fs::read_to_string(path).map_err(PolicyError::Io)?;
+        use std::io::Read;
+        // No more than one byte past the limit is read: a path to a device
+        // or a huge file costs nothing.
+        let mut text = String::new();
+        std::fs::File::open(path)
+            .and_then(|file| {
+                file.take(yaml::MAX_BYTES as u64 + 1)
+                    .read_to_string(&mut text)
+            })
+            .map_err(PolicyError::Io)?;
         Policy::from_yaml(&text)
     }
 
@@ -285,11 +295,22 @@ impl Fields {
             .ok_or_else(|| problem(self.at, &self.key(key), "required"))
     }
 
-    /// A text or a list of texts.
+    /// A text or a list of texts; an empty list is a mistake, since leaving
+    /// the key out says "every".
     fn texts(&mut self, key: &str) -> Result<Vec<(String, Position)>, Problem> {
         match self.take(key) {
             None => Ok(Vec::new()),
-            Some((_, node)) => texts(node, &self.key(key)),
+            Some((at, node)) => {
+                let texts = texts(node, &self.key(key))?;
+                if texts.is_empty() {
+                    return Err(problem(
+                        at,
+                        &self.key(key),
+                        "an empty list: leave the key out to mean every one",
+                    ));
+                }
+                Ok(texts)
+            }
         }
     }
 
@@ -345,7 +366,7 @@ fn parse(text: &str) -> Result<Policy, Problem> {
             ));
         };
         for (recipe, at, node) in entries {
-            recipes.push(read_recipe(recipe, at, node)?);
+            recipes.push((read_recipe(recipe, at, node)?, at));
         }
     }
     let mut rules: Vec<Rule> = Vec::new();
@@ -364,12 +385,13 @@ fn parse(text: &str) -> Result<Policy, Problem> {
         }
     }
     document.done()?;
+    let (recipes, positions): (Vec<Recipe>, Vec<Position>) = recipes.into_iter().unzip();
     let policy = Policy {
         name,
         recipes,
         rules,
     };
-    check_recipes(&policy)?;
+    check_recipes(&policy, &positions)?;
     Ok(policy)
 }
 
@@ -377,16 +399,19 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
     let key = format!("recipes.{name}");
     let mut fields = Fields::new(node, &key, "a recipe")?;
     let (made, made_at) = fields.required_text("object_type")?;
-    let makes = if made == "Key Pair" {
-        Makes::KeyPair
-    } else {
-        Makes::Object(ObjectType::from_name(&made).ok_or_else(|| {
-            problem(
+    let makes = match made.as_str() {
+        "Key Pair" => Makes::KeyPair,
+        "Symmetric Key" => Makes::Object(ObjectType::SymmetricKey),
+        "Secret Data" => Makes::Object(ObjectType::SecretData),
+        _ => {
+            return Err(problem(
                 made_at,
                 &fields.key("object_type"),
-                format!("{made:?} is not an Object Type of the specification, nor \"Key Pair\""),
-            )
-        })?)
+                format!(
+                    "{made:?}: a recipe makes a \"Symmetric Key\" or \"Secret Data\" (with Create) or a \"Key Pair\" (with Create Key Pair)"
+                ),
+            ));
+        }
     };
     let attributes = read_attributes(&mut fields, "attributes")?;
     let private_key_attributes = read_attributes(&mut fields, "private_key_attributes")?;
@@ -435,10 +460,35 @@ fn read_attributes(fields: &mut Fields, key: &str) -> Result<Vec<Ttlv>, Problem>
                 "a recipe does not name the key: the program does, when it makes one",
             ));
         }
+        if let Some((_, why)) = SET_BY_THE_SERVER.iter().find(|(set, _)| *set == tag) {
+            return Err(problem(at, &here, *why));
+        }
+        if values.is_empty() {
+            return Err(problem(at, &here, "at least one value"));
+        }
         items.push(names::attribute_item(tag, &values).map_err(|why| problem(at, &here, why))?);
     }
     Ok(items)
 }
+
+/// Attributes a recipe cannot set, with why.
+const SET_BY_THE_SERVER: [(Tag, &str); 6] = [
+    (
+        Tag::ObjectType,
+        "the object type is the recipe's object_type",
+    ),
+    (
+        Tag::UniqueIdentifier,
+        "the server gives each object its identifier",
+    ),
+    (
+        Tag::State,
+        "the server sets the state; the program activates a key",
+    ),
+    (Tag::Digest, "the server computes the digest"),
+    (Tag::InitialDate, "the server sets the initial date"),
+    (Tag::LastChangeDate, "the server sets the last change date"),
+];
 
 fn field_tag(name: &str, at: Position, key: &str) -> Result<Tag, Problem> {
     names::tag(name).ok_or_else(|| {
@@ -582,7 +632,16 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
         if at_least.is_none() && at_most.is_none() {
             return Err(problem(at, key, "a range has at_least, at_most or both"));
         }
-        if names::kind(field) != Kind::Other {
+        if let (Some(low), Some(high)) = (at_least, at_most)
+            && low > high
+        {
+            return Err(problem(
+                at,
+                key,
+                "at_least is above at_most: nothing is in it",
+            ));
+        }
+        if names::kind(field) != Kind::Other || scalar_of(field, &[]) != Scalar::Number {
             return Err(problem(
                 at,
                 key,
@@ -591,9 +650,10 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
         }
         return Ok(Values::Range { at_least, at_most });
     }
+    let list_at = node.position();
     let texts = texts(node, key)?;
     if texts.is_empty() {
-        return Err(problem(Position::default(), key, "at least one value"));
+        return Err(problem(list_at, key, "at least one value"));
     }
     match names::kind(field) {
         Kind::Enumeration => texts
@@ -615,47 +675,107 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
             }
             Ok(Values::Mask(bits, shown))
         }
-        Kind::Other => {
-            if texts.iter().all(|(text, _)| text.parse::<i64>().is_ok()) {
-                Ok(Values::Numbers(
-                    texts
-                        .iter()
-                        .map(|(t, _)| t.parse().expect("checked"))
-                        .collect(),
-                ))
-            } else if texts
+        Kind::Other => match scalar_of(field, &texts) {
+            Scalar::Number => texts
                 .iter()
-                .all(|(text, _)| text == "true" || text == "false")
-            {
-                Ok(Values::Booleans(
-                    texts.iter().map(|(t, _)| t == "true").collect(),
-                ))
-            } else {
-                Ok(Values::Texts(texts.into_iter().map(|(t, _)| t).collect()))
-            }
-        }
+                .map(|(text, at)| {
+                    text.parse().map_err(|_| {
+                        problem(
+                            *at,
+                            key,
+                            format!("{} is a number, not {text:?}", field.name()),
+                        )
+                    })
+                })
+                .collect::<Result<_, _>>()
+                .map(Values::Numbers),
+            Scalar::Boolean => texts
+                .iter()
+                .map(|(text, at)| match text.as_str() {
+                    "true" => Ok(true),
+                    "false" => Ok(false),
+                    _ => Err(problem(
+                        *at,
+                        key,
+                        format!("{} is true or false, not {text:?}", field.name()),
+                    )),
+                })
+                .collect::<Result<_, _>>()
+                .map(Values::Booleans),
+            Scalar::Text => Ok(Values::Texts(texts.into_iter().map(|(t, _)| t).collect())),
+        },
     }
 }
 
-/// A recipe its own rules would refuse makes the policy invalid: checked
-/// against every rule that allows or denies, as the *Create* or *Create Key
-/// Pair* it is. Rules that depend on the key's name are left to the request
-/// itself, since the program names the key when it makes it.
-fn check_recipes(policy: &Policy) -> Result<(), Problem> {
-    for recipe in &policy.recipes {
-        let item = engine::recipe_item(recipe);
-        for rule in &policy.rules {
-            if !rule.names.is_empty() || !matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_))
-            {
+/// The type `field`'s values are compared as: the type `kmipkit` reads the
+/// attribute with; for a field that is not an attribute (*Tag Length*, in
+/// *Cryptographic Parameters*), the type all of `texts` are written in.
+fn scalar_of(field: Tag, texts: &[(String, Position)]) -> Scalar {
+    if let Some(scalar) = names::scalar(field) {
+        return scalar;
+    }
+    if !texts.is_empty() && texts.iter().all(|(text, _)| text.parse::<i64>().is_ok()) {
+        Scalar::Number
+    } else if !texts.is_empty()
+        && texts
+            .iter()
+            .all(|(text, _)| text == "true" || text == "false")
+    {
+        Scalar::Boolean
+    } else if texts.is_empty() {
+        // A range on a field that is not an attribute: a number.
+        Scalar::Number
+    } else {
+        Scalar::Text
+    }
+}
+
+/// A recipe its own rules would refuse makes the policy invalid: the
+/// request `Guard::create_key` sends for it, in each version of KMIP that
+/// has all its attributes, is put through the policy as any request is.
+/// Rules that depend on the key's name (scoped by `names`, on the field
+/// *Name*, or with *Name* in `when`) are left to the request itself, since
+/// the program names the key when it makes it.
+fn check_recipes(policy: &Policy, positions: &[Position]) -> Result<(), Problem> {
+    let depends_on_the_name = |rule: &Rule| {
+        !rule.names.is_empty()
+            || rule.field == Tag::Name
+            || rule.when.iter().any(|(field, _)| *field == Tag::Name)
+    };
+    for (recipe, at) in policy.recipes.iter().zip(positions) {
+        let key = format!("recipes.{}", recipe.name);
+        let mut checked = false;
+        for version in Version::ALL {
+            let all = recipe
+                .attributes
+                .iter()
+                .chain(&recipe.private_key_attributes)
+                .chain(&recipe.public_key_attributes)
+                .all(|item| names::attribute_in(item, version));
+            if !all {
                 continue;
             }
-            if let Some(refusal) = engine::refusal(rule, &Item::of(&item, None)) {
+            checked = true;
+            let message = engine::recipe_message(recipe, version, "a-name-of-the-program");
+            let outcome =
+                engine::evaluate(policy, &message, false, |rule| !depends_on_the_name(rule));
+            if let Some(refused) = outcome.refused.first() {
                 return Err(problem(
-                    Position::default(),
-                    &format!("recipes.{}", recipe.name),
-                    format!("its own rules refuse it: {refusal}"),
+                    *at,
+                    &key,
+                    format!(
+                        "its own rules refuse it in KMIP {version}: rule {:?}: {}",
+                        refused.rule, refused.message
+                    ),
                 ));
             }
+        }
+        if !checked {
+            return Err(problem(
+                *at,
+                &key,
+                "no version of KMIP has all its attributes and their values",
+            ));
         }
     }
     Ok(())

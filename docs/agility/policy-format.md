@@ -91,7 +91,7 @@ recipes:
 
 | Key | Required | What it is |
 |---|---|---|
-| `object_type` | yes | An *Object Type* of the specification, made with *Create* (`Symmetric Key`, `Secret Data`...), or `Key Pair`, made with *Create Key Pair*. |
+| `object_type` | yes | `Symmetric Key` or `Secret Data`, made with *Create*, or `Key Pair`, made with *Create Key Pair*. |
 | `attributes` | no | The attributes of the object; for a key pair, of both keys (*Common Attributes*). |
 | `private_key_attributes` | no | For a `Key Pair` only: the attributes of the private key. |
 | `public_key_attributes` | no | For a `Key Pair` only: the attributes of the public key. |
@@ -107,11 +107,16 @@ Each attribute is written by its name, with its value:
 | a text | the text | `Object Group: payments` |
 
 The type of each attribute is the one the library reads it with, so a value
-of the wrong type (`Cryptographic Length: long`) is a mistake. What a
-recipe cannot set:
+of the wrong type (`Cryptographic Length: long`) is a mistake, and so is an
+empty list. What a recipe cannot set:
 
 - **Name.** The program names the key when it makes it: names are unique on
-  a server, and a recipe makes many keys.
+  a server, and a recipe makes many keys. For a key pair, the private key
+  gets the name the program gives and the public key that name with
+  `-public` after it, each in its own attributes.
+- **What the server sets**: *Object Type* (the recipe's `object_type`
+  says it), *Unique Identifier*, *State*, *Digest*, *Initial Date*, *Last
+  Change Date*.
 - **Structures and dates** (*Link*, *Cryptographic Parameters*, *Activation
   Date*...). Not in format 1.
 
@@ -138,7 +143,7 @@ rules:
 | `rule` | yes | Its name: what refusals, warnings and logs say. Two rules may not share one. |
 | `field` | yes | The field it looks at, by the specification's name. |
 | one effect | yes | `allow`, `deny`, `warn`, `require` or `fill`: exactly one. |
-| `operations` | no | The operations it applies to: one, or a list. Without it, every operation. |
+| `operations` | no | The operations it applies to: one, or a list. Without it, every operation. An empty list is a mistake: leave the key out to mean every one. The same for `object_types` and `names`. |
 | `object_types` | no | The object types it applies to: one, or a list. |
 | `names` | no | The names of the keys it applies to: one pattern or a list, where `*` stands for any text (`payments-*`). |
 | `when` | no | Other fields, each with the values one of theirs must have, for the rule to apply. |
@@ -154,6 +159,12 @@ sees the algorithm of a key being made and the algorithm a *Sign* asks
 for. Every value the request has of that field is looked at: a request
 with two is refused if either is.
 
+A *Name* is compared by its text in every version: it is a structure up to
+KMIP 2.1, whose text is its *Name Value*, and a text in 3.0. In a request
+that makes a key pair (*Create Key Pair*, *Re-key Key Pair*), a rule whose
+`object_types` names only `Private Key` or only `Public Key` looks at the
+common attributes and that key's own, not the other key's.
+
 A rule without `operations` applies to every operation, ***Locate*
 included**: a *Locate* for DES keys has *Cryptographic Algorithm: DES* in
 it, and a rule that denies DES everywhere refuses the search too. To find
@@ -167,7 +178,7 @@ all of these hold:
 
 - its operation is one of `operations`, if given;
 - an *Object Type* in the request is one of `object_types`, if given. *Create
-  Key Pair* makes a `Private Key` and a `Public Key`;
+  Key Pair* and *Re-key Key Pair* make a `Private Key` and a `Public Key`;
 - a *Name* in the request matches one of `names`, if given;
 - for each field of `when`, a value of that field in the request is one of
   those listed;
@@ -254,9 +265,14 @@ being retired and still has to work.
 ```
 
 **`fill`: if the request does not have the field, it is added**, with the
-value given, written as in a recipe. It is added to the attributes of the
-request (*Attributes*, or the *Common Attributes* of a *Create Key Pair*);
-a request without attributes gets nothing. A rule never changes a value
+value given, written as in a recipe. It is added only to requests that make
+an object (*Create*, *Create Key Pair*, *Register*, *Derive Key*, *Re-key*,
+*Re-key Key Pair*, *Import*), to their attributes (*Attributes*, or the
+*Common Attributes* of a key pair); a request without attributes gets
+nothing. A *Locate* has attributes too, but they are what it searches for:
+a field added there would narrow the search without the program knowing.
+A value the request's KMIP version does not have (`ML-KEM-768` is of 3.0)
+is not added to a request of another version. A rule never changes a value
 the program wrote: it only adds what the program left out, and the program
 is told (in the log, and to the function it gives,
 [`on_finding`](../rust/agility.md)). A *Name* cannot be filled in: names are
@@ -288,7 +304,12 @@ unique.
 | a text | one text, or a list; `*` stands for any text | `deny: [test-*]` |
 | a boolean | `true`, `false` | `allow: false` |
 
-A range takes `at_least`, `at_most` or both, and is for numbers only.
+The type is the field's: the one the library reads the attribute with
+(`Object Group: "2019"` is a text, `Cryptographic Length: abc` is a
+mistake). For a field that is not an attribute (*Tag Length*, inside
+*Cryptographic Parameters*), the values say it, and must all be of one type.
+A range takes `at_least`, `at_most` or both, is for numbers only, and may
+not be empty.
 
 ### The order
 
@@ -300,7 +321,8 @@ The rules are applied to a request in two passes:
    it will be sent (with what the first pass added). The first refusal wins:
    the request is refused with its rule's name and message, and no rule after
    it is looked at. A batch is one message: if any request in it is refused,
-   none is sent.
+   none is sent. In warn mode every rule is looked at, past a refusal, so
+   that everything the policy would do is reported.
 
 A refusal says the policy, the rule, what it found and its reason:
 
@@ -311,10 +333,11 @@ policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken 
 ## What is checked when a policy is read
 
 A policy is checked whole before it is used, and is not read at all if
-anything is wrong; the message says the line, the column, the key and why:
+anything is wrong; the message says the line, the column, the key and why.
+For a first rule on *Block Cipher Mode* whose line 6 is `    deny: [ECB, ECD]`:
 
 ```text
-line 6, column 17: rules[0].deny: "Des" is not a value of Cryptographic Algorithm (its values: ...)
+line 6, column 17: rules[0].deny: "ECD" is not a value of Block Cipher Mode (its values: CBC, ECB, PCBC, CFB, OFB, CTR, CMAC, CCM, GCM, CBC-MAC, XTS, AESKeyWrapPadding, NISTKeyWrap, X9.102 AESKW, X9.102 TDKW, X9.102 AKW1, X9.102 AKW2, AEAD)
 ```
 
 - the YAML is read strictly: anchors and aliases (`&a`, `*a`), tags (`!x`),
@@ -325,12 +348,14 @@ line 6, column 17: rules[0].deny: "Des" is not a value of Cryptographic Algorith
 - every name is one of the specification, and every value is of its field's
   type;
 - every rule has exactly one effect, and no two rules share a name;
-- **every recipe passes the policy's own rules**: it is checked as the
-  *Create* or *Create Key Pair* it makes against every `allow` and `deny`
-  rule, and a recipe its own rules would refuse makes the policy invalid.
-  Rules with `names` are left to the request itself, since the program names
-  the key when it makes it; `require` and `fill` too, since they are about
-  what the request leaves out.
+- **every recipe passes the policy's own rules**: the request that makes it
+  (the *Create* or *Create Key Pair*, with a name) is put through the policy
+  as any request is, fills included, in each version of KMIP that has all
+  its attributes, and a recipe its own rules would refuse makes the policy
+  invalid. Rules that depend on the key's name (with `names`, on the field
+  *Name*, or with *Name* in `when`) are left to the request itself, since the
+  program names the key when it makes it. A recipe no version of KMIP can
+  make is a mistake too.
 
 ## What a policy is not
 

@@ -40,7 +40,8 @@ rules:
     field: Cryptographic Length
     allow: {at_least: 256}
 
-  # Encryption is authenticated.
+  # Encrypt and Decrypt may not ask for ECB or CBC (a request that names
+  # no mode is not refused here).
   - rule: no-ecb-no-cbc
     operations: [Encrypt, Decrypt]
     field: Block Cipher Mode

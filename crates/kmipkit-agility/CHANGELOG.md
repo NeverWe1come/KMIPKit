@@ -17,12 +17,16 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   checked whole, with **recipes** (how each kind of key is made: `Policy`,
   `Recipe`, `Makes`) and **rules** on any field of any operation, by the
   names of the specification (`allow`, `deny`, `warn`, `require`, `fill`;
-  scoped by `operations`, `object_types`, `names` and `when`). A recipe its
-  own rules refuse makes the policy invalid.
+  scoped by `operations`, `object_types`, `names` and `when`). Rules look
+  at the request only, and fill fields in only in requests that make an
+  object. A recipe its own rules refuse, as the request that makes it,
+  makes the policy invalid.
 - `Guard`: a policy applied to every request of a client through its
-  request hook, in `Mode::Enforce`, `Mode::Warn` or `Mode::Off`; what it
+  request hook, in `Mode::Enforce`, `Mode::Warn` or `Mode::Off` (the
+  default); what it
   does is logged (`LOG_TARGET`) and given to `Guard::on_finding` as a
   `Finding`. `Guard::set_policy` and `Guard::set_mode` change them while the
   program runs.
 - `Guard::create_key`, and `Guard::create_key_async` with the feature
-  `tokio`: a key, or a key pair, made as a recipe says.
+  `tokio`: a key, or a key pair, made as a recipe says; the public key of a
+  pair is named with `PUBLIC_SUFFIX` after the name given.

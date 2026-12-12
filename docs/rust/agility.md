@@ -21,10 +21,10 @@ asynchronous client.
 | Item | What it is |
 |---|---|
 | `Policy::from_file(path)`, `Policy::from_yaml(text)` | Reads a policy and checks it whole. Fails with `PolicyError::Io` if the file cannot be read, and `PolicyError::Invalid(problem)` if it is not a valid policy: `problem` has the line, the column, the key and why. |
-| `Guard::new(policy, mode)` | A policy applied as `mode` says: `Mode::Enforce`, `Mode::Warn` or `Mode::Off`. A clone of a guard is the same guard. |
+| `Guard::new(policy, mode)` | A policy applied as `mode` says: `Mode::Enforce`, `Mode::Warn` (every rule is reported, past a refusal) or `Mode::Off` (`Mode::default()`). A clone of a guard is the same guard. |
 | `guard.hook()` | The function to give to `ClientBuilder::request_hook`, or `Client::set_request_hook`: every request of the client goes through the policy. |
-| `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
-| `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced. On the thread that sends the request, before it is sent: it must be quick. |
+| `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. For a key pair, the private key is named `name` and the public key `name` with `PUBLIC_SUFFIX` (`-public`) after it: names are unique on a server. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
+| `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced (not in warn mode, nor a field filled in a request that was refused). A call's `preview` and `validate` ask the guard too, so what they would send is reported. On the thread that sends the request, before it is sent: it must be quick. |
 | `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy or the mode for the requests sent from now on. |
 | `guard.policy()`, `guard.mode()` | The policy and the mode in force. |
 | `guard.decide(&message)` | What the policy says of one request message, as the hook answers: `Verdict::Send`, `Verdict::Refuse(reason)` or `Verdict::Fill(message)`. To try a policy on a message without a client. |
@@ -59,6 +59,10 @@ with the same variables as [the examples of the library](../../crates/kmipkit/ex
 ```bash
 cargo run -p kmipkit-agility --example policy
 ```
+
+What it prints against the test server, which names objects `fake-1`,
+`fake-2`... in the order it makes them (another server gives its own
+identifiers):
 
 ```text
 made fake-1 as the recipe payments-dek says
@@ -154,6 +158,8 @@ runs, as a refresh from outside would:
 ```bash
 cargo run -p kmipkit-agility --example policy_rollout
 ```
+
+Against the test server, after the program above:
 
 ```text
 policy strict, rule aes-256: refused (would be, once enforced): Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired

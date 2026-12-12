@@ -23,6 +23,7 @@ pub const MAX_ITEMS: usize = 1024;
 
 /// Why a policy was refused: where, and what is wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Problem {
     /// The line, from 1; 0 when the problem is the whole policy.
     pub line: usize,

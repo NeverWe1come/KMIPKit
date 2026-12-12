@@ -102,13 +102,25 @@ fn a_key_pair_is_asked_for_as_its_recipe_says() {
     for expected in [
         "CreateKeyPair",
         "CommonAttributes",
-        "PrivateKeyAttributes",
-        "PublicKeyAttributes",
-        "payments-signing-2026",
         "TextString(\"payments\")",
     ] {
         assert!(sent.contains(expected), "{expected} in {sent}");
     }
+    // Each key its own name, in its own attributes; none in the common ones.
+    let server = shared.0.lock().unwrap();
+    let payload = &server.received.last().unwrap().batch_items[0].payload;
+    let part = |tag: Tag| {
+        format!(
+            "{:?}",
+            payload
+                .iter()
+                .find(|item| item.tag.known() == Some(tag))
+                .unwrap()
+        )
+    };
+    assert!(!part(Tag::CommonAttributes).contains("Name"));
+    assert!(part(Tag::PrivateKeyAttributes).contains("\"payments-signing-2026\""));
+    assert!(part(Tag::PublicKeyAttributes).contains("\"payments-signing-2026-public\""));
 }
 
 #[test]

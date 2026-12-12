@@ -51,13 +51,16 @@ client of a pool, goes through the policy before it leaves.
 | Mode | What happens |
 |---|---|
 | Enforce | What the policy refuses is not sent: the call fails with the error *Refused*, whose message names the policy, the rule and why. Fields the policy fills in are added. |
-| Warn | Everything is sent as the program wrote it, and what the policy would have refused or filled in is reported: to try a policy before enforcing it. |
+| Warn | Everything is sent as the program wrote it, and what the policy would have refused or filled in is reported, every rule of it: to try a policy before enforcing it. |
 | Off | Nothing: for a program that turns the layer on and off from its own configuration. |
 
-The mode has no default: a program that adds a guard says what it is for.
+The default mode is Off ([decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md)),
+but making a guard asks for one all the same, so that a program says what
+it is for.
 What the policy does is logged under the target `kmipkit::agility`, which
 starts with `kmipkit` like [the library's own lines](configuration.md#the-librarys-logs),
-and given to a function of the program's, if it gives one. A rule that warns is reported in every mode.
+and given to a function of the program's, if it gives one. A rule that
+warns is reported in Warn and Enforce modes; Off reports nothing.
 
 A new policy can be put in force while the program runs; the requests sent
 from then on follow it, and a request already on its way finishes under the

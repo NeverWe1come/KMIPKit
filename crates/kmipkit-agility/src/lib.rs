@@ -66,15 +66,20 @@ pub use yaml::Problem;
 pub const LOG_TARGET: &str = "kmipkit::agility";
 
 /// What a [`Guard`] does with what its policy says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The default is [`Mode::Off`] (decision 0036, point 3);
+/// [`Guard::new`] asks for one all the same, so that a program says what
+/// its guard is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Mode {
     /// Nothing: every request is sent as the program wrote it. For a
     /// program that turns the layer on and off by its own configuration.
+    #[default]
     Off,
     /// Every request is sent as the program wrote it, and what the policy
     /// would have refused or filled in is reported (log and
-    /// [`Guard::on_finding`]): to try a policy before enforcing it.
+    /// [`Guard::on_finding`]), every rule of it, past a refusal: to try a
+    /// policy before enforcing it.
     Warn,
     /// What the policy refuses is not sent, and fields it fills in are
     /// added.
@@ -84,6 +89,7 @@ pub enum Mode {
 /// What a rule of the policy did or found in a request, as
 /// [`Guard::on_finding`] is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Finding {
     /// The policy's `name`.
     pub policy: String,
@@ -96,7 +102,8 @@ pub struct Finding {
     /// What it found, in words: `Cryptographic Algorithm DES is denied`.
     pub message: String,
     /// Whether it was applied: `false` in [`Mode::Warn`] for a refusal or a
-    /// field filled in, which were only reported.
+    /// field filled in, which were only reported, and for a field filled in
+    /// a request that was refused, which was not sent.
     pub enforced: bool,
 }
 
@@ -112,8 +119,15 @@ pub enum FindingKind {
     Filled,
 }
 
+/// What is added to the name a program gives [`Guard::create_key`] to name
+/// the public key of a key pair; the private key has the name as given.
+/// Names are unique on a server (KMIP 2.1 §4.32, *Name*), so the two keys
+/// cannot share one.
+pub const PUBLIC_SUFFIX: &str = "-public";
+
 /// What a [`Guard::create_key`] made.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Created {
     /// The object made; for a key pair, the private key.
     pub unique_identifier: Identifier,
@@ -186,7 +200,9 @@ impl Guard {
 
     /// Calls `listener` with everything a rule does or finds, besides the
     /// log line ([`LOG_TARGET`]). It is called on the thread that sends the
-    /// request, before it is sent: it must be quick.
+    /// request, before it is sent: it must be quick. A call's `preview` and
+    /// `validate` ask the hook too, so what they would send is reported
+    /// although nothing is sent.
     pub fn on_finding(&self, listener: impl Fn(&Finding) + Send + Sync + 'static) {
         self.write().listener = Some(Arc::new(listener));
     }
@@ -224,8 +240,10 @@ impl Guard {
         if mode == Mode::Off {
             return Verdict::Send;
         }
-        let outcome = engine::evaluate(&policy, message);
         let enforce = mode == Mode::Enforce;
+        // In warn mode every rule is looked at, so that all is reported.
+        let outcome = engine::evaluate(&policy, message, !enforce, |_| true);
+        let sent_filled = enforce && outcome.refused.is_empty();
         let tell = |found: &engine::Found, kind: FindingKind, enforced: bool| {
             let finding = Finding {
                 policy: policy.name().to_string(),
@@ -243,20 +261,22 @@ impl Guard {
         for found in &outcome.found {
             match found.what {
                 engine::What::Warned => tell(found, FindingKind::Warned, true),
-                engine::What::Filled => tell(found, FindingKind::Filled, enforce),
+                engine::What::Filled => tell(found, FindingKind::Filled, sent_filled),
                 engine::What::Refused => {}
             }
         }
-        if let Some(refused) = &outcome.refused {
+        for refused in &outcome.refused {
             tell(refused, FindingKind::Refused, enforce);
-            if enforce {
-                return Verdict::Refuse(format!(
-                    "policy {:?}, rule {:?}: {}",
-                    policy.name(),
-                    refused.rule,
-                    refused.message
-                ));
-            }
+        }
+        if let Some(refused) = outcome.refused.first()
+            && enforce
+        {
+            return Verdict::Refuse(format!(
+                "policy {:?}, rule {:?}: {}",
+                policy.name(),
+                refused.rule,
+                refused.message
+            ));
         }
         match outcome.filled {
             Some(filled) if enforce => Verdict::Fill(filled),
@@ -266,8 +286,9 @@ impl Guard {
 
     /// Makes the key the recipe `recipe` of the policy in force says, named
     /// `name`: a *Create* or, for a key pair, a *Create Key Pair*, with the
-    /// recipe's attributes and the *Name*. The request goes through the
-    /// client's hook like any other.
+    /// recipe's attributes and the *Name*. For a key pair, the private key
+    /// is named `name` and the public key `name` and [`PUBLIC_SUFFIX`]. The
+    /// request goes through the client's hook like any other.
     ///
     /// Fails with [`Error::Refused`] if the policy has no such recipe, and
     /// as the request fails otherwise.
@@ -309,23 +330,31 @@ impl Guard {
         let attributes = |items: &[Ttlv]| -> Result<Vec<Attribute>, Error> {
             items.iter().map(|item| attribute(item, version)).collect()
         };
-        let mut common = attributes(recipe.attributes())?;
-        common.push(Attribute::Name(Name::new(name)));
+        let named = |items: &[Ttlv], name: String| -> Result<Vec<Attribute>, Error> {
+            let mut attributes = attributes(items)?;
+            attributes.push(Attribute::Name(Name::new(name)));
+            Ok(attributes)
+        };
         Ok(match recipe.makes() {
             Makes::Object(object_type) => Request::Object(CreateRequest {
                 object_type: object_type.into(),
-                attributes: common,
+                attributes: named(recipe.attributes(), name.to_string())?,
                 protection_storage_masks: None,
             }),
-            Makes::KeyPair => {
-                let some = |items: Vec<Attribute>| (!items.is_empty()).then_some(items);
-                Request::Pair(CreateKeyPairRequest {
-                    common_attributes: Some(common),
-                    private_key_attributes: some(attributes(recipe.private_key_attributes())?),
-                    public_key_attributes: some(attributes(recipe.public_key_attributes())?),
-                    ..CreateKeyPairRequest::default()
-                })
-            }
+            // Each key its own name, in its own attributes: names are
+            // unique, and Create Key Pair keeps them out of the common ones.
+            Makes::KeyPair => Request::Pair(CreateKeyPairRequest {
+                common_attributes: Some(attributes(recipe.attributes())?),
+                private_key_attributes: Some(named(
+                    recipe.private_key_attributes(),
+                    name.to_string(),
+                )?),
+                public_key_attributes: Some(named(
+                    recipe.public_key_attributes(),
+                    format!("{name}{PUBLIC_SUFFIX}"),
+                )?),
+                ..CreateKeyPairRequest::default()
+            }),
         })
     }
 }
