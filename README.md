@@ -181,6 +181,7 @@ whole documentation, with a sidebar and search, is also a website:
 | `fuzz/` | Fuzzers for everything the library reads from the network. |
 | `tests/vectors/oasis/` | The 609 test cases OASIS publishes with KMIP, unchanged. |
 | `crates/xtask`, `crates/kmipkit-test-server` | The repository's tooling (code generation, checks) and the server of the tests. |
+| `crates/kmipkit-bench` | How fast the library is: the program behind [docs/performance.md](docs/performance.md). |
 | `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records; `docs/website/`, how they become [the website](https://neverwe1come.github.io/KMIPKit/). |
 
 To build and test everything Rust in it (Rust 1.94 or later, OpenSSL):

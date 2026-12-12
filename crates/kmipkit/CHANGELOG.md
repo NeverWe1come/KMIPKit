@@ -35,6 +35,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 - `Client::remove_credential` (and the asynchronous client's): stops sending a
   credential, such as a ticket after *Logout*.
 
+### Changed
+
+- JSON and XML write and read byte strings (keys, data, signatures) much
+  faster: 64 KiB of data is written in about a sixteenth of the time, and
+  read in half the time or less ([docs/performance.md](../../docs/performance.md)).
+
 ### Fixed
 
 - Retiring an Active object over KMIP 3.0 marked it Compromised whatever the

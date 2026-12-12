@@ -1,0 +1,17 @@
+[package]
+name = "kmipkit-bench"
+description = "Measures how fast KMIPKit is: its encodings, the client against a server that answers at once, and the client against a real KMIP server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kmipkit = { path = "../kmipkit", features = ["tokio"] }
+openssl = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

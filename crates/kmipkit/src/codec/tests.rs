@@ -835,3 +835,20 @@ mod shared {
         assert!(error.message.contains("\"twelve\""), "{error}");
     }
 }
+
+#[test]
+fn byte_strings_go_to_hexadecimal_and_back() {
+    let every_byte: Vec<u8> = (0..=255).collect();
+    let text = super::hex_bytes(&every_byte);
+    assert_eq!(text.len(), 512);
+    assert!(text.starts_with("000102") && text.ends_with("FDFEFF"));
+    assert_eq!(super::parse_hex_bytes(&text), Some(every_byte.clone()));
+    assert_eq!(
+        super::parse_hex_bytes(&text.to_lowercase()),
+        Some(every_byte)
+    );
+    assert_eq!(super::parse_hex_bytes(""), Some(Vec::new()));
+    for wrong in ["0", "0G", "+1", " 1", "1\u{e9}"] {
+        assert_eq!(super::parse_hex_bytes(wrong), None, "{wrong:?}");
+    }
+}

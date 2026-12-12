@@ -60,6 +60,9 @@ says so, and the heading of the release gives the new number.
 
 ### Changed
 
+- JSON and XML write and read byte strings (keys, data, signatures) much
+  faster: 64 KiB of data is written in about a sixteenth of the time, and
+  read in half the time or less ([docs/performance.md](../../docs/performance.md)).
 - The probe measures nothing of a server that does not say its name, its
   version (`major.minor.patch`) or its vendor until they are given: the run
   fails at once and says which option gives each. Before, it took the

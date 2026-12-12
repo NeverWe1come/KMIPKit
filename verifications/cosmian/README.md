@@ -7,7 +7,7 @@ HTTPS on port 9998, both with client certificates.
 
 | File | What it is |
 |---|---|
-| `start.sh DIR` | Starts the container `cosmian-kms` (the image pinned by its digest) and waits until both ports answer. Makes the certificates in `DIR` first if they are not there. With `KMIPKIT_START_UNLESS=HOST:PORT`, it does not start if something answers there: another server under test that must not run at the same time. |
+| `start.sh DIR` | Starts the container `cosmian-kms` (the image pinned by its digest) and waits until both ports answer. Makes the certificates in `DIR` first if they are not there. With `KMIPKIT_START_UNLESS=HOST:PORT`, it does not start if something answers there: another server under test that must not run at the same time. Its ports are published on 127.0.0.1, or on the address of `KMIPKIT_COSMIAN_BIND` (`0.0.0.0` for a client on another machine, as the benchmark in the cloud has). |
 | `certs.sh DIR` | A certificate authority, a certificate for `localhost` and a client certificate (Common Name `kmipkit`), valid 30 days. Test keys, made fresh. |
 | `kms.toml` | The server's settings. |
 

@@ -6,9 +6,14 @@
 #
 # KMIPKIT_START_UNLESS=HOST:PORT: do not start it if something answers
 # there (another server under test that must not run at the same time).
+#
+# KMIPKIT_COSMIAN_BIND=ADDRESS: the address its ports are published on
+# (default 127.0.0.1, this machine only; 0.0.0.0 for a client on another
+# machine, as the benchmark in the cloud has: crates/kmipkit-bench/cloud).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 certs=$1
+bind=${KMIPKIT_COSMIAN_BIND:-127.0.0.1}
 image=ghcr.io/cosmian/kms:5.30.0@sha256:6536c6976bb4429a45f12495dd596315cb2e7f6e760b1958cd406a9fb157a8d9
 
 answers() {
@@ -24,7 +29,7 @@ fi
 [ -e "$certs/ca.crt" ] || "$here/certs.sh" "$certs"
 
 docker run -d --name cosmian-kms \
-    -p 127.0.0.1:5696:5696 -p 127.0.0.1:9998:9998 \
+    -p "$bind:5696:5696" -p "$bind:9998:9998" \
     -e COSMIAN_KMS_CONF=/etc/cosmian/kms.toml \
     -v "$here/kms.toml:/etc/cosmian/kms.toml:ro" \
     -v "$(cd "$certs" && pwd):/etc/cosmian/certs:ro" \

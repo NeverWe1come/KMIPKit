@@ -463,6 +463,16 @@ The rules the workflows keep, so that a new one keeps them too:
   so a job can be added or a matrix changed without touching them. A new
   job is added to its `needs`.
 
+## Performance
+
+`kmipkit-bench` (`crates/kmipkit-bench`) measures how fast the library is,
+without a network, against the fake server behind a cache, and against a
+KMS ([performance.md](performance.md)). It is not run by CI: the machines of
+CI differ from one run to the next, and a number from one would not be
+comparable with the next. A change meant to make the library faster is
+measured with it before and after, on one machine, and the numbers go in
+the commit.
+
 ## Rules
 
 - Never disable a test with `#[cfg(any())]` or by commenting it out. Use

@@ -225,6 +225,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-bench"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "openssl",
+ "tokio",
+]
+
+[[package]]
 name = "kmipkit-ffi"
 version = "0.3.0"
 dependencies = [

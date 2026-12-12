@@ -113,6 +113,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 |---|---|
 | [evaluating/](evaluating/README.md) | **Start here.** Each reviewer's question answered in a few lines, with the evidence, and the list of what does not exist. |
 | [evaluating/adoption.md](evaluating/adoption.md) | Scope and non-goals, when not to use it, how to wrap it, how to leave. |
+| [performance.md](performance.md) | How fast it is: the library's own time, the transports, batches, connections and concurrency, measured with `kmipkit-bench`. |
 | [evaluating/security.md](evaluating/security.md) | Threat model, what is parsed from the network, fuzzing, `unsafe`, what CI checks. |
 | [secrets.md](secrets.md) | What is erased from memory and when, and what is not. |
 | [evaluating/stack.md](evaluating/stack.md) | How much of the caller's stack each call uses, measured, and how. |
