@@ -34,13 +34,16 @@ static kmip_status example(kmip_client *client, const char *old_key, const char 
      * 2. One message: decrypt with the old key, and encrypt with the new one
      *    what that decrypt produced. KMIP_DATA_OUTPUT_OF with
      *    KMIP_DATA_DECRYPT names the output of the last Decrypt of the batch
-     *    instead of bytes.
+     *    instead of bytes. The IV and the tag the server chose (AES-GCM has
+     *    both) go back with the ciphertext.
      */
     /* [batch] */
     kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
     decrypt.unique_identifier.text = old_key;
     decrypt.data.data = stored.data.data;
     decrypt.data.len = stored.data.len;
+    decrypt.iv_counter_nonce = stored.iv_counter_nonce;
+    decrypt.authenticated_encryption_tag = stored.authenticated_encryption_tag;
     kmip_encrypt_request again = KMIP_ENCRYPT_REQUEST_INIT;
     again.unique_identifier.text = new_key;
     again.data.kind = KMIP_DATA_OUTPUT_OF;
@@ -80,6 +83,7 @@ static kmip_status example(kmip_client *client, const char *old_key, const char 
         kmip_response_free(&rewrapped);
         return status;
     }
+    /* What decrypting it needs is kept: the ciphertext, its IV and its tag. */
     printf("encrypted again with the new key: %zu bytes\n", rewrapped.data.len);
 
     /* 3. The new ciphertext opens with the new key; the old key can now be retired. */
@@ -87,6 +91,8 @@ static kmip_status example(kmip_client *client, const char *old_key, const char 
     open.unique_identifier.text = new_key;
     open.data.data = rewrapped.data.data;
     open.data.len = rewrapped.data.len;
+    open.iv_counter_nonce = rewrapped.iv_counter_nonce;
+    open.authenticated_encryption_tag = rewrapped.authenticated_encryption_tag;
     kmip_decrypt_response opened = KMIP_DECRYPT_RESPONSE_INIT;
     status = kmip_decrypt(client, &open, &opened, error);
     if (status == KMIP_STATUS_OK) {

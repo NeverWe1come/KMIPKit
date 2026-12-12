@@ -161,18 +161,24 @@ it with `OperationData.outputOf(...)`. So data moves to a new key, or to a
 new algorithm, without the plaintext ever reaching the program:
 
 ```java
-static byte[] reencrypt(Client client, String oldKey, String newKey, byte[] ciphertext) {
+static EncryptResponse reencrypt(Client client, String oldKey, String newKey, EncryptResponse stored) {
     try (Batch batch = client.batch()) {
         Receipt<DecryptResponse> decrypted = batch.add(
-            new DecryptRequest().uniqueIdentifier(oldKey).data(ciphertext));
+            new DecryptRequest().uniqueIdentifier(oldKey).data(stored.data())
+                .ivCounterNonce(stored.ivCounterNonce())
+                .authenticatedEncryptionTag(stored.authenticatedEncryptionTag()));
         Receipt<EncryptResponse> encrypted = batch.add(
             new EncryptRequest().uniqueIdentifier(newKey).data(OperationData.outputOf(Data.DECRYPT)));
         batch.ephemeral(decrypted);              // its output stays on the server
         BatchResults results = batch.send();
-        return results.get(encrypted).data();    // results.get(decrypted).data() is null
+        return results.get(encrypted);           // results.get(decrypted).data() is null
     }
 }
 ```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
 
 - **`batch.ephemeral(receipt)`** marks a request already added and returns
   the batch; a receipt of another batch, or of one already sent, is an

@@ -3259,7 +3259,8 @@ kmip_status kmip_batch_add(
  * be changed under encrypted data without the plaintext reaching the
  * program: *Decrypt* with the old key, ephemeral, then *Encrypt* with the
  * new one of the output of that *Decrypt*. Its response then has no data.
- * Fails if `receipt` is not of a request of this batch.
+ * Fails if `receipt` is beyond the requests of this batch; a receipt of
+ * another batch is not detected.
  */
 kmip_status kmip_batch_set_ephemeral(
     kmip_batch *batch_pointer,

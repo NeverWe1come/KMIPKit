@@ -83,7 +83,7 @@ class ExamplesTest {
 
     @Test
     void theExamplesCompile() {
-        // Common.java and the fifteen examples: the same fifteen as in C.
+        // Common.java and the examples: the same as in C.
         assertEquals(17, sources.size(), sources::toString);
     }
 

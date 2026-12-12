@@ -231,11 +231,12 @@ it with `kmipkit.DataOutputOf(...)`. So data moves to a new key, or to a
 new algorithm, without the plaintext ever reaching the program:
 
 ```go
-func reencryptOnce(ctx context.Context, client *kmipkit.Client, oldKey, newKey kmipkit.ID, ciphertext []byte) ([]byte, error) {
+func reencryptOnce(ctx context.Context, client *kmipkit.Client, oldKey, newKey kmipkit.ID, stored *kmipkit.EncryptResponse) (*kmipkit.EncryptResponse, error) {
 	batch := kmipkit.NewBatch()
 	var decrypted kmipkit.DecryptResponse
 	var encrypted kmipkit.EncryptResponse
-	decrypt := batch.Add(kmipkit.NewDecryptRequest(oldKey, ciphertext), &decrypted)
+	decrypt := batch.Add(kmipkit.NewDecryptRequest(oldKey, stored.Data,
+		kmipkit.WithIV(stored.IVCounterNonce), kmipkit.WithTag(stored.AuthenticatedEncryptionTag)), &decrypted)
 	encrypt := batch.Add(&kmipkit.EncryptRequest{
 		UniqueIdentifier: newKey,
 		Data:             kmipkit.DataOutputOf(kmipkit.DataDecrypt), // what the Decrypt produced
@@ -250,9 +251,13 @@ func reencryptOnce(ctx context.Context, client *kmipkit.Client, oldKey, newKey k
 	if err := results.Err(encrypt); err != nil {
 		return nil, err
 	}
-	return encrypted.Data, nil // decrypted.Data is nil
+	return &encrypted, nil // decrypted.Data is nil
 }
 ```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
 
 - **`batch.Ephemeral(receipt)`** marks a request already added; a receipt
   the batch does not have is an error of the kind `StatusInvalidArgument`.

@@ -49,15 +49,22 @@ def reencrypt(client: Client, old: str, new: str) -> None:
     # 1. Data encrypted some time ago with the old key: what a program has
     #    stored.
     plaintext = b"the payroll of December"
-    ciphertext = client.encrypt(old, plaintext).data
-    assert ciphertext is not None
+    stored = client.encrypt(old, plaintext)
+    assert stored.data is not None
 
     # 2. One message: decrypt with the old key, and encrypt with the new one
     #    what that decrypt produced. `DataSource.output_of(Data.DECRYPT)`
     #    names the output of the last Decrypt of the batch instead of bytes.
+    #    The IV and the tag the server chose (AES-GCM has both) go back with
+    #    the ciphertext.
     # [batch]
     batch = Batch()
-    decrypted = batch.decrypt(old, ciphertext)
+    decrypted = batch.decrypt(
+        old,
+        stored.data,
+        iv_counter_nonce=stored.iv_counter_nonce,
+        authenticated_encryption_tag=stored.authenticated_encryption_tag,
+    )
     encrypted = batch.encrypt(new, DataSource.output_of(Data.DECRYPT))
     # The plaintext stays on the server: the answer to the decrypt has no
     # data.
@@ -67,13 +74,19 @@ def reencrypt(client: Client, old: str, new: str) -> None:
 
     came_back = results.get(decrypted).data is not None
     print(f"the plaintext came back: {str(came_back).lower()}")
-    rewrapped = results.get(encrypted).data
-    assert rewrapped is not None
-    print(f"encrypted again with the new key: {len(rewrapped)} bytes")
+    # What decrypting it needs is kept: the ciphertext, its IV and its tag.
+    rewrapped = results.get(encrypted)
+    assert rewrapped.data is not None
+    print(f"encrypted again with the new key: {len(rewrapped.data)} bytes")
 
     # 3. The new ciphertext opens with the new key; the old key can now be
     #    retired.
-    opened = client.decrypt(new, rewrapped).data
+    opened = client.decrypt(
+        new,
+        rewrapped.data,
+        iv_counter_nonce=rewrapped.iv_counter_nonce,
+        authenticated_encryption_tag=rewrapped.authenticated_encryption_tag,
+    ).data
     assert opened == plaintext
     print(f"the new key opens it: {opened.decode()}")
 

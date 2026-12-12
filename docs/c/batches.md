@@ -169,6 +169,8 @@ kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
 decrypt.unique_identifier.text = old_key;
 decrypt.data.data = stored.data.data;
 decrypt.data.len = stored.data.len;
+decrypt.iv_counter_nonce = stored.iv_counter_nonce;
+decrypt.authenticated_encryption_tag = stored.authenticated_encryption_tag;
 kmip_encrypt_request again = KMIP_ENCRYPT_REQUEST_INIT;
 again.unique_identifier.text = new_key;
 again.data.kind = KMIP_DATA_OUTPUT_OF;
@@ -190,6 +192,10 @@ if (status == KMIP_STATUS_OK) {
 }
 kmip_batch_free(batch);
 ```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
 
 - **`kmip_batch_set_ephemeral(batch, receipt, &error)`** marks a request
   already added. KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0
