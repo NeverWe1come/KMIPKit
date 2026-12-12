@@ -138,6 +138,9 @@ impl Transport {
         if let Some(ciphers) = option("cipher-list") {
             tls = tls.cipher_list(ciphers);
         }
+        if let Some(groups) = &reach.groups {
+            tls = tls.groups(groups);
+        }
         if option("insecure").is_some() {
             tls = tls.insecure_skip_verification();
         }
@@ -258,6 +261,8 @@ pub struct Reach {
     pub address: Option<String>,
     /// No credential in the requests, even if `--username` gives one.
     pub no_credential: bool,
+    /// The TLS key exchange groups to offer, in OpenSSL's syntax.
+    pub groups: Option<String>,
 }
 
 /// The table of the report a check belongs to.
@@ -280,6 +285,7 @@ pub enum Area {
     Wrapping,
     Attribute,
     Version,
+    Agility,
 }
 
 /// What a check found.

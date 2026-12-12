@@ -1,8 +1,9 @@
 package main
 
-// The connection itself: the versions of TLS the server accepts, and whether
-// it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
-// later; the library offers nothing older.
+// The connection itself: the versions of TLS the server accepts, whether it
+// agrees on a hybrid post-quantum key exchange, and whether it can be reached
+// at an IPv6 address. The KMIP Profiles require TLS 1.2 or later; the library
+// offers nothing older.
 //
 // The counterpart of verifications/c/checks_connection.c and
 // verifications/rust/src/checks/connection.rs.
@@ -17,6 +18,10 @@ import (
 
 // ipv6Said is whether the line that the IPv6 check is not tried was printed.
 var ipv6Said bool
+
+// pqSaid is whether the line that the X25519MLKEM768 check is not tried was
+// printed.
+var pqSaid bool
 
 func connectionQuery(s *session) bool {
 	return s.send("Query", &kmipkit.QueryRequest{
@@ -62,6 +67,29 @@ func checksConnection(s *session) {
 			s.reachAs(reach{minimumTLS: kmipkit.TLS13})
 			return connectionQuery(s)
 		})
+	// The groups of OpenSSL before 3.5 have no hybrid post-quantum one.
+	if localOpenSSLVersion() >= 0x30500000 {
+		s.check(areaConnection, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+			"Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only",
+			func(s *session) bool {
+				s.reachAs(reach{minimumTLS: kmipkit.TLS13, groups: "X25519MLKEM768"})
+				if !connectionQuery(s) {
+					return false
+				}
+				details, _ := s.client.TLSDetails()
+				agreed := "None"
+				if details.Group != "" {
+					agreed = fmt.Sprintf("Some(\"%s\")", details.Group)
+				}
+				return s.ensure(details.Group == "X25519MLKEM768", "the connection agreed on %s", agreed)
+			})
+	} else {
+		only := option("only")
+		if (only == "" || strings.Contains("TLS 1.3 with X25519MLKEM768", only)) && !pqSaid {
+			pqSaid = true
+			fmt.Println("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5")
+		}
+	}
 	address := ipv6Address()
 	if address == "" {
 		only := option("only")

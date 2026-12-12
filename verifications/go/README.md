@@ -99,6 +99,7 @@ verifications/go/kmipkit-verify-go \
 | `checks_algorithms.go` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks_attributes.go` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks_versions.go` | What each KMIP version defines of its own: what the server lists in each, links and groups, what 2.1 and 3.0 add | `checks/versions.rs` |
+| `checks_agility.go` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied | `checks/agility.rs` |
 
 A check is a function `func(s *session) bool` given to `s.check`. A step
 that fails records why and returns false, and the check returns false in
@@ -128,3 +129,4 @@ differs where the C battery's does, because both are on the C ABI:
 | Date | Server | Result |
 |---|---|---|
 | 2026-12-09 | Cosmian KMS 5.30.0; KMIP 2.0 and 2.1 over TTLV/TLS, TTLV/HTTPS and JSON/HTTPS; masks written by name by default, and when both ways fail the flexible way's outcome recorded | The counts of every configuration are those of the Rust and C batteries (3216 checks: 1662 pass, 736 pass only the flexible way, 416 refused, 4 library errors, 311 wrong results, 87 not in the version, 0 transport errors). The report differs from the C one only in the lines naming the program and the values the server makes anew in each run (dates, random bytes). The report kept is [`docs/interop/cosmian-kms-5.30.0-results.md`](../../docs/interop/cosmian-kms-5.30.0.md#every-check). |
+| 2026-12-12 | Cosmian KMS 5.30.0, the same configurations, with the table *Crypto-agility* and TLS 1.3 with `X25519MLKEM768` | `cargo xtask verify`: every check has the same outcome as in the other four languages (3588 checks: 1760 pass, 767 pass only the flexible way, 437 refused, 4 library errors, 314 wrong results, 306 not in the version, 0 transport errors). |

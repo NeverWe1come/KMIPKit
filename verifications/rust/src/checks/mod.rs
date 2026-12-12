@@ -1,5 +1,6 @@
 //! The checks, by the part of KMIP they try.
 
+pub mod agility;
 pub mod algorithms;
 pub mod attributes;
 pub mod connection;

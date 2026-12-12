@@ -1,0 +1,683 @@
+"""What changing keys and algorithms over time needs of a server: where the
+Name of a key goes when it is re-keyed, whether the old key still opens what
+it encrypted, how the key in use is found again, whether a batch can
+re-encrypt without the plaintext leaving the server, and the attributes
+that say how safe a key must be. Each row measures something a later choice
+of the library depends on (docs/decisions/0036-crypto-agility.md).
+
+The counterpart of verifications/rust/src/checks/agility.rs: the same
+checks, in the same order, with the same rows, variants and texts.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from kmipkit import Attributes, Batch, DataSource, Item, KmipError
+from kmipkit.constants import (
+    CryptographicAlgorithm,
+    Data,
+    LinkType,
+    ObjectType,
+    ProtectionLevel,
+    RotateNameType,
+    State,
+    Status,
+    Tag,
+    Version,
+)
+from kmipkit.operations import (
+    CreateRequest,
+    DecryptRequest,
+    EncryptRequest,
+    EncryptResponse,
+    LocateRequest,
+    ReKeyRequest,
+)
+
+from .. import kit
+from ..catalogue import Area
+from ..harness import Session, is_transport_failure
+from ..kit import CIPHER_USAGE
+from .attributes import OPAQUE_DATA_TYPE
+from .messages import send_batch
+from .operations import (
+    add_attribute,
+    create_aes,
+    expect_link,
+    ids_line,
+    only_id,
+    quoted,
+    set_constraints,
+)
+from .versions import since
+
+AREA = Area.AGILITY
+
+# The plaintext the checks encrypt.
+PLAINTEXT = b"kmipkit crypto-agility"
+
+
+@dataclass(frozen=True)
+class Sealed:
+    """What Encrypt returns that Decrypt needs back: the ciphertext, and the
+    IV and the tag the server chose (the server's default mode may be GCM)."""
+
+    data: bytes
+    iv: bytes | None
+    tag: bytes | None
+
+    def decrypt(self, identifier: str) -> DecryptRequest:
+        """A Decrypt of it with `identifier`."""
+        return DecryptRequest(
+            unique_identifier=identifier,
+            data=self.data,
+            iv_counter_nonce=self.iv,
+            authenticated_encryption_tag=self.tag,
+        )
+
+
+def _sealed(s: Session, encrypted: EncryptResponse) -> Sealed | None:
+    if encrypted.data is None:
+        s.fail_wrong("Encrypt returned no data")
+        return None
+    return Sealed(
+        bytes(encrypted.data),
+        encrypted.iv_counter_nonce,
+        encrypted.authenticated_encryption_tag,
+    )
+
+
+def _key_with_ciphertext(s: Session, bits: int) -> tuple[str, Sealed] | None:
+    """An Active AES key and what it encrypted."""
+    identifier = kit.active_aes(s, bits, CIPHER_USAGE)
+    if identifier is None:
+        return None
+    encrypted = s.go("Encrypt", EncryptRequest(unique_identifier=identifier, data=PLAINTEXT))
+    if encrypted is None:
+        return None
+    sealed = _sealed(s, encrypted)
+    if sealed is None:
+        return None
+    return identifier, sealed
+
+
+def _decrypt(s: Session, step: str, identifier: str, sealed: Sealed) -> bytes | None:
+    decrypted = s.go(step, sealed.decrypt(identifier))
+    if decrypted is None:
+        return None
+    if decrypted.data is None:
+        s.fail_wrong(f"{step} returned no data")
+        return None
+    return bytes(decrypted.data)
+
+
+def _names(s: Session, identifier: str) -> list[str] | None:
+    """The names of an object, as text."""
+    found = kit.attributes(s, identifier, [Tag.NAME])
+    if found is None:
+        return None
+    return [name for name in map(kit.name_text, found) if name is not None]
+
+
+def _re_key(s: Session, old: str, attributes: Attributes | None = None) -> str | None:
+    """Re-key: the identifier of the new key, which is destroyed with the rest."""
+    answer = s.go("Re-key", ReKeyRequest(unique_identifier=old, attributes=attributes))
+    if answer is None:
+        return None
+    new = str(answer.unique_identifier)
+    s.track(new)
+    return new
+
+
+# ---- Re-key -------------------------------------------------------------------
+
+
+def _name_moves(s: Session, argument: Any) -> bool:
+    old = kit.active_aes(s, 256, CIPHER_USAGE)
+    if old is None:
+        return False
+    names = _names(s, old)
+    if names is None:
+        return False
+    if not names:
+        return s.fail_wrong("the key has no Name before Re-key")
+    name = names[0]
+    new = _re_key(s, old)
+    if new is None:
+        return False
+    on_new = _names(s, new)
+    on_old = _names(s, old) if on_new is not None else None
+    if on_new is None or on_old is None:
+        return False
+    s.note(f"Names of the new key: {quoted(on_new)}; of the old key: {quoted(on_old)}")
+    # 2.1 §6.1.46, Re-key Attribute Requirements: "Set to the name(s) of the
+    # existing key; all name attributes are removed from the existing key".
+    return s.ensure(name in on_new, f"the new key does not have the Name {name}") and s.ensure(
+        not on_old, f"the old key still has the Name: {quoted(on_old)}"
+    )
+
+
+def _old_key_decrypts(s: Session, argument: Any) -> bool:
+    found = _key_with_ciphertext(s, 256)
+    if found is None:
+        return False
+    old, ciphertext = found
+    if _re_key(s, old) is None:
+        return False
+    state = kit.state(s, old)
+    if state is None:
+        return False
+    s.note(f"State of the old key after Re-key: {s.enum_name(Tag.STATE, state)}")
+    opened = _decrypt(s, "Decrypt with the old key", old, ciphertext)
+    if opened is None:
+        return False
+    return s.ensure(opened == PLAINTEXT, "the old key decrypted to something else")
+
+
+def _new_length(s: Session, argument: Any) -> bool:
+    old = kit.active_aes(s, 128, CIPHER_USAGE)
+    if old is None:
+        return False
+    new = _re_key(s, old, Attributes().add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))
+    if new is None:
+        return False
+    key = kit.get_bytes(s, new)
+    if key is None:
+        return False
+    return s.ensure(len(key) == 32, f"the new key has {len(key) * 8} bits")
+
+
+def re_key(s: Session) -> None:
+    s.check(
+        AREA,
+        "Re-key: the Name moves to the new key",
+        "an Active AES key with a Name",
+        "Create (with a Name); Activate; Re-key; Get Attributes (Name) of both",
+        _name_moves,
+    )
+    s.check(
+        AREA,
+        "Re-key: the old key still decrypts",
+        "what it encrypted before",
+        "Create; Activate; Encrypt; Re-key; Get Attributes (State) of the old key; Decrypt with it",
+        _old_key_decrypts,
+    )
+    s.check(
+        AREA,
+        "Re-key: a new Cryptographic Length",
+        "AES-128 to AES-256",
+        "Create (AES-128); Activate; Re-key (Attributes: Cryptographic Length 256); Get the "
+        "new key",
+        _new_length,
+    )
+
+
+# ---- Finding the key in use -------------------------------------------------------
+
+
+def _rotate_name(s: Session, value: str) -> Item:
+    """A Rotate Name: a structure with a value and a type in KMIP 2.x, like
+    Name; KMIP 3.0 made it a Text String."""
+    if s.version >= Version.V3_0:
+        return Item.text(Tag.ROTATE_NAME, value)
+    return Item.structure(
+        Tag.ROTATE_NAME,
+        Item.text(Tag.ROTATE_NAME_VALUE, value),
+        Item.enumeration(Tag.ROTATE_NAME_TYPE, RotateNameType.UNINTERPRETED_TEXT_STRING),
+    )
+
+
+def _locate_the_one(s: Session, attributes: Attributes, new: str, what: str) -> bool:
+    found = s.go("Locate", LocateRequest(attributes=attributes))
+    if found is None:
+        return False
+    return s.ensure(
+        only_id(found.unique_identifiers, new),
+        f"Locate found {ids_line(found.unique_identifiers)}; {what} is {new}",
+    )
+
+
+def _by_name_and_state(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    old = create_aes(s, 256, name, None)
+    if old is None or not kit.activate(s, old):
+        return False
+    new = _re_key(s, old)
+    if new is None:
+        return False
+    wanted = Attributes().add_name(name, 0).add_enumeration(Tag.STATE, State.ACTIVE)
+    return _locate_the_one(s, wanted, new, "the key in use")
+
+
+def _by_rotate_name(s: Session, argument: Any) -> bool:
+    # The library refuses it too, in other words: the check says it as the
+    # Rust one does.
+    if not since(s, Version.V2_1, "Rotate Name"):
+        return False
+    rotate_name = s.new_name()
+    old = create_aes(s, 256, None, _rotate_name(s, rotate_name))
+    if old is None or not kit.activate(s, old):
+        return False
+    new = _re_key(s, old)
+    if new is None:
+        return False
+    wanted = (
+        Attributes().add_item(_rotate_name(s, rotate_name)).add_boolean(Tag.ROTATE_LATEST, True)
+    )
+    return _locate_the_one(s, wanted, new, "the latest key")
+
+
+def finding_the_key_in_use(s: Session) -> None:
+    s.check(
+        AREA,
+        "Locate by Name and State: the key in use after Re-key",
+        "Name and State Active",
+        "Create (with a Name); Activate; Re-key; Locate (Name, State Active)",
+        _by_name_and_state,
+    )
+    s.check(
+        AREA,
+        "Locate by Rotate Name and Rotate Latest",
+        "after Re-key",
+        "Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true)",
+        _by_rotate_name,
+    )
+
+
+# ---- Re-encrypting ------------------------------------------------------------------
+
+
+def _ephemeral_batch(s: Session, argument: Any) -> bool:
+    found = _key_with_ciphertext(s, 256)
+    if found is None:
+        return False
+    old, ciphertext = found
+    new = kit.active_aes(s, 256, CIPHER_USAGE)
+    if new is None:
+        return False
+    batch = Batch()
+    decrypted = batch.add(ciphertext.decrypt(old))
+    encrypted = batch.add(
+        EncryptRequest(unique_identifier=new, data=DataSource.output_of(Data.DECRYPT))
+    )
+    batch.ephemeral(decrypted)
+    results = send_batch(s, "Batch", batch)
+    if results is None:
+        return False
+    try:
+        came_back = results.get(decrypted).data
+    except KmipError as error:
+        return s.fail_step("Decrypt (Ephemeral)", error)
+    try:
+        rewrapped = _sealed(s, results.get(encrypted))
+    except KmipError as error:
+        return s.fail_step("Encrypt (the output of the Decrypt)", error)
+    if rewrapped is None:
+        return False
+    if not s.ensure(
+        came_back is None, "the server returned the plaintext of the ephemeral Decrypt"
+    ):
+        return False
+    opened = _decrypt(s, "Decrypt with the new key", new, rewrapped)
+    if opened is None:
+        return False
+    return s.ensure(
+        opened == PLAINTEXT,
+        f"the new key decrypted to {len(opened)} bytes, not the {len(PLAINTEXT)} of the "
+        f"plaintext: {kit.hex_of(opened[:32])}",
+    )
+
+
+def re_encrypting(s: Session) -> None:
+    s.check(
+        AREA,
+        "Batch: Decrypt with Ephemeral, then Encrypt of its output",
+        "from one AES key to another",
+        "Encrypt with a key; one message with Decrypt (Ephemeral) and Encrypt (Data: the "
+        "output of the Decrypt) with another; Decrypt with that one",
+        _ephemeral_batch,
+    )
+
+
+# ---- Replacing --------------------------------------------------------------------
+
+
+def _replacement_links(s: Session, argument: Any) -> bool:
+    old = kit.create_aes(s, 256, CIPHER_USAGE)
+    if old is None:
+        return False
+    new = kit.create_aes(s, 256, CIPHER_USAGE)
+    if new is None:
+        return False
+    for source, link_type, target in (
+        (old, LinkType.REPLACEMENT_OBJECT_LINK, new),
+        (new, LinkType.REPLACED_OBJECT_LINK, old),
+    ):
+        if not add_attribute(s, source, kit.make_link_attribute(s, link_type, target)):
+            return False
+    return expect_link(s, old, LinkType.REPLACEMENT_OBJECT_LINK, new) and expect_link(
+        s, new, LinkType.REPLACED_OBJECT_LINK, old
+    )
+
+
+def _replacements(s: Session, identifier: str) -> list[str] | None:
+    """The objects `identifier` links to as its replacement."""
+    found = kit.attributes(s, identifier, [kit.link_tag(s, LinkType.REPLACEMENT_OBJECT_LINK)])
+    if found is None:
+        return None
+    linked: list[str] = []
+    for item in found:
+        if item.tag == Tag.LINK:
+            if kit.child_enumeration(item, Tag.LINK_TYPE) == LinkType.REPLACEMENT_OBJECT_LINK:
+                text = kit.child_text(item, Tag.LINKED_OBJECT_IDENTIFIER)
+                if text is not None:
+                    linked.append(text)
+        elif item.tag == Tag.REPLACEMENT_OBJECT_LINK and item.get_text() is not None:
+            linked.append(str(item.get_text()))
+    return linked
+
+
+def _rotate_automatic(s: Session, argument: Any) -> bool:
+    if not since(s, Version.V2_1, "Rotate Automatic"):
+        return False
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+        .add_boolean(Tag.ROTATE_AUTOMATIC, True)
+        .add_interval(Tag.ROTATE_INTERVAL, 1)
+    )
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return False
+    identifier = str(created.unique_identifier)
+    s.track(identifier)
+    if not kit.activate(s, identifier):
+        return False
+    time.sleep(3)
+    # A key the server rotated links to its replacement (2.1 §4.48: Rotate
+    # Automatic), which is destroyed with the rest.
+    replacements = _replacements(s, identifier)
+    if replacements is None:
+        return False
+    for replacement in replacements:
+        s.track(replacement)
+    generation = kit.attribute(s, identifier, Tag.ROTATE_GENERATION)
+    if isinstance(generation, kit.Failed):
+        return False
+    s.note(
+        f"Rotate Generation of the key: {kit.item_line(generation)}; its replacements: "
+        f"{quoted(replacements)}"
+    )
+    return s.ensure(bool(replacements), "the key has no replacement 3 seconds later")
+
+
+def replacing(s: Session) -> None:
+    s.check(
+        AREA,
+        "Replacement links written by the client",
+        "Replacement Object and Replaced Object",
+        "Create two AES keys; Add Attribute (Link: Replacement Object) to the first and "
+        "(Link: Replaced Object) to the second; Get Attributes (Link)",
+        _replacement_links,
+    )
+    s.check(
+        AREA,
+        "Rotate Automatic: a short interval rotates the key",
+        "Rotate Interval of 1 second, 3 seconds later",
+        "Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get "
+        "Attributes (Link: Replacement Object, Rotate Generation)",
+        _rotate_automatic,
+    )
+
+
+# ---- Protection ---------------------------------------------------------------------
+
+
+def _protected(quantum_safe: bool) -> CreateRequest:
+    """Create: an AES-128 key that must stay safe for 13 years at Protection
+    Level High, with Quantum Safe true or without it."""
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 128)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+        .add_enumeration(Tag.PROTECTION_LEVEL, ProtectionLevel.HIGH)
+        .add_interval(Tag.PROTECTION_PERIOD, 409_968_000)
+    )
+    if quantum_safe:
+        attributes.add_boolean(Tag.QUANTUM_SAFE, True)
+    return CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+
+
+def _quantum_safe(s: Session, argument: Any) -> bool:
+    # The same request without Quantum Safe first: a refusal of the second is
+    # then about Quantum Safe, not about how it was written.
+    control = s.go("Create without Quantum Safe", _protected(False))
+    if control is None:
+        return False
+    s.track(str(control.unique_identifier))
+    client = s.client()
+    if client is None:
+        return False
+    try:
+        created = client.send(_protected(True))
+    except KmipError as error:
+        if error.kind != Status.SERVER:
+            if is_transport_failure(error.kind):
+                s.reconnect()
+            return s.fail_step("Create", error)
+        reason = s.enum_name(Tag.RESULT_REASON, error.result_reason)
+        s.note(f"refused: {reason} {error.result_message!r}")
+        return True
+    s.track(str(created.unique_identifier))
+    return s.fail_wrong(
+        "the server created a 128-bit key that must stay safe for 13 years against a quantum "
+        "computer"
+    )
+
+
+def protection(s: Session) -> None:
+    s.check(
+        AREA,
+        "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
+        "Protection Level High, Protection Period 409968000 seconds, Quantum Safe true",
+        "Create (AES-128, Protection Level High, Protection Period 13 years), which must "
+        "work; the same with Quantum Safe true: the test case QS-M-2 expects Operation Failed",
+        _quantum_safe,
+    )
+
+
+# ---- Policy objects -----------------------------------------------------------------
+
+
+def _last_change(s: Session, identifier: str) -> int | kit.Failed | None:
+    found = kit.attribute(s, identifier, Tag.LAST_CHANGE_DATE)
+    if found is None or isinstance(found, kit.Failed):
+        return found
+    return found.get_date_time()
+
+
+def _opaque_last_change(s: Session, argument: Any) -> bool:
+    value = kit.kit_bytes(42, 64)
+    opaque = Item.structure(
+        Tag.OPAQUE_OBJECT,
+        Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
+        Item.bytes(Tag.OPAQUE_DATA_VALUE, value),
+    )
+    identifier = kit.register(s, opaque)
+    if identifier is None:
+        return False
+    got = kit.get(s, identifier)
+    if got is None:
+        return False
+    if got.tag != Tag.OPAQUE_OBJECT:
+        return s.fail_wrong(f"Get returned {kit.describe(s, got)}")
+    if not s.ensure(
+        kit.child_bytes(got, Tag.OPAQUE_DATA_VALUE) == value, "Get returned other bytes"
+    ):
+        return False
+    digest = kit.attribute(s, identifier, Tag.DIGEST)
+    if isinstance(digest, kit.Failed):
+        return False
+    s.note(f"Digest: {'absent' if digest is None else 'present'}")
+    before = _last_change(s, identifier)
+    if isinstance(before, kit.Failed):
+        return False
+    time.sleep(1.1)
+    if not add_attribute(s, identifier, kit.make_name(s.new_name())):
+        return False
+    after = _last_change(s, identifier)
+    if isinstance(after, kit.Failed):
+        return False
+    s.note(f"Last Change Date before: {_maybe(before)}; after: {_maybe(after)}")
+    return s.ensure(
+        after is not None and (before is None or after > before),
+        "Last Change Date did not move after the change",
+    )
+
+
+def _maybe(value: int | None) -> str:
+    """A number that may be absent, as Rust prints an Option: Some(1) or None."""
+    return "None" if value is None else f"Some({value})"
+
+
+def policy_objects(s: Session) -> None:
+    s.check(
+        AREA,
+        "Opaque Object: Last Change Date follows a change",
+        "a Name added",
+        "Register (Opaque Object); Get; Get Attributes (Digest, Last Change Date); Add "
+        "Attribute (Name); Get Attributes (Last Change Date)",
+        _opaque_last_change,
+    )
+
+
+# ---- Enforcing ----------------------------------------------------------------------
+
+
+def _aes(bits: int, protect_stop_date: int | None = None) -> CreateRequest:
+    """Create: an AES key that Encrypts and Decrypts, with a Protect Stop Date
+    (None: none)."""
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, bits)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+    )
+    if protect_stop_date is not None:
+        attributes.add_date_time(Tag.PROTECT_STOP_DATE, protect_stop_date)
+    return CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+
+
+def _refused(s: Session, step: str, error: KmipError) -> bool:
+    """Passes the check if the server refused; otherwise records the failure."""
+    if error.kind != Status.SERVER:
+        if is_transport_failure(error.kind):
+            s.reconnect()
+        return s.fail_step(step, error)
+    reason = s.enum_name(Tag.RESULT_REASON, error.result_reason)
+    s.note(f"refused: {reason} {error.result_message!r}")
+    return True
+
+
+def _protect_stop_date(s: Session, argument: Any) -> bool:
+    created = s.go("Create", _aes(256, int(time.time()) + 2))
+    if created is None:
+        return False
+    identifier = str(created.unique_identifier)
+    s.track(identifier)
+    if not kit.activate(s, identifier):
+        return False
+    encrypt = EncryptRequest(unique_identifier=identifier, data=PLAINTEXT)
+    if s.go("Encrypt before the date", encrypt) is None:
+        return False
+    time.sleep(3)
+    client = s.client()
+    if client is None:
+        return False
+    # 2.1 §4.41: after it the key "SHALL NOT be used for applying
+    # cryptographic protection (e.g., encryption or wrapping)".
+    try:
+        client.send(encrypt)
+    except KmipError as error:
+        return _refused(s, "Encrypt after the date", error)
+    return s.fail_wrong("the server encrypted after the Protect Stop Date")
+
+
+def _send_create(s: Session, bits: int) -> str | KmipError | None:
+    """Create sent as it is: the identifier, the error, or None if there is
+    no connection."""
+    client = s.client()
+    if client is None:
+        return None
+    try:
+        created = client.send(_aes(bits))
+    except KmipError as error:
+        if is_transport_failure(error.kind):
+            s.reconnect()
+        return error
+    return str(created.unique_identifier)
+
+
+def _create_outside_constraints(s: Session, argument: Any) -> bool:
+    constraints = Item.structure(
+        Tag.CONSTRAINTS,
+        Item.structure(
+            Tag.CONSTRAINT,
+            Item.structure(
+                Tag.OBJECT_TYPES, Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)
+            ),
+            Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)),
+        ),
+    )
+    if not set_constraints(s, "Set Constraints", constraints):
+        return False
+    outside = _send_create(s, 128)
+    inside = _send_create(s, 256) if outside is not None else None
+    # Whatever happened, the server must not keep the constraints.
+    cleared = set_constraints(s, "Set Constraints (none)", None)
+    for created in (outside, inside):
+        if isinstance(created, str):
+            s.track(created)
+    if not cleared or outside is None or inside is None:
+        return False
+    if isinstance(inside, KmipError):
+        return s.fail_step("Create (AES-256)", inside)
+    if isinstance(outside, KmipError):
+        return _refused(s, "Create (AES-128)", outside)
+    return s.fail_wrong("the server created an AES-128 key under a constraint of 256 bits")
+
+
+def enforcing(s: Session) -> None:
+    s.check(
+        AREA,
+        "Protect Stop Date: past it, Encrypt is refused",
+        "2 seconds after Create, 3 seconds later",
+        "Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt",
+        _protect_stop_date,
+    )
+    s.check(
+        AREA,
+        "Set Constraints: a Create outside them is refused",
+        "symmetric keys of 256 bits only",
+        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
+        "Create (AES-128); Create (AES-256); Set Constraints (none)",
+        _create_outside_constraints,
+    )
+
+
+def run(s: Session) -> None:
+    re_key(s)
+    finding_the_key_in_use(s)
+    re_encrypting(s)
+    replacing(s)
+    protection(s)
+    policy_objects(s)
+    enforcing(s)

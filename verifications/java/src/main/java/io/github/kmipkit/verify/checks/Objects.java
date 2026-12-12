@@ -545,7 +545,7 @@ public final class Objects {
         if (Options.option("username") == null) {
             s.note("no request of this run has a Credential (no --username)");
         }
-        s.reach(new Reach(null, null, null, true));
+        s.reach(new Reach(null, null, null, true, null));
         s.go("Query", new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
     }
 

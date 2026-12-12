@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | Server | Cosmian KMS 5.30.0, the Docker image, non-FIPS build, mutual TLS |
-| When | 2026-12-07 to 2026-12-11 |
+| When | 2026-12-07 to 2026-12-12 |
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
-| Checks | 585 in each of the six configurations: 3510 |
-| Pass | 2479: 1726 with the library as it is by default, and 753 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
-| Do not pass | 1031. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
+| Checks | 598 in each of the six configurations: 3588 |
+| Pass | 2527: 1760 with the library as it is by default, and 767 more only with the options that adapt it to a server (all but 12 of those over JSON, where the server refuses masks written by name, the library's default) |
+| Do not pass | 1061. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the discrepancies below (D1 to D28). |
 | Defects of the library found | None that contradicts the standard |
 
 Below the tables: [the differences](#the-differences), each with whose it is;
@@ -78,13 +78,13 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 585 | 408 | 3 | 66 | 0 | 46 | 62 | 0 |
-| 2.0 TTLV/HTTPS | 585 | 408 | 3 | 66 | 0 | 46 | 62 | 0 |
-| 2.0 JSON/HTTPS | 585 | 39 | 368 | 67 | 2 | 47 | 62 | 0 |
-| 2.1 TTLV/TLS | 585 | 415 | 3 | 75 | 0 | 55 | 37 | 0 |
-| 2.1 TTLV/HTTPS | 585 | 415 | 3 | 75 | 0 | 55 | 37 | 0 |
-| 2.1 JSON/HTTPS | 585 | 41 | 373 | 76 | 2 | 56 | 37 | 0 |
-| **Total** | 3510 | 1726 | 753 | 425 | 4 | 305 | 297 | 0 |
+| 2.0 TTLV/TLS | 598 | 416 | 3 | 67 | 0 | 47 | 65 | 0 |
+| 2.0 TTLV/HTTPS | 598 | 416 | 3 | 67 | 0 | 47 | 65 | 0 |
+| 2.0 JSON/HTTPS | 598 | 40 | 375 | 68 | 2 | 48 | 65 | 0 |
+| 2.1 TTLV/TLS | 598 | 423 | 3 | 78 | 0 | 57 | 37 | 0 |
+| 2.1 TTLV/HTTPS | 598 | 423 | 3 | 78 | 0 | 57 | 37 | 0 |
+| 2.1 JSON/HTTPS | 598 | 42 | 380 | 79 | 2 | 58 | 37 | 0 |
+| **Total** | 3588 | 1760 | 767 | 437 | 4 | 314 | 306 | 0 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
 
@@ -194,6 +194,7 @@ Claims from: `messages.md`, "Batch semantics".
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
 | TLS 1.2 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |  |
 | TLS 1.3 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |  |
+| TLS 1.3 with X25519MLKEM768 |  |  | ✅ | ✅ | 3/3 | 3/3 |  |  |
 | IPv6 |  |  | · | · | – | – |  |  |
 
 ## 4. Managed objects
@@ -592,6 +593,23 @@ Claims from: README, "Attributes".
 | Groups: Object Group (2.0, 2.1), Group Link (3.0) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-17-groups-object-group-20-21-group-link-30)) |
 | Unique Identifier: a Name Reference (3.0) |  |  | N/A | N/A | – | – |  |  |
 
+## 18. Crypto-agility: changing keys and algorithms
+
+| Behaviour | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 |  | Comment |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| Re-key: the Name moves to the new key |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-re-key-the-name-moves-to-the-new-key)) |
+| Re-key: the old key still decrypts |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-re-key-the-old-key-still-decrypts)) |
+| Re-key: a new Cryptographic Length |  |  | ❌ | ❌ | 0/3 | 0/3 |  | Refused by the server ([checks](#check-18-re-key-a-new-cryptographic-length)) |
+| Locate by Name and State: the key in use after Re-key |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-locate-by-name-and-state-the-key-in-use-after-re-key)) |
+| Locate by Rotate Name and Rotate Latest |  |  | N/A | ❌ | – | 0/3 |  | The server: [D8](#d8-rotate-name-must-be-a-text-string) Rotate Name must be a Text String |
+| Batch: Decrypt with Ephemeral, then Encrypt of its output |  |  | ❌ | ❌ | 0/3 | 0/3 |  | The server: [D27](#d27-data-naming-an-earlier-output-is-encrypted-as-bytes) Data naming an earlier output is encrypted as bytes |
+| Replacement links written by the client |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-replacement-links-written-by-the-client)) |
+| Rotate Automatic: a short interval rotates the key |  |  | N/A | ❌ | – | 0/3 |  | The server's configuration: [D28](#d28-rotate-automatic-does-nothing-by-default) Rotate Automatic does nothing by default |
+| Quantum Safe: AES-128 for 13 years is refused (QS-M-2) |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-quantum-safe-aes-128-for-13-years-is-refused-qs-m-2)) |
+| Opaque Object: Last Change Date follows a change |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-opaque-object-last-change-date-follows-a-change)) |
+| Protect Stop Date: past it, Encrypt is refused |  |  | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, TTLV/HTTPS ✅, JSON/HTTPS 🔧) | 3/3 (1 🔧) | 3/3 (1 🔧) | ≠ | Passes with the server's profile ([checks](#check-18-protect-stop-date-past-it-encrypt-is-refused)) |
+| Set Constraints: a Create outside them is refused |  |  | N/A | ❌ | – | 0/3 |  | The server's design: [D19](#d19-set-constraints) Set Constraints |
+
 <!-- End of the tables of the report. -->
 
 ## The differences
@@ -631,7 +649,7 @@ message or from Cosmian's sources and not isolated by a check of its own.
 
 ### Headline
 
-585 checks in each of six configurations (3510 in total). Every check is tried
+598 checks in each of six configurations (3588 in total). Every check is tried
 **the standard way** (KMIPKit as it is by default, strictly what KMIP says)
 and, if that does not pass, **the flexible way**: with the library's options
 to adapt to a server turned on (`EnumerationNames::Hexadecimal`,
@@ -707,6 +725,8 @@ object of the suite left on the server.
 | D22 | Post-quantum algorithms need KMIP 3.0 values inside 2.x messages | all | **Cosmian KMS** (extension) |
 | D23 | *NIST Key Type* and *Rotate Automatic* cannot be added to an existing object | all | **Ambiguous** (a restriction the standard permits; no longer checked) |
 | D24 | Smaller differences with the documentation (ChaCha20 nonce, 3DES, X.509 public keys, Certificate Request, *Ping*, *Log*) | all | **Cosmian README** |
+| D27 | *Data* naming an earlier output of the batch is encrypted as the bytes of the enumeration | all | **Cosmian KMS** |
+| D28 | *Rotate Automatic* does nothing unless the server is started with its rotation task | all | **Cosmian KMS** (configuration) |
 | K1-K3 | Deviations known before this work | | **Cosmian KMS** (already handled) |
 
 ### What Cosmian answered
@@ -1018,7 +1038,7 @@ and §4.54 (*Rotate Offset*) give the type Interval. Spec 2.0 §4.43 for
 
 #### D8. *Rotate Name* must be a Text String
 
-*Whose:* the server. *Rows:* 16 Rotate Name.
+*Whose:* the server. *Rows:* 16 Rotate Name; 18 Locate by Rotate Name and Rotate Latest.
 
 **What happens.** A *Create* or *Add Attribute* with *Rotate Name* as the
 structure of KMIP 2.1 is refused while parsing. Written as a Text String (the
@@ -1303,7 +1323,7 @@ supported with no caveat. The refusals themselves are clean.
 
 #### D19. *Set Constraints*
 
-*Whose:* the server's design. *Rows:* 1 Set Constraints.
+*Whose:* the server's design. *Rows:* 1 Set Constraints; 18 Set Constraints: a Create outside them is refused.
 
 **What happens.** KMIP 2.1 *Set Constraints* answers `Permission Denied:
 SetConstraints requires a configured Crypto Officer`. *Get Constraints* works
@@ -1421,6 +1441,62 @@ In KMIP 2.1 these three operations answer Operation Not Supported, cleanly, in e
 *Whose:* neither. *Rows:* 5 Profile Information; 5 Validation Information; 5 Capability Information.
 
 The check sends Query with Query Profiles, Query Validations or Query Capabilities and counts the base object as supported only if the answer carries at least one of it (`verifications/rust/src/checks/operations.rs`, the loop over `others`). The server answers Success with none. Spec 2.1 section 6.1.40 (2.0 section 6.1.37) says that for Query Validations "zero or more Validation Information fields SHALL be returned" and "a server MAY elect to return no validation information". Profile Information "SHALL be returned ... if the server supports any Profiles", and the text sets no rule for Capability Information. Cosmian's README marks the three as not supported, so an empty answer is allowed and matches the documentation; the row only records that the server does not offer them.
+
+#### D27. *Data* naming an earlier output is encrypted as bytes
+
+*Whose:* the server. *Rows:* 18 Batch: Decrypt with Ephemeral, then Encrypt of its output.
+
+**What happens.** One message: *Decrypt* with one key, marked *Ephemeral*,
+then *Encrypt* with another key whose *Data* is the enumeration *Data*
+value *Decrypt* (1): "the output of the Decrypt". The server honours
+*Ephemeral* (the *Decrypt* answer has no *Data*), but the *Encrypt* does not
+take the output of the *Decrypt*: it encrypts one byte, `01`, the value of
+the enumeration. Decrypting the new ciphertext gives `01`, not the 22 bytes
+of the plaintext. Nothing says that it went wrong: a program that trusted
+the answer would store a ciphertext of nothing and could retire the old key.
+
+**Reproduction.** Crypto-agility, row *Batch: Decrypt with Ephemeral, then
+Encrypt of its output*, every configuration; or the `reencrypt` example of
+any language against this server.
+
+**Standard.** Spec 2.1 §7.9 "Data", Table 360: *Data* is a Byte String
+("The Data"), an Enumeration (the *Data* enumeration, Table 444) or an
+Integer ("Zero based nth Data in the response"). The same in 2.0. An
+enumeration is not data to encrypt; a server that does not keep outputs
+must refuse it (*Invalid Field*), not read it as bytes.
+
+**Verdict: Cosmian KMS.** Re-encrypting in one message, without the
+plaintext reaching the client, does not work against this server; the
+guides of the library say to decrypt the result once before relying on it
+([Rust](../rust/batches.md#keeping-an-output-on-the-server-ephemeral)).
+
+#### D28. *Rotate Automatic* does nothing by default
+
+*Whose:* the server's configuration. *Rows:* 18 Rotate Automatic: a short interval rotates the key.
+
+**What happens.** A key created with *Rotate Automatic* true and *Rotate
+Interval* 1 (second), then activated, has no replacement three seconds
+later: no *Replacement Object* link, the same *Rotate Generation*. The
+server accepts and returns both attributes (row 16 *Rotate Automatic*), but
+its rotation runs in a background task that is off unless
+`--auto-rotation-check-interval-secs` is set, and then at most once a
+minute ("must be at least 60 seconds", `cosmian_kms --help`). The
+container of the verification does not set it.
+
+**Reproduction.** Crypto-agility, row *Rotate Automatic: a short interval
+rotates the key*, KMIP 2.1.
+
+**Standard.** Spec 2.1 §4.48 "Rotate Automatic": "If set to True, specifies
+the Managed Object will be automatically rotated by the server using the
+Rotate Interval"; §4.52 "Rotate Interval": rotation "is performed by the
+server when the difference between the Initial Date of the Managed Object
+and the current server time reaches or exceeds this value". The standard
+says neither how promptly nor that a server may turn it off.
+
+**Verdict: Cosmian KMS (configuration).** As shipped, *Rotate Automatic*
+is stored and not acted on, which a client cannot see; with the task on, a
+key rotates within a minute of its interval. A policy that relies on
+the server rotating keys has to check this setting of the server.
 
 ### Known before this work
 
@@ -2059,6 +2135,8 @@ for its body:
 | D22 | ML-KEM, ML-DSA and SLH-DSA use KMIP 3.0 algorithm values in 2.x messages; say so, since 3.0 itself is not offered. |
 | D23 | *NIST Key Type* and *Rotate Automatic* are creation-only. |
 | D24 | ChaCha20 takes an 8-byte nonce only; 3DES keys of 112/168 bits and no 3DES encryption; public keys cannot be exported as X.509; *Register* of a Certificate Request is not supported; *Ping* and *Log* work and are missing from the operations table; *Wrapping Method* MAC/sign and *Get* of a registered DSA public key answer *General Failure* instead of a refusal. |
+| D27 | In a batch, *Encrypt* whose *Data* is the enumeration *Data* (Spec 2.1 §7.9, Table 360) encrypts the byte of the enumeration instead of the output it names; it should use that output or refuse with *Invalid Field*. |
+| D28 | *Rotate Automatic* is stored and not acted on unless `--auto-rotation-check-interval-secs` is set; say so where the attribute is documented. |
 
 For the library the only action is to copy the useful ones (D17, D18, D21,
 D22) into the Cosmian section of `docs/interop.md`.
@@ -2620,6 +2698,8 @@ One line per check: what was sent and, when the check noted something, what the 
     - *nothing newer offered*: pass. Sent: Query (Server Information), offering TLS 1.2 at most.
 - <a id="check-3-tls-13"></a>**TLS 1.3**
     - *nothing older accepted*: pass. Sent: Query (Server Information), accepting TLS 1.3 only.
+- <a id="check-3-tls-13-with-x25519mlkem768"></a>**TLS 1.3 with X25519MLKEM768**
+    - *the hybrid post-quantum group alone*: pass. Sent: Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only.
 - <a id="check-3-ipv6"></a>**IPv6**: nothing tried.
 ### Managed objects
 
@@ -3762,12 +3842,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Activation Date after Create (AES-256); Activate*. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: ActivationDate(1797082370)
-        - noted: the server's value: ActivationDate(1797082377)
-        - noted: the server's value: ActivationDate(1797082388)
-        - noted: the server's value: ActivationDate(1797082396)
-        - noted: the server's value: ActivationDate(1797082403)
-        - noted: the server's value: ActivationDate(1797082415)
+        - noted: the server's value: ActivationDate(1797102358)
+        - noted: the server's value: ActivationDate(1797102369)
+        - noted: the server's value: ActivationDate(1797102385)
+        - noted: the server's value: ActivationDate(1797102396)
+        - noted: the server's value: ActivationDate(1797102414)
+        - noted: the server's value: ActivationDate(1797102436)
     - *a date in the past at Create makes the key Active*. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 761
@@ -3840,12 +3920,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: CompromiseDate(1797082371)
-        - noted: the server's value: CompromiseDate(1797082378)
-        - noted: the server's value: CompromiseDate(1797082389)
-        - noted: the server's value: CompromiseDate(1797082397)
-        - noted: the server's value: CompromiseDate(1797082404)
-        - noted: the server's value: CompromiseDate(1797082416)
+        - noted: the server's value: CompromiseDate(1797102359)
+        - noted: the server's value: CompromiseDate(1797102370)
+        - noted: the server's value: CompromiseDate(1797102385)
+        - noted: the server's value: CompromiseDate(1797102397)
+        - noted: the server's value: CompromiseDate(1797102415)
+        - noted: the server's value: CompromiseDate(1797102437)
 - <a id="check-16-compromise-occurrence-date"></a>**Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -3898,12 +3978,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DeactivationDate(1797082371)
-        - noted: the server's value: DeactivationDate(1797082378)
-        - noted: the server's value: DeactivationDate(1797082389)
-        - noted: the server's value: DeactivationDate(1797082397)
-        - noted: the server's value: DeactivationDate(1797082404)
-        - noted: the server's value: DeactivationDate(1797082416)
+        - noted: the server's value: DeactivationDate(1797102359)
+        - noted: the server's value: DeactivationDate(1797102370)
+        - noted: the server's value: DeactivationDate(1797102386)
+        - noted: the server's value: DeactivationDate(1797102397)
+        - noted: the server's value: DeactivationDate(1797102415)
+        - noted: the server's value: DeactivationDate(1797102437)
 - <a id="check-16-deactivation-reason"></a>**Deactivation Reason**
     - *set by the server: the one Deactivate gave*. Sent: Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason).
         - KMIP 2.0, every transport: not in this version: Deactivation Reason does not exist in KMIP 2.0
@@ -3923,22 +4003,22 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: DestroyDate(1797082371)
-        - noted: the server's value: DestroyDate(1797082378)
-        - noted: the server's value: DestroyDate(1797082389)
-        - noted: the server's value: DestroyDate(1797082397)
-        - noted: the server's value: DestroyDate(1797082404)
-        - noted: the server's value: DestroyDate(1797082416)
+        - noted: the server's value: DestroyDate(1797102359)
+        - noted: the server's value: DestroyDate(1797102370)
+        - noted: the server's value: DestroyDate(1797102386)
+        - noted: the server's value: DestroyDate(1797102397)
+        - noted: the server's value: DestroyDate(1797102415)
+        - noted: the server's value: DestroyDate(1797102437)
 - <a id="check-16-digest"></a>**Digest**
     - *set by the server: Digest after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Digest).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([162, 214, 173, 4, 205, 61, 215, 244, 183, 198, 73, 22, 51, 201, 114, 191, 160, 228, 94, 199, 174, 219, 8, 123, 210, 116, 23, 240, 77, 89, 114, 38]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([103, 146, 206, 58, 153, 222, 200, 70, 231, 122, 162, 101, 4, 107, 70, 84, 165, 216, 81, 77, 12, 35, 178, 102, 145, 130, 79, 246, 68, 155, 86, 16]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([84, 103, 78, 47, 246, 15, 150, 41, 121, 131, 146, 215, 66, 31, 88, 15, 142, 72, 247, 13, 244, 97, 75, 141, 79, 112, 30, 217, 130, 19, 74, 103]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([47, 210, 197, 67, 234, 129, 239, 127, 115, 87, 184, 247, 80, 86, 50, 84, 166, 115, 23, 176, 8, 63, 204, 177, 163, 93, 87, 251, 147, 132, 43, 11]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([223, 78, 157, 68, 234, 29, 187, 202, 99, 150, 155, 78, 235, 7, 160, 23, 10, 48, 133, 225, 100, 240, 200, 132, 47, 80, 40, 247, 59, 100, 204, 223]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([133, 244, 214, 159, 136, 204, 201, 46, 85, 212, 16, 39, 116, 203, 22, 244, 190, 69, 90, 197, 234, 210, 146, 202, 55, 73, 138, 180, 50, 59, 30, 251]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([66, 197, 233, 40, 133, 0, 215, 58, 150, 188, 194, 147, 195, 213, 116, 144, 194, 176, 204, 97, 174, 139, 121, 255, 50, 50, 140, 100, 162, 197, 96, 161]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([217, 68, 65, 85, 248, 20, 65, 233, 167, 71, 14, 22, 15, 169, 255, 84, 186, 107, 202, 179, 227, 0, 199, 235, 69, 57, 62, 181, 220, 143, 60, 10]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([208, 109, 177, 52, 100, 103, 32, 40, 133, 132, 160, 115, 92, 253, 36, 7, 21, 235, 68, 117, 232, 15, 249, 121, 156, 251, 93, 240, 6, 64, 70, 200]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([31, 0, 155, 70, 123, 243, 99, 247, 152, 136, 27, 90, 10, 255, 203, 111, 17, 167, 129, 70, 7, 181, 35, 18, 7, 152, 1, 104, 95, 67, 37, 152]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([14, 69, 0, 115, 0, 48, 155, 107, 179, 224, 199, 249, 152, 177, 81, 103, 189, 26, 149, 254, 11, 137, 68, 237, 248, 99, 192, 96, 232, 148, 170, 174]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([225, 196, 61, 117, 240, 209, 68, 98, 235, 188, 211, 255, 126, 38, 250, 159, 36, 183, 48, 110, 241, 119, 141, 145, 126, 77, 13, 13, 96, 47, 77, 66]), key_format_type: Some(Raw) })
 - <a id="check-16-digital-signature-algorithm"></a>**Digital Signature Algorithm**
     - *set by the server: Digital Signature Algorithm after Certify (a certificate the server issues)*. Sent: Certify (a certificate the server issues); Get Attributes (Digital Signature Algorithm).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -3978,12 +4058,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Initial Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Initial Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: InitialDate(1797082371)
-        - noted: the server's value: InitialDate(1797082378)
-        - noted: the server's value: InitialDate(1797082389)
-        - noted: the server's value: InitialDate(1797082397)
-        - noted: the server's value: InitialDate(1797082404)
-        - noted: the server's value: InitialDate(1797082416)
+        - noted: the server's value: InitialDate(1797102359)
+        - noted: the server's value: InitialDate(1797102370)
+        - noted: the server's value: InitialDate(1797102386)
+        - noted: the server's value: InitialDate(1797102397)
+        - noted: the server's value: InitialDate(1797102415)
+        - noted: the server's value: InitialDate(1797102437)
 - <a id="check-16-key-format-type"></a>**Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4003,12 +4083,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Last Change Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Last Change Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: LastChangeDate(1797082371)
-        - noted: the server's value: LastChangeDate(1797082378)
-        - noted: the server's value: LastChangeDate(1797082389)
-        - noted: the server's value: LastChangeDate(1797082397)
-        - noted: the server's value: LastChangeDate(1797082404)
-        - noted: the server's value: LastChangeDate(1797082416)
+        - noted: the server's value: LastChangeDate(1797102359)
+        - noted: the server's value: LastChangeDate(1797102370)
+        - noted: the server's value: LastChangeDate(1797102386)
+        - noted: the server's value: LastChangeDate(1797102397)
+        - noted: the server's value: LastChangeDate(1797102415)
+        - noted: the server's value: LastChangeDate(1797102437)
 - <a id="check-16-lease-time"></a>**Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Lease Time).
         - every configuration: server refuses Obtain Lease: Operation Not Supported: Operation not supported by this server: ObtainLease
@@ -4074,12 +4154,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Original Creation Date after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Original Creation Date).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: OriginalCreationDate(1797082371)
-        - noted: the server's value: OriginalCreationDate(1797082378)
-        - noted: the server's value: OriginalCreationDate(1797082389)
-        - noted: the server's value: OriginalCreationDate(1797082397)
-        - noted: the server's value: OriginalCreationDate(1797082404)
-        - noted: the server's value: OriginalCreationDate(1797082416)
+        - noted: the server's value: OriginalCreationDate(1797102359)
+        - noted: the server's value: OriginalCreationDate(1797102370)
+        - noted: the server's value: OriginalCreationDate(1797102386)
+        - noted: the server's value: OriginalCreationDate(1797102397)
+        - noted: the server's value: OriginalCreationDate(1797102415)
+        - noted: the server's value: OriginalCreationDate(1797102437)
 - <a id="check-16-pkcs12-friendly-name"></a>**PKCS#12 Friendly Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -4151,9 +4231,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
         - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: the server's value: RotateDate(1797082397)
-        - noted: the server's value: RotateDate(1797082404)
-        - noted: the server's value: RotateDate(1797082416)
+        - noted: the server's value: RotateDate(1797102397)
+        - noted: the server's value: RotateDate(1797102415)
+        - noted: the server's value: RotateDate(1797102437)
 - <a id="check-16-rotate-generation"></a>**Rotate Generation**
     - *set by the server: Rotate Generation after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Generation).
         - KMIP 2.0, every transport: not in this version: Rotate Generation does not exist in KMIP 2.0
@@ -4235,12 +4315,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server, accepting a Text String where the standard has a Byte String*. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
         - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
-        - noted: 64 bytes: "2492abe557ff0d93472c3e829c3e90e4e01335128563e2ea7539a5836b366e9c"
-        - noted: 64 bytes: "dd2d5c1aee8dac64ced2e8aa43d133cbfd191f7338cb01062acbc4cb59ebefe8"
-        - noted: 64 bytes: "45e8524b10822d456d21b5402528f33ca08c57ecbb98bb419c4c9dc06a2ae1c7"
-        - noted: 64 bytes: "a14eaf8f0af3cd137651680c19cb0b55dabae3d448803d992a283513900868f4"
-        - noted: 64 bytes: "95591d99723db380fd317f81f1d15b80fb0da8c6a150eb15c9072d7005b96e1e"
-        - noted: 64 bytes: "c45706c7962614992d60da68eca83767cb2dd1fb446abbef8d6e9e4a1ec6a8ac"
+        - noted: 64 bytes: "87e2bbad5fe638109bc7cdc0ab03622de0abdfba33e27129786735ca18140515"
+        - noted: 64 bytes: "5a4b24383d7b184a011fc2991c27c2349e16abb7d083132496e6cc1247af6fdf"
+        - noted: 64 bytes: "9f7091cae08b12bc94e99f8626838b29a0eed0a5655a579abe5c7f957002e329"
+        - noted: 64 bytes: "9d365b6c20b84577e61e6156153b30f5b37dba6b7b6753ab3915906f16bcb7d5"
+        - noted: 64 bytes: "21a53a496c85287edf5918603b8fecddd4d01a71e822e68ca79c356f7b0b08b2"
+        - noted: 64 bytes: "d98b534295ebc343bfb29a0ffe3c60f68218708c7689f52e048659d5fe77e7f0"
 - <a id="check-16-sign-counter"></a>**Sign Counter**
     - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter).
         - KMIP 2.0, every transport: not in this version: Sign Counter does not exist in KMIP 2.0
@@ -4329,5 +4409,70 @@ One line per check: what was sent and, when the check noted something, what the 
     - *Get of an object by its Name*. Sent: Create (AES-256, Name); Get (Unique Identifier: a Name Reference).
         - KMIP 2.0, every transport: not in this version: Name Reference does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Name Reference does not exist in KMIP 2.1
+### Crypto-agility: changing keys and algorithms
+
+- <a id="check-18-re-key-the-name-moves-to-the-new-key"></a>**Re-key: the Name moves to the new key**
+    - *an Active AES key with a Name*. Sent: Create (with a Name); Activate; Re-key; Get Attributes (Name) of both.
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+        - noted: Names of the new key: ["\<name\>"]; of the old key: []
+- <a id="check-18-re-key-the-old-key-still-decrypts"></a>**Re-key: the old key still decrypts**
+    - *what it encrypted before*. Sent: Create; Activate; Encrypt; Re-key; Get Attributes (State) of the old key; Decrypt with it.
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+        - noted: State of the old key after Re-key: Deactivated
+- <a id="check-18-re-key-a-new-cryptographic-length"></a>**Re-key: a new Cryptographic Length**
+    - *AES-128 to AES-256*. Sent: Create (AES-128); Activate; Re-key (Attributes: Cryptographic Length 256); Get the new key.
+        - every configuration: server refuses Re-key: Invalid Field: ReKey: changing the cryptographic length is not allowed. Use Create/CreateKeyPair for a different key size.
+        - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+- <a id="check-18-locate-by-name-and-state-the-key-in-use-after-re-key"></a>**Locate by Name and State: the key in use after Re-key**
+    - *Name and State Active*. Sent: Create (with a Name); Activate; Re-key; Locate (Name, State Active).
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+- <a id="check-18-locate-by-rotate-name-and-rotate-latest"></a>**Locate by Rotate Name and Rotate Latest**
+    - *after Re-key*. Sent: Create (Rotate Name); Activate; Re-key; Locate (Rotate Name, Rotate Latest true).
+        - KMIP 2.0, every transport: not in this version: Rotate Name does not exist in KMIP 2.0
+        - KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: server refuses Create: Invalid Message: Failed to parse RequestMessage: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
+        - KMIP 2.1 over JSON/HTTPS: server refuses Create: Invalid Message: deserialize_str: expected a TextString value in TTLV; tag='RotateName' actual=Structure
+        - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
+- <a id="check-18-batch-decrypt-with-ephemeral-then-encrypt-of-its-output"></a>**Batch: Decrypt with Ephemeral, then Encrypt of its output**
+    - *from one AES key to another*. Sent: Encrypt with a key; one message with Decrypt (Ephemeral) and Encrypt (Data: the output of the Decrypt) with another; Decrypt with that one.
+        - every configuration: wrong result: the new key decrypted to 1 bytes, not the 22 of the plaintext: 01
+        - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+- <a id="check-18-replacement-links-written-by-the-client"></a>**Replacement links written by the client**
+    - *Replacement Object and Replaced Object*. Sent: Create two AES keys; Add Attribute (Link: Replacement Object) to the first and (Link: Replaced Object) to the second; Get Attributes (Link).
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 870
+- <a id="check-18-rotate-automatic-a-short-interval-rotates-the-key"></a>**Rotate Automatic: a short interval rotates the key**
+    - *Rotate Interval of 1 second, 3 seconds later*. Sent: Create (Rotate Automatic true, Rotate Interval 1); Activate; wait 3 seconds; Get Attributes (Link: Replacement Object, Rotate Generation).
+        - KMIP 2.0, every transport: not in this version: Rotate Automatic does not exist in KMIP 2.0
+        - KMIP 2.1, every transport: wrong result: the key has no replacement 3 seconds later
+        - noted: Rotate Generation of the key: None; its replacements: []
+        - noted: the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
+- <a id="check-18-quantum-safe-aes-128-for-13-years-is-refused-qs-m-2"></a>**Quantum Safe: AES-128 for 13 years is refused (QS-M-2)**
+    - *Protection Level High, Protection Period 409968000 seconds, Quantum Safe true*. Sent: Create (AES-128, Protection Level High, Protection Period 13 years), which must work; the same with Quantum Safe true: the test case QS-M-2 expects Operation Failed.
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create without Quantum Safe: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
+        - noted: refused: Some(GeneralFailure) Some("NOT_SAFE")
+- <a id="check-18-opaque-object-last-change-date-follows-a-change"></a>**Opaque Object: Last Change Date follows a change**
+    - *a Name added*. Sent: Register (Opaque Object); Get; Get Attributes (Digest, Last Change Date); Add Attribute (Name); Get Attributes (Last Change Date).
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: library error at Get: the response cannot be read: KMIPKit: the server's answer is not KMIP in JSON: no enumeration names are known for this tag; write "Unknown" in hexadecimal (ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType: no enumeration names are known for this tag; write "Unknown" in hexadecimal)
+        - noted: Digest: present
+        - noted: Last Change Date before: None; after: Some(1797102361)
+        - noted: Last Change Date before: None; after: Some(1797102372)
+        - noted: Last Change Date before: None; after: Some(1797102388)
+        - noted: Last Change Date before: None; after: Some(1797102405)
+        - noted: Last Change Date before: None; after: Some(1797102422)
+        - noted: Last Change Date before: None; after: Some(1797102442)
+- <a id="check-18-protect-stop-date-past-it-encrypt-is-refused"></a>**Protect Stop Date: past it, Encrypt is refused**
+    - *2 seconds after Create, 3 seconds later*. Sent: Create (Protect Stop Date: 2 seconds later); Activate; Encrypt; wait 3 seconds; Encrypt.
+        - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
+        - KMIP 2.0 over JSON/HTTPS; KMIP 2.1 over JSON/HTTPS: pass only the flexible way; the standard way: server refuses Create: Invalid Message: Invalid value for integer hex String: Encrypt\|Decrypt (should start with 0x) at line 1 column 682
+        - noted: refused: Some(WrongKeyLifecycleState) Some("DENIED")
+- <a id="check-18-set-constraints-a-create-outside-them-is-refused"></a>**Set Constraints: a Create outside them is refused**
+    - *symmetric keys of 256 bits only*. Sent: Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none).
+        - KMIP 2.0, every transport: not in this version: Constraints does not exist in KMIP 2.0
+        - KMIP 2.1, every transport: server refuses Set Constraints: Permission Denied: SetConstraints requires a configured Crypto Officer
 
 <!-- End of the list of the report. -->

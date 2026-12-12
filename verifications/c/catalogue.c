@@ -100,6 +100,7 @@ static const char *const MESSAGE_ROWS[] = {
 static const char *const CONNECTION_ROWS[] = {
     "TLS 1.2",
     "TLS 1.3",
+    "TLS 1.3 with X25519MLKEM768",
     "IPv6",
     NULL,
 };
@@ -434,6 +435,22 @@ static const char *const VERSION_ROWS[] = {
     NULL,
 };
 
+static const char *const AGILITY_ROWS[] = {
+    "Re-key: the Name moves to the new key",
+    "Re-key: the old key still decrypts",
+    "Re-key: a new Cryptographic Length",
+    "Locate by Name and State: the key in use after Re-key",
+    "Locate by Rotate Name and Rotate Latest",
+    "Batch: Decrypt with Ephemeral, then Encrypt of its output",
+    "Replacement links written by the client",
+    "Rotate Automatic: a short interval rotates the key",
+    "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
+    "Opaque Object: Last Change Date follows a change",
+    "Protect Stop Date: past it, Encrypt is refused",
+    "Set Constraints: a Create outside them is refused",
+    NULL,
+};
+
 /* Every table, in the order of the report. */
 const table TABLES[] = {
     {AREA_OPERATION, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS},
@@ -453,6 +470,7 @@ const table TABLES[] = {
     {AREA_WRAPPING, "wrapping", "Algorithms: key wrapping (Get, Export, Register, Import)", "Scheme", WRAPPING_ROWS},
     {AREA_ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS},
     {AREA_VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS},
+    {AREA_AGILITY, "agility", "Crypto-agility: changing keys and algorithms", "Behaviour", AGILITY_ROWS},
 };
 
 const size_t TABLE_COUNT = sizeof TABLES / sizeof TABLES[0];

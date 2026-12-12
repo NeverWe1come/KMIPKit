@@ -82,6 +82,7 @@ The report says which profile it was.
 | `checks/algorithms.py` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks_algorithms.c` | `checks/algorithms.rs` |
 | `checks/attributes.py` | Every attribute, set by the client and by the server | `checks_attributes.c` | `checks/attributes.rs` |
 | `checks/versions.py` | What each KMIP version defines of its own, and what KMIP 3.0 adds | `checks_versions.c` | `checks/versions.rs` |
+| `checks/agility.py` | Crypto-agility: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied | `checks_agility.c` | `checks/agility.rs` |
 
 A check is a function `body(s: Session, argument) -> bool` given to
 `Session.check()`. Every step that can fail returns a false value (`False`,
@@ -107,3 +108,4 @@ below.
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0; KMIP 2.0 and 2.1 over TTLV/TLS, TTLV/HTTPS and JSON/HTTPS | The counts of every configuration are those of the Rust and C batteries (3216 checks: 2038 pass, 360 pass only the flexible way, 458 refused, 30 library errors, 243 wrong results, 87 not in the version, 0 transport errors). The report differs from the C one only in the lines naming the program, the dates and random values the server returned, and one note: `cryptography` cannot read an SLH-DSA public key, which OpenSSL 3.5 can. |
 | 2026-12-09 | Cosmian KMS 5.30.0, the same configurations; masks written by name by default, and when both ways fail the flexible way's outcome recorded | The report is the Rust one, line for line but for the notes (3216 checks: 1662 pass, 736 pass only the flexible way, 416 refused, 4 library errors, 311 wrong results, 87 not in the version, 0 transport errors), and the C one but for the values the server makes anew in each run. |
+| 2026-12-12 | Cosmian KMS 5.30.0, the same configurations, with the table *Crypto-agility* and TLS 1.3 with `X25519MLKEM768` | `cargo xtask verify`: every check has the same outcome as in the other four languages (3588 checks: 1760 pass, 767 pass only the flexible way, 437 refused, 4 library errors, 314 wrong results, 306 not in the version, 0 transport errors). |

@@ -94,7 +94,7 @@ public final class Catalogue {
         "Signature Verify",
         "Validate");
 
-    private static final List<String> CONNECTION_ROWS = List.of("TLS 1.2", "TLS 1.3", "IPv6");
+    private static final List<String> CONNECTION_ROWS = List.of("TLS 1.2", "TLS 1.3", "TLS 1.3 with X25519MLKEM768", "IPv6");
 
     private static final List<String> MESSAGE_ROWS = List.of(
         "Batch: several operations in one message",
@@ -408,6 +408,20 @@ public final class Catalogue {
         "Groups: Object Group (2.0, 2.1), Group Link (3.0)",
         "Unique Identifier: a Name Reference (3.0)");
 
+    private static final List<String> AGILITY_ROWS = List.of(
+        "Re-key: the Name moves to the new key",
+        "Re-key: the old key still decrypts",
+        "Re-key: a new Cryptographic Length",
+        "Locate by Name and State: the key in use after Re-key",
+        "Locate by Rotate Name and Rotate Latest",
+        "Batch: Decrypt with Ephemeral, then Encrypt of its output",
+        "Replacement links written by the client",
+        "Rotate Automatic: a short interval rotates the key",
+        "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
+        "Opaque Object: Last Change Date follows a change",
+        "Protect Stop Date: past it, Encrypt is refused",
+        "Set Constraints: a Create outside them is refused");
+
     /** Every table, in the order of the report. */
     public static final List<Table> TABLES = List.of(
         new Table(Area.OPERATION, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS),
@@ -426,5 +440,6 @@ public final class Catalogue {
         new Table(Area.DERIVATION, "derivations", "Algorithms: Derive Key", "Method", DERIVATION_ROWS),
         new Table(Area.WRAPPING, "wrapping", "Algorithms: key wrapping (Get, Export, Register, Import)", "Scheme", WRAPPING_ROWS),
         new Table(Area.ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS),
-        new Table(Area.VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS));
+        new Table(Area.VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS),
+        new Table(Area.AGILITY, "agility", "Crypto-agility: changing keys and algorithms", "Behaviour", AGILITY_ROWS));
 }

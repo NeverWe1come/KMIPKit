@@ -148,6 +148,9 @@ type reach struct {
 	// noCredential: no credential in the requests, even if --username gives
 	// one.
 	noCredential bool
+	// groups are the TLS key exchange groups to offer, in OpenSSL's syntax;
+	// "": OpenSSL's list.
+	groups string
 }
 
 // connect connects as the options say, changed as r says, over t, in
@@ -159,6 +162,7 @@ func connect(t transport, version kmipkit.Version, w way, r reach) (*kmipkit.Cli
 		CAFile:                   option("ca"),
 		ServerName:               option("server-name"),
 		CipherList:               option("cipher-list"),
+		Groups:                   r.groups,
 		InsecureSkipVerification: option("insecure") != "",
 		MinimumTLSVersion:        r.minimumTLS,
 		MaximumTLSVersion:        r.maximumTLS,
@@ -247,6 +251,7 @@ const (
 	areaWrapping
 	areaAttribute
 	areaVersion
+	areaAgility
 )
 
 // outcomeKind is what a check found.

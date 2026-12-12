@@ -77,6 +77,7 @@ interface, and nothing in it names a server
 | `checks/algorithms.rs` | Algorithms and modes: key generation, encryption, signatures, MACs, hashes, derivation, wrapping. |
 | `checks/attributes.rs` | For each attribute, whether a client can set it, read it back and find objects by it, or whether the server sets it. |
 | `checks/messages.rs` | Batches, the *ID Placeholder*, what happens when a request of a batch fails, the *Asynchronous Indicator*. |
+| `checks/agility.rs` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied. |
 | `harness.rs` | Connecting, running one check without letting it stop the run, the standard way and then the flexible way, recording, cleaning up. |
 | `kit.rs` | Steps most checks share: making keys on the server, reading attributes, building parameters. |
 | `local.rs` | Cryptography done on this side with OpenSSL, to compare with what the server computes: a round trip through the server alone does not show that both ends mean the same algorithm. |

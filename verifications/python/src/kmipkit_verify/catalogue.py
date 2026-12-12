@@ -37,6 +37,7 @@ class Area(Enum):
     WRAPPING = "wrapping"
     ATTRIBUTE = "attribute"
     VERSION = "version"
+    AGILITY = "agility"
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,7 @@ MESSAGE_ROWS = (
     "Asynchronous Indicator: Mandatory",
 )
 
-CONNECTION_ROWS = ("TLS 1.2", "TLS 1.3", "IPv6")
+CONNECTION_ROWS = ("TLS 1.2", "TLS 1.3", "TLS 1.3 with X25519MLKEM768", "IPv6")
 
 OBJECT_TYPE_ROWS = (
     "Certificate",
@@ -450,6 +451,21 @@ VERSION_ROWS = (
     "Unique Identifier: a Name Reference (3.0)",
 )
 
+AGILITY_ROWS = (
+    "Re-key: the Name moves to the new key",
+    "Re-key: the old key still decrypts",
+    "Re-key: a new Cryptographic Length",
+    "Locate by Name and State: the key in use after Re-key",
+    "Locate by Rotate Name and Rotate Latest",
+    "Batch: Decrypt with Ephemeral, then Encrypt of its output",
+    "Replacement links written by the client",
+    "Rotate Automatic: a short interval rotates the key",
+    "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
+    "Opaque Object: Last Change Date follows a change",
+    "Protect Stop Date: past it, Encrypt is refused",
+    "Set Constraints: a Create outside them is refused",
+)
+
 # Every table, in the order of the report.
 TABLES = (
     Table(Area.OPERATION, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS),
@@ -525,4 +541,11 @@ TABLES = (
     ),
     Table(Area.ATTRIBUTE, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS),
     Table(Area.VERSION, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS),
+    Table(
+        Area.AGILITY,
+        "agility",
+        "Crypto-agility: changing keys and algorithms",
+        "Behaviour",
+        AGILITY_ROWS,
+    ),
 )

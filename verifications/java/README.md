@@ -88,6 +88,7 @@ In `src/main/java/io/github/kmipkit/verify`:
 | `checks/Algorithms.java` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks/Attributes.java` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks/Versions.java` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
+| `checks/Agility.java` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied | `checks/agility.rs` |
 
 A check is a `Session.Body` given to `session.check(area, row, variant,
 sent, body)`; the first `Fail` it throws is its outcome. The objects it
