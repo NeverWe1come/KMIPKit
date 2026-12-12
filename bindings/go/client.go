@@ -296,7 +296,7 @@ type TLSDetails struct {
 	// TLS Supported Groups ("X25519MLKEM768", "x25519", "secp256r1"), the
 	// name Options.Groups takes; a group without a name there is its number
 	// ("0x11ee"). "" when the key exchange used no group (TLS 1.2 with RSA
-	// key transport).
+	// key transport or finite-field Diffie-Hellman).
 	Group string
 }
 

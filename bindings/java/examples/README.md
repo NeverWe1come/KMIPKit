@@ -18,7 +18,7 @@ field has, and says when to use it.
 | Example | What it shows |
 |---|---|
 | [`Quickstart.java`](Quickstart.java) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the main class of a new project. |
-| [`Connect.java`](Connect.java) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
+| [`Connect.java`](Connect.java) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first against a real server.** |
 | [`KeyLifecycle.java`](KeyLifecycle.java) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`Encrypt.java`](Encrypt.java) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`Sign.java`](Sign.java) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |

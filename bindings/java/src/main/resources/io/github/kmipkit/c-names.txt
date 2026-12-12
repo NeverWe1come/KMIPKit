@@ -1704,6 +1704,7 @@ kmip_check_request	CheckRequest
 kmip_check_response	CheckResponse
 kmip_client_add_credential	Client.addCredential
 kmip_client_add_vendor	Client.addVendor
+kmip_client_copy_tls_detail	Client.tlsDetails()
 kmip_client_over	Client.over
 kmip_client_remove_credential	Client.removeCredential
 kmip_client_serve	Client.serve
