@@ -6,7 +6,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use kmipkit::transport::listener::ListenerConfig;
-use kmipkit_agility::{CentralServer, DEFAULT_EVERY, DEFAULT_PING, TrustedKey};
+use kmipkit_agility::{
+    CentralServer, DEFAULT_EVERY, DEFAULT_HANDSHAKES, DEFAULT_MAX_CONNECTIONS, DEFAULT_PING,
+    TrustedKey,
+};
 
 const USAGE: &str = "\
 kmipkit-agility-server: a central server of policies over KMIP
@@ -24,6 +27,10 @@ Options:
   --address <host:port>     where to listen (default 0.0.0.0:5696)
   --every <seconds>         how often the folder is read (default 1)
   --ping <seconds>          how often each store that listens is asked whether it is there (default 10)
+  --timeout <seconds>       how long a TLS handshake, and each read and write, may wait (default 10)
+  --handshakes <number>     how many TLS handshakes are made at once (default 16)
+  --max-connections <n>     how many connections are kept open at once (default 2048);
+                            the limit of open files must allow them (ulimit -n)
   --trusted <public.pem>    publish only policies signed by this key; may be given more than once
   --help                    this text
 
@@ -58,6 +65,9 @@ struct Settings {
     address: String,
     every: Duration,
     ping: Duration,
+    timeout: Duration,
+    handshakes: usize,
+    max_connections: usize,
     trusted: Vec<String>,
 }
 
@@ -65,15 +75,25 @@ fn seconds(flag: &str, value: &str) -> Result<Duration, String> {
     value
         .parse::<f64>()
         .ok()
-        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-        .map(Duration::from_secs_f64)
+        .filter(|seconds| *seconds > 0.0)
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
         .ok_or_else(|| format!("{flag}: {value:?} is not a number of seconds above 0"))
+}
+
+fn count(flag: &str, value: &str) -> Result<usize, String> {
+    value
+        .parse::<usize>()
+        .ok()
+        .filter(|count| *count > 0)
+        .ok_or_else(|| format!("{flag}: {value:?} is not a whole number above 0"))
 }
 
 fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
     let (mut folder, mut certificate, mut key, mut ca) = (None, None, None, None);
     let mut address = "0.0.0.0:5696".to_string();
     let (mut every, mut ping) = (DEFAULT_EVERY, DEFAULT_PING);
+    let mut timeout = Duration::from_secs(10);
+    let (mut handshakes, mut max_connections) = (DEFAULT_HANDSHAKES, DEFAULT_MAX_CONNECTIONS);
     let mut trusted = Vec::new();
     let mut rest = arguments.iter();
     while let Some(flag) = rest.next() {
@@ -92,6 +112,9 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
             "--address" => address = value,
             "--every" => every = seconds(flag, &value)?,
             "--ping" => ping = seconds(flag, &value)?,
+            "--timeout" => timeout = seconds(flag, &value)?,
+            "--handshakes" => handshakes = count(flag, &value)?,
+            "--max-connections" => max_connections = count(flag, &value)?,
             "--trusted" => trusted.push(value),
             _ => return Err(format!("{flag}: not an option of this program")),
         }
@@ -105,6 +128,9 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
         address,
         every,
         ping,
+        timeout,
+        handshakes,
+        max_connections,
         trusted,
     }))
 }
@@ -112,11 +138,14 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
 fn run(settings: Settings) -> Result<CentralServer, String> {
     let listener = ListenerConfig::new()
         .identity_files(&settings.certificate, &settings.key)
-        .ca_file(&settings.ca);
+        .ca_file(&settings.ca)
+        .timeout(Some(settings.timeout));
     let mut builder = CentralServer::builder(&settings.folder, listener)
         .address(settings.address)
         .every(settings.every)
-        .ping_every(settings.ping);
+        .ping_every(settings.ping)
+        .handshakes(settings.handshakes)
+        .max_connections(settings.max_connections);
     for path in &settings.trusted {
         let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
         let key = TrustedKey::from_pem(&pem).map_err(|error| format!("{path}: {error}"))?;

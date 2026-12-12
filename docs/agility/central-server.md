@@ -22,7 +22,16 @@ policies from a folder, or from its KMS, without it
 The store answers a version it refuses with *Invalid Field* and the reason
 (invalid, not signed, not later than the version in force, below its
 floor), and a policy the program does not follow with *Item Not Found*.
-A *Notify* from a server makes the store refresh.
+The server sends a version answered so again at each question: a program
+makes its store before it asks it for policies, so the first answers are
+often "not followed". A *Notify* from a server makes the store refresh.
+
+The server also answers batches as KMIP says: a *Get* or *Get Attributes*
+without an identifier reads what the *Locate* before it found (the *ID
+Placeholder*), and a failure stops the batch unless the client asked to go
+on. A version replaced lately is still read by *Get* and *Get Attributes*
+(the last two of each policy), so a store that located it just before
+reads it whole; *Locate* finds only the version in force.
 
 The periodic refresh of the store stays on, if it was asked for, and is the
 same KMIP on the first connection: a version missed while the second
@@ -50,6 +59,9 @@ kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem -
 | `--address <host:port>` | Where to listen | `0.0.0.0:5696` |
 | `--every <seconds>` | How often the folder is read | 1 |
 | `--ping <seconds>` | How often each store that listens is asked whether it is there | 10 |
+| `--timeout <seconds>` | How long a TLS handshake, and each read and write, may wait | 10 |
+| `--handshakes <number>` | How many TLS handshakes are made at once | 16 |
+| `--max-connections <number>` | How many connections are kept open at once; past it, new ones wait | 2048 |
 | `--trusted <public.pem>` | Publish only policies signed by this key; can be given more than once | none: no signature asked for |
 | `--help` | The options | |
 
@@ -68,7 +80,9 @@ Whoever administers the policies writes them in the server's folder, as
 for a store of a folder:
 
 - **One file per policy**, `<name>.yaml`, holding `name: <name>`. A name
-  has letters, digits, `-`, `_` and `.`, not first.
+  has letters, digits, `-`, `_` and `.`, not first. A link to a file is
+  read as the file (as Kubernetes mounts a ConfigMap); a folder, a pipe or
+  anything else that is not a file is left out, and logged once.
 - **Write a new version whole**: to another file in the folder, then
   renamed over the old one. A file read half written is invalid at best.
 - **Each new version is checked** before it is published: an invalid file
@@ -76,8 +90,10 @@ for a store of a folder:
   `--trusted`, an unsigned one too.
 - **Each version is an object of its own**: its *Unique Identifier* is the
   name and the start of its SHA-256 (`payments-26cb2313bcb69d98`).
-- **A file removed** is no longer given; the programs keep the version
-  they have.
+- **A file removed** is no longer given: a program that reads it finds no
+  policy, and keeps the version it has or refuses every request, as its
+  store was told (`WhenUnavailable`). To retire a policy, first stop the
+  programs from asking for it.
 - **Raise `serial`** with every version if the programs ask for signed
   policies: they refuse a version that is not later than theirs.
 
@@ -124,6 +140,16 @@ opened by the program, so that firewalls and NAT are no obstacle.
 - **Mutual TLS**: the server accepts only programs whose certificate is
   signed by an authority of `--ca`, and the programs only a server their
   client trusts.
+- **Every program the server accepts sees every policy**: it can list
+  their names and read them, and, if it listens, it is sent them all. It
+  can also answer as it likes, and its answers are kept under its
+  certificate's subject. Use an authority of its own for the programs of
+  the policy server, not the one of the KMS, and keep in the folder only
+  what those programs may read.
+- **A client that connects and says nothing** holds one of the handshakes
+  for the timeout (10 seconds with the program). Where others than the
+  programs can reach the port, keep the timeout short and the port behind
+  a firewall.
 - A policy in the client is a guard rail for the program, not a security
   boundary ([what a policy is not](policy-format.md#what-a-policy-is-not)).
 
@@ -132,6 +158,10 @@ opened by the program, so that firewalls and NAT are no obstacle.
 It is small on purpose: one thread and one TLS connection per program
 that listens, plus one per program that reads, closed when left idle. It
 suits hundreds or a few thousands of programs, not a hundred thousand.
+Past `--max-connections`, new connections wait; the system's limit of open
+files must allow them (on Linux and macOS, `ulimit -n`: 1024 by default on
+many systems, about 500 programs). After an error accepting (out of open
+files, say), the server pauses, up to a second, and logs it once.
 Each server reads its own folder: two servers behind one name need the
 same folder, copied or shared, and a program listens to one of them at a
 time.

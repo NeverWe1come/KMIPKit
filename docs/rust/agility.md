@@ -865,12 +865,14 @@ with its settings on the command line. A store listens to it with
 | `.every(interval)` | How often the folder is read: `DEFAULT_EVERY`, 1 second, by default. |
 | `.ping_every(interval)` | How often each store that listens is asked (*Query*) whether it is there, when nothing else was sent: `DEFAULT_PING`, 10 seconds, by default. Keep it well under the stores' client timeout (30 seconds by default). |
 | `.signed_by(trusted_key)` | Publishes only policies signed by `trusted_key` (or another key given the same way). The stores check signatures themselves. |
+| `.handshakes(number)` | How many TLS handshakes are made at once, each on a thread of its own: `DEFAULT_HANDSHAKES`, 16, by default. A client that connects and says nothing holds one for the listener's `timeout`: keep it short where others can reach the port. |
+| `.max_connections(number)` | How many connections are kept open at once: `DEFAULT_MAX_CONNECTIONS`, 2048, by default. Past it, new ones wait. |
 | `.start()` | Reads the folder, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error` if it cannot listen or read its certificates. |
 | `server.local_addr()` | The address it listens on, with the port given. |
 | `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
 | `server.refresh()` | Reads the folder now, pushes what changed, and returns the names of the policies with a new version. |
 | `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `NotFollowed(why)`, `Refused(why)` or `Failed(why)`. |
-| `server.stop()` | Stops it; dropping it does the same. |
+| `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
 
 What it does is logged under `kmipkit::agility`: versions published at
 `info`, files left out and versions refused at `warn`.

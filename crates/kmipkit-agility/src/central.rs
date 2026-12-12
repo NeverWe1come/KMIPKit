@@ -9,7 +9,7 @@ use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -28,8 +28,8 @@ use kmipkit::protocol::operations::{
     SetEndpointRoleResponse,
 };
 use kmipkit::spec::{
-    EndpointRole, HashingAlgorithm, ObjectType, Operation, PutFunction, QueryFunction,
-    ResultReason, ResultStatus,
+    BatchErrorContinuationOption, EndpointRole, HashingAlgorithm, ObjectType, Operation,
+    PutFunction, QueryFunction, ResultReason, ResultStatus,
 };
 use kmipkit::transport::listener::{self, Connection, Listener, ListenerConfig};
 use kmipkit::transport::{self, Responder, Transport};
@@ -58,6 +58,17 @@ pub const DEFAULT_PING: Duration = Duration::from_secs(10);
 /// How many reports of connections that ended [`CentralServer::clients`]
 /// keeps; the oldest go first.
 pub const ENDED_KEPT: usize = 256;
+
+/// How many TLS handshakes [`CentralServer`] makes at once, unless told
+/// otherwise ([`CentralBuilder::handshakes`]): each waits at most the
+/// listener's [`timeout`](ListenerConfig::timeout) for a client that
+/// connected and says nothing.
+pub const DEFAULT_HANDSHAKES: usize = 16;
+
+/// How many connections [`CentralServer`] keeps open at once, unless told
+/// otherwise ([`CentralBuilder::max_connections`]): two for each program
+/// that listens. Past it, new connections wait to be accepted.
+pub const DEFAULT_MAX_CONNECTIONS: usize = 2048;
 
 /// The operations the server answers.
 const OPERATIONS: [Operation; 6] = [
@@ -166,12 +177,26 @@ struct State {
     trusted: Vec<TrustedKey>,
     ping: Duration,
     policies: Mutex<HashMap<String, Published>>,
-    /// The SHA-256 of the last invalid text of each file, logged once.
-    rejected: Mutex<HashMap<String, [u8; 32]>>,
+    /// The versions replaced last, still answered to *Get* and *Get
+    /// Attributes* (not to *Locate*): a store that located one just before
+    /// a new version was published still reads it.
+    retired: Mutex<Vec<Published>>,
+    /// Why each file was last left out (the SHA-256 of an invalid text, or
+    /// the error reading it): logged once.
+    rejected: Mutex<HashMap<String, String>>,
+    /// Held while the folder is read and what changed pushed: one at a time.
+    reading: Mutex<()>,
     clients: Mutex<Vec<Entry>>,
     accepted: AtomicU64,
+    /// The connections open now.
+    open: AtomicUsize,
     stopped: AtomicBool,
+    /// The most connections open at once ([`CentralBuilder::max_connections`]).
+    max_connections: usize,
 }
+
+/// How many replaced versions of each policy are still answered.
+const RETIRED_KEPT: usize = 2;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -198,8 +223,25 @@ fn plain(name: &str) -> bool {
 }
 
 impl State {
-    /// Reads the folder, and publishes what changed and is valid. Returns
-    /// the names of the policies with a new version.
+    /// Reads the folder, publishes what changed and is valid, and pushes
+    /// it. Returns the names of the policies with a new version.
+    fn publish(&self) -> Vec<String> {
+        let reading = lock(&self.reading);
+        let changed = self.read_folder();
+        self.push(&changed);
+        drop(reading);
+        changed
+    }
+
+    /// Logs `why` for `name`, unless it is what was logged last.
+    fn left_out(&self, name: &str, why: String, line: impl FnOnce() -> String) {
+        let mut rejected = lock(&self.rejected);
+        if rejected.get(name) != Some(&why) {
+            log::warn!(target: LOG_TARGET, "{}", line());
+            rejected.insert(name.to_string(), why);
+        }
+    }
+
     fn read_folder(&self) -> Vec<String> {
         let entries = match std::fs::read_dir(&self.folder) {
             Ok(entries) => entries,
@@ -222,21 +264,67 @@ impl State {
             else {
                 continue;
             };
+            // A file, or a link to one; never a pipe, which would block.
+            match std::fs::metadata(&path) {
+                Ok(metadata) if metadata.is_file() => {}
+                Ok(_) => {
+                    let why = "not a file".to_string();
+                    self.left_out(&name, why.clone(), || {
+                        format!("policy {name:?}: {}: {why}; left out", path.display())
+                    });
+                    continue;
+                }
+                Err(error) => {
+                    let why = error.to_string();
+                    self.left_out(&name, why.clone(), || {
+                        format!("policy {name:?}: {}: {why}; left out", path.display())
+                    });
+                    continue;
+                }
+            }
             seen.push(name.clone());
             if let Some(published) = self.read_policy(&name, &path) {
                 changed.push(published.name.clone());
-                lock(&self.policies).insert(name, published);
+                let replaced = lock(&self.policies).insert(name, published);
+                self.retire(replaced);
             }
         }
-        let mut policies = lock(&self.policies);
-        policies.retain(|name, _| {
-            let kept = seen.contains(name);
-            if !kept {
-                log::info!(target: LOG_TARGET, "policy {name:?}: its file is gone; no longer given, and the stores keep the version they have");
-            }
-            kept
-        });
+        let gone: Vec<Published> = {
+            let mut policies = lock(&self.policies);
+            let gone = policies
+                .values()
+                .filter(|published| !seen.contains(&published.name))
+                .cloned()
+                .collect();
+            policies.retain(|name, _| seen.contains(name));
+            gone
+        };
+        for published in gone {
+            log::info!(target: LOG_TARGET, "policy {:?}: its file is gone; no longer given: the stores that read it find no policy, and keep their version or refuse, as each is told", published.name);
+            self.retire(Some(published));
+        }
         changed
+    }
+
+    /// Keeps `replaced` answerable for a while.
+    fn retire(&self, replaced: Option<Published>) {
+        let Some(replaced) = replaced else {
+            return;
+        };
+        let mut retired = lock(&self.retired);
+        retired.push(replaced);
+        let name = retired.last().map(|last| last.name.clone());
+        let same = retired
+            .iter()
+            .filter(|published| Some(&published.name) == name.as_ref())
+            .count();
+        if same > RETIRED_KEPT
+            && let Some(oldest) = retired
+                .iter()
+                .position(|published| Some(&published.name) == name.as_ref())
+        {
+            retired.remove(oldest);
+        }
     }
 
     /// The policy `name` in the file `path`, if it is a valid new version.
@@ -245,15 +333,21 @@ impl State {
         let read = std::fs::File::open(path)
             .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes));
         if let Err(error) = read {
-            log::warn!(target: LOG_TARGET, "{}: {error}", path.display());
+            let why = error.to_string();
+            self.left_out(name, why.clone(), || {
+                format!("policy {name:?}: {}: {why}; left out", path.display())
+            });
             return None;
         }
         let digest = openssl::sha::sha256(&bytes);
         if lock(&self.policies)
             .get(name)
             .is_some_and(|published| published.digest == digest)
-            || lock(&self.rejected).get(name) == Some(&digest)
         {
+            lock(&self.rejected).remove(name);
+            return None;
+        }
+        if lock(&self.rejected).get(name) == Some(&hex(&digest)) {
             return None;
         }
         let checked = if bytes.len() > MAX_BYTES {
@@ -270,7 +364,7 @@ impl State {
                 ""
             };
             log::warn!(target: LOG_TARGET, "policy {name:?}: {}: {why}; not published{kept}", path.display());
-            lock(&self.rejected).insert(name.to_string(), digest);
+            lock(&self.rejected).insert(name.to_string(), hex(&digest));
             return None;
         }
         lock(&self.rejected).remove(name);
@@ -324,6 +418,7 @@ impl State {
     /// The connection `number` ended: its report is kept, and the oldest
     /// reports of ended connections beyond [`ENDED_KEPT`] go.
     fn ended(&self, number: u64) {
+        self.open.fetch_sub(1, Ordering::SeqCst);
         let mut clients = lock(&self.clients);
         if let Some(entry) = clients
             .iter_mut()
@@ -357,6 +452,8 @@ pub struct CentralBuilder {
     every: Duration,
     ping: Duration,
     trusted: Vec<TrustedKey>,
+    handshakes: usize,
+    max_connections: usize,
 }
 
 impl std::fmt::Debug for CentralBuilder {
@@ -367,6 +464,8 @@ impl std::fmt::Debug for CentralBuilder {
             .field("every", &self.every)
             .field("ping", &self.ping)
             .field("signed", &!self.trusted.is_empty())
+            .field("handshakes", &self.handshakes)
+            .field("max_connections", &self.max_connections)
             .finish_non_exhaustive()
     }
 }
@@ -405,21 +504,50 @@ impl CentralBuilder {
         self
     }
 
+    /// How many TLS handshakes are made at once ([`DEFAULT_HANDSHAKES`] by
+    /// default, at least 1), each on a thread of its own: a client that
+    /// connects and says nothing holds one for the listener's
+    /// [`timeout`](ListenerConfig::timeout). Give the listener a short
+    /// timeout (10 seconds, say) where the port can be reached by others
+    /// than the programs.
+    pub fn handshakes(mut self, handshakes: usize) -> CentralBuilder {
+        self.handshakes = handshakes.max(1);
+        self
+    }
+
+    /// How many connections are kept open at once
+    /// ([`DEFAULT_MAX_CONNECTIONS`] by default, at least 1): past it, new
+    /// ones wait to be accepted until one ends. Each program that listens
+    /// keeps two open; the system's limit of open files must allow them
+    /// (`ulimit -n` on Linux and macOS).
+    pub fn max_connections(mut self, connections: usize) -> CentralBuilder {
+        self.max_connections = connections.max(1);
+        self
+    }
+
     /// Reads the folder, listens, and starts serving, on threads of its
     /// own. Fails if the address cannot be listened on or the listener's
-    /// certificates cannot be read.
+    /// certificates cannot be read. The listener must carry TTLV straight
+    /// over TLS, its default: over HTTPS the server cannot send requests.
     pub fn start(self) -> Result<CentralServer, transport::Error> {
         let state = Arc::new(State {
             folder: self.folder,
             trusted: self.trusted,
             ping: self.ping,
             policies: Mutex::new(HashMap::new()),
+            retired: Mutex::new(Vec::new()),
             rejected: Mutex::new(HashMap::new()),
+            reading: Mutex::new(()),
             clients: Mutex::new(Vec::new()),
             accepted: AtomicU64::new(0),
+            open: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
+            max_connections: self.max_connections,
         });
-        state.read_folder();
+        if self.ping >= Duration::from_secs(30) {
+            log::warn!(target: LOG_TARGET, "asking every {:?} whether each store is there: a store whose client waits 30 seconds, the default, opens its connection again before", self.ping);
+        }
+        state.publish();
         let address = self
             .address
             .to_socket_addrs()
@@ -427,13 +555,15 @@ impl CentralBuilder {
             .collect::<Vec<_>>();
         let listener = Arc::new(Listener::bind(&address[..], &self.listener)?);
         let local = listener.local_addr()?;
-        let accepting = {
-            let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
-            std::thread::Builder::new()
-                .name("kmipkit-agility-central-accept".into())
-                .spawn(move || accept(&state, &listener))
-                .expect("a thread for the central server")
-        };
+        let mut threads: Vec<JoinHandle<()>> = (0..self.handshakes)
+            .map(|acceptor| {
+                let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
+                std::thread::Builder::new()
+                    .name(format!("kmipkit-agility-central-accept-{acceptor}"))
+                    .spawn(move || accept(&state, &listener))
+                    .expect("a thread for the central server")
+            })
+            .collect();
         let (stop, stopped) = mpsc::channel::<()>();
         let watching = {
             let state = Arc::clone(&state);
@@ -442,19 +572,19 @@ impl CentralBuilder {
                 .name("kmipkit-agility-central-folder".into())
                 .spawn(move || {
                     while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-                        let changed = state.read_folder();
-                        state.push(&changed);
+                        state.publish();
                     }
                 })
                 .expect("a thread for the central server")
         };
+        threads.push(watching);
         log::info!(target: LOG_TARGET, "central server of policies listening on {local}, policies from {}", state.folder.display());
         Ok(CentralServer {
             state,
-            listener,
+            listener: Some(listener),
             local,
             stop: Some(stop),
-            threads: vec![accepting, watching],
+            threads,
         })
     }
 }
@@ -481,7 +611,8 @@ impl CentralBuilder {
 /// Dropping it (or [`stop`](CentralServer::stop)) stops it.
 pub struct CentralServer {
     state: Arc<State>,
-    listener: Arc<Listener>,
+    /// Dropped when it stops, which releases the port.
+    listener: Option<Arc<Listener>>,
     local: SocketAddr,
     stop: Option<Sender<()>>,
     threads: Vec<JoinHandle<()>>,
@@ -507,6 +638,8 @@ impl CentralServer {
             every: DEFAULT_EVERY,
             ping: DEFAULT_PING,
             trusted: Vec::new(),
+            handshakes: DEFAULT_HANDSHAKES,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
         }
     }
 
@@ -530,9 +663,7 @@ impl CentralServer {
     /// and pushes what changed. Returns the names of the policies with a
     /// new version.
     pub fn refresh(&self) -> Vec<String> {
-        let changed = self.state.read_folder();
-        self.state.push(&changed);
-        changed
+        self.state.publish()
     }
 
     /// What it knows of each connection: those open, and the last
@@ -544,11 +675,16 @@ impl CentralServer {
             .collect()
     }
 
-    /// Stops listening and reading the folder, and closes the connections
-    /// that listen. A connection in the middle of a request ends after it.
+    /// Stops listening, releasing the port, and reading the folder. The
+    /// connections that listen
+    /// are closed; the others are closed when their next request arrives,
+    /// unanswered, or when their wait for it ends (the listener's
+    /// [`timeout`](ListenerConfig::timeout)). It does not wait for them.
     pub fn stop(&mut self) {
         self.state.stopped.store(true, Ordering::SeqCst);
-        self.listener.close();
+        if let Some(listener) = &self.listener {
+            listener.close();
+        }
         drop(self.stop.take());
         for entry in lock(&self.state.clients).iter_mut() {
             entry.orders = None;
@@ -556,6 +692,8 @@ impl CentralServer {
         for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
+        // The threads that accepted are done: the last holder.
+        drop(self.listener.take());
     }
 }
 
@@ -565,17 +703,45 @@ impl Drop for CentralServer {
     }
 }
 
+/// One of the threads that accept connections: each makes one TLS
+/// handshake at a time.
 fn accept(state: &Arc<State>, listener: &Listener) {
+    // After an error other than "nobody connected" (out of open files,
+    // say), a pause that grows, and one line in the log per run of them.
+    let mut pause = Duration::from_millis(100);
+    let mut failing = 0u64;
     loop {
+        if state.open.load(Ordering::SeqCst) >= state.max_connections {
+            if listener.is_closed() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        }
         let connection = match listener.accept() {
             Ok(connection) => connection,
             Err(error) if listener::is_accept_timeout(&error) => continue,
             Err(transport::Error::ListenerClosed) => break,
+            Err(transport::Error::Handshake(why)) => {
+                log::debug!(target: LOG_TARGET, "a client was not accepted: {why}");
+                continue;
+            }
             Err(error) => {
-                log::warn!(target: LOG_TARGET, "a connection was not accepted: {error}");
+                if failing == 0 {
+                    log::warn!(target: LOG_TARGET, "connections cannot be accepted: {error}; trying again");
+                }
+                failing += 1;
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_secs(1));
                 continue;
             }
         };
+        if failing > 0 {
+            log::info!(target: LOG_TARGET, "connections are accepted again, after {failing} failures");
+            failing = 0;
+            pause = Duration::from_millis(100);
+        }
+        state.open.fetch_add(1, Ordering::SeqCst);
         let number = state.accepted.fetch_add(1, Ordering::SeqCst) + 1;
         let report = ClientReport {
             number,
@@ -590,19 +756,22 @@ fn accept(state: &Arc<State>, listener: &Listener) {
             report,
             orders: None,
         });
-        let state = Arc::clone(state);
+        let serving = Arc::clone(state);
         let spawned = std::thread::Builder::new()
             .name(format!("kmipkit-agility-central-{number}"))
             .spawn(move || {
-                if std::panic::catch_unwind(AssertUnwindSafe(|| serve(&state, number, connection)))
-                    .is_err()
+                if std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    serve(&serving, number, connection);
+                }))
+                .is_err()
                 {
                     log::error!(target: LOG_TARGET, "connection {number}: serving it panicked; it is closed");
                 }
-                state.ended(number);
+                serving.ended(number);
             });
         if let Err(error) = spawned {
-            log::error!(target: LOG_TARGET, "connection {number}: no thread for it: {error}");
+            log::error!(target: LOG_TARGET, "connection {number}: no thread for it: {error}; closed");
+            state.ended(number);
         }
     }
 }
@@ -639,6 +808,9 @@ fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
                 return;
             }
         };
+        if state.stopped.load(Ordering::SeqCst) {
+            return;
+        }
         let (reply, handed) = respond(state, &request, &limits);
         if let Err(error) = connection.reply(&reply) {
             log::debug!(target: LOG_TARGET, "connection {number}: {error}");
@@ -648,14 +820,22 @@ fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
             break version;
         }
     };
-    if state.stopped.load(Ordering::SeqCst) {
-        return;
-    }
     let (orders, received) = mpsc::channel();
-    state.update(number, |entry| {
-        entry.report.listening = true;
-        entry.orders = Some(orders);
-    });
+    {
+        // Checked under the lock `stop` takes to drop every sender: either
+        // this sees the server stopped, or `stop` drops this sender.
+        let mut clients = lock(&state.clients);
+        if state.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Some(entry) = clients
+            .iter_mut()
+            .find(|entry| entry.report.number == number)
+        {
+            entry.report.listening = true;
+            entry.orders = Some(orders);
+        }
+    }
     log::info!(target: LOG_TARGET, "connection {number}: the client listens; policies are pushed to it");
     push(
         state,
@@ -684,24 +864,32 @@ impl Transport for Reversed {
 
 /// Sends every version in force, then each new one, and asks whether the
 /// client is there when there is nothing to send, until the connection is
-/// lost or the server stops.
+/// lost or the server stops. A version the program did not follow is sent
+/// again at each question: it may follow it since (a program makes its
+/// store before it asks it for policies).
 fn push(state: &State, number: u64, mut client: Client, orders: &Receiver<Order>) {
-    let mut sent: HashMap<String, String> = HashMap::new();
+    let mut sent = Sent::default();
     let mut names: Vec<String> = lock(&state.policies).keys().cloned().collect();
     names.sort();
     for name in names {
-        if !send(state, number, &mut client, &mut sent, &name) {
+        if !send(state, number, &mut client, &mut sent, &name, false) {
             return;
         }
     }
     loop {
         match orders.recv_timeout(state.ping) {
             Ok(Order::Push(name)) => {
-                if !send(state, number, &mut client, &mut sent, &name) {
+                if !send(state, number, &mut client, &mut sent, &name, false) {
                     return;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
+                let again: Vec<String> = sent.not_followed.iter().cloned().collect();
+                for name in again {
+                    if !send(state, number, &mut client, &mut sent, &name, true) {
+                        return;
+                    }
+                }
                 let query = QueryRequest {
                     query_functions: vec![QueryFunction::QueryOperations.into()],
                     ..Default::default()
@@ -717,22 +905,34 @@ fn push(state: &State, number: u64, mut client: Client, orders: &Receiver<Order>
     }
 }
 
-/// Sends the version in force of `name`, unless it was sent already, and
-/// keeps the answer. Whether the connection is still usable.
+/// What was sent on a connection.
+#[derive(Default)]
+struct Sent {
+    /// The version last sent of each policy.
+    versions: HashMap<String, String>,
+    /// The policies the program answered it does not follow.
+    not_followed: std::collections::BTreeSet<String>,
+}
+
+/// Sends the version in force of `name`, unless it was sent already (or
+/// `again`), and keeps the answer. Whether the connection is still usable.
 fn send(
     state: &State,
     number: u64,
     client: &mut Client,
-    sent: &mut HashMap<String, String>,
+    sent: &mut Sent,
     name: &str,
+    again: bool,
 ) -> bool {
     let Some(published) = lock(&state.policies).get(name).cloned() else {
+        sent.not_followed.remove(name);
         return true;
     };
-    let replaced = sent.get(name).cloned();
-    if replaced.as_deref() == Some(published.id.as_str()) {
+    let replaced = sent.versions.get(name).cloned();
+    if !again && replaced.as_deref() == Some(published.id.as_str()) {
         return true;
     }
+    let replaced = replaced.filter(|replaced| *replaced != published.id);
     let put = PutRequest {
         unique_identifier: published.id.clone().into(),
         put_function: if replaced.is_some() {
@@ -766,10 +966,16 @@ fn send(
             log::debug!(target: LOG_TARGET, "connection {number}: policy {name:?}: not followed there")
         }
         Answer::Refused(why) | Answer::Failed(why) => {
-            log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: {why}", published.id)
+            // The client's words, quoted: they may hold anything.
+            log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: {why:?}", published.id)
         }
     }
-    sent.insert(name.to_string(), published.id.clone());
+    if matches!(answer, Answer::NotFollowed(_)) {
+        sent.not_followed.insert(name.to_string());
+    } else {
+        sent.not_followed.remove(name);
+    }
+    sent.versions.insert(name.to_string(), published.id.clone());
     let delivery = Delivery {
         policy: name.to_string(),
         object: published.id,
@@ -793,18 +999,28 @@ fn respond(state: &State, request: &[u8], limits: &Limits) -> (Vec<u8>, Option<V
     let response = match message {
         Ok(message) => {
             let version = message.header.version;
-            let items = message
-                .batch_items
-                .iter()
-                .map(|item| {
-                    let mut response = match answer(state, item, version, &mut handed) {
-                        Ok(payload) => ResponseBatchItem::success(item.operation, payload),
-                        Err((reason, why)) => failure(Some(item.operation), reason, why),
-                    };
-                    response.unique_batch_item_id = item.unique_batch_item_id.clone();
-                    response
-                })
-                .collect();
+            // Unless told to go on, a failure stops the batch: the items
+            // after it are not done (Batch Error Continuation Option).
+            let go_on = message
+                .header
+                .batch_error_continuation_option
+                .and_then(|option| option.known())
+                == Some(BatchErrorContinuationOption::Continue);
+            let mut placeholder = None;
+            let mut items = Vec::new();
+            for item in &message.batch_items {
+                let answered = answer(state, item, version, &mut handed, &mut placeholder);
+                let failed = answered.is_err();
+                let mut response = match answered {
+                    Ok(payload) => ResponseBatchItem::success(item.operation, payload),
+                    Err((reason, why)) => failure(Some(item.operation), reason, why),
+                };
+                response.unique_batch_item_id = item.unique_batch_item_id.clone();
+                items.push(response);
+                if failed && !go_on {
+                    break;
+                }
+            }
             ResponseMessage {
                 header: ResponseHeader::new(version, now()),
                 batch_items: items,
@@ -858,6 +1074,7 @@ fn answer(
     item: &RequestBatchItem,
     version: Version,
     handed: &mut Option<Version>,
+    placeholder: &mut Option<String>,
 ) -> Answered {
     let fields = item.payload.as_slice();
     let invalid =
@@ -880,11 +1097,24 @@ fn answer(
             .map_err(written)
         }
         Some(Operation::Query) => {
-            QueryRequest::decode(fields, version).map_err(invalid)?;
+            let asked = QueryRequest::decode(fields, version)
+                .map_err(invalid)?
+                .query_functions;
+            let asks =
+                |function: QueryFunction| asked.iter().any(|asked| asked.known() == Some(function));
             QueryResponse {
-                operations: OPERATIONS.into_iter().map(Into::into).collect(),
-                object_types: vec![ObjectType::OpaqueObject.into()],
-                vendor_identification: Some("KMIPKit central server of policies".into()),
+                operations: if asks(QueryFunction::QueryOperations) {
+                    OPERATIONS.into_iter().map(Into::into).collect()
+                } else {
+                    Vec::new()
+                },
+                object_types: if asks(QueryFunction::QueryObjects) {
+                    vec![ObjectType::OpaqueObject.into()]
+                } else {
+                    Vec::new()
+                },
+                vendor_identification: asks(QueryFunction::QueryServerInformation)
+                    .then(|| "KMIPKit central server of policies".to_string()),
                 ..Default::default()
             }
             .encode(version)
@@ -893,6 +1123,9 @@ fn answer(
         Some(Operation::Locate) => {
             let request = LocateRequest::decode(fields, version).map_err(invalid)?;
             let found = locate(state, &request);
+            if let Some(first) = found.first() {
+                *placeholder = Some(first.clone());
+            }
             let located = i32::try_from(found.len()).unwrap_or(i32::MAX);
             let offset = request
                 .offset_items
@@ -915,7 +1148,7 @@ fn answer(
         }
         Some(Operation::GetAttributes) => {
             let request = GetAttributesRequest::decode(fields, version).map_err(invalid)?;
-            let published = find(state, request.unique_identifier.as_ref())?;
+            let published = find(state, request.unique_identifier.as_ref(), placeholder)?;
             let attributes = published
                 .attributes()
                 .into_iter()
@@ -940,7 +1173,13 @@ fn answer(
         }
         Some(Operation::Get) => {
             let request = GetRequest::decode(fields, version).map_err(invalid)?;
-            let published = find(state, request.unique_identifier.as_ref())?;
+            if request.key_wrapping_specification.is_some() {
+                return Err((
+                    ResultReason::FeatureNotSupported,
+                    "a policy is given as it is, not wrapped".to_string(),
+                ));
+            }
+            let published = find(state, request.unique_identifier.as_ref(), placeholder)?;
             GetResponse {
                 object_type: ObjectType::OpaqueObject.into(),
                 unique_identifier: published.id.clone().into(),
@@ -958,6 +1197,8 @@ fn answer(
             let request = SetEndpointRoleRequest::decode(fields, version).map_err(invalid)?;
             match request.endpoint_role.known() {
                 Some(EndpointRole::Server) => *handed = Some(version),
+                // The roles are as they were: nothing to swap back. The
+                // reading of the core's s2c, whose clients ask this way.
                 Some(EndpointRole::Client) => {}
                 _ => {
                     return Err((
@@ -1007,21 +1248,48 @@ fn locate(state: &State, request: &LocateRequest) -> Vec<String> {
     found
 }
 
-/// The version in force whose *Unique Identifier* is `id`.
+/// The version whose *Unique Identifier* is `id` (or, without one, the
+/// *ID Placeholder* of the batch): one in force, or one replaced lately.
 fn find(
     state: &State,
     id: Option<&kmipkit::protocol::Identifier>,
+    placeholder: &Option<String>,
 ) -> Result<Published, (ResultReason, String)> {
-    let id = id.map(ToString::to_string).ok_or((
-        ResultReason::ItemNotFound,
-        "no Unique Identifier".to_string(),
-    ))?;
-    lock(&state.policies)
+    use kmipkit::protocol::Identifier;
+    let id = match id {
+        Some(Identifier::Id(id) | Identifier::Reference(id)) => id.clone(),
+        // KMIP 3.0: the object by its Name, the version in force.
+        Some(Identifier::Name(name)) => lock(&state.policies)
+            .get(name)
+            .map(|published| published.id.clone())
+            .ok_or((
+                ResultReason::ItemNotFound,
+                format!("no policy is named {name:?}"),
+            ))?,
+        None | Some(Identifier::Placeholder(_)) => placeholder.clone().ok_or((
+            ResultReason::ItemNotFound,
+            "no Unique Identifier, and no ID Placeholder".to_string(),
+        ))?,
+        Some(other) => {
+            return Err((
+                ResultReason::ItemNotFound,
+                format!("{other} names no object here"),
+            ));
+        }
+    };
+    let in_force = lock(&state.policies)
         .values()
         .find(|published| published.id == id)
-        .cloned()
+        .cloned();
+    in_force
+        .or_else(|| {
+            lock(&state.retired)
+                .iter()
+                .find(|published| published.id == id)
+                .cloned()
+        })
         .ok_or((
             ResultReason::ItemNotFound,
-            format!("{id} is not a version in force"),
+            format!("{id} is not a version given here"),
         ))
 }

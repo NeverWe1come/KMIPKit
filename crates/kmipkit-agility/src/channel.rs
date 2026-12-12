@@ -18,6 +18,10 @@ use crate::LOG_TARGET;
 use crate::store::{Connect, Pushed, Shared, kept_fingerprint, value_fingerprint};
 use crate::yaml::MAX_BYTES;
 
+/// How long a connection must have lasted for the next wait to start again
+/// from the shortest.
+const HELD: Duration = Duration::from_secs(60);
+
 /// Starts the thread that keeps the connection open, opening it again
 /// after a wait between `shortest` and `longest` when it is lost. Dropping
 /// the sender returned stops it between connections; while connected, it
@@ -38,11 +42,14 @@ pub(crate) fn start(
                     served: false,
                     closed: false,
                 };
+                let opened = std::time::Instant::now();
                 listen(&connect, &mut channel);
                 if channel.closed {
                     break;
                 }
-                if channel.served {
+                // Only a connection that held: one the server closes as
+                // soon as it is open is opened again less and less often.
+                if channel.served && opened.elapsed() >= HELD {
                     wait = shortest;
                 }
                 if let Ok(()) | Err(RecvTimeoutError::Disconnected) =

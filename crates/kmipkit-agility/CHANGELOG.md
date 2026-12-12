@@ -45,7 +45,11 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   store that reads from it and listens, opening a lost connection again
   after a wait that grows (`StoreBuilder::reconnect_between`). A
   `Source::kmip` whose connection the server closed while idle opens it
-  again at once.
+  again at once. The server makes TLS handshakes on threads of their own
+  (`CentralBuilder::handshakes`), keeps at most
+  `CentralBuilder::max_connections` open, answers batches with the *ID
+  Placeholder* and stops them at a failure, and still gives the versions
+  replaced lately to *Get*.
 - Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
   (Ed25519, Ed448, ML-DSA or SLH-DSA), `Policy::from_signed_yaml`, and
   `SigningKey::sign` for whoever signs. The signature is the policy's last

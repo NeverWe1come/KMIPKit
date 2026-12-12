@@ -141,6 +141,8 @@ fn each_new_version_is_pushed_and_put_in_force() {
     assert!(guard_refuses_rc4(&guard));
     let (client, answer) = eventually("the answer", || answered(&server, &id));
     assert_eq!(answer, Answer::Applied);
+    // The version pushed is the one a refresh reads: nothing new.
+    assert!(store.refresh().is_empty());
     assert!(client.identity.contains("CN=client"), "{}", client.identity);
     assert!(client.connected);
 }
@@ -297,4 +299,121 @@ fn a_dropped_store_closes_its_connection() {
     // And no other is opened.
     std::thread::sleep(Duration::from_millis(500));
     assert!(server.clients().iter().all(|client| !client.connected));
+}
+
+/// A client of the server, as a program's.
+fn client_of(certificates: &Certificates, server: &CentralServer) -> Client {
+    Client::builder("localhost")
+        .port(server.local_addr().port())
+        .tls(certificates.config())
+        .connect()
+        .unwrap()
+}
+
+#[test]
+fn a_policy_followed_after_the_store_was_made_is_sent_again() {
+    let certificates = Certificates::new();
+    let folder = folder("followed-later");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let version = version_of(&server, "payments");
+    // The store listens before the program asks it for the policy.
+    let store = store(&certificates, &server).build();
+    let (_, answer) = eventually("the first answer", || answered(&server, &version));
+    assert!(matches!(answer, Answer::NotFollowed(_)), "{answer:?}");
+    let _guard = store
+        .guard("payments", kmipkit_agility::Mode::Enforce)
+        .unwrap();
+    eventually("the version sent again, now followed", || {
+        answered(&server, &version).filter(|(_, answer)| *answer == Answer::Applied)
+    });
+}
+
+#[test]
+fn a_version_just_replaced_is_still_read_and_batches_use_the_placeholder() {
+    use kmipkit::protocol::Identifier;
+    use kmipkit::protocol::objects::ManagedObject;
+    let certificates = Certificates::new();
+    let folder = folder("replaced");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let mut client = client_of(&certificates, &server);
+    let located = client
+        .locate()
+        .name("payments")
+        .send()
+        .unwrap()
+        .unique_identifiers;
+    assert_eq!(located.len(), 1);
+    write(&folder, "payments", &policy("payments", "DES, RC4", "AES"));
+    server.refresh();
+    // Located before the new version, read after it.
+    let old = client.get(located[0].clone()).send().unwrap();
+    assert!(matches!(old.object, ManagedObject::OpaqueObject(_)));
+
+    // Locate, then Get of what it found, in one message.
+    let locate = client.locate().name("payments").into_request();
+    let get = client.get(Identifier::placeholder()).into_request();
+    let mut batch = client.batch();
+    let _ = batch.add(&locate).unwrap();
+    let got = batch.add(&get).unwrap();
+    let results = batch.send().unwrap();
+    assert_eq!(
+        results.get(&got).unwrap().unique_identifier.to_string(),
+        version_of(&server, "payments")
+    );
+
+    // A failure stops the batch, unless told to go on.
+    let missing = client.get("no-such-version").into_request();
+    let mut batch = client.batch();
+    let _ = batch.add(&missing).unwrap();
+    let after = batch.add(&locate).unwrap();
+    assert!(matches!(
+        batch.send().unwrap().get(&after),
+        Err(kmipkit::Error::NotPerformed)
+    ));
+}
+
+#[test]
+fn stopping_ends_the_connections_that_read_too() {
+    let certificates = Certificates::new();
+    let folder = folder("stopped");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let mut server = server(&certificates, &folder);
+    let config = certificates.config();
+    let port = server.local_addr().port();
+    let store = Store::builder(Source::kmip(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(config.clone())
+            .connect()
+    }))
+    .build();
+    let _guard = store
+        .guard("payments", kmipkit_agility::Mode::Enforce)
+        .unwrap();
+    server.stop();
+    let changes = store.refresh();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].kind, ChangeKind::Unavailable);
+}
+
+#[test]
+fn what_is_not_a_file_is_left_out() {
+    let certificates = Certificates::new();
+    let folder = folder("not-files");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    std::fs::create_dir(folder.join("billing.yaml")).unwrap();
+    #[cfg(unix)]
+    {
+        let made = std::process::Command::new("mkfifo")
+            .arg(folder.join("pipe.yaml"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+    // A pipe read would block for ever: it is not read.
+    let server = server(&certificates, &folder);
+    assert_eq!(server.policies().len(), 1);
+    assert!(server.refresh().is_empty());
 }

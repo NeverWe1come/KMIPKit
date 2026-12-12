@@ -81,8 +81,8 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
 pub use central::{
-    Answer, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY, DEFAULT_PING, Delivery,
-    ENDED_KEPT, POLICY_DATA_TYPE,
+    Answer, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY, DEFAULT_HANDSHAKES,
+    DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, Delivery, ENDED_KEPT, POLICY_DATA_TYPE,
 };
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};

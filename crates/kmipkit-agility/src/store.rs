@@ -144,13 +144,14 @@ impl Source {
                 let mut slot = client
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let reused = slot.is_some();
                 if slot.is_none() {
                     *slot = Some(Box::new(
                         connect().map_err(|error| format!("cannot connect: {error}"))?,
                     ));
                 }
                 let mut result = from_kmip(slot.as_mut().expect("just set"), name, held);
-                if let Err((_, true)) = &result {
+                if reused && let Err((_, true)) = &result {
                     // Servers close connections left idle: once more, on a
                     // new one, before saying the policy cannot be had.
                     *slot = None;
@@ -182,9 +183,9 @@ enum Fetched {
 /// connection is worth dropping.
 fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched, (String, bool)> {
     let failed = |what: &str, error: Error| {
-        // Anything but the server's own answer may have left the
-        // connection unusable.
-        let broken = !matches!(error, Error::Server { .. });
+        // Anything but an answer, the server's or the program's hook, may
+        // have left the connection unusable.
+        let broken = !matches!(error, Error::Server { .. } | Error::Refused(_));
         (format!("{what}: {error}"), broken)
     };
     let found = client
@@ -477,6 +478,15 @@ impl Shared {
                 )));
             };
             if fingerprint == policy.fingerprint {
+                // In force already; and it can be had, if it could not.
+                let back = policy.set_available().then(|| Change {
+                    policy: policy.name.clone(),
+                    kind: ChangeKind::Available,
+                    message: "unchanged".into(),
+                });
+                drop(followed);
+                drop(reading);
+                self.tell(&back.into_iter().collect::<Vec<_>>());
                 return Ok(());
             }
             if let Some((rejected, why)) = &policy.rejected
