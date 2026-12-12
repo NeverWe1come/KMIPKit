@@ -41,9 +41,17 @@ package with lines under *Unreleased* in its `CHANGELOG.md`.
 4. **The run**, read-only, from the root of the repository:
 
    ```bash
-   agy -p --model gemini-4-neon-xhigh --mode plan --sandbox --print-timeout 0 \
-       "$(cat ~/.cache/kmipkit-plans/review-prompt.md)" > ~/.cache/kmipkit-plans/review.md
+   git diff <range> -- crates bindings > target/review.diff
+   agy --model gemini-4-neon-xhigh --mode plan --sandbox --print-timeout 0 \
+       -p="$(cat ~/.cache/kmipkit-plans/review-prompt.md)" > ~/.cache/kmipkit-plans/review.md
    ```
+
+   The prompt is attached to `-p` (`-p=...`): `agy` takes the next word as
+   the prompt otherwise. Without a terminal it cannot ask leave to run a
+   command, so it cannot run `git diff` itself: the diff is written to
+   `target/review.diff` first and the prompt says to read it and run
+   nothing. If the account's quota is used up, `agy2` is the second
+   account, with the same model; if both are, say so and wait for Víctor.
 
    It can take a long time: run it in the background and wait for it.
    Afterwards `git status` must show nothing it changed.

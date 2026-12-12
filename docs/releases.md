@@ -456,18 +456,18 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-11, after the third release (0.3.0 of the
-first five packages, run
-[48734909338](https://github.com/NeverWe1come/KMIPKit/actions/runs/48734909338),
-and 0.1.0 of the probe on GitHub, run
-[48736262356](https://github.com/NeverWe1come/KMIPKit/actions/runs/48736262356)):
+As last checked, on 2026-12-12, after the fourth release (0.4.0 of the
+first five packages and 0.2.0 of the probe, run
+[48992733955](https://github.com/NeverWe1come/KMIPKit/actions/runs/48992733955),
+and its crates to crates.io, run
+[48996692511](https://github.com/NeverWe1come/KMIPKit/actions/runs/48996692511)):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published, with a token that was deleted and revoked on 2026-12-11; `kmipkit-probe` 0.1.0 published by hand that day; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`), set up that day and not used by a release yet. | Nothing. |
-| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published (each a sdist and five wheels). | Nothing. |
-| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0, 0.2.0 and 0.3.0 uploaded and validated, published by Central. | Nothing. |
-| Go | Nothing is needed; proxy.golang.org serves `v0.1.0`, `v0.2.0` and `v0.3.0`. | |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | Nothing. |
+| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | Nothing. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
+| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
 The release tags of the six packages, `probe-v*` included since 2026-12-11,
 are protected: none can be moved or deleted
