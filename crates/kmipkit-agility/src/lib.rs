@@ -73,7 +73,9 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
-pub use store::{Change, ChangeKind, Source, Store, StoreBuilder, StoreError, WhenUnavailable};
+pub use store::{
+    Change, ChangeKind, SHORTEST_INTERVAL, Source, Store, StoreBuilder, StoreError, WhenUnavailable,
+};
 pub use yaml::Problem;
 
 /// The target of the layer's log lines (the `log` facade): refusals and
@@ -190,9 +192,14 @@ impl Guard {
     /// A guard that applies `policy` as `mode` says. The mode is not
     /// defaulted: a program that adds the layer says what it is for.
     pub fn new(policy: Policy, mode: Mode) -> Guard {
+        Guard::with_shared_policy(Arc::new(policy), mode)
+    }
+
+    /// A guard of a policy shared with others, as a [`Store`] makes.
+    pub(crate) fn with_shared_policy(policy: Arc<Policy>, mode: Mode) -> Guard {
         Guard {
             state: Arc::new(RwLock::new(State {
-                policy: Arc::new(policy),
+                policy,
                 mode,
                 listener: None,
                 unavailable: None,
@@ -239,9 +246,20 @@ impl Guard {
     /// of a [`Store`] gets the policy from the store, which sets it again
     /// at its next change.
     pub fn set_policy(&self, policy: Policy) {
+        self.set_shared_policy(Arc::new(policy));
+    }
+
+    /// Puts a policy shared with other guards in force.
+    pub(crate) fn set_shared_policy(&self, policy: Arc<Policy>) {
         let mut state = self.write();
-        state.policy = Arc::new(policy);
+        state.policy = policy;
         state.unavailable = None;
+    }
+
+    /// Whether anything but the store holds this guard: a clone, or the
+    /// hook of a client.
+    pub(crate) fn in_use(&self) -> bool {
+        Arc::strong_count(&self.state) > 1
     }
 
     /// Refuses every request, for `why`, until a policy is set.
@@ -454,10 +472,14 @@ fn log_finding(finding: &Finding) {
     } else {
         " (not enforced)"
     };
-    let line = format!(
-        "policy {:?}, rule {:?}: {}{applied}",
-        finding.policy, finding.rule, finding.message
-    );
+    let line = if finding.rule.is_empty() {
+        format!("policy {:?}: {}{applied}", finding.policy, finding.message)
+    } else {
+        format!(
+            "policy {:?}, rule {:?}: {}{applied}",
+            finding.policy, finding.rule, finding.message
+        )
+    };
     match finding.kind {
         FindingKind::Refused | FindingKind::Warned | FindingKind::Unavailable => {
             log::warn!(target: LOG_TARGET, "{line}")

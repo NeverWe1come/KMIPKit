@@ -247,8 +247,20 @@ impl Policy {
     /// always applied, so no rule of this policy can lower them; then this
     /// policy's own. The floor's recipes are not used. Its rules keep their
     /// names with `floor/` before them. Fails if a recipe of this policy
-    /// breaks a rule of the floor.
+    /// breaks a rule of the floor, or if a rule of this policy has a name
+    /// that starts with `floor/`.
     pub fn under(&self, floor: &Policy) -> Result<Policy, Problem> {
+        if let Some(rule) = self.rules.iter().find(|rule| rule.id.starts_with("floor/")) {
+            return Err(Problem {
+                line: 0,
+                column: 0,
+                key: "rules".into(),
+                message: format!(
+                    "the rule {:?}: names that start with \"floor/\" are the floor's",
+                    rule.id
+                ),
+            });
+        }
         let mut rules: Vec<Rule> = floor
             .rules
             .iter()

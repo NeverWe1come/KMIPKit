@@ -384,22 +384,25 @@ each new version in force in the guards it gives
 | `Source::folder(path)` | The policy `name` is the file `name.yaml` in the folder. |
 | `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. |
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
-| `.every(interval)` | Refreshes every `interval` on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
+| `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
 | `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
-| `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode. |
+| `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
 | `store.refresh()` | Reads again every policy a guard follows, and returns the `Change`s: what changed, not what did not. |
-| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` (`ChangeKind::Applied`, `Invalid`, `Unavailable` or `Available`) and `message`. On the thread that refreshes, with no lock of the store held. |
+| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` (`ChangeKind::Applied`, `Invalid`, `Unavailable` or `Available`) and `message`. On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
 
-Dropping the store stops its thread; its guards keep the policy they have.
+Dropping the store stops its thread, once a refresh in progress ends; its
+guards keep the policy they have. The client `Source::kmip` makes must not
+have the store's guards as its hook.
 What the store does is logged under `kmipkit::agility` too: versions
 applied and policies available again at `info`, invalid versions and
 policies unavailable at `warn`.
 
 ### From a folder, while the program runs
 
-The policy is a file; a new version is in force within the interval, and a
-version with a mistake is reported while the previous one stays:
+The policy is a file; a new version, written to another file and renamed
+over it, is in force within the interval, and a version with a mistake is
+reported while the previous one stays:
 
 ```bash
 cargo run -p kmipkit-agility --example policy_store
@@ -457,8 +460,7 @@ fn main() -> ExitCode {
 
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(folder)?;
-    let file = folder.join("payments.yaml");
-    std::fs::write(&file, PAYMENTS)?;
+    replace(folder, PAYMENTS)?;
 
     // 1. A store that checks the folder every 100 milliseconds, on a
     //    thread of its own, and a guard that follows the policy "payments".
@@ -477,9 +479,9 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
     // 2. A new version, which also refuses ChaCha20: in force within 100
     //    milliseconds, and the program has not changed.
-    std::fs::write(
-        &file,
-        PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]"),
+    replace(
+        folder,
+        &PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]"),
     )?;
     wait(&changes)?;
     match client
@@ -496,13 +498,22 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 3. A version with a mistake: reported, and the previous one stays.
-    std::fs::write(
-        &file,
-        PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, Rc4]"),
+    replace(
+        folder,
+        &PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, Rc4]"),
     )?;
     wait(&changes)?;
     make(&guard, &mut client)?;
     Ok(())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one, so that the store never
+/// reads a version half written.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
 }
 
 /// Makes a key as the recipe "payments-dek" of the version in force says,
@@ -536,9 +547,10 @@ fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
 
 The policy is an *Opaque Object* on the server, here the KMS the keys are
 made in. The program registers it, as whoever administers the policies
-would, and replaces it with a new object of the same name; the store
-refreshes when the program says. Before an object is removed, its *Name* is
-read back, so that nothing of someone else's is removed:
+would, and replaces it: the old object removed, then a new one of the same
+name added, since names are unique on a server. The store refreshes when
+the program says. Before an object is removed, its *Name* is read back, so
+that nothing of someone else's is removed:
 
 ```bash
 cargo run -p kmipkit-agility --example policy_from_kmip
@@ -637,13 +649,14 @@ fn example(
     );
     common::retire(&mut client, &key.unique_identifier);
 
-    // 2. The new version, which also refuses ChaCha20: a new object of the
-    //    same name, then the old one removed. Until it is, two objects have
-    //    the name, and a refresh keeps the version in force.
+    // 2. The new version, which also refuses ChaCha20. Names are unique on
+    //    a server, so the old object is removed first, then the new one
+    //    added. A refresh in between finds no policy, and keeps the version
+    //    in force (or refuses, with WhenUnavailable::Refuse) until the next.
     let second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-    kept.push(publish(admin, name, &second)?);
     retire_policy(admin, &v1, name);
     kept.retain(|id| *id != v1);
+    kept.push(publish(admin, name, &second)?);
     for change in store.refresh() {
         println!("the store says of the policy: {:?}", change.kind);
     }

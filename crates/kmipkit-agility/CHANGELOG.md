@@ -34,7 +34,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   in force in the guards it gives (`Store::guard`); a local floor no policy
   can lower (`StoreBuilder::floor`, `Policy::under`); what to do when a
   policy cannot be had (`WhenUnavailable`, `FindingKind::Unavailable`); and
-  what it did, logged and given to `Store::on_change` as a `Change`.
+  what it did, logged and given to `Store::on_change` as a `Change` (a
+  listener that panics is logged, and the store goes on).
 - `Guard::create_key`, and `Guard::create_key_async` with the feature
   `tokio`: a key, or a key pair, made as a recipe says; the public key of a
   pair is named with `PUBLIC_SUFFIX` after the name given.

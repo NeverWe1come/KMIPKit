@@ -50,8 +50,12 @@ fn folder(test: &str) -> PathBuf {
     folder
 }
 
+/// Writes the policy as a program should: a file of its own, then renamed,
+/// so that a refresh never reads half of it.
 fn write(folder: &Path, name: &str, text: &str) {
-    std::fs::write(folder.join(format!("{name}.yaml")), text).unwrap();
+    let temporary = folder.join(format!(".{name}.yaml.new"));
+    std::fs::write(&temporary, text).unwrap();
+    std::fs::rename(temporary, folder.join(format!("{name}.yaml"))).unwrap();
 }
 
 /// A Create of a key of `algorithm`.
@@ -316,6 +320,16 @@ fn a_policy_from_a_kmip_server_is_an_opaque_object_found_by_name() {
     assert!(refused(&guard, CryptographicAlgorithm::TripleDes));
     assert_eq!(kinds(&store), []);
 
+    // The same text in another object: a new fingerprint, not a new version.
+    admin.destroy(&second).send().unwrap();
+    let second = admin
+        .register(opaque(&policy("DES, 3DES")))
+        .name("payments")
+        .send()
+        .unwrap()
+        .unique_identifier;
+    assert_eq!(kinds(&store), []);
+
     admin.destroy(&second).send().unwrap();
     let changes = store.refresh();
     assert!(
@@ -323,4 +337,156 @@ fn a_policy_from_a_kmip_server_is_an_opaque_object_found_by_name() {
         "{}",
         changes[0].message
     );
+}
+
+#[test]
+fn a_listener_that_panics_stops_nothing() {
+    let folder = folder("panics");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder))
+        .every(Duration::from_millis(20))
+        .build();
+    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    store.on_change(|_| panic!("a listener with a bug"));
+    write(&folder, "payments", &policy("Des"));
+    std::thread::sleep(Duration::from_millis(200));
+    write(&folder, "payments", &policy("DES, 3DES"));
+    let applied = (0..250).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        refused(&guard, CryptographicAlgorithm::TripleDes)
+    });
+    assert!(applied, "the thread stopped refreshing");
+}
+
+#[test]
+fn coming_back_with_a_rejected_version_is_reported() {
+    let folder = folder("back-rejected");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder))
+        .when_unavailable(WhenUnavailable::Refuse)
+        .build();
+    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    write(&folder, "payments", &policy("Des"));
+    assert_eq!(kinds(&store), [ChangeKind::Invalid]);
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    assert_eq!(kinds(&store), [ChangeKind::Unavailable]);
+    write(&folder, "payments", &policy("Des"));
+    assert_eq!(kinds(&store), [ChangeKind::Available]);
+    assert!(!refused(&guard, CryptographicAlgorithm::Aes));
+    assert!(refused(&guard, CryptographicAlgorithm::Des));
+}
+
+#[test]
+fn an_invalid_version_is_reported_again_after_the_good_one_came_back() {
+    let folder = folder("again");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder)).build();
+    let _guard = store.guard("payments", Mode::Enforce).unwrap();
+    write(&folder, "payments", &policy("Des"));
+    assert_eq!(kinds(&store), [ChangeKind::Invalid]);
+    write(&folder, "payments", &policy("DES"));
+    assert_eq!(kinds(&store), []);
+    write(&folder, "payments", &policy("Des"));
+    assert_eq!(kinds(&store), [ChangeKind::Invalid]);
+}
+
+#[test]
+fn a_new_guard_has_the_version_in_force_not_what_another_guard_was_set() {
+    let folder = folder("in-force");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder)).build();
+    let first = store.guard("payments", Mode::Enforce).unwrap();
+    first.set_policy(Policy::from_yaml("format: 1\nname: payments\n").unwrap());
+    assert!(!refused(&first, CryptographicAlgorithm::Des));
+    let second = store.guard("payments", Mode::Enforce).unwrap();
+    assert!(refused(&second, CryptographicAlgorithm::Des));
+    // Guards the program dropped are let go; the others still follow.
+    for _ in 0..100 {
+        drop(store.guard("payments", Mode::Enforce).unwrap());
+    }
+    write(&folder, "payments", &policy("DES, 3DES"));
+    assert_eq!(kinds(&store), [ChangeKind::Applied]);
+    assert!(refused(&first, CryptographicAlgorithm::TripleDes));
+    assert!(refused(&second, CryptographicAlgorithm::TripleDes));
+}
+
+#[test]
+fn without_a_policy_warn_mode_sends_and_reports_and_a_set_policy_lifts_the_refusal() {
+    let folder = folder("warn-unavailable");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder))
+        .when_unavailable(WhenUnavailable::Refuse)
+        .build();
+    let warned = store.guard("payments", Mode::Warn).unwrap();
+    let enforced = store.guard("payments", Mode::Enforce).unwrap();
+    let findings = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&findings);
+    warned.on_finding(move |finding| kept.lock().unwrap().push((finding.kind, finding.enforced)));
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    store.refresh();
+    assert_eq!(
+        warned.decide(&create(CryptographicAlgorithm::Aes)),
+        Verdict::Send
+    );
+    assert_eq!(
+        *findings.lock().unwrap(),
+        [(FindingKind::Unavailable, false)]
+    );
+    assert!(refused(&enforced, CryptographicAlgorithm::Aes));
+    enforced.set_policy(Policy::from_yaml(&policy("DES")).unwrap());
+    assert!(!refused(&enforced, CryptographicAlgorithm::Aes));
+}
+
+#[test]
+fn a_folder_holds_only_plain_names_and_small_texts() {
+    let folder = folder("limits");
+    let store = Store::builder(Source::folder(&folder)).build();
+    for name in [".payments", "a/b", "", "pay ments"] {
+        let error = store.guard(name, Mode::Enforce).unwrap_err();
+        assert!(
+            error.to_string().contains("not a policy name"),
+            "{name:?}: {error}"
+        );
+    }
+    std::fs::write(folder.join("big.yaml"), vec![b'#'; 256 * 1024 + 1]).unwrap();
+    let error = store.guard("big", Mode::Enforce).unwrap_err();
+    assert!(error.to_string().contains("over 262144 bytes"), "{error}");
+    std::fs::write(folder.join("binary.yaml"), [0xff, 0xfe, 0x00]).unwrap();
+    let error = store.guard("binary", Mode::Enforce).unwrap_err();
+    assert!(error.to_string().contains("not UTF-8"), "{error}");
+}
+
+#[test]
+fn a_policy_from_outside_cannot_pass_its_rules_off_as_the_floor() {
+    let folder = folder("floor-names");
+    let floor = Policy::from_yaml("format: 1\nname: floor\n").unwrap();
+    write(
+        &folder,
+        "payments",
+        "format: 1\nname: payments\nrules:\n  - rule: floor/no-des\n    field: Cryptographic Algorithm\n    deny: DES\n",
+    );
+    let store = Store::builder(Source::folder(&folder)).floor(floor).build();
+    let error = store.guard("payments", Mode::Enforce).unwrap_err();
+    assert!(error.to_string().contains("are the floor's"), "{error}");
+}
+
+#[test]
+fn a_store_dropped_by_its_own_listener_ends_quietly() {
+    let folder = folder("dropped");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder))
+        .every(Duration::from_millis(20))
+        .build();
+    let _guard = store.guard("payments", Mode::Enforce).unwrap();
+    let held = std::sync::Arc::new(std::sync::Mutex::new(Some(store)));
+    let (told, done) = mpsc::channel();
+    let inside = std::sync::Arc::clone(&held);
+    held.lock().unwrap().as_ref().unwrap().on_change(move |_| {
+        let store = inside.lock().unwrap().take();
+        drop(store);
+        let _ = told.send(());
+    });
+    write(&folder, "payments", &policy("DES, 3DES"));
+    done.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(held.lock().unwrap().is_none());
 }

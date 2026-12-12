@@ -2,6 +2,7 @@
 //! the background (decision 0036, point 4).
 
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::objects::ManagedObject;
-use kmipkit::spec::Tag;
+use kmipkit::spec::{ObjectType, Tag};
 use kmipkit::{Client, Error};
 
 use crate::policy::{Policy, PolicyError};
@@ -62,8 +63,9 @@ impl Source {
         })
     }
 
-    /// The policy `name`, unless its fingerprint is `held`: `Ok(None)` then.
-    fn fetch(&self, name: &str, held: Option<&str>) -> Result<Option<(String, String)>, String> {
+    /// The policy `name`: its fingerprint and, unless the fingerprint is
+    /// one of `held`, its text.
+    fn fetch(&self, name: &str, held: &[String]) -> Result<Fetched, String> {
         match &self.0 {
             Kind::Folder(folder) => {
                 // A name is a file in the folder, never a path out of it.
@@ -82,13 +84,16 @@ impl Source {
                 std::fs::File::open(&path)
                     .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
                     .map_err(|error| format!("{}: {error}", path.display()))?;
+                if bytes.len() > MAX_BYTES {
+                    return Err(format!("{}: over {MAX_BYTES} bytes", path.display()));
+                }
                 let fingerprint = hex(&openssl::sha::sha256(&bytes));
-                if held == Some(fingerprint.as_str()) {
-                    return Ok(None);
+                if held.contains(&fingerprint) {
+                    return Ok(Fetched::Held(fingerprint));
                 }
                 let text = String::from_utf8(bytes)
                     .map_err(|_| format!("{}: not UTF-8 text", path.display()))?;
-                Ok(Some((fingerprint, text)))
+                Ok(Fetched::New(fingerprint, text))
             }
             Kind::Kmip { connect, client } => {
                 let mut slot = client
@@ -113,13 +118,17 @@ impl Source {
     }
 }
 
+/// What a source gave of a policy.
+enum Fetched {
+    /// The fingerprint is one of those held: the text was not read in full.
+    Held(String),
+    /// Another fingerprint, and the text.
+    New(String, String),
+}
+
 /// The policy `name` from a KMIP server; the error says whether the
 /// connection is worth dropping.
-fn from_kmip(
-    client: &mut Client,
-    name: &str,
-    held: Option<&str>,
-) -> Result<Option<(String, String)>, (String, bool)> {
+fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched, (String, bool)> {
     let failed = |what: &str, error: Error| {
         // Anything but the server's own answer may have left the
         // connection unusable.
@@ -128,6 +137,7 @@ fn from_kmip(
     };
     let found = client
         .locate()
+        .attribute(Attribute::ObjectType(ObjectType::OpaqueObject.into()))
         .name(name)
         .send()
         .map_err(|error| failed("Locate", error))?
@@ -138,7 +148,7 @@ fn from_kmip(
         more => {
             return Err((
                 format!(
-                    "{} objects are named {name:?}: there must be one",
+                    "{} objects are named {name:?}: names are unique on a server that follows KMIP, and the store reads only one",
                     more.len()
                 ),
                 false,
@@ -165,8 +175,10 @@ fn from_kmip(
                 .or(changed)
                 .map(|attribute| format!("{id} {attribute:?}"))
         });
-    if kept.is_some() && kept.as_deref() == held {
-        return Ok(None);
+    if let Some(kept) = kept.as_ref()
+        && held.contains(kept)
+    {
+        return Ok(Fetched::Held(kept.clone()));
     }
     let object = client
         .get(&id)
@@ -187,8 +199,8 @@ fn from_kmip(
         ));
     }
     let fingerprint = kept.unwrap_or_else(|| format!("{id} {}", hex(&openssl::sha::sha256(bytes))));
-    if held == Some(fingerprint.as_str()) {
-        return Ok(None);
+    if held.contains(&fingerprint) {
+        return Ok(Fetched::Held(fingerprint));
     }
     let text = String::from_utf8(bytes.to_vec()).map_err(|_| {
         (
@@ -196,7 +208,7 @@ fn from_kmip(
             false,
         )
     })?;
-    Ok(Some((fingerprint, text)))
+    Ok(Fetched::New(fingerprint, text))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -278,16 +290,45 @@ impl std::error::Error for StoreError {
 
 type Listener = Arc<dyn Fn(&Change) + Send + Sync>;
 
+/// The shortest interval of [`StoreBuilder::every`]: a shorter one would
+/// read the source without pause.
+pub const SHORTEST_INTERVAL: Duration = Duration::from_millis(10);
+
 /// A policy the store follows, and the guards it is in force in.
 struct Followed {
     name: String,
+    /// The version in force, under the floor.
+    policy: Arc<Policy>,
+    /// The SHA-256 of its text: a new fingerprint with the same text (a
+    /// server that changed an attribute) is not a new version.
+    content: String,
     /// The fingerprint of the version in force.
     fingerprint: String,
     /// The fingerprint of the last invalid version, not reported again.
     rejected: Option<String>,
     /// Why it cannot be had, while it cannot.
     unavailable: Option<String>,
+    /// The guards that follow it; those the program no longer holds are
+    /// dropped at each refresh.
     guards: Vec<Guard>,
+}
+
+impl Followed {
+    fn held(&self) -> Vec<String> {
+        let mut held = vec![self.fingerprint.clone()];
+        held.extend(self.rejected.clone());
+        held
+    }
+
+    fn set_available(&mut self) -> bool {
+        let was = self.unavailable.take().is_some();
+        if was {
+            for guard in &self.guards {
+                guard.set_available();
+            }
+        }
+        was
+    }
 }
 
 struct Shared {
@@ -295,16 +336,25 @@ struct Shared {
     floor: Option<Policy>,
     when_unavailable: WhenUnavailable,
     followed: Mutex<Vec<Followed>>,
+    /// Held while a source is read: one read at a time, and none with
+    /// `followed` held, so that a guard of a policy already followed is
+    /// never kept waiting by a slow server.
+    reading: Mutex<()>,
     listener: Mutex<Option<Listener>>,
 }
 
-impl Shared {
-    fn followed(&self) -> MutexGuard<'_, Vec<Followed>> {
-        self.followed
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A listener that panicked leaves nothing half done here.
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
+fn sha256(text: &str) -> String {
+    hex(&openssl::sha::sha256(text.as_bytes()))
+}
+
+impl Shared {
     /// The policy in `text`, named `name`, under the floor.
     fn read(&self, name: &str, text: &str) -> Result<Policy, PolicyError> {
         let policy = Policy::from_yaml(text)?;
@@ -323,83 +373,114 @@ impl Shared {
     }
 
     fn refresh(&self) -> Vec<Change> {
+        let reading = lock(&self.reading);
+        let wanted: Vec<(String, Vec<String>)> = lock(&self.followed)
+            .iter()
+            .map(|policy| (policy.name.clone(), policy.held()))
+            .collect();
+        let fetched: Vec<(String, Result<Fetched, String>)> = wanted
+            .into_iter()
+            .map(|(name, held)| {
+                let result = self.source.fetch(&name, &held);
+                (name, result)
+            })
+            .collect();
         let mut changes = Vec::new();
-        let mut followed = self.followed();
-        for policy in followed.iter_mut() {
-            let change = |kind, message: String| Change {
-                policy: policy.name.clone(),
-                kind,
-                message,
-            };
-            let change = match self.source.fetch(&policy.name, Some(&policy.fingerprint)) {
-                Err(why) => {
-                    if policy.unavailable.as_ref() == Some(&why) {
-                        continue;
-                    }
-                    if self.when_unavailable == WhenUnavailable::Refuse {
-                        for guard in &policy.guards {
-                            guard.set_unavailable(why.clone());
-                        }
-                    }
-                    let kept = match self.when_unavailable {
-                        WhenUnavailable::Refuse => "every request is refused until it can",
-                        _ => "the last valid one stays in force",
-                    };
-                    let message = format!("{why}; {kept}");
-                    policy.unavailable = Some(why);
-                    change(ChangeKind::Unavailable, message)
-                }
-                Ok(None) => {
-                    if policy.unavailable.take().is_none() {
-                        continue;
-                    }
-                    for guard in &policy.guards {
-                        guard.set_available();
-                    }
-                    change(ChangeKind::Available, "unchanged".into())
-                }
-                Ok(Some((fingerprint, text))) => {
-                    if policy.unavailable.take().is_some() {
-                        for guard in &policy.guards {
-                            guard.set_available();
-                        }
-                    }
-                    if policy.rejected.as_ref() == Some(&fingerprint) {
-                        continue;
-                    }
-                    match self.read(&policy.name, &text) {
-                        Ok(read) => {
-                            for guard in &policy.guards {
-                                guard.set_policy(read.clone());
-                            }
-                            policy.fingerprint = fingerprint.clone();
-                            policy.rejected = None;
-                            change(ChangeKind::Applied, format!("fingerprint {fingerprint}"))
-                        }
-                        Err(error) => {
-                            policy.rejected = Some(fingerprint);
-                            change(
-                                ChangeKind::Invalid,
-                                format!("{error}; the previous one stays in force"),
-                            )
-                        }
-                    }
-                }
-            };
-            changes.push(change);
+        {
+            let mut followed = lock(&self.followed);
+            for (name, result) in fetched {
+                let Some(policy) = followed.iter_mut().find(|policy| policy.name == name) else {
+                    continue;
+                };
+                policy.guards.retain(Guard::in_use);
+                changes.extend(self.apply(policy, result));
+            }
         }
-        drop(followed);
+        drop(reading);
         self.tell(&changes);
         changes
     }
 
-    /// Logs `changes` and gives them to the listener, with no lock held.
+    /// What `result` changes in `policy`.
+    fn apply(&self, policy: &mut Followed, result: Result<Fetched, String>) -> Option<Change> {
+        let name = policy.name.clone();
+        let change = |kind, message: String| {
+            Some(Change {
+                policy: name.clone(),
+                kind,
+                message,
+            })
+        };
+        match result {
+            Err(why) => {
+                if policy.unavailable.as_ref() == Some(&why) {
+                    return None;
+                }
+                let kept = match self.when_unavailable {
+                    WhenUnavailable::Refuse => {
+                        for guard in &policy.guards {
+                            guard.set_unavailable(why.clone());
+                        }
+                        "every request is refused until it can"
+                    }
+                    _ => "the last valid one stays in force",
+                };
+                let message = format!("{why}; {kept}");
+                policy.unavailable = Some(why);
+                change(ChangeKind::Unavailable, message)
+            }
+            Ok(Fetched::Held(fingerprint)) => {
+                if fingerprint == policy.fingerprint {
+                    // Back to the version in force: a later invalid
+                    // version is reported again, even the same one.
+                    policy.rejected = None;
+                }
+                if policy.set_available() {
+                    change(ChangeKind::Available, "unchanged".into())
+                } else {
+                    None
+                }
+            }
+            Ok(Fetched::New(fingerprint, text)) => {
+                let back = policy.set_available();
+                let content = sha256(&text);
+                if content == policy.content {
+                    policy.fingerprint = fingerprint;
+                    policy.rejected = None;
+                    return if back {
+                        change(ChangeKind::Available, "unchanged".into())
+                    } else {
+                        None
+                    };
+                }
+                match self.read(&policy.name, &text) {
+                    Ok(read) => {
+                        let read = Arc::new(read);
+                        for guard in &policy.guards {
+                            guard.set_shared_policy(Arc::clone(&read));
+                        }
+                        policy.policy = read;
+                        policy.content = content;
+                        policy.fingerprint = fingerprint.clone();
+                        policy.rejected = None;
+                        change(ChangeKind::Applied, format!("fingerprint {fingerprint}"))
+                    }
+                    Err(error) => {
+                        policy.rejected = Some(fingerprint);
+                        change(
+                            ChangeKind::Invalid,
+                            format!("{error}; the previous one stays in force"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /// Logs `changes` and gives them to the listener, with no lock held. A
+    /// listener that panics is logged, and the store goes on.
     fn tell(&self, changes: &[Change]) {
-        let listener = self
-            .listener
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
+        let listener = lock(&self.listener).clone();
         for change in changes {
             let line = format!(
                 "policy {:?}: {:?}: {}",
@@ -413,8 +494,10 @@ impl Shared {
                     log::warn!(target: LOG_TARGET, "{line}")
                 }
             }
-            if let Some(listener) = &listener {
-                listener(change);
+            if let Some(listener) = &listener
+                && std::panic::catch_unwind(AssertUnwindSafe(|| listener(change))).is_err()
+            {
+                log::error!(target: LOG_TARGET, "the function given to on_change panicked on: {line}");
             }
         }
     }
@@ -431,10 +514,11 @@ pub struct StoreBuilder {
 }
 
 impl StoreBuilder {
-    /// Refreshes every `interval`, on a thread of the store's own. Without
-    /// it there is no thread, and the program calls [`Store::refresh`].
+    /// Refreshes every `interval` (at least [`SHORTEST_INTERVAL`]), on a
+    /// thread of the store's own. Without it there is no thread, and the
+    /// program calls [`Store::refresh`].
     pub fn every(mut self, interval: Duration) -> StoreBuilder {
-        self.every = Some(interval);
+        self.every = Some(interval.max(SHORTEST_INTERVAL));
         self
     }
 
@@ -461,6 +545,7 @@ impl StoreBuilder {
             floor: self.floor,
             when_unavailable: self.when_unavailable,
             followed: Mutex::new(Vec::new()),
+            reading: Mutex::new(()),
             listener: Mutex::new(None),
         });
         let (stop, thread) = match self.every {
@@ -472,7 +557,13 @@ impl StoreBuilder {
                     .name("kmipkit-agility-store".into())
                     .spawn(move || {
                         while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(interval) {
-                            shared.refresh();
+                            // Nothing that fails in one refresh stops the
+                            // next ones.
+                            if std::panic::catch_unwind(AssertUnwindSafe(|| shared.refresh()))
+                                .is_err()
+                            {
+                                log::error!(target: LOG_TARGET, "a refresh of the store panicked; the next one runs as planned");
+                            }
                         }
                     })
                     .expect("a thread for the store");
@@ -489,10 +580,13 @@ impl StoreBuilder {
 
 /// Policies read from a [`Source`], kept up to date, and put in force in
 /// the [`Guard`]s it gives. A guard of a store is a guard like any other:
-/// give its [`hook`](Guard::hook) to clients and pools.
+/// give its [`hook`](Guard::hook) to clients and pools. Ask for it once and
+/// clone it: each call of [`Store::guard`] makes a guard of its own, which
+/// the store keeps up to date as long as the program holds it.
 ///
-/// Dropping the store stops its thread; its guards keep the policy they
-/// have.
+/// Dropping the store stops its thread, once a refresh in progress ends;
+/// its guards keep the policy they have, and a guard refusing for want of a
+/// policy ([`WhenUnavailable::Refuse`]) goes on refusing.
 pub struct Store {
     shared: Arc<Shared>,
     stop: Option<Sender<()>>,
@@ -524,40 +618,52 @@ impl Store {
     /// and fails if it cannot be had or is invalid; the next ones get the
     /// version in force.
     pub fn guard(&self, name: &str, mode: Mode) -> Result<Guard, StoreError> {
-        let mut followed = self.shared.followed();
-        if let Some(policy) = followed.iter_mut().find(|policy| policy.name == name) {
-            let first = &policy.guards[0];
-            let guard = Guard::new((*first.policy()).clone(), mode);
-            if let (Some(why), WhenUnavailable::Refuse) =
-                (&policy.unavailable, self.shared.when_unavailable)
-            {
-                guard.set_unavailable(why.clone());
-            }
-            policy.guards.push(guard.clone());
+        if let Some(guard) = self.follower(name, mode) {
             return Ok(guard);
         }
-        let (fingerprint, text) = self
-            .shared
-            .source
-            .fetch(name, None)
-            .map_err(StoreError::Unavailable)?
-            .expect("nothing was held");
-        let policy = self.shared.read(name, &text).map_err(StoreError::Invalid)?;
-        let guard = Guard::new(policy, mode);
-        followed.push(Followed {
+        let reading = lock(&self.shared.reading);
+        // Another thread may have read it meanwhile.
+        if let Some(guard) = self.follower(name, mode) {
+            return Ok(guard);
+        }
+        let (fingerprint, text) = match self.shared.source.fetch(name, &[]) {
+            Ok(Fetched::New(fingerprint, text)) => (fingerprint, text),
+            Ok(Fetched::Held(_)) => unreachable!("nothing was held"),
+            Err(why) => return Err(StoreError::Unavailable(why)),
+        };
+        let policy = Arc::new(self.shared.read(name, &text).map_err(StoreError::Invalid)?);
+        let guard = Guard::with_shared_policy(Arc::clone(&policy), mode);
+        lock(&self.shared.followed).push(Followed {
             name: name.to_string(),
+            policy,
+            content: sha256(&text),
             fingerprint: fingerprint.clone(),
             rejected: None,
             unavailable: None,
             guards: vec![guard.clone()],
         });
-        drop(followed);
+        drop(reading);
         self.shared.tell(&[Change {
             policy: name.to_string(),
             kind: ChangeKind::Applied,
             message: format!("fingerprint {fingerprint}"),
         }]);
         Ok(guard)
+    }
+
+    /// A new guard of the policy `name`, if the store follows it already.
+    fn follower(&self, name: &str, mode: Mode) -> Option<Guard> {
+        let mut followed = lock(&self.shared.followed);
+        let policy = followed.iter_mut().find(|policy| policy.name == name)?;
+        policy.guards.retain(Guard::in_use);
+        let guard = Guard::with_shared_policy(Arc::clone(&policy.policy), mode);
+        if let (Some(why), WhenUnavailable::Refuse) =
+            (&policy.unavailable, self.shared.when_unavailable)
+        {
+            guard.set_unavailable(why.clone());
+        }
+        policy.guards.push(guard.clone());
+        Some(guard)
     }
 
     /// Reads again every policy a guard was given for, and puts in force
@@ -569,21 +675,25 @@ impl Store {
     }
 
     /// Calls `listener` with every [`Change`], besides the log line
-    /// ([`LOG_TARGET`]). It is called on the thread that refreshes, with
-    /// no lock of the store held.
+    /// ([`LOG_TARGET`]): on the thread that read the policy (the store's,
+    /// or the program's in [`refresh`](Store::refresh) and the first
+    /// [`guard`](Store::guard) of a policy), with no lock of the store
+    /// held. When the program refreshes while the store's thread does, the
+    /// two may tell in either order. A listener that panics is logged at
+    /// `error`, and the store goes on.
     pub fn on_change(&self, listener: impl Fn(&Change) + Send + Sync + 'static) {
-        *self
-            .shared
-            .listener
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(listener));
+        *lock(&self.shared.listener) = Some(Arc::new(listener));
     }
 }
 
 impl Drop for Store {
     fn drop(&mut self) {
         drop(self.stop.take());
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.thread.take()
+            // The store dropped by its own listener, on its own thread: the
+            // thread ends by itself after this refresh.
+            && thread.thread().id() != std::thread::current().id()
+        {
             let _ = thread.join();
         }
     }

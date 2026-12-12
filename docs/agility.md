@@ -83,10 +83,13 @@ is invalid.
 
 - **Refreshing.** Given an interval, the store refreshes on a thread of its
   own; without one, the program calls *refresh* when it wants. Each refresh
-  compares fingerprints and reads in full only what changed: on a KMIP
-  server, one *Locate* and one *Get Attributes* per policy, and a *Get*
-  when it changed (or every time, on a server that keeps neither *Digest*
-  nor *Last Change Date*).
+  compares fingerprints, and only a new version is checked and put in
+  force. A file is read whole to compute its fingerprint. On a KMIP server,
+  a refresh is one *Locate* (of an *Opaque Object* by name) and one *Get
+  Attributes* per policy, and a *Get* when the fingerprint changed (or
+  every time, on a server that keeps neither *Digest* nor *Last Change
+  Date*). A new fingerprint with the same text, as when the server changed
+  an attribute, is not a new version.
 - **A new version is checked whole** before it is put in force. An invalid
   one is reported once, and the previous one stays.
 - **A local floor**, a policy of the program's own, is put under every
@@ -100,10 +103,24 @@ is invalid.
   policy" silently.
 - **What it does is reported** in the log, under the same target, and given
   to a function of the program's: a version applied, a version invalid, a
-  policy unavailable, and available again.
-- **To replace a policy kept on a KMIP server**, add the new object with the
-  same name, then remove the old one. Between the two, two objects have the
-  name: a refresh then reports it and keeps the version in force.
+  policy unavailable, and available again. A function that panics is
+  logged, and the store goes on.
+- **To replace a policy kept in a folder**, write the new version to
+  another file in the same folder, then rename it over the old one: a
+  refresh that read a file being written could find half a policy, and
+  half a policy can be a valid one with fewer rules.
+- **To replace a policy kept on a KMIP server**, remove the old object, then
+  add the new one with the same name: names are unique on a server that
+  follows KMIP. A refresh in between finds no policy: it keeps the version
+  in force, or refuses until the next refresh if told to. On a server that
+  lets two objects have one name, the store reads neither, and reports it.
+- **A guard is asked for once, then cloned.** Each request for one makes a
+  guard of its own, kept up to date while the program holds it.
+- **The store's own client must not go through the store's guards**: with
+  "refuse", its own requests would be refused, and the policy would never
+  come back.
+- **Dropping the store** stops its refreshes; its guards keep what they
+  have, and one refusing for want of a policy goes on refusing.
 
 The first time a guard asks for a policy, the store reads it then, and the
 guard is not made if the policy cannot be had or is invalid.

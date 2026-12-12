@@ -79,13 +79,14 @@ fn example(
     );
     common::retire(&mut client, &key.unique_identifier);
 
-    // 2. The new version, which also refuses ChaCha20: a new object of the
-    //    same name, then the old one removed. Until it is, two objects have
-    //    the name, and a refresh keeps the version in force.
+    // 2. The new version, which also refuses ChaCha20. Names are unique on
+    //    a server, so the old object is removed first, then the new one
+    //    added. A refresh in between finds no policy, and keeps the version
+    //    in force (or refuses, with WhenUnavailable::Refuse) until the next.
     let second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-    kept.push(publish(admin, name, &second)?);
     retire_policy(admin, &v1, name);
     kept.retain(|id| *id != v1);
+    kept.push(publish(admin, name, &second)?);
     for change in store.refresh() {
         println!("the store says of the policy: {:?}", change.kind);
     }
