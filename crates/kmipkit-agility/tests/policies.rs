@@ -509,7 +509,8 @@ fn the_sample_policies_of_the_documentation_are_valid() {
 fn every_example_of_the_reference_of_the_format_is_valid() {
     let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/agility/policy-format.md");
-    let text = std::fs::read_to_string(page).unwrap();
+    // A checkout on Windows may end its lines with "\r\n".
+    let text = std::fs::read_to_string(page).unwrap().replace("\r\n", "\n");
     let mut blocks = 0;
     for block in text.split("```yaml\n").skip(1) {
         let block = block.split("```").next().unwrap();
@@ -804,6 +805,7 @@ fn the_error_shown_in_the_format_is_the_one_given() {
         "/../../docs/agility/policy-format.md"
     ))
     .unwrap();
+    let format = format.replace("\r\n", "\n");
     let problem = invalid(
         "format: 1\nname: x\nrules:\n  - rule: modes\n    field: Block Cipher Mode\n    deny: [ECB, ECD]\n",
     );
