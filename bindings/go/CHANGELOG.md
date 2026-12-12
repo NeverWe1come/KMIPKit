@@ -20,6 +20,10 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`DataOutputOf`). The example `reencrypt`
+  changes the key under encrypted data with it.
 - The request hook: `Options.RequestHook` and `Client.SetRequestHook` take a
   `RequestHook`, which answers each request message with a `Verdict`
   (`Send`, `Refuse`, `Fill`). A refused request fails with `StatusRefused`

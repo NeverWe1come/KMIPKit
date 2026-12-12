@@ -261,6 +261,37 @@ class ClientTest {
         }
     }
 
+    /** An ephemeral Decrypt keeps its output on the server for the Encrypt after it. */
+    @Test
+    void ephemeral() {
+        try (Client client = Client.connect(TestServer.get().options())) {
+            String old = createKey(client, "java-ephemeral-old");
+            String fresh = createKey(client, "java-ephemeral-new");
+            client.activate(old).send();
+            client.activate(fresh).send();
+            byte[] secret = "secret".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] ciphertext = client.encrypt(old, secret).send().data();
+            try (Batch batch = client.batch()) {
+                Receipt<DecryptResponse> decrypted = batch.add(
+                    new DecryptRequest().uniqueIdentifier(old).data(ciphertext));
+                Receipt<EncryptResponse> encrypted = batch.add(new EncryptRequest().uniqueIdentifier(fresh)
+                    .data(OperationData.outputOf(io.github.kmipkit.spec.Data.DECRYPT)));
+                assertEquals(batch, batch.ephemeral(decrypted));
+                try (Batch other = client.batch()) {
+                    assertThrows(IllegalArgumentException.class, () -> other.ephemeral(decrypted));
+                }
+                BatchResults results = batch.send();
+                assertNull(results.get(decrypted).data());
+                byte[] again = results.get(encrypted).data();
+                assertArrayEquals(secret, client.decrypt(fresh, again).send().data());
+                // Sent, the batch is empty: its old receipts are not of it any more.
+                assertThrows(IllegalArgumentException.class, () -> batch.ephemeral(decrypted));
+            }
+            destroy(client, old);
+            destroy(client, fresh);
+        }
+    }
+
     @Test
     void pool() throws Exception {
         ClientOptions options = TestServer.get().options().poolWait(Duration.ofSeconds(10));

@@ -463,6 +463,43 @@ func TestBatch(t *testing.T) {
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "empty batch")
 }
 
+// An ephemeral Decrypt keeps its output on the server for the Encrypt after
+// it: the plaintext does not come back.
+func TestBatchEphemeral(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, s.options())
+	old, fresh := createKey(t, client, "go-ephemeral-old"), createKey(t, client, "go-ephemeral-new")
+	for _, key := range []string{old, fresh} {
+		_, err := client.Activate(ctx, kmipkit.NewActivateRequest(kmipkit.TextID(key)))
+		expect(t, err == nil, "activate")
+	}
+	stored, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(old), []byte("secret")))
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+
+	batch := kmipkit.NewBatch()
+	var decrypted kmipkit.DecryptResponse
+	var encrypted kmipkit.EncryptResponse
+	decrypt := batch.Add(kmipkit.NewDecryptRequest(kmipkit.TextID(old), stored.Data), &decrypted)
+	encrypt := batch.Add(&kmipkit.EncryptRequest{
+		UniqueIdentifier: kmipkit.TextID(fresh),
+		Data:             kmipkit.DataOutputOf(kmipkit.DataDecrypt),
+	}, &encrypted)
+	expect(t, errors.Is(batch.Ephemeral(5), kmipkit.StatusInvalidArgument), "no such receipt")
+	expect(t, batch.Ephemeral(decrypt) == nil, "ephemeral")
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		t.Fatalf("batch: %v", err)
+	}
+	expect(t, results.Err(decrypt) == nil && decrypted.Data == nil, "the plaintext stayed")
+	expect(t, results.Err(encrypt) == nil && len(encrypted.Data) == 6, "encrypted again")
+	opened, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(fresh), encrypted.Data))
+	expect(t, err == nil && string(opened.Data) == "secret", "the new key opens it")
+	destroy(t, client, old)
+	destroy(t, client, fresh)
+}
+
 func TestPool(t *testing.T) {
 	s := needServer(t)
 	options := s.options()

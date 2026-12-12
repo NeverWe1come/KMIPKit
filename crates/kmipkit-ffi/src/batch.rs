@@ -19,14 +19,16 @@ use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_st
 
 /// A request waiting in a batch.
 pub(crate) trait Waiting: Send + Sync {
-    /// Adds itself to the real batch and says how to read its result.
-    fn add(&self, batch: &mut Batch<'_>) -> Result<Box<dyn Outcome>, Error>;
+    /// Adds itself to the real batch, ephemeral if asked, and says how to
+    /// read its result.
+    fn add(&self, batch: &mut Batch<'_>, ephemeral: bool) -> Result<Box<dyn Outcome>, Error>;
 
     /// The same for a batch of the asynchronous client.
     #[cfg(feature = "async")]
     fn add_async(
         &self,
         batch: &mut Batch<'_, kmipkit::aio::Client>,
+        ephemeral: bool,
     ) -> Result<Box<dyn Outcome>, Error>;
 }
 
@@ -61,9 +63,13 @@ where
     Rq::Rust: Operation<Response = Rs::Rust>,
     Rs::Rust: Response,
 {
-    fn add(&self, batch: &mut Batch<'_>) -> Result<Box<dyn Outcome>, Error> {
+    fn add(&self, batch: &mut Batch<'_>, ephemeral: bool) -> Result<Box<dyn Outcome>, Error> {
+        let receipt = batch.add(&self.request)?;
+        if ephemeral {
+            batch.ephemeral(&receipt)?;
+        }
         Ok(Box::new(Result_::<Rq::Rust, Rs> {
-            receipt: batch.add(&self.request)?,
+            receipt,
             response: std::marker::PhantomData,
         }))
     }
@@ -72,9 +78,14 @@ where
     fn add_async(
         &self,
         batch: &mut Batch<'_, kmipkit::aio::Client>,
+        ephemeral: bool,
     ) -> Result<Box<dyn Outcome>, Error> {
+        let receipt = batch.add(&self.request)?;
+        if ephemeral {
+            batch.ephemeral(&receipt)?;
+        }
         Ok(Box::new(Result_::<Rq::Rust, Rs> {
-            receipt: batch.add(&self.request)?,
+            receipt,
             response: std::marker::PhantomData,
         }))
     }
@@ -110,6 +121,8 @@ pub struct kmip_batch {
     client: *mut kmip_client,
     pub(crate) context: Context,
     pub(crate) waiting: Vec<Box<dyn Waiting>>,
+    /// The receipts of the requests `kmip_batch_set_ephemeral` marked.
+    pub(crate) ephemeral: std::collections::BTreeSet<usize>,
     pub(crate) on_error: Option<BatchErrorContinuationOption>,
     pub(crate) asynchronous: Option<AsynchronousIndicator>,
     /// How the message is written and read, before the connection's.
@@ -124,6 +137,7 @@ impl kmip_batch {
             client,
             context,
             waiting: Vec::new(),
+            ephemeral: std::collections::BTreeSet::new(),
             on_error: None,
             asynchronous: None,
             settings: Settings::new(),
@@ -305,6 +319,29 @@ pub unsafe extern "C" fn kmip_batch_add(
     })
 }
 
+/// Asks the server not to return the *Data* output of the request with
+/// receipt `receipt` (*Ephemeral*): what it makes stays on the server, for a
+/// later request of the batch to name (`KMIP_DATA_OUTPUT_OF`). So a key can
+/// be changed under encrypted data without the plaintext reaching the
+/// program: *Decrypt* with the old key, ephemeral, then *Encrypt* with the
+/// new one of the output of that *Decrypt*. Its response then has no data.
+/// Fails if `receipt` is not of a request of this batch.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_batch_set_ephemeral(
+    batch_pointer: *mut kmip_batch,
+    receipt: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let batch = batch(batch_pointer)?;
+        if receipt >= batch.waiting.len() {
+            return Err(Failure::argument("the receipt is not of this batch"));
+        }
+        batch.ephemeral.insert(receipt);
+        Ok(())
+    })
+}
+
 /// Sends the batch and waits for the answer. `results` receives the
 /// results, to free with `kmip_batch_results_free`; the batch is left empty.
 /// `results` null is refused before anything is sent.
@@ -335,8 +372,9 @@ pub unsafe extern "C" fn kmip_batch_send(
             real = real.timeout(timeout);
         }
         let mut outcomes = Vec::with_capacity(batch.waiting.len());
-        for waiting in batch.waiting.drain(..) {
-            outcomes.push(waiting.add(&mut real)?);
+        let ephemeral = std::mem::take(&mut batch.ephemeral);
+        for (index, waiting) in batch.waiting.drain(..).enumerate() {
+            outcomes.push(waiting.add(&mut real, ephemeral.contains(&index))?);
         }
         let sent = kmip_batch_results {
             results: real.send()?,

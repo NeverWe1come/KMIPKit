@@ -203,6 +203,7 @@ function kmip_batch_results_raw(const kmip_batch_results *, uint32_t) -> kmip_by
 function kmip_batch_send(kmip_batch *, kmip_batch_results **, kmip_error **) -> kmip_status
 function kmip_batch_set_asynchronous(kmip_batch *, uint32_t, kmip_error **) -> kmip_status
 function kmip_batch_set_call(kmip_batch *, const kmip_call *, kmip_error **) -> kmip_status
+function kmip_batch_set_ephemeral(kmip_batch *, size_t, kmip_error **) -> kmip_status
 function kmip_batch_set_error_continuation(kmip_batch *, uint32_t, kmip_error **) -> kmip_status
 struct-sized kmip_buffer
     size_t size

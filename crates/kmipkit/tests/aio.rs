@@ -111,6 +111,49 @@ async fn a_batch_travels_in_one_message() {
 }
 
 #[tokio::test]
+async fn an_ephemeral_request_keeps_its_data_on_the_server() {
+    use kmipkit::protocol::operations::Data;
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+    let key = client
+        .create_aes_key(256)
+        .send()
+        .await
+        .unwrap()
+        .unique_identifier;
+    client.activate(key.clone()).send().await.unwrap();
+    let ciphertext = client
+        .encrypt(key.clone(), b"secret".to_vec())
+        .send()
+        .await
+        .unwrap();
+
+    let decrypt = client
+        .decrypt(key.clone(), ciphertext.data.unwrap().to_vec())
+        .into_request();
+    let encrypt = client
+        .encrypt(
+            key.clone(),
+            Data::OutputOf(kmipkit::spec::Data::Decrypt.into()),
+        )
+        .into_request();
+    let mut batch = client.batch();
+    let decrypted = batch.add(&decrypt).unwrap();
+    let encrypted = batch.add(&encrypt).unwrap();
+    batch.ephemeral(&decrypted).unwrap();
+    let results = batch.send().await.unwrap();
+    assert_eq!(results.get(&decrypted).unwrap().data, None);
+    let again = results.get(&encrypted).unwrap().data.unwrap().to_vec();
+    let opened = client.decrypt(key.clone(), again).send().await.unwrap();
+    assert_eq!(opened.data.unwrap().to_vec(), b"secret");
+    client.destroy(key).send().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
     let certificates = Certificates::new();
     // Every connection serves one request and is closed.

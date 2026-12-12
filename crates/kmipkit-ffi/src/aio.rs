@@ -799,6 +799,7 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let function: BatchCallback =
             completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
         let waiting = std::mem::take(&mut batch.waiting);
+        let ephemeral = std::mem::take(&mut batch.ephemeral);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
         let settings = batch.settings;
         let timeout = batch.timeout;
@@ -819,8 +820,8 @@ pub unsafe extern "C" fn kmip_async_batch_send(
                     real = real.timeout(timeout);
                 }
                 let mut outcomes = Vec::with_capacity(waiting.len());
-                for waiting in &waiting {
-                    outcomes.push(waiting.add_async(&mut real)?);
+                for (index, waiting) in waiting.iter().enumerate() {
+                    outcomes.push(waiting.add_async(&mut real, ephemeral.contains(&index))?);
                 }
                 let results = real.send().await?;
                 Ok::<_, Error>(kmip_batch_results {

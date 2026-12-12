@@ -84,7 +84,7 @@ class ExamplesTest {
     @Test
     void theExamplesCompile() {
         // Common.java and the fifteen examples: the same fifteen as in C.
-        assertEquals(16, sources.size(), sources::toString);
+        assertEquals(17, sources.size(), sources::toString);
     }
 
     @Test
@@ -162,6 +162,11 @@ class ExamplesTest {
     @Test
     void theBatchPrintsWhatTheGuideShows() throws Exception {
         runsAsShown("BatchExample", "docs/java/batches.md");
+    }
+
+    @Test
+    void theReencryptionPrintsWhatTheGuideShows() throws Exception {
+        runsAsShown("ReencryptExample", "docs/java/batches.md");
     }
 
     @Test

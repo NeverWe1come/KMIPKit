@@ -1,0 +1,140 @@
+/*
+ * Change the key under encrypted data without the plaintext reaching the
+ * program: one batch that decrypts with the old key and encrypts with the
+ * new one, on the server.
+ *
+ * The *Decrypt* is marked *Ephemeral* (kmip_batch_set_ephemeral): the
+ * server keeps its output instead of returning it, and the *Encrypt* after
+ * it in the batch names that output instead of bytes (KMIP_DATA_OUTPUT_OF).
+ * What comes back is only the new ciphertext. This is how data moves to a
+ * new key, or a new algorithm, without the plaintext ever travelling.
+ *
+ *   ./reencrypt
+ */
+
+#include "common.h"
+
+static kmip_status example(kmip_client *client, const char *old_key, const char *new_key,
+                           kmip_error **error)
+{
+    /* 1. Data encrypted some time ago with the old key: what a program has stored. */
+    const char plaintext[] = "the payroll of December";
+    const size_t plaintext_len = sizeof plaintext - 1;
+    kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
+    encrypt.unique_identifier.text = old_key;
+    encrypt.data.data = (const uint8_t *)plaintext;
+    encrypt.data.len = plaintext_len;
+    kmip_encrypt_response stored = KMIP_ENCRYPT_RESPONSE_INIT;
+    kmip_status status = kmip_encrypt(client, &encrypt, &stored, error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+
+    /*
+     * 2. One message: decrypt with the old key, and encrypt with the new one
+     *    what that decrypt produced. KMIP_DATA_OUTPUT_OF with
+     *    KMIP_DATA_DECRYPT names the output of the last Decrypt of the batch
+     *    instead of bytes.
+     */
+    /* [batch] */
+    kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
+    decrypt.unique_identifier.text = old_key;
+    decrypt.data.data = stored.data.data;
+    decrypt.data.len = stored.data.len;
+    kmip_encrypt_request again = KMIP_ENCRYPT_REQUEST_INIT;
+    again.unique_identifier.text = new_key;
+    again.data.kind = KMIP_DATA_OUTPUT_OF;
+    again.data.number = (int32_t)KMIP_DATA_DECRYPT;
+
+    kmip_batch *batch = kmip_batch_new(client);
+    kmip_batch_results *results = NULL;
+    size_t decrypted = 0, encrypted = 0;
+    status = kmip_batch_add_decrypt(batch, &decrypt, &decrypted, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_batch_add_encrypt(batch, &again, &encrypted, error);
+    }
+    /* The plaintext stays on the server: the answer to the decrypt has no data. */
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_batch_set_ephemeral(batch, decrypted, error);
+    }
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_batch_send(batch, &results, error);
+    }
+    kmip_batch_free(batch);
+    /* [/batch] */
+    kmip_response_free(&stored);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+
+    kmip_decrypt_response kept = KMIP_DECRYPT_RESPONSE_INIT;
+    kmip_encrypt_response rewrapped = KMIP_ENCRYPT_RESPONSE_INIT;
+    status = kmip_batch_get_decrypt(results, decrypted, &kept, error);
+    if (status == KMIP_STATUS_OK) {
+        printf("the plaintext came back: %s\n", kept.data.data != NULL ? "true" : "false");
+        status = kmip_batch_get_encrypt(results, encrypted, &rewrapped, error);
+    }
+    kmip_response_free(&kept);
+    kmip_batch_results_free(results);
+    if (status != KMIP_STATUS_OK) {
+        kmip_response_free(&rewrapped);
+        return status;
+    }
+    printf("encrypted again with the new key: %zu bytes\n", rewrapped.data.len);
+
+    /* 3. The new ciphertext opens with the new key; the old key can now be retired. */
+    kmip_decrypt_request open = KMIP_DECRYPT_REQUEST_INIT;
+    open.unique_identifier.text = new_key;
+    open.data.data = rewrapped.data.data;
+    open.data.len = rewrapped.data.len;
+    kmip_decrypt_response opened = KMIP_DECRYPT_RESPONSE_INIT;
+    status = kmip_decrypt(client, &open, &opened, error);
+    if (status == KMIP_STATUS_OK) {
+        if (opened.data.len != plaintext_len ||
+            memcmp(opened.data.data, plaintext, plaintext_len) != 0) {
+            fprintf(stderr, "the new key did not open it\n");
+            exit(EXIT_FAILURE);
+        }
+        printf("the new key opens it: %.*s\n", (int)opened.data.len,
+               (const char *)opened.data.data);
+    }
+    kmip_response_free(&opened);
+    kmip_response_free(&rewrapped);
+    return status;
+}
+
+/* An active AES key that encrypts and decrypts, called after `what`. */
+static kmip_status new_key(kmip_client *client, const char *what, char **id, kmip_error **error)
+{
+    char name[64];
+    common_unique_name(name, sizeof name, what);
+    kmip_status status = common_create_aes_key(
+        client, name, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT,
+        id, error);
+    if (status == KMIP_STATUS_OK) {
+        status = common_activate(client, *id, error);
+    }
+    return status;
+}
+
+static kmip_status with_keys(kmip_client *client, kmip_error **error)
+{
+    char *old_key = NULL, *new_key_id = NULL;
+    kmip_status status = new_key(client, "reencrypt-old", &old_key, error);
+    if (status == KMIP_STATUS_OK) {
+        status = new_key(client, "reencrypt-new", &new_key_id, error);
+    }
+    if (status == KMIP_STATUS_OK) {
+        status = example(client, old_key, new_key_id, error);
+    }
+    common_retire(client, old_key);
+    common_retire(client, new_key_id);
+    free(old_key);
+    free(new_key_id);
+    return status;
+}
+
+int main(void)
+{
+    return common_run(with_keys);
+}

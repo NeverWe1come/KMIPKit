@@ -2732,6 +2732,26 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_BATCH_SET_EPHEMERAL =
+        Library.function("kmip_batch_set_ephemeral", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Asks the server not to return the <em>Data</em> output of the request with
+     * receipt {@code receipt} (<em>Ephemeral</em>): what it makes stays on the server, for a
+     * later request of the batch to name ({@code KMIP_DATA_OUTPUT_OF}). So a key can
+     * be changed under encrypted data without the plaintext reaching the
+     * program: <em>Decrypt</em> with the old key, ephemeral, then <em>Encrypt</em> with the
+     * new one of the output of that <em>Decrypt</em>. Its response then has no data.
+     * Fails if {@code receipt} is not of a request of this batch.
+     */
+    static int kmip_batch_set_ephemeral(MemorySegment batchPointer, long receipt, MemorySegment error) {
+        try {
+            return (int) KMIP_BATCH_SET_EPHEMERAL.invokeExact(batchPointer, receipt, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_BATCH_SEND =
         Library.function("kmip_batch_send", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -4460,6 +4480,7 @@ final class Native {
         "kmip_batch_set_asynchronous",
         "kmip_batch_set_call",
         "kmip_batch_add",
+        "kmip_batch_set_ephemeral",
         "kmip_batch_send",
         "kmip_batch_get",
         "kmip_batch_results_count",

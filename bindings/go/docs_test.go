@@ -378,7 +378,7 @@ func buildExamples(t *testing.T) string {
 	dir := t.TempDir()
 	build := goCommand(t, ".", "", "build", "-o", dir+string(filepath.Separator),
 		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener",
-		"./examples/request_hook")
+		"./examples/request_hook", "./examples/reencrypt")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("the examples do not build:\n%s", out)
 	}
@@ -419,7 +419,8 @@ func TestDocumentationOutputs(t *testing.T) {
 	twoServers := append(append([]string{}, server...),
 		"KMIP_PROFILE_PORT="+strconv.Itoa(int(s.httpsPort)), "KMIP_PROFILE_HTTPS=1")
 	for name, page := range map[string]string{"quickstart": "docs/go.md", "batch": "docs/go/batches.md",
-		"profiles": "docs/go/connecting.md", "request_hook": "docs/go/request-hook.md"} {
+		"profiles": "docs/go/connecting.md", "request_hook": "docs/go/request-hook.md",
+		"reencrypt": "docs/go/batches.md"} {
 		environment := server
 		if name == "profiles" {
 			environment = twoServers

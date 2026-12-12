@@ -22,7 +22,10 @@
 //! byte of the data XOR the byte of the key at the same position (the key
 //! repeated): what decrypts what it encrypted, and nothing more. The
 //! cryptographic parameters, the IV, the additional data and the tag are
-//! read and ignored.
+//! read and ignored. Their *Data* may be the output of the last Encrypt or
+//! Decrypt earlier in the batch (`Data::OutputOf`), and a request marked
+//! *Ephemeral* is answered without what it asked to leave out: the *Data*,
+//! everything (*Empty*) or all but the *Unique Identifier*.
 //!
 //! Its answer to Get Attributes does not follow KMIP on purpose: beside the
 //! *Cryptographic Length* of the key, it has a *Short Unique Identifier*
@@ -56,7 +59,8 @@ use kmipkit::Secret;
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{Attribute, RngParameters};
 use kmipkit::protocol::message::{
-    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
+    EphemeralSetting, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader,
+    ResponseMessage,
 };
 use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
@@ -72,6 +76,7 @@ use kmipkit::protocol::operations::{
     ServerInformation, SetAttributeRequest, SetAttributeResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
+use kmipkit::spec;
 use kmipkit::spec::{
     BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, ObjectType, Operation,
     QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, RngAlgorithm, State, Tag,
@@ -135,6 +140,27 @@ pub struct FakeServer {
     /// The ID Placeholder: the object of the last request of the batch that
     /// had one.
     placeholder: Option<String>,
+    /// The output of the last Encrypt and of the last Decrypt of the batch,
+    /// for a later request to name (`Data::OutputOf`).
+    outputs: HashMap<spec::Data, Vec<u8>>,
+}
+
+/// Leaves out of a response payload what the *Ephemeral* of its request
+/// asked to: the *Data* (true in 2.x, *Data* in 3.0), everything (*Empty*),
+/// or all but the *Unique Identifier*.
+fn omit(ephemeral: EphemeralSetting, payload: &mut Vec<Ttlv>) {
+    let keep = |tag: Tag| move |item: &Ttlv| item.tag != TagId::from(tag);
+    match ephemeral {
+        EphemeralSetting::Flag(false) => {}
+        EphemeralSetting::Mode(mode) => match mode.known() {
+            Some(spec::Ephemeral::Empty) => payload.clear(),
+            Some(spec::Ephemeral::UniqueIdentifier) => {
+                payload.retain(|item| item.tag == TagId::from(Tag::UniqueIdentifier));
+            }
+            _ => payload.retain(keep(Tag::Data)),
+        },
+        _ => payload.retain(keep(Tag::Data)),
+    }
 }
 
 /// Which objects *Locate* finds for a *Name*.
@@ -214,6 +240,7 @@ impl FakeServer {
             objects: HashMap::new(),
             created: 0,
             placeholder: None,
+            outputs: HashMap::new(),
         }
     }
 
@@ -268,9 +295,14 @@ impl FakeServer {
                 let stops = request.header.batch_error_continuation_option
                     != Some(BatchErrorContinuationOption::Continue.into());
                 self.placeholder = None;
+                self.outputs.clear();
                 let mut results = Vec::new();
                 for item in &request.batch_items {
                     let mut result = self.result(item, version);
+                    if let (Some(ephemeral), Some(payload)) = (item.ephemeral, &mut result.payload)
+                    {
+                        omit(ephemeral, payload);
+                    }
                     result.unique_batch_item_id = item.unique_batch_item_id.clone();
                     let failed = !result.is_success();
                     // A payload is the third level of a message.
@@ -777,6 +809,7 @@ impl FakeServer {
         let request = EncryptRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
         let data = self.transform(&id, request.data)?;
+        self.outputs.insert(spec::Data::Encrypt, data.clone());
         let response = EncryptResponse {
             unique_identifier: Some(id.into()),
             data: Some(Secret::new(data)),
@@ -789,6 +822,7 @@ impl FakeServer {
         let request = DecryptRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
         let data = self.transform(&id, request.data)?;
+        self.outputs.insert(spec::Data::Decrypt, data.clone());
         let response = DecryptResponse {
             unique_identifier: Some(id.into()),
             data: Some(Secret::new(data)),
@@ -810,8 +844,19 @@ impl FakeServer {
         if key.is_empty() {
             return Err((ResultReason::InvalidField, format!("{id} has no key")));
         }
-        let Some(Data::Bytes(data)) = data else {
-            return Err((ResultReason::InvalidField, "the Data is missing".into()));
+        let data = match data {
+            Some(Data::Bytes(data)) => data.to_vec(),
+            Some(Data::OutputOf(operation)) => operation
+                .known()
+                .and_then(|operation| self.outputs.get(&operation))
+                .cloned()
+                .ok_or_else(|| {
+                    (
+                        ResultReason::InvalidField,
+                        format!("no output of {operation} earlier in the batch"),
+                    )
+                })?,
+            _ => return Err((ResultReason::InvalidField, "the Data is missing".into())),
         };
         Ok(data
             .iter()

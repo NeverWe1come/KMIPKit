@@ -3253,6 +3253,20 @@ kmip_status kmip_batch_add(
     kmip_error **error);
 
 /**
+ * Asks the server not to return the *Data* output of the request with
+ * receipt `receipt` (*Ephemeral*): what it makes stays on the server, for a
+ * later request of the batch to name (`KMIP_DATA_OUTPUT_OF`). So a key can
+ * be changed under encrypted data without the plaintext reaching the
+ * program: *Decrypt* with the old key, ephemeral, then *Encrypt* with the
+ * new one of the output of that *Decrypt*. Its response then has no data.
+ * Fails if `receipt` is not of a request of this batch.
+ */
+kmip_status kmip_batch_set_ephemeral(
+    kmip_batch *batch_pointer,
+    size_t receipt,
+    kmip_error **error);
+
+/**
  * Sends the batch and waits for the answer. `results` receives the
  * results, to free with `kmip_batch_results_free`; the batch is left empty.
  * `results` null is refused before anything is sent.

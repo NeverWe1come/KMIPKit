@@ -43,7 +43,7 @@ const OUTPUT: &str = "crates/kmipkit/tests/doc_examples.rs";
 /// The names a fragment may use without declaring them, and what each is.
 /// A name is declared in the function of a fragment only when the fragment
 /// mentions it; a fragment that declares the name itself shadows this.
-const GIVEN: [(&str, &str); 29] = [
+const GIVEN: [(&str, &str); 31] = [
     ("tls", "let tls: TlsConfig = todo!();"),
     ("client", "let mut client: Client = todo!();"),
     ("pool", "let pool: kmipkit::client::Pool = todo!();"),
@@ -65,6 +65,14 @@ const GIVEN: [(&str, &str); 29] = [
     (
         "certificate",
         "let certificate: kmipkit::protocol::Identifier = todo!();",
+    ),
+    (
+        "old_key",
+        "let old_key: kmipkit::protocol::Identifier = todo!();",
+    ),
+    (
+        "new_key",
+        "let new_key: kmipkit::protocol::Identifier = todo!();",
     ),
     ("certificate_pem", "let certificate_pem: Vec<u8> = todo!();"),
     ("key_pem", "let key_pem: Vec<u8> = todo!();"),

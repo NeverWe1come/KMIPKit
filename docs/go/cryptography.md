@@ -207,7 +207,7 @@ setting, 16 MiB by default
 ## Chaining operations in a batch
 
 In a [batch](batches.md), the data of a request can be the result of an
-earlier one without the program seeing it: `kmipkit.DataOutputOf(...)` and
+earlier one without the program sending it again: `kmipkit.DataOutputOf(...)` and
 `kmipkit.DataIndex(n)` in place of `DataBytes`, as `PlaceholderID` and
 `IndexID` are for identifiers. A shortcut takes the data as bytes; for
 these, set the field of the request it built

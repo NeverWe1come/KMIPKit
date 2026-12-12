@@ -40,10 +40,10 @@ use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
 use crate::protocol::message::{
-    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
+    EphemeralSetting, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
 };
 use crate::protocol::operations::{Operation, Raw, RawMessages};
-use crate::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
+use crate::spec::{self, AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
 
 /// Requests that will travel in one message: [`add`](Batch::add) them, then
 /// [`send`](Batch::send). Made by [`Client::batch`].
@@ -151,6 +151,37 @@ impl<'c, C> Batch<'c, C> {
             index: self.items.len() - 1,
             operation: PhantomData,
         })
+    }
+
+    /// Asks the server not to return the *Data* output of the request
+    /// `receipt` was given for (*Ephemeral*): what it makes stays on the
+    /// server, for a later request of the batch to name
+    /// ([`Data::OutputOf`]). So a key can be changed under encrypted data
+    /// without the plaintext ever reaching the client: *Decrypt* with the
+    /// old key, ephemeral, then *Encrypt* with the new one of the output of
+    /// that *Decrypt*.
+    ///
+    /// The response of that request comes without its *Data*
+    /// (`data: None`). KMIP 2.0 and 2.1 write it as the Boolean true; KMIP
+    /// 3.0 as the *Ephemeral* enumeration *Data*: "only the Data tag is
+    /// omitted from the Response Payload". Fails if `receipt` is not of a
+    /// request of this batch.
+    ///
+    /// [`Data::OutputOf`]: crate::protocol::operations::Data::OutputOf
+    pub fn ephemeral<O>(&mut self, receipt: &Receipt<O>) -> Result<(), Error> {
+        let setting = if self.version == Version::V3_0 {
+            EphemeralSetting::Mode(spec::Ephemeral::Data.into())
+        } else {
+            EphemeralSetting::Flag(true)
+        };
+        let item = self.items.get_mut(receipt.index).ok_or_else(|| {
+            Error::InvalidRequest(crate::protocol::Error::Invalid {
+                tag: Tag::Ephemeral.into(),
+                reason: "the receipt is not of a request of this batch".into(),
+            })
+        })?;
+        item.ephemeral = Some(setting);
+        Ok(())
     }
 
     /// Says what the server does with the rest of the batch when a request

@@ -154,7 +154,9 @@ refuses everything else with *Operation Not Supported*. Its answer to
 memory, checks no permission and, of the rules of the states, only that
 *Encrypt* and *Decrypt* need an Active key; its *Encrypt*
 and *Decrypt* are the same XOR of the data with the key: enough to see a
-round trip, nothing more. It is not a KMIP server to use for anything
+round trip, nothing more. In a batch, their data may be the output of the
+last *Encrypt* or *Decrypt* before them, and a request marked *Ephemeral*
+is answered without what it asked to leave out. It is not a KMIP server to use for anything
 else; what it does exactly is in the comment at the top of
 `crates/kmipkit/tests/fake/mod.rs`.
 

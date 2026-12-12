@@ -27,6 +27,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | [`pool.py`](pool.py) | Share a pool of connections between threads; retries. |
 | [`async_pool.py`](async_pool.py) | The asynchronous pool from `asyncio`: requests in flight without blocking the event loop. |
 | [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
+| [`reencrypt.py`](reencrypt.py) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. Runs until stopped (Ctrl+C): five minutes with no server is a `TimeoutFailure`, and it accepts again; in a program where another thread calls `listener.close()`, `ListenerClosed` ends the loop. |
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it, which the program only prints. |
 | [`probe.py`](probe.py) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/python/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. |
@@ -82,7 +83,7 @@ No KMIP server at hand? The test server of the repository answers *Create*,
 *Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)): enough for
 `quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`,
-`request_hook.py` and `profiles.py` (its HTTPS port as the second server). The others need
+`request_hook.py`, `reencrypt.py` and `profiles.py` (its HTTPS port as the second server). The others need
 what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
 wrapping, certificates). It makes its own certificates in the
 directory given, prints `ready <TLS port> <HTTPS port>`, and stops when its
