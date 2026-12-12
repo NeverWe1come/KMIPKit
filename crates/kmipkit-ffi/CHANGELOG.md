@@ -38,6 +38,11 @@ says so, and the heading of the release gives the new number.
 - `kmip_item_at_mut` and `kmip_item_find_mut`: an item of a tree the
   program owns, to change in place.
 
+### Changed
+
+- `kmip_listener_options.timeout_ms` bounds a server's whole TLS
+  handshake too, not only each read and write of it.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

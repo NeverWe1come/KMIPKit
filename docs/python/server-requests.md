@@ -317,7 +317,7 @@ def stop(listener: Listener, accepting: list[threading.Thread]) -> None:
 ```
 
 A handshake under way when the listener is closed is finished first; it has
-`timeout_ms`. `Connection.close()` waits for a `serve` in progress, which
+`timeout_ms` for the whole handshake. `Connection.close()` waits for a `serve` in progress, which
 ends when the server closes the connection or `timeout_ms` passes without a
 request.
 

@@ -34,6 +34,11 @@ of the package (docs/releases.md).
   refuses it. A refused request raises
   `kmipkit.Refused` (`Status.REFUSED`) (docs/python/request-hook.md).
 
+### Changed
+
+- `timeout_ms` of a listener bounds a server's whole TLS handshake too,
+  not only each read and write of it.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

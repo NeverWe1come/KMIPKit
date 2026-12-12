@@ -265,8 +265,9 @@ class ListenerOptions:
         https: Expect the messages in HTTPS POST requests.
         https_path: The path of those requests. None: `/kmip`. Only used
             when `https` is True.
-        timeout_ms: How long to wait for a server to speak, in milliseconds.
-            0: the default, 30 seconds; negative: for ever.
+        timeout_ms: How long to wait for a server to speak, in milliseconds,
+            and for its whole TLS handshake. 0: the default, 30 seconds;
+            negative: for ever.
         accept_timeout_ms: How long `Listener.accept` waits for a server to
             connect, in milliseconds, before it raises `TimeoutFailure`
             (no other failure of `accept` does); the listener is still

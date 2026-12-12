@@ -327,7 +327,7 @@ func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *k
 ```
 
 A handshake under way when the listener is closed is finished first; it
-has `ListenerOptions.Timeout`, which also bounds how long `Serve` waits for
+has `ListenerOptions.Timeout` for the whole handshake, which also bounds how long `Serve` waits for
 a server's next request (30 seconds unless said otherwise; negative: for
 ever): past it, `Serve` fails with `StatusTimeout`.
 

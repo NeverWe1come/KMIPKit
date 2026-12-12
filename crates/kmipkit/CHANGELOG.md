@@ -37,6 +37,16 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   in `preview` and `validate`. `Client::set_request_hook` and
   `clear_request_hook` change it on a client, the asynchronous one too
   (docs/request-hook.md, decision 0036).
+- `Listener::incoming` takes a server that connected before the TLS
+  handshake (`Incoming`: `peer_addr`, then `handshake`), so a program can
+  make each handshake on a thread of its own.
+  `ListenerConfig::handshake_timeout` bounds the whole handshake.
+
+### Changed
+
+- A listener's TLS handshake is bounded as a whole, by the `timeout` unless
+  `handshake_timeout` says otherwise: before, only each read and write
+  was, and a peer that sent a byte now and then held the connection.
 
 ## [0.4.0] - 2026-12-12
 

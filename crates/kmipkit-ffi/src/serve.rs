@@ -313,8 +313,8 @@ pub struct kmip_listener_options {
     pub https: bool,
     /// The path of those requests; without `https`, nothing. Null: `/kmip`.
     pub https_path: *const c_char,
-    /// How long to wait for a server to speak, in milliseconds. 0: the
-    /// default, 30 seconds; negative: for ever.
+    /// How long to wait for a server to speak, in milliseconds, and for its
+    /// whole TLS handshake. 0: the default, 30 seconds; negative: for ever.
     pub timeout_ms: i64,
     /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,

@@ -3724,8 +3724,8 @@ typedef struct kmip_listener_options {
      */
     const char *https_path;
     /**
-     * How long to wait for a server to speak, in milliseconds. 0: the
-     * default, 30 seconds; negative: for ever.
+     * How long to wait for a server to speak, in milliseconds, and for its
+     * whole TLS handshake. 0: the default, 30 seconds; negative: for ever.
      */
     int64_t timeout_ms;
     /**

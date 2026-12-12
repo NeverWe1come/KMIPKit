@@ -332,7 +332,8 @@ static void stop(kmip_listener *listener, pthread_t accepting)
 return before it frees; what it cannot do is stop a thread from starting
 another call with a listener already freed. That is why the thread is
 joined between the two. A handshake already under way when the listener is
-closed is finished first; it has the `timeout_ms` of the options.
+closed is finished first; it has the `timeout_ms` of the options, for the
+whole handshake.
 
 ### More than one server at a time
 
