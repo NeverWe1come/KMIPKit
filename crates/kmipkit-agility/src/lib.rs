@@ -35,6 +35,20 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A [`Store`] keeps the policy up to date instead, from a folder or a KMIP
+//! server, and puts each valid new version in force in the guards it gives:
+//!
+//! ```no_run
+//! use std::time::Duration;
+//! use kmipkit_agility::{Mode, Source, Store};
+//!
+//! let store = Store::builder(Source::folder("policies"))
+//!     .every(Duration::from_secs(60))
+//!     .build();
+//! let guard = store.guard("payments", Mode::Enforce)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The layer is a guard rail for the program, not a security boundary: a
 //! program can leave it out, and only the server can enforce anything.
 //! Without this crate, KMIPKit sends exactly what it sends today.
@@ -42,6 +56,7 @@
 mod engine;
 mod names;
 mod policy;
+mod store;
 mod yaml;
 
 use std::sync::{Arc, RwLock};
@@ -58,6 +73,7 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
+pub use store::{Change, ChangeKind, Source, Store, StoreBuilder, StoreError, WhenUnavailable};
 pub use yaml::Problem;
 
 /// The target of the layer's log lines (the `log` facade): refusals and
@@ -117,6 +133,10 @@ pub enum FindingKind {
     Warned,
     /// A `fill` rule added a field the request did not have.
     Filled,
+    /// The guard's [`Store`] could not have its policy, and was told to
+    /// refuse every request until it can ([`WhenUnavailable::Refuse`]).
+    /// The finding's `rule` is empty.
+    Unavailable,
 }
 
 /// What is added to the name a program gives [`Guard::create_key`] to name
@@ -141,6 +161,8 @@ struct State {
     policy: Arc<Policy>,
     mode: Mode,
     listener: Option<Listener>,
+    /// Why the policy cannot be had, while requests are refused for it.
+    unavailable: Option<String>,
 }
 
 /// A policy applied to the requests of the clients it is given to.
@@ -173,6 +195,7 @@ impl Guard {
                 policy: Arc::new(policy),
                 mode,
                 listener: None,
+                unavailable: None,
             })),
         }
     }
@@ -212,9 +235,23 @@ impl Guard {
         Arc::clone(&self.read().policy)
     }
 
-    /// Puts `policy` in force, for the requests sent from now on.
+    /// Puts `policy` in force, for the requests sent from now on. A guard
+    /// of a [`Store`] gets the policy from the store, which sets it again
+    /// at its next change.
     pub fn set_policy(&self, policy: Policy) {
-        self.write().policy = Arc::new(policy);
+        let mut state = self.write();
+        state.policy = Arc::new(policy);
+        state.unavailable = None;
+    }
+
+    /// Refuses every request, for `why`, until a policy is set.
+    pub(crate) fn set_unavailable(&self, why: String) {
+        self.write().unavailable = Some(why);
+    }
+
+    /// Stops refusing for want of a policy, with the one it has.
+    pub(crate) fn set_available(&self) {
+        self.write().unavailable = None;
     }
 
     /// The mode.
@@ -229,18 +266,41 @@ impl Guard {
 
     /// What the policy says of `message`, as the hook answers.
     pub fn decide(&self, message: &RequestMessage) -> Verdict {
-        let (policy, mode, listener) = {
+        let (policy, mode, listener, unavailable) = {
             let state = self.read();
             (
                 Arc::clone(&state.policy),
                 state.mode,
                 state.listener.clone(),
+                state.unavailable.clone(),
             )
         };
         if mode == Mode::Off {
             return Verdict::Send;
         }
         let enforce = mode == Mode::Enforce;
+        if let Some(why) = unavailable {
+            let finding = Finding {
+                policy: policy.name().to_string(),
+                rule: String::new(),
+                kind: FindingKind::Unavailable,
+                operation: message
+                    .batch_items
+                    .first()
+                    .and_then(|item| item.operation.known()),
+                message: format!("the policy cannot be had: {why}"),
+                enforced: enforce,
+            };
+            log_finding(&finding);
+            if let Some(listener) = &listener {
+                listener(&finding);
+            }
+            return if enforce {
+                Verdict::Refuse(format!("policy {:?}: {}", policy.name(), finding.message))
+            } else {
+                Verdict::Send
+            };
+        }
         // In warn mode every rule is looked at, so that all is reported.
         let outcome = engine::evaluate(&policy, message, !enforce, |_| true);
         let sent_filled = enforce && outcome.refused.is_empty();
@@ -392,14 +452,16 @@ fn log_finding(finding: &Finding) {
     let applied = if finding.enforced {
         ""
     } else {
-        " (not enforced: warn mode)"
+        " (not enforced)"
     };
     let line = format!(
         "policy {:?}, rule {:?}: {}{applied}",
         finding.policy, finding.rule, finding.message
     );
     match finding.kind {
-        FindingKind::Refused | FindingKind::Warned => log::warn!(target: LOG_TARGET, "{line}"),
+        FindingKind::Refused | FindingKind::Warned | FindingKind::Unavailable => {
+            log::warn!(target: LOG_TARGET, "{line}")
+        }
         FindingKind::Filled => log::info!(target: LOG_TARGET, "{line}"),
     }
 }

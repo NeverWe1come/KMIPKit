@@ -43,6 +43,19 @@ let key = guard.create_key(&mut client, "payments-dek", "payments-2026")?;
 
 The same code is the crate's documentation, where it is compiled.
 
+The policy can be kept up to date by a store instead, from a folder or a
+KMIP server, refreshed in the background:
+
+```rust
+use std::time::Duration;
+use kmipkit_agility::{Mode, Source, Store};
+
+let store = Store::builder(Source::folder("policies"))
+    .every(Duration::from_secs(60))
+    .build();
+let guard = store.guard("payments", Mode::Enforce)?;
+```
+
 The package is optional: without it, KMIPKit sends exactly what it sends
 today. It is a guard rail for the program, not a security boundary.
 
@@ -52,7 +65,8 @@ today. It is a guard rail for the program, not a security boundary.
   with an example of every kind of rule, and
   [two sample policies](https://github.com/NeverWe1come/KMIPKit/tree/main/docs/agility/samples).
 - [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
-  the API, and the examples `policy`, `policy_rollout` and `policy_async`.
+  the API, and the examples `policy`, `policy_rollout`, `policy_async`,
+  `policy_store` and `policy_from_kmip`.
 - [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 

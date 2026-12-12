@@ -27,6 +27,14 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   does is logged (`LOG_TARGET`) and given to `Guard::on_finding` as a
   `Finding`. `Guard::set_policy` and `Guard::set_mode` change them while the
   program runs.
+- `Store`: policies read from a `Source` (`Source::folder`, or
+  `Source::kmip`: an *Opaque Object* found by name on a KMIP server), kept
+  up to date by fingerprint on a thread of its own (`StoreBuilder::every`)
+  or by `Store::refresh`, each new version checked whole before it is put
+  in force in the guards it gives (`Store::guard`); a local floor no policy
+  can lower (`StoreBuilder::floor`, `Policy::under`); what to do when a
+  policy cannot be had (`WhenUnavailable`, `FindingKind::Unavailable`); and
+  what it did, logged and given to `Store::on_change` as a `Change`.
 - `Guard::create_key`, and `Guard::create_key_async` with the feature
   `tokio`: a key, or a key pair, made as a recipe says; the public key of a
   pair is named with `PUBLIC_SUFFIX` after the name given.

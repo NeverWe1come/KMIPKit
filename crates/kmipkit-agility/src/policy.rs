@@ -242,6 +242,37 @@ impl Policy {
     pub fn recipes(&self) -> &[Recipe] {
         &self.recipes
     }
+
+    /// This policy under `floor`: the floor's rules come first and are
+    /// always applied, so no rule of this policy can lower them; then this
+    /// policy's own. The floor's recipes are not used. Its rules keep their
+    /// names with `floor/` before them. Fails if a recipe of this policy
+    /// breaks a rule of the floor.
+    pub fn under(&self, floor: &Policy) -> Result<Policy, Problem> {
+        let mut rules: Vec<Rule> = floor
+            .rules
+            .iter()
+            .map(|rule| Rule {
+                id: format!("floor/{}", rule.id),
+                ..rule.clone()
+            })
+            .collect();
+        rules.extend(self.rules.iter().cloned());
+        let policy = Policy {
+            name: self.name.clone(),
+            recipes: self.recipes.clone(),
+            rules,
+        };
+        let positions = vec![Position::default(); policy.recipes.len()];
+        check_recipes(&policy, &positions).map_err(|problem| Problem {
+            message: format!(
+                "below the local floor {:?}: {}",
+                floor.name, problem.message
+            ),
+            ..problem
+        })?;
+        Ok(policy)
+    }
 }
 
 /// A mapping being read: its entries, taken one by one, and a refusal of

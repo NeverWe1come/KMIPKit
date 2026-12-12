@@ -372,3 +372,324 @@ async fn example(guard: &Guard, pool: &Pool) -> Result<(), Error> {
     Ok(())
 }
 ```
+
+## Policies kept outside the program: the store
+
+A `Store` reads policies from a `Source`, keeps them up to date and puts
+each new version in force in the guards it gives
+([how it works](../agility.md#where-policies-are-kept-the-store)):
+
+| Item | What it is |
+|---|---|
+| `Source::folder(path)` | The policy `name` is the file `name.yaml` in the folder. |
+| `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. |
+| `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
+| `.every(interval)` | Refreshes every `interval` on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
+| `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
+| `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
+| `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode. |
+| `store.refresh()` | Reads again every policy a guard follows, and returns the `Change`s: what changed, not what did not. |
+| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` (`ChangeKind::Applied`, `Invalid`, `Unavailable` or `Available`) and `message`. On the thread that refreshes, with no lock of the store held. |
+
+Dropping the store stops its thread; its guards keep the policy they have.
+What the store does is logged under `kmipkit::agility` too: versions
+applied and policies available again at `info`, invalid versions and
+policies unavailable at `warn`.
+
+### From a folder, while the program runs
+
+The policy is a file; a new version is in force within the interval, and a
+version with a mistake is reported while the previous one stays:
+
+```bash
+cargo run -p kmipkit-agility --example policy_store
+```
+
+What it prints against the test server:
+
+```text
+made fake-1 as the recipe payments-dek says
+the store put a new version of "payments" in force
+refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+the store says of "payments": not a valid policy: line 33, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
+made fake-2 as the recipe payments-dek says
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_store.rs -->
+```rust
+//! Keep a policy in a folder and change it while the program runs: a store
+//! reads it, checks it every 100 milliseconds, and puts each valid new
+//! version in force; an invalid one is reported and the previous one stays.
+//! The program never reads the policy itself.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_store
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Change, ChangeKind, Guard, Mode, Source, Store};
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    // The folder the policies are kept in; a real program is given one.
+    let folder = std::env::temp_dir().join(common::unique_name("policies"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    let file = folder.join("payments.yaml");
+    std::fs::write(&file, PAYMENTS)?;
+
+    // 1. A store that checks the folder every 100 milliseconds, on a
+    //    thread of its own, and a guard that follows the policy "payments".
+    let store = Store::builder(Source::folder(folder))
+        .every(Duration::from_millis(100))
+        .build();
+    let guard = store.guard("payments", Mode::Enforce)?;
+    // What the store does from now on: a real program logs it (the store
+    // logs it too, under the target "kmipkit::agility").
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = told.send(change.clone());
+    });
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    make(&guard, &mut client)?;
+
+    // 2. A new version, which also refuses ChaCha20: in force within 100
+    //    milliseconds, and the program has not changed.
+    std::fs::write(
+        &file,
+        PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]"),
+    )?;
+    wait(&changes)?;
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => println!("refused, as the new version says: {reason}"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("the new version did not refuse ChaCha20".into());
+        }
+    }
+
+    // 3. A version with a mistake: reported, and the previous one stays.
+    std::fs::write(
+        &file,
+        PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, Rc4]"),
+    )?;
+    wait(&changes)?;
+    make(&guard, &mut client)?;
+    Ok(())
+}
+
+/// Makes a key as the recipe "payments-dek" of the version in force says,
+/// and removes it.
+fn make(guard: &Guard, client: &mut Client) -> Result<(), Error> {
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(client, "payments-dek", &name)?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(client, &key.unique_identifier);
+    Ok(())
+}
+
+/// Waits for the store to tell what it did with the new version.
+fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    match change.kind {
+        ChangeKind::Applied => println!(
+            "the store put a new version of {:?} in force",
+            change.policy
+        ),
+        _ => println!("the store says of {:?}: {}", change.policy, change.message),
+    }
+    Ok(())
+}
+```
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* on the server, here the KMS the keys are
+made in. The program registers it, as whoever administers the policies
+would, and replaces it with a new object of the same name; the store
+refreshes when the program says. Before an object is removed, its *Name* is
+read back, so that nothing of someone else's is removed:
+
+```bash
+cargo run -p kmipkit-agility --example policy_from_kmip
+```
+
+What it prints against Cosmian KMS 5.30.0 (the identifiers and the name
+change with each run):
+
+```text
+the store read the policy from the object 5ff6ce53-aedd-4c72-b852-170addffeefd
+made b1394217-89fc-41aa-aba1-d7b9659f453c as the recipe payments-dek says
+the store says of the policy: Applied
+refused, as the new version says: policy "kmipkit-example-policy-1042841", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_from_kmip.rs -->
+```rust
+//! Keep a policy on a KMIP server, as an *Opaque Object* found by its name,
+//! and replace it: the store reads it from there, and puts the new object in
+//! force at its next refresh. The program never reads the policy itself.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_from_kmip
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::client::UnreadableAttributes;
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+use kmipkit::spec::{CryptographicAlgorithm, Tag};
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Mode, Source, Store};
+
+/// The sample policy, whose name is changed to the object's.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+/// The *Opaque Data Type* the policies are kept with: the specification
+/// defines none, so one of the extension range.
+const POLICY_DATA_TYPE: u32 = 0x8000_0001;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // The client that keeps the policies on the server: in a real
+    // deployment, whoever administers them.
+    // An attribute it cannot read is kept as it came, so that the Name of
+    // an object can be checked on any server before it is removed.
+    let mut admin = common::builder()
+        .unreadable_attributes(UnreadableAttributes::Keep)
+        .connect()?;
+    // The policy's name is the object's: unique to this run here.
+    let name = common::unique_name("policy");
+    // The objects of this run on the server, removed at the end.
+    let mut kept = Vec::new();
+    let outcome = example(&mut admin, &name, &mut kept);
+    for id in &kept {
+        retire_policy(&mut admin, id, &name);
+    }
+    outcome
+}
+
+fn example(
+    admin: &mut Client,
+    name: &str,
+    kept: &mut Vec<Identifier>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let first = PAYMENTS.replace("name: payments", &format!("name: {name}"));
+    let v1 = publish(admin, name, &first)?;
+    kept.push(v1.clone());
+
+    // 1. A store that reads from the server, with a client of its own; and
+    //    a guard that follows the policy. Without `every`, the program says
+    //    when to refresh.
+    let store = Store::builder(Source::kmip(|| common::builder().connect())).build();
+    let guard = store.guard(name, Mode::Enforce)?;
+    println!("the store read the policy from the object {v1}");
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let dek = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &dek)?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 2. The new version, which also refuses ChaCha20: a new object of the
+    //    same name, then the old one removed. Until it is, two objects have
+    //    the name, and a refresh keeps the version in force.
+    let second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    kept.push(publish(admin, name, &second)?);
+    retire_policy(admin, &v1, name);
+    kept.retain(|id| *id != v1);
+    for change in store.refresh() {
+        println!("the store says of the policy: {:?}", change.kind);
+    }
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => {
+            println!("refused, as the new version says: {reason}");
+            Ok(())
+        }
+        Err(other) => Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            Err("the new version did not refuse ChaCha20".into())
+        }
+    }
+}
+
+/// Keeps `text` on the server as an *Opaque Object* named `name`.
+fn publish(admin: &mut Client, name: &str, text: &str) -> Result<Identifier, Error> {
+    let object = ManagedObject::OpaqueObject(OpaqueObject {
+        opaque_data_type: POLICY_DATA_TYPE,
+        opaque_data_value: text.as_bytes().to_vec().into(),
+    });
+    Ok(admin.register(object).name(name).send()?.unique_identifier)
+}
+
+/// Removes the object `id`, once its *Get Attributes* says it is named
+/// `name`: never an object of someone else's.
+fn retire_policy(admin: &mut Client, id: &Identifier, name: &str) {
+    let named = admin
+        .get_attributes(id)
+        .attribute(Tag::Name)
+        .send()
+        .map(|response| {
+            response
+                .attributes
+                .iter()
+                .any(|attribute| matches!(attribute, Attribute::Name(named) if named.value == name))
+        });
+    match named {
+        Ok(true) => common::retire(admin, id),
+        Ok(false) => eprintln!("{id} is not named {name:?}: left as it is"),
+        Err(error) => eprintln!("could not read the name of {id}: {error}"),
+    }
+}
+```

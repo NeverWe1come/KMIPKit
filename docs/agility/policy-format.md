@@ -52,7 +52,7 @@ known.
 | Key | Required | What it is |
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
-| `name` | yes | The policy's name: what refusals, warnings and logs say. |
+| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also the name the policy is kept under (the file `<name>.yaml`, the object named `<name>`), and a policy kept under another name is invalid. |
 | `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
 | `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
 

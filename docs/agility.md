@@ -66,11 +66,53 @@ A new policy can be put in force while the program runs; the requests sent
 from then on follow it, and a request already on its way finishes under the
 one it started with.
 
+## Where policies are kept: the store
+
+A program does not have to read its policies itself. A **store** reads them
+from a **source**, keeps them up to date, and puts each new version in force
+in the guards it gives:
+
+| Source | A policy is | Its fingerprint |
+|---|---|---|
+| A folder | the file `<name>.yaml` in it | the SHA-256 of the file |
+| A KMIP server (the KMS itself, or the central server that comes next) | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
+
+The name inside a policy is the name it is kept under: a file
+`payments.yaml` or an object named `payments` holds `name: payments`, or it
+is invalid.
+
+- **Refreshing.** Given an interval, the store refreshes on a thread of its
+  own; without one, the program calls *refresh* when it wants. Each refresh
+  compares fingerprints and reads in full only what changed: on a KMIP
+  server, one *Locate* and one *Get Attributes* per policy, and a *Get*
+  when it changed (or every time, on a server that keeps neither *Digest*
+  nor *Last Change Date*).
+- **A new version is checked whole** before it is put in force. An invalid
+  one is reported once, and the previous one stays.
+- **A local floor**, a policy of the program's own, is put under every
+  policy of the store: its rules come first and always apply, so no policy
+  from outside can lower it, and a policy whose recipes break it is
+  invalid. Its rules are reported as `floor/<rule>`.
+- **When a policy cannot be had** (the folder or the server cannot be read,
+  the policy is gone, or two objects have its name), the store keeps the
+  last valid one in force, by default, or refuses every request until it is
+  back. Either way it is reported, when it starts and when it ends: never "no
+  policy" silently.
+- **What it does is reported** in the log, under the same target, and given
+  to a function of the program's: a version applied, a version invalid, a
+  policy unavailable, and available again.
+- **To replace a policy kept on a KMIP server**, add the new object with the
+  same name, then remove the old one. Between the two, two objects have the
+  name: a refresh then reports it and keeps the version in force.
+
+The first time a guard asks for a policy, the store reads it then, and the
+guard is not made if the policy cannot be had or is invalid.
+
 ## In each language
 
 | Language | Status | Page |
 |---|---|---|
-| Rust | Policies, recipes, rules and the guard: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| Rust | Policies, recipes, rules, the guard and the store: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Being built: the C ABI of the package comes next | |
 | Java | Being built, on the C ABI | |
 | Python | Being built, on the C ABI | |
@@ -84,9 +126,8 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **A store of policies, refreshed in the background**: from a folder or
-  from a KMIP server, comparing fingerprints and fetching only what changed;
-  a local floor no policy can lower, and what to do when none can be had.
+- **Signed policies**, optional: a store given a public key accepts only
+  policies signed with the matching private key, wherever they come from.
 - **A small central server** that pushes a new policy to every client over
   KMIP (*Set Endpoint Role*, *Put*), and hears whether each applied it.
 - **The packages of C, Java, Python and Go.**

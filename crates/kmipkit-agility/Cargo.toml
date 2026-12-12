@@ -19,13 +19,14 @@ kmipkit = { path = "../kmipkit", version = "0.4.0" }
 log = "0.4"
 # The reader of policy files: a stream of events, read strictly.
 saphyr-parser = "0.4.1"
+# The SHA-256 fingerprint of a policy; already a dependency of kmipkit.
+openssl = "0.10"
 
 [features]
 # `Guard::create_key_async`, for the asynchronous client of `kmipkit::aio`.
 tokio = ["kmipkit/tokio"]
 
 [dev-dependencies]
-openssl = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]
