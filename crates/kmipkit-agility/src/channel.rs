@@ -36,7 +36,14 @@ pub(crate) fn start(
         .name("kmipkit-agility-central".into())
         .spawn(move || {
             let mut wait = shortest;
+            let mut again = false;
             while shared.strong_count() > 0 {
+                // Back after a loss: what changed meanwhile is read first.
+                if std::mem::replace(&mut again, true)
+                    && let Some(shared) = shared.upgrade()
+                {
+                    shared.refresh();
+                }
                 let mut channel = Channel {
                     shared: shared.clone(),
                     served: false,

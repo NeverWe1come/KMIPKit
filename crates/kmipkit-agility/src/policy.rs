@@ -405,14 +405,14 @@ pub(crate) fn combine(members: &[&Policy], floor: Option<&Policy>) -> Result<Pol
 
 /// A mapping being read: its entries, taken one by one, and a refusal of
 /// any left.
-struct Fields {
+pub(crate) struct Fields {
     entries: Vec<(String, Position, Node)>,
     at: Position,
     path: String,
 }
 
 impl Fields {
-    fn new(node: Node, path: &str, what: &str) -> Result<Fields, Problem> {
+    pub(crate) fn new(node: Node, path: &str, what: &str) -> Result<Fields, Problem> {
         match node {
             Node::Map(entries, at) => Ok(Fields {
                 entries,
@@ -435,7 +435,7 @@ impl Fields {
         }
     }
 
-    fn take(&mut self, key: &str) -> Option<(Position, Node)> {
+    pub(crate) fn take(&mut self, key: &str) -> Option<(Position, Node)> {
         let index = self.entries.iter().position(|(name, ..)| name == key)?;
         let (_, at, node) = self.entries.remove(index);
         Some((at, node))
@@ -449,7 +449,7 @@ impl Fields {
         }
     }
 
-    fn required_text(&mut self, key: &str) -> Result<(String, Position), Problem> {
+    pub(crate) fn required_text(&mut self, key: &str) -> Result<(String, Position), Problem> {
         self.text(key)?
             .ok_or_else(|| problem(self.at, &self.key(key), "required"))
     }
@@ -474,6 +474,11 @@ impl Fields {
     }
 
     fn done(self) -> Result<(), Problem> {
+        self.done_of("docs/agility/policy-format.md")
+    }
+
+    /// No key is left: the format of the page `page` has no other.
+    pub(crate) fn done_of(self, page: &str) -> Result<(), Problem> {
         match self.entries.into_iter().next() {
             None => Ok(()),
             Some((key, at, _)) => Err(problem(
@@ -483,14 +488,14 @@ impl Fields {
                 } else {
                     format!("{}.{key}", self.path)
                 },
-                "the format has no such key (docs/agility/policy-format.md)",
+                format!("the format has no such key ({page})"),
             )),
         }
     }
 }
 
 /// A text, or a list of texts.
-fn texts(node: Node, key: &str) -> Result<Vec<(String, Position)>, Problem> {
+pub(crate) fn texts(node: Node, key: &str) -> Result<Vec<(String, Position)>, Problem> {
     match node {
         Node::Text(text, at) => Ok(vec![(text, at)]),
         Node::List(items, _) => items

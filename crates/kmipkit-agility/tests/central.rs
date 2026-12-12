@@ -49,8 +49,49 @@ fn write(folder: &Path, name: &str, text: &str) {
     std::fs::rename(temporary, folder.join(format!("{name}.yaml"))).unwrap();
 }
 
-/// A server of `folder` on a port of its own, asking every 200 ms.
+/// Gives every program the policies `names`, unless `clients.yaml` says
+/// otherwise already.
+fn everyone(folder: &Path, names: &[&str]) {
+    assign(
+        folder,
+        &format!("  - cn: \"*\"\n    policies: [{}]\n", names.join(", ")),
+    );
+}
+
+/// Writes `clients.yaml` with `lines` under `clients:`, whole.
+fn assign(folder: &Path, lines: &str) {
+    let temporary = folder.join(".clients.yaml.new");
+    std::fs::write(&temporary, format!("format: 1\nclients:\n{lines}")).unwrap();
+    std::fs::rename(temporary, folder.join("clients.yaml")).unwrap();
+}
+
+/// A server of `folder` on a port of its own, asking every 200 ms. Without
+/// a `clients.yaml`, one that gives every program the policies of the
+/// files there, each named as its file.
 fn server(certificates: &Certificates, folder: &Path) -> CentralServer {
+    if !folder.join("clients.yaml").exists() {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .filter_map(|entry| {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                let file = entry.file_type().unwrap().is_file();
+                name.strip_suffix(".yaml")
+                    .filter(|_| file)
+                    .map(ToString::to_string)
+            })
+            .collect();
+        names.sort();
+        everyone(
+            folder,
+            &names.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+    }
+    builder(certificates, folder).start().unwrap()
+}
+
+/// The settings of [`server`].
+fn builder(certificates: &Certificates, folder: &Path) -> kmipkit_agility::CentralBuilder {
     let listener = ListenerConfig::new()
         .identity_pem(
             certificates.server.certificate_pem(),
@@ -61,13 +102,25 @@ fn server(certificates: &Certificates, folder: &Path) -> CentralServer {
         .address("127.0.0.1:0")
         .every(Duration::from_secs(3600))
         .ping_every(Duration::from_millis(200))
-        .start()
-        .unwrap()
 }
 
-/// A store of the central server `server`.
+/// A store of the central server `server`, as the program `client`.
 fn store(certificates: &Certificates, server: &CentralServer) -> StoreBuilder {
-    let config = certificates.config();
+    store_as(certificates, server, "client")
+}
+
+/// A store of the central server `server`, whose certificate has the
+/// Common Name `cn`.
+fn store_as(certificates: &Certificates, server: &CentralServer, cn: &str) -> StoreBuilder {
+    let config = if cn == "client" {
+        certificates.config()
+    } else {
+        let program = certificates::identity(cn, Some(&certificates.authority), None);
+        kmipkit::transport::tls::TlsConfig::new()
+            .ca_pem(certificates.authority.certificate_pem())
+            .identity_pem(program.certificate_pem(), program.key_pem())
+            .timeout(Some(Duration::from_secs(10)))
+    };
     let port = server.local_addr().port();
     Store::builder(Source::central(move || {
         Client::builder("localhost")
@@ -223,8 +276,10 @@ fn every_policy_given_is_applied_and_a_new_one_reaches_the_store() {
         let (_, answer) = eventually("the answer", || answered(&server, &version));
         assert_eq!(answer, Answer::Applied);
     }
-    // A new policy in the server's folder: pushed, and in force.
+    // A new policy in the server's folder, given to every program: pushed,
+    // and in force.
     write(&folder, "orders", &policy("orders", "RC4", "AES"));
+    everyone(&folder, &["billing", "orders", "payments"]);
     assert_eq!(server.refresh(), ["orders"]);
     eventually("the new policy in force", || {
         (guard.policies().len() == 3).then_some(())
@@ -233,7 +288,7 @@ fn every_policy_given_is_applied_and_a_new_one_reaches_the_store() {
 }
 
 #[test]
-fn a_policy_no_longer_given_is_withdrawn_or_with_signatures_kept() {
+fn a_policy_no_longer_assigned_is_withdrawn_or_with_signatures_kept() {
     let certificates = Certificates::new();
     let folder = folder("withdrawn");
     write(&folder, "payments", &policy("payments", "DES", "AES"));
@@ -245,15 +300,28 @@ fn a_policy_no_longer_given_is_withdrawn_or_with_signatures_kept() {
     store.on_change(move |change| {
         let _ = sender.send((change.policy.clone(), change.kind));
     });
-    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
+    eventually("the store listens", || {
+        server
+            .clients()
+            .iter()
+            .any(|client| client.listening)
+            .then_some(())
+    });
+    // No longer given to it: told (Notify), and it reads its set again.
+    everyone(&folder, &["payments"]);
     server.refresh();
-    store.refresh();
     assert_eq!(
         changes.recv_timeout(Duration::from_secs(10)).unwrap(),
         ("billing".to_string(), ChangeKind::Withdrawn)
     );
     assert_eq!(guard.policies().len(), 1);
     assert!(!guard_refuses_rc4(&guard));
+    // Given again: pushed.
+    everyone(&folder, &["billing", "payments"]);
+    server.refresh();
+    eventually("billing in force again", || {
+        (guard.policies().len() == 2).then_some(())
+    });
 
     // With signatures, the store keeps it.
     let key = openssl::pkey::PKey::generate_ed25519().unwrap();
@@ -276,7 +344,7 @@ fn a_policy_no_longer_given_is_withdrawn_or_with_signatures_kept() {
         .signed_by(trusted)
         .build();
     let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
-    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
+    everyone(&folder, &["payments"]);
     server.refresh();
     let kinds: Vec<ChangeKind> = store
         .refresh()
@@ -286,6 +354,139 @@ fn a_policy_no_longer_given_is_withdrawn_or_with_signatures_kept() {
     assert_eq!(kinds, [ChangeKind::Kept]);
     assert!(store.refresh().is_empty(), "reported once");
     assert!(guard_refuses_rc4(&guard));
+}
+
+#[test]
+fn each_program_is_given_what_the_first_line_of_its_name_says() {
+    let certificates = Certificates::new();
+    let folder = folder("targeting");
+    write(&folder, "base", &policy("base", "RC4", "AES"));
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    assign(
+        &folder,
+        "  - cn: pay-07\n    policies: [base, payments]\n  - cn: pay-*\n    policies: [payments]\n  - cn: \"*\"\n    policies: [base]\n",
+    );
+    let server = server(&certificates, &folder);
+    let names = |cn: &str| -> Vec<String> {
+        let store = store_as(&certificates, &server, cn).build();
+        let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+        guard
+            .policies()
+            .iter()
+            .map(|policy| policy.name().to_string())
+            .collect()
+    };
+    assert_eq!(names("pay-07"), ["base", "payments"]);
+    assert_eq!(names("pay-08"), ["payments"]);
+    assert_eq!(names("client"), ["base"]);
+    // What the server knows of each.
+    let reports = server.clients();
+    assert!(
+        reports
+            .iter()
+            .any(|client| client.policies.as_deref() == Some(&["payments".to_string()][..]))
+    );
+}
+
+#[test]
+fn a_program_without_a_line_is_refused_and_told_why() {
+    let certificates = Certificates::new();
+    let folder = folder("no-line");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    assign(&folder, "  - cn: pay-*\n    policies: [payments]\n");
+    let server = server(&certificates, &folder);
+    let error = store(&certificates, &server)
+        .build()
+        .guard(kmipkit_agility::Mode::Enforce)
+        .unwrap_err();
+    assert!(error.to_string().contains("has no line"), "{error}");
+    eventually("the refusal known", || {
+        server
+            .clients()
+            .iter()
+            .any(|client| client.policies.is_none() && !client.connected)
+            .then_some(())
+    });
+}
+
+#[test]
+fn a_file_removed_while_assigned_takes_nothing_away() {
+    let certificates = Certificates::new();
+    let folder = folder("removed");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "billing", &policy("billing", "RC4", "AES"));
+    let server = server(&certificates, &folder);
+    let store = store(&certificates, &server).build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
+    server.refresh();
+    // The assignments name it: the version published stays.
+    assert_eq!(server.policies().len(), 2);
+    assert!(store.refresh().is_empty());
+    assert!(guard_refuses_rc4(&guard));
+    // Assignments that name a policy no file says are not put in force.
+    everyone(&folder, &["billing", "orders", "payments"]);
+    server.refresh();
+    assert_eq!(server.policies().len(), 2);
+}
+
+#[test]
+fn a_server_without_valid_assignments_does_not_start() {
+    let certificates = Certificates::new();
+    let folder = folder("no-clients");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let error = builder(&certificates, &folder).start().unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("clients.yaml"), "{text}");
+    assert!(text.contains("policies: [payments]"), "{text}");
+    everyone(&folder, &["payments", "billing"]);
+    let error = builder(&certificates, &folder).start().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("names policies no file says: billing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn handshakes_have_a_deadline_and_a_cap_per_address() {
+    use std::io::Read;
+    let certificates = Certificates::new();
+    let folder = folder("handshakes");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let server = builder(&certificates, &folder)
+        .handshakes_per_address(1)
+        .handshake_timeout(Duration::from_millis(1500))
+        .start()
+        .unwrap();
+    let address = server.local_addr();
+    let silent = std::net::TcpStream::connect(address).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // A second one from the same address: closed at once.
+    let mut second = std::net::TcpStream::connect(address).unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let started = Instant::now();
+    let read = second.read(&mut [0u8; 1]);
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    assert!(
+        started.elapsed() < Duration::from_millis(1000),
+        "{:?}",
+        started.elapsed()
+    );
+    // The silent one: closed at the deadline.
+    let mut silent = silent;
+    silent
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let read = silent.read(&mut [0u8; 1]);
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    // Then a program connects.
+    let store = store(&certificates, &server).build();
+    store.guard(kmipkit_agility::Mode::Enforce).unwrap();
 }
 
 #[test]

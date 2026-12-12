@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use kmipkit::transport::listener::ListenerConfig;
 use kmipkit_agility::{
-    CentralServer, DEFAULT_EVERY, DEFAULT_HANDSHAKES, DEFAULT_MAX_CONNECTIONS, DEFAULT_PING,
-    TrustedKey,
+    CentralServer, DEFAULT_EVERY, DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES,
+    DEFAULT_HANDSHAKES_PER_ADDRESS, DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, TrustedKey,
 };
 
 const USAGE: &str = "\
@@ -19,7 +19,9 @@ Usage:
 
 Required:
   --folder <folder>         the policies: every *.yaml and *.yml file, each the policy
-                            its name: says; read again every --every
+                            its name: says; read again every --every. Its clients.yaml
+                            says which policies each program is given, by the Common
+                            Name of its certificate (docs/agility/clients-format.md)
   --certificate <file>      the server's certificate in PEM (and the chain after it)
   --key <file>              its private key in PEM
   --ca <file>               the authorities the clients' certificates must be signed by, in PEM
@@ -28,8 +30,12 @@ Options:
   --address <host:port>     where to listen (default 0.0.0.0:5696)
   --every <seconds>         how often the folder is read (default 1)
   --ping <seconds>          how often each store that listens is asked whether it is there (default 10)
-  --timeout <seconds>       how long a TLS handshake, and each read and write, may wait (default 10)
-  --handshakes <number>     how many TLS handshakes are made at once (default 16)
+  --clients <file>          the assignments, if not the folder's clients.yaml
+  --timeout <seconds>       how long each read and write may wait (default 10)
+  --handshake-timeout <s>   how long a whole TLS handshake may take (default 5)
+  --handshakes <number>     how many TLS handshakes are made at once (default 64)
+  --handshakes-per-address <number>
+                            how many of them from one address (default 8)
   --max-connections <n>     how many connections are kept open at once (default 2048);
                             the limit of open files must allow them (ulimit -n)
   --trusted <public.pem>    publish only policies signed by this key; may be given more than once
@@ -67,7 +73,10 @@ struct Settings {
     every: Duration,
     ping: Duration,
     timeout: Duration,
+    clients: Option<String>,
+    handshake_timeout: Duration,
     handshakes: usize,
+    handshakes_per_address: usize,
     max_connections: usize,
     trusted: Vec<String>,
 }
@@ -95,6 +104,9 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
     let (mut every, mut ping) = (DEFAULT_EVERY, DEFAULT_PING);
     let mut timeout = Duration::from_secs(10);
     let (mut handshakes, mut max_connections) = (DEFAULT_HANDSHAKES, DEFAULT_MAX_CONNECTIONS);
+    let (mut handshake_timeout, mut handshakes_per_address) =
+        (DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES_PER_ADDRESS);
+    let mut clients = None;
     let mut trusted = Vec::new();
     let mut rest = arguments.iter();
     while let Some(flag) = rest.next() {
@@ -114,7 +126,10 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
             "--every" => every = seconds(flag, &value)?,
             "--ping" => ping = seconds(flag, &value)?,
             "--timeout" => timeout = seconds(flag, &value)?,
+            "--clients" => clients = Some(value),
+            "--handshake-timeout" => handshake_timeout = seconds(flag, &value)?,
             "--handshakes" => handshakes = count(flag, &value)?,
+            "--handshakes-per-address" => handshakes_per_address = count(flag, &value)?,
             "--max-connections" => max_connections = count(flag, &value)?,
             "--trusted" => trusted.push(value),
             _ => return Err(format!("{flag}: not an option of this program")),
@@ -130,7 +145,10 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
         every,
         ping,
         timeout,
+        clients,
+        handshake_timeout,
         handshakes,
+        handshakes_per_address,
         max_connections,
         trusted,
     }))
@@ -146,7 +164,12 @@ fn run(settings: Settings) -> Result<CentralServer, String> {
         .every(settings.every)
         .ping_every(settings.ping)
         .handshakes(settings.handshakes)
+        .handshakes_per_address(settings.handshakes_per_address)
+        .handshake_timeout(settings.handshake_timeout)
         .max_connections(settings.max_connections);
+    if let Some(clients) = &settings.clients {
+        builder = builder.clients(clients);
+    }
     for path in &settings.trusted {
         let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
         let key = TrustedKey::from_pem(&pem).map_err(|error| format!("{path}: {error}"))?;

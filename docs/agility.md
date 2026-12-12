@@ -99,7 +99,7 @@ Where a store reads its set:
 |---|---|---|
 | A folder: every policy in it | the file of it that says `name:` the policy's name, whatever the file is called (`*.yaml` or `*.yml`) | the SHA-256 of the file |
 | A KMIP server, the KMS itself: the policies the program names | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
-| [The central server](agility/central-server.md): every policy it gives the program | as on a KMIP server | as on a KMIP server |
+| [The central server](agility/central-server.md): every policy it gives the program, as its [`clients.yaml`](agility/clients-format.md) says | as on a KMIP server | as on a KMIP server |
 
 A policy is named by the `name:` inside it. In a folder the file may be
 called anything; two files that say the same name are an error, and

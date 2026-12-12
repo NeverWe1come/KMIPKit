@@ -52,6 +52,12 @@ fn variable(name: &str) -> Result<String, String> {
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(folder)?;
     replace(folder, PAYMENTS)?;
+    // Which policies each program is given, by the Common Name of its
+    // certificate: here, every program is given payments.
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
 
     // 1. The central server: its certificate, the authority the programs'
     //    certificates are signed by, and its folder. It reads the folder

@@ -64,8 +64,21 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   store that reads from it and listens, opening a lost connection again
   after a wait that grows (`StoreBuilder::reconnect_between`). A
   `Source::kmip` whose connection the server closed while idle opens it
-  again at once. The server makes TLS handshakes on threads of their own
-  (`CentralBuilder::handshakes`), keeps at most
+  again at once. The server gives each program only what its line of
+  `clients.yaml` names, by the Common Name of its certificate (decision
+  0037; `CentralBuilder::clients`, `CLIENTS_FILE`,
+  `ClientReport::policies`, docs/agility/clients-format.md): the first
+  line that matches decides; a program with no line is refused
+  (*Permission Denied*); a policy given later is sent (*Put*), one no
+  longer given is told (*Notify*), and the store reads its set again,
+  as it does each time its listening connection comes back. The
+  assignments are required and checked against the folder: invalid ones
+  keep the server from starting, or, later, are logged while the last
+  valid ones stay, and a policy file removed while assigned stays
+  published. The server makes each TLS handshake on a thread of its own,
+  within a deadline all told (`CentralBuilder::handshake_timeout`, 5 s),
+  at most `CentralBuilder::handshakes` (64) at once and
+  `handshakes_per_address` (8) from one address, keeps at most
   `CentralBuilder::max_connections` open, answers batches with the *ID
   Placeholder* and stops them at a failure, and still gives the versions
   replaced lately to *Get*.

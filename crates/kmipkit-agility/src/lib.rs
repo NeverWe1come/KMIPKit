@@ -60,6 +60,7 @@
 
 mod central;
 mod channel;
+mod clients;
 mod engine;
 mod folder;
 mod names;
@@ -82,7 +83,8 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
 pub use central::{
-    Answer, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY, DEFAULT_HANDSHAKES,
+    Answer, CLIENTS_FILE, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY,
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES, DEFAULT_HANDSHAKES_PER_ADDRESS,
     DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, Delivery, ENDED_KEPT, POLICY_DATA_TYPE,
 };
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};

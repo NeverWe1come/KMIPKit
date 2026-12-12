@@ -383,7 +383,7 @@ each new version in force in the guards it gives
 |---|---|
 | `Source::folder(path)` | Every policy of the folder: each `*.yaml` or `*.yml` file, whatever it is called, is the policy its `name:` says. Two files with one name are an error. |
 | `Source::kmip(connect, names)` | The policies `names` (`["base", "payments"]`), each the *Opaque Object* of that name on a KMIP server: a KMS knows nothing of who follows what, so the program names them. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policies are said to be unavailable. |
-| `Source::central(connect)` | A [central server](#a-central-server): every policy it gives the program (the *Opaque Objects* its *Locate* finds), read as `Source::kmip` reads; after the first guard, on a connection of its own, the store listens to what the server pushes. |
+| `Source::central(connect)` | A [central server](#a-central-server): every policy it gives the program (what its line of [`clients.yaml`](../agility/clients-format.md) names; the *Opaque Objects* its *Locate* finds), read as `Source::kmip` reads; after the first guard, on a connection of its own, the store listens to what the server pushes, and reads its set again each time that connection comes back. |
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
 | `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
@@ -864,17 +864,20 @@ with its settings on the command line. A store listens to it with
 | Item | What it is |
 |---|---|
 | `CentralServer::builder(folder, listener)` | A `CentralBuilder`: the policies in `folder` (every `*.yaml` and `*.yml` file, each named by its `name:`), and how to listen, a `kmipkit::transport::listener::ListenerConfig` with the server's certificate (`identity_files`) and the authority of the programs' certificates (`ca_file`). |
+| `.clients(path)` | The assignments ([`clients.yaml`](../agility/clients-format.md)): which policies each program is given, by the Common Name of its certificate. `CLIENTS_FILE` in the folder by default. Required. |
 | `.address(address)` | Where to listen: `0.0.0.0:5696` by default; port 0 for any free one. |
 | `.every(interval)` | How often the folder is read: `DEFAULT_EVERY`, 1 second, by default. |
 | `.ping_every(interval)` | How often each store that listens is asked (*Query*) whether it is there, when nothing else was sent: `DEFAULT_PING`, 10 seconds, by default. Keep it well under the stores' client timeout (30 seconds by default). |
 | `.signed_by(trusted_key)` | Publishes only policies signed by `trusted_key` (or another key given the same way). The stores check signatures themselves. |
-| `.handshakes(number)` | How many TLS handshakes are made at once, each on a thread of its own: `DEFAULT_HANDSHAKES`, 16, by default. A client that connects and says nothing holds one for the listener's `timeout`: keep it short where others can reach the port. |
+| `.handshakes(number)` | How many TLS handshakes are made at once, each on a thread of its own: `DEFAULT_HANDSHAKES`, 64, by default. A connection past it is closed at once. |
+| `.handshakes_per_address(number)` | How many of them from one address: `DEFAULT_HANDSHAKES_PER_ADDRESS`, 8, by default. |
+| `.handshake_timeout(duration)` | How long a whole TLS handshake may take, however its bytes are spread: `DEFAULT_HANDSHAKE_TIMEOUT`, 5 seconds, by default. It is the listener's `handshake_timeout`. |
 | `.max_connections(number)` | How many connections are kept open at once: `DEFAULT_MAX_CONNECTIONS`, 2048, by default. Past it, new ones wait. |
-| `.start()` | Reads the folder, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error` if it cannot listen or read its certificates. |
+| `.start()` | Reads the folder and the assignments, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error`: `Configuration` if the assignments are missing or invalid (it says the shortest that would do), or if it cannot listen or read its certificates. |
 | `server.local_addr()` | The address it listens on, with the port given. |
 | `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
-| `server.refresh()` | Reads the folder now, pushes what changed, and returns the names of the policies with a new version. |
-| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)` or `Failed(why)`. |
+| `server.refresh()` | Reads the folder and the assignments now, sends what changed (*Put*) and tells what is no longer given (*Notify*), and returns the names of the policies with a new version. |
+| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, `policies` (what its line of the assignments gives it; `None` if no line matched, and it was refused), and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)` or `Failed(why)`. |
 | `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
 
 What it does is logged under `kmipkit::agility`: versions published at
@@ -942,6 +945,12 @@ fn variable(name: &str) -> Result<String, String> {
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(folder)?;
     replace(folder, PAYMENTS)?;
+    // Which policies each program is given, by the Common Name of its
+    // certificate: here, every program is given payments.
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
 
     // 1. The central server: its certificate, the authority the programs'
     //    certificates are signed by, and its folder. It reads the folder
@@ -1048,6 +1057,171 @@ fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
             change.policy
         ),
         _ => return Err(format!("the store says: {}", change.message).into()),
+    }
+    Ok(())
+}
+```
+
+Which policies each program is given is the server's `clients.yaml`
+([its format](../agility/clients-format.md)), by the Common Name of each
+program's certificate. The program below starts a server whose
+assignments give every program `payments`, then also `orders`, then
+`payments` alone again: the second is sent to the store (*Put*), and then
+taken away (*Notify*, and the store reads its set again):
+
+<!-- example: crates/kmipkit-agility/examples/policy_targeting.rs -->
+```rust
+//! Which policies each program is given: the central server's
+//! `clients.yaml`, by the Common Name of each program's certificate. A
+//! policy given to the program reaches it (*Put*), and one no longer given
+//! is taken away (*Notify*, then the program reads its set again).
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_targeting
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use kmipkit::Client;
+use kmipkit::transport::listener::ListenerConfig;
+use kmipkit::transport::tls::TlsConfig;
+use kmipkit_agility::{CentralServer, Change, ChangeKind, Mode, Source, Store};
+
+/// The sample policy, and a second one.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+const ORDERS: &str = "format: 1
+name: orders
+rules:
+  - rule: no-rc4
+    operations: [Create]
+    field: Cryptographic Algorithm
+    deny: [RC4]
+";
+
+fn main() -> ExitCode {
+    let folder = std::env::temp_dir().join(common::unique_name("targeting"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn variable(name: &str) -> Result<String, String> {
+    common::variable(name).ok_or_else(|| format!("{name} is not set"))
+}
+
+/// Writes `text` to `file` in the folder as a whole: to a file of its own,
+/// then renamed.
+fn write(folder: &Path, file: &str, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(format!(".{file}.new"));
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join(file))
+}
+
+/// The assignments: the programs whose Common Name starts with `pay-`
+/// are given `pay`; every other program, `others`. The first line that
+/// matches decides.
+fn assign(folder: &Path, pay: &str, others: &str) -> std::io::Result<()> {
+    write(
+        folder,
+        "clients.yaml",
+        &format!(
+            "format: 1\nclients:\n  - cn: pay-*\n    policies: [{pay}]\n  - cn: \"*\"\n    policies: [{others}]\n"
+        ),
+    )
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    write(folder, "payments.yaml", PAYMENTS)?;
+    write(folder, "orders.yaml", ORDERS)?;
+    assign(folder, "payments, orders", "payments")?;
+
+    let listener = ListenerConfig::new()
+        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
+        .ca_file(variable("KMIP_CA")?);
+    let server = CentralServer::builder(folder, listener)
+        .address("127.0.0.1:0")
+        .every(Duration::from_millis(200))
+        .start()?;
+    let port = server.local_addr().port();
+
+    // The program: its certificate is that of KMIP_CERT, whose Common
+    // Name does not start with pay-: it is given payments only.
+    let tls = TlsConfig::new()
+        .ca_file(variable("KMIP_CA")?)
+        .identity_files(variable("KMIP_CERT")?, variable("KMIP_KEY")?);
+    let store = Store::builder(Source::central(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(tls.clone())
+            .connect()
+    }))
+    .build();
+    let guard = store.guard(Mode::Enforce)?;
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = told.send(change.clone());
+    });
+    println!("given: {:?}", names(&guard));
+    wait_listening(&server)?;
+
+    // Every program is given orders too: the server sends it.
+    assign(folder, "payments, orders", "payments, orders")?;
+    expect(&changes, ChangeKind::Applied)?;
+    println!("given: {:?}", names(&guard));
+
+    // And then no longer: the server tells the program, which reads its
+    // set again, and stops applying it.
+    assign(folder, "payments, orders", "payments")?;
+    expect(&changes, ChangeKind::Withdrawn)?;
+    println!("given: {:?}", names(&guard));
+    Ok(())
+}
+
+fn names(guard: &kmipkit_agility::Guard) -> Vec<String> {
+    guard
+        .policies()
+        .iter()
+        .map(|policy| policy.name().to_string())
+        .collect()
+}
+
+/// Waits until the program listens to the server.
+fn wait_listening(server: &CentralServer) -> Result<(), Box<dyn std::error::Error>> {
+    for _ in 0..100 {
+        if server.clients().iter().any(|client| client.listening) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the program does not listen".into())
+}
+
+/// Waits for the store to tell a change of `kind`.
+fn expect(changes: &Receiver<Change>, kind: ChangeKind) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    println!(
+        "the store: {:?} {:?}: {}",
+        change.policy, change.kind, change.message
+    );
+    if change.kind != kind {
+        return Err(format!("expected {kind:?}").into());
     }
     Ok(())
 }

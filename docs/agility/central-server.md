@@ -3,8 +3,11 @@
 A small server that holds the policies of many programs and pushes each
 new version to them as soon as it is written, over standard KMIP
 ([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md),
-point 5). Each program answers whether it put the version in force, and
-the server keeps the answer. It is optional: a program can read its
+point 5, as [decision 0037](../decisions/0037-the-central-server-who-gets-what.md)
+amends it). Each program is given the policies its line of
+[`clients.yaml`](clients-format.md) says, by the Common Name of its
+certificate, and applies them all. Each program answers whether it put
+each version in force, and the server keeps the answer. It is optional: a program can read its
 policies from a folder, or from its KMS, without it
 ([the store](../agility.md#where-policies-are-kept-the-store)).
 
@@ -13,11 +16,14 @@ policies from a folder, or from its KMS, without it
 | Step | KMIP |
 |---|---|
 | The program's store opens a connection, with mutual TLS | as any client |
-| It reads every policy the server gives it | *Locate* (the *Opaque Objects*), *Get Attributes* (*Name*, *Digest*), *Get* |
+| It reads every policy the server gives it: only those its line of `clients.yaml` names | *Locate* (the *Opaque Objects*), *Get Attributes* (*Name*, *Digest*), *Get* |
+| A program whose Common Name has no line is refused, and its connection closed | *Permission Denied*, with the reason |
 | Then, on a connection of its own, it hands the server its turn | *Set Endpoint Role*: the roles swap, and the connection stays open |
-| The server sends every version in force, then each new one | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
+| The server sends every version in force of what it gives the program, then each new one, and each policy given to it later | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
+| A policy no longer given to the program | *Notify*, with the version last sent and a new *Last Change Date*: the program reads its set again, and stops applying it |
 | The store answers | success: in force (or already was); a failure with its reason and message: refused, and why |
 | When it has nothing to send, the server asks whether the store is there | *Query*, every 10 seconds |
+| After a lost connection, the store reads its set again, then listens | as above: what changed meanwhile is not missed |
 
 The program applies every policy it is sent, all at once: a new policy
 joins its set. The store answers a version it cannot put in force with
@@ -52,20 +58,25 @@ kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem -
 
 | Option | What it is | Default |
 |---|---|---|
-| `--folder <folder>` | The policies: every `*.yaml` and `*.yml` file, each the policy its `name:` says; read again every `--every` | required |
+| `--folder <folder>` | The policies: every `*.yaml` and `*.yml` file, each the policy its `name:` says; read again every `--every`. And `clients.yaml`, the assignments | required |
+| `--clients <file>` | The assignments, if not the folder's `clients.yaml` ([its format](clients-format.md)) | `<folder>/clients.yaml` |
 | `--certificate <file>` | The server's certificate in PEM, and the chain after it | required |
 | `--key <file>` | Its private key in PEM | required |
 | `--ca <file>` | The authorities the programs' certificates must be signed by, in PEM | required |
 | `--address <host:port>` | Where to listen | `0.0.0.0:5696` |
 | `--every <seconds>` | How often the folder is read | 1 |
 | `--ping <seconds>` | How often each store that listens is asked whether it is there | 10 |
-| `--timeout <seconds>` | How long a TLS handshake, and each read and write, may wait | 10 |
-| `--handshakes <number>` | How many TLS handshakes are made at once | 16 |
+| `--timeout <seconds>` | How long each read and write may wait, and so a program's next request | 10 |
+| `--handshake-timeout <seconds>` | How long a whole TLS handshake may take, however its bytes are spread | 5 |
+| `--handshakes <number>` | How many TLS handshakes are made at once, each on a thread of its own; a connection past it is closed | 64 |
+| `--handshakes-per-address <number>` | How many of them from one address | 8 |
 | `--max-connections <number>` | How many connections are kept open at once; past it, new ones wait | 2048 |
 | `--trusted <public.pem>` | Publish only policies signed by this key; can be given more than once | none: no signature asked for |
 | `--help` | The options | |
 
-It prints `listening on <address>` and runs until it is stopped. Its log
+Without valid assignments it does not start, and says the shortest that
+would do (every program, every policy). It prints `listening on <address>`
+and runs until it is stopped. Its log
 goes to the standard error: a line for each version published or left
 out, each connection, and each answer of a program. `KMIPKIT_LOG=debug`
 for more, `KMIPKIT_LOG=warn` for less; `info` by default.
@@ -93,10 +104,18 @@ for a store of a folder:
   `--trusted`, an unsigned one too.
 - **Each version is an object of its own**: its *Unique Identifier* is the
   name and the start of its SHA-256 (`payments-26cb2313bcb69d98`).
-- **A file removed** is no longer given: a program that reads it finds no
-  policy, and keeps the version it has or refuses every request, as its
-  store was told (`WhenUnavailable`). To retire a policy, first stop the
-  programs from asking for it.
+- **Who is given what is `clients.yaml`**, in the same folder
+  ([its format](clients-format.md)): the first line whose `cn` matches the
+  Common Name of a program's certificate decides. It is read again with
+  the folder: what a change gives a program that listens is sent to it,
+  and what it takes away, told (*Notify*). Assignments that name a policy
+  no file says are not put in force: logged, and the last valid ones
+  stay.
+- **A file removed** takes nothing away: while the assignments name it,
+  its last version stays published, and the assignments that still name
+  it are invalid, logged. To take a policy away from the programs,
+  deprecate it (`deprecated: true` in a new version), or take it out of
+  their lines.
 - **Raise `serial`** with every version if the programs ask for signed
   policies: they refuse a version that is not later than theirs.
 
@@ -106,8 +125,10 @@ folder decides, and nobody else.
 ## What the server knows of each program
 
 For each connection: who opened it (the subject of its certificate), from
-where, whether it is open, whether it listens, and, for each policy, the
-version last sent and the answer: in force, refused and why, or not delivered because the connection ended. The last
+where, whether it is open, whether it listens, the policies its line of
+`clients.yaml` gives it (none, if no line matches: it was refused), and,
+for each policy, the version last sent and the answer: in force, refused
+and why, or not delivered because the connection ended. The last
 256 connections that ended are kept too.
 
 ## Programs
@@ -142,16 +163,20 @@ opened by the program, so that firewalls and NAT are no obstacle.
 - **Mutual TLS**: the server accepts only programs whose certificate is
   signed by an authority of `--ca`, and the programs only a server their
   client trusts.
-- **Every program the server accepts sees every policy**: it can list
-  their names and read them, and, if it listens, it is sent them all. It
-  can also answer as it likes, and its answers are kept under its
-  certificate's subject. Use an authority of its own for the programs of
-  the policy server, not the one of the KMS, and keep in the folder only
-  what those programs may read.
-- **A client that connects and says nothing** holds one of the handshakes
-  for the timeout (10 seconds with the program). Where others than the
-  programs can reach the port, keep the timeout short and the port behind
-  a firewall.
+- **A program sees only the policies its line gives it**: it cannot list
+  or read the others. Who a program is, is the Common Name of its
+  certificate, so whoever signs the certificates decides who is who: use
+  an authority of its own for the programs of the policy server, not the
+  one of the KMS. A program can answer as it likes, and its answers are
+  kept under its certificate's subject.
+- **A connection that says nothing is closed**: within 5 seconds if its
+  TLS handshake has not ended (`--handshake-timeout`, all told, however
+  its bytes are spread), within 10 if it has and sends no request
+  (`--timeout`), and when it does not answer the server's question if it
+  listens. At most 64 handshakes are made at once, 8 from one address; a
+  connection past those is closed at once. Many addresses can still take
+  them all for 5 seconds at a time: keep the port behind a firewall where
+  others than the programs can reach it.
 - A policy in the client is a guard rail for the program, not a security
   boundary ([what a policy is not](policy-format.md#what-a-policy-is-not)).
 

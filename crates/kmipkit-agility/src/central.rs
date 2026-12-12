@@ -5,7 +5,7 @@
 //! Endpoint Role*), keeping what each answered.
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -22,8 +22,8 @@ use kmipkit::protocol::message::{
 use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
 use kmipkit::protocol::operations::{
     AttributeReference, DiscoverVersionsRequest, DiscoverVersionsResponse, GetAttributesRequest,
-    GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse, Payload,
-    ProtocolVersion, PutRequest, QueryRequest, QueryResponse, SetEndpointRoleRequest,
+    GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse, NotifyRequest,
+    Payload, ProtocolVersion, PutRequest, QueryRequest, QueryResponse, SetEndpointRoleRequest,
     SetEndpointRoleResponse,
 };
 use kmipkit::spec::{
@@ -36,6 +36,7 @@ use kmipkit::ttlv::{self, Limits};
 use kmipkit::{Client, Error, Secret, Version};
 
 use crate::LOG_TARGET;
+use crate::clients::Clients;
 use crate::policy::Policy;
 use crate::signature::TrustedKey;
 use crate::store::hex;
@@ -59,10 +60,23 @@ pub const DEFAULT_PING: Duration = Duration::from_secs(10);
 pub const ENDED_KEPT: usize = 256;
 
 /// How many TLS handshakes [`CentralServer`] makes at once, unless told
-/// otherwise ([`CentralBuilder::handshakes`]): each waits at most the
-/// listener's [`timeout`](ListenerConfig::timeout) for a client that
-/// connected and says nothing.
-pub const DEFAULT_HANDSHAKES: usize = 16;
+/// otherwise ([`CentralBuilder::handshakes`]): each on a thread of its own,
+/// for at most the [`DEFAULT_HANDSHAKE_TIMEOUT`].
+pub const DEFAULT_HANDSHAKES: usize = 64;
+
+/// How many of those may come from one address, unless told otherwise
+/// ([`CentralBuilder::handshakes_per_address`]): one machine cannot take
+/// them all.
+pub const DEFAULT_HANDSHAKES_PER_ADDRESS: usize = 8;
+
+/// How long a TLS handshake may take, all told, unless told otherwise
+/// ([`CentralBuilder::handshake_timeout`]): past it, the connection is
+/// closed, however its bytes were spread.
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The file of the assignments, in the folder of the policies, unless told
+/// otherwise ([`CentralBuilder::clients`]).
+pub const CLIENTS_FILE: &str = "clients.yaml";
 
 /// How many connections [`CentralServer`] keeps open at once, unless told
 /// otherwise ([`CentralBuilder::max_connections`]): two for each program
@@ -154,6 +168,10 @@ pub struct ClientReport {
     pub connected: bool,
     /// The client handed the server its turn: new versions are pushed.
     pub listening: bool,
+    /// The policies `clients.yaml` gives it, by the Common Name of its
+    /// certificate; `None` if no line matches it: it is refused (*Permission
+    /// Denied*).
+    pub policies: Option<Vec<String>>,
     /// The last version of each policy sent, and the answer.
     pub deliveries: Vec<Delivery>,
 }
@@ -162,15 +180,32 @@ pub struct ClientReport {
 enum Order {
     /// Send the version in force of this policy.
     Push(String),
+    /// The policy is no longer given to it: tell it (*Notify*).
+    Withdraw(String),
 }
 
 struct Entry {
     report: ClientReport,
+    /// The Common Name of its certificate.
+    cn: Option<String>,
     orders: Option<Sender<Order>>,
+}
+
+/// The TLS handshakes under way: in all, and from each address.
+#[derive(Default)]
+struct Handshaking {
+    all: usize,
+    by_address: HashMap<IpAddr, usize>,
 }
 
 struct State {
     folder: PathBuf,
+    clients_path: PathBuf,
+    /// The assignments in force: the last valid `clients.yaml`.
+    clients: Mutex<Arc<Clients>>,
+    handshaking: Mutex<Handshaking>,
+    /// At most this many at once, and this many from one address.
+    handshakes: (usize, usize),
     trusted: Vec<TrustedKey>,
     ping: Duration,
     policies: Mutex<HashMap<String, Published>>,
@@ -183,7 +218,7 @@ struct State {
     rejected: Mutex<HashMap<String, String>>,
     /// Held while the folder is read and what changed pushed: one at a time.
     reading: Mutex<()>,
-    clients: Mutex<Vec<Entry>>,
+    entries: Mutex<Vec<Entry>>,
     accepted: AtomicU64,
     /// The connections open now.
     open: AtomicUsize,
@@ -194,6 +229,12 @@ struct State {
 
 /// How many replaced versions of each policy are still answered.
 const RETIRED_KEPT: usize = 2;
+
+/// The assignments replaced, and those in force now.
+type Reassigned = (Arc<Clients>, Arc<Clients>);
+
+/// The key of `clients.yaml` among the files left out.
+const CLIENTS_KEY: &str = "\0clients";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -214,10 +255,75 @@ impl State {
     /// it. Returns the names of the policies with a new version.
     fn publish(&self) -> Vec<String> {
         let reading = lock(&self.reading);
-        let changed = self.read_folder();
+        let (changed, seen) = self.read_folder();
+        match self.read_clients(&seen) {
+            Ok(Some((old, new))) => {
+                log::info!(target: LOG_TARGET, "{}: new assignments in force", self.clients_path.display());
+                self.reassign(&old, &new);
+            }
+            Ok(None) => {}
+            Err(why) => self.left_out(CLIENTS_KEY, why.clone(), || {
+                format!("{why}; the assignments in force stay")
+            }),
+        }
         self.push(&changed);
         drop(reading);
         changed
+    }
+
+    /// The policies `clients.yaml` gives the program `cn`.
+    fn assigned(&self, cn: Option<&str>) -> Option<Vec<String>> {
+        lock(&self.clients).policies_of(cn).map(<[String]>::to_vec)
+    }
+
+    /// Reads `clients.yaml`; if it is valid, names only policies some file
+    /// says, and is new, puts it in force and returns the assignments it
+    /// replaces and itself.
+    fn read_clients(&self, seen: &[String]) -> Result<Option<Reassigned>, String> {
+        let path = self.clients_path.display();
+        let text = std::fs::read_to_string(&self.clients_path)
+            .map_err(|error| format!("{path}: {error}"))?;
+        let clients = Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))?;
+        let unknown: Vec<&str> = clients
+            .names()
+            .into_iter()
+            .filter(|name| !seen.iter().any(|seen| seen == name))
+            .collect();
+        if !unknown.is_empty() {
+            return Err(format!(
+                "{path} names policies no file says: {}",
+                unknown.join(", ")
+            ));
+        }
+        lock(&self.rejected).remove(CLIENTS_KEY);
+        let mut current = lock(&self.clients);
+        if **current == clients {
+            return Ok(None);
+        }
+        let new = Arc::new(clients);
+        let old = std::mem::replace(&mut *current, Arc::clone(&new));
+        Ok(Some((old, new)))
+    }
+
+    /// Tells each connection that listens what `new` gives it that `old`
+    /// did not, and what it no longer gives.
+    fn reassign(&self, old: &Clients, new: &Clients) {
+        for entry in lock(&self.entries).iter_mut() {
+            let cn = entry.cn.as_deref();
+            let after = new.policies_of(cn);
+            entry.report.policies = after.map(<[String]>::to_vec);
+            let (Some(orders), true) = (&entry.orders, entry.report.connected) else {
+                continue;
+            };
+            let before = old.policies_of(cn).unwrap_or_default();
+            let after = after.unwrap_or_default();
+            for name in after.iter().filter(|name| !before.contains(name)) {
+                let _ = orders.send(Order::Push(name.clone()));
+            }
+            for name in before.iter().filter(|name| !after.contains(name)) {
+                let _ = orders.send(Order::Withdraw(name.clone()));
+            }
+        }
     }
 
     /// Logs `why` for `name`, unless it is what was logged last.
@@ -229,14 +335,22 @@ impl State {
         }
     }
 
-    fn read_folder(&self) -> Vec<String> {
-        let files = match crate::folder::files(&self.folder) {
+    /// Reads the folder and publishes each valid new version. Returns
+    /// the names of those, and every name a file says.
+    fn read_folder(&self) -> (Vec<String>, Vec<String>) {
+        let mut files = match crate::folder::files(&self.folder) {
             Ok(files) => files,
             Err(error) => {
                 log::warn!(target: LOG_TARGET, "{error}; the policies published stay");
-                return Vec::new();
+                let seen = lock(&self.policies).keys().cloned().collect();
+                return (Vec::new(), seen);
             }
         };
+        let assignments = std::fs::canonicalize(&self.clients_path).ok();
+        files.retain(|file| {
+            file.path != self.clients_path
+                && (assignments.is_none() || std::fs::canonicalize(&file.path).ok() != assignments)
+        });
         let mut named: BTreeMap<&str, Vec<&crate::folder::File>> = BTreeMap::new();
         for file in &files {
             match &file.name {
@@ -279,21 +393,33 @@ impl State {
                 format!("policy {name:?}: {why}{kept}")
             });
         }
+        // A file gone takes nothing away from a program: what the
+        // assignments in force name stays published.
+        let named: Vec<String> = {
+            let clients = Arc::clone(&lock(&self.clients));
+            clients
+                .names()
+                .into_iter()
+                .map(ToString::to_string)
+                .collect()
+        };
         let gone: Vec<Published> = {
             let mut policies = lock(&self.policies);
             let gone = policies
                 .values()
-                .filter(|published| !seen.contains(&published.name))
+                .filter(|published| {
+                    !seen.contains(&published.name) && !named.contains(&published.name)
+                })
                 .cloned()
                 .collect();
-            policies.retain(|name, _| seen.contains(name));
+            policies.retain(|name, _| seen.contains(name) || named.contains(name));
             gone
         };
         for published in gone {
-            log::info!(target: LOG_TARGET, "policy {:?}: its file is gone; no longer given: the stores that read it find no policy, and keep their version or refuse, as each is told", published.name);
+            log::info!(target: LOG_TARGET, "policy {:?}: its file is gone; no program is given it", published.name);
             self.retire(Some(published));
         }
-        changed
+        (changed, seen)
     }
 
     /// Keeps `replaced` answerable for a while.
@@ -377,7 +503,7 @@ impl State {
     /// Tells every connection that listens to send the new version of
     /// `names`.
     fn push(&self, names: &[String]) {
-        for entry in lock(&self.clients).iter() {
+        for entry in lock(&self.entries).iter() {
             if let Some(orders) = &entry.orders {
                 for name in names {
                     let _ = orders.send(Order::Push(name.clone()));
@@ -387,7 +513,7 @@ impl State {
     }
 
     fn update(&self, number: u64, change: impl FnOnce(&mut Entry)) {
-        if let Some(entry) = lock(&self.clients)
+        if let Some(entry) = lock(&self.entries)
             .iter_mut()
             .find(|entry| entry.report.number == number)
         {
@@ -399,7 +525,7 @@ impl State {
     /// reports of ended connections beyond [`ENDED_KEPT`] go.
     fn ended(&self, number: u64) {
         self.open.fetch_sub(1, Ordering::SeqCst);
-        let mut clients = lock(&self.clients);
+        let mut clients = lock(&self.entries);
         if let Some(entry) = clients
             .iter_mut()
             .find(|entry| entry.report.number == number)
@@ -432,7 +558,10 @@ pub struct CentralBuilder {
     every: Duration,
     ping: Duration,
     trusted: Vec<TrustedKey>,
+    clients: Option<PathBuf>,
     handshakes: usize,
+    handshakes_per_address: usize,
+    handshake_timeout: Duration,
     max_connections: usize,
 }
 
@@ -444,7 +573,10 @@ impl std::fmt::Debug for CentralBuilder {
             .field("every", &self.every)
             .field("ping", &self.ping)
             .field("signed", &!self.trusted.is_empty())
+            .field("clients", &self.clients)
             .field("handshakes", &self.handshakes)
+            .field("handshakes_per_address", &self.handshakes_per_address)
+            .field("handshake_timeout", &self.handshake_timeout)
             .field("max_connections", &self.max_connections)
             .finish_non_exhaustive()
     }
@@ -484,14 +616,38 @@ impl CentralBuilder {
         self
     }
 
+    /// The file of the assignments: which policies each program is given,
+    /// by the Common Name of its certificate
+    /// ([its format](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/clients-format.md)).
+    /// [`CLIENTS_FILE`] in the folder by default. Required: without a
+    /// valid one the server does not start; one that becomes invalid is
+    /// logged, and the last valid one stays in force.
+    pub fn clients(mut self, path: impl Into<PathBuf>) -> CentralBuilder {
+        self.clients = Some(path.into());
+        self
+    }
+
     /// How many TLS handshakes are made at once ([`DEFAULT_HANDSHAKES`] by
-    /// default, at least 1), each on a thread of its own: a client that
-    /// connects and says nothing holds one for the listener's
-    /// [`timeout`](ListenerConfig::timeout). Give the listener a short
-    /// timeout (10 seconds, say) where the port can be reached by others
-    /// than the programs.
+    /// default, at least 1), each on a thread of its own, for at most the
+    /// [`handshake_timeout`](CentralBuilder::handshake_timeout). A
+    /// connection past it is closed at once.
     pub fn handshakes(mut self, handshakes: usize) -> CentralBuilder {
         self.handshakes = handshakes.max(1);
+        self
+    }
+
+    /// How many of those may come from one address
+    /// ([`DEFAULT_HANDSHAKES_PER_ADDRESS`] by default, at least 1).
+    pub fn handshakes_per_address(mut self, handshakes: usize) -> CentralBuilder {
+        self.handshakes_per_address = handshakes.max(1);
+        self
+    }
+
+    /// How long a TLS handshake may take, all told
+    /// ([`DEFAULT_HANDSHAKE_TIMEOUT`] by default): it is the listener's
+    /// [`handshake_timeout`](ListenerConfig::handshake_timeout).
+    pub fn handshake_timeout(mut self, timeout: Duration) -> CentralBuilder {
+        self.handshake_timeout = timeout;
         self
     }
 
@@ -505,12 +661,21 @@ impl CentralBuilder {
         self
     }
 
-    /// Reads the folder, listens, and starts serving, on threads of its
-    /// own. Fails if the address cannot be listened on or the listener's
-    /// certificates cannot be read. The listener must carry TTLV straight
-    /// over TLS, its default: over HTTPS the server cannot send requests.
+    /// Reads the folder and the assignments, listens, and starts serving,
+    /// on threads of its own. Fails if the assignments are missing or
+    /// invalid ([`transport::Error::Configuration`]), the address cannot be
+    /// listened on, or the listener's certificates cannot be read. The
+    /// listener must carry TTLV straight over TLS, its default: over HTTPS
+    /// the server cannot send requests.
     pub fn start(self) -> Result<CentralServer, transport::Error> {
+        let clients_path = self
+            .clients
+            .unwrap_or_else(|| self.folder.join(CLIENTS_FILE));
         let state = Arc::new(State {
+            clients_path,
+            clients: Mutex::new(Arc::new(Clients::default())),
+            handshaking: Mutex::new(Handshaking::default()),
+            handshakes: (self.handshakes, self.handshakes_per_address),
             folder: self.folder,
             trusted: self.trusted,
             ping: self.ping,
@@ -518,7 +683,7 @@ impl CentralBuilder {
             retired: Mutex::new(Vec::new()),
             rejected: Mutex::new(HashMap::new()),
             reading: Mutex::new(()),
-            clients: Mutex::new(Vec::new()),
+            entries: Mutex::new(Vec::new()),
             accepted: AtomicU64::new(0),
             open: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
@@ -527,23 +692,33 @@ impl CentralBuilder {
         if self.ping >= Duration::from_secs(30) {
             log::warn!(target: LOG_TARGET, "asking every {:?} whether each store is there: a store whose client waits 30 seconds, the default, opens its connection again before", self.ping);
         }
-        state.publish();
+        let (_, seen) = state.read_folder();
+        if let Err(why) = state.read_clients(&seen) {
+            let mut names = seen;
+            names.sort();
+            names.dedup();
+            return Err(transport::Error::Configuration(format!(
+                "{why}: the server does not start without valid assignments; the shortest gives every program every policy:\n\nformat: 1\nclients:\n  - cn: \"*\"\n    policies: [{}]\n",
+                names.join(", ")
+            )));
+        }
         let address = self
             .address
             .to_socket_addrs()
             .map_err(transport::Error::from)?
             .collect::<Vec<_>>();
-        let listener = Arc::new(Listener::bind(&address[..], &self.listener)?);
+        let listener = self
+            .listener
+            .handshake_timeout(Some(self.handshake_timeout));
+        let listener = Arc::new(Listener::bind(&address[..], &listener)?);
         let local = listener.local_addr()?;
-        let mut threads: Vec<JoinHandle<()>> = (0..self.handshakes)
-            .map(|acceptor| {
-                let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
-                std::thread::Builder::new()
-                    .name(format!("kmipkit-agility-central-accept-{acceptor}"))
-                    .spawn(move || accept(&state, &listener))
-                    .expect("a thread for the central server")
-            })
-            .collect();
+        let mut threads: Vec<JoinHandle<()>> = vec![{
+            let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
+            std::thread::Builder::new()
+                .name("kmipkit-agility-central-accept".into())
+                .spawn(move || accept(&state, &listener))
+                .expect("a thread for the central server")
+        }];
         let (stop, stopped) = mpsc::channel::<()>();
         let watching = {
             let state = Arc::clone(&state);
@@ -619,7 +794,10 @@ impl CentralServer {
             every: DEFAULT_EVERY,
             ping: DEFAULT_PING,
             trusted: Vec::new(),
+            clients: None,
             handshakes: DEFAULT_HANDSHAKES,
+            handshakes_per_address: DEFAULT_HANDSHAKES_PER_ADDRESS,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             max_connections: DEFAULT_MAX_CONNECTIONS,
         }
     }
@@ -650,7 +828,7 @@ impl CentralServer {
     /// What it knows of each connection: those open, and the last
     /// [`ENDED_KEPT`] that ended.
     pub fn clients(&self) -> Vec<ClientReport> {
-        lock(&self.state.clients)
+        lock(&self.state.entries)
             .iter()
             .map(|entry| entry.report.clone())
             .collect()
@@ -667,7 +845,7 @@ impl CentralServer {
             listener.close();
         }
         drop(self.stop.take());
-        for entry in lock(&self.state.clients).iter_mut() {
+        for entry in lock(&self.state.entries).iter_mut() {
             entry.orders = None;
         }
         for thread in self.threads.drain(..) {
@@ -684,8 +862,8 @@ impl Drop for CentralServer {
     }
 }
 
-/// One of the threads that accept connections: each makes one TLS
-/// handshake at a time.
+/// The thread that accepts connections: each TLS handshake is made on the
+/// connection's own thread, within the caps.
 fn accept(state: &Arc<State>, listener: &Listener) {
     // After an error other than "nobody connected" (out of open files,
     // say), a pause that grows, and one line in the log per run of them.
@@ -699,14 +877,10 @@ fn accept(state: &Arc<State>, listener: &Listener) {
             std::thread::sleep(Duration::from_millis(50));
             continue;
         }
-        let connection = match listener.accept() {
-            Ok(connection) => connection,
+        let incoming = match listener.incoming() {
+            Ok(incoming) => incoming,
             Err(error) if listener::is_accept_timeout(&error) => continue,
             Err(transport::Error::ListenerClosed) => break,
-            Err(transport::Error::Handshake(why)) => {
-                log::debug!(target: LOG_TARGET, "a client was not accepted: {why}");
-                continue;
-            }
             Err(error) => {
                 if failing == 0 {
                     log::warn!(target: LOG_TARGET, "connections cannot be accepted: {error}; trying again");
@@ -722,39 +896,106 @@ fn accept(state: &Arc<State>, listener: &Listener) {
             failing = 0;
             pause = Duration::from_millis(100);
         }
+        let address = incoming.peer_addr();
+        if !state.start_handshake(address) {
+            log::debug!(target: LOG_TARGET, "a connection from {} closed: too many handshakes under way", address.map_or("?".into(), |address| address.to_string()));
+            continue;
+        }
         state.open.fetch_add(1, Ordering::SeqCst);
-        let number = state.accepted.fetch_add(1, Ordering::SeqCst) + 1;
-        let report = ClientReport {
-            number,
-            identity: identity(connection.peer_certificate()),
-            address: connection.peer_addr().ok(),
-            connected: true,
-            listening: false,
-            deliveries: Vec::new(),
-        };
-        log::info!(target: LOG_TARGET, "connection {number} from {} ({})", report.identity, report.address.map_or("?".into(), |address| address.to_string()));
-        lock(&state.clients).push(Entry {
-            report,
-            orders: None,
-        });
         let serving = Arc::clone(state);
         let spawned = std::thread::Builder::new()
-            .name(format!("kmipkit-agility-central-{number}"))
+            .name("kmipkit-agility-central-handshake".into())
             .spawn(move || {
-                if std::panic::catch_unwind(AssertUnwindSafe(|| {
-                    serve(&serving, number, connection);
-                }))
-                .is_err()
-                {
-                    log::error!(target: LOG_TARGET, "connection {number}: serving it panicked; it is closed");
+                let shaken = incoming.handshake();
+                serving.end_handshake(address);
+                match shaken {
+                    Ok(connection) => connected(&serving, connection),
+                    Err(error) => {
+                        log::debug!(target: LOG_TARGET, "a client was not accepted: {error}");
+                        serving.open.fetch_sub(1, Ordering::SeqCst);
+                    }
                 }
-                serving.ended(number);
             });
         if let Err(error) = spawned {
-            log::error!(target: LOG_TARGET, "connection {number}: no thread for it: {error}; closed");
-            state.ended(number);
+            log::error!(target: LOG_TARGET, "no thread for a connection: {error}; closed");
+            state.end_handshake(address);
+            state.open.fetch_sub(1, Ordering::SeqCst);
         }
     }
+}
+
+/// A client whose handshake ended: it is numbered, reported, and served
+/// on this thread.
+fn connected(state: &Arc<State>, connection: Connection) {
+    let number = state.accepted.fetch_add(1, Ordering::SeqCst) + 1;
+    let certificate = connection.peer_certificate();
+    let cn = common_name(certificate.as_deref());
+    let report = ClientReport {
+        number,
+        identity: identity(certificate),
+        address: connection.peer_addr().ok(),
+        connected: true,
+        listening: false,
+        policies: state.assigned(cn.as_deref()),
+        deliveries: Vec::new(),
+    };
+    log::info!(target: LOG_TARGET, "connection {number} from {} ({})", report.identity, report.address.map_or("?".into(), |address| address.to_string()));
+    lock(&state.entries).push(Entry {
+        report,
+        cn: cn.clone(),
+        orders: None,
+    });
+    if std::panic::catch_unwind(AssertUnwindSafe(|| {
+        serve(state, number, cn.as_deref(), connection);
+    }))
+    .is_err()
+    {
+        log::error!(target: LOG_TARGET, "connection {number}: serving it panicked; it is closed");
+    }
+    state.ended(number);
+}
+
+impl State {
+    /// Counts a handshake from `address`, unless the caps are reached.
+    fn start_handshake(&self, address: Option<SocketAddr>) -> bool {
+        let (all, per_address) = self.handshakes;
+        let mut handshaking = lock(&self.handshaking);
+        let from = address.map(|address| address.ip());
+        let here = from.map_or(0, |ip| {
+            handshaking.by_address.get(&ip).copied().unwrap_or(0)
+        });
+        if handshaking.all >= all || here >= per_address {
+            return false;
+        }
+        handshaking.all += 1;
+        if let Some(ip) = from {
+            *handshaking.by_address.entry(ip).or_default() += 1;
+        }
+        true
+    }
+
+    fn end_handshake(&self, address: Option<SocketAddr>) {
+        let mut handshaking = lock(&self.handshaking);
+        handshaking.all = handshaking.all.saturating_sub(1);
+        if let Some(ip) = address.map(|address| address.ip())
+            && let Some(count) = handshaking.by_address.get_mut(&ip)
+        {
+            *count -= 1;
+            if *count == 0 {
+                handshaking.by_address.remove(&ip);
+            }
+        }
+    }
+}
+
+/// The Common Name of the certificate in DER, if it has one.
+fn common_name(certificate: Option<&[u8]>) -> Option<String> {
+    let certificate = openssl::x509::X509::from_der(certificate?).ok()?;
+    let entry = certificate
+        .subject_name()
+        .entries_by_nid(openssl::nid::Nid::COMMONNAME)
+        .next()?;
+    entry.data().to_string().ok().map(|cn| cn.to_string())
 }
 
 /// The subject of the certificate in DER, `CN=..., O=...`.
@@ -778,7 +1019,7 @@ fn identity(certificate: Option<Vec<u8>>) -> String {
 
 /// Answers the requests of a connection until it closes or the client
 /// hands its turn over; then pushes to it until it is lost.
-fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
+fn serve(state: &Arc<State>, number: u64, cn: Option<&str>, mut connection: Connection) {
     let limits = connection.limits();
     let version = loop {
         let request = match connection.receive() {
@@ -792,9 +1033,14 @@ fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
         if state.stopped.load(Ordering::SeqCst) {
             return;
         }
-        let (reply, handed) = respond(state, &request, &limits);
+        let assigned = state.assigned(cn);
+        let (reply, handed, denied) = respond(state, &request, &limits, assigned.as_deref(), cn);
         if let Err(error) = connection.reply(&reply) {
             log::debug!(target: LOG_TARGET, "connection {number}: {error}");
+            return;
+        }
+        if denied {
+            log::warn!(target: LOG_TARGET, "connection {number}: CN {:?} has no line in {}: Permission Denied; closed", cn.unwrap_or("(none)"), state.clients_path.display());
             return;
         }
         if let Some(version) = handed {
@@ -805,7 +1051,7 @@ fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
     {
         // Checked under the lock `stop` takes to drop every sender: either
         // this sees the server stopped, or `stop` drops this sender.
-        let mut clients = lock(&state.clients);
+        let mut clients = lock(&state.entries);
         if state.stopped.load(Ordering::SeqCst) {
             return;
         }
@@ -821,6 +1067,7 @@ fn serve(state: &Arc<State>, number: u64, mut connection: Connection) {
     push(
         state,
         number,
+        cn,
         Client::over(Reversed(connection), version),
         &received,
     );
@@ -846,19 +1093,30 @@ impl Transport for Reversed {
 /// Sends every version in force, then each new one, and asks whether the
 /// client is there when there is nothing to send, until the connection is
 /// lost or the server stops.
-fn push(state: &State, number: u64, mut client: Client, orders: &Receiver<Order>) {
+fn push(
+    state: &State,
+    number: u64,
+    cn: Option<&str>,
+    mut client: Client,
+    orders: &Receiver<Order>,
+) {
     let mut sent = Sent::default();
-    let mut names: Vec<String> = lock(&state.policies).keys().cloned().collect();
+    let mut names = state.assigned(cn).unwrap_or_default();
     names.sort();
     for name in names {
-        if !send(state, number, &mut client, &mut sent, &name) {
+        if !send(state, number, cn, &mut client, &mut sent, &name) {
             return;
         }
     }
     loop {
         match orders.recv_timeout(state.ping) {
             Ok(Order::Push(name)) => {
-                if !send(state, number, &mut client, &mut sent, &name) {
+                if !send(state, number, cn, &mut client, &mut sent, &name) {
+                    return;
+                }
+            }
+            Ok(Order::Withdraw(name)) => {
+                if !withdraw(state, number, &mut client, &mut sent, &name) {
                     return;
                 }
             }
@@ -887,7 +1145,20 @@ struct Sent {
 
 /// Sends the version in force of `name`, unless it was sent already, and
 /// keeps the answer. Whether the connection is still usable.
-fn send(state: &State, number: u64, client: &mut Client, sent: &mut Sent, name: &str) -> bool {
+fn send(
+    state: &State,
+    number: u64,
+    cn: Option<&str>,
+    client: &mut Client,
+    sent: &mut Sent,
+    name: &str,
+) -> bool {
+    if !state
+        .assigned(cn)
+        .is_some_and(|assigned| assigned.iter().any(|given| given == name))
+    {
+        return true;
+    }
     let Some(published) = lock(&state.policies).get(name).cloned() else {
         return true;
     };
@@ -935,13 +1206,56 @@ fn send(state: &State, number: u64, client: &mut Client, sent: &mut Sent, name: 
     usable
 }
 
-/// The response to a request message, and the version of the message if
-/// the client handed its turn over in it.
-fn respond(state: &State, request: &[u8], limits: &Limits) -> (Vec<u8>, Option<Version>) {
+/// Tells the client that `name` is no longer given to it (*Notify*, with the
+/// version last sent and a new *Last Change Date*): it reads what it is
+/// given again. Whether the connection is still usable.
+fn withdraw(state: &State, number: u64, client: &mut Client, sent: &mut Sent, name: &str) -> bool {
+    let Some(id) = sent.versions.remove(name) else {
+        return true;
+    };
+    let notify = NotifyRequest {
+        unique_identifier: id.clone().into(),
+        attributes: Some(vec![Attribute::LastChangeDate(now())]),
+        deleted_attributes: Vec::new(),
+    };
+    let usable = match client.send(&notify) {
+        Ok(_) => {
+            log::info!(target: LOG_TARGET, "connection {number}: policy {name:?}: told it is no longer given");
+            true
+        }
+        Err(Error::Server { message, .. }) => {
+            log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?}: told it is no longer given: {:?}", message.unwrap_or_default());
+            true
+        }
+        Err(error) => {
+            log::info!(target: LOG_TARGET, "connection {number}: policy {name:?}: could not be told it is no longer given: {error}");
+            false
+        }
+    };
+    state.update(number, |entry| {
+        entry
+            .report
+            .deliveries
+            .retain(|delivery| delivery.policy != name);
+    });
+    usable
+}
+
+/// The response to a request message, the version of the message if the
+/// client handed its turn over in it, and whether the client was refused
+/// for having no line in `clients.yaml` (the connection is closed then).
+fn respond(
+    state: &State,
+    request: &[u8],
+    limits: &Limits,
+    assigned: Option<&[String]>,
+    cn: Option<&str>,
+) -> (Vec<u8>, Option<Version>, bool) {
     let message = ttlv::decode_with(request, limits)
         .map_err(|error| error.to_string())
         .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
     let mut handed = None;
+    let mut denied = false;
     let response = match message {
         Ok(message) => {
             let version = message.header.version;
@@ -955,7 +1269,34 @@ fn respond(state: &State, request: &[u8], limits: &Limits) -> (Vec<u8>, Option<V
             let mut placeholder = None;
             let mut items = Vec::new();
             for item in &message.batch_items {
-                let answered = answer(state, item, version, &mut handed, &mut placeholder);
+                let answered = match assigned {
+                    Some(assigned) => answer(
+                        state,
+                        item,
+                        version,
+                        &mut handed,
+                        &mut placeholder,
+                        assigned,
+                    ),
+                    // Who it is may be asked; nothing else.
+                    None if matches!(
+                        item.operation.known(),
+                        Some(Operation::DiscoverVersions | Operation::Query)
+                    ) =>
+                    {
+                        answer(state, item, version, &mut handed, &mut placeholder, &[])
+                    }
+                    None => {
+                        denied = true;
+                        Err((
+                            ResultReason::PermissionDenied,
+                            format!(
+                                "the Common Name {:?} of this certificate has no line in the server's assignments: it is given no policy",
+                                cn.unwrap_or("")
+                            ),
+                        ))
+                    }
+                };
                 let failed = answered.is_err();
                 let mut response = match answered {
                     Ok(payload) => ResponseBatchItem::success(item.operation, payload),
@@ -992,7 +1333,7 @@ fn respond(state: &State, request: &[u8], limits: &Limits) -> (Vec<u8>, Option<V
             .expect("a failure without an operation can always be written");
         ttlv::encode(&tree).expect("a failure without an operation can always be written")
     });
-    (reply, handed)
+    (reply, handed, denied)
 }
 
 fn failure(
@@ -1021,6 +1362,7 @@ fn answer(
     version: Version,
     handed: &mut Option<Version>,
     placeholder: &mut Option<String>,
+    assigned: &[String],
 ) -> Answered {
     let fields = item.payload.as_slice();
     let invalid =
@@ -1068,7 +1410,7 @@ fn answer(
         }
         Some(Operation::Locate) => {
             let request = LocateRequest::decode(fields, version).map_err(invalid)?;
-            let found = locate(state, &request);
+            let found = locate(state, &request, assigned);
             if let Some(first) = found.first() {
                 *placeholder = Some(first.clone());
             }
@@ -1094,7 +1436,12 @@ fn answer(
         }
         Some(Operation::GetAttributes) => {
             let request = GetAttributesRequest::decode(fields, version).map_err(invalid)?;
-            let published = find(state, request.unique_identifier.as_ref(), placeholder)?;
+            let published = find(
+                state,
+                request.unique_identifier.as_ref(),
+                placeholder,
+                assigned,
+            )?;
             let attributes = published
                 .attributes()
                 .into_iter()
@@ -1125,7 +1472,12 @@ fn answer(
                     "a policy is given as it is, not wrapped".to_string(),
                 ));
             }
-            let published = find(state, request.unique_identifier.as_ref(), placeholder)?;
+            let published = find(
+                state,
+                request.unique_identifier.as_ref(),
+                placeholder,
+                assigned,
+            )?;
             GetResponse {
                 object_type: ObjectType::OpaqueObject.into(),
                 unique_identifier: published.id.clone().into(),
@@ -1174,9 +1526,10 @@ fn answer(
     }
 }
 
-/// The versions in force that match a *Locate*: by *Object Type* (Opaque
-/// Object) and *Name*. Any other attribute matches nothing held here.
-fn locate(state: &State, request: &LocateRequest) -> Vec<String> {
+/// The versions in force given to the client that match a *Locate*: by
+/// *Object Type* (Opaque Object) and *Name*. Any other attribute matches
+/// nothing held here.
+fn locate(state: &State, request: &LocateRequest, assigned: &[String]) -> Vec<String> {
     let mut name = None;
     for attribute in &request.attributes {
         match attribute {
@@ -1187,6 +1540,7 @@ fn locate(state: &State, request: &LocateRequest) -> Vec<String> {
     }
     let mut found: Vec<String> = lock(&state.policies)
         .values()
+        .filter(|published| assigned.contains(&published.name))
         .filter(|published| name.as_ref().is_none_or(|name| published.name == *name))
         .map(|published| published.id.clone())
         .collect();
@@ -1195,11 +1549,13 @@ fn locate(state: &State, request: &LocateRequest) -> Vec<String> {
 }
 
 /// The version whose *Unique Identifier* is `id` (or, without one, the
-/// *ID Placeholder* of the batch): one in force, or one replaced lately.
+/// *ID Placeholder* of the batch): one in force, or one replaced lately, of
+/// a policy given to the client.
 fn find(
     state: &State,
     id: Option<&kmipkit::protocol::Identifier>,
     placeholder: &Option<String>,
+    assigned: &[String],
 ) -> Result<Published, (ResultReason, String)> {
     use kmipkit::protocol::Identifier;
     let id = match id {
@@ -1207,6 +1563,7 @@ fn find(
         // KMIP 3.0: the object by its Name, the version in force.
         Some(Identifier::Name(name)) => lock(&state.policies)
             .get(name)
+            .filter(|published| assigned.contains(&published.name))
             .map(|published| published.id.clone())
             .ok_or((
                 ResultReason::ItemNotFound,
@@ -1234,6 +1591,7 @@ fn find(
                 .find(|published| published.id == id)
                 .cloned()
         })
+        .filter(|published| assigned.contains(&published.name))
         .ok_or((
             ResultReason::ItemNotFound,
             format!("{id} is not a version given here"),

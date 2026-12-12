@@ -346,15 +346,18 @@ fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched
 /// The fingerprint of the object `id` from its attributes: its *Digest*,
 /// or its *Last Change Date*, if it has one.
 pub(crate) fn kept_fingerprint(id: &str, attributes: &[Attribute]) -> Option<String> {
-    let digest = attributes
-        .iter()
-        .find(|attribute| matches!(attribute, Attribute::Digest(_)));
-    let changed = attributes
-        .iter()
-        .find(|attribute| matches!(attribute, Attribute::LastChangeDate(_)));
-    digest
-        .or(changed)
-        .map(|attribute| format!("{id} {attribute:?}"))
+    let digest = attributes.iter().find_map(|attribute| match attribute {
+        Attribute::Digest(digest) => Some(format!(
+            "{id} digest {}",
+            hex(digest.digest_value.as_deref().unwrap_or_default())
+        )),
+        _ => None,
+    });
+    let changed = attributes.iter().find_map(|attribute| match attribute {
+        Attribute::LastChangeDate(changed) => Some(format!("{id} changed {changed}")),
+        _ => None,
+    });
+    digest.or(changed)
 }
 
 /// The fingerprint of the object `id` from its value, when its attributes
