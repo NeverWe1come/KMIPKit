@@ -47,6 +47,9 @@ public final class Options {
         new Flag("insecure", "", "Do not verify the server certificate."),
         new Flag("ipv6-host", "ADDRESS",
             "An IPv6 address of the server, for the IPv6 check. Default: one --host has."),
+        new Flag("connection", "MODE",
+            "The connection: persistent (one kept open, the default) or per-request (one for each "
+                + "request, for a server that closes it after each answer)."),
         new Flag("timeout", "SECONDS",
             "How long to wait for the server in each read and write. Default: 30."),
         new Flag("username", "TEXT", "A Username and Password credential for every request."),
@@ -108,6 +111,10 @@ public final class Options {
                 return "--" + flag.name + " needs a value";
             }
             GIVEN.put(flag.name, value);
+        }
+        String mode = valueOf("connection");
+        if (mode != null && !mode.equals("persistent") && !mode.equals("per-request")) {
+            return "--connection " + mode + ": persistent or per-request";
         }
         // Whatever is wrong with a port or a switch is said before anything is
         // done.

@@ -65,6 +65,7 @@ in the current directory. The options, which `--help` lists:
 | `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
 | `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
 | `--ipv6-host ADDRESS` | An IPv6 address of the server, for the IPv6 check. Default: one `--host` has (it is one, or its name has one); with none, that check is not tried. |
+| `--connection MODE` | `persistent` (one connection kept open, the default) or `per-request` (a new connection for each request, for a server that closes it after each answer). |
 | `--timeout SECONDS` | How long to wait for the server in each read and write. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product, if KMIPKit has its tables (`cosmian`). Its own items are written by name in the flexible way, and the checks of what it adds to KMIP run. |

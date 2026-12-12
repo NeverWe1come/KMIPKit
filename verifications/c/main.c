@@ -220,8 +220,9 @@ static char *file_name(const server_identity *server)
  * no secrets, so that the report can show it. To free. */
 static char *command(void)
 {
-    static const char *const shown[] = {"host",       "transports", "versions", "tls-port",
-                                        "https-port", "https-path", "vendor",   "name"};
+    static const char *const shown[] = {"host",       "transports", "versions",   "tls-port",
+                                        "https-port", "https-path", "connection", "vendor",
+                                        "name"};
     text parts = {0};
     text_add(&parts, "");
     for (size_t i = 0; i < sizeof shown / sizeof shown[0]; i++) {

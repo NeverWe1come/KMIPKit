@@ -562,6 +562,7 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [Python](../../verifications/python/README.md)
   - [Go](../../verifications/go/README.md)
   - [Cosmian KMS in a container](../../verifications/cosmian/README.md)
+  - [The PQCToday KMIP server](../../verifications/pqctoday/README.md)
 
 # Tested KMS servers
 
@@ -573,6 +574,9 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
 - [Utimaco ESKM 8.54.9](../interop/utimaco-eskm-8.54.9.md)
   - [Discrepancies](../interop/utimaco-eskm-8.54.9-discrepancies.md)
   - [The whole report](../interop/utimaco-eskm-8.54.9-results.md)
+- [PQCToday KMIP server 0.17.0](../interop/pqctoday-kmip-0.17.0.md)
+  - [Discrepancies](../interop/pqctoday-kmip-0.17.0-discrepancies.md)
+  - [The whole report](../interop/pqctoday-kmip-0.17.0-results.md)
 
 # Others
 

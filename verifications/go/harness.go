@@ -77,6 +77,21 @@ func numberOption(name string, fallback, maximum int64, what string) int64 {
 	return number
 }
 
+// connectionOption is what --connection says: a connection kept open
+// unless told otherwise.
+func connectionOption() kmipkit.ConnectionMode {
+	switch value := option("connection"); value {
+	case "", "persistent":
+		return kmipkit.ConnectionPersistent
+	case "per-request":
+		return kmipkit.ConnectionPerRequest
+	default:
+		fmt.Fprintf(os.Stderr, "kmipkit-verify-go: --connection %s: persistent or per-request\n", value)
+		os.Exit(1)
+		return 0
+	}
+}
+
 func portOption(name string, fallback uint16) uint16 {
 	return uint16(numberOption(name, int64(fallback), 65535, "a port is a number"))
 }
@@ -171,6 +186,7 @@ func connect(t transport, version kmipkit.Version, w way, r reach) (*kmipkit.Cli
 	if option("timeout") != "" {
 		options.Timeout = time.Duration(numberOption("timeout", 30, 86400, "a number of seconds")) * time.Second
 	}
+	options.Connection = connectionOption()
 	if version != 0 {
 		options.Versions = []kmipkit.Version{version}
 	}

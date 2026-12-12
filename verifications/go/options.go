@@ -41,6 +41,9 @@ var flags = []flag{
 	{"cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."},
 	{"insecure", "", "Do not verify the server certificate."},
 	{"ipv6-host", "ADDRESS", "An IPv6 address of the server, for the IPv6 check. Default: one --host has."},
+	{"connection", "MODE",
+		"The connection: persistent (one kept open, the default) or per-request (one for each " +
+			"request, for a server that closes it after each answer)."},
 	{"timeout", "SECONDS",
 		"How long to wait for the server in each read and write. Default: 30."},
 	{"username", "TEXT", "A Username and Password credential for every request."},
@@ -104,6 +107,9 @@ func parseOptions(arguments []string) error {
 	}
 	// Whatever is wrong with a port or a switch is said before anything is
 	// done.
+	if mode := valueOf("connection"); mode != "" && mode != "persistent" && mode != "per-request" {
+		return fmt.Errorf("--connection %s: persistent or per-request", mode)
+	}
 	for _, f := range flags {
 		if value := valueOf(f.name); f.value == "PORT" && value != "" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {

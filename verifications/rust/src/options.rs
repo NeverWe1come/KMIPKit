@@ -88,6 +88,11 @@ pub const FLAGS: &[Flag] = &[
         "An IPv6 address of the server, for the IPv6 check. Default: one --host has.",
     ),
     flag(
+        "connection",
+        "MODE",
+        "The connection: persistent (one kept open, the default) or per-request (one for each request, for a server that closes it after each answer).",
+    ),
+    flag(
         "timeout",
         "SECONDS",
         "How long to wait for the server in each read and write. Default: 30.",
@@ -181,6 +186,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(), String> 
                 flag.name
             ));
         }
+    }
+    if let Some(mode) = value_of("connection")
+        && !["persistent", "per-request"].contains(&mode.as_str())
+    {
+        return Err(format!("--connection {mode}: persistent or per-request"));
     }
     // Whatever is wrong with a switch is said before anything is done.
     for flag in FLAGS.iter().filter(|flag| flag.value.is_empty()) {

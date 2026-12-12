@@ -162,7 +162,7 @@ the current state is described.
 | A record of vulnerabilities handled | None yet to show. |
 | FIPS validation, or tests with OpenSSL's FIPS provider | None. |
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
-| More than two real servers tested | Two: Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9. [Interop](../interop/README.md) |
+| More than two real servers tested | Three: Cosmian KMS 5.30.0, Utimaco ESKM 8.54.9 and the PQCToday KMIP server 0.17.0, a laboratory server of KMIP 3.0 only. [Interop](../interop/README.md) |
 | Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met one server, over TTLV; no server tested offers XML. |
 | Benchmarks | On two small machines of AWS (2 processors each): the library's own time, and the transports, profiles, batches, connections and concurrency against a server that answers at once and against Cosmian KMS 5.30.0. Not yet for the C, Java, Python and Go bindings, nor on machines big enough to find the library's own limit with many connections. [Performance](../performance.md) |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |

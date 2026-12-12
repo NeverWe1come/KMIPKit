@@ -47,6 +47,12 @@ FLAGS: tuple[tuple[str, str, str], ...] = (
         "An IPv6 address of the server, for the IPv6 check. Default: one --host has.",
     ),
     (
+        "connection",
+        "MODE",
+        "The connection: persistent (one kept open, the default) or per-request (one for each"
+        " request, for a server that closes it after each answer).",
+    ),
+    (
         "timeout",
         "SECONDS",
         "How long to wait for the server in each read and write. Default: 30.",
@@ -123,6 +129,9 @@ def parse(arguments: list[str]) -> None:
         port = _value_of(name) if placeholder == "PORT" else None
         if port and not (port.isascii() and port.isdigit() and 0 < int(port) <= 65535):
             raise OptionError(f"--{name} {port}: a port is a number from 1 to 65535")
+    mode = _value_of("connection")
+    if mode is not None and mode not in ("persistent", "per-request"):
+        raise OptionError(f"--connection {mode}: persistent or per-request")
     # Whatever is wrong with a switch is said before anything is done.
     for name in _SWITCHES:
         said = _value_of(name)

@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use kmipkit::client::{Call, CallOptions};
+use kmipkit::client::{Call, CallOptions, Connection};
 use kmipkit::client::{EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes};
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
@@ -152,6 +152,7 @@ impl Transport {
         if let Some(version) = version {
             builder = builder.version(version);
         }
+        builder = builder.connection(connection());
         builder = match self {
             Transport::TtlvTls => builder.port(port("tls-port", 5696)),
             _ => builder
@@ -188,6 +189,15 @@ impl Transport {
             });
         }
         builder.connect()
+    }
+}
+
+/// What `--connection` says: a connection kept open unless told otherwise.
+fn connection() -> Connection {
+    match option("connection").as_deref() {
+        None | Some("persistent") => Connection::Persistent,
+        Some("per-request") => Connection::PerRequest,
+        Some(other) => panic!("--connection {other}: persistent or per-request"),
     }
 }
 

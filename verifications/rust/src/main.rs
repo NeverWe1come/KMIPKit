@@ -127,6 +127,7 @@ fn command() -> String {
         "tls-port",
         "https-port",
         "https-path",
+        "connection",
         "vendor",
         "name",
     ];

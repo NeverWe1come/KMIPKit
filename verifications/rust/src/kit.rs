@@ -434,6 +434,11 @@ pub fn send_tolerant<O: Operation + Clone>(
     request: &O,
 ) -> Checked<O::Response> {
     let fields = send_raw(s, step, request.clone())?;
+    read_tolerant::<O>(s, step, &fields)
+}
+
+/// Reads the fields of a response as [`send_tolerant`] does.
+fn read_tolerant<O: Operation>(s: &Session, step: &str, fields: &[Ttlv]) -> Checked<O::Response> {
     let version = s.version();
     let fields: Vec<Ttlv> = fields
         .iter()
@@ -462,7 +467,16 @@ pub fn export(
         ..ExportRequest::default()
     };
     refine(&mut request);
-    send_tolerant(s, "Export", &request)
+    let fields = send_raw(s, "Export", request)?;
+    // A response without the object is the server's to answer for, as the
+    // other languages, which read the payload as items, say it.
+    ensure(
+        fields
+            .iter()
+            .any(|field| field.tag.known().is_some_and(ManagedObject::is_object_tag)),
+        || "Export: the response has no object".into(),
+    )?;
+    read_tolerant::<ExportRequest>(s, "Export", &fields)
 }
 
 /// *Get Attributes* for every attribute, read tolerantly (see

@@ -2,6 +2,7 @@ package io.github.kmipkit.verify;
 
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
+import io.github.kmipkit.ConnectionMode;
 import io.github.kmipkit.Encoding;
 import io.github.kmipkit.EnumerationNames;
 import io.github.kmipkit.ExtensionNames;
@@ -100,6 +101,20 @@ public enum Transport {
         return number;
     }
 
+    /** What --connection says: a connection kept open unless told otherwise. */
+    private static ConnectionMode connection() {
+        String value = Options.option("connection");
+        if (value == null || value.equals("persistent")) {
+            return ConnectionMode.PERSISTENT;
+        }
+        if (value.equals("per-request")) {
+            return ConnectionMode.PER_REQUEST;
+        }
+        System.err.println(Options.PROGRAM + ": --connection " + value + ": persistent or per-request");
+        System.exit(1);
+        return null;
+    }
+
     private static int port(String name, int fallback) {
         return (int) numberOption(name, fallback, 65535, "a port is a number");
     }
@@ -165,6 +180,7 @@ public enum Transport {
         if (Options.option("timeout") != null) {
             options.timeout(Duration.ofSeconds(numberOption("timeout", 30, 86400, "a number of seconds")));
         }
+        options.connection(connection());
         if (version != null) {
             options.versions(version);
         }

@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, NoReturn, TypeVar
 
 from kmipkit import (
     Call,
@@ -40,6 +40,7 @@ from kmipkit import (
     value_name,
 )
 from kmipkit.constants import (
+    Connection,
     Encoding,
     EnumerationNames,
     ExtensionNames,
@@ -73,7 +74,7 @@ def version_from_label(label: str) -> int:
     return next((int(v) for v in ALL_VERSIONS if version_label(v) == label), 0)
 
 
-def fatal(message: str) -> None:
+def fatal(message: str) -> NoReturn:
     """Ends the program: the run cannot say anything true about a server it
     did not reach as asked."""
     print(f"{PROGRAM}: {message}", file=sys.stderr)
@@ -114,6 +115,16 @@ def _number_option(name: str, fallback: int, maximum: int, what: str) -> int:
     if not value.isdigit() or int(value) > maximum:
         fatal(f"--{name} {value}: {what}")
     return int(value)
+
+
+def _connection_option() -> Connection:
+    """What --connection says: a connection kept open unless told otherwise."""
+    value = option("connection")
+    if value is None or value == "persistent":
+        return Connection.PERSISTENT
+    if value == "per-request":
+        return Connection.PER_REQUEST
+    fatal(f"--connection {value}: persistent or per-request")
 
 
 def _port_option(name: str, fallback: int) -> int:
@@ -198,6 +209,7 @@ def transport_connect(
     settings.insecure_skip_verification = option("insecure") is not None
     if option("timeout") is not None:
         settings.timeout_ms = 1000 * _number_option("timeout", 30, 86400, "a number of seconds")
+    settings.connection = _connection_option()
     if version != 0:
         settings.versions = [version]
     if transport is Transport.TTLV_TLS:

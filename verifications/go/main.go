@@ -164,7 +164,7 @@ func fileName(server serverIdentity) string {
 func command() string {
 	var parts []string
 	for _, name := range []string{"host", "transports", "versions", "tls-port", "https-port",
-		"https-path", "vendor", "name"} {
+		"https-path", "connection", "vendor", "name"} {
 		if value := option(name); value != "" {
 			parts = append(parts, "--"+name+" "+value)
 		}

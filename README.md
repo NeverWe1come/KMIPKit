@@ -12,8 +12,8 @@ One library written in Rust, and the same library from **C**, **Java**,
 > Each package (Rust, C, Java, Python, Go) has its own version, changelog and tag, and CI builds and
 > publishes its releases ([versions and releases](docs/releases.md)). Every
 > operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested against the
-> OASIS test cases; two real servers have been tested so far (Cosmian KMS
-> 5.30.0 and Utimaco ESKM 8.54.9). While the version is 0.x the interface may
+> OASIS test cases; three real servers have been tested so far (Cosmian KMS
+> 5.30.0, Utimaco ESKM 8.54.9, and the PQCToday KMIP server 0.17.0, of KMIP 3.0). While the version is 0.x the interface may
 > still change.
 > [What exists and what does not](docs/evaluating/README.md) is written
 > down for those who have to approve it.

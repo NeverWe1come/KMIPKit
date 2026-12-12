@@ -191,7 +191,7 @@ public final class Main {
      * no secrets, so that the report can show it.
      */
     private static String command() {
-        String[] shown = {"host", "transports", "versions", "tls-port", "https-port", "https-path", "vendor", "name"};
+        String[] shown = {"host", "transports", "versions", "tls-port", "https-port", "https-path", "connection", "vendor", "name"};
         List<String> parts = new ArrayList<>();
         for (String name : shown) {
             if (Options.option(name) != null) {

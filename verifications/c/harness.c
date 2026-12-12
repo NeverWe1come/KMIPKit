@@ -61,6 +61,20 @@ static long number_option(const char *name, long fallback, long maximum, const c
     return number;
 }
 
+/* What --connection says: a connection kept open unless told otherwise. */
+static uint32_t connection_option(void)
+{
+    const char *value = option("connection");
+    if (value == NULL || strcmp(value, "persistent") == 0) {
+        return KMIP_CONNECTION_PERSISTENT;
+    }
+    if (strcmp(value, "per-request") == 0) {
+        return KMIP_CONNECTION_PER_REQUEST;
+    }
+    fprintf(stderr, "kmipkit-verify-c: --connection %s: persistent or per-request\n", value);
+    exit(1);
+}
+
 static uint16_t port_option(const char *name, uint16_t fallback)
 {
     return (uint16_t)number_option(name, fallback, 65535, "a port is a number");
@@ -144,6 +158,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, const reach 
         options.timeout_ms =
             1000 * (int64_t)number_option("timeout", 30, 86400, "a number of seconds");
     }
+    options.connection = connection_option();
     if (version != 0) {
         options.versions.items = &version;
         options.versions.count = 1;

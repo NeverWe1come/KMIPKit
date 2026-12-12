@@ -172,6 +172,7 @@ the pull request needs.
 | *Authentication Not Successful* | The certificate is right and the user is not: it does not exist, it is not active, or the server also wants a name and a password (`--username`, and the password in `KMIPKIT_PROBE_PASSWORD`). |
 | *Permission Denied* in everything that creates | The permissions of the user, or of its group. |
 | Only TTLV/TLS answers | Many servers have nothing else. `--transports ttlv-tls` avoids the waiting. |
+| The first request works and the next ones end with *the other end closed the connection*, or work only because they are sent again | The server closes the connection after each answer. Verify with `--connection per-request`; a program sets `Connection::PerRequest` ([connections](connections.md#persistent-or-one-connection-per-request)). |
 | A version is missing | It may be turned off in the server's settings. |
 | The verification ends with 1 and a list of objects | They could not be destroyed. Their names start with `kmipkit-interop-`: remove them from the server's pages. In KMIP 3.0 they may be users or credentials: remove those without fail. |
 

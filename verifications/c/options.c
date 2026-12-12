@@ -39,6 +39,9 @@ static const struct flag FLAGS[] = {
     {"insecure", "", "Do not verify the server certificate."},
     {"ipv6-host", "ADDRESS",
      "An IPv6 address of the server, for the IPv6 check. Default: one --host has."},
+    {"connection", "MODE",
+     "The connection: persistent (one kept open, the default) or per-request (one for each "
+     "request, for a server that closes it after each answer)."},
     {"timeout", "SECONDS",
      "How long to wait for the server in each read and write. Default: 30."},
     {"username", "TEXT", "A Username and Password credential for every request."},
@@ -129,9 +132,14 @@ char *options_parse(int count, char **arguments)
         free(given[index]);
         given[index] = copy_text(value);
     }
-    /* Whatever is wrong with a port or a switch is said before anything is
-     * done. */
+    /* Whatever is wrong with a port, a switch or the connection is said
+     * before anything is done. */
     for (size_t i = 0; i < FLAG_COUNT; i++) {
+        if (strcmp(FLAGS[i].name, "connection") == 0 && value_of((int)i) != NULL &&
+            strcmp(value_of((int)i), "persistent") != 0 &&
+            strcmp(value_of((int)i), "per-request") != 0) {
+            return format_text("--connection %s: persistent or per-request", value_of((int)i));
+        }
         const char *port = strcmp(FLAGS[i].value, "PORT") == 0 ? value_of((int)i) : NULL;
         if (port != NULL && !is_port(port)) {
             return format_text("--%s %s: a port is a number from 1 to 65535", FLAGS[i].name, port);

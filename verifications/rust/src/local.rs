@@ -104,6 +104,19 @@ pub fn open(
     ciphertext: &[u8],
     tag: &[u8],
 ) -> Result<Vec<u8>, ErrorStack> {
+    if is_ccm(cipher) {
+        return ccm(
+            cipher,
+            false,
+            key,
+            iv,
+            aad,
+            ciphertext,
+            tag.len(),
+            Some(tag),
+        )
+        .map(|(plaintext, _)| plaintext);
+    }
     openssl::symm::decrypt_aead(cipher, key, Some(iv), aad, ciphertext, tag)
 }
 
@@ -115,9 +128,66 @@ pub fn seal(
     aad: &[u8],
     plaintext: &[u8],
 ) -> Result<(Vec<u8>, Vec<u8>), ErrorStack> {
+    if is_ccm(cipher) {
+        return ccm(cipher, true, key, iv, aad, plaintext, 16, None);
+    }
     let mut tag = vec![0; 16];
     let ciphertext = openssl::symm::encrypt_aead(cipher, key, Some(iv), aad, plaintext, &mut tag)?;
     Ok((ciphertext, tag))
+}
+
+/// Whether the cipher is one of AES-CCM.
+fn is_ccm(cipher: Cipher) -> bool {
+    [Nid::AES_128_CCM, Nid::AES_192_CCM, Nid::AES_256_CCM].contains(&cipher.nid())
+}
+
+/// AES-CCM (NIST SP 800-38C), which OpenSSL takes in an order of its own:
+/// the lengths of the nonce and of the tag (and, to decrypt, the tag itself)
+/// before the key, then the length of the data. `openssl::symm`'s AEAD
+/// functions set the tag's length after the key, which OpenSSL refuses for
+/// any length but its default of 12 bytes.
+#[allow(clippy::too_many_arguments)]
+fn ccm(
+    cipher: Cipher,
+    encrypt: bool,
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    input: &[u8],
+    tag_length: usize,
+    tag: Option<&[u8]>,
+) -> Result<(Vec<u8>, Vec<u8>), ErrorStack> {
+    use openssl::cipher::Cipher as Evp;
+    use openssl::cipher_ctx::CipherCtx;
+    let evp = Evp::from_nid(cipher.nid()).ok_or_else(ErrorStack::get)?;
+    let mut context = CipherCtx::new()?;
+    if encrypt {
+        context.encrypt_init(Some(evp), None, None)?;
+    } else {
+        context.decrypt_init(Some(evp), None, None)?;
+    }
+    context.set_iv_length(nonce.len())?;
+    match tag {
+        Some(tag) => context.set_tag(tag)?,
+        None => context.set_tag_length(tag_length)?,
+    }
+    if encrypt {
+        context.encrypt_init(None, Some(key), Some(nonce))?;
+    } else {
+        context.decrypt_init(None, Some(key), Some(nonce))?;
+    }
+    context.set_data_len(input.len())?;
+    let mut out = Vec::new();
+    if !aad.is_empty() {
+        context.cipher_update(aad, None)?;
+    }
+    context.cipher_update_vec(input, &mut out)?;
+    context.cipher_final_vec(&mut out)?;
+    let mut computed = vec![0; tag_length];
+    if encrypt {
+        context.tag(&mut computed)?;
+    }
+    Ok((out, computed))
 }
 
 /// The AES-GCM cipher for a key of this length.

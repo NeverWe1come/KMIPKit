@@ -41,5 +41,7 @@ for port in 0 65536 -1 x; do
 done
 try 1 "--https-port 0: a port is a number from 1 to 65535" \
     env KMIPKIT_INTEROP_HTTPS_PORT=0 "$@" --host 127.0.0.1
+try 1 "--connection always: persistent or per-request" \
+    "$@" --host 127.0.0.1 --tls-port 1 --connection always
 [ "$failed" = 0 ] && echo "the options are read as they must be"
 exit "$failed"
