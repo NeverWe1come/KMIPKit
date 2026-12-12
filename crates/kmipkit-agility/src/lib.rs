@@ -36,7 +36,9 @@
 //! ```
 //!
 //! A [`Store`] keeps the policy up to date instead, from a folder or a KMIP
-//! server, and puts each valid new version in force in the guards it gives:
+//! server, and puts each valid new version in force in the guards it gives;
+//! given a [`TrustedKey`], it takes only policies signed with its private
+//! key ([`SigningKey::sign`]), each later than the one in force:
 //!
 //! ```no_run
 //! use std::time::Duration;

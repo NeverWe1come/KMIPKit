@@ -37,10 +37,12 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   what it did, logged and given to `Store::on_change` as a `Change` (a
   listener that panics is logged, and the store goes on).
 - Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
-  (Ed25519, Ed448 or ML-DSA), `Policy::from_signed_yaml`, and
+  (Ed25519, Ed448, ML-DSA or SLH-DSA), `Policy::from_signed_yaml`, and
   `SigningKey::sign` for whoever signs. The signature is the policy's last
   line (`SIGNATURE_PREFIX`), over the bytes before it; the `openssl`
-  command line makes the same signatures.
+  command line makes the same signatures. A signed policy is replaced only
+  by one with a higher `serial` (`Policy::serial`), a new optional key of
+  the format.
 - `Guard::create_key`, and `Guard::create_key_async` with the feature
   `tokio`: a key, or a key pair, made as a recipe says; the public key of a
   pair is named with `PUBLIC_SUFFIX` after the name given.

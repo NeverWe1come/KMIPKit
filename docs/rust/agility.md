@@ -415,7 +415,7 @@ What it prints against the test server:
 made fake-1 as the recipe payments-dek says
 the store put a new version of "payments" in force
 refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
-the store says of "payments": not a valid policy: line 33, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
+the store says of "payments": not a valid policy: line 36, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
 made fake-2 as the recipe payments-dek says
 ```
 
@@ -716,14 +716,15 @@ policies signed with its private key
 
 | Item | What it is |
 |---|---|
-| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: Ed25519, Ed448 or ML-DSA. Fails with `SignatureError` for another kind of key. |
+| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: Ed25519, Ed448, ML-DSA or SLH-DSA. Fails with `SignatureError` for another kind of key (RSA, EC, RSA-PSS, SM2, ML-KEM...). |
 | `SigningKey::from_pem(pem)` | A private key (`-----BEGIN PRIVATE KEY-----`) that signs, for whoever administers the policies. |
-| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64); a signature it had is replaced. |
+| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64); a signature it had, and blank lines at the end, are dropped, and lines keep their ending (`\r\n` if the text has any). |
 | `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
-| `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given). |
+| `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given), and takes a new version only if its `serial` is higher than the one in force. |
+| `policy.serial()` | The policy's `serial`, 0 if it has none. |
 
-The program changes a signed policy, a tampered version is refused and the
-signed one stays, and a new signed version is put in force:
+A version changed without the private key is refused and the signed one
+stays; a new version, with a higher `serial`, signed, is put in force:
 
 ```bash
 cargo run -p kmipkit-agility --example policy_signed
@@ -734,7 +735,7 @@ What it prints against the test server:
 ```text
 made fake-1 as the signed recipe says
 the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
-DES is still refused
+AES-128 is still refused
 the store says of the new signed version: Applied
 ```
 
@@ -759,7 +760,7 @@ use std::process::ExitCode;
 
 use kmipkit::Error;
 use kmipkit::spec::CryptographicAlgorithm;
-use kmipkit_agility::{Mode, SigningKey, Source, Store, TrustedKey};
+use kmipkit_agility::{ChangeKind, Mode, SigningKey, Source, Store, TrustedKey};
 use openssl::pkey::PKey;
 
 /// The first version: the sample policy.
@@ -799,19 +800,24 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     println!("made {} as the signed recipe says", key.unique_identifier);
     common::retire(&mut client, &key.unique_identifier);
 
-    // 3. Someone changes the file without the private key, to let DES in:
-    //    refused, and the signed version stays.
+    // 3. Someone changes the file without the private key, to let 128-bit
+    //    AES keys in: refused, and the signed version stays.
     let signed = std::fs::read_to_string(folder.join("payments.yaml"))?;
-    replace(folder, &signed.replace("[DES, 3DES, RC4]", "[3DES, RC4]"))?;
-    for change in store.refresh() {
-        println!("the store says: {}", change.message);
+    replace(folder, &signed.replace("at_least: 256", "at_least: 128"))?;
+    let changes = store.refresh();
+    let [change] = &changes[..] else {
+        return Err(format!("the store said {changes:?} of the change").into());
+    };
+    if change.kind != ChangeKind::Invalid {
+        return Err("an unsigned change was put in force".into());
     }
+    println!("the store says: {}", change.message);
     match client
-        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
-        .name(common::unique_name("des"))
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 128)
+        .name(common::unique_name("aes-128"))
         .send()
     {
-        Err(Error::Refused(_)) => println!("DES is still refused"),
+        Err(Error::Refused(_)) => println!("AES-128 is still refused"),
         Err(other) => return Err(other.into()),
         Ok(created) => {
             common::retire(&mut client, &created.unique_identifier);
@@ -819,8 +825,11 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 4. A new version signed with the private key: put in force.
-    let next = PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    // 4. A new version, with a higher serial, signed with the private key:
+    //    put in force. A signed version is replaced only by a later one.
+    let next = PAYMENTS
+        .replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
     replace(folder, &signing.sign(&next)?)?;
     for change in store.refresh() {
         println!(

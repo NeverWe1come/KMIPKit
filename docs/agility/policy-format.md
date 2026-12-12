@@ -52,6 +52,7 @@ known.
 | Key | Required | What it is |
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
+| `serial` | no | A whole number, 0 if not given, raised with every new version. A store that asks for [signed policies](#signed-policies) takes a new version only if its serial is higher than the one in force. |
 | `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also the name the policy is kept under (the file `<name>.yaml`, the object named `<name>`), and a policy kept under another name is invalid. |
 | `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
 | `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
@@ -369,14 +370,26 @@ policy, then one last line with the signature:
 ```
 
 The signature is over the exact bytes before that line, the last newline
-included. The YAML reader takes the line for a comment, so a signed policy
-is still a valid policy, and the file or the object holds the policy and its
-signature together. Signing a policy again replaces its signature line.
+included; nothing may follow the line but its own line ending. The YAML
+reader takes the line for a comment, so a signed policy is still a valid
+policy, and the file or the object holds the policy and its signature
+together. The whole file, signature included, must fit in 256 KiB: an
+SLH-DSA signature takes up to about 66 KiB of it.
 
-The key is one that signs the text itself, with no digest to agree on:
-**Ed25519**, **Ed448**, or **ML-DSA** (post-quantum, with OpenSSL 3.5 or
-later). An RSA or EC key is refused. The library signs
-(`SigningKey::sign` in Rust), and so does the `openssl` command line:
+**An older version cannot come back.** A store that asks for signatures
+takes a new version only if its [`serial`](#the-document) is higher than
+the serial of the version in force, so a version signed in the past, which
+an attacker who controls the folder or the server could put back, is
+refused. Raise `serial` with every version. The store remembers the serial
+in force while it runs; a program that starts again takes the signed
+version it finds, so the [local floor](../agility.md#where-policies-are-kept-the-store)
+stays the defence of what must never be allowed.
+
+**The key** is one that signs the text itself, with no digest to agree on:
+**Ed25519**, **Ed448**, **ML-DSA** or **SLH-DSA** (post-quantum, with
+OpenSSL 3.5 or later). Any other kind (RSA, EC, RSA-PSS, SM2, ML-KEM...)
+is refused when the key is read. The library signs (`SigningKey::sign` in
+Rust), and so does the `openssl` command line. A key pair:
 
 ```bash
 openssl genpkey -algorithm ed25519 -out signing.pem
@@ -386,17 +399,44 @@ openssl genpkey -algorithm ed25519 -out signing.pem
 openssl pkey -in signing.pem -pubout -out trusted.pem
 ```
 
+`-algorithm ML-DSA-65` makes a post-quantum key the same way. The program
+is given `trusted.pem`; only whoever signs has `signing.pem`.
+
+To sign `payments.yaml`: remove the signature it has, if any; end it with a
+newline, if it lacks one; then add the signature line. The three commands
+can be run again on a file already signed:
+
+```bash
+sed -i '/^# kmipkit-signature: /d' payments.yaml
+```
+
+```bash
+sed -i -e '$a\' payments.yaml
+```
+
 ```bash
 printf '# kmipkit-signature: %s\n' "$(openssl pkeyutl -sign -rawin -inkey signing.pem -in payments.yaml | openssl base64 -A)" >> payments.yaml
 ```
 
-`-algorithm ML-DSA-65` makes a post-quantum key the same way. The program
-is given `trusted.pem`; only whoever signs has `signing.pem`.
+To check a signed file as the store will:
+
+```bash
+head -n -1 payments.yaml > body.yaml && tail -n 1 payments.yaml | cut -c22- | openssl base64 -d -A > signature.bin
+```
+
+```bash
+openssl pkeyutl -verify -rawin -pubin -inkey trusted.pem -in body.yaml -sigfile signature.bin
+```
 
 Every byte counts: a signed file whose line endings are changed (Git on
 Windows, an editor) no longer verifies. Keep policies with their line
 endings as they are, for example with a `.gitattributes` line
 `*.yaml -text`.
+
+What a signature does not cover: a policy the program reads itself
+(`Policy::from_yaml` or `from_file`, rather than `from_signed_yaml`), and
+one it puts in force by hand in a guard of a store (`set_policy`), which
+holds until the store's next change. Both are the program's own doing.
 
 ## What a policy is not
 

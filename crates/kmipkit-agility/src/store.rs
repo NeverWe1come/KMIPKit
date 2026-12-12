@@ -358,6 +358,17 @@ fn sha256(text: &str) -> String {
 }
 
 impl Shared {
+    /// What identifies the text of a version: with signatures, the part
+    /// signed, so that the same policy signed again is not a new version.
+    fn content(&self, text: &str) -> String {
+        let signed = if self.trusted.is_empty() {
+            None
+        } else {
+            crate::signature::split(text).map(|(body, _)| body)
+        };
+        sha256(signed.unwrap_or(text))
+    }
+
     /// The policy in `text`, named `name`, signed if the store wants it,
     /// under the floor.
     fn read(&self, name: &str, text: &str) -> Result<Policy, PolicyError> {
@@ -451,7 +462,7 @@ impl Shared {
             }
             Ok(Fetched::New(fingerprint, text)) => {
                 let back = policy.set_available();
-                let content = sha256(&text);
+                let content = self.content(&text);
                 if content == policy.content {
                     policy.fingerprint = fingerprint;
                     policy.rejected = None;
@@ -461,7 +472,24 @@ impl Shared {
                         None
                     };
                 }
-                match self.read(&policy.name, &text) {
+                let read = self.read(&policy.name, &text).and_then(|read| {
+                    // Signed versions only move forward: an older one,
+                    // signed then, cannot be brought back.
+                    if !self.trusted.is_empty() && read.serial() <= policy.policy.serial() {
+                        return Err(PolicyError::Invalid(crate::yaml::Problem {
+                            line: 0,
+                            column: 0,
+                            key: "serial".into(),
+                            message: format!(
+                                "serial {} is not above {}, the serial of the version in force: a signed policy is replaced only by a later one",
+                                read.serial(),
+                                policy.policy.serial()
+                            ),
+                        }));
+                    }
+                    Ok(read)
+                });
+                match read {
                     Ok(read) => {
                         let read = Arc::new(read);
                         for guard in &policy.guards {
@@ -658,7 +686,7 @@ impl Store {
         lock(&self.shared.followed).push(Followed {
             name: name.to_string(),
             policy,
-            content: sha256(&text),
+            content: self.shared.content(&text),
             fingerprint: fingerprint.clone(),
             rejected: None,
             unavailable: None,

@@ -11,9 +11,8 @@
 //! and it signs the exact bytes before that line. A YAML reader takes the
 //! line for a comment, so a signed policy is still a policy; the file or
 //! the object holds both, so they never get out of step. The keys are those
-//! that sign the text itself, with no digest of the program's choosing:
-//! Ed25519, Ed448, and ML-DSA (and SLH-DSA) where OpenSSL has them (3.5 and
-//! later).
+//! that sign the text itself, with no digest to agree on: Ed25519, Ed448,
+//! and ML-DSA and SLH-DSA where OpenSSL has them (3.5 and later).
 
 use openssl::pkey::{Id, PKey, Private, Public};
 use openssl::sign::{Signer, Verifier};
@@ -33,26 +32,32 @@ impl std::fmt::Display for SignatureError {
 
 impl std::error::Error for SignatureError {}
 
-/// Whether a key of type `id` signs the text itself. A key of a provider
-/// (ML-DSA, SLH-DSA) has no type number: OpenSSL says which it is when it
-/// signs.
-fn signs_the_text(id: Id) -> Result<(), SignatureError> {
-    let known = [
-        Id::RSA,
-        Id::DSA,
-        Id::DH,
-        Id::EC,
-        Id::HMAC,
-        Id::CMAC,
-        Id::X25519,
-        Id::X448,
-    ];
-    if known.contains(&id) {
-        return Err(SignatureError(
-            "a policy is signed with an Ed25519, Ed448 or ML-DSA key: this key signs a digest, or does not sign".into(),
-        ));
+/// The start of the algorithm identifier of ML-DSA and SLH-DSA keys, in
+/// DER: the arc 2.16.840.1.101.3.4.3 of NIST's signature algorithms.
+const NIST_SIGNATURES: [u8; 10] = [0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03];
+
+/// Whether the key whose public part is `der` (a SubjectPublicKeyInfo)
+/// signs the text itself: Ed25519 and Ed448 by their type, ML-DSA
+/// (2.16.840.1.101.3.4.3.17 to 19) and SLH-DSA (.20 to .31) by their
+/// algorithm identifier, since OpenSSL gives keys of a provider no type.
+fn signs_the_text(id: Id, der: &[u8]) -> Result<(), SignatureError> {
+    if id == Id::ED25519 || id == Id::ED448 {
+        return Ok(());
     }
-    Ok(())
+    // The identifier is the first item of the first structure.
+    let nist = der
+        .windows(NIST_SIGNATURES.len() + 1)
+        .take(16)
+        .any(|window| {
+            window[..NIST_SIGNATURES.len()] == NIST_SIGNATURES
+                && (0x11..=0x1f).contains(&window[NIST_SIGNATURES.len()])
+        });
+    if nist {
+        return Ok(());
+    }
+    Err(SignatureError(
+        "a policy is signed with an Ed25519, Ed448, ML-DSA or SLH-DSA key, which signs the text itself: this key is of another kind".into(),
+    ))
 }
 
 /// A public key whose signatures a [`Store`](crate::Store) accepts
@@ -71,7 +76,10 @@ impl TrustedKey {
     pub fn from_pem(pem: &[u8]) -> Result<TrustedKey, SignatureError> {
         let key = PKey::public_key_from_pem(pem)
             .map_err(|error| SignatureError(format!("not a public key in PEM: {error}")))?;
-        signs_the_text(key.id())?;
+        let der = key
+            .public_key_to_der()
+            .map_err(|error| SignatureError(format!("not a public key: {error}")))?;
+        signs_the_text(key.id(), &der)?;
         Ok(TrustedKey(key))
     }
 
@@ -97,34 +105,50 @@ impl SigningKey {
     pub fn from_pem(pem: &[u8]) -> Result<SigningKey, SignatureError> {
         let key = PKey::private_key_from_pem(pem)
             .map_err(|error| SignatureError(format!("not a private key in PEM: {error}")))?;
-        signs_the_text(key.id())?;
+        let der = key
+            .public_key_to_der()
+            .map_err(|error| SignatureError(format!("not a private key: {error}")))?;
+        signs_the_text(key.id(), &der)?;
         Ok(SigningKey(key))
     }
 
-    /// `text` signed: its lines, without a signature line it had, ending in
-    /// a newline, and then the signature line.
+    /// `text` signed: its lines, without a signature line it had and
+    /// without blank lines at its end, each ending as the text's lines end
+    /// (`\r\n` if it has any), and then the signature line.
     pub fn sign(&self, text: &str) -> Result<String, SignatureError> {
-        let mut body = split(text).map_or(text, |(body, _)| body).to_string();
-        if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
-        }
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let trimmed = text.trim_end_matches(['\r', '\n']);
+        let body = split(trimmed)
+            .map_or(trimmed, |(body, _)| body)
+            .trim_end_matches(['\r', '\n']);
+        let body = if body.is_empty() {
+            String::new()
+        } else {
+            format!("{body}{newline}")
+        };
         let signature = Signer::new_without_digest(&self.0)
             .and_then(|mut signer| signer.sign_oneshot_to_vec(body.as_bytes()))
             .map_err(|error| SignatureError(format!("cannot sign: {error}")))?;
         Ok(format!(
-            "{body}{SIGNATURE_PREFIX}{}\n",
+            "{body}{SIGNATURE_PREFIX}{}{newline}",
             openssl::base64::encode_block(&signature)
         ))
     }
 }
 
 /// `text` cut before its last line, and that line's signature in base64, if
-/// the last line is a signature line.
-fn split(text: &str) -> Option<(&str, &str)> {
+/// the last line is a signature line: the prefix, base64, and at most a
+/// `\r` and a `\n` after it, nothing else.
+pub(crate) fn split(text: &str) -> Option<(&str, &str)> {
     let lines = text.strip_suffix('\n').unwrap_or(text);
+    let lines = lines.strip_suffix('\r').unwrap_or(lines);
     let start = lines.rfind('\n').map_or(0, |newline| newline + 1);
     let signature = lines[start..].strip_prefix(SIGNATURE_PREFIX)?;
-    Some((&text[..start], signature.trim_end_matches('\r')))
+    let base64 = !signature.is_empty()
+        && signature
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
+    base64.then_some((&text[..start], signature))
 }
 
 /// The part of `text` a key of `keys` signed, or why there is none.

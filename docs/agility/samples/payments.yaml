@@ -2,6 +2,9 @@
 # refuses. The format is docs/agility/policy-format.md.
 format: 1
 name: payments
+# Raised with every new version: a store that asks for signed policies
+# takes only a later one.
+serial: 1
 
 recipes:
   # The key that encrypts card data: the program asks for

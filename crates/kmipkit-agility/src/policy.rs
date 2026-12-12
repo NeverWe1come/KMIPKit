@@ -24,6 +24,7 @@ pub const FORMAT: &str = "1";
 #[derive(Debug, Clone)]
 pub struct Policy {
     pub(crate) name: String,
+    pub(crate) serial: u64,
     pub(crate) recipes: Vec<Recipe>,
     pub(crate) rules: Vec<Rule>,
 }
@@ -252,6 +253,13 @@ impl Policy {
         &self.name
     }
 
+    /// Its `serial`, 0 if it has none: a store that asks for signatures
+    /// takes a new version only if its serial is higher than the one in
+    /// force, so that an older signed version cannot come back.
+    pub fn serial(&self) -> u64 {
+        self.serial
+    }
+
     /// The recipe called `name`, if the policy has one.
     pub fn recipe(&self, name: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|recipe| recipe.name == name)
@@ -291,6 +299,7 @@ impl Policy {
         rules.extend(self.rules.iter().cloned());
         let policy = Policy {
             name: self.name.clone(),
+            serial: self.serial,
             recipes: self.recipes.clone(),
             rules,
         };
@@ -418,6 +427,12 @@ fn parse(text: &str) -> Result<Policy, Problem> {
         ));
     }
     let (name, _) = document.required_text("name")?;
+    let serial = match document.text("serial")? {
+        None => 0,
+        Some((text, at)) => text
+            .parse()
+            .map_err(|_| problem(at, "serial", "a whole number, 0 or more"))?,
+    };
     let mut recipes = Vec::new();
     if let Some((_, node)) = document.take("recipes") {
         let Node::Map(entries, _) = node else {
@@ -450,6 +465,7 @@ fn parse(text: &str) -> Result<Policy, Problem> {
     let (recipes, positions): (Vec<Recipe>, Vec<Position>) = recipes.into_iter().unzip();
     let policy = Policy {
         name,
+        serial,
         recipes,
         rules,
     };

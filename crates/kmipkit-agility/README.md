@@ -44,7 +44,8 @@ let key = guard.create_key(&mut client, "payments-dek", "payments-2026")?;
 The same code is the crate's documentation, where it is compiled.
 
 The policy can be kept up to date by a store instead, from a folder or a
-KMIP server, refreshed in the background:
+KMIP server, refreshed in the background, and optionally only if signed
+(Ed25519, Ed448, ML-DSA or SLH-DSA):
 
 ```rust
 use std::time::Duration;

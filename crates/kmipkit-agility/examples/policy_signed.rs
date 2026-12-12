@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use kmipkit::Error;
 use kmipkit::spec::CryptographicAlgorithm;
-use kmipkit_agility::{Mode, SigningKey, Source, Store, TrustedKey};
+use kmipkit_agility::{ChangeKind, Mode, SigningKey, Source, Store, TrustedKey};
 use openssl::pkey::PKey;
 
 /// The first version: the sample policy.
@@ -57,19 +57,24 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     println!("made {} as the signed recipe says", key.unique_identifier);
     common::retire(&mut client, &key.unique_identifier);
 
-    // 3. Someone changes the file without the private key, to let DES in:
-    //    refused, and the signed version stays.
+    // 3. Someone changes the file without the private key, to let 128-bit
+    //    AES keys in: refused, and the signed version stays.
     let signed = std::fs::read_to_string(folder.join("payments.yaml"))?;
-    replace(folder, &signed.replace("[DES, 3DES, RC4]", "[3DES, RC4]"))?;
-    for change in store.refresh() {
-        println!("the store says: {}", change.message);
+    replace(folder, &signed.replace("at_least: 256", "at_least: 128"))?;
+    let changes = store.refresh();
+    let [change] = &changes[..] else {
+        return Err(format!("the store said {changes:?} of the change").into());
+    };
+    if change.kind != ChangeKind::Invalid {
+        return Err("an unsigned change was put in force".into());
     }
+    println!("the store says: {}", change.message);
     match client
-        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
-        .name(common::unique_name("des"))
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 128)
+        .name(common::unique_name("aes-128"))
         .send()
     {
-        Err(Error::Refused(_)) => println!("DES is still refused"),
+        Err(Error::Refused(_)) => println!("AES-128 is still refused"),
         Err(other) => return Err(other.into()),
         Ok(created) => {
             common::retire(&mut client, &created.unique_identifier);
@@ -77,8 +82,11 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 4. A new version signed with the private key: put in force.
-    let next = PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    // 4. A new version, with a higher serial, signed with the private key:
+    //    put in force. A signed version is replaced only by a later one.
+    let next = PAYMENTS
+        .replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
     replace(folder, &signing.sign(&next)?)?;
     for change in store.refresh() {
         println!(

@@ -92,7 +92,7 @@ fn a_policy_changed_unsigned_or_signed_by_another_key_is_invalid() {
             &garbled,
             std::slice::from_ref(&trusted)
         ))
-        .contains("not base64")
+        .contains("is not signed")
     );
 
     // Two trusted keys: either signs, as while the signing key is changed.
@@ -106,12 +106,16 @@ fn only_keys_that_sign_the_text_itself_are_taken() {
     let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
     let error = SigningKey::from_pem(&rsa.private_key_to_pem_pkcs8().unwrap()).unwrap_err();
     assert!(
-        error.to_string().contains("Ed25519, Ed448 or ML-DSA"),
+        error
+            .to_string()
+            .contains("Ed25519, Ed448, ML-DSA or SLH-DSA"),
         "{error}"
     );
     let error = TrustedKey::from_pem(&rsa.public_key_to_pem().unwrap()).unwrap_err();
     assert!(
-        error.to_string().contains("Ed25519, Ed448 or ML-DSA"),
+        error
+            .to_string()
+            .contains("Ed25519, Ed448, ML-DSA or SLH-DSA"),
         "{error}"
     );
     let error = TrustedKey::from_pem(b"not a key").unwrap_err();
@@ -169,7 +173,11 @@ fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
     write(
         &folder,
         &signing
-            .sign(&POLICY.replace("[DES]", "[DES, RC4]"))
+            .sign(
+                &POLICY
+                    .replace("[DES]", "[DES, RC4]")
+                    .replace("name: payments\n", "name: payments\nserial: 2\n"),
+            )
             .unwrap(),
     );
     assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
@@ -197,4 +205,154 @@ fn refused(guard: &Guard, algorithm: CryptographicAlgorithm) -> bool {
         )],
     );
     matches!(guard.decide(&message), Verdict::Refuse(_))
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// A key OpenSSL may not know (ML-DSA, ML-KEM need 3.5): `None` then, and
+/// the test says it was skipped.
+fn newer_key(name: &str) -> Option<Result<TrustedKey, String>> {
+    let pem = fixture(name);
+    if PKey::public_key_from_pem(&pem).is_err() {
+        eprintln!("skipped: this OpenSSL cannot read {name}");
+        return None;
+    }
+    Some(TrustedKey::from_pem(&pem).map_err(|error| error.to_string()))
+}
+
+#[test]
+fn signatures_made_by_the_openssl_command_line_are_accepted() {
+    let text = String::from_utf8(fixture("signed-by-openssl-ed.yaml")).unwrap();
+    let trusted = TrustedKey::from_pem(&fixture("ed25519.pub")).unwrap();
+    let policy = Policy::from_signed_yaml(&text, &[trusted]).unwrap();
+    assert_eq!(policy.serial(), 1);
+
+    if let Some(trusted) = newer_key("ml-dsa-65.pub") {
+        let text = String::from_utf8(fixture("signed-by-openssl-mldsa.yaml")).unwrap();
+        Policy::from_signed_yaml(&text, &[trusted.unwrap()]).unwrap();
+    }
+}
+
+#[test]
+fn keys_that_sign_a_digest_or_do_not_sign_are_refused() {
+    for name in ["rsa-pss.pub", "sm2.pub"] {
+        let error = TrustedKey::from_pem(&fixture(name)).unwrap_err();
+        assert!(
+            error.to_string().contains("of another kind"),
+            "{name}: {error}"
+        );
+    }
+    if let Some(result) = newer_key("ml-kem-768.pub") {
+        assert!(result.unwrap_err().contains("of another kind"));
+    }
+    let x25519 = PKey::generate_x25519().unwrap();
+    let error = TrustedKey::from_pem(&x25519.public_key_to_pem().unwrap()).unwrap_err();
+    assert!(error.to_string().contains("of another kind"), "{error}");
+}
+
+#[test]
+fn signing_keeps_crlf_and_drops_blank_lines_and_an_old_signature() {
+    let (signing, trusted) = keys();
+    let crlf = POLICY.replace('\n', "\r\n");
+    let signed = signing.sign(&crlf).unwrap();
+    assert!(
+        !signed.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+    assert!(signed.ends_with("\r\n"));
+    Policy::from_signed_yaml(&signed, std::slice::from_ref(&trusted)).unwrap();
+    assert_eq!(signing.sign(&signed).unwrap(), signed);
+
+    let with_blank = format!("{}\n\n", signing.sign(POLICY).unwrap());
+    let again = signing.sign(&with_blank).unwrap();
+    assert_eq!(again.matches(SIGNATURE_PREFIX).count(), 1);
+    assert_eq!(again, signing.sign(POLICY).unwrap());
+
+    // Anything but base64 after the prefix is not a signature line.
+    let spaced = signing.sign(POLICY).unwrap().replace('\n', " \n");
+    let message = invalid(Policy::from_signed_yaml(
+        &spaced,
+        std::slice::from_ref(&trusted),
+    ));
+    assert!(message.contains("is not signed"), "{message}");
+}
+
+/// The policy as version `serial`, denying `deny`, signed.
+fn version(signing: &SigningKey, serial: u64, deny: &str) -> String {
+    let text = POLICY.replace("[DES]", deny).replace(
+        "name: payments\n",
+        &format!("name: payments\nserial: {serial}\n"),
+    );
+    signing.sign(&text).unwrap()
+}
+
+#[test]
+fn an_older_signed_version_cannot_come_back() {
+    let (signing, trusted) = keys();
+    let folder = folder("rollback");
+    write(&folder, &version(&signing, 1, "[DES]"));
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    write(&folder, &version(&signing, 2, "[DES, RC4]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+
+    // Version 1, signed then, comes back: refused, version 2 stays.
+    write(&folder, &version(&signing, 1, "[DES]"));
+    let changes = store.refresh();
+    assert_eq!(changes[0].kind, ChangeKind::Invalid);
+    assert!(
+        changes[0].message.contains("serial 1 is not above 2"),
+        "{}",
+        changes[0].message
+    );
+    assert!(refused(&guard, CryptographicAlgorithm::Rc4));
+    // Another text under the same serial is refused too.
+    write(&folder, &version(&signing, 2, "[DES]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Invalid);
+    write(&folder, &version(&signing, 3, "[DES]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+    assert!(!refused(&guard, CryptographicAlgorithm::Rc4));
+}
+
+#[test]
+fn the_same_policy_signed_again_is_not_a_new_version() {
+    let (signing, trusted) = keys();
+    let (other, other_trusted) = keys();
+    let folder = folder("resigned");
+    write(&folder, &signing.sign(POLICY).unwrap());
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .signed_by(other_trusted)
+        .build();
+    let _guard = store.guard("payments", Mode::Enforce).unwrap();
+    // The same text signed by the other key: another file, the same policy.
+    write(&folder, &other.sign(POLICY).unwrap());
+    assert!(store.refresh().is_empty());
+}
+
+#[test]
+fn a_tampered_signed_policy_is_not_read_the_first_time_either() {
+    let (signing, trusted) = keys();
+    let folder = folder("first-tampered");
+    write(
+        &folder,
+        &signing.sign(POLICY).unwrap().replace("[DES]", "[RC4]"),
+    );
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let error = store.guard("payments", Mode::Enforce).unwrap_err();
+    assert!(
+        error.to_string().contains("changed after it was signed"),
+        "{error}"
+    );
 }
