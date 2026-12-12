@@ -382,11 +382,13 @@ each new version in force in the guards it gives
 | Item | What it is |
 |---|---|
 | `Source::folder(path)` | The policy `name` is the file `name.yaml` in the folder. |
-| `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. |
+| `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policy is said to be unavailable. |
+| `Source::central(connect)` | A [central server](#a-central-server): read as `Source::kmip` reads, and, on a connection of its own, the store listens to the new versions the server pushes. |
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
 | `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
 | `.signed_by(trusted_key)` | Accepts only policies signed with the private key of `trusted_key`, or of another key given the same way: a version not signed by one is invalid. Without it, no signature is asked for. |
+| `.reconnect_between(shortest, longest)` | For `Source::central`: the waits before opening a lost connection again, doubling from `shortest` to `longest`, each less a random part of up to half. `RECONNECT_BETWEEN` by default: 1 second to 5 minutes. |
 | `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
 | `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
 | `store.refresh()` | Reads again every policy a guard follows, and returns the `Change`s: what changed, not what did not. |
@@ -848,3 +850,214 @@ fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(temporary, folder.join("payments.yaml"))
 }
 ```
+
+## A central server
+
+`CentralServer` is [the central server of policies](../agility/central-server.md)
+inside a Rust program; the program `kmipkit-agility-server` is the same
+with its settings on the command line. A store listens to it with
+`Source::central`.
+
+| Item | What it is |
+|---|---|
+| `CentralServer::builder(folder, listener)` | A `CentralBuilder`: the policies in `folder` (`<name>.yaml`), and how to listen, a `kmipkit::transport::listener::ListenerConfig` with the server's certificate (`identity_files`) and the authority of the programs' certificates (`ca_file`). |
+| `.address(address)` | Where to listen: `0.0.0.0:5696` by default; port 0 for any free one. |
+| `.every(interval)` | How often the folder is read: `DEFAULT_EVERY`, 1 second, by default. |
+| `.ping_every(interval)` | How often each store that listens is asked (*Query*) whether it is there, when nothing else was sent: `DEFAULT_PING`, 10 seconds, by default. Keep it well under the stores' client timeout (30 seconds by default). |
+| `.signed_by(trusted_key)` | Publishes only policies signed by `trusted_key` (or another key given the same way). The stores check signatures themselves. |
+| `.start()` | Reads the folder, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error` if it cannot listen or read its certificates. |
+| `server.local_addr()` | The address it listens on, with the port given. |
+| `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
+| `server.refresh()` | Reads the folder now, pushes what changed, and returns the names of the policies with a new version. |
+| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `NotFollowed(why)`, `Refused(why)` or `Failed(why)`. |
+| `server.stop()` | Stops it; dropping it does the same. |
+
+What it does is logged under `kmipkit::agility`: versions published at
+`info`, files left out and versions refused at `warn`.
+
+The program starts a central server on a free port, with the certificate of
+`CENTRAL_CERT` and `CENTRAL_KEY`, and a store that listens to it; the keys
+are made on the KMS of `KMIP_HOST`. A new version written in the server's
+folder is pushed and put in force, and the server keeps the program's
+answer:
+
+<!-- example: crates/kmipkit-agility/examples/policy_central.rs -->
+```rust
+//! A central server of policies and a program that listens to it: the
+//! server reads the policies from a folder of its own and pushes each new
+//! version to the program, which puts it in force and answers; the server
+//! keeps the answer. The keys are still made on the KMS, as the policy says.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_central
+//! ```
+//!
+//! Besides the variables of every example (`KMIP_HOST`, `KMIP_CA`,
+//! `KMIP_CERT`, `KMIP_KEY`...), for the KMS: `CENTRAL_CERT` and
+//! `CENTRAL_KEY`, the central server's certificate for `localhost` and its
+//! key, signed by the authority of `KMIP_CA`, which also signed the
+//! program's certificate (`KMIP_CERT`). The test server's folder has them
+//! all: `server.pem`, `server.key`, `ca.pem`, `client.pem`, `client.key`.
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit::transport::listener::ListenerConfig;
+use kmipkit::transport::tls::TlsConfig;
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Answer, CentralServer, Change, ChangeKind, Mode, Source, Store};
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    // The central server's folder; a real one is given its own.
+    let folder = std::env::temp_dir().join(common::unique_name("central"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn variable(name: &str) -> Result<String, String> {
+    common::variable(name).ok_or_else(|| format!("{name} is not set"))
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    replace(folder, PAYMENTS)?;
+
+    // 1. The central server: its certificate, the authority the programs'
+    //    certificates are signed by, and its folder. It reads the folder
+    //    every second; port 0 is any free port.
+    let listener = ListenerConfig::new()
+        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
+        .ca_file(variable("KMIP_CA")?);
+    let server = CentralServer::builder(folder, listener)
+        .address("127.0.0.1:0")
+        .start()?;
+    let port = server.local_addr().port();
+    println!("the central server listens on port {port}");
+
+    // 2. The program: a store of the central server, which reads each
+    //    policy from it and listens to what it pushes, on a connection of
+    //    its own.
+    let tls = TlsConfig::new()
+        .ca_file(variable("KMIP_CA")?)
+        .identity_files(variable("KMIP_CERT")?, variable("KMIP_KEY")?);
+    let store = Store::builder(Source::central(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(tls.clone())
+            .connect()
+    }))
+    .build();
+    let guard = store.guard("payments", Mode::Enforce)?;
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = told.send(change.clone());
+    });
+    // The client of the KMS, which the policy guards.
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &name)?;
+    println!("made {} as the recipe says", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 3. Whoever administers the policies writes a new version, which
+    //    also refuses ChaCha20, in the server's folder. The server reads
+    //    it within a second and pushes it; the program has not changed.
+    let next = PAYMENTS
+        .replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    replace(folder, &next)?;
+    wait(&changes)?;
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => println!("refused, as the new version says: {reason}"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("the new version did not refuse ChaCha20".into());
+        }
+    }
+
+    // 4. What the server knows of the program: who it is, and what it
+    //    answered for the version it was sent.
+    let version = server
+        .policies()
+        .into_iter()
+        .find(|(policy, _)| policy == "payments")
+        .map(|(_, id)| id)
+        .ok_or("the server gives no policy payments")?;
+    for _ in 0..100 {
+        for report in server.clients() {
+            if let Some(delivery) = report
+                .deliveries
+                .iter()
+                .find(|delivery| delivery.object == version)
+            {
+                println!(
+                    "the server: {} answered {:?} for {}",
+                    report.identity, delivery.answer, delivery.object
+                );
+                return match delivery.answer {
+                    Answer::Applied => Ok(()),
+                    _ => Err("the program did not put the version in force".into()),
+                };
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the server has no answer of the program".into())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
+}
+
+/// Waits for the store to tell what it did with the version pushed.
+fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    match change.kind {
+        ChangeKind::Applied => println!(
+            "the server pushed a new version of {:?}, now in force",
+            change.policy
+        ),
+        _ => return Err(format!("the store says: {}", change.message).into()),
+    }
+    Ok(())
+}
+```
+
+What it prints:
+
+```text
+the central server listens on port 40059
+made 72eb4179-d41d-4844-9739-beecfcc9fc6c as the recipe says
+the server pushed a new version of "payments", now in force
+refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+the server: O=KMIPKit verification, CN=kmipkit answered Applied for payments-f885bf66466669c9
+```
+
+The store's connection to the server is not waited for when the store is
+dropped: from then on it refuses what the server sends, and the server
+closes it at its next question.

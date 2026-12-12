@@ -19,7 +19,7 @@ use crate::signature::TrustedKey;
 use crate::yaml::MAX_BYTES;
 use crate::{Guard, LOG_TARGET, Mode};
 
-type Connect = Box<dyn Fn() -> Result<Client, Error> + Send + Sync>;
+pub(crate) type Connect = Arc<dyn Fn() -> Result<Client, Error> + Send + Sync>;
 
 /// Where a [`Store`] reads its policies from.
 pub struct Source(Kind);
@@ -29,6 +29,8 @@ enum Kind {
     Kmip {
         connect: Connect,
         client: Mutex<Option<Box<Client>>>,
+        /// A central server: the store also listens to what it pushes.
+        listen: bool,
     },
 }
 
@@ -36,7 +38,8 @@ impl std::fmt::Debug for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
             Kind::Folder(folder) => f.debug_tuple("Source::Folder").field(folder).finish(),
-            Kind::Kmip { .. } => f.write_str("Source::Kmip"),
+            Kind::Kmip { listen: false, .. } => f.write_str("Source::Kmip"),
+            Kind::Kmip { listen: true, .. } => f.write_str("Source::Central"),
         }
     }
 }
@@ -59,9 +62,48 @@ impl Source {
     /// on a server that keeps neither attribute).
     pub fn kmip(connect: impl Fn() -> Result<Client, Error> + Send + Sync + 'static) -> Source {
         Source(Kind::Kmip {
-            connect: Box::new(connect),
+            connect: Arc::new(connect),
             client: Mutex::new(None),
+            listen: false,
         })
+    }
+
+    /// A central server of policies ([`CentralServer`](crate::CentralServer),
+    /// or any KMIP server that pushes them): read as [`Source::kmip`]
+    /// reads, and, besides, the store keeps a connection of its own to it
+    /// (`connect` is called for each), hands it its turn (*Set Endpoint
+    /// Role*) and applies each version the server sends (*Put*) as a
+    /// refresh would, answering whether it was put in force or why not. A
+    /// *Notify* from the server makes the store refresh.
+    ///
+    /// The connection is opened again when it is lost, after a wait that
+    /// grows ([`StoreBuilder::reconnect_between`]). Each wait for the next
+    /// request of the server lasts at most the client's
+    /// [`timeout`](kmipkit::transport::tls::TlsConfig::timeout) (30 seconds
+    /// by default): a server that says nothing for longer is taken for
+    /// gone, and the connection opened again. [`CentralServer`] asks every
+    /// client something every 10 seconds.
+    ///
+    /// [`CentralServer`]: crate::CentralServer
+    pub fn central(connect: impl Fn() -> Result<Client, Error> + Send + Sync + 'static) -> Source {
+        Source(Kind::Kmip {
+            connect: Arc::new(connect),
+            client: Mutex::new(None),
+            listen: true,
+        })
+    }
+
+    /// How to connect to the server that pushes policies, if the source
+    /// is a central server.
+    fn listened(&self) -> Option<Connect> {
+        match &self.0 {
+            Kind::Kmip {
+                connect,
+                listen: true,
+                ..
+            } => Some(Arc::clone(connect)),
+            _ => None,
+        }
     }
 
     /// The policy `name`: its fingerprint and, unless the fingerprint is
@@ -96,7 +138,9 @@ impl Source {
                     .map_err(|_| format!("{}: not UTF-8 text", path.display()))?;
                 Ok(Fetched::New(fingerprint, text))
             }
-            Kind::Kmip { connect, client } => {
+            Kind::Kmip {
+                connect, client, ..
+            } => {
                 let mut slot = client
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -105,7 +149,14 @@ impl Source {
                         connect().map_err(|error| format!("cannot connect: {error}"))?,
                     ));
                 }
-                let result = from_kmip(slot.as_mut().expect("just set"), name, held);
+                let mut result = from_kmip(slot.as_mut().expect("just set"), name, held);
+                if let Err((_, true)) = &result {
+                    // Servers close connections left idle: once more, on a
+                    // new one, before saying the policy cannot be had.
+                    *slot = None;
+                    let client = connect().map_err(|error| format!("cannot connect: {error}"))?;
+                    result = from_kmip(slot.insert(Box::new(client)), name, held);
+                }
                 if let Err((error, broken)) = &result
                     && *broken
                 {
@@ -163,19 +214,7 @@ fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched
         .attribute(Tag::LastChangeDate)
         .send()
         .ok()
-        .and_then(|response| {
-            let digest = response
-                .attributes
-                .iter()
-                .find(|attribute| matches!(attribute, Attribute::Digest(_)));
-            let changed = response
-                .attributes
-                .iter()
-                .find(|attribute| matches!(attribute, Attribute::LastChangeDate(_)));
-            digest
-                .or(changed)
-                .map(|attribute| format!("{id} {attribute:?}"))
-        });
+        .and_then(|response| kept_fingerprint(&id.to_string(), &response.attributes));
     if let Some(kept) = kept.as_ref()
         && held.contains(kept)
     {
@@ -199,7 +238,7 @@ fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched
             false,
         ));
     }
-    let fingerprint = kept.unwrap_or_else(|| format!("{id} {}", hex(&openssl::sha::sha256(bytes))));
+    let fingerprint = kept.unwrap_or_else(|| value_fingerprint(&id.to_string(), bytes));
     if held.contains(&fingerprint) {
         return Ok(Fetched::Held(fingerprint));
     }
@@ -212,7 +251,27 @@ fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched
     Ok(Fetched::New(fingerprint, text))
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// The fingerprint of the object `id` from its attributes: its *Digest*,
+/// or its *Last Change Date*, if it has one.
+pub(crate) fn kept_fingerprint(id: &str, attributes: &[Attribute]) -> Option<String> {
+    let digest = attributes
+        .iter()
+        .find(|attribute| matches!(attribute, Attribute::Digest(_)));
+    let changed = attributes
+        .iter()
+        .find(|attribute| matches!(attribute, Attribute::LastChangeDate(_)));
+    digest
+        .or(changed)
+        .map(|attribute| format!("{id} {attribute:?}"))
+}
+
+/// The fingerprint of the object `id` from its value, when its attributes
+/// give none.
+pub(crate) fn value_fingerprint(id: &str, bytes: &[u8]) -> String {
+    format!("{id} {}", hex(&openssl::sha::sha256(bytes)))
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -305,8 +364,9 @@ struct Followed {
     content: String,
     /// The fingerprint of the version in force.
     fingerprint: String,
-    /// The fingerprint of the last invalid version, not reported again.
-    rejected: Option<String>,
+    /// The fingerprint of the last invalid version, not reported again,
+    /// and why it is invalid.
+    rejected: Option<(String, String)>,
     /// Why it cannot be had, while it cannot.
     unavailable: Option<String>,
     /// The guards that follow it; those the program no longer holds are
@@ -317,7 +377,7 @@ struct Followed {
 impl Followed {
     fn held(&self) -> Vec<String> {
         let mut held = vec![self.fingerprint.clone()];
-        held.extend(self.rejected.clone());
+        held.extend(self.rejected.clone().map(|(fingerprint, _)| fingerprint));
         held
     }
 
@@ -332,7 +392,15 @@ impl Followed {
     }
 }
 
-struct Shared {
+/// Why a version a server pushed was not put in force.
+pub(crate) enum Pushed {
+    /// The program follows no policy of that name.
+    NotFollowed(String),
+    /// It is invalid, or below the floor: why.
+    Invalid(String),
+}
+
+pub(crate) struct Shared {
     source: Source,
     floor: Option<Policy>,
     /// The keys a policy must be signed with, if any.
@@ -391,7 +459,48 @@ impl Shared {
         }
     }
 
-    fn refresh(&self) -> Vec<Change> {
+    /// A version of the policy `name` the server pushed: applied as a
+    /// refresh would. `Ok` if it is in force now, or was already; the
+    /// refusal says why not.
+    pub(crate) fn pushed(
+        &self,
+        name: &str,
+        fingerprint: String,
+        text: String,
+    ) -> Result<(), Pushed> {
+        let reading = lock(&self.reading);
+        let change = {
+            let mut followed = lock(&self.followed);
+            let Some(policy) = followed.iter_mut().find(|policy| policy.name == name) else {
+                return Err(Pushed::NotFollowed(format!(
+                    "this program does not follow the policy {name:?}"
+                )));
+            };
+            if fingerprint == policy.fingerprint {
+                return Ok(());
+            }
+            if let Some((rejected, why)) = &policy.rejected
+                && *rejected == fingerprint
+            {
+                return Err(Pushed::Invalid(why.clone()));
+            }
+            policy.guards.retain(Guard::in_use);
+            self.apply(policy, Ok(Fetched::New(fingerprint, text)))
+        };
+        drop(reading);
+        let changes: Vec<Change> = change.into_iter().collect();
+        self.tell(&changes);
+        match changes.first() {
+            Some(Change {
+                kind: ChangeKind::Invalid,
+                message,
+                ..
+            }) => Err(Pushed::Invalid(message.clone())),
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn refresh(&self) -> Vec<Change> {
         let reading = lock(&self.reading);
         let wanted: Vec<(String, Vec<String>)> = lock(&self.followed)
             .iter()
@@ -502,7 +611,7 @@ impl Shared {
                         change(ChangeKind::Applied, format!("fingerprint {fingerprint}"))
                     }
                     Err(error) => {
-                        policy.rejected = Some(fingerprint);
+                        policy.rejected = Some((fingerprint, error.to_string()));
                         change(
                             ChangeKind::Invalid,
                             format!("{error}; the previous one stays in force"),
@@ -548,7 +657,13 @@ pub struct StoreBuilder {
     floor: Option<Policy>,
     trusted: Vec<TrustedKey>,
     when_unavailable: WhenUnavailable,
+    reconnect: (Duration, Duration),
 }
+
+/// The waits of [`StoreBuilder::reconnect_between`] by default: 1 second,
+/// growing to 5 minutes.
+pub const RECONNECT_BETWEEN: (Duration, Duration) =
+    (Duration::from_secs(1), Duration::from_secs(300));
 
 impl StoreBuilder {
     /// Refreshes every `interval` (at least [`SHORTEST_INTERVAL`]), on a
@@ -578,6 +693,18 @@ impl StoreBuilder {
         self
     }
 
+    /// For a [`Source::central`]: after its connection is lost, the store
+    /// waits `shortest` before opening it again, and twice as long after
+    /// each attempt that fails, up to `longest`; each wait is cut by a
+    /// random part of up to half, so that a thousand programs do not all
+    /// come back at once. [`RECONNECT_BETWEEN`] by default: 1 second to 5
+    /// minutes. `shortest` is at least [`SHORTEST_INTERVAL`].
+    pub fn reconnect_between(mut self, shortest: Duration, longest: Duration) -> StoreBuilder {
+        let shortest = shortest.max(SHORTEST_INTERVAL);
+        self.reconnect = (shortest, longest.max(shortest));
+        self
+    }
+
     /// What to do when a policy cannot be had; [`WhenUnavailable::KeepLast`]
     /// by default.
     pub fn when_unavailable(mut self, when: WhenUnavailable) -> StoreBuilder {
@@ -588,6 +715,7 @@ impl StoreBuilder {
     /// The store. It reads nothing yet: each policy is read the first time
     /// a guard asks for it.
     pub fn build(self) -> Store {
+        let listened = self.source.listened();
         let shared = Arc::new(Shared {
             source: self.source,
             floor: self.floor,
@@ -619,10 +747,13 @@ impl StoreBuilder {
                 (Some(stop), Some(thread))
             }
         };
+        let channel = listened
+            .map(|connect| crate::channel::start(Arc::downgrade(&shared), connect, self.reconnect));
         Store {
             shared,
             stop,
             thread,
+            channel,
         }
     }
 }
@@ -635,11 +766,16 @@ impl StoreBuilder {
 ///
 /// Dropping the store stops its thread, once a refresh in progress ends;
 /// its guards keep the policy they have, and a guard refusing for want of a
-/// policy ([`WhenUnavailable::Refuse`]) goes on refusing.
+/// policy ([`WhenUnavailable::Refuse`]) goes on refusing. The connection to
+/// a [`Source::central`] is not waited for: from then on it refuses what
+/// the server sends, and closes at the server's next request or when its
+/// wait for one ends.
 pub struct Store {
     shared: Arc<Shared>,
     stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    /// Stops the thread of the connection to a central server.
+    channel: Option<Sender<()>>,
 }
 
 impl std::fmt::Debug for Store {
@@ -660,6 +796,7 @@ impl Store {
             floor: None,
             trusted: Vec::new(),
             when_unavailable: WhenUnavailable::default(),
+            reconnect: RECONNECT_BETWEEN,
         }
     }
 
@@ -738,6 +875,9 @@ impl Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
+        // The thread of a central server's connection is not waited for: it
+        // may be waiting for the server, and it ends by itself.
+        drop(self.channel.take());
         drop(self.stop.take());
         if let Some(thread) = self.thread.take()
             // The store dropped by its own listener, on its own thread: the

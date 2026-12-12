@@ -1,0 +1,137 @@
+# The central server of policies
+
+A small server that holds the policies of many programs and pushes each
+new version to them as soon as it is written, over standard KMIP
+([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md),
+point 5). Each program answers whether it put the version in force, and
+the server keeps the answer. It is optional: a program can read its
+policies from a folder, or from its KMS, without it
+([the store](../agility.md#where-policies-are-kept-the-store)).
+
+## What happens, in KMIP
+
+| Step | KMIP |
+|---|---|
+| The program's store opens a connection, with mutual TLS | as any client |
+| It reads the policies it follows | *Locate* (an *Opaque Object* by *Name*), *Get Attributes* (*Digest*), *Get* |
+| On a connection of its own, it hands the server its turn | *Set Endpoint Role*: the roles swap, and the connection stays open |
+| The server sends every version in force, then each new one | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
+| The store answers | success: in force (or already was); a failure with its reason and message: refused, and why |
+| When it has nothing to send, the server asks whether the store is there | *Query*, every 10 seconds |
+
+The store answers a version it refuses with *Invalid Field* and the reason
+(invalid, not signed, not later than the version in force, below its
+floor), and a policy the program does not follow with *Item Not Found*.
+A *Notify* from a server makes the store refresh.
+
+The periodic refresh of the store stays on, if it was asked for, and is the
+same KMIP on the first connection: a version missed while the second
+connection was down is read then. The connection is TTLV over TLS: the
+HTTPS transport has no connection to hand over.
+
+## Running it
+
+The program `kmipkit-agility-server`, from the crate `kmipkit-agility`:
+
+```bash
+cargo install --path crates/kmipkit-agility --bin kmipkit-agility-server
+```
+
+```bash
+kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem --key server.key --ca clients-ca.pem
+```
+
+| Option | What it is | Default |
+|---|---|---|
+| `--folder <folder>` | The policies: `<name>.yaml`, read again every `--every` | required |
+| `--certificate <file>` | The server's certificate in PEM, and the chain after it | required |
+| `--key <file>` | Its private key in PEM | required |
+| `--ca <file>` | The authorities the programs' certificates must be signed by, in PEM | required |
+| `--address <host:port>` | Where to listen | `0.0.0.0:5696` |
+| `--every <seconds>` | How often the folder is read | 1 |
+| `--ping <seconds>` | How often each store that listens is asked whether it is there | 10 |
+| `--trusted <public.pem>` | Publish only policies signed by this key; can be given more than once | none: no signature asked for |
+| `--help` | The options | |
+
+It prints `listening on <address>` and runs until it is stopped. Its log
+goes to the standard error: a line for each version published or left
+out, each connection, and each answer of a program. `KMIPKIT_LOG=debug`
+for more, `KMIPKIT_LOG=warn` for less; `info` by default.
+
+In a Rust program, the same server is `CentralServer`
+([in Rust](../rust/agility.md#a-central-server)), which also gives what it
+knows of each program.
+
+## Writing policies
+
+Whoever administers the policies writes them in the server's folder, as
+for a store of a folder:
+
+- **One file per policy**, `<name>.yaml`, holding `name: <name>`. A name
+  has letters, digits, `-`, `_` and `.`, not first.
+- **Write a new version whole**: to another file in the folder, then
+  renamed over the old one. A file read half written is invalid at best.
+- **Each new version is checked** before it is published: an invalid file
+  is logged once and left out, and the version published stays. With
+  `--trusted`, an unsigned one too.
+- **Each version is an object of its own**: its *Unique Identifier* is the
+  name and the start of its SHA-256 (`payments-26cb2313bcb69d98`).
+- **A file removed** is no longer given; the programs keep the version
+  they have.
+- **Raise `serial`** with every version if the programs ask for signed
+  policies: they refuse a version that is not later than theirs.
+
+The server accepts no policy over the network: whoever can write in its
+folder decides, and nobody else.
+
+## What the server knows of each program
+
+For each connection: who opened it (the subject of its certificate), from
+where, whether it is open, whether it listens, and, for each policy, the
+version last sent and the answer: in force, not followed by that program,
+refused and why, or not delivered because the connection ended. The last
+256 connections that ended are kept too.
+
+## Programs
+
+A program reads its policies from the server with
+`Source::central(connect)` instead of `Source::kmip(connect)`, where
+`connect` opens a connection to the server
+([in Rust](../rust/agility.md#a-central-server)). Two connections, both
+opened by the program, so that firewalls and NAT are no obstacle.
+
+- **When the connection is lost**, the store opens it again after a wait
+  that doubles from 1 second to 5 minutes, less a random part of up to
+  half, so that a thousand programs do not all come back at once. The
+  waits are a setting of the store.
+- **A server that says nothing** for longer than the client's timeout (30
+  seconds by default) is taken for gone, and the connection opened again:
+  keep `--ping` well under it.
+- **The server's certificate** must be one the program's client trusts,
+  for the name it connects to.
+- **A dropped store** refuses what the server sends from then on; the
+  server closes its connection at its next question.
+
+## Security
+
+- **Whoever controls the server, or its folder, controls the cryptography
+  of every program that listens to it.** Give each program a
+  [floor](../agility.md#where-policies-are-kept-the-store) of what must
+  never be allowed, and sign the policies
+  ([signed policies](policy-format.md#signed-policies)) with a key the
+  server does not hold: then a server taken can only send what was signed,
+  and no older version than the one in force.
+- **Mutual TLS**: the server accepts only programs whose certificate is
+  signed by an authority of `--ca`, and the programs only a server their
+  client trusts.
+- A policy in the client is a guard rail for the program, not a security
+  boundary ([what a policy is not](policy-format.md#what-a-policy-is-not)).
+
+## Limits
+
+It is small on purpose: one thread and one TLS connection per program
+that listens, plus one per program that reads, closed when left idle. It
+suits hundreds or a few thousands of programs, not a hundred thousand.
+Each server reads its own folder: two servers behind one name need the
+same folder, copied or shared, and a program listens to one of them at a
+time.

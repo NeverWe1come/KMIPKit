@@ -57,6 +57,10 @@ let store = Store::builder(Source::folder("policies"))
 let guard = store.guard("payments", Mode::Enforce)?;
 ```
 
+A central server of policies, `kmipkit-agility-server` (or `CentralServer`
+in a program), pushes each new version to every program that listens to
+it (`Source::central`) over standard KMIP, and keeps what each answered.
+
 The package is optional: without it, KMIPKit sends exactly what it sends
 today. It is a guard rail for the program, not a security boundary.
 
@@ -65,9 +69,11 @@ today. It is a guard rail for the program, not a security boundary.
 - [The format of a policy](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/policy-format.md),
   with an example of every kind of rule, and
   [two sample policies](https://github.com/NeverWe1come/KMIPKit/tree/main/docs/agility/samples).
+- [The central server of policies](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/central-server.md):
+  how to run it, and what it does.
 - [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
   the API, and the examples `policy`, `policy_rollout`, `policy_async`,
-  `policy_store`, `policy_from_kmip` and `policy_signed`.
+  `policy_store`, `policy_from_kmip`, `policy_signed` and `policy_central`.
 - [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 

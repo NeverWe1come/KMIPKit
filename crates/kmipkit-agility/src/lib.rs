@@ -51,10 +51,15 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A [`CentralServer`] holds the policies of many programs and pushes each
+//! new version to the stores that listen to it ([`Source::central`]).
+//!
 //! The layer is a guard rail for the program, not a security boundary: a
 //! program can leave it out, and only the server can enforce anything.
 //! Without this crate, KMIPKit sends exactly what it sends today.
 
+mod central;
+mod channel;
 mod engine;
 mod names;
 mod policy;
@@ -75,10 +80,15 @@ use kmipkit::spec::Operation;
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
+pub use central::{
+    Answer, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY, DEFAULT_PING, Delivery,
+    ENDED_KEPT, POLICY_DATA_TYPE,
+};
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{
-    Change, ChangeKind, SHORTEST_INTERVAL, Source, Store, StoreBuilder, StoreError, WhenUnavailable,
+    Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,
+    StoreError, WhenUnavailable,
 };
 pub use yaml::Problem;
 

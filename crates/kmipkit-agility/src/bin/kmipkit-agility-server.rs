@@ -1,0 +1,156 @@
+//! The central server of policies as a program (decision 0036, point 5):
+//! [`kmipkit_agility::CentralServer`] with its settings on the command line.
+//! The documentation is `docs/agility/central-server.md`.
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use kmipkit::transport::listener::ListenerConfig;
+use kmipkit_agility::{CentralServer, DEFAULT_EVERY, DEFAULT_PING, TrustedKey};
+
+const USAGE: &str = "\
+kmipkit-agility-server: a central server of policies over KMIP
+
+Usage:
+  kmipkit-agility-server --folder <folder> --certificate <server.pem> --key <server.key> --ca <ca.pem> [options]
+
+Required:
+  --folder <folder>         the policies, <name>.yaml; read again every --every
+  --certificate <file>      the server's certificate in PEM (and the chain after it)
+  --key <file>              its private key in PEM
+  --ca <file>               the authorities the clients' certificates must be signed by, in PEM
+
+Options:
+  --address <host:port>     where to listen (default 0.0.0.0:5696)
+  --every <seconds>         how often the folder is read (default 1)
+  --ping <seconds>          how often each store that listens is asked whether it is there (default 10)
+  --trusted <public.pem>    publish only policies signed by this key; may be given more than once
+  --help                    this text
+
+It runs until it is stopped (Ctrl-C). Its log goes to the standard error:
+KMIPKIT_LOG=debug for more, KMIPKIT_LOG=warn for less (default info).
+";
+
+/// Writes the log lines to the standard error.
+struct Logger;
+
+impl log::Log for Logger {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::max_level()
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{} {}", record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static LOGGER: Logger = Logger;
+
+struct Settings {
+    folder: String,
+    certificate: String,
+    key: String,
+    ca: String,
+    address: String,
+    every: Duration,
+    ping: Duration,
+    trusted: Vec<String>,
+}
+
+fn seconds(flag: &str, value: &str) -> Result<Duration, String> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .map(Duration::from_secs_f64)
+        .ok_or_else(|| format!("{flag}: {value:?} is not a number of seconds above 0"))
+}
+
+fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
+    let (mut folder, mut certificate, mut key, mut ca) = (None, None, None, None);
+    let mut address = "0.0.0.0:5696".to_string();
+    let (mut every, mut ping) = (DEFAULT_EVERY, DEFAULT_PING);
+    let mut trusted = Vec::new();
+    let mut rest = arguments.iter();
+    while let Some(flag) = rest.next() {
+        if flag == "--help" || flag == "-h" {
+            return Ok(None);
+        }
+        let value = rest
+            .next()
+            .ok_or_else(|| format!("{flag}: a value is missing"))?
+            .clone();
+        match flag.as_str() {
+            "--folder" => folder = Some(value),
+            "--certificate" => certificate = Some(value),
+            "--key" => key = Some(value),
+            "--ca" => ca = Some(value),
+            "--address" => address = value,
+            "--every" => every = seconds(flag, &value)?,
+            "--ping" => ping = seconds(flag, &value)?,
+            "--trusted" => trusted.push(value),
+            _ => return Err(format!("{flag}: not an option of this program")),
+        }
+    }
+    let required = |value: Option<String>, flag: &str| value.ok_or(format!("{flag} is required"));
+    Ok(Some(Settings {
+        folder: required(folder, "--folder")?,
+        certificate: required(certificate, "--certificate")?,
+        key: required(key, "--key")?,
+        ca: required(ca, "--ca")?,
+        address,
+        every,
+        ping,
+        trusted,
+    }))
+}
+
+fn run(settings: Settings) -> Result<CentralServer, String> {
+    let listener = ListenerConfig::new()
+        .identity_files(&settings.certificate, &settings.key)
+        .ca_file(&settings.ca);
+    let mut builder = CentralServer::builder(&settings.folder, listener)
+        .address(settings.address)
+        .every(settings.every)
+        .ping_every(settings.ping);
+    for path in &settings.trusted {
+        let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+        let key = TrustedKey::from_pem(&pem).map_err(|error| format!("{path}: {error}"))?;
+        builder = builder.signed_by(key);
+    }
+    builder.start().map_err(|error| error.to_string())
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let settings = match settings(&arguments) {
+        Ok(Some(settings)) => settings,
+        Ok(None) => {
+            print!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(why) => {
+            eprintln!("{why}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(kmipkit::logging::env_level().unwrap_or(log::LevelFilter::Info));
+    }
+    match run(settings) {
+        Ok(server) => {
+            println!("listening on {}", server.local_addr());
+            loop {
+                std::thread::park();
+            }
+        }
+        Err(why) => {
+            eprintln!("the server could not start: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}

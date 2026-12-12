@@ -75,7 +75,7 @@ in the guards it gives:
 | Source | A policy is | Its fingerprint |
 |---|---|---|
 | A folder | the file `<name>.yaml` in it | the SHA-256 of the file |
-| A KMIP server (the KMS itself, or the central server that comes next) | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
+| A KMIP server (the KMS itself, or [the central server](agility/central-server.md)) | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
 
 The name inside a policy is the name it is kept under: a file
 `payments.yaml` or an object named `payments` holds `name: payments`, or it
@@ -132,11 +132,31 @@ is invalid.
 The first time a guard asks for a policy, the store reads it then, and the
 guard is not made if the policy cannot be had or is invalid.
 
+## The central server
+
+A small server that holds the policies of many programs and **pushes each
+new version** to them, over standard KMIP: the program's store hands it its
+turn (*Set Endpoint Role*), the server sends the policy (*Put*), and the
+store answers whether it put it in force, or why not. The server keeps who
+each program is (its certificate), whether it is connected, and what it
+answered. It reads the policies from a folder of its own, checks each new
+version before publishing it, and accepts none over the network.
+
+- A program uses it as a source, `central`, instead of `kmip`: it reads the
+  policies as from any KMIP server, and listens on a connection of its own.
+  A lost connection is opened again after a wait that grows.
+- It runs as a program, `kmipkit-agility-server`, or inside a Rust program.
+- **It concentrates power**: whoever controls it controls the cryptography
+  of every program that listens. Sign the policies, with a key it does not
+  hold, and give each program a floor.
+
+[How to run it, and what it does](agility/central-server.md).
+
 ## In each language
 
 | Language | Status | Page |
 |---|---|---|
-| Rust | Policies, recipes, rules, the guard, the store and signed policies: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| Rust | Policies, recipes, rules, the guard, the store, signed policies and the central server: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Being built: the C ABI of the package comes next | |
 | Java | Being built, on the C ABI | |
 | Python | Being built, on the C ABI | |
@@ -150,8 +170,6 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **A small central server** that pushes a new policy to every client over
-  KMIP (*Set Endpoint Role*, *Put*), and hears whether each applied it.
 - **The packages of C, Java, Python and Go.**
 - **Capabilities**, **keys by name, rotation and inventory**, and
   **migration**: re-encrypting data under new keys without the plaintext

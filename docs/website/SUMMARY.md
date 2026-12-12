@@ -556,6 +556,7 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
 - [Checking requests before they leave](../request-hook.md)
 - [Crypto-agility: policies outside the program](../agility.md)
   - [The format of a policy](../agility/policy-format.md)
+  - [The central server of policies](../agility/central-server.md)
   - [The crate's README](../../crates/kmipkit-agility/README.md)
 - [The shortcuts, language by language](../shortcuts.md)
 - [Vendor extensions](../vendors.md)

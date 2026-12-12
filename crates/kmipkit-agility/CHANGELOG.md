@@ -36,6 +36,16 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   policy cannot be had (`WhenUnavailable`, `FindingKind::Unavailable`); and
   what it did, logged and given to `Store::on_change` as a `Change` (a
   listener that panics is logged, and the store goes on).
+- The central server of policies (`CentralServer`, and the program
+  `kmipkit-agility-server`): it reads the policies from a folder of its
+  own, checks each new version, gives them over KMIP (*Locate*, *Get
+  Attributes*, *Get*) and pushes them (*Put*) to the stores that hand it
+  their turn (*Set Endpoint Role*), keeping who each program is and what it
+  answered (`ClientReport`, `Delivery`, `Answer`). `Source::central`: a
+  store that reads from it and listens, opening a lost connection again
+  after a wait that grows (`StoreBuilder::reconnect_between`). A
+  `Source::kmip` whose connection the server closed while idle opens it
+  again at once.
 - Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
   (Ed25519, Ed448, ML-DSA or SLH-DSA), `Policy::from_signed_yaml`, and
   `SigningKey::sign` for whoever signs. The signature is the policy's last
