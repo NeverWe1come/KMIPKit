@@ -401,7 +401,13 @@ fn a_profile_knows_only_the_versions_it_was_prepared_for() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(profiles::ALL.len(), 1);
+    let names: Vec<_> = profiles::ALL.iter().map(|table| table.name).collect();
+    assert_eq!(names, ["cosmian_kms", "utimaco_eskm"]);
+    // A product may have several versions measured.
+    assert_eq!(
+        profiles::utimaco_eskm("8.50.0").unwrap().entries().count(),
+        profiles::utimaco_eskm("8.54.9").unwrap().entries().count()
+    );
 }
 
 /// A client over TLS to a server that says it is `vendor`, named `name` at
