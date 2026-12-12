@@ -2,7 +2,8 @@
 
 **Status:** Accepted · 2026-12-12. Adds to
 [0021](0021-versions-and-releases.md) (new packages) and to
-[0026](0026-branches-and-contributions.md) (this work comes by pull request)
+[0026](0026-branches-and-contributions.md) (this work comes by pull request). Points 4 and 5
+amended by [0037](0037-the-central-server-who-gets-what.md)
 
 ## Context
 

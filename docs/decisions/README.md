@@ -44,6 +44,7 @@ under the table says so.
 | [0034](0034-the-stack-of-the-callers-thread.md) | The stack of the caller's thread is made ready by each function of the C ABI, on Windows | Accepted |
 | [0035](0035-the-documentation-by-language-and-level.md) | The documentation: by language, then by level, with a page for each operation | Accepted |
 | [0036](0036-crypto-agility-a-package-of-its-own.md) | Crypto-agility: a package of its own, driven by policies kept outside the application | Accepted |
+| [0037](0037-the-central-server-who-gets-what.md) | The central server, version 2: each client gets its own policies, and nothing is deleted | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -101,6 +102,10 @@ first publish of a crate is made by hand.
 every language) and to [0026](0026-branches-and-contributions.md) (the
 work on crypto-agility comes by pull request, while the rest is still
 committed to `main`).
+[0037](0037-the-central-server-who-gets-what.md) amends points 4 and 5 of
+[0036](0036-crypto-agility-a-package-of-its-own.md): the central server
+sends each client only its own policies, and policies are deprecated, not
+deleted.
 
 ## By question
 
@@ -114,7 +119,7 @@ committed to `main`).
 | How does a program find out which profile its server needs, or use one the library does not have? | [0031](0031-discovering-and-loading-server-profiles.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
-| How can a program change its algorithms, or move to post-quantum ones, without changing its code? | [0036](0036-crypto-agility-a-package-of-its-own.md) |
+| How can a program change its algorithms, or move to post-quantum ones, without changing its code? | [0036](0036-crypto-agility-a-package-of-its-own.md), [0037](0037-the-central-server-who-gets-what.md) |
 | How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md), [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
 | How do I see an answer the library cannot read? | [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
