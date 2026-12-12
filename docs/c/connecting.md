@@ -88,6 +88,16 @@ and a hint that names the field; nothing asks for the passphrase on the
 terminal ([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
 A key that is not encrypted ignores it.
 
+### When the files are read
+
+A client reads the files of the authorities and of its certificate and key
+once, when it opens its first connection, and makes OpenSSL's context from
+them; the connections it opens after (again after one is lost, one for
+each request, the others of a pool) use that context, without reading the
+files or the system's authorities again
+([performance](../performance.md#connections)). A certificate renewed on
+disk is used by the clients and pools connected after.
+
 ## TLS versions and cipher suites
 
 | Field | Default | Meaning |

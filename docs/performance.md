@@ -9,7 +9,8 @@ TLS and the network, or in the server. Everything here was measured with
 > one machine (WSL 2, 8 logical cores), so they took processor time from
 > each other, and there was no real network. Compare the rows with each
 > other; do not take the absolute numbers as what a production machine
-> gives. The numbers from two machines in a cloud, client and server apart,
+> gives. On this machine two runs of the same scenario differ by up to 10%.
+> The numbers from two machines in a cloud, client and server apart,
 > against a real KMS, will replace them.
 
 ## Three ways of measuring
@@ -33,10 +34,10 @@ to the moment it has the typed response: the median (p50) and the 95th and
 | | Result |
 |---|---|
 | The library's own time for a *Get* of a key | **2.2 µs** |
-| One connection, one request after another, against the instant server | **20,000 *Get* per second**, p50 46 µs, p99 120 µs |
+| One connection, one request after another, against the instant server | **18,800 *Get* per second**, p50 47 µs, p99 120 µs |
 | The same, in batches of 100 requests | **300,000 *Get* per second** |
-| 64 connections at once (synchronous pool, 64 threads) | **455,000 *Get* per second** |
-| A new TLS connection for every request | 186 per second, 5.3 ms each |
+| 64 connections at once (synchronous pool, 64 threads) | **425,000 *Get* per second** |
+| A new TLS connection for every request | 593 per second, 1.6 ms each |
 
 Against the instant server, the library is about 5% of a call; the rest is
 TLS, the kernel and the server's side. Against a real KMS, which does work
@@ -67,12 +68,12 @@ network outweigh.
 
 | *Get*, one connection | p50 | Per second |
 |---|---:|---:|
-| TTLV over TLS | 47 µs | 20,000 |
-| TTLV over HTTPS | 54 µs | 17,500 |
-| JSON over HTTPS | 79 µs | 11,600 |
-| XML over HTTPS | 76 µs | 12,200 |
+| TTLV over TLS | 48 µs | 17,800 |
+| TTLV over HTTPS | 53 µs | 16,800 |
+| JSON over HTTPS | 80 µs | 10,900 |
+| XML over HTTPS | 75 µs | 11,600 |
 
-HTTPS adds its headers, about 7 µs. JSON and XML add the most: a text is
+HTTPS adds its headers, about 6 µs. JSON and XML add the most: a text is
 longer than TTLV and is parsed, and every name in it is looked up (the
 *Get* response is read in 11 µs from JSON, against 0.5 µs from TTLV). Byte
 strings (keys, data) are written as hexadecimal: twice the size, and 64 KiB
@@ -90,21 +91,24 @@ transport, within 3%.
 
 | *Get*, TTLV over TLS | p50 | Per second |
 |---|---:|---:|
-| The connection kept open (the default) | 47 µs | 20,000 |
-| A new connection for each request (`Connection::PerRequest`) | 5.3 ms | 186 |
+| The connection kept open (the default) | 47 µs | 19,000 |
+| A new connection for each request (`Connection::PerRequest`) | 1.6 ms | 593 |
 
-A new connection costs a TLS handshake, and the library prepares OpenSSL's
-context again for each one. **Keep the connection open** (the default), or
-use a pool; open one per request only when the network or the server does
-not keep idle connections.
+A new connection costs a TCP connection and a TLS handshake. OpenSSL's
+context (the authorities, the client's certificate and key) is made once,
+on a client's first connection, and kept: until 2026-12-12 it was made again
+for each connection, reading the system's authorities each time, and a new
+connection took 5.3 ms. **Keep the connection open** (the default), or use
+a pool; open one per request only when the network or the server does not
+keep idle connections.
 
 ### Batches
 
 | *Get*, one connection | Time of the message | *Get* per second |
 |---|---:|---:|
-| 1 per message | 46 µs | 20,000 |
-| 10 per message | 71 µs | 130,000 |
-| 100 per message | 324 µs | 300,000 |
+| 1 per message | 47 µs | 20,000 |
+| 10 per message | 72 µs | 131,000 |
+| 100 per message | 325 µs | 300,000 |
 
 A batch pays the round trip once. **When an application has many requests
 ready at once, a batch is the cheapest way to send them**: Batches in
@@ -115,14 +119,14 @@ ready at once, a batch is the cheapest way to send them**: Batches in
 
 | *Get*, TTLV over TLS | At once | Per second | p50 | p99 |
 |---|---:|---:|---:|---:|
-| Synchronous pool, threads | 1 | 19,600 | 48 µs | 116 µs |
-| | 4 | 62,900 | 61 µs | 103 µs |
-| | 16 | 186,000 | 69 µs | 297 µs |
-| | 64 | 455,000 | 114 µs | 427 µs |
-| Asynchronous pool, tokio tasks | 1 | 18,800 | 50 µs | 123 µs |
-| | 4 | 57,300 | 64 µs | 149 µs |
-| | 16 | 121,000 | 117 µs | 375 µs |
-| | 64 | 168,000 | 318 µs | 2.05 ms |
+| Synchronous pool, threads | 1 | 19,700 | 48 µs | 104 µs |
+| | 4 | 62,600 | 61 µs | 105 µs |
+| | 16 | 206,000 | 70 µs | 217 µs |
+| | 64 | 425,000 | 119 µs | 561 µs |
+| Asynchronous pool, tokio tasks | 1 | 19,000 | 50 µs | 109 µs |
+| | 4 | 58,500 | 64 µs | 138 µs |
+| | 16 | 108,000 | 127 µs | 502 µs |
+| | 64 | 176,000 | 307 µs | 1.84 ms |
 
 Each worker has a connection of its own. Throughput grows with the
 connections until the machine runs out of processors: here, client and

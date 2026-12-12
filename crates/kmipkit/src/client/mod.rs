@@ -1357,7 +1357,7 @@ impl Client {
         ClientBuilder {
             host: host.into(),
             port: DEFAULT_PORT,
-            tls: TlsConfig::new(),
+            tls: TlsConfig::new().sharing_its_context(),
             http_path: None,
             encoding: Encoding::Ttlv,
             version: None,
@@ -1993,8 +1993,15 @@ impl ClientBuilder {
 
     /// The TLS settings: certificate authorities, client certificate,
     /// timeout.
+    ///
+    /// The clients of this builder make OpenSSL's context from them once,
+    /// on their first connection, reading the files of the authorities and
+    /// of the client's certificate and key then; the connections opened
+    /// after (again after one is lost, one per request, those of a pool)
+    /// use it. A certificate renewed on disk is used by the clients of a
+    /// builder given the settings again.
     pub fn tls(mut self, tls: TlsConfig) -> ClientBuilder {
-        self.tls = tls;
+        self.tls = tls.sharing_its_context();
         self
     }
 

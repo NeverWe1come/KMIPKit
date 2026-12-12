@@ -55,6 +55,12 @@ of the package (docs/releases.md).
 
 ### Changed
 
+- A client makes OpenSSL's TLS context once, on its first connection, and
+  keeps it: a connection opened again, one for each request, or another of
+  a pool no longer reads the system's authorities and the certificate files
+  again. A new connection takes about 1.6 ms instead of 5.3 ms on one
+  machine. A certificate renewed on disk is used by clients connected after
+  ([docs/performance.md](../../docs/performance.md#connections)).
 - JSON and XML write and read byte strings (keys, data, signatures) much
   faster: 64 KiB of data is written in about a sixteenth of the time, and
   read in half the time or less ([docs/performance.md](../../docs/performance.md)).

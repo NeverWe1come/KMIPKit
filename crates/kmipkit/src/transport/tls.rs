@@ -28,6 +28,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::ops::Deref;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use openssl::error::ErrorStack;
@@ -147,6 +148,11 @@ pub struct TlsConfig {
     minimum_version: TlsVersion,
     maximum_version: Option<TlsVersion>,
     limits: Limits,
+    /// OpenSSL's context, made once and shared by the clones of this
+    /// configuration, when a client builder asked for it
+    /// ([`TlsConfig::sharing_its_context`]). `None`: made for each
+    /// connection.
+    context: Option<Arc<OnceLock<SslConnector>>>,
 }
 
 /// A version of TLS a connection may be required to use at least
@@ -186,12 +192,14 @@ impl TlsConfig {
             minimum_version: TlsVersion::Tls12,
             maximum_version: None,
             limits: Limits::default(),
+            context: None,
         }
     }
 
     /// Trusts the certificate authorities in a PEM file, instead of the
     /// system's. May be called several times.
     pub fn ca_file(mut self, path: impl Into<PathBuf>) -> TlsConfig {
+        self.context = None;
         self.authorities.push(Pem::File(path.into()));
         self
     }
@@ -199,6 +207,7 @@ impl TlsConfig {
     /// Trusts the certificate authorities in PEM data, instead of the
     /// system's. May be called several times.
     pub fn ca_pem(mut self, pem: impl Into<Vec<u8>>) -> TlsConfig {
+        self.context = None;
         self.authorities.push(Pem::bytes(pem));
         self
     }
@@ -211,6 +220,7 @@ impl TlsConfig {
         certificates: impl Into<PathBuf>,
         key: impl Into<PathBuf>,
     ) -> TlsConfig {
+        self.context = None;
         self.identity = Some(Identity::Pem {
             certificates: Pem::File(certificates.into()),
             key: Pem::File(key.into()),
@@ -224,6 +234,7 @@ impl TlsConfig {
         certificates: impl Into<Vec<u8>>,
         key: impl Into<Vec<u8>>,
     ) -> TlsConfig {
+        self.context = None;
         self.identity = Some(Identity::Pem {
             certificates: Pem::bytes(certificates),
             key: Pem::bytes(key),
@@ -238,6 +249,7 @@ impl TlsConfig {
         archive: impl Into<Vec<u8>>,
         password: impl Into<String>,
     ) -> TlsConfig {
+        self.context = None;
         self.identity = Some(Identity::pkcs12(archive, password));
         self
     }
@@ -253,6 +265,7 @@ impl TlsConfig {
     /// `connect()` at once: OpenSSL is never left to ask for the passphrase
     /// on the terminal.
     pub fn key_passphrase(mut self, passphrase: impl Into<String>) -> TlsConfig {
+        self.context = None;
         self.key_passphrase = Some(Zeroizing::new(passphrase.into()));
         self
     }
@@ -278,6 +291,7 @@ impl TlsConfig {
     /// every message. Only for tests against servers with throwaway
     /// certificates.
     pub fn insecure_skip_verification(mut self) -> TlsConfig {
+        self.context = None;
         self.verify = false;
         self
     }
@@ -285,6 +299,7 @@ impl TlsConfig {
     /// The TLS 1.2 cipher suites to offer, in OpenSSL's cipher list format
     /// (for example `"ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256"`).
     pub fn cipher_list(mut self, list: impl Into<String>) -> TlsConfig {
+        self.context = None;
         self.cipher_list = Some(list.into());
         self
     }
@@ -292,6 +307,7 @@ impl TlsConfig {
     /// The TLS 1.3 cipher suites to offer, separated by colons (for example
     /// `"TLS_AES_256_GCM_SHA384"`).
     pub fn cipher_suites(mut self, suites: impl Into<String>) -> TlsConfig {
+        self.context = None;
         self.cipher_suites = Some(suites.into());
         self
     }
@@ -335,6 +351,7 @@ impl TlsConfig {
     /// The oldest version of TLS accepted. The default, TLS 1.2, is the
     /// oldest KMIP allows.
     pub fn minimum_version(mut self, version: TlsVersion) -> TlsConfig {
+        self.context = None;
         self.minimum_version = version;
         self
     }
@@ -344,6 +361,7 @@ impl TlsConfig {
     /// accepts it. Newer than [`minimum_version`](TlsConfig::minimum_version)
     /// or the same; older is an error when connecting.
     pub fn maximum_version(mut self, version: TlsVersion) -> TlsConfig {
+        self.context = None;
         self.maximum_version = Some(version);
         self
     }
@@ -438,7 +456,32 @@ impl TlsConfig {
         self.timeout
     }
 
+    /// This configuration, whose clones share one OpenSSL context: made on
+    /// the first connection, from the files as they are then, and used by
+    /// every connection after it. What a client builder does, so that a
+    /// connection opened again, one per request, or one of a pool does not
+    /// read the system's authorities and the files again (milliseconds
+    /// each time). A setting that changes the context ends the sharing.
+    pub(crate) fn sharing_its_context(mut self) -> TlsConfig {
+        self.context = Some(Arc::default());
+        self
+    }
+
+    /// OpenSSL's context for a connection: the shared one if this
+    /// configuration has it, made now otherwise. A failure is not kept: the
+    /// next connection tries again.
     fn connector(&self) -> Result<SslConnector, Error> {
+        let Some(shared) = &self.context else {
+            return self.new_connector();
+        };
+        if let Some(connector) = shared.get() {
+            return Ok(connector.clone());
+        }
+        let connector = self.new_connector()?;
+        Ok(shared.get_or_init(|| connector).clone())
+    }
+
+    fn new_connector(&self) -> Result<SslConnector, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls_client())
             .map_err(invalid("cannot initialise OpenSSL"))?;
         let openssl = |version| match version {

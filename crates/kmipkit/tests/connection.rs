@@ -494,3 +494,49 @@ fn a_call_has_a_time_of_its_own() {
         started.elapsed()
     );
 }
+
+#[test]
+fn a_client_reads_its_certificate_files_once_and_a_new_builder_again() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let directory = std::env::temp_dir().join(format!(
+        "kmipkit-tls-files-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let authority = directory.join("ca.pem");
+    std::fs::write(&authority, certificates.authority.certificate_pem()).unwrap();
+    let tls = kmipkit::transport::tls::TlsConfig::new()
+        .ca_file(&authority)
+        .identity_pem(certificates.client_pem(), certificates.client.key_pem());
+    let builder = Client::builder("localhost")
+        .port(server.port)
+        .tls(tls.clone())
+        .version(Version::V2_1)
+        .connection(Connection::PerRequest);
+    let mut client = builder.clone().connect().unwrap();
+    let created = client.create_aes_key(256).send().unwrap();
+
+    // The file of the authority is now another: a connection of this
+    // client, and of a pool of the same builder, still uses what it read.
+    std::fs::write(&authority, "not a certificate").unwrap();
+    client.get(&created.unique_identifier).send().unwrap();
+    let pool = builder.pool(1);
+    pool.get()
+        .unwrap()
+        .get(&created.unique_identifier)
+        .send()
+        .unwrap();
+    // Connect, Create, Get; the pool's connect and its Get: one each.
+    assert_eq!(server.connections.load(Ordering::SeqCst), 5);
+
+    // A builder given the settings again reads the file again.
+    let refused = Client::builder("localhost")
+        .port(server.port)
+        .tls(tls)
+        .version(Version::V2_1)
+        .connect();
+    assert!(refused.is_err(), "the file is no longer an authority");
+    std::fs::remove_dir_all(&directory).unwrap();
+}

@@ -108,6 +108,18 @@ Files are read when connecting, not when `TlsConfig` is built, so a file
 that is missing or not PEM is an error of `connect()`, of the kind
 `Configuration`.
 
+### When the files are read
+
+The clients of a builder, and of its clones, read the files of the
+authorities and of the client's certificate and key once, when the first
+of them connects, and make OpenSSL's context from them; every connection
+after (again after one is lost, one for each request, those of a pool)
+uses that context, without reading the files or the system's authorities
+again ([performance](../performance.md#connections)). A certificate renewed
+on disk is used by the clients of a builder given `.tls(...)` again. A
+`TlsConfig` given straight to `TlsTransport::connect` is read for each
+connection.
+
 ## TLS versions and cipher suites
 
 TLS 1.2 and 1.3 are accepted, with the cipher suites OpenSSL offers by

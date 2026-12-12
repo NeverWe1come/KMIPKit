@@ -159,6 +159,16 @@ that is missing or not PEM is an error of `Connect`, of the kind
 `StatusConfiguration`
 ([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
 
+### When the files are read
+
+A client reads the files of the authorities and of its certificate and key
+once, when it opens its first connection, and makes OpenSSL's context from
+them; the connections it opens after (again after one is lost, one for
+each request, the others of a pool) use that context, without reading the
+files or the system's authorities again
+([performance](../performance.md#connections)). A certificate renewed on
+disk is used by the clients and pools connected after.
+
 ## TLS versions and cipher suites
 
 TLS 1.2 and 1.3 are accepted, with the cipher suites OpenSSL offers by
