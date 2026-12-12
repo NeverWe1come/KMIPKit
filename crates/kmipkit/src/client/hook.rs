@@ -6,7 +6,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::Error;
+use crate::Version;
 use crate::protocol::message::RequestMessage;
+use crate::protocol::{self, fields};
 use crate::ttlv::{Ttlv, Value};
 
 /// What a request hook says of a request message
@@ -70,11 +72,14 @@ impl Hook {
                 sent.batch_items = filled.batch_items;
                 let original = message.encode().map_err(Error::InvalidRequest)?;
                 let candidate = sent.encode().map_err(Error::InvalidRequest)?;
-                if extends(&original, &candidate) {
-                    Ok(Cow::Owned(sent))
-                } else {
-                    Err(changed())
+                if !extends(&original, &candidate) {
+                    return Err(changed());
                 }
+                // The encoder writes a payload as it is: what the hook added
+                // is checked against the version here.
+                check_added(&original, &candidate, message.header.version)
+                    .map_err(Error::InvalidRequest)?;
+                Ok(Cow::Owned(sent))
             }
         }
     }
@@ -119,6 +124,39 @@ pub(crate) fn extends(original: &Ttlv, filled: &Ttlv) -> bool {
             after.all(|added| !written.contains(&added.tag))
         }
         (before, after) => before == after,
+    }
+}
+
+/// Fails if a field `filled` adds to `original`, matched as [`extends`]
+/// matches them, or a field inside one, does not exist in `version`.
+fn check_added(original: &Ttlv, filled: &Ttlv, version: Version) -> Result<(), protocol::Error> {
+    let (Value::Structure(before), Value::Structure(after)) = (&original.value, &filled.value)
+    else {
+        return Ok(());
+    };
+    let mut after = after.iter();
+    for child in before {
+        for candidate in after.by_ref() {
+            if extends(child, candidate) {
+                check_added(child, candidate, version)?;
+                break;
+            }
+            check_all(candidate, version)?;
+        }
+    }
+    after.try_for_each(|added| check_all(added, version))
+}
+
+/// Fails if `item`, or a field inside it, does not exist in `version`.
+fn check_all(item: &Ttlv, version: Version) -> Result<(), protocol::Error> {
+    if let Some(tag) = item.tag.known() {
+        fields::check_version(tag, version)?;
+    }
+    match &item.value {
+        Value::Structure(children) => children
+            .iter()
+            .try_for_each(|child| check_all(child, version)),
+        _ => Ok(()),
     }
 }
 
