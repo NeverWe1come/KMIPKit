@@ -96,6 +96,12 @@ is invalid.
   policy of the store: its rules come first and always apply, so no policy
   from outside can lower it, and a policy whose recipes break it is
   invalid. Its rules are reported as `floor/<rule>`.
+- **Signed policies**, optional: a store given one or more public keys
+  accepts only policies signed with a matching private key (Ed25519, Ed448
+  or ML-DSA), wherever they come from. A version not signed, or changed
+  after it was signed, is invalid: reported, and the previous one stays.
+  The signature is the policy's last line ([its format](agility/policy-format.md#signed-policies)).
+  Trusting two keys at once lets the signing key be changed.
 - **When a policy cannot be had** (the folder or the server cannot be read,
   the policy is gone, or two objects have its name), the store keeps the
   last valid one in force, by default, or refuses every request until it is
@@ -129,7 +135,7 @@ guard is not made if the policy cannot be had or is invalid.
 
 | Language | Status | Page |
 |---|---|---|
-| Rust | Policies, recipes, rules, the guard and the store: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| Rust | Policies, recipes, rules, the guard, the store and signed policies: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Being built: the C ABI of the package comes next | |
 | Java | Being built, on the C ABI | |
 | Python | Being built, on the C ABI | |
@@ -143,8 +149,6 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **Signed policies**, optional: a store given a public key accepts only
-  policies signed with the matching private key, wherever they come from.
 - **A small central server** that pushes a new policy to every client over
   KMIP (*Set Endpoint Role*, *Put*), and hears whether each applied it.
 - **The packages of C, Java, Python and Go.**

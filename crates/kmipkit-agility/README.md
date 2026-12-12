@@ -66,7 +66,7 @@ today. It is a guard rail for the program, not a security boundary.
   [two sample policies](https://github.com/NeverWe1come/KMIPKit/tree/main/docs/agility/samples).
 - [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
   the API, and the examples `policy`, `policy_rollout`, `policy_async`,
-  `policy_store` and `policy_from_kmip`.
+  `policy_store`, `policy_from_kmip` and `policy_signed`.
 - [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 

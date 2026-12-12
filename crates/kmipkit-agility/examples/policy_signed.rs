@@ -1,0 +1,98 @@
+//! Accept only policies signed by whoever administers them: a store given a
+//! public key refuses a version that is not signed with its private key, or
+//! that was changed after it was signed, and keeps the previous one.
+//!
+//! The keys are made here, in memory; a real program reads the public key
+//! from a file, and only whoever signs the policies has the private one.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_signed
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use kmipkit::Error;
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_agility::{Mode, SigningKey, Source, Store, TrustedKey};
+use openssl::pkey::PKey;
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    let folder = std::env::temp_dir().join(common::unique_name("signed"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+
+    // 1. An Ed25519 key pair: the private key signs, the public key is what
+    //    the program trusts. ML-DSA and Ed448 keys work the same way.
+    let pair = PKey::generate_ed25519()?;
+    let signing = SigningKey::from_pem(&pair.private_key_to_pem_pkcs8()?)?;
+    let trusted = TrustedKey::from_pem(&pair.public_key_to_pem()?)?;
+
+    // 2. The policy, signed: its last line is the signature.
+    replace(folder, &signing.sign(PAYMENTS)?)?;
+    let store = Store::builder(Source::folder(folder))
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard("payments", Mode::Enforce)?;
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &name)?;
+    println!("made {} as the signed recipe says", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 3. Someone changes the file without the private key, to let DES in:
+    //    refused, and the signed version stays.
+    let signed = std::fs::read_to_string(folder.join("payments.yaml"))?;
+    replace(folder, &signed.replace("[DES, 3DES, RC4]", "[3DES, RC4]"))?;
+    for change in store.refresh() {
+        println!("the store says: {}", change.message);
+    }
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
+        .name(common::unique_name("des"))
+        .send()
+    {
+        Err(Error::Refused(_)) => println!("DES is still refused"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("an unsigned change was put in force".into());
+        }
+    }
+
+    // 4. A new version signed with the private key: put in force.
+    let next = PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    replace(folder, &signing.sign(&next)?)?;
+    for change in store.refresh() {
+        println!(
+            "the store says of the new signed version: {:?}",
+            change.kind
+        );
+    }
+    Ok(())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
+}

@@ -386,6 +386,7 @@ each new version in force in the guards it gives
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
 | `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
+| `.signed_by(trusted_key)` | Accepts only policies signed with the private key of `trusted_key`, or of another key given the same way: a version not signed by one is invalid. Without it, no signature is asked for. |
 | `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
 | `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
 | `store.refresh()` | Reads again every policy a guard follows, and returns the `Change`s: what changed, not what did not. |
@@ -704,5 +705,137 @@ fn retire_policy(admin: &mut Client, id: &Identifier, name: &str) {
         Ok(false) => eprintln!("{id} is not named {name:?}: left as it is"),
         Err(error) => eprintln!("could not read the name of {id}: {error}"),
     }
+}
+```
+
+## Signed policies
+
+Optional, and off by default: a store given a trusted key accepts only
+policies signed with its private key
+([the format of the signature](../agility/policy-format.md#signed-policies)).
+
+| Item | What it is |
+|---|---|
+| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: Ed25519, Ed448 or ML-DSA. Fails with `SignatureError` for another kind of key. |
+| `SigningKey::from_pem(pem)` | A private key (`-----BEGIN PRIVATE KEY-----`) that signs, for whoever administers the policies. |
+| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64); a signature it had is replaced. |
+| `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
+| `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given). |
+
+The program changes a signed policy, a tampered version is refused and the
+signed one stays, and a new signed version is put in force:
+
+```bash
+cargo run -p kmipkit-agility --example policy_signed
+```
+
+What it prints against the test server:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+DES is still refused
+the store says of the new signed version: Applied
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_signed.rs -->
+```rust
+//! Accept only policies signed by whoever administers them: a store given a
+//! public key refuses a version that is not signed with its private key, or
+//! that was changed after it was signed, and keeps the previous one.
+//!
+//! The keys are made here, in memory; a real program reads the public key
+//! from a file, and only whoever signs the policies has the private one.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_signed
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use kmipkit::Error;
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_agility::{Mode, SigningKey, Source, Store, TrustedKey};
+use openssl::pkey::PKey;
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    let folder = std::env::temp_dir().join(common::unique_name("signed"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+
+    // 1. An Ed25519 key pair: the private key signs, the public key is what
+    //    the program trusts. ML-DSA and Ed448 keys work the same way.
+    let pair = PKey::generate_ed25519()?;
+    let signing = SigningKey::from_pem(&pair.private_key_to_pem_pkcs8()?)?;
+    let trusted = TrustedKey::from_pem(&pair.public_key_to_pem()?)?;
+
+    // 2. The policy, signed: its last line is the signature.
+    replace(folder, &signing.sign(PAYMENTS)?)?;
+    let store = Store::builder(Source::folder(folder))
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard("payments", Mode::Enforce)?;
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &name)?;
+    println!("made {} as the signed recipe says", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 3. Someone changes the file without the private key, to let DES in:
+    //    refused, and the signed version stays.
+    let signed = std::fs::read_to_string(folder.join("payments.yaml"))?;
+    replace(folder, &signed.replace("[DES, 3DES, RC4]", "[3DES, RC4]"))?;
+    for change in store.refresh() {
+        println!("the store says: {}", change.message);
+    }
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
+        .name(common::unique_name("des"))
+        .send()
+    {
+        Err(Error::Refused(_)) => println!("DES is still refused"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("an unsigned change was put in force".into());
+        }
+    }
+
+    // 4. A new version signed with the private key: put in force.
+    let next = PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    replace(folder, &signing.sign(&next)?)?;
+    for change in store.refresh() {
+        println!(
+            "the store says of the new signed version: {:?}",
+            change.kind
+        );
+    }
+    Ok(())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
 }
 ```

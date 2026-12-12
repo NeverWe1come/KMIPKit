@@ -9,6 +9,7 @@ use kmipkit::ttlv::Ttlv;
 
 use crate::engine;
 use crate::names::{self, Kind, Scalar};
+use crate::signature::{self, TrustedKey};
 use crate::yaml::{self, Node, Position, Problem, problem};
 
 /// The version of the format this crate reads: the value of `format:`.
@@ -211,6 +212,24 @@ impl Policy {
     /// ```
     pub fn from_yaml(text: &str) -> Result<Policy, PolicyError> {
         Ok(parse(text)?)
+    }
+
+    /// Reads and checks the policy in `text`, whose last line is a
+    /// signature of one of `keys` ([`SigningKey::sign`]): what is checked is
+    /// what was signed. Fails with [`PolicyError::Invalid`] if it is not
+    /// signed, or not by one of `keys`.
+    ///
+    /// [`SigningKey::sign`]: crate::SigningKey::sign
+    pub fn from_signed_yaml(text: &str, keys: &[TrustedKey]) -> Result<Policy, PolicyError> {
+        let signed = signature::verified(text, keys).map_err(|message| {
+            PolicyError::Invalid(Problem {
+                line: 0,
+                column: 0,
+                key: String::new(),
+                message,
+            })
+        })?;
+        Policy::from_yaml(signed)
     }
 
     /// Reads and checks the policy in the file at `path`.

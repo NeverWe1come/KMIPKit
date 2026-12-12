@@ -357,6 +357,47 @@ line 6, column 17: rules[0].deny: "ECD" is not a value of Block Cipher Mode (its
   program names the key when it makes it. A recipe no version of KMIP can
   make is a mistake too.
 
+## Signed policies
+
+A program can accept only policies signed by whoever administers them
+([the store](../agility.md#where-policies-are-kept-the-store) given a public
+key). Signing is optional, and off by default. A signed policy is the
+policy, then one last line with the signature:
+
+```text
+# kmipkit-signature: <the signature, in base64 on one line>
+```
+
+The signature is over the exact bytes before that line, the last newline
+included. The YAML reader takes the line for a comment, so a signed policy
+is still a valid policy, and the file or the object holds the policy and its
+signature together. Signing a policy again replaces its signature line.
+
+The key is one that signs the text itself, with no digest to agree on:
+**Ed25519**, **Ed448**, or **ML-DSA** (post-quantum, with OpenSSL 3.5 or
+later). An RSA or EC key is refused. The library signs
+(`SigningKey::sign` in Rust), and so does the `openssl` command line:
+
+```bash
+openssl genpkey -algorithm ed25519 -out signing.pem
+```
+
+```bash
+openssl pkey -in signing.pem -pubout -out trusted.pem
+```
+
+```bash
+printf '# kmipkit-signature: %s\n' "$(openssl pkeyutl -sign -rawin -inkey signing.pem -in payments.yaml | openssl base64 -A)" >> payments.yaml
+```
+
+`-algorithm ML-DSA-65` makes a post-quantum key the same way. The program
+is given `trusted.pem`; only whoever signs has `signing.pem`.
+
+Every byte counts: a signed file whose line endings are changed (Git on
+Windows, an editor) no longer verifies. Keep policies with their line
+endings as they are, for example with a `.gitattributes` line
+`*.yaml -text`.
+
 ## What a policy is not
 
 A policy in the client is a guard rail for the program, not a security

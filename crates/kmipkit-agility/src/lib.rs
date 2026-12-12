@@ -56,6 +56,7 @@
 mod engine;
 mod names;
 mod policy;
+mod signature;
 mod store;
 mod yaml;
 
@@ -73,6 +74,7 @@ use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
+pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{
     Change, ChangeKind, SHORTEST_INTERVAL, Source, Store, StoreBuilder, StoreError, WhenUnavailable,
 };

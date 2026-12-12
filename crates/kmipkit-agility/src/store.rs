@@ -15,6 +15,7 @@ use kmipkit::spec::{ObjectType, Tag};
 use kmipkit::{Client, Error};
 
 use crate::policy::{Policy, PolicyError};
+use crate::signature::TrustedKey;
 use crate::yaml::MAX_BYTES;
 use crate::{Guard, LOG_TARGET, Mode};
 
@@ -334,6 +335,8 @@ impl Followed {
 struct Shared {
     source: Source,
     floor: Option<Policy>,
+    /// The keys a policy must be signed with, if any.
+    trusted: Vec<TrustedKey>,
     when_unavailable: WhenUnavailable,
     followed: Mutex<Vec<Followed>>,
     /// Held while a source is read: one read at a time, and none with
@@ -355,9 +358,14 @@ fn sha256(text: &str) -> String {
 }
 
 impl Shared {
-    /// The policy in `text`, named `name`, under the floor.
+    /// The policy in `text`, named `name`, signed if the store wants it,
+    /// under the floor.
     fn read(&self, name: &str, text: &str) -> Result<Policy, PolicyError> {
-        let policy = Policy::from_yaml(text)?;
+        let policy = if self.trusted.is_empty() {
+            Policy::from_yaml(text)?
+        } else {
+            Policy::from_signed_yaml(text, &self.trusted)?
+        };
         if policy.name() != name {
             return Err(PolicyError::Invalid(crate::yaml::Problem {
                 line: 0,
@@ -510,6 +518,7 @@ pub struct StoreBuilder {
     source: Source,
     every: Option<Duration>,
     floor: Option<Policy>,
+    trusted: Vec<TrustedKey>,
     when_unavailable: WhenUnavailable,
 }
 
@@ -530,6 +539,17 @@ impl StoreBuilder {
         self
     }
 
+    /// Accepts only policies signed with the private key of `key`, or of
+    /// another key given here: a policy not signed by one is invalid,
+    /// wherever it comes from. Without it, no signature is asked for (the
+    /// default). Several keys let the signing key be changed without
+    /// stopping the programs: trust the new one, sign with it, then stop
+    /// trusting the old one.
+    pub fn signed_by(mut self, key: TrustedKey) -> StoreBuilder {
+        self.trusted.push(key);
+        self
+    }
+
     /// What to do when a policy cannot be had; [`WhenUnavailable::KeepLast`]
     /// by default.
     pub fn when_unavailable(mut self, when: WhenUnavailable) -> StoreBuilder {
@@ -543,6 +563,7 @@ impl StoreBuilder {
         let shared = Arc::new(Shared {
             source: self.source,
             floor: self.floor,
+            trusted: self.trusted,
             when_unavailable: self.when_unavailable,
             followed: Mutex::new(Vec::new()),
             reading: Mutex::new(()),
@@ -609,6 +630,7 @@ impl Store {
             source,
             every: None,
             floor: None,
+            trusted: Vec::new(),
             when_unavailable: WhenUnavailable::default(),
         }
     }
