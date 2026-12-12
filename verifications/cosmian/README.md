@@ -1,7 +1,7 @@
 # Cosmian KMS for the verification battery
 
 Cosmian KMS 5.30.0 in a container, set up as the published report of it
-([`docs/interop/cosmian-kms-5.30.0-results.md`](../../docs/interop/cosmian-kms-5.30.0-results.md))
+([`docs/interop/cosmian-kms-5.30.0.md`](../../docs/interop/cosmian-kms-5.30.0.md#every-check))
 was made: KMIP in TTLV over TLS on port 5696, and in TTLV and JSON over
 HTTPS on port 9998, both with client certificates.
 

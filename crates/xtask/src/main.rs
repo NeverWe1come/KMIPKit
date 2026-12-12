@@ -43,8 +43,9 @@
 //! - `verify [--languages LIST] [--build-only] OPTIONS`: builds the
 //!   verification programs of every language, runs them one after another
 //!   against a server and compares what they say (`verify.rs`).
-//! - `server-pages [--check]`: copies the tables of each report of
-//!   `docs/interop` into the page of its server (`server_pages.rs`).
+//! - `server-pages [--check] [--report FILE]...`: the page of each tested
+//!   server in `docs/interop`: the tables and checks of its report, with a
+//!   comment on each row from its analysis (`server_pages.rs`).
 //! - `changelog --since <rev>`: every package whose shipped code changed
 //!   since `<rev>` has a line more in its changelog (`changelog.rs`).
 //! - `site`: builds the website of the documentation in `target/site/book`
@@ -133,10 +134,7 @@ fn main() -> ExitCode {
         )),
         Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("verify") => report(verify::run(&repo_root(), &args[1..])),
-        Some("server-pages") => report(server_pages::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
+        Some("server-pages") => report(server_pages::run(&repo_root(), &args[1..])),
         Some("changelog") => report(changelog::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
             print_help();
@@ -175,7 +173,7 @@ fn print_help() {
          branches check --head <branch> --base <branch>\n                           \
          whether a pull request from <head> into <base> is allowed by the branch model\n  \
          branches rules           the branch names a pull request may come from, and where each may go\n  \
-         server-pages [--check]   copy the tables of each report of docs/interop into the page of its server\n  \
+         server-pages [--check] [--report FILE]   the page of each tested server: tables, comments from its analysis, checks\n  \
          changelog --since <rev>  every package whose code changed since <rev> has a line more in its changelog\n  \
          site                     build the website of the documentation in target/site/book, checking every link\n  \
          verify [--languages LIST] [--build-only] OPTIONS\n                           \

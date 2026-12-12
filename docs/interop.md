@@ -124,7 +124,9 @@ It tries everything KMIP defines (operations, messages, object types, key
 formats, algorithms, attributes: some 580 checks) in every KMIP version the
 server offers and over every transport asked for, and writes
 `<server>-results.md`: table by table, what the server does, and for every
-check that did not pass, what was sent and what came back.
+check that did not pass, what was sent and what came back. `cargo xtask
+server-pages --report <server>-results.md` copies it into the page of the
+server in `docs/interop/`.
 
 Every check is tried two ways: first **the standard way** (the library as it
 is by default, strictly what KMIP says), and, only if that does not pass,
@@ -187,7 +189,7 @@ the specification, and what the library does about it is in the table below.
 The differences were reported to Cosmian
 (<https://github.com/Cosmian/kms/issues/1674>), which accepted most of them as
 defects of the server and asked nothing of the client:
-[what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
+[what Cosmian answered](interop/cosmian-kms-5.30.0.md#what-cosmian-answered)
 has the issue that tracks each. As last checked, on 2026-12-08, no release
 had the fixes.
 When one does, the suite is run against it and the profile gets the new
@@ -205,7 +207,7 @@ needs nothing else.
 | A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Negotiation::UnreadableIsRefusal`, the default: an answer the client cannot read is a refusal of that version, and the next one is tried. | `negotiation` |
 | In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | **Setting:** `MaskNames::Number` writes masks as numbers, the other form the Profiles define. The default writes names, the form of KMIP's test cases. Reading accepts both. | `mask_names` |
 | In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | `TextReading::Lenient`, the default: the XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. | `text_reading` |
-| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Setting:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `enumeration_names` |
+| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0.md#the-differences). It reads the numbers. | **Setting:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `enumeration_names` |
 | *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)); `cosmian::CertificateAttributes` builds the structure with every field the server requires ([by name](vendors.md#vendor-structures-by-name)), in every binding. In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names (the profile tells it) and `.extension_names(ExtensionNames::ByName)` writes them. | `extension_names` |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
 | In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same setting: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `enumeration_names` |
@@ -226,15 +228,19 @@ server; the complete verification does.
 
 #### The complete verification
 
-The documents of a verified server are kept in `docs/interop/`:
+Each verified server has one page in `docs/interop/`, for Cosmian KMS
+[`cosmian-kms-5.30.0.md`](interop/cosmian-kms-5.30.0.md):
 
-- [`cosmian-kms-5.30.0-results.md`](interop/cosmian-kms-5.30.0-results.md):
-  what was measured, next to what Cosmian's documentation claims
-  (`verifications/claims/cosmian-kms-5.30.0.claims`). Generated.
-- [`cosmian-kms-5.30.0-discrepancies.md`](interop/cosmian-kms-5.30.0-discrepancies.md):
-  each difference, the evidence, what the standard says and whose it is.
-- [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
+- the tables of what was measured, next to what Cosmian's documentation
+  claims (`verifications/claims/cosmian-kms-5.30.0.claims`), with a comment
+  on each row that does not pass: whose it is, and the difference that
+  explains it. Generated, but for the analysis.
+- [the differences](interop/cosmian-kms-5.30.0.md#the-differences): each
+  one, the evidence, what the standard says and whose it is.
+- [what to change, and where](interop/cosmian-kms-5.30.0.md#what-to-change-and-where):
   what the library could change for this server, and what to report instead.
+- [every check](interop/cosmian-kms-5.30.0.md#every-check): what was sent
+  and what came back. Generated.
 
 To generate the first again (a minute or two; 585 checks in each of six
 configurations), with the server in a container

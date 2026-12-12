@@ -3,7 +3,7 @@ name: Interop
 # The five verification programs (verifications/) against Cosmian KMS
 # 5.30.0 in a container, every night and when asked: that they say the same
 # of every check (cargo xtask verify), and that the summary of the Rust
-# report is the one published in docs/interop/cosmian-kms-5.30.0-results.md.
+# report is the one published in docs/interop/cosmian-kms-5.30.0.md.
 # A difference is a change of the library, of a battery or of the server to
 # look at; when it is meant, the published report is made again
 # (verifications/cosmian/README.md). The reports are an artifact of the run.
@@ -73,7 +73,7 @@ jobs:
           summary() {
             awk '/^## Summary/ { on = 1; next } on && /^\| / { print } on && /^#/ { exit }' "$1"
           }
-          published=docs/interop/cosmian-kms-5.30.0-results.md
+          published=docs/interop/cosmian-kms-5.30.0.md
           measured="$RUNNER_TEMP/verify/rust/cosmian-kms-5.30.0-results.md"
           if ! diff <(summary "$published") <(summary "$measured"); then
             echo "::error::the summary of the Rust report is not the published one (above: < published, > tonight)"

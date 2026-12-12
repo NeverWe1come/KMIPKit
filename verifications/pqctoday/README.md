@@ -2,7 +2,7 @@
 
 The KMIP 3.0 server of [PQCToday](https://github.com/pqctoday-org/pqctoday-hsm/tree/main/kmip)
 (`pqctoday-kmip`), set up as the published report of it
-([`docs/interop/pqctoday-kmip-0.17.0-results.md`](../../docs/interop/pqctoday-kmip-0.17.0-results.md))
+([`docs/interop/pqctoday-kmip-0.17.0.md`](../../docs/interop/pqctoday-kmip-0.17.0.md#every-check))
 was made: KMIP 3.0 only, in TTLV over TLS 1.3 on port 5696, with client
 certificates, everything kept in memory. It is a server written in Rust on a
 PKCS#11 engine of its own, aimed at post-quantum algorithms, under the

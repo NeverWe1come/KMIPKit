@@ -30,9 +30,12 @@ the page of each server says which are which.
   report of the last run (`cargo xtask server-pages`), so they are never
   older than it.
 
-Under each page are its report, whole, and the analysis written by hand of
-every difference found: whose it is (the server's, its documentation's, the
-library's, the standard's) and what was done about it.
+Each server has one page: its tables, where every row that does not pass
+has a comment saying whose it is (the server's, the library's, the
+verification's, or neither's when KMIP allows both) with a link to the
+difference that explains it; then the analysis written by hand of every
+difference found and what was done about it; then every check, with what was
+sent and what came back.
 
 ## Another server
 

@@ -251,7 +251,7 @@ check had the same outcome in the five.
   checks, 1140 pass, all the standard way; 431 are refused, 6 are library
   errors, 58 wrong results, 108 not in the version and 3 transport errors
   (TLS 1.3, which the server refuses)
-  ([the analysis](../docs/interop/utimaco-eskm-8.54.9-discrepancies.md)).
+  ([the analysis](../docs/interop/utimaco-eskm-8.54.9.md#the-differences)).
 
 XML is accepted by the programs and has not met a server yet. What another
 server shows to be an assumption about Cosmian in a check is a defect of the
