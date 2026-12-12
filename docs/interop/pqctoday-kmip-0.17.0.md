@@ -45,8 +45,16 @@ None: the server needs no setting of a profile. What it needs, a connection
 for each request, is not a setting of a profile but of the connection, which
 belongs to the program.
 
-The server says its version and its vendor identification (`pqctoday-hsm`)
-in its answer to *Query*, but not its name.
+[`kmipkit-probe`](../probe.md) confirmed it, over TTLV on TLS in KMIP 3.0
+(run `8402d268`, 2026-12-12): the profile it wrote has no setting, since
+every answer it tried was read in the standard form. It measured nothing of
+JSON or XML, which the server does not offer. It was given the product by
+hand (`--product`, `--product-version`, `--product-vendor`): the server says
+its version and its vendor identification (`pqctoday-hsm`) in its answer to
+*Query*, but not its name. As the probe keeps one connection and sends
+nothing twice, about half of its requests found the connection closed by
+the server (P1), its *Destroy* among them; the server keeps everything in
+memory, so stopping it removed what the probe left.
 
 ## How it was run
 
