@@ -17,6 +17,6 @@ import java.util.Optional;
  *     {@code "secp256r1"}), the name {@link ClientOptions#groups(String)}
  *     takes; a group without a name there is its number ({@code "0x11ee"}).
  *     Empty when the key exchange used no group (TLS 1.2 with RSA key
- *     transport)
+ *     transport or finite-field Diffie-Hellman)
  */
 public record TlsDetails(String version, Optional<String> cipherSuite, Optional<String> group) {}

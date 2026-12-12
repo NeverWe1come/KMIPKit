@@ -2796,8 +2796,8 @@ uint32_t kmip_client_version(kmip_client *client);
  * `KMIP_TLS_DETAIL_*`. Over HTTPS, that of the last connection opened.
  * Null when no connection is open (after a failure, until the next request
  * opens another), when the transport is not TLS, when the key exchange used
- * no group (TLS 1.2 with RSA key transport), or when `detail` is not one of
- * those.
+ * no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+ * or when `detail` is not one of those.
  */
 char *kmip_client_copy_tls_detail(kmip_client *client, uint32_t detail);
 

@@ -1824,8 +1824,8 @@ pub const KMIP_TLS_DETAIL_GROUP: u32 = 3;
 /// `KMIP_TLS_DETAIL_*`. Over HTTPS, that of the last connection opened.
 /// Null when no connection is open (after a failure, until the next request
 /// opens another), when the transport is not TLS, when the key exchange used
-/// no group (TLS 1.2 with RSA key transport), or when `detail` is not one of
-/// those.
+/// no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+/// or when `detail` is not one of those.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_copy_tls_detail(
     client: *mut kmip_client,

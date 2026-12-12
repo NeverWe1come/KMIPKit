@@ -129,7 +129,8 @@ class TlsDetails:
             TLS Supported Groups (`"X25519MLKEM768"`, `"x25519"`,
             `"secp256r1"`), the name `Options.groups` takes; a group without
             a name there is its number (`"0x11ee"`). None when the key
-            exchange used no group (TLS 1.2 with RSA key transport).
+            exchange used no group (TLS 1.2 with RSA key transport or
+            finite-field Diffie-Hellman).
     """
 
     version: str

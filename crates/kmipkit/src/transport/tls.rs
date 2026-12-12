@@ -320,9 +320,12 @@ impl TlsConfig {
     /// ECDHE in TLS 1.2. The names are those of the IANA registry of TLS
     /// Supported Groups, which [`TlsDetails::group`] gives back, and
     /// OpenSSL's aliases (`P-256`). A hybrid post-quantum group such as
-    /// `X25519MLKEM768` needs OpenSSL 3.5 or later; with only such groups a
-    /// server that has none of them refuses the connection. The default is
-    /// OpenSSL's list.
+    /// `X25519MLKEM768` needs OpenSSL 3.5 or later. With only such groups a
+    /// server that has none of them refuses TLS 1.3, but TLS 1.2 can still
+    /// agree on a key exchange without a group (RSA, finite-field
+    /// Diffie-Hellman): to require a hybrid group, set
+    /// [`minimum_version`](TlsConfig::minimum_version) to TLS 1.3 too, and
+    /// check [`TlsDetails::group`]. The default is OpenSSL's list.
     pub fn groups(mut self, groups: impl Into<String>) -> TlsConfig {
         self.context = None;
         self.groups = Some(groups.into());
@@ -1050,7 +1053,8 @@ pub struct TlsDetails {
     /// Supported Groups, the name [`TlsConfig::groups`] takes:
     /// `"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`. A group the library
     /// has no name for is its number, `"0x11ee"`. `None` when the key
-    /// exchange used no group (TLS 1.2 with RSA key transport).
+    /// exchange used no group (TLS 1.2 with RSA key transport or finite-field
+    /// Diffie-Hellman).
     pub group: Option<String>,
 }
 
@@ -1059,9 +1063,10 @@ impl TlsDetails {
         // The crate openssl has no call for the negotiated group, and the
         // library has no unsafe code: OpenSSL (3.0 and later) writes it in
         // the session, as field [19] (kex_group), which is read from there.
+        // The serialised session holds its secrets: wiped when dropped.
         let group = ssl
             .session()
-            .and_then(|session| session.to_der().ok())
+            .and_then(|session| session.to_der().ok().map(Zeroizing::new))
             .and_then(|der| session_group(&der))
             .map(group_name);
         TlsDetails {

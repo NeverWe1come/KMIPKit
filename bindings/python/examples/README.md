@@ -18,7 +18,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | Example | What it shows |
 |---|---|
 | [`quickstart.py`](quickstart.py) | The first request: connect, create a key, read it back, destroy it. One file that uses nothing of the others, to copy as the start of a project. |
-| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a new server.** |
+| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first against a new server.** |
 | [`key_lifecycle.py`](key_lifecycle.py) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`encrypt.py`](encrypt.py) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.py`](sign.py) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
