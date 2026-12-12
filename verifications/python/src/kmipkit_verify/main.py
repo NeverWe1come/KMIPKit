@@ -155,7 +155,16 @@ def _file_name(server: ServerIdentity) -> str:
 def _command() -> str:
     """The options that say what was verified, as a command line: no files and
     no secrets, so that the report can show it."""
-    shown = ("host", "transports", "versions", "tls-port", "https-port", "https-path", "connection", "vendor")
+    shown = (
+        "host",
+        "transports",
+        "versions",
+        "tls-port",
+        "https-port",
+        "https-path",
+        "connection",
+        "vendor",
+    )
     parts = [f"--{name} {option(name)}" for name in (*shown, "name") if option(name) is not None]
     for name in ("profile", "claims"):
         file = option(name)
