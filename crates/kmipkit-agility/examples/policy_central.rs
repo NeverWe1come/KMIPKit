@@ -78,7 +78,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
             .connect()
     }))
     .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     let (told, changes) = mpsc::channel();
     store.on_change(move |change| {
         let _ = told.send(change.clone());

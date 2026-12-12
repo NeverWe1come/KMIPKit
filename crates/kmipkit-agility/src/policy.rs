@@ -25,6 +25,7 @@ pub const FORMAT: &str = "1";
 pub struct Policy {
     pub(crate) name: String,
     pub(crate) serial: u64,
+    pub(crate) deprecated: bool,
     pub(crate) recipes: Vec<Recipe>,
     pub(crate) rules: Vec<Rule>,
 }
@@ -33,6 +34,8 @@ pub struct Policy {
 /// *Create* or, for a key pair, of a *Create Key Pair*.
 #[derive(Debug, Clone)]
 pub struct Recipe {
+    /// The name of the policy it is written in.
+    pub(crate) owner: String,
     pub(crate) name: String,
     pub(crate) makes: Makes,
     pub(crate) attributes: Vec<Ttlv>,
@@ -80,6 +83,8 @@ impl Recipe {
 /// One rule: where it applies, the field it looks at, and what it does.
 #[derive(Debug, Clone)]
 pub(crate) struct Rule {
+    /// The name of the policy it is written in.
+    pub(crate) owner: String,
     pub(crate) id: String,
     pub(crate) operations: Vec<Operation>,
     pub(crate) object_types: Vec<ObjectType>,
@@ -260,6 +265,12 @@ impl Policy {
         self.serial
     }
 
+    /// Whether it says `deprecated: true`: a [`Store`](crate::Store) no
+    /// longer applies it, and keeps only its name and serial.
+    pub fn deprecated(&self) -> bool {
+        self.deprecated
+    }
+
     /// The recipe called `name`, if the policy has one.
     pub fn recipe(&self, name: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|recipe| recipe.name == name)
@@ -293,6 +304,7 @@ impl Policy {
             .iter()
             .map(|rule| Rule {
                 id: format!("floor/{}", rule.id),
+                owner: self.name.clone(),
                 ..rule.clone()
             })
             .collect();
@@ -300,6 +312,7 @@ impl Policy {
         let policy = Policy {
             name: self.name.clone(),
             serial: self.serial,
+            deprecated: self.deprecated,
             recipes: self.recipes.clone(),
             rules,
         };
@@ -313,6 +326,81 @@ impl Policy {
         })?;
         Ok(policy)
     }
+}
+
+/// The policies of a set in force at once (decision 0037), as one: the
+/// floor's rules first, then each policy's, in the order given; a request
+/// must pass them all, and the first `fill` of a field wins. The recipes
+/// are those of every policy, each checked against every rule. Fails if
+/// two policies have a recipe of the same name, if a recipe breaks a rule
+/// of any policy or of the floor, or if a rule says it is the floor's.
+pub(crate) fn combine(members: &[&Policy], floor: Option<&Policy>) -> Result<Policy, Problem> {
+    let whole = |message: String| Problem {
+        line: 0,
+        column: 0,
+        key: String::new(),
+        message,
+    };
+    let mut combined = Policy {
+        name: members
+            .iter()
+            .map(|policy| policy.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        serial: 0,
+        deprecated: false,
+        recipes: Vec::new(),
+        rules: Vec::new(),
+    };
+    if let Some(floor) = floor {
+        combined.rules.extend(floor.rules.iter().map(|rule| Rule {
+            id: format!("floor/{}", rule.id),
+            owner: floor.name.clone(),
+            ..rule.clone()
+        }));
+    }
+    for policy in members {
+        if let Some(rule) = policy
+            .rules
+            .iter()
+            .find(|rule| rule.id.starts_with("floor/"))
+        {
+            return Err(whole(format!(
+                "policy {:?}, rule {:?}: names that start with \"floor/\" are the floor's",
+                policy.name, rule.id
+            )));
+        }
+        for recipe in &policy.recipes {
+            if let Some(other) = combined.recipe(&recipe.name) {
+                return Err(whole(format!(
+                    "the policies {:?} and {:?} both have a recipe {:?}",
+                    other.owner, policy.name, recipe.name
+                )));
+            }
+            combined.recipes.push(recipe.clone());
+        }
+        combined.rules.extend(policy.rules.iter().cloned());
+    }
+    let positions = vec![Position::default(); combined.recipes.len()];
+    check_recipes(&combined, &positions).map_err(|problem| {
+        let owner = combined
+            .recipes
+            .iter()
+            .find(|recipe| problem.key == format!("recipes.{}", recipe.name))
+            .map(|recipe| recipe.owner.clone())
+            .unwrap_or_default();
+        let below = match floor {
+            Some(floor) if problem.message.contains("rule \"floor/") => {
+                format!("below the local floor {:?}: ", floor.name)
+            }
+            _ => String::new(),
+        };
+        whole(format!(
+            "{below}policy {owner:?}, {}: {}",
+            problem.key, problem.message
+        ))
+    })?;
+    Ok(combined)
 }
 
 /// A mapping being read: its entries, taken one by one, and a refusal of
@@ -433,6 +521,14 @@ fn parse(text: &str) -> Result<Policy, Problem> {
             .parse()
             .map_err(|_| problem(at, "serial", "a whole number, 0 or more"))?,
     };
+    let deprecated = match document.text("deprecated")? {
+        None => false,
+        Some((text, at)) => match text.as_str() {
+            "true" => true,
+            "false" => false,
+            _ => return Err(problem(at, "deprecated", "true or false")),
+        },
+    };
     let mut recipes = Vec::new();
     if let Some((_, node)) = document.take("recipes") {
         let Node::Map(entries, _) = node else {
@@ -462,10 +558,17 @@ fn parse(text: &str) -> Result<Policy, Problem> {
         }
     }
     document.done()?;
+    for rule in &mut rules {
+        rule.owner.clone_from(&name);
+    }
+    for (recipe, _) in &mut recipes {
+        recipe.owner.clone_from(&name);
+    }
     let (recipes, positions): (Vec<Recipe>, Vec<Position>) = recipes.into_iter().unzip();
     let policy = Policy {
         name,
         serial,
+        deprecated,
         recipes,
         rules,
     };
@@ -505,6 +608,7 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
     }
     fields.done()?;
     Ok(Recipe {
+        owner: String::new(),
         name,
         makes,
         attributes,
@@ -679,6 +783,7 @@ fn read_rule(node: Node, key: &str) -> Result<Rule, Problem> {
     let reason = fields.text("reason")?.map(|(text, _)| text);
     fields.done()?;
     Ok(Rule {
+        owner: String::new(),
         id,
         operations,
         object_types,
@@ -842,8 +947,14 @@ fn check_recipes(policy: &Policy, positions: &[Position]) -> Result<(), Problem>
                     *at,
                     &key,
                     format!(
-                        "its own rules refuse it in KMIP {version}: rule {:?}: {}",
-                        refused.rule, refused.message
+                        "{} refuse it in KMIP {version}: rule {:?}: {}",
+                        if refused.owner == recipe.owner {
+                            "its own rules".to_string()
+                        } else {
+                            format!("the rules of the policy {:?}", refused.owner)
+                        },
+                        refused.rule,
+                        refused.message
                     ),
                 ));
             }

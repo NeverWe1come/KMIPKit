@@ -54,7 +54,7 @@ use kmipkit_agility::{Mode, Source, Store};
 let store = Store::builder(Source::folder("policies"))
     .every(Duration::from_secs(60))
     .build();
-let guard = store.guard("payments", Mode::Enforce)?;
+let guard = store.guard(Mode::Enforce)?;
 ```
 
 A central server of policies, `kmipkit-agility-server` (or `CentralServer`

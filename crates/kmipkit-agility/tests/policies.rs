@@ -387,7 +387,7 @@ fn a_new_policy_applies_to_the_requests_sent_after_it() {
     assert!(matches!(hook(&request), Verdict::Refuse(_)));
     guard.set_policy(Policy::from_yaml("format: 1\nname: open\n").unwrap());
     assert_eq!(hook(&request), Verdict::Send);
-    assert_eq!(guard.policy().name(), "open");
+    assert_eq!(guard.policies()[0].name(), "open");
 }
 
 #[test]

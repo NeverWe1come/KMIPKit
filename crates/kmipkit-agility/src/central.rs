@@ -120,8 +120,6 @@ impl Published {
 pub enum Answer {
     /// It is in force there.
     Applied,
-    /// The program does not follow that policy (*Item Not Found*).
-    NotFollowed(String),
     /// The store refused it: invalid, not signed, older than the version in
     /// force, or below its floor. Why, in its words.
     Refused(String),
@@ -847,32 +845,24 @@ impl Transport for Reversed {
 
 /// Sends every version in force, then each new one, and asks whether the
 /// client is there when there is nothing to send, until the connection is
-/// lost or the server stops. A version the program did not follow is sent
-/// again at each question: it may follow it since (a program makes its
-/// store before it asks it for policies).
+/// lost or the server stops.
 fn push(state: &State, number: u64, mut client: Client, orders: &Receiver<Order>) {
     let mut sent = Sent::default();
     let mut names: Vec<String> = lock(&state.policies).keys().cloned().collect();
     names.sort();
     for name in names {
-        if !send(state, number, &mut client, &mut sent, &name, false) {
+        if !send(state, number, &mut client, &mut sent, &name) {
             return;
         }
     }
     loop {
         match orders.recv_timeout(state.ping) {
             Ok(Order::Push(name)) => {
-                if !send(state, number, &mut client, &mut sent, &name, false) {
+                if !send(state, number, &mut client, &mut sent, &name) {
                     return;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                let again: Vec<String> = sent.not_followed.iter().cloned().collect();
-                for name in again {
-                    if !send(state, number, &mut client, &mut sent, &name, true) {
-                        return;
-                    }
-                }
                 let query = QueryRequest {
                     query_functions: vec![QueryFunction::QueryOperations.into()],
                     ..Default::default()
@@ -893,29 +883,18 @@ fn push(state: &State, number: u64, mut client: Client, orders: &Receiver<Order>
 struct Sent {
     /// The version last sent of each policy.
     versions: HashMap<String, String>,
-    /// The policies the program answered it does not follow.
-    not_followed: std::collections::BTreeSet<String>,
 }
 
-/// Sends the version in force of `name`, unless it was sent already (or
-/// `again`), and keeps the answer. Whether the connection is still usable.
-fn send(
-    state: &State,
-    number: u64,
-    client: &mut Client,
-    sent: &mut Sent,
-    name: &str,
-    again: bool,
-) -> bool {
+/// Sends the version in force of `name`, unless it was sent already, and
+/// keeps the answer. Whether the connection is still usable.
+fn send(state: &State, number: u64, client: &mut Client, sent: &mut Sent, name: &str) -> bool {
     let Some(published) = lock(&state.policies).get(name).cloned() else {
-        sent.not_followed.remove(name);
         return true;
     };
     let replaced = sent.versions.get(name).cloned();
-    if !again && replaced.as_deref() == Some(published.id.as_str()) {
+    if replaced.as_deref() == Some(published.id.as_str()) {
         return true;
     }
-    let replaced = replaced.filter(|replaced| *replaced != published.id);
     let put = PutRequest {
         unique_identifier: published.id.clone().into(),
         put_function: if replaced.is_some() {
@@ -930,33 +909,17 @@ fn send(
     };
     let (answer, usable) = match client.send(&put) {
         Ok(_) => (Answer::Applied, true),
-        Err(Error::Server {
-            reason, message, ..
-        }) => {
-            let why = message.unwrap_or_default();
-            match reason.and_then(|reason| reason.known()) {
-                Some(ResultReason::ItemNotFound) => (Answer::NotFollowed(why), true),
-                _ => (Answer::Refused(why), true),
-            }
-        }
+        Err(Error::Server { message, .. }) => (Answer::Refused(message.unwrap_or_default()), true),
         Err(error) => (Answer::Failed(error.to_string()), false),
     };
     match &answer {
         Answer::Applied => {
             log::info!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: in force", published.id)
         }
-        Answer::NotFollowed(_) => {
-            log::debug!(target: LOG_TARGET, "connection {number}: policy {name:?}: not followed there")
-        }
         Answer::Refused(why) | Answer::Failed(why) => {
             // The client's words, quoted: they may hold anything.
             log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: {why:?}", published.id)
         }
-    }
-    if matches!(answer, Answer::NotFollowed(_)) {
-        sent.not_followed.insert(name.to_string());
-    } else {
-        sent.not_followed.remove(name);
     }
     sent.versions.insert(name.to_string(), published.id.clone());
     let delivery = Delivery {

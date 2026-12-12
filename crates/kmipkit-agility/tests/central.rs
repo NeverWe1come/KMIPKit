@@ -20,7 +20,7 @@ fn policy(name: &str, deny: &str, algorithm: &str) -> String {
         "format: 1
 name: {name}
 recipes:
-  dek:
+  {name}-dek:
     object_type: Symmetric Key
     attributes:
       Cryptographic Algorithm: {algorithm}
@@ -120,9 +120,7 @@ fn each_new_version_is_pushed_and_put_in_force() {
     let server = server(&certificates, &folder);
     let store = store(&certificates, &server).build();
     let (told, changes) = mpsc::channel();
-    let guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
     store.on_change(move |change| told.send(change.clone()).unwrap());
     eventually("the store listens", || {
         server
@@ -190,9 +188,7 @@ rules:
     )
     .unwrap();
     let store = store(&certificates, &server).floor(floor).build();
-    let _guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
+    let _guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
     eventually("the store listens", || {
         server
             .clients()
@@ -213,22 +209,27 @@ rules:
 }
 
 #[test]
-fn a_policy_the_program_does_not_follow_is_answered_so() {
+fn every_policy_given_is_applied_and_a_new_one_reaches_the_store() {
     let certificates = Certificates::new();
-    let folder = folder("not-followed");
+    let folder = folder("every-policy");
     write(&folder, "payments", &policy("payments", "DES", "AES"));
     write(&folder, "billing", &policy("billing", "DES", "AES"));
     let server = server(&certificates, &folder);
     let store = store(&certificates, &server).build();
-    let _guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
-    let billing = version_of(&server, "billing");
-    let (_, answer) = eventually("the answer", || answered(&server, &billing));
-    let Answer::NotFollowed(why) = answer else {
-        panic!("{answer:?}")
-    };
-    assert!(why.contains("does not follow"), "{why}");
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    assert_eq!(guard.policies().len(), 2);
+    for name in ["payments", "billing"] {
+        let version = version_of(&server, name);
+        let (_, answer) = eventually("the answer", || answered(&server, &version));
+        assert_eq!(answer, Answer::Applied);
+    }
+    // A new policy in the server's folder: pushed, and in force.
+    write(&folder, "orders", &policy("orders", "RC4", "AES"));
+    assert_eq!(server.refresh(), ["orders"]);
+    eventually("the new policy in force", || {
+        (guard.policies().len() == 3).then_some(())
+    });
+    assert!(guard_refuses_rc4(&guard));
 }
 
 #[test]
@@ -260,16 +261,17 @@ fn a_store_read_without_listening_is_served_too() {
     let server = server(&certificates, &folder);
     let config = certificates.config();
     let port = server.local_addr().port();
-    let store = Store::builder(Source::kmip(move || {
-        Client::builder("localhost")
-            .port(port)
-            .tls(config.clone())
-            .connect()
-    }))
+    let store = Store::builder(Source::kmip(
+        move || {
+            Client::builder("localhost")
+                .port(port)
+                .tls(config.clone())
+                .connect()
+        },
+        ["payments"],
+    ))
     .build();
-    let _guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
+    let _guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
     assert!(store.refresh().is_empty());
     write(&folder, "payments", &policy("payments", "DES, RC4", "AES"));
     server.refresh();
@@ -286,6 +288,7 @@ fn a_dropped_store_closes_its_connection() {
     write(&folder, "payments", &policy("payments", "DES", "AES"));
     let server = server(&certificates, &folder);
     let store = store(&certificates, &server).build();
+    let _guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
     let number = eventually("the store listens", || {
         server
             .clients()
@@ -316,22 +319,18 @@ fn client_of(certificates: &Certificates, server: &CentralServer) -> Client {
 }
 
 #[test]
-fn a_policy_followed_after_the_store_was_made_is_sent_again() {
+fn a_store_listens_only_after_its_first_read() {
     let certificates = Certificates::new();
-    let folder = folder("followed-later");
+    let folder = folder("listens-after");
     write(&folder, "payments", &policy("payments", "DES", "AES"));
     let server = server(&certificates, &folder);
     let version = version_of(&server, "payments");
-    // The store listens before the program asks it for the policy.
     let store = store(&certificates, &server).build();
-    let (_, answer) = eventually("the first answer", || answered(&server, &version));
-    assert!(matches!(answer, Answer::NotFollowed(_)), "{answer:?}");
-    let _guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
-    eventually("the version sent again, now followed", || {
-        answered(&server, &version).filter(|(_, answer)| *answer == Answer::Applied)
-    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(answered(&server, &version).is_none());
+    let _guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    let (_, answer) = eventually("the answer", || answered(&server, &version));
+    assert_eq!(answer, Answer::Applied);
 }
 
 #[test]
@@ -387,16 +386,17 @@ fn stopping_ends_the_connections_that_read_too() {
     let mut server = server(&certificates, &folder);
     let config = certificates.config();
     let port = server.local_addr().port();
-    let store = Store::builder(Source::kmip(move || {
-        Client::builder("localhost")
-            .port(port)
-            .tls(config.clone())
-            .connect()
-    }))
+    let store = Store::builder(Source::kmip(
+        move || {
+            Client::builder("localhost")
+                .port(port)
+                .tls(config.clone())
+                .connect()
+        },
+        ["payments"],
+    ))
     .build();
-    let _guard = store
-        .guard("payments", kmipkit_agility::Mode::Enforce)
-        .unwrap();
+    let _guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
     server.stop();
     let changes = store.refresh();
     assert_eq!(changes.len(), 1, "{changes:?}");

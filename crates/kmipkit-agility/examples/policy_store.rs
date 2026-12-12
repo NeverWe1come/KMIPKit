@@ -41,11 +41,11 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     replace(folder, PAYMENTS)?;
 
     // 1. A store that checks the folder every 100 milliseconds, on a
-    //    thread of its own, and a guard that follows the policy "payments".
+    //    thread of its own, and a guard that applies every policy in it.
     let store = Store::builder(Source::folder(folder))
         .every(Duration::from_millis(100))
         .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     // What the store does from now on: a real program logs it (the store
     // logs it too, under the target "kmipkit::agility").
     let (told, changes) = mpsc::channel();

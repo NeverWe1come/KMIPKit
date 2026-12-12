@@ -190,12 +190,12 @@ fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
         .build();
 
     write(&folder, POLICY);
-    let error = store.guard("payments", Mode::Enforce).unwrap_err();
+    let error = store.guard(Mode::Enforce).unwrap_err();
     assert!(matches!(error, StoreError::Invalid(_)), "{error}");
     assert!(error.to_string().contains("is not signed"), "{error}");
 
     write(&folder, &signing.sign(POLICY).unwrap());
-    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    let guard = store.guard(Mode::Enforce).unwrap();
 
     // Someone changes the file without the key: refused, the signed
     // version stays.
@@ -353,7 +353,7 @@ fn an_older_signed_version_cannot_come_back() {
     let store = Store::builder(Source::folder(&folder))
         .signed_by(trusted)
         .build();
-    let guard = store.guard("payments", Mode::Enforce).unwrap();
+    let guard = store.guard(Mode::Enforce).unwrap();
     write(&folder, &version(&signing, 2, "[DES, RC4]"));
     assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
 
@@ -385,7 +385,7 @@ fn the_same_policy_signed_again_is_not_a_new_version() {
         .signed_by(trusted)
         .signed_by(other_trusted)
         .build();
-    let _guard = store.guard("payments", Mode::Enforce).unwrap();
+    let _guard = store.guard(Mode::Enforce).unwrap();
     // The same text signed by the other key: another file, the same policy.
     write(&folder, &other.sign(POLICY).unwrap());
     assert!(store.refresh().is_empty());
@@ -402,7 +402,7 @@ fn a_tampered_signed_policy_is_not_read_the_first_time_either() {
     let store = Store::builder(Source::folder(&folder))
         .signed_by(trusted)
         .build();
-    let error = store.guard("payments", Mode::Enforce).unwrap_err();
+    let error = store.guard(Mode::Enforce).unwrap_err();
     assert!(
         error.to_string().contains("changed after it was signed"),
         "{error}"

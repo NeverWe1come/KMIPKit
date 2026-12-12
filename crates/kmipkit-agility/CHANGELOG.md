@@ -27,6 +27,19 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   does is logged (`LOG_TARGET`) and given to `Guard::on_finding` as a
   `Finding`. `Guard::set_policy` and `Guard::set_mode` change them while the
   program runs.
+- A program applies a set of policies, every one at once (decision 0037):
+  a request must pass the rules of all, the recipes are those of all (two
+  with one name, or one another policy refuses, do not go together), and
+  each refusal and `Finding` names the policy of its rule.
+  `Store::guard(mode)` takes no name; `Guard::policies` and
+  `Store::policies` (`StoredPolicy`) say what is held. The key
+  `deprecated: true` (`Policy::deprecated`) takes a policy out of the set
+  (`ChangeKind::Deprecated`); a policy the source no longer gives is
+  withdrawn (`ChangeKind::Withdrawn`), or, with signatures, kept
+  (`ChangeKind::Kept`); a folder emptied takes nothing away.
+  `Source::kmip(connect, names)` names the policies to read on a KMS;
+  `Source::central` reads every policy the server gives, and listens once
+  the first guard has read them.
 - `Store`: policies read from a `Source` (`Source::folder`: every
   `*.yaml` and `*.yml` file of a folder, each the policy its `name:` says,
   whatever the file is called; or

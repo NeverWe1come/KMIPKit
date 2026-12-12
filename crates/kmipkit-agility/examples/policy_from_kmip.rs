@@ -65,10 +65,10 @@ fn example(
     kept.push(v1.clone());
 
     // 1. A store that reads from the server, with a client of its own; and
-    //    a guard that follows the policy. Without `every`, the program says
-    //    when to refresh.
-    let store = Store::builder(Source::kmip(|| common::builder().connect())).build();
-    let guard = store.guard(name, Mode::Enforce)?;
+    //    a guard of the policy, named as the object. Without `every`, the
+    //    program says when to refresh.
+    let store = Store::builder(Source::kmip(|| common::builder().connect(), [name])).build();
+    let guard = store.guard(Mode::Enforce)?;
     println!("the store read the policy from the object {v1}");
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let dek = format!("payments-{}", common::unique_name("dek"));

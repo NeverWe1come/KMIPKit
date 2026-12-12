@@ -50,7 +50,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let store = Store::builder(Source::folder(folder))
         .signed_by(trusted)
         .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let name = format!("payments-{}", common::unique_name("dek"));
     let key = guard.create_key(&mut client, "payments-dek", &name)?;

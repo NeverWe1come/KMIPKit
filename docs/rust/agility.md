@@ -25,8 +25,8 @@ asynchronous client.
 | `guard.hook()` | The function to give to `ClientBuilder::request_hook`, or `Client::set_request_hook`: every request of the client goes through the policy. |
 | `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. For a key pair, the private key is named `name` and the public key `name` with `PUBLIC_SUFFIX` (`-public`) after it: names are unique on a server. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
 | `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced (not in warn mode, nor a field filled in a request that was refused). A call's `preview` and `validate` ask the guard too, so what they would send is reported. On the thread that sends the request, before it is sent: it must be quick. |
-| `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy or the mode for the requests sent from now on. |
-| `guard.policy()`, `guard.mode()` | The policy and the mode in force. |
+| `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy (one, alone) or the mode for the requests sent from now on. |
+| `guard.policies()`, `guard.mode()` | The policies in force, by name (one for `Guard::new`, the set of a store), and the mode. |
 | `guard.decide(&message)` | What the policy says of one request message, as the hook answers: `Verdict::Send`, `Verdict::Refuse(reason)` or `Verdict::Fill(message)`. To try a policy on a message without a client. |
 | `policy.recipe(name)`, `policy.recipes()` | The recipes: what each `makes` (`Makes::Object(object_type)` or `Makes::KeyPair`) and its attributes, as items. |
 
@@ -289,7 +289,7 @@ fn example(guard: &Guard, client: &mut Client) -> Result<(), Error> {
         }
     }
     let last = short_key(client)?;
-    println!("policy {}: made {last}", guard.policy().name());
+    println!("policy {}: made {last}", guard.policies()[0].name());
     common::retire(client, &last);
     Ok(())
 }
@@ -381,18 +381,19 @@ each new version in force in the guards it gives
 
 | Item | What it is |
 |---|---|
-| `Source::folder(path)` | The policy `name` is the file of the folder (`*.yaml` or `*.yml`, whatever it is called) that says `name: name`. Two such files are an error. |
-| `Source::kmip(connect)` | The policy `name` is the *Opaque Object* named `name` on a KMIP server. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policy is said to be unavailable. |
-| `Source::central(connect)` | A [central server](#a-central-server): read as `Source::kmip` reads, and, on a connection of its own, the store listens to the new versions the server pushes. |
+| `Source::folder(path)` | Every policy of the folder: each `*.yaml` or `*.yml` file, whatever it is called, is the policy its `name:` says. Two files with one name are an error. |
+| `Source::kmip(connect, names)` | The policies `names` (`["base", "payments"]`), each the *Opaque Object* of that name on a KMIP server: a KMS knows nothing of who follows what, so the program names them. `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policies are said to be unavailable. |
+| `Source::central(connect)` | A [central server](#a-central-server): every policy it gives the program (the *Opaque Objects* its *Locate* finds), read as `Source::kmip` reads; after the first guard, on a connection of its own, the store listens to what the server pushes. |
 | `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
 | `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
 | `.signed_by(trusted_key)` | Accepts only policies signed with the private key of `trusted_key`, or of another key given the same way: a version not signed by one is invalid. Without it, no signature is asked for. |
 | `.reconnect_between(shortest, longest)` | For `Source::central`: the waits before opening a lost connection again, doubling from `shortest` to `longest`, each less a random part of up to half. `RECONNECT_BETWEEN` by default: 1 second to 5 minutes. |
 | `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
-| `store.guard(name, mode)` | A `Guard` that follows the policy `name`. The first one reads it, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)`; the next ones get the version in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
-| `store.refresh()` | Reads again every policy a guard follows, and returns the `Change`s: what changed, not what did not. |
-| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` (`ChangeKind::Applied`, `Invalid`, `Unavailable` or `Available`) and `message`. On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
+| `store.guard(mode)` | A `Guard` that applies every policy of the store at once. The first one reads them all, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)` if one cannot be had or put in force: a program does not start with part of its policies; the next ones get the policies in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
+| `store.policies()` | Every policy the store holds, deprecated ones too: `StoredPolicy`, with `policy` (`name()`, `serial()`, `deprecated()`) and `fingerprint`. |
+| `store.refresh()` | Reads the source again, and returns the `Change`s: what changed, not what did not. |
+| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` and `message`. The kinds: `Applied` (a new version in force), `Invalid` (a version not put in force; the previous one stays), `Deprecated` (a new version says `deprecated: true`, and the policy is no longer applied), `Withdrawn` (the source no longer gives the policy), `Kept` (the source no longer gives it, and, with signatures, it stays in force), `Unavailable` and `Available` (the source cannot be read, and can again). On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
 
 Dropping the store stops its thread, once a refresh in progress ends; its
 guards keep the policy they have. The client `Source::kmip` makes must not
@@ -466,11 +467,11 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     replace(folder, PAYMENTS)?;
 
     // 1. A store that checks the folder every 100 milliseconds, on a
-    //    thread of its own, and a guard that follows the policy "payments".
+    //    thread of its own, and a guard that applies every policy in it.
     let store = Store::builder(Source::folder(folder))
         .every(Duration::from_millis(100))
         .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     // What the store does from now on: a real program logs it (the store
     // logs it too, under the target "kmipkit::agility").
     let (told, changes) = mpsc::channel();
@@ -638,10 +639,10 @@ fn example(
     kept.push(v1.clone());
 
     // 1. A store that reads from the server, with a client of its own; and
-    //    a guard that follows the policy. Without `every`, the program says
-    //    when to refresh.
-    let store = Store::builder(Source::kmip(|| common::builder().connect())).build();
-    let guard = store.guard(name, Mode::Enforce)?;
+    //    a guard of the policy, named as the object. Without `every`, the
+    //    program says when to refresh.
+    let store = Store::builder(Source::kmip(|| common::builder().connect(), [name])).build();
+    let guard = store.guard(Mode::Enforce)?;
     println!("the store read the policy from the object {v1}");
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let dek = format!("payments-{}", common::unique_name("dek"));
@@ -796,7 +797,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let store = Store::builder(Source::folder(folder))
         .signed_by(trusted)
         .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let name = format!("payments-{}", common::unique_name("dek"));
     let key = guard.create_key(&mut client, "payments-dek", &name)?;
@@ -872,7 +873,7 @@ with its settings on the command line. A store listens to it with
 | `server.local_addr()` | The address it listens on, with the port given. |
 | `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
 | `server.refresh()` | Reads the folder now, pushes what changed, and returns the names of the policies with a new version. |
-| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `NotFollowed(why)`, `Refused(why)` or `Failed(why)`. |
+| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)` or `Failed(why)`. |
 | `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
 
 What it does is logged under `kmipkit::agility`: versions published at
@@ -966,7 +967,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
             .connect()
     }))
     .build();
-    let guard = store.guard("payments", Mode::Enforce)?;
+    let guard = store.guard(Mode::Enforce)?;
     let (told, changes) = mpsc::channel();
     store.on_change(move |change| {
         let _ = told.send(change.clone());

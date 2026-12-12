@@ -159,10 +159,7 @@ impl Handler for Channel {
         })?;
         shared
             .pushed(&name, fingerprint, text)
-            .map_err(|refused| match refused {
-                Pushed::NotFollowed(why) => Refusal::new(ResultReason::ItemNotFound, why),
-                Pushed::Invalid(why) => Refusal::new(ResultReason::InvalidField, why),
-            })
+            .map_err(|Pushed::Invalid(why)| Refusal::new(ResultReason::InvalidField, why))
     }
 
     fn on_notify(&mut self, _: NotifyRequest) -> Result<(), Refusal> {

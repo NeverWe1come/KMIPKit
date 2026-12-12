@@ -149,7 +149,7 @@ fn a_recipe_the_policy_does_not_have_is_refused() {
         .create_key(&mut client, "payments-kek", "x")
         .unwrap_err();
     assert!(
-        matches!(&error, Error::Refused(reason) if reason == "policy \"payments\" has no recipe \"payments-kek\""),
+        matches!(&error, Error::Refused(reason) if reason == "no policy in force (\"payments\") has a recipe \"payments-kek\""),
         "{error:?}"
     );
     assert!(shared.0.lock().unwrap().received.is_empty());

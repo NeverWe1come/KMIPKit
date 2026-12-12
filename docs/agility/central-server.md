@@ -13,18 +13,18 @@ policies from a folder, or from its KMS, without it
 | Step | KMIP |
 |---|---|
 | The program's store opens a connection, with mutual TLS | as any client |
-| It reads the policies it follows | *Locate* (an *Opaque Object* by *Name*), *Get Attributes* (*Digest*), *Get* |
-| On a connection of its own, it hands the server its turn | *Set Endpoint Role*: the roles swap, and the connection stays open |
+| It reads every policy the server gives it | *Locate* (the *Opaque Objects*), *Get Attributes* (*Name*, *Digest*), *Get* |
+| Then, on a connection of its own, it hands the server its turn | *Set Endpoint Role*: the roles swap, and the connection stays open |
 | The server sends every version in force, then each new one | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
 | The store answers | success: in force (or already was); a failure with its reason and message: refused, and why |
 | When it has nothing to send, the server asks whether the store is there | *Query*, every 10 seconds |
 
-The store answers a version it refuses with *Invalid Field* and the reason
-(invalid, not signed, not later than the version in force, below its
-floor), and a policy the program does not follow with *Item Not Found*.
-The server sends a version answered so again at each question: a program
-makes its store before it asks it for policies, so the first answers are
-often "not followed". A *Notify* from a server makes the store refresh.
+The program applies every policy it is sent, all at once: a new policy
+joins its set. The store answers a version it cannot put in force with
+*Invalid Field* and the reason (invalid, not signed, not later than the
+version in force, below its floor, at odds with another policy of its
+set), and keeps the previous one. A *Notify* from a server makes the store
+read its set again.
 
 The server also answers batches as KMIP says: a *Get* or *Get Attributes*
 without an identifier reads what the *Locate* before it found (the *ID
@@ -107,14 +107,13 @@ folder decides, and nobody else.
 
 For each connection: who opened it (the subject of its certificate), from
 where, whether it is open, whether it listens, and, for each policy, the
-version last sent and the answer: in force, not followed by that program,
-refused and why, or not delivered because the connection ended. The last
+version last sent and the answer: in force, refused and why, or not delivered because the connection ended. The last
 256 connections that ended are kept too.
 
 ## Programs
 
 A program reads its policies from the server with
-`Source::central(connect)` instead of `Source::kmip(connect)`, where
+`Source::central(connect)` instead of `Source::kmip(connect, names)`, where
 `connect` opens a connection to the server
 ([in Rust](../rust/agility.md#a-central-server)). Two connections, both
 opened by the program, so that firewalls and NAT are no obstacle.

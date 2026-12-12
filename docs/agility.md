@@ -70,12 +70,35 @@ one it started with.
 
 A program does not have to read its policies itself. A **store** reads them
 from a **source**, keeps them up to date, and puts each new version in force
-in the guards it gives:
+in the guards it gives. A store holds a **set**: every policy its source
+gives the program, all applied at once
+([decision 0037](decisions/0037-the-central-server-who-gets-what.md)):
+
+- **Rules**: a request must pass the rules of every policy of the set. No
+  policy can loosen another; each refusal and warning names its policy.
+- **Recipes**: those of every policy. Two policies with a recipe of the
+  same name do not go together, nor a recipe that a rule of another policy
+  refuses: the version that brings it is not put in force.
+- **Fields filled in**: by the policies in the order of their names, and
+  the first that fills a field wins. Name them to order them (`00-base`,
+  `50-payments`).
+- **Deprecated**: a version that says `deprecated: true` takes the policy
+  out of the set: its rules no longer apply and its recipes are gone. The
+  store keeps its name and serial, so an older version cannot bring it
+  back if it is signed. A later version without the mark restores it.
+- **Taken away**: a policy the source no longer gives (a file removed, a
+  policy no longer meant for the program) is no longer applied. With
+  signatures, only a signed deprecation takes one away: the store keeps it
+  and reports it. A folder emptied, or a file that cannot be read, takes
+  nothing away.
+
+Where a store reads its set:
 
 | Source | A policy is | Its fingerprint |
 |---|---|---|
-| A folder | the file of it that says `name:` the policy's name, whatever the file is called (`*.yaml` or `*.yml`) | the SHA-256 of the file |
-| A KMIP server (the KMS itself, or [the central server](agility/central-server.md)) | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
+| A folder: every policy in it | the file of it that says `name:` the policy's name, whatever the file is called (`*.yaml` or `*.yml`) | the SHA-256 of the file |
+| A KMIP server, the KMS itself: the policies the program names | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
+| [The central server](agility/central-server.md): every policy it gives the program | as on a KMIP server | as on a KMIP server |
 
 A policy is named by the `name:` inside it. In a folder the file may be
 called anything; two files that say the same name are an error, and
@@ -104,14 +127,15 @@ neither is read. On a KMIP server the object named `payments` holds
   is invalid: reported, and the previous one stays. The signature is the
   policy's last line ([its format](agility/policy-format.md#signed-policies)).
   Trusting two keys at once lets the signing key be changed.
-- **When a policy cannot be had** (the folder or the server cannot be read,
-  the policy is gone, or two objects have its name), the store keeps the
-  last valid one in force, by default, or refuses every request until it is
-  back. Either way it is reported, when it starts and when it ends: never "no
+- **When the policies cannot be had** (the folder or the server cannot be
+  read, the folder holds none, or two objects have one name), the store
+  keeps the last valid ones in force, by default, or refuses every request
+  until they are back. Either way it is reported, when it starts and when it ends: never "no
   policy" silently.
 - **What it does is reported** in the log, under the same target, and given
   to a function of the program's: a version applied, a version invalid, a
-  policy unavailable, and available again. A function that panics is
+  policy deprecated, withdrawn or kept, and the policies unavailable and
+  available again. A function that panics is
   logged, and the store goes on.
 - **To replace a policy kept in a folder**, write the new version to
   another file in the same folder, then rename it over the old one: a
@@ -123,7 +147,9 @@ neither is read. On a KMIP server the object named `payments` holds
   in force, or refuses until the next refresh if told to. On a server that
   lets two objects have one name, the store reads neither, and reports it.
 - **A guard is asked for once, then cloned.** Each request for one makes a
-  guard of its own, kept up to date while the program holds it.
+  guard of its own, kept up to date while the program holds it. The first
+  reads the whole set, and fails if a policy of it cannot be had or put in
+  force: a program does not start with part of its policies.
 - **The store's own client must not go through the store's guards**: with
   "refuse", its own requests would be refused, and the policy would never
   come back.

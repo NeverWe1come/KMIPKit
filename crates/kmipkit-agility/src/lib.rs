@@ -47,7 +47,7 @@
 //! let store = Store::builder(Source::folder("policies"))
 //!     .every(Duration::from_secs(60))
 //!     .build();
-//! let guard = store.guard("payments", Mode::Enforce)?;
+//! let guard = store.guard(Mode::Enforce)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -89,7 +89,7 @@ pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{
     Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,
-    StoreError, WhenUnavailable,
+    StoreError, StoredPolicy, WhenUnavailable,
 };
 pub use yaml::Problem;
 
@@ -175,14 +175,18 @@ pub struct Created {
 type Listener = Arc<dyn Fn(&Finding) + Send + Sync>;
 
 struct State {
+    /// The policies in force, as one ([`policy::combine`]).
     policy: Arc<Policy>,
+    /// Each of them.
+    members: Vec<Arc<Policy>>,
     mode: Mode,
     listener: Option<Listener>,
     /// Why the policy cannot be had, while requests are refused for it.
     unavailable: Option<String>,
 }
 
-/// A policy applied to the requests of the clients it is given to.
+/// Policies applied to the requests of the clients it is given to: one,
+/// or the set a [`Store`] has in force, every one of them at once.
 ///
 /// Cloning a guard gives another handle to the same one: a policy set on
 /// one is the policy of all, and of every client and pool made with its
@@ -197,7 +201,7 @@ impl std::fmt::Debug for Guard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let state = self.read();
         f.debug_struct("Guard")
-            .field("policy", &state.policy.name())
+            .field("policies", &state.policy.name())
             .field("mode", &state.mode)
             .finish_non_exhaustive()
     }
@@ -212,9 +216,15 @@ impl Guard {
 
     /// A guard of a policy shared with others, as a [`Store`] makes.
     pub(crate) fn with_shared_policy(policy: Arc<Policy>, mode: Mode) -> Guard {
+        Guard::with_set(vec![Arc::clone(&policy)], policy, mode)
+    }
+
+    /// A guard of the set `members`, whose policies as one are `combined`.
+    pub(crate) fn with_set(members: Vec<Arc<Policy>>, combined: Arc<Policy>, mode: Mode) -> Guard {
         Guard {
             state: Arc::new(RwLock::new(State {
-                policy,
+                policy: combined,
+                members,
                 mode,
                 listener: None,
                 unavailable: None,
@@ -252,22 +262,24 @@ impl Guard {
         self.write().listener = Some(Arc::new(listener));
     }
 
-    /// The policy in force.
-    pub fn policy(&self) -> Arc<Policy> {
-        Arc::clone(&self.read().policy)
+    /// The policies in force, by name; a deprecated policy is not one.
+    pub fn policies(&self) -> Vec<Arc<Policy>> {
+        self.read().members.clone()
     }
 
-    /// Puts `policy` in force, for the requests sent from now on. A guard
-    /// of a [`Store`] gets the policy from the store, which sets it again
-    /// at its next change.
+    /// Puts `policy` in force, alone, for the requests sent from now on. A
+    /// guard of a [`Store`] gets its policies from the store, which sets
+    /// them again at its next change.
     pub fn set_policy(&self, policy: Policy) {
-        self.set_shared_policy(Arc::new(policy));
+        let policy = Arc::new(policy);
+        self.set_set(vec![Arc::clone(&policy)], policy);
     }
 
-    /// Puts a policy shared with other guards in force.
-    pub(crate) fn set_shared_policy(&self, policy: Arc<Policy>) {
+    /// Puts a set shared with other guards in force.
+    pub(crate) fn set_set(&self, members: Vec<Arc<Policy>>, combined: Arc<Policy>) {
         let mut state = self.write();
-        state.policy = policy;
+        state.policy = combined;
+        state.members = members;
         state.unavailable = None;
     }
 
@@ -321,7 +333,7 @@ impl Guard {
                     .batch_items
                     .first()
                     .and_then(|item| item.operation.known()),
-                message: format!("the policy cannot be had: {why}"),
+                message: format!("the policies cannot be had: {why}"),
                 enforced: enforce,
             };
             log_finding(&finding);
@@ -329,7 +341,7 @@ impl Guard {
                 listener(&finding);
             }
             return if enforce {
-                Verdict::Refuse(format!("policy {:?}: {}", policy.name(), finding.message))
+                Verdict::Refuse(format!("policies {:?}: {}", policy.name(), finding.message))
             } else {
                 Verdict::Send
             };
@@ -339,7 +351,7 @@ impl Guard {
         let sent_filled = enforce && outcome.refused.is_empty();
         let tell = |found: &engine::Found, kind: FindingKind, enforced: bool| {
             let finding = Finding {
-                policy: policy.name().to_string(),
+                policy: found.owner.clone(),
                 rule: found.rule.clone(),
                 kind,
                 operation: found.operation,
@@ -366,9 +378,7 @@ impl Guard {
         {
             return Verdict::Refuse(format!(
                 "policy {:?}, rule {:?}: {}",
-                policy.name(),
-                refused.rule,
-                refused.message
+                refused.owner, refused.rule, refused.message
             ));
         }
         match outcome.filled {
@@ -377,14 +387,15 @@ impl Guard {
         }
     }
 
-    /// Makes the key the recipe `recipe` of the policy in force says, named
+    /// Makes the key the recipe `recipe` of the policies in force says, named
     /// `name`: a *Create* or, for a key pair, a *Create Key Pair*, with the
     /// recipe's attributes and the *Name*. For a key pair, the private key
     /// is named `name` and the public key `name` and [`PUBLIC_SUFFIX`]. The
     /// request goes through the client's hook like any other.
     ///
-    /// Fails with [`Error::Refused`] if the policy has no such recipe, and
-    /// as the request fails otherwise.
+    /// Fails with [`Error::Refused`] if no policy in force has such a
+    /// recipe (a deprecated policy is not in force), and as the request
+    /// fails otherwise.
     pub fn create_key(
         &self,
         client: &mut Client,
@@ -413,10 +424,10 @@ impl Guard {
 
     /// The request that makes a key by `recipe`, named `name`, in `version`.
     fn request(&self, recipe: &str, name: &str, version: Version) -> Result<Request, Error> {
-        let policy = self.policy();
+        let policy = Arc::clone(&self.read().policy);
         let recipe = policy.recipe(recipe).ok_or_else(|| {
             Error::Refused(format!(
-                "policy {:?} has no recipe {recipe:?}",
+                "no policy in force ({:?}) has a recipe {recipe:?}",
                 policy.name()
             ))
         })?;

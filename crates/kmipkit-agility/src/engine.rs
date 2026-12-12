@@ -253,6 +253,8 @@ fn attributes(payload: &mut [Ttlv]) -> Option<&mut Vec<Ttlv>> {
 
 /// One thing a rule did or found, as [`crate::Finding`] reports it.
 pub(crate) struct Found {
+    /// The name of the policy of the rule.
+    pub(crate) owner: String,
     pub(crate) rule: String,
     pub(crate) what: What,
     pub(crate) operation: Option<Operation>,
@@ -315,6 +317,7 @@ pub(crate) fn evaluate(
                 attributes.push(added.clone());
                 any_filled = true;
                 found.push(Found {
+                    owner: rule.owner.clone(),
                     rule: rule.id.clone(),
                     what: What::Filled,
                     operation,
@@ -334,6 +337,7 @@ pub(crate) fn evaluate(
         for rule in &rules {
             if let Some(message) = warning(rule, &view) {
                 found.push(Found {
+                    owner: rule.owner.clone(),
                     rule: rule.id.clone(),
                     what: What::Warned,
                     operation: view.operation,
@@ -342,6 +346,7 @@ pub(crate) fn evaluate(
             }
             if let Some(message) = refusal(rule, &view) {
                 refused.push(Found {
+                    owner: rule.owner.clone(),
                     rule: rule.id.clone(),
                     what: What::Refused,
                     operation: view.operation,

@@ -115,7 +115,7 @@ fn example(guard: &Guard, client: &mut Client) -> Result<(), Error> {
         }
     }
     let last = short_key(client)?;
-    println!("policy {}: made {last}", guard.policy().name());
+    println!("policy {}: made {last}", guard.policies()[0].name());
     common::retire(client, &last);
     Ok(())
 }
