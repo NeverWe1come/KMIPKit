@@ -12,9 +12,9 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.3.0` but the [profile probe](probe.md), the sixth, `0.1.0`. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Three so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`) and the third, 0.3.0 of each (the same tags with `v0.3.0`), started by themselves from their release commits, as later ones do. The probe has one, 0.1.0 (`probe-v0.1.0`), started by hand as every first one is. |
-| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0)). |
+| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), the sixth, `0.2.0`. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. |
+| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
@@ -31,8 +31,8 @@ library handles the versions *of KMIP* is another page:
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
-`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0` looks
-for the tag `bindings/go/v0.3.0`. The other crates of the workspace
+`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` looks
+for the tag `bindings/go/v0.4.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
 
@@ -60,7 +60,7 @@ Which KMIP versions a release speaks is not in its number. It is here:
 
 | Release | KMIP |
 |---|---|
-| Every package, 0.1.x to 0.3.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
+| Every package, 0.1.x to 0.4.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
 
 ## The ABI of the C library
 
@@ -249,7 +249,7 @@ GitHub releases (whose files have GitHub's attestations), not commits.
 ```sh
 gpg --import docs/release-signing-key.asc           # from a clone, or the file's raw URL
 gpg --fingerprint 29C3530694DB050589F354BCB1B080DFFD2C1A70
-gpg --verify kmipkit-0.3.0.jar.asc kmipkit-0.3.0.jar
+gpg --verify kmipkit-0.4.0.jar.asc kmipkit-0.4.0.jar
 ```
 
 `gpg --verify` says `Good signature from "KMIPKit releases"`, with the

@@ -8,8 +8,8 @@ pages, with a sidebar and search, are on the website:
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not
 in a release yet. For the pages of a release, open its tag on GitHub
-(`rust-v0.3.0`, `c-v0.3.0`, `java-v0.3.0`, `python-v0.3.0`,
-`bindings/go/v0.3.0`).
+(`rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`,
+`bindings/go/v0.4.0`).
 
 The website has the same order: **Introduction**, a guide for each language
 (with its own introduction, the **basic** tasks, a page for each

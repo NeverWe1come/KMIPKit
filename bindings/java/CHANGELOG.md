@@ -18,6 +18,8 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Fixed
 
 - Retiring an Active object over KMIP 3.0 marked it Compromised whatever the
@@ -480,7 +482,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   one, and otherwise build it with cargo; they delete the directories they
   make in the system's temporary directory.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/java-v0.3.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/java-v0.4.0...HEAD
+[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.4.0
 [0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.3.0
 [0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.1.0

@@ -9,9 +9,9 @@ and the promises that hold for every language are in
 
 | | Today |
 |---|---|
-| Version | `0.3.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
+| Version | `0.4.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
 | ABI | `1`: `KMIP_ABI_VERSION` in `kmipkit.h`, `kmip_abi_version()` in the library. |
-| Releases | 0.1.0, 0.3.0 and 0.3.0, [`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
+| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
 | Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
 | Compatibility promise | The ABI number, below. The API (names, what a function does) may still change in a 0.x MINOR release, and its changelog says how. |
 
@@ -160,15 +160,17 @@ the library it runs with.
 
 ## Upgrading from one version to another
 
-There is no migration guide. From 0.2.0 to 0.3.0 nothing was removed or
+There is no migration guide. From 0.3.0 to 0.4.0 nothing was removed or
 renamed and the ABI stayed 1, so a program built against the headers of
-0.2.0 (or 0.1.0) runs with the library of 0.3.0 as it is. What changed in
-behaviour is under *Changed* and *Fixed* in the changelog, and one change
-may need work: **the text of every error is new**, so a program that looks
-for words in it has to decide by the status and
-`kmip_error_result_reason` instead. Also, a TLS handshake that takes too
-long is `KMIP_STATUS_TIMEOUT`, where it was `KMIP_STATUS_TLS`. From one
-release to the next:
+0.3.0 (or an older one) runs with the library of 0.4.0 as it is. What
+changed in behaviour is under *Changed* and *Fixed* in the changelog, and
+two changes may need work: the `unique_identifier.text` of a
+`kmip_check_response` is null when the server denies the use, so a program
+that reads it checks it first; and retiring an Active object over KMIP 3.0
+deactivates it, where it marked it Compromised, and revokes it only if the
+reason is a compromise. The probe now stops at once when the server does
+not say its product, its version or its vendor, until they are given. From
+one release to the next:
 
 1. Write down the version you have (`kmip_library_version()`), or, for a
    build from a clone, the commit (`git rev-parse HEAD`).

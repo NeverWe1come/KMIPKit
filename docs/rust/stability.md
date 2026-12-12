@@ -10,8 +10,8 @@ is what they mean for a Rust program.
 
 | | Today |
 |---|---|
-| Version | `0.3.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
-| Releases | 0.1.0, 0.3.0 and 0.3.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
+| Version | `0.4.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
+| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
 | Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
 
@@ -146,16 +146,17 @@ failing in the middle of a build.
 
 ## Upgrading from one version to another
 
-There is no migration guide. From 0.2.0 to 0.3.0 nothing was removed or
-renamed, and what was added to a type is to one that is
-`#[non_exhaustive]`, so a program that built with 0.2.0 builds with 0.3.0
+There is no migration guide. From 0.3.0 to 0.4.0 nothing was removed or
+renamed, and one type changed: `CheckResponse::unique_identifier` is an
+`Option`, `None` when the server denies the use, so a program that reads
+it has to change. Otherwise what was added to a type is to one that is
+`#[non_exhaustive]`, so a program that built with 0.3.0 builds with 0.4.0
 as it is. What changed in behaviour is under *Changed* and *Fixed* in the
-changelog, and one change may need work: **the text of every error is
-new**, so a program that looks for words in it has to decide by
-`kind()` and the result reason instead. Also, a TLS handshake that takes
-too long is of kind `Timeout`, where it was `Tls`, and the port 0 is
-refused. From one release to the next, the changelog says what a MINOR
-changed or removed, under *Changed* and *Removed*. To move:
+changelog, and one change may need work: retiring an Active object over
+KMIP 3.0 deactivates it, where it marked it Compromised, and revokes it
+only if the reason is a compromise. From one release to the next, the
+changelog says what a MINOR changed or removed, under *Changed* and
+*Removed*. To move:
 
 1. Read the changelog's sections between the version you have and the one
    you move to. From one commit of `main` to another, read
@@ -167,7 +168,7 @@ changed or removed, under *Changed* and *Removed*. To move:
    change of behaviour, and those are the commits to read: a default, what
    is retried, what is validated.
 4. Run the program against your server before trusting it. The library is
-   tested against two real servers
+   tested against three real servers
    ([what was tested](../interop.md#servers-tested)); yours may be
    another.
 

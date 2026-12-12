@@ -49,13 +49,13 @@ All three are built the same way
 
 Each has its own version, changelog and tag (`java-vX.Y.Z`,
 `python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI; the first
-release of each was 0.1.0, the latest is 0.3.0 ([registries](../docs/releases.md#registries)):
+release of each was 0.1.0, the latest is 0.4.0 ([registries](../docs/releases.md#registries)):
 
 | Binding | Published as | The native library |
 |---|---|---|
-| Java | `io.github.kmipkit:kmipkit:0.3.0` on Maven Central | Not in the jar: an archive of the C release [`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0), or built from source |
-| Python | `kmipkit` 0.3.0 on PyPI | Inside the wheel on Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64); elsewhere pip takes the sdist, and the library is built from source |
-| Go | `github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0` | An archive of the C release, or built from source, found with pkg-config |
+| Java | `io.github.kmipkit:kmipkit:0.4.0` on Maven Central | Not in the jar: an archive of the C release [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0), or built from source |
+| Python | `kmipkit` 0.4.0 on PyPI | Inside the wheel on Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64); elsewhere pip takes the sdist, and the library is built from source |
+| Go | `github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` | An archive of the C release, or built from source, found with pkg-config |
 
 Each guide has the details: [Java](../docs/java/install.md),
 [Python](../docs/python/install.md), [Go](../docs/go/install.md).

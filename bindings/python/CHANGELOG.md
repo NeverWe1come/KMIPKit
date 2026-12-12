@@ -18,6 +18,8 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Fixed
 
 - Retiring an Active object over KMIP 3.0 marked it Compromised whatever the
@@ -490,7 +492,8 @@ Cosmian KMS 5.30.0.
 - `examples/profiles.py`: two servers, one with its profile, and one call
   with a setting of its own.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/python-v0.3.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/python-v0.4.0...HEAD
+[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/python-v0.4.0
 [0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/python-v0.3.0
 [0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/python-v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/python-v0.1.0

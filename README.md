@@ -8,7 +8,7 @@ can create, find, use and retire keys that never leave the server
 One library written in Rust, and the same library from **C**, **Java**,
 **Python** and **Go**.
 
-> **Status: version 0.3.0, the third release.**
+> **Status: version 0.4.0, the fourth release.**
 > Each package (Rust, C, Java, Python, Go) has its own version, changelog and tag, and CI builds and
 > publishes its releases ([versions and releases](docs/releases.md)). Every
 > operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested against the
@@ -39,10 +39,10 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 | Language | It needs | Install | Guide |
 |---|---|---|---|
 | Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
-| C, C++ | A C11 or C++11 compiler | A prebuilt archive of the [release `c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0) | [docs/c-abi.md](docs/c-abi.md) |
-| Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.3.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
+| C, C++ | A C11 or C++11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
+| Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
-| Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0`, and the C library | [docs/go.md](docs/go.md) |
+| Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, and the C library | [docs/go.md](docs/go.md) |
 
 Every language has every operation, setting and feature of the Rust library,
 its own guide and examples, and the same verification of a server. C, Java, Python and

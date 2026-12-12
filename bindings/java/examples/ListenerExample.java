@@ -23,7 +23,7 @@ import java.nio.file.Path;
  *
  * <pre>
  * KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem \
- *     java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.3.0.jar ListenerExample.java
+ *     java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.4.0.jar ListenerExample.java
  * </pre>
  *
  * <pre>
