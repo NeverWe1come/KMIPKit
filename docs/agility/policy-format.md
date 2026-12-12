@@ -1,0 +1,341 @@
+# The format of a policy
+
+A policy of [`kmipkit-agility`](../agility.md) is one YAML document with
+two sections: **recipes**, how each kind of key is made, and **rules**,
+what is refused, warned of, required or filled in. This page is the whole
+format, `format: 1`, with an example of every kind of rule. Two complete
+policies are in [`samples/`](samples/): [`payments.yaml`](samples/payments.yaml)
+and [`post-quantum.yaml`](samples/post-quantum.yaml).
+
+```yaml
+format: 1
+name: payments
+
+recipes:
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+
+rules:
+  - rule: no-des
+    operations: [Create, Register]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES]
+    reason: broken algorithms are not used for new keys
+```
+
+A policy is not a [server profile](../profiles/format.md): a profile says
+how to talk to one server, a policy says what cryptography is allowed and
+how keys are made. They are different files, read by different code; they
+share only the YAML.
+
+## Names are the specification's
+
+Every field, operation, object type and value is written as the KMIP
+specification writes it in its tables: `Cryptographic Algorithm`, not
+`CryptographicAlgorithm` or `cryptographic_algorithm`; `Create Key Pair`;
+`Symmetric Key`; `AES`, `3DES`, `ML-DSA-65`; `SHA-256`; the bits of a mask
+as `Encrypt`, `Wrap Key`. A name the specification does not have is a
+mistake, and the policy is not read: the message says which names the
+field has, when they are few.
+
+The names come from the same tables of KMIP 2.0, 2.1 and 3.0 the library
+is generated from, so any field of any operation of the three versions can
+be named, and a value of one version only (`ML-DSA-65` is of 3.0) is
+known.
+
+## The document
+
+| Key | Required | What it is |
+|---|---|---|
+| `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
+| `name` | yes | The policy's name: what refusals, warnings and logs say. |
+| `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
+| `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
+
+A key the format does not have is a mistake, not ignored: a misspelt
+`rule:` would otherwise be a rule silently missing.
+
+## Recipes
+
+A recipe says how one kind of key is made. A program asks for it by name
+(`create_key("payments-dek")`, [in Rust](../rust/agility.md)) and the key is
+made exactly as the recipe says: the program names no algorithm, so
+changing the algorithm is changing the policy.
+
+```yaml
+recipes:
+  # A symmetric key, made with Create.
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+      Rotate Automatic: true
+      Rotate Interval: 7776000
+
+  # A private and a public key, made with Create Key Pair.
+  document-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ML-DSA-65
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+```
+
+| Key | Required | What it is |
+|---|---|---|
+| `object_type` | yes | An *Object Type* of the specification, made with *Create* (`Symmetric Key`, `Secret Data`...), or `Key Pair`, made with *Create Key Pair*. |
+| `attributes` | no | The attributes of the object; for a key pair, of both keys (*Common Attributes*). |
+| `private_key_attributes` | no | For a `Key Pair` only: the attributes of the private key. |
+| `public_key_attributes` | no | For a `Key Pair` only: the attributes of the public key. |
+
+Each attribute is written by its name, with its value:
+
+| The attribute holds | Write | Example |
+|---|---|---|
+| a value of an enumeration | its name | `Cryptographic Algorithm: AES` |
+| bits of a mask | one name, or a list of names | `Cryptographic Usage Mask: [Encrypt, Decrypt]` |
+| a number (Integer, Long Integer, Interval) | the number | `Cryptographic Length: 256`, `Rotate Interval: 86400` |
+| a boolean | `true` or `false` | `Rotate Automatic: true` |
+| a text | the text | `Object Group: payments` |
+
+The type of each attribute is the one the library reads it with, so a value
+of the wrong type (`Cryptographic Length: long`) is a mistake. What a
+recipe cannot set:
+
+- **Name.** The program names the key when it makes it: names are unique on
+  a server, and a recipe makes many keys.
+- **Structures and dates** (*Link*, *Cryptographic Parameters*, *Activation
+  Date*...). Not in format 1.
+
+An attribute a connection's KMIP version does not have (*Rotate Automatic*
+in 2.0) fails the call that makes the key, before anything is sent.
+
+## Rules
+
+A rule says what to do with one **field** of the requests in its
+**scope**:
+
+```yaml
+rules:
+  - rule: aes-256                    # its name, unique in the policy
+    operations: [Create]             # scope: which operations
+    object_types: [Symmetric Key]    # scope: which object types
+    field: Cryptographic Length      # the field it looks at
+    allow: {at_least: 256}           # what it does: one effect
+    reason: 128-bit keys are retired # said with a refusal or a warning
+```
+
+| Key | Required | What it is |
+|---|---|---|
+| `rule` | yes | Its name: what refusals, warnings and logs say. Two rules may not share one. |
+| `field` | yes | The field it looks at, by the specification's name. |
+| one effect | yes | `allow`, `deny`, `warn`, `require` or `fill`: exactly one. |
+| `operations` | no | The operations it applies to: one, or a list. Without it, every operation. |
+| `object_types` | no | The object types it applies to: one, or a list. |
+| `names` | no | The names of the keys it applies to: one pattern or a list, where `*` stands for any text (`payments-*`). |
+| `when` | no | Other fields, each with the values one of theirs must have, for the rule to apply. |
+| `reason` | no | Why: added to what a refusal or a warning says. |
+
+### Where a field is looked for
+
+A rule looks for its field **anywhere in the request**: among the
+attributes of a *Create*, inside the *Cryptographic Parameters* of an
+*Encrypt* or a *Sign*, in the *Common Attributes* or the *Private Key
+Attributes* of a *Create Key Pair*. One rule on *Cryptographic Algorithm*
+sees the algorithm of a key being made and the algorithm a *Sign* asks
+for. Every value the request has of that field is looked at: a request
+with two is refused if either is.
+
+A rule without `operations` applies to every operation, ***Locate*
+included**: a *Locate* for DES keys has *Cryptographic Algorithm: DES* in
+it, and a rule that denies DES everywhere refuses the search too. To find
+the old keys a policy retires, give the rules that refuse them their
+`operations`.
+
+### The scope
+
+A rule applies to a request (each request of a batch, one by one) only if
+all of these hold:
+
+- its operation is one of `operations`, if given;
+- an *Object Type* in the request is one of `object_types`, if given. *Create
+  Key Pair* makes a `Private Key` and a `Public Key`;
+- a *Name* in the request matches one of `names`, if given;
+- for each field of `when`, a value of that field in the request is one of
+  those listed;
+- the field exists in the request's KMIP version. *Object Group* is not in
+  KMIP 3.0, so a rule on it does not apply to a 3.0 request: it cannot be
+  required, nor filled in, where it does not exist.
+
+**What a request does not show, a rule cannot see.** *Encrypt* names a key,
+not its algorithm or its type: a rule with `object_types`, or on
+*Cryptographic Algorithm*, does not apply to an *Encrypt* that does not
+write them, and a rule with `names` does not apply to a request with no
+*Name*. Rules about the object a request uses, at the cost of reading its
+attributes, are not in this version of the layer.
+
+```yaml
+  # Only for RSA key pairs: when limits a rule by another field.
+  - rule: rsa-3072
+    operations: [Create Key Pair, Register]
+    when:
+      Cryptographic Algorithm: RSA
+    field: Cryptographic Length
+    allow: {at_least: 3072}
+```
+
+### The effects
+
+**`allow`: every value must be one of these.** A request whose field has a
+value outside them is refused. A request without the field is not: use
+`require` for that.
+
+```yaml
+  - rule: gcm-only
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    allow: GCM
+
+  - rule: aes-256
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+
+  # A mask is allowed if every bit it sets is listed.
+  - rule: usage
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Usage Mask
+    allow: [Encrypt, Decrypt, Wrap Key, Unwrap Key]
+```
+
+**`deny`: no value may be one of these.** For a mask, a request that sets
+any of the bits listed is refused.
+
+```yaml
+  - rule: no-des
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: broken algorithms are not used for new keys
+
+  - rule: no-ecb
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: ECB
+```
+
+**`warn`: a value that is one of these is reported, and sent.** For what is
+being retired and still has to work.
+
+```yaml
+  - rule: sha1
+    field: Hashing Algorithm
+    warn: SHA-1
+    reason: being replaced by SHA-256
+```
+
+**`require: true`: the field must be in the request.**
+
+```yaml
+  - rule: named
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    require: true
+```
+
+**`fill`: if the request does not have the field, it is added**, with the
+value given, written as in a recipe. It is added to the attributes of the
+request (*Attributes*, or the *Common Attributes* of a *Create Key Pair*);
+a request without attributes gets nothing. A rule never changes a value
+the program wrote: it only adds what the program left out, and the program
+is told (in the log, and to the function it gives,
+[`on_finding`](../rust/agility.md)). A *Name* cannot be filled in: names are
+unique.
+
+```yaml
+  - rule: group
+    operations: [Create, Create Key Pair]
+    names: [payments-*]
+    field: Object Group
+    fill: payments
+
+  - rule: rotate
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Rotate Automatic
+    fill: true
+```
+
+### The values
+
+`allow`, `deny` and `warn` take values of the field's type:
+
+| The field holds | Write | Example |
+|---|---|---|
+| a value of an enumeration | one name, or a list | `deny: [DES, 3DES]` |
+| bits of a mask | one name, or a list | `allow: [Encrypt, Decrypt]` |
+| a number | one number, a list, or a range | `warn: 128`, `allow: [128, 256]`, `allow: {at_least: 256}`, `deny: {at_most: 2047}`, `allow: {at_least: 2048, at_most: 4096}` |
+| a text | one text, or a list; `*` stands for any text | `deny: [test-*]` |
+| a boolean | `true`, `false` | `allow: false` |
+
+A range takes `at_least`, `at_most` or both, and is for numbers only.
+
+### The order
+
+The rules are applied to a request in two passes:
+
+1. **What fills in**, in order: each `fill` rule in scope adds its field if
+   the request does not have it.
+2. **What allows, denies, requires and warns**, in order, on the request as
+   it will be sent (with what the first pass added). The first refusal wins:
+   the request is refused with its rule's name and message, and no rule after
+   it is looked at. A batch is one message: if any request in it is refused,
+   none is sent.
+
+A refusal says the policy, the rule, what it found and its reason:
+
+```text
+policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
+## What is checked when a policy is read
+
+A policy is checked whole before it is used, and is not read at all if
+anything is wrong; the message says the line, the column, the key and why:
+
+```text
+line 6, column 17: rules[0].deny: "Des" is not a value of Cryptographic Algorithm (its values: ...)
+```
+
+- the YAML is read strictly: anchors and aliases (`&a`, `*a`), tags (`!x`),
+  a key given twice, a second document, more than 256 KiB, a nesting deeper
+  than five levels and more than 1024 items in one list are refused. A
+  policy may come from a server, and nothing in it is trusted;
+- every key is one the format has, and every required key is there;
+- every name is one of the specification, and every value is of its field's
+  type;
+- every rule has exactly one effect, and no two rules share a name;
+- **every recipe passes the policy's own rules**: it is checked as the
+  *Create* or *Create Key Pair* it makes against every `allow` and `deny`
+  rule, and a recipe its own rules would refuse makes the policy invalid.
+  Rules with `names` are left to the request itself, since the program names
+  the key when it makes it; `require` and `fill` too, since they are about
+  what the request leaves out.
+
+## What a policy is not
+
+A policy in the client is a guard rail for the program, not a security
+boundary: a program can leave it out or turn it off, and only the server can
+enforce anything. Where the server has them, KMIP's *Set Constraints* and
+*Set Defaults* do part of this on the server
+([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md)).

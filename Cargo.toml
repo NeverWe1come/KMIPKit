@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/kmipkit",
+    "crates/kmipkit-agility",
     "crates/kmipkit-bench",
     "crates/kmipkit-ffi",
     "crates/kmipkit-probe",

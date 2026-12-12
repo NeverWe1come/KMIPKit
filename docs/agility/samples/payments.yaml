@@ -1,0 +1,66 @@
+# A policy for a payments service: how its keys are made, and what it
+# refuses. The format is docs/agility/policy-format.md.
+format: 1
+name: payments
+
+recipes:
+  # The key that encrypts card data: the program asks for
+  # "payments-dek" and names no algorithm.
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+
+  # The key that signs receipts: a private key that signs and a public key
+  # that verifies.
+  payments-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ECDSA
+      Cryptographic Length: 256
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+rules:
+  # No key is made or stored for an algorithm that is broken.
+  - rule: no-des
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: broken algorithms are not used for new keys
+
+  # Symmetric keys are 256 bits long.
+  - rule: aes-256
+    operations: [Create, Register, Derive Key]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+
+  # Encryption is authenticated.
+  - rule: no-ecb-no-cbc
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: [ECB, CBC]
+    reason: use GCM
+
+  # SHA-1 still works, and is reported.
+  - rule: sha1
+    field: Hashing Algorithm
+    warn: SHA-1
+
+  # Every key the service makes has a name.
+  - rule: named
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    require: true
+
+  # Its keys go in its group, unless the program said otherwise.
+  - rule: group
+    operations: [Create, Create Key Pair]
+    names: [payments-*]
+    field: Object Group
+    fill: payments

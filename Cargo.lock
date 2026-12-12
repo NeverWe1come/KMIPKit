@@ -225,6 +225,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-agility"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "log",
+ "openssl",
+ "saphyr-parser",
+ "tokio",
+]
+
+[[package]]
 name = "kmipkit-bench"
 version = "0.1.0"
 dependencies = [

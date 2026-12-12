@@ -206,7 +206,11 @@ fn check() -> ExitCode {
     // Each rule reports every problem it finds; the summary names the rules
     // that failed.
     let mut failed: Vec<String> = Vec::new();
-    for source in ["crates/kmipkit/src", "crates/kmipkit-probe/src"] {
+    for source in [
+        "crates/kmipkit/src",
+        "crates/kmipkit-agility/src",
+        "crates/kmipkit-probe/src",
+    ] {
         let src = root.join(source);
         match hardcoded_tags::scan_dir(&src) {
             Ok(violations) => {

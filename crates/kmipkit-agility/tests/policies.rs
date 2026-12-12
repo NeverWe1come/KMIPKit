@@ -1,0 +1,532 @@
+//! Policies read from YAML, and what they say of request messages: what is
+//! refused, warned of, required and filled in, in each mode.
+
+use std::sync::{Arc, Mutex};
+
+use kmipkit::Version;
+use kmipkit::client::Verdict;
+use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
+use kmipkit::spec::{
+    BlockCipherMode, CryptographicAlgorithm, Enumeration, ObjectType, Operation, Tag,
+};
+use kmipkit::ttlv::{Ttlv, Value};
+use kmipkit_agility::{Finding, FindingKind, Guard, Makes, Mode, Policy, PolicyError};
+
+/// The policy of the examples of `docs/agility/policy-format.md`.
+const PAYMENTS: &str = "\
+format: 1
+name: payments
+recipes:
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+  payments-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ECDSA
+      Cryptographic Length: 256
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+rules:
+  - rule: no-des
+    operations: [Create, Register]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES]
+    reason: DES is broken
+  - rule: aes-256
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+  - rule: usage
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Usage Mask
+    allow: [Encrypt, Decrypt, Wrap Key, Unwrap Key]
+  - rule: no-ecb
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: ECB
+  - rule: sha1
+    field: Hashing Algorithm
+    warn: SHA-1
+  - rule: named
+    operations: [Create, Create Key Pair]
+    field: Name
+    require: true
+  - rule: group
+    operations: [Create]
+    names: [payments-*]
+    field: Object Group
+    fill: payments
+";
+
+fn policy() -> Policy {
+    Policy::from_yaml(PAYMENTS).expect("the policy of the tests is valid")
+}
+
+fn invalid(text: &str) -> String {
+    match Policy::from_yaml(text) {
+        Err(PolicyError::Invalid(problem)) => problem.to_string(),
+        other => panic!("expected an invalid policy, got {other:?}"),
+    }
+}
+
+fn enumeration(tag: Tag, value: u32) -> Ttlv {
+    Ttlv::new(tag, Value::Enumeration(value))
+}
+
+fn name(text: &str) -> Ttlv {
+    Ttlv::structure(
+        Tag::Name,
+        vec![
+            Ttlv::new(Tag::NameValue, Value::TextString(text.into())),
+            enumeration(Tag::NameType, 1),
+        ],
+    )
+}
+
+/// A *Create* of a symmetric key with these attributes.
+fn create(attributes: Vec<Ttlv>) -> RequestBatchItem {
+    RequestBatchItem::new(
+        Operation::Create,
+        vec![
+            enumeration(Tag::ObjectType, ObjectType::SymmetricKey.value()),
+            Ttlv::structure(Tag::Attributes, attributes),
+        ],
+    )
+}
+
+fn aes(length: i32, name_text: &str) -> Vec<Ttlv> {
+    vec![
+        enumeration(
+            Tag::CryptographicAlgorithm,
+            CryptographicAlgorithm::Aes.value(),
+        ),
+        Ttlv::new(Tag::CryptographicLength, Value::Integer(length)),
+        name(name_text),
+    ]
+}
+
+fn message(items: Vec<RequestBatchItem>) -> RequestMessage {
+    RequestMessage::new(Version::V2_1, items)
+}
+
+fn refusal(verdict: Verdict) -> String {
+    match verdict {
+        Verdict::Refuse(reason) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// A guard whose findings are kept.
+fn watched(mode: Mode) -> (Guard, Arc<Mutex<Vec<Finding>>>) {
+    let guard = Guard::new(policy(), mode);
+    let findings = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&findings);
+    guard.on_finding(move |finding| kept.lock().unwrap().push(finding.clone()));
+    (guard, findings)
+}
+
+#[test]
+fn a_policy_is_read_with_its_recipes() {
+    let policy = policy();
+    assert_eq!(policy.name(), "payments");
+    let dek = policy.recipe("payments-dek").unwrap();
+    assert_eq!(dek.makes(), Makes::Object(ObjectType::SymmetricKey));
+    assert_eq!(dek.attributes().len(), 3);
+    assert_eq!(dek.attributes()[2].value, Value::Integer(4 | 8));
+    let signing = policy.recipe("payments-signing").unwrap();
+    assert_eq!(signing.makes(), Makes::KeyPair);
+    assert_eq!(signing.private_key_attributes().len(), 1);
+    assert!(policy.recipe("nothing").is_none());
+}
+
+#[test]
+fn a_request_the_policy_allows_is_sent_as_written() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let verdict = guard.decide(&message(vec![create(aes(256, "orders-1"))]));
+    assert_eq!(verdict, Verdict::Send);
+}
+
+#[test]
+fn a_denied_value_refuses_the_request_with_the_rule_and_its_reason() {
+    let (guard, findings) = watched(Mode::Enforce);
+    let mut attributes = aes(256, "orders-1");
+    attributes[0] = enumeration(
+        Tag::CryptographicAlgorithm,
+        CryptographicAlgorithm::Des.value(),
+    );
+    let reason = refusal(guard.decide(&message(vec![create(attributes)])));
+    assert_eq!(
+        reason,
+        "policy \"payments\", rule \"no-des\": Cryptographic Algorithm DES is denied: DES is broken"
+    );
+    let findings = findings.lock().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].kind, FindingKind::Refused);
+    assert_eq!(findings[0].rule, "no-des");
+    assert_eq!(findings[0].operation, Some(Operation::Create));
+    assert!(findings[0].enforced);
+}
+
+#[test]
+fn allow_takes_a_range_and_the_bits_of_a_mask() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let reason = refusal(guard.decide(&message(vec![create(aes(128, "orders-1"))])));
+    assert!(
+        reason.ends_with(
+            "rule \"aes-256\": Cryptographic Length 128 is not allowed (allowed: at least 256)"
+        ),
+        "{reason}"
+    );
+
+    let mut attributes = aes(256, "orders-1");
+    attributes.push(Ttlv::new(
+        Tag::CryptographicUsageMask,
+        Value::Integer(4 | 8 | 0x80),
+    ));
+    let reason = refusal(guard.decide(&message(vec![create(attributes)])));
+    assert!(
+        reason.contains("Cryptographic Usage Mask [Encrypt, Decrypt, MAC Generate] is not allowed"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_rule_looks_inside_the_structures_of_any_operation() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let encrypt = |mode: BlockCipherMode| {
+        message(vec![RequestBatchItem::new(
+            Operation::Encrypt,
+            vec![
+                Ttlv::new(Tag::UniqueIdentifier, Value::TextString("1".into())),
+                Ttlv::structure(
+                    Tag::CryptographicParameters,
+                    vec![enumeration(Tag::BlockCipherMode, mode.value())],
+                ),
+            ],
+        )])
+    };
+    assert_eq!(guard.decide(&encrypt(BlockCipherMode::Gcm)), Verdict::Send);
+    let reason = refusal(guard.decide(&encrypt(BlockCipherMode::Ecb)));
+    assert!(
+        reason.contains("rule \"no-ecb\": Block Cipher Mode ECB is denied"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn require_refuses_a_request_without_the_field() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let mut attributes = aes(256, "x");
+    attributes.pop();
+    let reason = refusal(guard.decide(&message(vec![create(attributes)])));
+    assert!(
+        reason.ends_with("rule \"named\": Name is required"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn fill_adds_an_omitted_field_in_the_scope_of_its_names() {
+    let (guard, findings) = watched(Mode::Enforce);
+    // Not a name the rule names: sent as written.
+    assert_eq!(
+        guard.decide(&message(vec![create(aes(256, "orders-1"))])),
+        Verdict::Send
+    );
+
+    let Verdict::Fill(filled) = guard.decide(&message(vec![create(aes(256, "payments-1"))])) else {
+        panic!("expected the request with the group filled in");
+    };
+    let Value::Structure(attributes) = &filled.batch_items[0].payload[1].value else {
+        panic!("the attributes are a structure");
+    };
+    assert_eq!(
+        attributes.last().unwrap(),
+        &Ttlv::new(Tag::ObjectGroup, Value::TextString("payments".into()))
+    );
+    let findings = findings.lock().unwrap();
+    assert_eq!(findings[0].kind, FindingKind::Filled);
+    assert_eq!(findings[0].message, "Object Group filled in: payments");
+
+    // A group the program wrote is never changed.
+    let mut attributes = aes(256, "payments-1");
+    attributes.push(Ttlv::new(
+        Tag::ObjectGroup,
+        Value::TextString("mine".into()),
+    ));
+    assert_eq!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Send
+    );
+}
+
+#[test]
+fn warn_reports_and_sends() {
+    let (guard, findings) = watched(Mode::Enforce);
+    let request = message(vec![RequestBatchItem::new(
+        Operation::Hash,
+        vec![Ttlv::structure(
+            Tag::CryptographicParameters,
+            vec![enumeration(Tag::HashingAlgorithm, 4)],
+        )],
+    )]);
+    assert_eq!(guard.decide(&request), Verdict::Send);
+    let findings = findings.lock().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].kind, FindingKind::Warned);
+    assert_eq!(
+        findings[0].message,
+        "Hashing Algorithm SHA-1 is discouraged"
+    );
+}
+
+#[test]
+fn warn_mode_sends_everything_and_reports_what_it_would_have_done() {
+    let (guard, findings) = watched(Mode::Warn);
+    let mut attributes = aes(256, "payments-1");
+    attributes[0] = enumeration(
+        Tag::CryptographicAlgorithm,
+        CryptographicAlgorithm::Des.value(),
+    );
+    assert_eq!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Send
+    );
+    let findings = findings.lock().unwrap();
+    let kinds: Vec<_> = findings.iter().map(|f| (f.kind, f.enforced)).collect();
+    assert_eq!(
+        kinds,
+        [(FindingKind::Filled, false), (FindingKind::Refused, false)]
+    );
+}
+
+#[test]
+fn off_sends_everything_and_reports_nothing() {
+    let (guard, findings) = watched(Mode::Off);
+    let mut attributes = aes(256, "payments-1");
+    attributes[0] = enumeration(
+        Tag::CryptographicAlgorithm,
+        CryptographicAlgorithm::Des.value(),
+    );
+    assert_eq!(
+        guard.decide(&message(vec![create(attributes)])),
+        Verdict::Send
+    );
+    assert!(findings.lock().unwrap().is_empty());
+    guard.set_mode(Mode::Enforce);
+    assert_eq!(guard.mode(), Mode::Enforce);
+}
+
+#[test]
+fn when_limits_a_rule_to_requests_whose_other_field_has_a_value() {
+    let policy = Policy::from_yaml(
+        "
+format: 1
+name: rsa
+rules:
+  - rule: rsa-3072
+    operations: [Create Key Pair]
+    when:
+      Cryptographic Algorithm: RSA
+    field: Cryptographic Length
+    allow: {at_least: 3072}
+",
+    )
+    .unwrap();
+    let guard = Guard::new(policy, Mode::Enforce);
+    let pair = |algorithm: CryptographicAlgorithm, length: i32| {
+        message(vec![RequestBatchItem::new(
+            Operation::CreateKeyPair,
+            vec![Ttlv::structure(
+                Tag::CommonAttributes,
+                vec![
+                    enumeration(Tag::CryptographicAlgorithm, algorithm.value()),
+                    Ttlv::new(Tag::CryptographicLength, Value::Integer(length)),
+                ],
+            )],
+        )])
+    };
+    assert_eq!(
+        guard.decide(&pair(CryptographicAlgorithm::Ecdsa, 256)),
+        Verdict::Send
+    );
+    assert_eq!(
+        guard.decide(&pair(CryptographicAlgorithm::Rsa, 4096)),
+        Verdict::Send
+    );
+    let reason = refusal(guard.decide(&pair(CryptographicAlgorithm::Rsa, 2048)));
+    assert!(
+        reason.contains("Cryptographic Length 2048 is not allowed"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_batch_is_refused_whole_by_any_of_its_items() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let reason = refusal(guard.decide(&message(vec![
+        create(aes(256, "orders-1")),
+        create(aes(128, "orders-2")),
+    ])));
+    assert!(reason.contains("aes-256"), "{reason}");
+}
+
+#[test]
+fn a_new_policy_applies_to_the_requests_sent_after_it() {
+    let guard = Guard::new(policy(), Mode::Enforce);
+    let hook = guard.hook();
+    let request = message(vec![create(aes(128, "orders-1"))]);
+    assert!(matches!(hook(&request), Verdict::Refuse(_)));
+    guard.set_policy(Policy::from_yaml("format: 1\nname: open\n").unwrap());
+    assert_eq!(hook(&request), Verdict::Send);
+    assert_eq!(guard.policy().name(), "open");
+}
+
+#[test]
+fn every_mistake_is_refused_with_where_it_is() {
+    let cases = [
+        (
+            "format: 2\nname: x\n",
+            "line 1, column 9: format: this library reads format 1, not \"2\"",
+        ),
+        ("format: 1\n", "name: required"),
+        (
+            "format: 1\nname: x\nrule: []\n",
+            "line 3, column 1: rule: the format has no such key",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Cryptographic Algoritm\n    deny: DES\n",
+            "line 5, column 12: rules[0].field: \"Cryptographic Algoritm\" is not a field of the specification",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Cryptographic Algorithm\n    deny: [DES, Des]\n",
+            "line 6, column 17: rules[0].deny: \"Des\" is not a value of Cryptographic Algorithm",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Cryptographic Algorithm\n    deny: DES\n    warn: DES\n",
+            "rules[0]: a rule says what it does with one of allow, deny, warn, require, fill; this one has deny and warn",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Cryptographic Algorithm\n",
+            "this one has none",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Name\n    deny: x\n  - rule: a\n    field: Name\n    require: true\n",
+            "rules[1]: a second rule \"a\"",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    operations: Crate\n    field: Name\n    require: true\n",
+            "\"Crate\" is not an Operation of the specification",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Cryptographic Algorithm\n    allow: {at_least: 3}\n",
+            "Cryptographic Algorithm is not a number",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Name\n    fill: x\n",
+            "a Name is unique: it cannot be filled in",
+        ),
+        (
+            "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes:\n      Cryptographic Length: long\n",
+            "recipes.k.attributes.Cryptographic Length: Cryptographic Length is not an attribute a policy can set",
+        ),
+        (
+            "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    private_key_attributes:\n      Cryptographic Length: 1\n",
+            "private_key_attributes and public_key_attributes are for a Key Pair",
+        ),
+        (
+            "format: 1\nname: &a x\n",
+            "anchors (`&name`) are not allowed",
+        ),
+        (
+            "format: 1\nname: x\nname: y\n",
+            "line 3, column 1: name: the key is given twice",
+        ),
+        (
+            "format: 1\nname: x\n---\nformat: 1\n",
+            "a policy file holds one document",
+        ),
+    ];
+    for (text, expected) in cases {
+        let problem = invalid(text);
+        assert!(
+            problem.contains(expected),
+            "{text}\n  gave: {problem}\n  expected: {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_recipe_its_own_rules_refuse_makes_the_policy_invalid() {
+    let text = PAYMENTS.replace(
+        "Cryptographic Length: 256\n      Cryptographic Usage",
+        "Cryptographic Length: 128\n      Cryptographic Usage",
+    );
+    let problem = invalid(&text);
+    assert_eq!(
+        problem,
+        "recipes.payments-dek: its own rules refuse it: Cryptographic Length 128 is not allowed (allowed: at least 256)"
+    );
+}
+
+#[test]
+fn a_policy_file_is_read_from_disk() {
+    let error = Policy::from_file("/nonexistent/policy.yaml").unwrap_err();
+    assert!(matches!(error, PolicyError::Io(_)));
+    assert!(
+        error
+            .to_string()
+            .starts_with("the policy could not be read: ")
+    );
+}
+
+#[test]
+fn the_sample_policies_of_the_documentation_are_valid() {
+    let samples =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/agility/samples");
+    let mut read = 0;
+    for entry in std::fs::read_dir(&samples).unwrap() {
+        let path = entry.unwrap().path();
+        if let Err(error) = Policy::from_file(&path) {
+            panic!("{}: {error}", path.display());
+        }
+        read += 1;
+    }
+    assert_eq!(read, 2);
+}
+
+/// Every YAML example of the reference of the format is a valid policy, or
+/// a valid part of one: the page cannot show what the library refuses.
+#[test]
+fn every_example_of_the_reference_of_the_format_is_valid() {
+    let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/agility/policy-format.md");
+    let text = std::fs::read_to_string(page).unwrap();
+    let mut blocks = 0;
+    for block in text.split("```yaml\n").skip(1) {
+        let block = block.split("```").next().unwrap();
+        let header = "format: 1\nname: example\n";
+        let whole = if block.starts_with("format:") {
+            block.to_string()
+        } else if block.starts_with("recipes:") || block.starts_with("rules:") {
+            format!("{header}{block}")
+        } else if block.trim_start().starts_with("# ") || block.starts_with("  - rule:") {
+            format!("{header}rules:\n{block}")
+        } else {
+            panic!("a block of the page this test does not know how to read:\n{block}");
+        };
+        if let Err(error) = Policy::from_yaml(&whole) {
+            panic!("{error}\n{whole}");
+        }
+        blocks += 1;
+    }
+    assert!(blocks >= 9, "{blocks} blocks");
+}

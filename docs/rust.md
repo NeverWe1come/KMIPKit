@@ -295,6 +295,7 @@ of it is needed to start.
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](rust/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.rs`](../crates/kmipkit/examples/reencrypt.rs) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](rust/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.rs`](../crates/kmipkit/examples/connect.rs) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](rust/request-hook.md) | [`request_hook.rs`](../crates/kmipkit/examples/request_hook.rs) |
+| Change algorithms without changing the program: a policy file says how each key is made and what is refused (the crate `kmipkit-agility`) | [Crypto-agility in Rust](rust/agility.md), [the format of a policy](agility/policy-format.md) | [`policy.rs`](../crates/kmipkit-agility/examples/policy.rs), [`policy_rollout.rs`](../crates/kmipkit-agility/examples/policy_rollout.rs) |
 | Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
 
 ## Reference

@@ -1,0 +1,376 @@
+//! Crypto-agility for KMIPKit: a policy, kept outside the program, says
+//! which cryptography is refused and how each kind of key is made, so that
+//! a program can change algorithms without changing its code
+//! ([decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md)).
+//!
+//! A [`Policy`] is a YAML file of KMIPKit's own format
+//! (`docs/agility/policy-format.md`) with two sections:
+//!
+//! - **recipes** say how each kind of key is made: object type, algorithm,
+//!   length, usage mask, any attribute. [`Guard::create_key`] makes the key
+//!   a recipe says, and the program names no algorithm;
+//! - **rules** say what is refused, warned of, required or filled in, on
+//!   any field of any operation, by the names of the specification.
+//!
+//! A [`Guard`] applies a policy to every request a client sends, through
+//! the client's request hook (`kmipkit::client::ClientBuilder::request_hook`):
+//!
+//! ```no_run
+//! use kmipkit::Client;
+//! use kmipkit::transport::tls::TlsConfig;
+//! use kmipkit_agility::{Guard, Mode, Policy};
+//!
+//! let policy = Policy::from_file("policies/payments.yaml")?;
+//! let guard = Guard::new(policy, Mode::Enforce);
+//! let tls = TlsConfig::new()
+//!     .ca_file("ca.pem")
+//!     .identity_files("client.pem", "client.key");
+//! let mut client = Client::builder("kms.example.com")
+//!     .tls(tls)
+//!     .request_hook(guard.hook())
+//!     .connect()?;
+//!
+//! // Made as the recipe `payments-dek` of the policy says.
+//! let key = guard.create_key(&mut client, "payments-dek", "payments-2026")?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The layer is a guard rail for the program, not a security boundary: a
+//! program can leave it out, and only the server can enforce anything.
+//! Without this crate, KMIPKit sends exactly what it sends today.
+
+mod engine;
+mod names;
+mod policy;
+mod yaml;
+
+use std::sync::{Arc, RwLock};
+
+use kmipkit::client::Verdict;
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::{Attribute, Name};
+use kmipkit::protocol::message::RequestMessage;
+use kmipkit::protocol::operations::{
+    CreateKeyPairRequest, CreateKeyPairResponse, CreateRequest, CreateResponse,
+};
+use kmipkit::spec::Operation;
+use kmipkit::ttlv::Ttlv;
+use kmipkit::{Client, Error, Version};
+
+pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
+pub use yaml::Problem;
+
+/// The target of the layer's log lines (the `log` facade): refusals and
+/// warnings at `warn`, fields filled in at `info`. It starts with
+/// `kmipkit`, so a filter on the library's own lines takes it too.
+pub const LOG_TARGET: &str = "kmipkit::agility";
+
+/// What a [`Guard`] does with what its policy says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mode {
+    /// Nothing: every request is sent as the program wrote it. For a
+    /// program that turns the layer on and off by its own configuration.
+    Off,
+    /// Every request is sent as the program wrote it, and what the policy
+    /// would have refused or filled in is reported (log and
+    /// [`Guard::on_finding`]): to try a policy before enforcing it.
+    Warn,
+    /// What the policy refuses is not sent, and fields it fills in are
+    /// added.
+    Enforce,
+}
+
+/// What a rule of the policy did or found in a request, as
+/// [`Guard::on_finding`] is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The policy's `name`.
+    pub policy: String,
+    /// The rule's `rule`.
+    pub rule: String,
+    /// What it did.
+    pub kind: FindingKind,
+    /// The operation of the request, if the library knows it.
+    pub operation: Option<Operation>,
+    /// What it found, in words: `Cryptographic Algorithm DES is denied`.
+    pub message: String,
+    /// Whether it was applied: `false` in [`Mode::Warn`] for a refusal or a
+    /// field filled in, which were only reported.
+    pub enforced: bool,
+}
+
+/// What a [`Finding`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FindingKind {
+    /// A rule (`allow`, `deny` or `require`) refuses the request.
+    Refused,
+    /// A `warn` rule found one of its values.
+    Warned,
+    /// A `fill` rule added a field the request did not have.
+    Filled,
+}
+
+/// What a [`Guard::create_key`] made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Created {
+    /// The object made; for a key pair, the private key.
+    pub unique_identifier: Identifier,
+    /// For a key pair, the public key.
+    pub public_key: Option<Identifier>,
+}
+
+type Listener = Arc<dyn Fn(&Finding) + Send + Sync>;
+
+struct State {
+    policy: Arc<Policy>,
+    mode: Mode,
+    listener: Option<Listener>,
+}
+
+/// A policy applied to the requests of the clients it is given to.
+///
+/// Cloning a guard gives another handle to the same one: a policy set on
+/// one is the policy of all, and of every client and pool made with its
+/// [`hook`](Guard::hook). A request finishes under the policy it started
+/// with.
+#[derive(Clone)]
+pub struct Guard {
+    state: Arc<RwLock<State>>,
+}
+
+impl std::fmt::Debug for Guard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = self.read();
+        f.debug_struct("Guard")
+            .field("policy", &state.policy.name())
+            .field("mode", &state.mode)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Guard {
+    /// A guard that applies `policy` as `mode` says. The mode is not
+    /// defaulted: a program that adds the layer says what it is for.
+    pub fn new(policy: Policy, mode: Mode) -> Guard {
+        Guard {
+            state: Arc::new(RwLock::new(State {
+                policy: Arc::new(policy),
+                mode,
+                listener: None,
+            })),
+        }
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, State> {
+        // A listener that panicked leaves nothing half done here.
+        self.state
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, State> {
+        self.state
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The function to give to `ClientBuilder::request_hook` (or
+    /// `Client::set_request_hook`): it applies this guard's policy, as it
+    /// is when each request is sent, to every request of the client.
+    pub fn hook(&self) -> impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static {
+        let guard = self.clone();
+        move |message| guard.decide(message)
+    }
+
+    /// Calls `listener` with everything a rule does or finds, besides the
+    /// log line ([`LOG_TARGET`]). It is called on the thread that sends the
+    /// request, before it is sent: it must be quick.
+    pub fn on_finding(&self, listener: impl Fn(&Finding) + Send + Sync + 'static) {
+        self.write().listener = Some(Arc::new(listener));
+    }
+
+    /// The policy in force.
+    pub fn policy(&self) -> Arc<Policy> {
+        Arc::clone(&self.read().policy)
+    }
+
+    /// Puts `policy` in force, for the requests sent from now on.
+    pub fn set_policy(&self, policy: Policy) {
+        self.write().policy = Arc::new(policy);
+    }
+
+    /// The mode.
+    pub fn mode(&self) -> Mode {
+        self.read().mode
+    }
+
+    /// Changes the mode, for the requests sent from now on.
+    pub fn set_mode(&self, mode: Mode) {
+        self.write().mode = mode;
+    }
+
+    /// What the policy says of `message`, as the hook answers.
+    pub fn decide(&self, message: &RequestMessage) -> Verdict {
+        let (policy, mode, listener) = {
+            let state = self.read();
+            (
+                Arc::clone(&state.policy),
+                state.mode,
+                state.listener.clone(),
+            )
+        };
+        if mode == Mode::Off {
+            return Verdict::Send;
+        }
+        let outcome = engine::evaluate(&policy, message);
+        let enforce = mode == Mode::Enforce;
+        let tell = |found: &engine::Found, kind: FindingKind, enforced: bool| {
+            let finding = Finding {
+                policy: policy.name().to_string(),
+                rule: found.rule.clone(),
+                kind,
+                operation: found.operation,
+                message: found.message.clone(),
+                enforced,
+            };
+            log_finding(&finding);
+            if let Some(listener) = &listener {
+                listener(&finding);
+            }
+        };
+        for found in &outcome.found {
+            match found.what {
+                engine::What::Warned => tell(found, FindingKind::Warned, true),
+                engine::What::Filled => tell(found, FindingKind::Filled, enforce),
+                engine::What::Refused => {}
+            }
+        }
+        if let Some(refused) = &outcome.refused {
+            tell(refused, FindingKind::Refused, enforce);
+            if enforce {
+                return Verdict::Refuse(format!(
+                    "policy {:?}, rule {:?}: {}",
+                    policy.name(),
+                    refused.rule,
+                    refused.message
+                ));
+            }
+        }
+        match outcome.filled {
+            Some(filled) if enforce => Verdict::Fill(filled),
+            _ => Verdict::Send,
+        }
+    }
+
+    /// Makes the key the recipe `recipe` of the policy in force says, named
+    /// `name`: a *Create* or, for a key pair, a *Create Key Pair*, with the
+    /// recipe's attributes and the *Name*. The request goes through the
+    /// client's hook like any other.
+    ///
+    /// Fails with [`Error::Refused`] if the policy has no such recipe, and
+    /// as the request fails otherwise.
+    pub fn create_key(
+        &self,
+        client: &mut Client,
+        recipe: &str,
+        name: &str,
+    ) -> Result<Created, Error> {
+        match self.request(recipe, name, client.version())? {
+            Request::Object(request) => Ok(Created::object(client.send(&request)?)),
+            Request::Pair(request) => Ok(Created::pair(client.send(&request)?)),
+        }
+    }
+
+    /// [`create_key`](Guard::create_key), with the asynchronous client.
+    #[cfg(feature = "tokio")]
+    pub async fn create_key_async(
+        &self,
+        client: &mut kmipkit::aio::Client,
+        recipe: &str,
+        name: &str,
+    ) -> Result<Created, Error> {
+        match self.request(recipe, name, client.version())? {
+            Request::Object(request) => Ok(Created::object(client.send(&request).await?)),
+            Request::Pair(request) => Ok(Created::pair(client.send(&request).await?)),
+        }
+    }
+
+    /// The request that makes a key by `recipe`, named `name`, in `version`.
+    fn request(&self, recipe: &str, name: &str, version: Version) -> Result<Request, Error> {
+        let policy = self.policy();
+        let recipe = policy.recipe(recipe).ok_or_else(|| {
+            Error::Refused(format!(
+                "policy {:?} has no recipe {recipe:?}",
+                policy.name()
+            ))
+        })?;
+        let attributes = |items: &[Ttlv]| -> Result<Vec<Attribute>, Error> {
+            items.iter().map(|item| attribute(item, version)).collect()
+        };
+        let mut common = attributes(recipe.attributes())?;
+        common.push(Attribute::Name(Name::new(name)));
+        Ok(match recipe.makes() {
+            Makes::Object(object_type) => Request::Object(CreateRequest {
+                object_type: object_type.into(),
+                attributes: common,
+                protection_storage_masks: None,
+            }),
+            Makes::KeyPair => {
+                let some = |items: Vec<Attribute>| (!items.is_empty()).then_some(items);
+                Request::Pair(CreateKeyPairRequest {
+                    common_attributes: Some(common),
+                    private_key_attributes: some(attributes(recipe.private_key_attributes())?),
+                    public_key_attributes: some(attributes(recipe.public_key_attributes())?),
+                    ..CreateKeyPairRequest::default()
+                })
+            }
+        })
+    }
+}
+
+/// The request a recipe makes.
+enum Request {
+    Object(CreateRequest),
+    Pair(CreateKeyPairRequest),
+}
+
+impl Created {
+    fn object(created: CreateResponse) -> Created {
+        Created {
+            unique_identifier: created.unique_identifier,
+            public_key: None,
+        }
+    }
+
+    fn pair(created: CreateKeyPairResponse) -> Created {
+        Created {
+            unique_identifier: created.private_key_unique_identifier,
+            public_key: Some(created.public_key_unique_identifier),
+        }
+    }
+}
+
+/// An attribute of a recipe as the library's type, read in the
+/// connection's version: an attribute that version does not have fails
+/// here, before anything is sent.
+fn attribute(item: &Ttlv, version: Version) -> Result<Attribute, Error> {
+    Attribute::decode(item, version).map_err(Error::InvalidRequest)
+}
+
+fn log_finding(finding: &Finding) {
+    let applied = if finding.enforced {
+        ""
+    } else {
+        " (not enforced: warn mode)"
+    };
+    let line = format!(
+        "policy {:?}, rule {:?}: {}{applied}",
+        finding.policy, finding.rule, finding.message
+    );
+    match finding.kind {
+        FindingKind::Refused | FindingKind::Warned => log::warn!(target: LOG_TARGET, "{line}"),
+        FindingKind::Filled => log::info!(target: LOG_TARGET, "{line}"),
+    }
+}

@@ -1,0 +1,40 @@
+[package]
+name = "kmipkit-agility"
+description = "Crypto-agility for KMIPKit: policies kept outside the program say which cryptography is refused and how each key is made."
+readme = "README.md"
+keywords = ["kmip", "key-management", "crypto-agility", "policy"]
+categories = ["cryptography"]
+# Its own version line (decision 0036). Not published until the pull
+# request that first releases it settles its tag and its workflow.
+version = "0.1.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kmipkit = { path = "../kmipkit", version = "0.4.0" }
+# What the layer did: refusals, warnings and fields filled in.
+log = "0.4"
+# The reader of policy files: a stream of events, read strictly.
+saphyr-parser = "0.4.1"
+
+[features]
+# `Guard::create_key_async`, for the asynchronous client of `kmipkit::aio`.
+tokio = ["kmipkit/tokio"]
+
+[dev-dependencies]
+openssl = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "guard_async"
+required-features = ["tokio"]
+
+[[example]]
+name = "policy_async"
+required-features = ["tokio"]

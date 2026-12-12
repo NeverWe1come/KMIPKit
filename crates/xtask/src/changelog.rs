@@ -30,6 +30,10 @@ const PACKAGES: &[Package] = &[
         },
     },
     Package {
+        changelog: "crates/kmipkit-agility/CHANGELOG.md",
+        ships: |path| path.starts_with("crates/kmipkit-agility/src/"),
+    },
+    Package {
         changelog: "crates/kmipkit-probe/CHANGELOG.md",
         ships: |path| path.starts_with("crates/kmipkit-probe/src/"),
     },

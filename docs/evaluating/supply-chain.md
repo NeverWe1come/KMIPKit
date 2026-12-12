@@ -173,7 +173,7 @@ cargo tree -p kmipkit-ffi -e normal,build --locked --features vendored-openssl
 
 ### What is in `Cargo.lock` and not in the library
 
-`Cargo.lock` lists 84 packages: the 7 of this workspace and 77 from
+`Cargo.lock` lists 85 packages: the 8 of this workspace and 77 from
 crates.io. More than the trees above, because it also holds:
 
 - **the repository's tooling**, `crates/xtask`: `zip`, `sha2` and what they
@@ -186,6 +186,10 @@ crates.io. More than the trees above, because it also holds:
   cleanup;
 - **what only tests and the benchmark (`crates/kmipkit-bench`) use**:
   `tokio`'s runtime and macros;
+- **the crate of crypto-agility**, `crates/kmipkit-agility`: nothing of its
+  own. It needs `log` and `saphyr-parser`, which the library already lists
+  (`saphyr-parser` behind the library's feature `profile-files`), and a
+  program that does not use it gets neither;
 - **what only other systems use**: `windows-sys`, `wasi`;
 - **what only the build with OpenSSL inside uses**: `openssl-src`
   ([above](#the-native-library-of-c-java-python-and-go)).
