@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -498,6 +498,9 @@ struct Set {
     unavailable: Option<String>,
     /// The guards; those the program no longer holds are dropped.
     guards: Vec<Guard>,
+    /// The highest serial taken of each policy, and the content of that
+    /// version, as [`StoreBuilder::remember_serials`] keeps them.
+    remembered: HashMap<String, (u64, String)>,
 }
 
 impl Set {
@@ -541,6 +544,8 @@ pub(crate) struct Shared {
     /// The keys a policy must be signed with, if any.
     trusted: Vec<TrustedKey>,
     when_unavailable: WhenUnavailable,
+    /// Where the serials are remembered, if anywhere.
+    serials: Option<PathBuf>,
     set: Mutex<Set>,
     /// Held while a source is read: one read at a time, and none with
     /// `set` held, so that a guard is never kept waiting by a slow server.
@@ -557,6 +562,45 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn sha256(text: &str) -> String {
     hex(&openssl::sha::sha256(text.as_bytes()))
+}
+
+/// The serials remembered in `path`: none if there is no such file.
+fn load_serials(path: &Path) -> Result<HashMap<String, (u64, String)>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let wrong = || format!("{}: not a file of serials", path.display());
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| wrong())?;
+    let mut serials = HashMap::new();
+    for (name, entry) in value.as_object().ok_or_else(wrong)? {
+        let serial = entry["serial"].as_u64().ok_or_else(wrong)?;
+        let content = entry["content"].as_str().ok_or_else(wrong)?;
+        serials.insert(name.clone(), (serial, content.to_string()));
+    }
+    Ok(serials)
+}
+
+/// Writes `serials` to `path` whole: to a file beside it, then renamed.
+fn save_serials(path: &Path, serials: &HashMap<String, (u64, String)>) -> std::io::Result<()> {
+    let mut names: Vec<&String> = serials.keys().collect();
+    names.sort();
+    let entries: serde_json::Map<String, serde_json::Value> = names
+        .into_iter()
+        .map(|name| {
+            let (serial, content) = &serials[name];
+            (
+                name.clone(),
+                serde_json::json!({ "serial": serial, "content": content }),
+            )
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(entries))?;
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".new");
+    std::fs::write(&temporary, text + "\n")?;
+    std::fs::rename(&temporary, path)
 }
 
 fn invalid(message: String) -> PolicyError {
@@ -582,8 +626,15 @@ impl Shared {
 
     /// The policy in `text`, given as `name`, if it can be put in the set:
     /// valid, signed if the store wants it, later than the version in
-    /// force if signed, and at peace with the other policies and the floor.
-    fn candidate(&self, set: &Set, name: &str, text: &str) -> Result<Policy, PolicyError> {
+    /// force (or than the one remembered) if signed, and at peace with the
+    /// other policies and the floor.
+    fn candidate(
+        &self,
+        set: &Set,
+        name: &str,
+        text: &str,
+        content: &str,
+    ) -> Result<Policy, PolicyError> {
         let policy = if self.trusted.is_empty() {
             Policy::from_yaml(text)?
         } else {
@@ -612,6 +663,25 @@ impl Shared {
                 ),
             }));
         }
+        // After a restart: the version remembered, or a later one.
+        if set.member(name).is_none()
+            && !self.trusted.is_empty()
+            && let Some((serial, remembered)) = set.remembered.get(name)
+            && (policy.serial() < *serial || (policy.serial() == *serial && content != remembered))
+        {
+            return Err(PolicyError::Invalid(crate::yaml::Problem {
+                line: 0,
+                column: 0,
+                key: "serial".into(),
+                message: format!(
+                    "serial {} is older than the version with serial {serial} this program took before (remembered in {})",
+                    policy.serial(),
+                    self.serials
+                        .as_ref()
+                        .map_or(String::new(), |path| path.display().to_string())
+                ),
+            }));
+        }
         if !policy.deprecated() {
             let mut members: Vec<&Policy> = set
                 .in_force
@@ -624,6 +694,28 @@ impl Shared {
             combine(&members, self.floor.as_ref()).map_err(PolicyError::Invalid)?;
         }
         Ok(policy)
+    }
+
+    /// Keeps `serial` as the highest taken of `name`, in the file, if the
+    /// store remembers serials. A file that cannot be written is logged:
+    /// the policy is in force all the same.
+    fn remember(&self, set: &mut Set, name: &str, serial: u64, content: &str) {
+        let Some(path) = &self.serials else {
+            return;
+        };
+        if self.trusted.is_empty()
+            || set
+                .remembered
+                .get(name)
+                .is_some_and(|(known, _)| *known > serial)
+        {
+            return;
+        }
+        set.remembered
+            .insert(name.to_string(), (serial, content.to_string()));
+        if let Err(error) = save_serials(path, &set.remembered) {
+            log::error!(target: LOG_TARGET, "the serials cannot be kept in {}: {error}; a restart may take an older signed version", path.display());
+        }
     }
 
     /// Puts the members in force in the guards, as one.
@@ -710,7 +802,7 @@ impl Shared {
                     set.reported.remove(name);
                     return Ok(None);
                 }
-                match self.candidate(set, name, &text) {
+                match self.candidate(set, name, &text, &content) {
                     Err(error) => {
                         if strict {
                             return Err(StoreError::Invalid(error));
@@ -725,6 +817,7 @@ impl Shared {
                             .member(name)
                             .is_some_and(|member| member.policy.deprecated());
                         let deprecated = policy.deprecated();
+                        self.remember(set, name, policy.serial(), &content);
                         let member = Member {
                             name: name.to_string(),
                             policy: Arc::new(policy),
@@ -972,6 +1065,7 @@ pub struct StoreBuilder {
     trusted: Vec<TrustedKey>,
     when_unavailable: WhenUnavailable,
     reconnect: (Duration, Duration),
+    serials: Option<PathBuf>,
 }
 
 /// The waits of [`StoreBuilder::reconnect_between`] by default: 1 second,
@@ -1019,6 +1113,18 @@ impl StoreBuilder {
         self
     }
 
+    /// With [`signed_by`](StoreBuilder::signed_by): keeps in the file at
+    /// `path` the highest serial taken of each policy, so that a program
+    /// that starts again takes no older signed version than it had (and no
+    /// other version with the same serial). The file is JSON, written whole
+    /// each time a serial rises; a missing file is a first start, and one
+    /// that cannot be read makes the first guard fail. Off by default: the
+    /// library writes no file it was not asked for.
+    pub fn remember_serials(mut self, path: impl Into<PathBuf>) -> StoreBuilder {
+        self.serials = Some(path.into());
+        self
+    }
+
     /// What to do when a policy cannot be had; [`WhenUnavailable::KeepLast`]
     /// by default.
     pub fn when_unavailable(mut self, when: WhenUnavailable) -> StoreBuilder {
@@ -1035,6 +1141,7 @@ impl StoreBuilder {
             floor: self.floor,
             trusted: self.trusted,
             when_unavailable: self.when_unavailable,
+            serials: self.serials,
             set: Mutex::new(Set::default()),
             reading: Mutex::new(()),
             listener: Mutex::new(None),
@@ -1113,6 +1220,7 @@ impl Store {
             trusted: Vec::new(),
             when_unavailable: WhenUnavailable::default(),
             reconnect: RECONNECT_BETWEEN,
+            serials: None,
         }
     }
 
@@ -1128,6 +1236,14 @@ impl Store {
         let first = !lock(&self.shared.set).read;
         let mut changes = Vec::new();
         if first {
+            if let Some(path) = &self.shared.serials {
+                if self.shared.trusted.is_empty() {
+                    log::warn!(target: LOG_TARGET, "serials are remembered only for signed policies: {} is not used", path.display());
+                } else {
+                    let remembered = load_serials(path).map_err(StoreError::Unavailable)?;
+                    lock(&self.shared.set).remembered = remembered;
+                }
+            }
             let listing = self.shared.source.fetch(&HashMap::new());
             let mut set = lock(&self.shared.set);
             let read = self.shared.update(&mut set, listing, true);

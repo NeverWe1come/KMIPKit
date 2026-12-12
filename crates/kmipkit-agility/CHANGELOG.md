@@ -38,6 +38,9 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   is withdrawn (`ChangeKind::Withdrawn`), or, with signatures, kept
   (`ChangeKind::Kept`); a file removed from a folder, or the folder
   emptied, takes nothing away.
+  `StoreBuilder::remember_serials(path)` keeps the highest serial taken
+  of each signed policy in a file, so that a restart takes no older
+  version.
   `Source::kmip(connect, names)` names the policies to read on a KMS;
   `Source::central` reads every policy the server gives, and listens once
   the first guard has read them.

@@ -408,3 +408,54 @@ fn a_tampered_signed_policy_is_not_read_the_first_time_either() {
         "{error}"
     );
 }
+
+#[test]
+fn remembered_serials_keep_an_older_version_out_after_a_restart() {
+    let (signing, trusted) = keys();
+    let folder = folder("serials");
+    let serials = folder.join("serials").join("kmipkit-serials.json");
+    std::fs::create_dir_all(serials.parent().unwrap()).unwrap();
+    let store = |trusted: &TrustedKey| {
+        Store::builder(Source::folder(&folder))
+            .signed_by(trusted.clone())
+            .remember_serials(&serials)
+            .build()
+    };
+    write(&folder, &version(&signing, 2, "[DES]"));
+    store(&trusted).guard(Mode::Enforce).unwrap();
+    let kept = std::fs::read_to_string(&serials).unwrap();
+    assert!(kept.contains("\"payments\""), "{kept}");
+    assert!(kept.contains("\"serial\": 2"), "{kept}");
+
+    // The program starts again, and finds an older version signed then.
+    write(&folder, &version(&signing, 1, "[DES]"));
+    let error = store(&trusted).guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("older than the version with serial 2"),
+        "{error}"
+    );
+    // Another version with the same serial is refused too.
+    write(&folder, &version(&signing, 2, "[DES, RC4]"));
+    store(&trusted).guard(Mode::Enforce).unwrap_err();
+    // The version it had, or a later one, is taken.
+    write(&folder, &version(&signing, 2, "[DES]"));
+    store(&trusted).guard(Mode::Enforce).unwrap();
+    write(&folder, &version(&signing, 3, "[DES]"));
+    let running = store(&trusted);
+    running.guard(Mode::Enforce).unwrap();
+    assert!(
+        std::fs::read_to_string(&serials)
+            .unwrap()
+            .contains("\"serial\": 3")
+    );
+
+    // A file of serials that cannot be read stops the first guard.
+    std::fs::write(&serials, "not json").unwrap();
+    let error = store(&trusted).guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error.to_string().contains("not a file of serials"),
+        "{error}"
+    );
+}

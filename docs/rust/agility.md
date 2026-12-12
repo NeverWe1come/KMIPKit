@@ -725,6 +725,7 @@ policies signed with its private key
 | `signing_key.sign_with(text, Some("sha384"))` | The same with another digest, by the name OpenSSL knows it by, for a key that signs a digest; `None` for one that signs the text itself. |
 | `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
 | `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given), and takes a new version only if its `serial` is higher than the one in force. |
+| `.remember_serials(path)` | With `signed_by`: keeps the highest serial taken of each policy, and the content of that version, in the JSON file at `path`, written whole (to a file beside it, then renamed) each time a serial rises. A program that starts again takes only the version it had, or a later one. A missing file is a first start; one that cannot be read makes the first guard fail with `StoreError::Unavailable`. Off by default. |
 | `policy.serial()` | The policy's `serial`, 0 if it has none. |
 
 A version changed without the private key is refused and the signed one

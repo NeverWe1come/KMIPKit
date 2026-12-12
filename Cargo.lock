@@ -232,6 +232,7 @@ dependencies = [
  "log",
  "openssl",
  "saphyr-parser",
+ "serde_json",
  "tokio",
 ]
 

@@ -240,6 +240,25 @@ started with a library of another ABI stops at once
 ([Go troubleshooting](go/troubleshooting.md#the-library-has-another-abi));
 the remedy is to build it against the library's headers.
 
+## Crypto-agility (a package of its own)
+
+The settings of [`kmipkit-agility`](agility.md), for a program that
+installs it; without it, nothing here exists. The Rust names, as in
+[the Rust page](rust/agility.md).
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| `Guard::new(policy, mode)`, `store.guard(mode)` | none: the mode is asked for (`Mode::default()` is `Off`) | Whether the policies refuse and fill in (`Enforce`), only report (`Warn`), or do nothing (`Off`). | Trying a policy before enforcing it: `Warn`. |
+| `StoreBuilder::every(interval)` | none: no thread; the program calls `refresh` | How often the store reads its source again. | Policies should come into force by themselves. |
+| `StoreBuilder::floor(policy)` | none | Rules no policy from outside can lower. | Something must never be allowed, whatever a server says. |
+| `StoreBuilder::signed_by(key)` | none: no signature asked for | Which keys a policy must be signed with. | The source of the policies is not fully trusted. |
+| `StoreBuilder::remember_serials(path)` | none: no file is written | Where the highest serial of each signed policy is kept, so that a restart takes no older version. | With signatures, on a program that restarts. |
+| `StoreBuilder::when_unavailable(when)` | `KeepLast` | What the guards do when the source cannot be read: keep the last valid policies, or refuse every request. | A program must not run on policies it cannot check. |
+| `StoreBuilder::reconnect_between(shortest, longest)` | 1 second to 5 minutes | The waits before a lost connection to a central server is opened again. | Many programs share one central server. |
+
+The settings of the central server, the program `kmipkit-agility-server`,
+are on [its page](agility/central-server.md#running-it).
+
 ## What is not a setting
 
 Not everything fixed is a decision of the client's:

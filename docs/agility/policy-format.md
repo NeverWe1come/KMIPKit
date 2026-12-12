@@ -387,9 +387,14 @@ takes a new version only if its [`serial`](#the-document) is higher than
 the serial of the version in force, so a version signed in the past, which
 an attacker who controls the folder or the server could put back, is
 refused. Raise `serial` with every version. The store remembers the serial
-in force while it runs; a program that starts again takes the signed
-version it finds, so the [local floor](../agility.md#where-policies-are-kept-the-store)
-stays the defence of what must never be allowed.
+in force while it runs. A program that starts again takes the signed
+version it finds, unless it keeps its serials in a file of its own
+(`remember_serials` in Rust): then it takes only the version it had, or a
+later one. Off by default, since the library writes no file it was not
+asked for; without it the [local floor](../agility.md#where-policies-are-kept-the-store)
+stays the defence of what must never be allowed. A deprecation is a
+version like any other: with the file, an older version cannot undo it
+after a restart either.
 
 **The key** is any key OpenSSL verifies with
 ([decision 0037](../decisions/0037-the-central-server-who-gets-what.md)):

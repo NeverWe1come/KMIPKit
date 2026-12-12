@@ -21,6 +21,8 @@ log = "0.4"
 saphyr-parser = "0.4.1"
 # The SHA-256 fingerprint of a policy; already a dependency of kmipkit.
 openssl = "0.10"
+# The file of serials a store remembers; already a dependency of kmipkit.
+serde_json = "1"
 
 [features]
 # `Guard::create_key_async`, for the asynchronous client of `kmipkit::aio`.
