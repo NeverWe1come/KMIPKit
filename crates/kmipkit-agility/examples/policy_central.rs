@@ -25,7 +25,6 @@ use std::time::Duration;
 
 use kmipkit::Error;
 use kmipkit::spec::CryptographicAlgorithm;
-use kmipkit::transport::listener::ListenerConfig;
 use kmipkit_agility::{Answer, CentralServer, Change, ChangeKind};
 
 /// The first version: the sample policy.
@@ -48,13 +47,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     // 1. The central server: its certificate, the authority the programs'
     //    certificates are signed by, and its folder. It reads the folder
     //    every second; port 0 is any free port.
-    let listener = ListenerConfig::new()
-        .identity_files(
-            central::variable("CENTRAL_CERT")?,
-            central::variable("CENTRAL_KEY")?,
-        )
-        .ca_file(central::variable("KMIP_CA")?);
-    let server = CentralServer::builder(folder, listener)
+    let server = CentralServer::builder(folder, central::listener()?)
         .address("127.0.0.1:0")
         .start()?;
     let port = server.local_addr().port();

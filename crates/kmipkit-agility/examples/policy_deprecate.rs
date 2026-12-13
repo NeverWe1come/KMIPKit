@@ -13,36 +13,21 @@
 //! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
 //! `localhost` and its key, signed by the authority of `KMIP_CA`.
 
+mod central;
 #[path = "../../kmipkit/examples/common/mod.rs"]
 mod common;
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use kmipkit::Client;
-use kmipkit::transport::listener::ListenerConfig;
-use kmipkit::transport::tls::TlsConfig;
-use kmipkit_agility::{CentralServer, Change, ChangeKind, Mode, Source, Store};
+use kmipkit_agility::{CentralServer, Change, ChangeKind};
 
 const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
 
 fn main() -> ExitCode {
-    let folder = std::env::temp_dir().join(common::unique_name("deprecate"));
-    let outcome = run(&folder);
-    let _ = std::fs::remove_dir_all(&folder);
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn variable(name: &str) -> Result<String, String> {
-    common::variable(name).ok_or_else(|| format!("{name} is not set"))
+    central::in_folder("deprecate", run)
 }
 
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -52,29 +37,12 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         folder.join("clients.yaml"),
         "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
     )?;
-    let listener = ListenerConfig::new()
-        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
-        .ca_file(variable("KMIP_CA")?);
-    let server = CentralServer::builder(folder, listener)
+    let server = CentralServer::builder(folder, central::listener()?)
         .address("127.0.0.1:0")
         .every(Duration::from_millis(200))
         .start()?;
     let port = server.local_addr().port();
-    let tls = TlsConfig::new()
-        .ca_file(variable("KMIP_CA")?)
-        .identity_files(variable("KMIP_CERT")?, variable("KMIP_KEY")?);
-    let store = Store::builder(Source::central(move || {
-        Client::builder("localhost")
-            .port(port)
-            .tls(tls.clone())
-            .connect()
-    }))
-    .build();
-    let guard = store.guard(Mode::Enforce)?;
-    let (told, changes) = mpsc::channel();
-    store.on_change(move |change| {
-        let _ = told.send(change.clone());
-    });
+    let (_store, guard, changes) = central::listen(port)?;
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let key = guard.create_key(&mut client, "payments-dek", &common::unique_name("dek"))?;
     println!(

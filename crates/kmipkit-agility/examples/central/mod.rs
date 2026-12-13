@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver};
 
 use kmipkit::Client;
+use kmipkit::transport::listener::ListenerConfig;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit_agility::{Change, Guard, Mode, Source, Store};
 
@@ -33,6 +34,15 @@ pub fn in_folder(
 /// The variable `name`, which must be set.
 pub fn variable(name: &str) -> Result<String, String> {
     common::variable(name).ok_or_else(|| format!("{name} is not set"))
+}
+
+/// The central server's certificate for `localhost` and its key
+/// (`CENTRAL_CERT`, `CENTRAL_KEY`); it asks the programs for certificates
+/// signed by the authority of `KMIP_CA`.
+pub fn listener() -> Result<ListenerConfig, String> {
+    Ok(ListenerConfig::new()
+        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
+        .ca_file(variable("KMIP_CA")?))
 }
 
 /// The program: a store of the central server on `port` of `localhost`,

@@ -20,7 +20,6 @@ use std::process::ExitCode;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use kmipkit::transport::listener::ListenerConfig;
 use kmipkit_agility::{CentralServer, Change, ChangeKind};
 
 /// The sample policy, and a second one.
@@ -65,13 +64,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     write(folder, "orders.yaml", ORDERS)?;
     assign(folder, "payments, orders", "payments")?;
 
-    let listener = ListenerConfig::new()
-        .identity_files(
-            central::variable("CENTRAL_CERT")?,
-            central::variable("CENTRAL_KEY")?,
-        )
-        .ca_file(central::variable("KMIP_CA")?);
-    let server = CentralServer::builder(folder, listener)
+    let server = CentralServer::builder(folder, central::listener()?)
         .address("127.0.0.1:0")
         .every(Duration::from_millis(200))
         .start()?;

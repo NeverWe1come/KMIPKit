@@ -4,6 +4,7 @@
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
 mod common;
+mod serving;
 
 use std::path::Path;
 use std::sync::mpsc;
@@ -12,10 +13,8 @@ use std::time::{Duration, Instant};
 use certificates::Certificates;
 use common::{folder, policy, write};
 use kmipkit::Client;
-use kmipkit::transport::listener::ListenerConfig;
-use kmipkit_agility::{
-    Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store, StoreBuilder,
-};
+use kmipkit_agility::{Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store};
+use serving::{builder, eventually, store, store_as};
 
 /// Gives every program the policies `names`, unless `clients.yaml` says
 /// otherwise already.
@@ -56,59 +55,6 @@ fn server(certificates: &Certificates, folder: &Path) -> CentralServer {
         );
     }
     builder(certificates, folder).start().unwrap()
-}
-
-/// The settings of [`server`].
-fn builder(certificates: &Certificates, folder: &Path) -> kmipkit_agility::CentralBuilder {
-    let listener = ListenerConfig::new()
-        .identity_pem(
-            certificates.server.certificate_pem(),
-            certificates.server.key_pem(),
-        )
-        .ca_pem(certificates.authority.certificate_pem());
-    CentralServer::builder(folder, listener)
-        .address("127.0.0.1:0")
-        .every(Duration::from_secs(3600))
-        .ping_every(Duration::from_millis(200))
-}
-
-/// A store of the central server `server`, as the program `client`.
-fn store(certificates: &Certificates, server: &CentralServer) -> StoreBuilder {
-    store_as(certificates, server, "client")
-}
-
-/// A store of the central server `server`, whose certificate has the
-/// Common Name `cn`.
-fn store_as(certificates: &Certificates, server: &CentralServer, cn: &str) -> StoreBuilder {
-    let config = if cn == "client" {
-        certificates.config()
-    } else {
-        let program = certificates::identity(cn, Some(&certificates.authority), None);
-        kmipkit::transport::tls::TlsConfig::new()
-            .ca_pem(certificates.authority.certificate_pem())
-            .identity_pem(program.certificate_pem(), program.key_pem())
-            .timeout(Some(Duration::from_secs(10)))
-    };
-    let port = server.local_addr().port();
-    Store::builder(Source::central(move || {
-        Client::builder("localhost")
-            .port(port)
-            .tls(config.clone())
-            .connect()
-    }))
-    .reconnect_between(Duration::from_millis(50), Duration::from_millis(200))
-}
-
-/// Waits up to 10 seconds for `ready` to give something.
-fn eventually<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
-    let start = Instant::now();
-    loop {
-        if let Some(found) = ready() {
-            return found;
-        }
-        assert!(start.elapsed() < Duration::from_secs(10), "never: {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// The answer the client that listens gave for the version `object`.
