@@ -73,7 +73,7 @@ run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 python=bindings/python-agility/.venv/bin/python
 run "python: policy.py" "$python" bindings/python-agility/examples/policy.py
 run "python: store.py" "$python" bindings/python-agility/examples/store.py
-run "python: central.py" "$python" bindings/python-agility/examples/central.py "$(central python)"
+run "python: central.py" "$python" bindings/python-agility/examples/central.py
 
 # Go.
 (cd bindings/go-agility && go build -o "$work/go/" ./examples/...) || failed+=("go: build")
