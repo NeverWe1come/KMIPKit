@@ -16,8 +16,9 @@ use kmipkit_agility::{
 };
 
 use crate::{
-    Failure, User, call, check_size, kmip_agility_error, kmip_agility_guard, kmip_agility_policy,
-    kmip_agility_trusted_key, kmip_status, mode_of, policy_at, required, str_at, text, trusted,
+    Failure, Slot, call, kmip_agility_error, kmip_agility_guard, kmip_agility_policy,
+    kmip_agility_trusted_key, kmip_status, mode_of, policy_at, required, sized, str_at, text,
+    trusted,
 };
 
 const UNAVAILABLE: kmip_status = 123;
@@ -75,13 +76,8 @@ unsafe fn connector(
     connection: *const kmip_agility_connection,
 ) -> Result<impl Fn() -> Result<Client, kmipkit::Error> + Send + Sync + 'static, Failure> {
     // SAFETY: null or the caller's structure.
-    let connection =
-        unsafe { connection.as_ref() }.ok_or_else(|| Failure::argument("connection is null"))?;
-    check_size(
-        connection.size,
-        std::mem::size_of::<kmip_agility_connection>(),
-        "connection",
-    )?;
+    let connection = unsafe { sized(connection, "connection") }?
+        .ok_or_else(|| Failure::argument("connection is null"))?;
     // SAFETY: the header's contract for each text.
     let (host, ca, certificate, key, product, product_version) = unsafe {
         (
@@ -253,6 +249,16 @@ pub struct kmip_agility_store_options {
 /// Policies kept up to date (`kmip_agility_store`).
 pub struct kmip_agility_store {
     store: Store,
+    listener: Slot<kmip_agility_change_listener>,
+}
+
+impl Drop for kmip_agility_store {
+    fn drop(&mut self) {
+        // The connection to a central server may still tell a change after
+        // the store is gone: no listener is left to call by then, and one in
+        // progress on another thread has returned.
+        self.listener.set(None, ptr::null_mut());
+    }
 }
 
 unsafe fn store_at<'a>(store: *const kmip_agility_store) -> Result<&'a Store, Failure> {
@@ -281,12 +287,7 @@ pub unsafe extern "C" fn kmip_agility_store_new(
         let source = source.ok_or_else(|| Failure::argument("source is null"))?;
         let mut builder = Store::builder(source);
         // SAFETY: null or the caller's structure.
-        if let Some(options) = unsafe { options.as_ref() } {
-            check_size(
-                options.size,
-                std::mem::size_of::<kmip_agility_store_options>(),
-                "options",
-            )?;
+        if let Some(options) = unsafe { sized(options, "options") }? {
             if options.every_ms != 0 {
                 builder = builder.every(Duration::from_millis(options.every_ms));
             }
@@ -328,7 +329,12 @@ pub unsafe extern "C" fn kmip_agility_store_new(
         }
         let store = builder.build();
         // SAFETY: checked not null.
-        unsafe { *out = Box::into_raw(Box::new(kmip_agility_store { store })) };
+        unsafe {
+            *out = Box::into_raw(Box::new(kmip_agility_store {
+                store,
+                listener: Slot::default(),
+            }))
+        };
         Ok(())
     })
 }
@@ -361,7 +367,7 @@ pub unsafe extern "C" fn kmip_agility_store_guard(
             other => Failure::new(UNAVAILABLE, other.to_string()),
         })?;
         // SAFETY: checked not null.
-        unsafe { *out = Box::into_raw(Box::new(kmip_agility_guard { guard })) };
+        unsafe { *out = kmip_agility_guard::of(guard) };
         Ok(())
     })
 }
@@ -569,18 +575,17 @@ pub unsafe extern "C" fn kmip_agility_store_on_change(
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
-        // SAFETY: the header's contract for `store`.
-        let store = unsafe { store_at(store) }?;
-        let user = User(user);
-        store.on_change(move |change: &Change| {
-            let Some(listener) = listener else {
-                return;
-            };
-            let owned = Owned::of(change);
-            let lent = owned.lent();
-            let user = &user;
-            // SAFETY: the caller's function, with its own pointer.
-            unsafe { listener(user.0, &lent) };
+        // SAFETY: null or a store of this library.
+        let held = unsafe { store.as_ref() }.ok_or_else(|| Failure::argument("store is null"))?;
+        held.listener.set(listener, user);
+        let slot = held.listener.clone();
+        held.store.on_change(move |change: &Change| {
+            slot.with(|listener, user| {
+                let owned = Owned::of(change);
+                let lent = owned.lent();
+                // SAFETY: the caller's function, with its own pointer.
+                unsafe { listener(user, &lent) };
+            });
         });
         Ok(())
     })

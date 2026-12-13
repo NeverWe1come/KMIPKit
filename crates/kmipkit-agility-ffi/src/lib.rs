@@ -24,13 +24,13 @@ pub mod store;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use kmipkit::Version;
 use kmipkit::client::Verdict;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::message::RequestMessage;
-use kmipkit::spec::Tag;
+use kmipkit::spec::{Enumeration, Tag};
 use kmipkit_agility::{
     Finding, FindingKind, Guard, KeyRequest, Mode, Policy, PolicyError, PolicyTag, SigningKey,
     TrustedKey,
@@ -499,6 +499,58 @@ pub unsafe extern "C" fn kmip_agility_trusted_key_free(key: *mut kmip_agility_tr
 /// (`kmip_agility_guard`).
 pub struct kmip_agility_guard {
     guard: Guard,
+    listener: Slot<kmip_agility_finding_listener>,
+}
+
+impl kmip_agility_guard {
+    pub(crate) fn of(guard: Guard) -> *mut kmip_agility_guard {
+        Box::into_raw(Box::new(kmip_agility_guard {
+            guard,
+            listener: Slot::default(),
+        }))
+    }
+}
+
+impl Drop for kmip_agility_guard {
+    fn drop(&mut self) {
+        // Waits for a call in progress on another thread: the caller may free
+        // its `user` once this returns.
+        self.listener.set(None, ptr::null_mut());
+    }
+}
+
+/// A listener of the caller's and its pointer. The library calls it under a
+/// read lock, and changing it takes the write lock: once a change returns,
+/// no call of the old one is left on any thread. So a listener must not
+/// change its own slot, nor free what holds it.
+pub(crate) struct Slot<F>(Arc<RwLock<Option<(F, User)>>>);
+
+impl<F> Default for Slot<F> {
+    fn default() -> Self {
+        Slot(Arc::new(RwLock::new(None)))
+    }
+}
+
+impl<F> Clone for Slot<F> {
+    fn clone(&self) -> Self {
+        Slot(Arc::clone(&self.0))
+    }
+}
+
+impl<F: Copy> Slot<Option<F>> {
+    /// Puts `listener` (null: none) with `user`, once no call is in progress.
+    pub(crate) fn set(&self, listener: Option<F>, user: *mut c_void) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) =
+            listener.map(|listener| (Some(listener), User(user)));
+    }
+
+    /// Calls `call` with the listener and its pointer, if there is one.
+    pub(crate) fn with(&self, call: impl FnOnce(F, *mut c_void)) {
+        let held = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some((Some(listener), user)) = held.as_ref() {
+            call(*listener, user.0);
+        }
+    }
 }
 
 fn mode_of(number: u32) -> Result<Mode, Failure> {
@@ -571,7 +623,7 @@ pub unsafe extern "C" fn kmip_agility_guard_new(
         let policy = unsafe { policy_at(policy) }?;
         let guard = Guard::new(Policy::clone(policy), mode_of(mode)?);
         // SAFETY: checked not null.
-        unsafe { *out = Box::into_raw(Box::new(kmip_agility_guard { guard })) };
+        unsafe { *out = kmip_agility_guard::of(guard) };
         Ok(())
     })
 }
@@ -702,7 +754,7 @@ pub type kmip_agility_finding_listener =
     Option<unsafe extern "C" fn(user: *mut c_void, finding: *const kmip_agility_finding)>;
 
 /// The pointer of the caller, sent to the thread that sends a request.
-struct User(*mut c_void);
+pub(crate) struct User(pub(crate) *mut c_void);
 // SAFETY: the header says the listener and its `user` may be called from
 // any thread that sends a request.
 unsafe impl Send for User {}
@@ -720,7 +772,8 @@ fn kind_number(kind: FindingKind) -> u32 {
 }
 
 /// Calls `listener` with every finding, on the thread that sends the
-/// request, before it is sent. Null stops it.
+/// request, before it is sent. Null stops it: once this returns, the old
+/// listener is called no more, on any thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_guard_on_finding(
     guard: *const kmip_agility_guard,
@@ -729,13 +782,24 @@ pub unsafe extern "C" fn kmip_agility_guard_on_finding(
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
-        // SAFETY: the header's contract for `guard`.
-        let guard = unsafe { guard_at(guard) }?;
-        let user = User(user);
-        guard.on_finding(move |finding: &Finding| {
-            let Some(listener) = listener else {
-                return;
-            };
+        // SAFETY: null or a guard of this library.
+        let held = unsafe { guard.as_ref() }.ok_or_else(|| Failure::argument("guard is null"))?;
+        held.listener.set(listener, user);
+        let slot = held.listener.clone();
+        held.guard.on_finding(move |finding: &Finding| {
+            slot.with(|listener, user| tell_finding(listener, user, finding));
+        });
+        Ok(())
+    })
+}
+
+fn tell_finding(
+    listener: unsafe extern "C" fn(*mut c_void, *const kmip_agility_finding),
+    user: *mut c_void,
+    finding: &Finding,
+) {
+    {
+        {
             let (policy, rule, message) = (
                 text(finding.policy.as_str()),
                 text(finding.rule.as_str()),
@@ -746,16 +810,14 @@ pub unsafe extern "C" fn kmip_agility_guard_on_finding(
                 policy: policy.as_ptr(),
                 rule: rule.as_ptr(),
                 kind: kind_number(finding.kind),
-                operation: finding.operation.map_or(0, |operation| operation as u32),
+                operation: finding.operation.map_or(0, Enumeration::value),
                 message: message.as_ptr(),
                 enforced: finding.enforced,
             };
-            let user = &user;
             // SAFETY: the caller's function, with its own pointer.
-            unsafe { listener(user.0, &lent) };
-        });
-        Ok(())
-    })
+            unsafe { listener(user, &lent) };
+        }
+    }
 }
 
 // ---- decisions ----
@@ -787,14 +849,23 @@ unsafe fn free_bytes(data: *mut u8, len: usize) {
     }
 }
 
-fn check_size(size: usize, wanted: usize, what: &str) -> Result<(), Failure> {
-    if size < wanted {
-        Err(Failure::argument(format!(
-            "{what}.size is not set: use its _INIT macro"
-        )))
-    } else {
-        Ok(())
+/// The caller's structure at `pointer`, null or one whose `size` (its first
+/// field, in every structure of the header) says it is whole. The size is
+/// read before a reference to the whole is made: one of an older, smaller
+/// layout is refused without reading past it.
+pub(crate) unsafe fn sized<'a, T>(pointer: *const T, what: &str) -> Result<Option<&'a T>, Failure> {
+    if pointer.is_null() {
+        return Ok(None);
     }
+    // SAFETY: not null, and the header's structures begin with a size_t.
+    let size = unsafe { pointer.cast::<usize>().read() };
+    if size < std::mem::size_of::<T>() {
+        return Err(Failure::argument(format!(
+            "{what}.size is not set: use its _INIT macro"
+        )));
+    }
+    // SAFETY: the caller's structure, as large as `T`.
+    Ok(unsafe { pointer.as_ref() })
 }
 
 /// What the policies say of the request message `message` (TTLV): the
@@ -810,13 +881,11 @@ pub unsafe extern "C" fn kmip_agility_guard_decide(
 ) -> kmip_status {
     call(error, || {
         required(out, "out")?;
-        // SAFETY: checked not null; the caller's structure.
+        // SAFETY: the caller's structure, checked whole before it is
+        // borrowed to be filled.
+        unsafe { sized(out.cast_const(), "out") }?;
+        // SAFETY: not null, and whole.
         let decision = unsafe { &mut *out };
-        check_size(
-            decision.size,
-            std::mem::size_of::<kmip_agility_decision>(),
-            "out",
-        )?;
         // SAFETY: the header's contract for `guard` and `message`.
         let (guard, bytes) = unsafe { (guard_at(guard)?, bytes_at(message, len, "message")?) };
         let item = kmipkit::ttlv::decode(bytes)
@@ -892,13 +961,11 @@ pub struct kmip_agility_key_request {
     pub public_key_attributes_len: usize,
 }
 
-fn encoded(attributes: &[Attribute], version: Version) -> Result<(*mut u8, usize), Failure> {
+fn encoded(attributes: &[Attribute], version: Version) -> Result<Vec<u8>, Failure> {
     // An attribute of the recipe the version does not have.
     let item = Attribute::encode_all(Tag::Attributes, attributes, version)
         .map_err(|why| Failure::new(INVALID_REQUEST, why.to_string()))?;
-    let bytes =
-        kmipkit::ttlv::encode(&item).map_err(|why| Failure::new(INTERNAL, why.to_string()))?;
-    Ok(give_bytes(bytes))
+    kmipkit::ttlv::encode(&item).map_err(|why| Failure::new(INTERNAL, why.to_string()))
 }
 
 /// The request `kmip_agility_create_key` sends: the key the recipe
@@ -916,13 +983,11 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
 ) -> kmip_status {
     call(error, || {
         required(out, "out")?;
-        // SAFETY: checked not null; the caller's structure.
+        // SAFETY: the caller's structure, checked whole before it is
+        // borrowed to be filled.
+        unsafe { sized(out.cast_const(), "out") }?;
+        // SAFETY: not null, and whole.
         let request = unsafe { &mut *out };
-        check_size(
-            request.size,
-            std::mem::size_of::<kmip_agility_key_request>(),
-            "out",
-        )?;
         // SAFETY: the header's contract for the arguments.
         let (guard, recipe, name) = unsafe {
             (
@@ -933,27 +998,27 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
         };
         let version = Version::from_parts((version >> 8) as i32, (version & 0xff) as i32)
             .ok_or_else(|| Failure::argument(format!("{version:#06x} is not a KMIP_VERSION_*")))?;
-        match guard.key_request(recipe, name, version)? {
-            KeyRequest::Object(create) => {
-                request.kind = 1;
-                request.object_type = create.object_type.value();
-                (request.attributes, request.attributes_len) =
-                    encoded(&create.attributes, version)?;
-            }
+        // Everything is encoded before anything is given: a failure leaves
+        // nothing in `out` to free.
+        let (kind, object_type, lists) = match guard.key_request(recipe, name, version)? {
+            KeyRequest::Object(create) => (
+                1,
+                create.object_type.value(),
+                [Some(encoded(&create.attributes, version)?), None, None],
+            ),
             KeyRequest::Pair(pair) => {
-                request.kind = 2;
                 let part = |attributes: &Option<Vec<Attribute>>| {
-                    encoded(attributes.as_deref().unwrap_or_default(), version)
+                    encoded(attributes.as_deref().unwrap_or_default(), version).map(Some)
                 };
-                (request.attributes, request.attributes_len) = part(&pair.common_attributes)?;
                 (
-                    request.private_key_attributes,
-                    request.private_key_attributes_len,
-                ) = part(&pair.private_key_attributes)?;
-                (
-                    request.public_key_attributes,
-                    request.public_key_attributes_len,
-                ) = part(&pair.public_key_attributes)?;
+                    2,
+                    0,
+                    [
+                        part(&pair.common_attributes)?,
+                        part(&pair.private_key_attributes)?,
+                        part(&pair.public_key_attributes)?,
+                    ],
+                )
             }
             _ => {
                 return Err(Failure::new(
@@ -961,7 +1026,20 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
                     "a kind of request this library does not know",
                 ));
             }
-        }
+        };
+        let [common, private, public] =
+            lists.map(|list| list.map_or((ptr::null_mut(), 0), give_bytes));
+        request.kind = kind;
+        request.object_type = object_type;
+        (request.attributes, request.attributes_len) = common;
+        (
+            request.private_key_attributes,
+            request.private_key_attributes_len,
+        ) = private;
+        (
+            request.public_key_attributes,
+            request.public_key_attributes_len,
+        ) = public;
         Ok(())
     })
 }

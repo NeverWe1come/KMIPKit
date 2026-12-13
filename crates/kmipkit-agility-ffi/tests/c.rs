@@ -155,15 +155,17 @@ fn run(name: &str, link: &[String]) -> Vec<String> {
 /// with its recipe.
 fn check(creates: &[String]) {
     let marks = |create: &String| create.matches("kmipkit-agility").count();
-    assert_eq!(creates.len(), 3, "{creates:#?}");
+    // Enforce: marked; Warn, twice: sent as written; by recipe: marked.
+    assert_eq!(creates.len(), 4, "{creates:#?}");
     assert_eq!(marks(&creates[0]), 1, "{}", creates[0]);
     assert!(!creates[0].contains("recipe"), "{}", creates[0]);
     assert_eq!(marks(&creates[1]), 0, "{}", creates[1]);
-    assert_eq!(marks(&creates[2]), 1, "{}", creates[2]);
+    assert_eq!(marks(&creates[2]), 0, "{}", creates[2]);
+    assert_eq!(marks(&creates[3]), 1, "{}", creates[3]);
     assert!(
-        creates[2].contains("\\\"recipe\\\":\\\"payments-dek\\\"") && creates[2].contains("orders"),
+        creates[3].contains("\\\"recipe\\\":\\\"payments-dek\\\"") && creates[3].contains("orders"),
         "{}",
-        creates[2]
+        creates[3]
     );
 }
 

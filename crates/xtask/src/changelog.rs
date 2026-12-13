@@ -34,6 +34,13 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("crates/kmipkit-agility/src/"),
     },
     Package {
+        changelog: "crates/kmipkit-agility-ffi/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("crates/kmipkit-agility-ffi/src/")
+                || path.starts_with("crates/kmipkit-agility-ffi/include/")
+        },
+    },
+    Package {
         changelog: "crates/kmipkit-probe/CHANGELOG.md",
         ships: |path| path.starts_with("crates/kmipkit-probe/src/"),
     },

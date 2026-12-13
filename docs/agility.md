@@ -231,7 +231,7 @@ version before publishing it, and accepts none over the network.
 | Language | Status | Page |
 |---|---|---|
 | Rust | Policies, recipes, rules, the guard, the store, signed policies and the central server: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
-| C | Everything the Rust crate has, the central server and its commands included: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
+| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Being built, on the C ABI | |
 | Python | Being built, on the C ABI | |
 | Go | Being built, on the C ABI | |

@@ -12,8 +12,8 @@ use kmipkit_agility::{CentralServer, SigningKey};
 
 use crate::store::optional;
 use crate::{
-    Failure, call, check_size, kmip_agility_error, kmip_agility_signing_key,
-    kmip_agility_trusted_key, kmip_status, required, str_at, text, trusted,
+    Failure, call, kmip_agility_error, kmip_agility_signing_key, kmip_agility_trusted_key,
+    kmip_status, required, sized, str_at, text, trusted,
 };
 
 /// What `kmip_agility_validate`, `_deprecate` and `_restore` could not do.
@@ -236,13 +236,8 @@ pub unsafe extern "C" fn kmip_agility_central_start(
     call(error, || {
         required(out, "out")?;
         // SAFETY: null or the caller's structure.
-        let options =
-            unsafe { options.as_ref() }.ok_or_else(|| Failure::argument("options is null"))?;
-        check_size(
-            options.size,
-            std::mem::size_of::<kmip_agility_central_options>(),
-            "options",
-        )?;
+        let options = unsafe { sized(options, "options") }?
+            .ok_or_else(|| Failure::argument("options is null"))?;
         // SAFETY: the header's contract for each field.
         let (folder, certificate, key, ca, address, clients, state, keys) = unsafe {
             (

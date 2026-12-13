@@ -12,6 +12,10 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Once `kmip_agility_guard_on_finding` or `kmip_agility_store_on_change`
+  returns, or the guard or store is freed, the old listener is called no
+  more, on any thread (the connection to a central server included): its
+  `user` may be freed.
 - The central server (`kmip_agility_central_*`): started from
   `kmip_agility_central_options`, its address, a refresh that pushes, its
   status as the JSON of `status.json`; and the commands

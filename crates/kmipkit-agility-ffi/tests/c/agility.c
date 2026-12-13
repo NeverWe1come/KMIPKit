@@ -64,6 +64,7 @@ static char *read_file(const char *name, size_t *len)
 }
 
 static int findings[5];
+static uint32_t last_operation;
 
 static void count(void *user, const kmip_agility_finding *finding)
 {
@@ -71,6 +72,7 @@ static void count(void *user, const kmip_agility_finding *finding)
     if (finding->kind < 5) {
         findings[finding->kind]++;
     }
+    last_operation = finding->operation;
 }
 
 static void policies(void)
@@ -196,11 +198,18 @@ static void guard(void)
     kmip_error_free(error);
     error = NULL;
     CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 1);
+    /* The operation's KMIP value, not its place in a list. */
+    CHECK(last_operation == KMIP_OPERATION_CREATE);
 
     /* Warn mode: sent as written, and reported. */
     CHECK(kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_WARN, NULL) == KMIP_STATUS_OK);
     CHECK(create_aes(client, 128, &error) == KMIP_STATUS_OK);
     CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 2);
+    /* Without a listener, nothing is counted. */
+    CHECK(kmip_agility_guard_on_finding(guard, NULL, NULL, NULL) == KMIP_STATUS_OK);
+    CHECK(create_aes(client, 128, &error) == KMIP_STATUS_OK);
+    CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 2);
+    CHECK(kmip_agility_guard_on_finding(guard, count, NULL, NULL) == KMIP_STATUS_OK);
     CHECK(kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_ENFORCE, NULL) == KMIP_STATUS_OK);
     CHECK(kmip_agility_guard_set_mode(guard, 9, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
 
