@@ -117,3 +117,52 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 - `Guard::create_key`, and `Guard::create_key_async` with the feature
   `tokio`: a key, or a key pair, made as a recipe says; the public key of a
   pair is named with `PUBLIC_SUFFIX` after the name given.
+
+### Fixed
+
+Found in review before the first release:
+
+- Rules no longer let a request through for want of reading its field: a
+  *Rotate Name* of KMIP 2.x is compared by its text, as a *Name* is; a
+  value of KMIP 3.0's Identifier, Reference and Name Reference types is a
+  text; a field whose type the library cannot tell takes values of one
+  type only, and no range, and a number or a boolean of it matches a text
+  written the same. The type of a field inside a structure (*Tag Length*)
+  is the one the library reads it with there. A policy named `""` is
+  refused.
+- A `fill` rule for one key of a pair fills that key's attributes in, not
+  those common to both.
+- `Guard::new` and `Guard::set_policy` do not apply a deprecated policy.
+- A store with signatures no longer takes the same text with its signature
+  taken away or forged as the version in force; with `remember_serials`,
+  a signed policy no longer given at a restart, and not deprecated, makes
+  the first guard fail (the file of serials says which were deprecated). A
+  deprecated policy no longer given is not reported kept.
+- `WhenUnavailable::Refuse` also refuses while a policy of a folder is gone,
+  cannot be read, or is said by two files, and a folder of files that
+  cannot be read no longer lifts it.
+- A *Digest* without its value no longer freezes a policy read from a KMS.
+  `Source::kmip` with no names fails instead of reading every *Opaque
+  Object*.
+- A store listening to a central server reads its set again when the
+  server first speaks on a connection: a policy withdrawn before is
+  withdrawn.
+- The mark: a request where the program wrote its own *Application
+  Specific Information* (or vendor attribute, with
+  `PolicyTag::VendorAttribute`) is sent unmarked, with a finding of the new
+  kind `FindingKind::NotMarked`, instead of being refused by the request
+  hook. A *Description* mark no longer keeps a vendor mark out.
+- The central server refuses to start with a listener that accepts anyone,
+  and a certificate without a Common Name matches no line of
+  `clients.yaml`. It starts when a published policy's file is gone or
+  wrong (the history publishes it), logs a file without a name once, sets
+  and empties the *ID Placeholder* after a *Locate* as KMIP says, refuses a
+  negative *Offset Items* or *Maximum Items*, keeps the roles on a
+  *Set Endpoint Role* of *Client*, gives back the *Client Correlation
+  Value*, and no longer panics on a clock less than a second old.
+- `validate` writes nothing; a journal line whose version the server did
+  not write is refused; `deprecate` and `restore` refuse the largest
+  serial.
+- Signatures: an RSA-PSS key bound to another digest is taken; an
+  encrypted signing key is refused without a password being asked for;
+  the `--sign-with` key is erased from memory after use.

@@ -288,3 +288,80 @@ rules:
         .unwrap_err();
     assert!(refused.to_string().contains("descriptions"), "{refused}");
 }
+
+#[test]
+fn an_attribute_the_program_wrote_where_the_mark_goes_is_left_unmarked_and_reported() {
+    use kmipkit::protocol::attributes::{ApplicationSpecificInformation, VendorAttribute};
+    use kmipkit_agility::FindingKind;
+    use std::sync::{Arc, Mutex};
+
+    let guard = Guard::new(
+        Policy::from_yaml(&policy("payments", 1)).unwrap(),
+        Mode::Enforce,
+    );
+    let findings = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&findings);
+    guard.on_finding(move |finding| kept.lock().unwrap().push(finding.clone()));
+    let (mut client, shared) = client(&guard);
+    // The hook may not add a second of a field the program wrote: the
+    // request is sent unmarked rather than refused.
+    client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+        .application_specific_information(ApplicationSpecificInformation {
+            namespace: "billing".to_string(),
+            data: Some("acct-42".to_string()),
+        })
+        .send()
+        .unwrap();
+    assert!(marks(&shared).is_empty());
+    let not_marked = |findings: &[kmipkit_agility::Finding]| {
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::NotMarked)
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let [message] = <[String; 1]>::try_from(not_marked(&findings.lock().unwrap())).unwrap();
+    assert!(
+        message.contains("its own Application Specific Information"),
+        "{message}"
+    );
+
+    guard.set_tag(PolicyTag::VendorAttribute);
+    client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+        .attribute(kmipkit::protocol::attributes::Attribute::Vendor(
+            VendorAttribute {
+                vendor_identification: "acme".to_string(),
+                attribute_name: "x-owner".to_string(),
+                attribute_value: Some(Value::TextString("billing".into())),
+            },
+        ))
+        .send()
+        .unwrap();
+    let sent = format!("{:?}", shared.0.lock().unwrap().received.last().unwrap());
+    assert!(!sent.contains("agility-policy"), "{sent}");
+    assert_eq!(not_marked(&findings.lock().unwrap()).len(), 2);
+}
+
+#[test]
+fn a_description_mark_does_not_keep_the_vendor_mark_out() {
+    let guard = Guard::new(
+        Policy::from_yaml(&policy("payments", 1)).unwrap(),
+        Mode::Enforce,
+    );
+    guard.set_tag(PolicyTag::VendorAttribute);
+    let (mut client, shared) = client(&guard);
+    let description = kmipkit_agility::Policy::from_yaml(&policy("payments", 1)).unwrap();
+    let mark = format!(
+        "{{\"policies\":[{{\"name\":\"payments\",\"version\":\"{}\",\"serial\":1}}]}}",
+        description.version()
+    );
+    client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+        .description(mark)
+        .send()
+        .unwrap();
+    let sent = format!("{:?}", shared.0.lock().unwrap().received.last().unwrap());
+    assert!(sent.contains("agility-policy"), "{sent}");
+}
