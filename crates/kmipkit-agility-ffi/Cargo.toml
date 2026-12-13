@@ -14,8 +14,13 @@ name = "kmipkit_agility_c"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-kmipkit = { path = "../kmipkit" }
+# `profile-files`: kmip_agility_profile_load_file and _text, as in the core.
+kmipkit = { path = "../kmipkit", features = ["profile-files"] }
 kmipkit-agility = { path = "../kmipkit-agility" }
+# The logger of `KMIPKIT_LOG` (src/lib.rs, `logs`).
+log = "0.4"
+# The message of a decision, wiped before it is freed.
+zeroize = "1"
 
 # The workspace forbids `unsafe`; a C ABI is made of it. Like kmipkit-ffi,
 # this crate allows it (docs/decisions/0019-the-c-abi.md).
