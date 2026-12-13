@@ -427,6 +427,7 @@ NAMES: dict[str, str] = {
     "kmip_listener_options.certificate_file": "ListenerOptions.certificate_file",
     "kmip_listener_options.certificate_pem": "ListenerOptions.certificate_pem",
     "kmip_listener_options.encoding": "ListenerOptions.encoding",
+    "kmip_listener_options.handshake_timeout_ms": "ListenerOptions.handshake_timeout_ms",
     "kmip_listener_options.https": "ListenerOptions.https",
     "kmip_listener_options.https_path": "ListenerOptions.https_path",
     "kmip_listener_options.insecure_accept_anyone": "ListenerOptions.insecure_accept_anyone",

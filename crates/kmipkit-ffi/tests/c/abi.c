@@ -30,12 +30,16 @@
 /* strdup */
 #define _POSIX_C_SOURCE 200809L
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "kmipkit.h"
 
@@ -1558,6 +1562,39 @@ static int timeouts_of(struct serving_loop *loop)
     int timeouts = loop->timeouts;
     pthread_mutex_unlock(&loop->lock);
     return timeouts;
+}
+
+/* handshake_timeout_ms bounds the whole TLS handshake: a server that
+ * connects and says nothing is dropped then, not after timeout_ms. */
+static void test_listener_handshake_timeout(void)
+{
+    kmip_listener_options listen = KMIP_LISTENER_OPTIONS_INIT;
+    listen.address = "127.0.0.1:0";
+    listen.certificate_file = env("KMIP_TEST_SERVER_CERT");
+    listen.key_file = env("KMIP_TEST_SERVER_KEY");
+    listen.ca_file = env("KMIP_TEST_CA");
+    listen.timeout_ms = 20000;
+    listen.handshake_timeout_ms = 300;
+    struct waiting_accept waiting = {0};
+    pthread_mutex_init(&waiting.lock, NULL);
+    OK(kmip_listener_bind(&listen, &waiting.listener, &error));
+    if (waiting.listener == NULL) {
+        return;
+    }
+    pthread_t thread;
+    pthread_create(&thread, NULL, accept_once, &waiting);
+    wait_until_calling(&waiting);
+    int silent = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in to = {0};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(kmip_listener_port(waiting.listener));
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    double started = seconds_now();
+    CHECK(connect(silent, (struct sockaddr *)&to, sizeof to) == 0);
+    pthread_join(thread, NULL);
+    CHECK(waiting.status != KMIP_STATUS_OK && waiting.returned - started < 5.0);
+    close(silent);
+    kmip_listener_free(waiting.listener);
 }
 
 static void test_listener_close(void)
@@ -3210,6 +3247,7 @@ int main(void)
     test_transport_and_handler();
     test_listener();
     test_listener_close();
+    test_listener_handshake_timeout();
     test_sizes();
     test_sizes_of_what_the_library_reads();
     test_async();
