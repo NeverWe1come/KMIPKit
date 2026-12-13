@@ -281,7 +281,10 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
             let folder = folder.ok_or("--folder is required")?;
             let signing = match get("--sign-with") {
                 Some(path) => {
-                    let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+                    // Erased when dropped: it is a private key.
+                    let pem = kmipkit::Secret::new(
+                        std::fs::read(path).map_err(|error| format!("{path}: {error}"))?,
+                    );
                     Some(
                         kmipkit_agility::SigningKey::from_pem(&pem)
                             .map_err(|error| format!("{path}: {error}"))?,

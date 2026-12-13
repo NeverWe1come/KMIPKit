@@ -53,7 +53,7 @@ known.
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
 | `serial` | no | A whole number, 0 if not given, raised with every new version. A store that asks for [signed policies](#signed-policies) takes a new version only if its serial is higher than the one in force. |
-| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also how the policy is found: in a folder, the file that says it, whatever the file is called; on a KMIP server, the object named so. Any text: it is never a path. |
+| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also how the policy is found: in a folder, the file that says it, whatever the file is called; on a KMIP server, the object named so. Any text but none: it is never a path. |
 | `deprecated` | no | `true` or `false` (the default). A version that says `true` takes the policy out of a [store's set](../agility.md#where-policies-are-kept-the-store): its rules no longer apply, and its recipes are gone (asking for one says the policy is deprecated). Raise `serial` with it; a later version without it restores the policy. The policy's rules and recipes may stay in the file as they were. The central server's `deprecate` and `restore` commands write these versions ([commands](central-server.md#commands)). |
 | `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
 | `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
@@ -161,8 +161,9 @@ sees the algorithm of a key being made and the algorithm a *Sign* asks
 for. Every value the request has of that field is looked at: a request
 with two is refused if either is.
 
-A *Name* is compared by its text in every version: it is a structure up to
-KMIP 2.1, whose text is its *Name Value*, and a text in 3.0. In a request
+A *Name* (and a *Rotate Name*) is compared by its text in every version:
+it is a structure up to KMIP 2.1, whose text is its *Name Value* (*Rotate
+Name Value*), and a text in 3.0. In a request
 that makes a key pair (*Create Key Pair*, *Re-key Key Pair*), a rule whose
 `object_types` names only `Private Key` or only `Public Key` looks at the
 common attributes and that key's own, not the other key's.
@@ -270,8 +271,9 @@ being retired and still has to work.
 value given, written as in a recipe. It is added only to requests that make
 an object (*Create*, *Create Key Pair*, *Register*, *Derive Key*, *Re-key*,
 *Re-key Key Pair*, *Import*), to their attributes (*Attributes*, or the
-*Common Attributes* of a key pair); a request without attributes gets
-nothing. A *Locate* has attributes too, but they are what it searches for:
+*Common Attributes* of a key pair; a rule whose `object_types` names only
+`Private Key` or only `Public Key` fills that key's own attributes in, if
+the request has them); a request without attributes gets nothing. A *Locate* has attributes too, but they are what it searches for:
 a field added there would narrow the search without the program knowing.
 A value the request's KMIP version does not have (`ML-KEM-768` is of 3.0)
 is not added to a request of another version. A rule never changes a value
@@ -308,10 +310,14 @@ unique.
 
 The type is the field's: the one the library reads the attribute with
 (`Object Group: "2019"` is a text, `Cryptographic Length: abc` is a
-mistake). For a field that is not an attribute (*Tag Length*, inside
-*Cryptographic Parameters*), the values say it, and must all be of one type.
-A range takes `at_least`, `at_most` or both, is for numbers only, and may
-not be empty.
+mistake), or, for a field inside one, the one it reads it with there
+(*Tag Length*, inside *Cryptographic Parameters*, is a number). For a
+field whose type the library cannot tell (*Application Data*, which it
+does not read alone), the values say it, and must all be of one type:
+`[4, abc]` is a mistake; a number or `true` so written also matches a
+text that is written the same. A range takes `at_least`, `at_most` or
+both, is for numbers only (not for a field whose type the library cannot
+tell), and may not be empty.
 
 ### The order
 
@@ -390,7 +396,9 @@ refused. Raise `serial` with every version. The store remembers the serial
 in force while it runs. A program that starts again takes the signed
 version it finds, unless it keeps its serials in a file of its own
 (`remember_serials` in Rust): then it takes only the version it had, or a
-later one. Off by default, since the library writes no file it was not
+later one, and a policy it applied is not dropped because its file or its
+object is gone: the source counts as unavailable until it is given again,
+unless its last version taken was a deprecation. Off by default, since the library writes no file it was not
 asked for; without it the [local floor](../agility.md#where-policies-are-kept-the-store)
 stays the defence of what must never be allowed. A deprecation is a
 version like any other: with the file, an older version cannot undo it
@@ -404,7 +412,10 @@ after a restart either.
 | Ed25519, Ed448, ML-DSA, SLH-DSA (the last two with OpenSSL 3.5 or later) | the text itself | the signature alone |
 | RSA (PKCS #1 v1.5), RSA-PSS (PSS, as its key says), ECDSA, DSA, SM2 | a digest of the text | `<digest>:` and the signature; SHA-256 unless another is named |
 
-A key that cannot verify (X25519, ML-KEM...) is refused when it is read.
+A key that cannot verify (X25519, ML-KEM...) is refused when it is read;
+an RSA-PSS key bound to another digest (SHA-384) is taken, and verifies
+signatures whose line names that digest. A signing key must not be
+encrypted: one that is is refused, and no password is asked for.
 The library signs (`SigningKey::sign`, or `sign_with` to name the digest,
 in Rust), and so does the `openssl` command line. A key pair:
 

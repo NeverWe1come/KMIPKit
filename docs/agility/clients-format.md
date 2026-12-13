@@ -51,7 +51,8 @@ A key the format does not have is a mistake, as in a policy.
   closed. Its store fails when it is first asked for a guard, and says
   why. The server logs it, and shows it among the clients, with no
   policies.
-- **A certificate without a Common Name** matches only `"*"`.
+- **A certificate without a Common Name** matches no line, not even
+  `"*"`: it is refused.
 - Names are compared as they are written: `Pay-07` is not `pay-07`.
 
 ## When it changes

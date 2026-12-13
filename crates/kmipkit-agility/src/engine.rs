@@ -42,10 +42,7 @@ impl<'a> Item<'a> {
         };
         let names = values(payload, Tag::Name)
             .into_iter()
-            .filter_map(|value| match value {
-                Value::TextString(text) => Some(text.clone()),
-                _ => None,
-            })
+            .filter_map(|value| names::text(value).map(str::to_string))
             .collect();
         Item {
             version,
@@ -85,8 +82,9 @@ pub(crate) fn makes_object(operation: Option<Operation>) -> bool {
 
 /// Every value of `tag` in `items` and in the structures inside them, but
 /// a guard's mark ([`crate::tag`]), which rules do not see. A
-/// *Name* is a structure up to KMIP 2.1, whose text is its *Name Value*,
-/// and a Text String in 3.0: either way its value is its text.
+/// *Name* (and a *Rotate Name*) is a structure up to KMIP 2.1, whose text
+/// is its *Name Value* (*Rotate Name Value*), and a Text String in 3.0:
+/// either way its value is its text.
 fn values<'a>(items: impl IntoIterator<Item = &'a Ttlv>, tag: Tag) -> Vec<&'a Value> {
     let mut found = Vec::new();
     for item in items {
@@ -95,12 +93,19 @@ fn values<'a>(items: impl IntoIterator<Item = &'a Ttlv>, tag: Tag) -> Vec<&'a Va
         }
         if item.tag.known() == Some(tag) {
             match (&item.value, tag) {
-                (Value::Structure(children), Tag::Name) => found.extend(
-                    children
-                        .iter()
-                        .filter(|child| child.tag.known() == Some(Tag::NameValue))
-                        .map(|child| &child.value),
-                ),
+                (Value::Structure(children), Tag::Name | Tag::RotateName) => {
+                    let text = if tag == Tag::Name {
+                        Tag::NameValue
+                    } else {
+                        Tag::RotateNameValue
+                    };
+                    found.extend(
+                        children
+                            .iter()
+                            .filter(|child| child.tag.known() == Some(text))
+                            .map(|child| &child.value),
+                    );
+                }
                 (value, _) => found.push(value),
             }
         }
@@ -115,17 +120,24 @@ fn values<'a>(items: impl IntoIterator<Item = &'a Ttlv>, tag: Tag) -> Vec<&'a Va
 /// makes a key pair, where a rule whose `object_types` names one key only
 /// does not look at the other key's own attributes.
 fn searched<'a>(rule: &Rule, item: &Item<'a>) -> Vec<&'a Ttlv> {
-    let private = rule.object_types.contains(&ObjectType::PrivateKey);
-    let public = rule.object_types.contains(&ObjectType::PublicKey);
-    let other = match (makes_pair(item.operation), private, public) {
-        (true, true, false) => Some(Tag::PublicKeyAttributes),
-        (true, false, true) => Some(Tag::PrivateKeyAttributes),
-        _ => None,
-    };
+    let other = one_key(rule, item.operation).map(|(_, other)| other);
     item.payload
         .iter()
         .filter(|field| other.is_none() || field.tag.known() != other)
         .collect()
+}
+
+/// In a request that makes a key pair, for a rule whose `object_types`
+/// names one key only: the structure of that key's own attributes, and of
+/// the other's.
+fn one_key(rule: &Rule, operation: Option<Operation>) -> Option<(Tag, Tag)> {
+    let private = rule.object_types.contains(&ObjectType::PrivateKey);
+    let public = rule.object_types.contains(&ObjectType::PublicKey);
+    match (makes_pair(operation), private, public) {
+        (true, true, false) => Some((Tag::PrivateKeyAttributes, Tag::PublicKeyAttributes)),
+        (true, false, true) => Some((Tag::PublicKeyAttributes, Tag::PrivateKeyAttributes)),
+        _ => None,
+    }
 }
 
 /// Whether `rule` applies to `item`. A scope the request does not show
@@ -185,14 +197,22 @@ fn among(values: &Values, value: &Value, every: bool) -> bool {
                 set & bits != 0
             }
         }
-        (Values::Numbers(numbers), value) => number(value).is_some_and(|n| numbers.contains(&n)),
+        // A number or a boolean of a field whose type the policy guessed
+        // from its values (`policy::scalar_of`) may meet a text.
+        (Values::Numbers(numbers), value) => match names::text(value) {
+            Some(text) => numbers.iter().any(|n| n.to_string() == text),
+            None => number(value).is_some_and(|n| numbers.contains(&n)),
+        },
         (Values::Range { at_least, at_most }, value) => number(value).is_some_and(|n| {
             at_least.is_none_or(|low| n >= low) && at_most.is_none_or(|high| n <= high)
         }),
-        (Values::Texts(patterns), Value::TextString(text)) => {
-            patterns.iter().any(|pattern| names::glob(pattern, text))
+        (Values::Texts(patterns), value) => {
+            names::text(value).is_some_and(|text| patterns.iter().any(|p| names::glob(p, text)))
         }
         (Values::Booleans(flags), Value::Boolean(flag)) => flags.contains(flag),
+        (Values::Booleans(flags), value) => {
+            names::text(value).is_some_and(|text| flags.iter().any(|f| f.to_string() == text))
+        }
         _ => false,
     }
 }
@@ -248,15 +268,16 @@ fn warning(rule: &Rule, item: &Item<'_>) -> Option<String> {
 /// The structure of a payload attributes are added to: *Attributes*, or
 /// *Common Attributes* in a *Create Key Pair*.
 pub(crate) fn attributes(payload: &mut [Ttlv]) -> Option<&mut Vec<Ttlv>> {
-    payload.iter_mut().find_map(|item| {
-        let tag = item.tag.known()?;
-        if tag != Tag::Attributes && tag != Tag::CommonAttributes {
-            return None;
+    structure(payload, &[Tag::Attributes, Tag::CommonAttributes])
+}
+
+/// The first structure of a payload with one of `tags`, if it has one.
+fn structure<'p>(payload: &'p mut [Ttlv], tags: &[Tag]) -> Option<&'p mut Vec<Ttlv>> {
+    payload.iter_mut().find_map(|item| match &mut item.value {
+        Value::Structure(children) if item.tag.known().is_some_and(|tag| tags.contains(&tag)) => {
+            Some(children)
         }
-        match &mut item.value {
-            Value::Structure(children) => Some(children),
-            _ => None,
-        }
+        _ => None,
     })
 }
 
@@ -317,12 +338,18 @@ pub(crate) fn evaluate(
             if !making
                 || !readable
                 || !in_scope(rule, &view)
-                || !values(view.payload, rule.field).is_empty()
+                || !values(searched(rule, &view), rule.field).is_empty()
             {
                 continue;
             }
             let operation = view.operation;
-            if let Some(attributes) = attributes(&mut item.payload) {
+            // A rule on one key of a pair fills that key's attributes in,
+            // not those common to both.
+            let target = match one_key(rule, operation) {
+                Some((own, _)) => structure(&mut item.payload, &[own]),
+                None => attributes(&mut item.payload),
+            };
+            if let Some(attributes) = target {
                 attributes.push(added.clone());
                 any_filled = true;
                 found.push(Found {
