@@ -448,6 +448,11 @@ static const char *const AGILITY_ROWS[] = {
     "Opaque Object: Last Change Date follows a change",
     "Protect Stop Date: past it, Encrypt is refused",
     "Set Constraints: a Create outside them is refused",
+    "Application Specific Information: two instances in one Create",
+    "Application Specific Information: 1024 characters of Application Data",
+    "Application Specific Information: in the common attributes of Create Key Pair",
+    "Application Specific Information: kept by Register",
+    "Application Specific Information: Re-key gives it to the new key",
     NULL,
 };
 

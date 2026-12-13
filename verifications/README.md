@@ -240,12 +240,12 @@ a run against a server shows a check that one program lacks.
 
 Two servers have been verified, with the five programs
 ([the record](../docs/interop.md#servers-tested)). Every check had the
-same outcome in the five: against Cosmian KMS on 2026-12-12, with the table
-*Crypto-agility*; against Utimaco ESKM on 2026-12-11, before that table
-existed.
+same outcome in the five: against Cosmian KMS on 2026-12-13, with the table
+*Crypto-agility* and its checks of *Application Specific Information*;
+against Utimaco ESKM on 2026-12-11, before that table existed.
 
-- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3588
-  checks, 1756 pass the standard way and 765 more only the flexible way, 437
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3618
+  checks, 1772 pass the standard way and 773 more only the flexible way, 443
   are refused, 4 are library errors, 320 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.

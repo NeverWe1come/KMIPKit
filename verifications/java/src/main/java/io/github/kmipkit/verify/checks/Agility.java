@@ -4,6 +4,8 @@ import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Batch;
 import io.github.kmipkit.BatchResults;
 import io.github.kmipkit.Client;
+import io.github.kmipkit.CreateKeyPairRequest;
+import io.github.kmipkit.CreateKeyPairResponse;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.CreateResponse;
 import io.github.kmipkit.DecryptRequest;
@@ -21,6 +23,7 @@ import io.github.kmipkit.OperationData;
 import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.Receipt;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.Data;
 import io.github.kmipkit.spec.LinkType;
 import io.github.kmipkit.spec.ObjectType;
@@ -63,6 +66,7 @@ public final class Agility {
         protection(s);
         policyObjects(s);
         enforcing(s);
+        marks(s);
     }
 
     // ---- What the checks of this file share
@@ -554,5 +558,131 @@ public final class Agility {
             return;
         }
         throw Fail.wrong("the server created an AES-128 key under a constraint of 256 bits");
+    }
+
+    // ---- Marks
+
+    /**
+     * The namespace of the marks the checks write: the one of the package
+     * kmipkit-agility, which writes in each object the policies it was made
+     * under (docs/agility.md).
+     */
+    private static final String NAMESPACE = "kmipkit-agility";
+
+    private static Item mark(String namespace, String data) {
+        return Item.structure(Tag.APPLICATION_SPECIFIC_INFORMATION, Item.text(Tag.APPLICATION_NAMESPACE, namespace),
+            Item.text(Tag.APPLICATION_DATA, data));
+    }
+
+    private static Item mark(String data) {
+        return mark(NAMESPACE, data);
+    }
+
+    /**
+     * The Application Data of each Application Specific Information of the
+     * object, of any namespace, as Get Attributes returns them.
+     */
+    private static List<String> marksOf(Session s, String id) throws Fail {
+        List<String> found = new ArrayList<>();
+        for (Item item : Kit.attributes(s, id, Tag.APPLICATION_SPECIFIC_INFORMATION)) {
+            if (item.tag() == Tag.APPLICATION_SPECIFIC_INFORMATION) {
+                String data = Kit.childText(item, Tag.APPLICATION_DATA);
+                found.add(Kit.childText(item, Tag.APPLICATION_NAMESPACE) + ": " + (data != null ? data : ""));
+            }
+        }
+        return found;
+    }
+
+    private static void hasMark(Session s, String id, String data, String which) throws Fail {
+        List<String> found = marksOf(s, id);
+        s.note(which + ": " + Operations.quoted(found));
+        Session.ensure(found.contains(NAMESPACE + ": " + data),
+            () -> which + " does not have the Application Specific Information written");
+    }
+
+    /** Create: an AES-256 key, with no Name, and these attributes besides. */
+    private static String createMarked(Session s, Item... marks) throws Fail {
+        Attributes attributes = Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE);
+        for (Item item : marks) {
+            attributes.addItem(item);
+        }
+        String id = Kit.text(s.go("Create",
+            new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
+        s.track(id);
+        return id;
+    }
+
+    /**
+     * Where the mark of the policies can go, past the one instance in a
+     * Create the table of attributes measures: what the package
+     * kmipkit-agility writes, and where a server may lose it.
+     */
+    private static void marks(Session s) {
+        s.check(AREA, "Application Specific Information: two instances in one Create", "two namespaces",
+            "Create (AES-256, two Application Specific Information); Get Attributes", Agility::twoMarks);
+        s.check(AREA, "Application Specific Information: 1024 characters of Application Data",
+            "a JSON text of 1024 characters", "Create (AES-256, Application Specific Information); Get Attributes",
+            Agility::longMark);
+        s.check(AREA, "Application Specific Information: in the common attributes of Create Key Pair", "RSA-2048",
+            "Create Key Pair (Application Specific Information in the common attributes); Get Attributes of both keys",
+            Agility::pairMark);
+        s.check(AREA, "Application Specific Information: kept by Register", "an AES-256 key",
+            "Register (Symmetric Key, Application Specific Information); Get Attributes", Agility::registeredMark);
+        s.check(AREA, "Application Specific Information: Re-key gives it to the new key", "an Active AES key with one",
+            "Create (Application Specific Information); Activate; Re-key; Get Attributes of the new key",
+            Agility::reKeyedMark);
+    }
+
+    private static void twoMarks(Session s) throws Fail {
+        String id = createMarked(s, mark("one"), mark("kmipkit-verify", "the program's"));
+        List<String> found = marksOf(s, id);
+        s.note(Operations.quoted(found));
+        Session.ensure(found.contains(NAMESPACE + ": one") && found.contains("kmipkit-verify: the program's"),
+            "the key does not have both instances");
+    }
+
+    private static void longMark(Session s) throws Fail {
+        String data = "{\"policies\":[],\"pad\":\"" + "x".repeat(1024 - 24) + "\"}";
+        String id = createMarked(s, mark(data));
+        List<String> found = marksOf(s, id);
+        Session.ensure(found.contains(NAMESPACE + ": " + data), () -> {
+            List<Integer> lengths = new ArrayList<>();
+            for (String text : found) {
+                lengths.add(text.length());
+            }
+            return "the Application Data read back is not the one written: " + lengths;
+        });
+    }
+
+    private static void pairMark(Session s) throws Fail {
+        String name = s.name();
+        Attributes common = new Attributes().addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048).addItem(mark("pair"));
+        Attributes privateAttributes = new Attributes().addName(name + "-private")
+            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN);
+        Attributes publicAttributes = new Attributes().addName(name + "-public")
+            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY);
+        CreateKeyPairResponse pair = s.go("Create Key Pair", new CreateKeyPairRequest().commonAttributes(common)
+            .privateKeyAttributes(privateAttributes).publicKeyAttributes(publicAttributes));
+        s.track(pair.publicKeyUniqueIdentifier());
+        s.track(pair.privateKeyUniqueIdentifier());
+        hasMark(s, Kit.text(pair.privateKeyUniqueIdentifier()), "pair", "the private key");
+        hasMark(s, Kit.text(pair.publicKeyUniqueIdentifier()), "pair", "the public key");
+    }
+
+    private static void registeredMark(Session s) throws Fail {
+        byte[] material = Kit.bytes(7, 32);
+        String id = Kit.register(s, Kit.symmetricKey(material, CryptographicAlgorithm.AES, 256),
+            Kit.keyAttributes(CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE).addItem(mark("registered")));
+        hasMark(s, id, "registered", "the key");
+    }
+
+    private static void reKeyedMark(Session s) throws Fail {
+        String id = createMarked(s, mark("rotated"));
+        Kit.activate(s, id);
+        String created = reKeyed(s, id, null);
+        // 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key
+        // Pair and Re-certify.
+        hasMark(s, created, "rotated", "the new key");
     }
 }

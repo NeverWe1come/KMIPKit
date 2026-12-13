@@ -13,6 +13,8 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
@@ -29,6 +31,7 @@ func checksAgility(s *session) {
 	agilityProtection(s)
 	agilityPolicyObjects(s)
 	agilityEnforcing(s)
+	agilityMarks(s)
 }
 
 // ---- What the checks of this file share ------------------------------------
@@ -661,4 +664,144 @@ func agilityEnforcing(s *session) {
 		"Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "+
 			"Create (AES-256); Set Constraints (none, or else empty)",
 		setConstraintsRefusesCreate)
+}
+
+// ---- Marks ---------------------------------------------------------------------------
+
+// agilityNamespace is the namespace of the marks the checks write: the one
+// of the package kmipkit-agility, which writes in each object the policies it
+// was made under (docs/agility.md).
+const agilityNamespace = "kmipkit-agility"
+
+// agilityMarkIn is an Application Specific Information of a namespace.
+func agilityMarkIn(namespace, data string) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
+		kmipkit.Text(kmipkit.TagApplicationNamespace, namespace),
+		kmipkit.Text(kmipkit.TagApplicationData, data))
+}
+
+// agilityMark is an Application Specific Information of agilityNamespace.
+func agilityMark(data string) *kmipkit.Item { return agilityMarkIn(agilityNamespace, data) }
+
+// agilityMarksOf is the Application Data of each Application Specific
+// Information of the object, of any namespace, as Get Attributes returns
+// them: "namespace: data".
+func (s *session) agilityMarksOf(id string) ([]string, bool) {
+	found, ok := s.attributes(id, kmipkit.TagApplicationSpecificInformation)
+	if !ok {
+		return nil, false
+	}
+	marks := []string{}
+	for _, each := range found {
+		if each.Tag != kmipkit.TagApplicationSpecificInformation {
+			continue
+		}
+		namespace, _ := childText(each, kmipkit.TagApplicationNamespace)
+		data, _ := childText(each, kmipkit.TagApplicationData)
+		marks = append(marks, namespace+": "+data)
+	}
+	return marks, true
+}
+
+// agilityHasMark checks that the object has the mark of agilityNamespace
+// with data; which names the object in the note and the failure.
+func (s *session) agilityHasMark(id, data, which string) bool {
+	found, ok := s.agilityMarksOf(id)
+	if !ok {
+		return false
+	}
+	s.note("%s: %s", which, quotedList(found))
+	return s.ensure(slices.Contains(found, agilityNamespace+": "+data),
+		"%s does not have the Application Specific Information written", which)
+}
+
+func markTwoInstances(s *session) bool {
+	id, ok := s.agilityCreate(256, "", agilityMark("one"), agilityMarkIn("kmipkit-verify", "the program's"))
+	if !ok {
+		return false
+	}
+	found, ok := s.agilityMarksOf(id)
+	if !ok {
+		return false
+	}
+	s.note("%s", quotedList(found))
+	return s.ensure(slices.Contains(found, agilityNamespace+": one") &&
+		slices.Contains(found, "kmipkit-verify: the program's"), "the key does not have both instances")
+}
+
+func markLongData(s *session) bool {
+	data := `{"policies":[],"pad":"` + strings.Repeat("x", 1024-24) + `"}`
+	id, ok := s.agilityCreate(256, "", agilityMark(data))
+	if !ok {
+		return false
+	}
+	found, ok := s.agilityMarksOf(id)
+	if !ok {
+		return false
+	}
+	lengths := make([]string, len(found))
+	for i, each := range found {
+		lengths[i] = strconv.Itoa(len(each))
+	}
+	return s.ensure(slices.Contains(found, agilityNamespace+": "+data),
+		"the Application Data read back is not the one written: [%s]", strings.Join(lengths, ", "))
+}
+
+func markKeyPair(s *session) bool {
+	name := s.newName()
+	pair := &kmipkit.CreateKeyPairResponse{}
+	if !s.send("Create Key Pair", &kmipkit.CreateKeyPairRequest{
+		CommonAttributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA)).
+			AddInteger(kmipkit.TagCryptographicLength, 2048).
+			Add(agilityMark("pair")),
+		PrivateKeyAttributes: kmipkit.NewAttributes().
+			AddName(name+"-private", 0).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskSign)),
+		PublicKeyAttributes: kmipkit.NewAttributes().
+			AddName(name+"-public", 0).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskVerify)),
+	}, pair) {
+		return false
+	}
+	s.track(pair.PublicKeyUniqueIdentifier.Text)
+	s.track(pair.PrivateKeyUniqueIdentifier.Text)
+	return s.agilityHasMark(pair.PrivateKeyUniqueIdentifier.Text, "pair", "the private key") &&
+		s.agilityHasMark(pair.PublicKeyUniqueIdentifier.Text, "pair", "the public key")
+}
+
+func markRegister(s *session) bool {
+	id, ok := s.register(kitSymmetricKey(kitBytes(7, 32), kmipkit.CryptographicAlgorithmAES, 256),
+		kitKeyAttributes(kmipkit.CryptographicAlgorithmAES, 256, cipherUsage).Add(agilityMark("registered")))
+	return ok && s.agilityHasMark(id, "registered", "the key")
+}
+
+func markReKey(s *session) bool {
+	id, ok := s.agilityCreate(256, "", agilityMark("rotated"))
+	if !ok || !s.activate(id) {
+		return false
+	}
+	replacement, ok := s.reKey(id, nil)
+	// 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair
+	// and Re-certify.
+	return ok && s.agilityHasMark(replacement, "rotated", "the new key")
+}
+
+// agilityMarks: where the mark of the policies can go, past the one instance
+// in a Create the table of attributes measures: what the package
+// kmipkit-agility writes, and where a server may lose it.
+func agilityMarks(s *session) {
+	s.check(areaAgility, "Application Specific Information: two instances in one Create", "two namespaces",
+		"Create (AES-256, two Application Specific Information); Get Attributes", markTwoInstances)
+	s.check(areaAgility, "Application Specific Information: 1024 characters of Application Data",
+		"a JSON text of 1024 characters",
+		"Create (AES-256, Application Specific Information); Get Attributes", markLongData)
+	s.check(areaAgility, "Application Specific Information: in the common attributes of Create Key Pair", "RSA-2048",
+		"Create Key Pair (Application Specific Information in the common attributes); Get Attributes of both keys",
+		markKeyPair)
+	s.check(areaAgility, "Application Specific Information: kept by Register", "an AES-256 key",
+		"Register (Symmetric Key, Application Specific Information); Get Attributes", markRegister)
+	s.check(areaAgility, "Application Specific Information: Re-key gives it to the new key",
+		"an Active AES key with one",
+		"Create (Application Specific Information); Activate; Re-key; Get Attributes of the new key", markReKey)
 }

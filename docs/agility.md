@@ -101,7 +101,7 @@ the same versions.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, read back, and found by *Locate* (2026-12-13, with the guard). |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Where policies are kept: the store

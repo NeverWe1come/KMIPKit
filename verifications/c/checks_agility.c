@@ -855,6 +855,211 @@ static void enforcing(session *s)
           create_outside_constraints, NULL);
 }
 
+/* ---- Marks ------------------------------------------------------------------------------ */
+
+/* The namespace of the marks the checks write: the one of the package
+ * kmipkit-agility, which writes in each object the policies it was made
+ * under (docs/agility.md). */
+static const char NAMESPACE[] = "kmipkit-agility";
+
+static kmip_item *make_information(const char *namespace_, const char *data)
+{
+    kmip_item *information = kmip_item_structure(KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION);
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_NAMESPACE, namespace_));
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_DATA, data));
+    return information;
+}
+
+static kmip_item *make_mark(const char *data)
+{
+    return make_information(NAMESPACE, data);
+}
+
+/* The Application Data of each Application Specific Information of the
+ * object, of any namespace, as Get Attributes returns them: "namespace:
+ * data", in a names list. */
+static bool marks_of(session *s, const char *id, names *out)
+{
+    item_array found;
+    if (!kit_attributes(s, id, &(uint32_t){KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION}, 1,
+                        &found)) {
+        return false;
+    }
+    out->items = keep_new(s, (found.count + 1) * sizeof *out->items);
+    out->count = 0;
+    for (size_t i = 0; i < found.count; i++) {
+        const kmip_item *information = found.items[i];
+        if (kmip_item_tag(information) != KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION) {
+            continue;
+        }
+        const char *namespace_ = child_text(s, information, KMIP_TAG_APPLICATION_NAMESPACE);
+        const char *data = child_text(s, information, KMIP_TAG_APPLICATION_DATA);
+        out->items[out->count++] = keep_format(s, "%s: %s", namespace_ != NULL ? namespace_ : "",
+                                               data != NULL ? data : "");
+    }
+    return true;
+}
+
+static bool has_mark(session *s, const char *id, const char *data, const char *which)
+{
+    names found;
+    if (!marks_of(s, id, &found)) {
+        return false;
+    }
+    note(s, "%s: %s", which, names_line(s, &found));
+    return ensure(s, names_contain(&found, keep_format(s, "%s: %s", NAMESPACE, data)),
+                  "%s does not have the Application Specific Information written", which);
+}
+
+static bool two_instances(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    kmip_attributes_add_item(attributes, make_mark("one"));
+    kmip_attributes_add_item(attributes, make_information("kmipkit-verify", "the program's"));
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+    if (!GO(s, "Create", kmip_create, &request, &created)) {
+        return false;
+    }
+    const char *id = created.unique_identifier.text;
+    track(s, id);
+    names found;
+    if (!marks_of(s, id, &found)) {
+        return false;
+    }
+    note(s, "%s", names_line(s, &found));
+    return ensure(s,
+                  names_contain(&found, keep_format(s, "%s: one", NAMESPACE)) &&
+                      names_contain(&found, "kmipkit-verify: the program's"),
+                  "the key does not have both instances");
+}
+
+static bool long_data(session *s, const void *argument)
+{
+    (void)argument;
+    text data = {0};
+    text_add(&data, "{\"policies\":[],\"pad\":\"");
+    for (int i = 0; i < 1024 - 24; i++) {
+        text_add(&data, "x");
+    }
+    text_add(&data, "\"}");
+    const char *written = keep_memory(s, data.data);
+    const char *id = NULL;
+    names found;
+    if (!create_aes(s, 256, NULL, make_mark(written), &id) || !marks_of(s, id, &found)) {
+        return false;
+    }
+    if (names_contain(&found, keep_format(s, "%s: %s", NAMESPACE, written))) {
+        return true;
+    }
+    text lengths = {0};
+    text_add(&lengths, "[");
+    for (size_t i = 0; i < found.count; i++) {
+        text_addf(&lengths, "%s%zu", i > 0 ? ", " : "", strlen(found.items[i]));
+    }
+    text_add(&lengths, "]");
+    return fail_wrong(s, "the Application Data read back is not the one written: %s",
+                      (const char *)keep_memory(s, lengths.data));
+}
+
+static bool in_key_pair(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    kmip_attributes *common = keep_attributes(s);
+    kmip_attributes_add_enumeration(common, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA);
+    kmip_attributes_add_integer(common, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 2048);
+    kmip_attributes_add_item(common, make_mark("pair"));
+    kmip_attributes *private_attributes = keep_attributes(s);
+    kmip_attributes_add_name(private_attributes, keep_format(s, "%s-private", name), 0);
+    kmip_attributes_add_mask(private_attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN);
+    kmip_attributes *public_attributes = keep_attributes(s);
+    kmip_attributes_add_name(public_attributes, keep_format(s, "%s-public", name), 0);
+    kmip_attributes_add_mask(public_attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY);
+    kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+    request.common_attributes = common;
+    request.private_key_attributes = private_attributes;
+    request.public_key_attributes = public_attributes;
+    kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
+    if (!GO(s, "Create Key Pair", kmip_create_key_pair, &request, &pair)) {
+        return false;
+    }
+    track(s, pair.public_key_unique_identifier.text);
+    track(s, pair.private_key_unique_identifier.text);
+    return has_mark(s, pair.private_key_unique_identifier.text, "pair", "the private key") &&
+           has_mark(s, pair.public_key_unique_identifier.text, "pair", "the public key");
+}
+
+static bool kept_by_register(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_attributes *attributes =
+        kit_key_attributes(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256, CIPHER_USAGE);
+    kmip_attributes_add_item(attributes, make_mark("registered"));
+    const kmip_item *key =
+        kit_symmetric_key(s, kit_bytes(s, 7, 32), KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256);
+    const char *id = NULL;
+    return kit_register(s, key, attributes, &id) && has_mark(s, id, "registered", "the key");
+}
+
+static bool re_key_keeps_mark(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!create_aes(s, 256, NULL, make_mark("rotated"), &id) || !kit_activate(s, id)) {
+        return false;
+    }
+    kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_re_key_response answer = KMIP_RE_KEY_RESPONSE_INIT;
+    if (!GO(s, "Re-key", kmip_re_key, &request, &answer)) {
+        return false;
+    }
+    const char *new_id = answer.unique_identifier.text;
+    track(s, new_id);
+    /* 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair
+     * and Re-certify. */
+    return has_mark(s, new_id, "rotated", "the new key");
+}
+
+/* Where the mark of the policies can go, past the one instance in a Create
+ * the table of attributes measures: what the package kmipkit-agility writes,
+ * and where a server may lose it. */
+static void marks(session *s)
+{
+    check(s, AREA, "Application Specific Information: two instances in one Create",
+          "two namespaces",
+          "Create (AES-256, two Application Specific Information); Get Attributes",
+          two_instances, NULL);
+    check(s, AREA, "Application Specific Information: 1024 characters of Application Data",
+          "a JSON text of 1024 characters",
+          "Create (AES-256, Application Specific Information); Get Attributes", long_data, NULL);
+    check(s, AREA,
+          "Application Specific Information: in the common attributes of Create Key Pair",
+          "RSA-2048",
+          "Create Key Pair (Application Specific Information in the common attributes); Get "
+          "Attributes of both keys",
+          in_key_pair, NULL);
+    check(s, AREA, "Application Specific Information: kept by Register", "an AES-256 key",
+          "Register (Symmetric Key, Application Specific Information); Get Attributes",
+          kept_by_register, NULL);
+    check(s, AREA, "Application Specific Information: Re-key gives it to the new key",
+          "an Active AES key with one",
+          "Create (Application Specific Information); Activate; Re-key; Get Attributes of the "
+          "new key",
+          re_key_keeps_mark, NULL);
+}
+
 void checks_agility(session *s)
 {
     re_keying(s);
@@ -864,4 +1069,5 @@ void checks_agility(session *s)
     protection(s);
     policy_objects(s);
     enforcing(s);
+    marks(s);
 }

@@ -9,10 +9,12 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{Attribute, Name, RotateName};
+use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute, Name, RotateName};
 use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
-use kmipkit::protocol::operations::{Constraint, Constraints, Data, ObjectTypes};
-use kmipkit::spec::{LinkType, ObjectType, ProtectionLevel, State, Tag};
+use kmipkit::protocol::operations::{
+    Constraint, Constraints, CreateKeyPairRequest, Data, ObjectTypes,
+};
+use kmipkit::spec::{CryptographicAlgorithm, LinkType, ObjectType, ProtectionLevel, State, Tag};
 use kmipkit::{Error, spec};
 
 use crate::checks::operations::{expect_link, link_attribute};
@@ -32,6 +34,7 @@ pub fn run(s: &mut Session) {
     protection(s);
     policy_objects(s);
     enforcing(s);
+    marks(s);
 }
 
 /// What *Encrypt* returns that *Decrypt* needs back: the ciphertext, and
@@ -556,6 +559,180 @@ fn enforcing(s: &mut Session) {
                     "the server created an AES-128 key under a constraint of 256 bits",
                 )),
             }
+        },
+    );
+}
+
+/// The namespace of the marks the checks write: the one of the package
+/// `kmipkit-agility`, which writes in each object the policies it was made
+/// under (docs/agility.md).
+const NAMESPACE: &str = "kmipkit-agility";
+
+fn mark(data: &str) -> Attribute {
+    Attribute::ApplicationSpecificInformation(ApplicationSpecificInformation {
+        namespace: NAMESPACE.into(),
+        data: Some(data.into()),
+    })
+}
+
+/// The *Application Data* of each *Application Specific Information* of
+/// the object, of any namespace, as *Get Attributes* returns them.
+fn marks_of(s: &mut Session, id: &Identifier) -> Checked<Vec<String>> {
+    let found = kit::attributes(s, id, &[Tag::ApplicationSpecificInformation])?;
+    Ok(found
+        .into_iter()
+        .filter_map(|attribute| match attribute {
+            Attribute::ApplicationSpecificInformation(information) => Some(format!(
+                "{}: {}",
+                information.namespace,
+                information.data.unwrap_or_default()
+            )),
+            _ => None,
+        })
+        .collect())
+}
+
+fn has_mark(s: &mut Session, id: &Identifier, data: &str, which: &str) -> Checked {
+    let found = marks_of(s, id)?;
+    s.note(format!("{which}: {found:?}"));
+    let wanted = format!("{NAMESPACE}: {data}");
+    ensure(found.contains(&wanted), || {
+        format!("{which} does not have the Application Specific Information written")
+    })
+}
+
+/// Where the mark of the policies can go, past the one instance in a
+/// *Create* the table of attributes measures: what the package
+/// `kmipkit-agility` writes, and where a server may lose it.
+fn marks(s: &mut Session) {
+    s.check(
+        AREA,
+        "Application Specific Information: two instances in one Create",
+        "two namespaces",
+        "Create (AES-256, two Application Specific Information); Get Attributes",
+        |s| {
+            let other = Attribute::ApplicationSpecificInformation(ApplicationSpecificInformation {
+                namespace: "kmipkit-verify".into(),
+                data: Some("the program's".into()),
+            });
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256)
+                        .usage(cipher_usage())
+                        .attribute(mark("one"))
+                        .attribute(other)
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let found = marks_of(s, &id)?;
+            s.note(format!("{found:?}"));
+            ensure(
+                found.contains(&format!("{NAMESPACE}: one"))
+                    && found.contains(&"kmipkit-verify: the program's".to_string()),
+                || "the key does not have both instances".into(),
+            )
+        },
+    );
+    s.check(
+        AREA,
+        "Application Specific Information: 1024 characters of Application Data",
+        "a JSON text of 1024 characters",
+        "Create (AES-256, Application Specific Information); Get Attributes",
+        |s| {
+            let data = format!("{{\"policies\":[],\"pad\":\"{}\"}}", "x".repeat(1024 - 24));
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256)
+                        .usage(cipher_usage())
+                        .attribute(mark(&data))
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let found = marks_of(s, &id)?;
+            ensure(found.contains(&format!("{NAMESPACE}: {data}")), || {
+                format!(
+                    "the Application Data read back is not the one written: {:?}",
+                    found.iter().map(String::len).collect::<Vec<_>>()
+                )
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "Application Specific Information: in the common attributes of Create Key Pair",
+        "RSA-2048",
+        "Create Key Pair (Application Specific Information in the common attributes); Get Attributes of both keys",
+        |s| {
+            let name = s.name();
+            let request = CreateKeyPairRequest {
+                common_attributes: Some(vec![
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Rsa.into()),
+                    Attribute::CryptographicLength(2048),
+                    mark("pair"),
+                ]),
+                private_key_attributes: Some(vec![
+                    Attribute::Name(Name::new(format!("{name}-private"))),
+                    Attribute::CryptographicUsageMask(spec::CryptographicUsageMask::SIGN),
+                ]),
+                public_key_attributes: Some(vec![
+                    Attribute::Name(Name::new(format!("{name}-public"))),
+                    Attribute::CryptographicUsageMask(spec::CryptographicUsageMask::VERIFY),
+                ]),
+                ..CreateKeyPairRequest::default()
+            };
+            let pair = s.send("Create Key Pair", &request)?;
+            s.track(&pair.public_key_unique_identifier);
+            s.track(&pair.private_key_unique_identifier);
+            has_mark(s, &pair.private_key_unique_identifier, "pair", "the private key")?;
+            has_mark(s, &pair.public_key_unique_identifier, "pair", "the public key")
+        },
+    );
+    s.check(
+        AREA,
+        "Application Specific Information: kept by Register",
+        "an AES-256 key",
+        "Register (Symmetric Key, Application Specific Information); Get Attributes",
+        |s| {
+            let material = kit::bytes(7, 32);
+            let id = kit::register(
+                s,
+                kmipkit::protocol::objects::ManagedObject::SymmetricKey(
+                    kmipkit::protocol::objects::KeyBlock::raw(
+                        material,
+                        CryptographicAlgorithm::Aes,
+                        256,
+                    ),
+                ),
+                vec![
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                    Attribute::CryptographicLength(256),
+                    Attribute::CryptographicUsageMask(cipher_usage()),
+                    mark("registered"),
+                ],
+            )?;
+            has_mark(s, &id, "registered", "the key")
+        },
+    );
+    s.check(
+        AREA,
+        "Application Specific Information: Re-key gives it to the new key",
+        "an Active AES key with one",
+        "Create (Application Specific Information); Activate; Re-key; Get Attributes of the new key",
+        |s| {
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256)
+                        .usage(cipher_usage())
+                        .attribute(mark("rotated"))
+                })?
+                .unique_identifier;
+            s.track(&id);
+            kit::activate(s, &id)?;
+            let new = s.go("Re-key", |c| c.re_key(&id))?.unique_identifier;
+            s.track(&new);
+            // 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key
+            // Key Pair and Re-certify.
+            has_mark(s, &new, "rotated", "the new key")
         },
     );
 }

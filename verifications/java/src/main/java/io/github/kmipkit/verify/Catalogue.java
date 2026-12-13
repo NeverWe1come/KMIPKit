@@ -420,7 +420,12 @@ public final class Catalogue {
         "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
         "Opaque Object: Last Change Date follows a change",
         "Protect Stop Date: past it, Encrypt is refused",
-        "Set Constraints: a Create outside them is refused");
+        "Set Constraints: a Create outside them is refused",
+        "Application Specific Information: two instances in one Create",
+        "Application Specific Information: 1024 characters of Application Data",
+        "Application Specific Information: in the common attributes of Create Key Pair",
+        "Application Specific Information: kept by Register",
+        "Application Specific Information: Re-key gives it to the new key");
 
     /** Every table, in the order of the report. */
     public static final List<Table> TABLES = List.of(

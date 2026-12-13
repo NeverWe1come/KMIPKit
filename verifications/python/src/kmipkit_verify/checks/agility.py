@@ -19,6 +19,7 @@ from typing import Any
 from kmipkit import Attributes, Batch, DataSource, Item, KmipError
 from kmipkit.constants import (
     CryptographicAlgorithm,
+    CryptographicUsageMask,
     Data,
     LinkType,
     ObjectType,
@@ -30,6 +31,7 @@ from kmipkit.constants import (
     Version,
 )
 from kmipkit.operations import (
+    CreateKeyPairRequest,
     CreateRequest,
     DecryptRequest,
     EncryptRequest,
@@ -728,6 +730,200 @@ def enforcing(s: Session) -> None:
     )
 
 
+# ---- Marks --------------------------------------------------------------------------
+
+# The namespace of the marks the checks write: the one of the package
+# `kmipkit-agility`, which writes in each object the policies it was made
+# under (docs/agility.md).
+NAMESPACE = "kmipkit-agility"
+
+
+def _information(namespace: str, data: str) -> Item:
+    return Item.structure(
+        Tag.APPLICATION_SPECIFIC_INFORMATION,
+        Item.text(Tag.APPLICATION_NAMESPACE, namespace),
+        Item.text(Tag.APPLICATION_DATA, data),
+    )
+
+
+def _mark(data: str) -> Item:
+    return _information(NAMESPACE, data)
+
+
+def _marks_of(s: Session, identifier: str) -> list[str] | None:
+    """The Application Data of each Application Specific Information of the
+    object, of any namespace, as Get Attributes returns them."""
+    found = kit.attributes(s, identifier, [Tag.APPLICATION_SPECIFIC_INFORMATION])
+    if found is None:
+        return None
+    return [
+        f"{kit.child_text(item, Tag.APPLICATION_NAMESPACE) or ''}: "
+        f"{kit.child_text(item, Tag.APPLICATION_DATA) or ''}"
+        for item in found
+        if item.tag == Tag.APPLICATION_SPECIFIC_INFORMATION
+    ]
+
+
+def _has_mark(s: Session, identifier: str, data: str, which: str) -> bool:
+    found = _marks_of(s, identifier)
+    if found is None:
+        return False
+    s.note(f"{which}: {quoted(found)}")
+    return s.ensure(
+        f"{NAMESPACE}: {data}" in found,
+        f"{which} does not have the Application Specific Information written",
+    )
+
+
+def _create_marked(s: Session, *marks: Item) -> str | None:
+    """Create: an AES-256 key that Encrypts and Decrypts, with `marks`."""
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+    )
+    for mark in marks:
+        attributes.add_item(mark)
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return None
+    identifier = str(created.unique_identifier)
+    s.track(identifier)
+    return identifier
+
+
+def _two_instances(s: Session, argument: Any) -> bool:
+    identifier = _create_marked(s, _mark("one"), _information("kmipkit-verify", "the program's"))
+    if identifier is None:
+        return False
+    found = _marks_of(s, identifier)
+    if found is None:
+        return False
+    s.note(quoted(found))
+    return s.ensure(
+        f"{NAMESPACE}: one" in found and "kmipkit-verify: the program's" in found,
+        "the key does not have both instances",
+    )
+
+
+def _long_data(s: Session, argument: Any) -> bool:
+    data = '{"policies":[],"pad":"' + "x" * (1024 - 24) + '"}'
+    identifier = _create_marked(s, _mark(data))
+    if identifier is None:
+        return False
+    found = _marks_of(s, identifier)
+    if found is None:
+        return False
+    return s.ensure(
+        f"{NAMESPACE}: {data}" in found,
+        f"the Application Data read back is not the one written: {[len(one) for one in found]}",
+    )
+
+
+def _in_key_pair(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    common = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 2048)
+        .add_item(_mark("pair"))
+    )
+    private_attributes = (
+        Attributes()
+        .add_name(f"{name}-private")
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN)
+    )
+    public_attributes = (
+        Attributes()
+        .add_name(f"{name}-public")
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)
+    )
+    pair = s.go(
+        "Create Key Pair",
+        CreateKeyPairRequest(
+            common_attributes=common,
+            private_key_attributes=private_attributes,
+            public_key_attributes=public_attributes,
+        ),
+    )
+    if pair is None:
+        return False
+    s.track(pair.public_key_unique_identifier)
+    s.track(pair.private_key_unique_identifier)
+    return _has_mark(
+        s, str(pair.private_key_unique_identifier), "pair", "the private key"
+    ) and _has_mark(s, str(pair.public_key_unique_identifier), "pair", "the public key")
+
+
+def _kept_by_register(s: Session, argument: Any) -> bool:
+    key = kit.symmetric_key(kit.kit_bytes(7, 32), CryptographicAlgorithm.AES, 256)
+    attributes = kit.key_attributes(CryptographicAlgorithm.AES, 256, CIPHER_USAGE).add_item(
+        _mark("registered")
+    )
+    identifier = kit.register(s, key, attributes)
+    if identifier is None:
+        return False
+    return _has_mark(s, identifier, "registered", "the key")
+
+
+def _re_key_marks(s: Session, argument: Any) -> bool:
+    identifier = _create_marked(s, _mark("rotated"))
+    if identifier is None or not kit.activate(s, identifier):
+        return False
+    new = _re_key(s, identifier)
+    if new is None:
+        return False
+    # 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair
+    # and Re-certify.
+    return _has_mark(s, new, "rotated", "the new key")
+
+
+def marks(s: Session) -> None:
+    """Where the mark of the policies can go, past the one instance in a
+    Create the table of attributes measures: what the package
+    `kmipkit-agility` writes, and where a server may lose it."""
+    s.check(
+        AREA,
+        "Application Specific Information: two instances in one Create",
+        "two namespaces",
+        "Create (AES-256, two Application Specific Information); Get Attributes",
+        _two_instances,
+    )
+    s.check(
+        AREA,
+        "Application Specific Information: 1024 characters of Application Data",
+        "a JSON text of 1024 characters",
+        "Create (AES-256, Application Specific Information); Get Attributes",
+        _long_data,
+    )
+    s.check(
+        AREA,
+        "Application Specific Information: in the common attributes of Create Key Pair",
+        "RSA-2048",
+        "Create Key Pair (Application Specific Information in the common attributes); Get "
+        "Attributes of both keys",
+        _in_key_pair,
+    )
+    s.check(
+        AREA,
+        "Application Specific Information: kept by Register",
+        "an AES-256 key",
+        "Register (Symmetric Key, Application Specific Information); Get Attributes",
+        _kept_by_register,
+    )
+    s.check(
+        AREA,
+        "Application Specific Information: Re-key gives it to the new key",
+        "an Active AES key with one",
+        "Create (Application Specific Information); Activate; Re-key; Get Attributes of the "
+        "new key",
+        _re_key_marks,
+    )
+
+
 def run(s: Session) -> None:
     re_key(s)
     finding_the_key_in_use(s)
@@ -736,3 +932,4 @@ def run(s: Session) -> None:
     protection(s)
     policy_objects(s)
     enforcing(s)
+    marks(s)
