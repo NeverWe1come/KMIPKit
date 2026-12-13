@@ -19,12 +19,23 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod central;
+/// The caller's stack made ready on Windows: the core's module
+/// (`crates/kmipkit-ffi/src/stack.rs`), for the same JVMs.
+#[doc(hidden)]
+#[path = "../../kmipkit-ffi/src/stack.rs"]
+pub mod stack;
 pub mod store;
 
+/// `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, read when the library is first
+/// used: the module of the repository's programs.
+#[path = "../../kmipkit-probe/src/logs/mod.rs"]
+mod logs;
+
+use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Once, PoisonError, RwLock};
 
 use kmipkit::Version;
 use kmipkit::client::Verdict;
@@ -35,6 +46,7 @@ use kmipkit_agility::{
     Finding, FindingKind, Guard, KeyRequest, Mode, Policy, PolicyError, PolicyTag, SigningKey,
     TrustedKey,
 };
+use zeroize::Zeroize;
 
 /// A status: `0` for success, else what went wrong (the header's
 /// `KMIP_STATUS_*` and `KMIP_AGILITY_STATUS_*`).
@@ -111,12 +123,40 @@ impl From<kmipkit::Error> for Failure {
     }
 }
 
+/// What every function of the ABI does: its body, with the caller's stack
+/// ready and the logs the environment asks for, and no panic out of it (as
+/// the core's `status::run`). The body has a frame of its own, so that
+/// nothing large is on the stack before `stack::ready`.
+fn run<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+    #[inline(never)]
+    fn within<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+        catch_unwind(AssertUnwindSafe(|| {
+            static LOGS: Once = Once::new();
+            LOGS.call_once(|| logs::from_environment("kmipkit_agility_c"));
+            body()
+        }))
+    }
+    stack::ready();
+    within(body)
+}
+
+/// The same for a function that returns a value and no status: `fallback`
+/// if it panicked.
+fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    run(body).unwrap_or(fallback)
+}
+
+/// The same for a function that returns nothing (a `_free`).
+fn guard_void(body: impl FnOnce()) {
+    let _ = run(body);
+}
+
 /// Runs `body`, turning a failure or a panic into a status and an error.
 fn call(
     error: *mut *mut kmip_agility_error,
     body: impl FnOnce() -> Result<(), Failure>,
 ) -> kmip_status {
-    let failure = match catch_unwind(AssertUnwindSafe(body)) {
+    let failure = match run(body) {
         Ok(Ok(())) => return OK,
         Ok(Err(failure)) => failure,
         Err(_) => Failure::new(
@@ -175,8 +215,10 @@ fn required<T>(pointer: *mut T, what: &str) -> Result<(), Failure> {
 pub unsafe extern "C" fn kmip_agility_error_status(
     error: *const kmip_agility_error,
 ) -> kmip_status {
-    // SAFETY: null or an error of this library.
-    unsafe { error.as_ref() }.map_or(OK, |error| error.status)
+    guard_value(INTERNAL, || {
+        // SAFETY: null or an error of this library.
+        unsafe { error.as_ref() }.map_or(OK, |error| error.status)
+    })
 }
 
 /// What happened, in English.
@@ -184,47 +226,59 @@ pub unsafe extern "C" fn kmip_agility_error_status(
 pub unsafe extern "C" fn kmip_agility_error_message(
     error: *const kmip_agility_error,
 ) -> *const c_char {
-    // SAFETY: null or an error of this library.
-    unsafe { error.as_ref() }.map_or(ptr::null(), |error| error.message.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or an error of this library.
+        unsafe { error.as_ref() }.map_or(ptr::null(), |error| error.message.as_ptr())
+    })
 }
 
 /// The line of the policy the problem is on, from 1; 0 if none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_error_line(error: *const kmip_agility_error) -> usize {
-    // SAFETY: null or an error of this library.
-    unsafe { error.as_ref() }.map_or(0, |error| error.line)
+    guard_value(0, || {
+        // SAFETY: null or an error of this library.
+        unsafe { error.as_ref() }.map_or(0, |error| error.line)
+    })
 }
 
 /// The column of the problem, from 1; 0 if none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_error_column(error: *const kmip_agility_error) -> usize {
-    // SAFETY: null or an error of this library.
-    unsafe { error.as_ref() }.map_or(0, |error| error.column)
+    guard_value(0, || {
+        // SAFETY: null or an error of this library.
+        unsafe { error.as_ref() }.map_or(0, |error| error.column)
+    })
 }
 
 /// The key of the policy the problem is in (`rules[2].allow`), or "".
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_error_key(error: *const kmip_agility_error) -> *const c_char {
-    // SAFETY: null or an error of this library.
-    unsafe { error.as_ref() }.map_or(ptr::null(), |error| error.key.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or an error of this library.
+        unsafe { error.as_ref() }.map_or(ptr::null(), |error| error.key.as_ptr())
+    })
 }
 
 /// Frees an error. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_error_free(error: *mut kmip_agility_error) {
-    if !error.is_null() {
-        // SAFETY: an error this library made, not freed before.
-        drop(unsafe { Box::from_raw(error) });
-    }
+    guard_void(|| {
+        if !error.is_null() {
+            // SAFETY: an error this library made, not freed before.
+            drop(unsafe { Box::from_raw(error) });
+        }
+    })
 }
 
 /// Frees text this library returned as `char *`. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_string_free(text: *mut c_char) {
-    if !text.is_null() {
-        // SAFETY: text this library made with `CString::into_raw`.
-        drop(unsafe { CString::from_raw(text) });
-    }
+    guard_void(|| {
+        if !text.is_null() {
+            // SAFETY: text this library made with `CString::into_raw`.
+            drop(unsafe { CString::from_raw(text) });
+        }
+    })
 }
 
 // ---- policies ----
@@ -339,8 +393,10 @@ unsafe fn trusted(
 pub unsafe extern "C" fn kmip_agility_policy_name(
     policy: *const kmip_agility_policy,
 ) -> *const c_char {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }.map_or(ptr::null(), |policy| policy.name.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }.map_or(ptr::null(), |policy| policy.name.as_ptr())
+    })
 }
 
 /// Its version: the first 16 hexadecimal digits of the SHA-256 of its text.
@@ -348,15 +404,19 @@ pub unsafe extern "C" fn kmip_agility_policy_name(
 pub unsafe extern "C" fn kmip_agility_policy_version(
     policy: *const kmip_agility_policy,
 ) -> *const c_char {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }.map_or(ptr::null(), |policy| policy.version.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }.map_or(ptr::null(), |policy| policy.version.as_ptr())
+    })
 }
 
 /// Its `serial`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_policy_serial(policy: *const kmip_agility_policy) -> u64 {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }.map_or(0, |policy| policy.policy.serial())
+    guard_value(0, || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }.map_or(0, |policy| policy.policy.serial())
+    })
 }
 
 /// Whether it says `deprecated: true`.
@@ -364,8 +424,10 @@ pub unsafe extern "C" fn kmip_agility_policy_serial(policy: *const kmip_agility_
 pub unsafe extern "C" fn kmip_agility_policy_deprecated(
     policy: *const kmip_agility_policy,
 ) -> bool {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }.is_some_and(|policy| policy.policy.deprecated())
+    guard_value(false, || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }.is_some_and(|policy| policy.policy.deprecated())
+    })
 }
 
 /// How many recipes it has.
@@ -373,8 +435,10 @@ pub unsafe extern "C" fn kmip_agility_policy_deprecated(
 pub unsafe extern "C" fn kmip_agility_policy_recipe_count(
     policy: *const kmip_agility_policy,
 ) -> usize {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }.map_or(0, |policy| policy.recipes.len())
+    guard_value(0, || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }.map_or(0, |policy| policy.recipes.len())
+    })
 }
 
 /// The name of its recipe `index`; null past the last.
@@ -383,19 +447,23 @@ pub unsafe extern "C" fn kmip_agility_policy_recipe_name(
     policy: *const kmip_agility_policy,
     index: usize,
 ) -> *const c_char {
-    // SAFETY: null or a policy of this library.
-    unsafe { policy.as_ref() }
-        .and_then(|policy| policy.recipes.get(index))
-        .map_or(ptr::null(), |name| name.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a policy of this library.
+        unsafe { policy.as_ref() }
+            .and_then(|policy| policy.recipes.get(index))
+            .map_or(ptr::null(), |name| name.as_ptr())
+    })
 }
 
 /// Frees a policy. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_policy_free(policy: *mut kmip_agility_policy) {
-    if !policy.is_null() {
-        // SAFETY: a policy this library made, not freed before.
-        drop(unsafe { Box::from_raw(policy) });
-    }
+    guard_void(|| {
+        if !policy.is_null() {
+            // SAFETY: a policy this library made, not freed before.
+            drop(unsafe { Box::from_raw(policy) });
+        }
+    })
 }
 
 // ---- keys ----
@@ -458,10 +526,12 @@ pub unsafe extern "C" fn kmip_agility_signing_key_sign(
 /// Frees a signing key. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_signing_key_free(key: *mut kmip_agility_signing_key) {
-    if !key.is_null() {
-        // SAFETY: a key this library made, not freed before.
-        drop(unsafe { Box::from_raw(key) });
-    }
+    guard_void(|| {
+        if !key.is_null() {
+            // SAFETY: a key this library made, not freed before.
+            drop(unsafe { Box::from_raw(key) });
+        }
+    })
 }
 
 /// A public key, in PEM.
@@ -487,10 +557,12 @@ pub unsafe extern "C" fn kmip_agility_trusted_key_from_pem(
 /// Frees a trusted key. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_trusted_key_free(key: *mut kmip_agility_trusted_key) {
-    if !key.is_null() {
-        // SAFETY: a key this library made, not freed before.
-        drop(unsafe { Box::from_raw(key) });
-    }
+    guard_void(|| {
+        if !key.is_null() {
+            // SAFETY: a key this library made, not freed before.
+            drop(unsafe { Box::from_raw(key) });
+        }
+    })
 }
 
 // ---- the guard ----
@@ -514,15 +586,19 @@ impl kmip_agility_guard {
 impl Drop for kmip_agility_guard {
     fn drop(&mut self) {
         // Waits for a call in progress on another thread: the caller may free
-        // its `user` once this returns.
-        self.listener.set(None, ptr::null_mut());
+        // its `user` once this returns. From inside its own listener (which
+        // the header forbids) nothing can be waited for.
+        let _ = self.listener.set(None, ptr::null_mut());
     }
 }
 
 /// A listener of the caller's and its pointer. The library calls it under a
 /// read lock, and changing it takes the write lock: once a change returns,
-/// no call of the old one is left on any thread. So a listener must not
-/// change its own slot, nor free what holds it.
+/// no call of the old one is left on any thread. A listener that sends a
+/// request of its own through its guard, or refreshes its store, is called
+/// again on the same thread without the lock taken twice (which could wait
+/// forever behind a change waiting); one that changes its own slot is
+/// refused, since the change would wait for itself.
 pub(crate) struct Slot<F>(Arc<RwLock<Option<(F, User)>>>);
 
 impl<F> Default for Slot<F> {
@@ -537,17 +613,70 @@ impl<F> Clone for Slot<F> {
     }
 }
 
+thread_local! {
+    /// The slots whose listener this thread is calling: the address of each
+    /// lock, and of what it holds, which the read lock taken keeps as it is.
+    static CALLING: RefCell<Vec<(usize, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A call of a listener in progress on this thread, until it is dropped.
+struct Calling;
+
+impl Calling {
+    fn enter(slot: usize, held: usize) -> Calling {
+        CALLING.with_borrow_mut(|calling| calling.push((slot, held)));
+        Calling
+    }
+}
+
+impl Drop for Calling {
+    fn drop(&mut self) {
+        CALLING.with_borrow_mut(Vec::pop);
+    }
+}
+
 impl<F: Copy> Slot<Option<F>> {
+    fn id(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
+    /// What the slot holds, if this thread is calling its listener.
+    fn calling(&self) -> Option<usize> {
+        CALLING.with_borrow(|calling| {
+            calling
+                .iter()
+                .find(|(slot, _)| *slot == self.id())
+                .map(|(_, held)| *held)
+        })
+    }
+
     /// Puts `listener` (null: none) with `user`, once no call is in progress.
-    pub(crate) fn set(&self, listener: Option<F>, user: *mut c_void) {
+    pub(crate) fn set(&self, listener: Option<F>, user: *mut c_void) -> Result<(), Failure> {
+        if self.calling().is_some() {
+            return Err(Failure::argument(
+                "a listener cannot change its own listener, nor free what holds it",
+            ));
+        }
         *self.0.write().unwrap_or_else(PoisonError::into_inner) =
             listener.map(|listener| (Some(listener), User(user)));
+        Ok(())
     }
 
     /// Calls `call` with the listener and its pointer, if there is one.
     pub(crate) fn with(&self, call: impl FnOnce(F, *mut c_void)) {
-        let held = self.0.read().unwrap_or_else(PoisonError::into_inner);
-        if let Some((Some(listener), user)) = held.as_ref() {
+        let outer = self.calling();
+        let lock = outer
+            .is_none()
+            .then(|| self.0.read().unwrap_or_else(PoisonError::into_inner));
+        let held: &Option<(Option<F>, User)> = match (&lock, outer) {
+            (Some(lock), _) => lock,
+            // SAFETY: what the slot holds, read-locked by the call of its
+            // listener this thread is in, so unchanged until it returns.
+            (None, Some(held)) => unsafe { &*(held as *const Option<(Option<F>, User)>) },
+            (None, None) => return,
+        };
+        if let Some((Some(listener), user)) = held {
+            let _calling = Calling::enter(self.id(), ptr::from_ref(held) as usize);
             call(*listener, user.0);
         }
     }
@@ -633,10 +762,12 @@ pub unsafe extern "C" fn kmip_agility_guard_new(
 /// accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_guard_free(guard: *mut kmip_agility_guard) {
-    if !guard.is_null() {
-        // SAFETY: a guard this library made, not freed before.
-        drop(unsafe { Box::from_raw(guard) });
-    }
+    guard_void(|| {
+        if !guard.is_null() {
+            // SAFETY: a guard this library made, not freed before.
+            drop(unsafe { Box::from_raw(guard) });
+        }
+    })
 }
 
 /// Puts `policy` (copied) in force, alone, for the requests sent from now on.
@@ -671,8 +802,10 @@ pub unsafe extern "C" fn kmip_agility_guard_set_mode(
 /// The mode, `KMIP_AGILITY_MODE_*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_guard_mode(guard: *const kmip_agility_guard) -> u32 {
-    // SAFETY: the header's contract for `guard`.
-    unsafe { guard_at(guard) }.map_or(0, |guard| number_of_mode(guard.mode()))
+    guard_value(0, || {
+        // SAFETY: the header's contract for `guard`.
+        unsafe { guard_at(guard) }.map_or(0, |guard| number_of_mode(guard.mode()))
+    })
 }
 
 /// Where the guard writes which policies each object was made under,
@@ -693,8 +826,10 @@ pub unsafe extern "C" fn kmip_agility_guard_set_tag(
 /// Where the guard writes the mark, `KMIP_AGILITY_TAG_*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_guard_tag(guard: *const kmip_agility_guard) -> u32 {
-    // SAFETY: the header's contract for `guard`.
-    unsafe { guard_at(guard) }.map_or(0, |guard| number_of_tag(guard.tag()))
+    guard_value(0, || {
+        // SAFETY: the header's contract for `guard`.
+        unsafe { guard_at(guard) }.map_or(0, |guard| number_of_tag(guard.tag()))
+    })
 }
 
 /// How many policies are in force.
@@ -702,8 +837,10 @@ pub unsafe extern "C" fn kmip_agility_guard_tag(guard: *const kmip_agility_guard
 pub unsafe extern "C" fn kmip_agility_guard_policy_count(
     guard: *const kmip_agility_guard,
 ) -> usize {
-    // SAFETY: the header's contract for `guard`.
-    unsafe { guard_at(guard) }.map_or(0, |guard| guard.policies().len())
+    guard_value(0, || {
+        // SAFETY: the header's contract for `guard`.
+        unsafe { guard_at(guard) }.map_or(0, |guard| guard.policies().len())
+    })
 }
 
 /// The policy in force `index` (by name), for the caller to free.
@@ -767,6 +904,8 @@ fn kind_number(kind: FindingKind) -> u32 {
         FindingKind::Warned => 2,
         FindingKind::Filled => 3,
         FindingKind::Unavailable => 4,
+        FindingKind::NotMarked => 5,
+        // A kind this library does not know yet.
         _ => 0,
     }
 }
@@ -784,7 +923,7 @@ pub unsafe extern "C" fn kmip_agility_guard_on_finding(
     call(error, || {
         // SAFETY: null or a guard of this library.
         let held = unsafe { guard.as_ref() }.ok_or_else(|| Failure::argument("guard is null"))?;
-        held.listener.set(listener, user);
+        held.listener.set(listener, user)?;
         let slot = held.listener.clone();
         held.guard.on_finding(move |finding: &Finding| {
             slot.with(|listener, user| tell_finding(listener, user, finding));
@@ -837,15 +976,33 @@ pub struct kmip_agility_decision {
     pub message_len: usize,
 }
 
-fn give_bytes(bytes: Vec<u8>) -> (*mut u8, usize) {
-    let len = bytes.len();
-    (Box::into_raw(bytes.into_boxed_slice()).cast::<u8>(), len)
+impl kmip_agility_decision {
+    /// One of `size` that holds nothing.
+    fn empty(size: usize) -> kmip_agility_decision {
+        kmip_agility_decision {
+            size,
+            verdict: 0,
+            reason: ptr::null_mut(),
+            message: ptr::null_mut(),
+            message_len: 0,
+        }
+    }
+}
+
+/// `bytes`, for the caller: copied, and wiped where they were (a message
+/// filled may hold a key), as `free_bytes` wipes the copy.
+fn give_bytes(mut bytes: Vec<u8>) -> (*mut u8, usize) {
+    let given = Box::<[u8]>::from(bytes.as_slice());
+    bytes.zeroize();
+    let len = given.len();
+    (Box::into_raw(given).cast::<u8>(), len)
 }
 
 unsafe fn free_bytes(data: *mut u8, len: usize) {
     if !data.is_null() {
         // SAFETY: bytes this library gave with `give_bytes`.
-        drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(data, len)) });
+        let mut bytes = unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(data, len)) };
+        bytes.zeroize();
     }
 }
 
@@ -868,6 +1025,16 @@ pub(crate) unsafe fn sized<'a, T>(pointer: *const T, what: &str) -> Result<Optio
     Ok(unsafe { pointer.as_ref() })
 }
 
+/// The caller's structure at `pointer`, to be filled: not null, and whole
+/// (`sized`) before it is borrowed.
+unsafe fn sized_mut<'a, T>(pointer: *mut T, what: &str) -> Result<&'a mut T, Failure> {
+    // SAFETY: the caller's contract, passed on.
+    unsafe { sized(pointer.cast_const(), what) }?
+        .ok_or_else(|| Failure::argument(format!("{what} is null")))?;
+    // SAFETY: not null, and as large as `T`.
+    Ok(unsafe { &mut *pointer })
+}
+
 /// What the policies say of the request message `message` (TTLV): the
 /// hook's answer. `out` starts as `KMIP_AGILITY_DECISION_INIT`, and is
 /// freed with `kmip_agility_decision_free`.
@@ -880,23 +1047,23 @@ pub unsafe extern "C" fn kmip_agility_guard_decide(
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
-        required(out, "out")?;
-        // SAFETY: the caller's structure, checked whole before it is
-        // borrowed to be filled.
-        unsafe { sized(out.cast_const(), "out") }?;
-        // SAFETY: not null, and whole.
-        let decision = unsafe { &mut *out };
+        // SAFETY: the caller's structure.
+        let decision = unsafe { sized_mut(out, "out") }?;
+        // Emptied first: what a reused structure points to is not the
+        // library's to free.
+        *decision = kmip_agility_decision::empty(decision.size);
         // SAFETY: the header's contract for `guard` and `message`.
         let (guard, bytes) = unsafe { (guard_at(guard)?, bytes_at(message, len, "message")?) };
-        let item = kmipkit::ttlv::decode(bytes)
+        // The program's own message, however large: only the depth keeps
+        // its limit, which protects the stack.
+        let mut limits = kmipkit::ttlv::Limits::default();
+        limits.max_message_size = limits.max_message_size.max(bytes.len());
+        let item = kmipkit::ttlv::decode_with(bytes, &limits)
             .map_err(|why| Failure::argument(format!("message is not TTLV: {why}")))?;
         let request = RequestMessage::decode(&item)
             .map_err(|why| Failure::argument(format!("message is not a request message: {why}")))?;
         match guard.decide(&request) {
-            Verdict::Refuse(reason) => {
-                decision.verdict = 1;
-                decision.reason = text(reason).into_raw();
-            }
+            Verdict::Send => {}
             Verdict::Fill(filled) => {
                 let encoded = filled
                     .encode()
@@ -908,7 +1075,16 @@ pub unsafe extern "C" fn kmip_agility_guard_decide(
                 decision.verdict = 2;
                 (decision.message, decision.message_len) = give_bytes(encoded);
             }
-            _ => decision.verdict = 0,
+            // A refusal, or a verdict this library does not know: the
+            // policies are always followed, so it is not sent.
+            other => {
+                let reason = match other {
+                    Verdict::Refuse(reason) => reason,
+                    _ => "kmipkit-agility: a verdict this library does not know".to_string(),
+                };
+                decision.verdict = 1;
+                decision.reason = text(reason).into_raw();
+            }
         }
         Ok(())
     })
@@ -917,22 +1093,18 @@ pub unsafe extern "C" fn kmip_agility_guard_decide(
 /// Frees what a decision points to, and empties it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_decision_free(decision: *mut kmip_agility_decision) {
-    // SAFETY: null or the caller's structure.
-    let Some(decision) = (unsafe { decision.as_mut() }) else {
-        return;
-    };
-    if decision.size < std::mem::size_of::<kmip_agility_decision>() {
-        return;
-    }
-    // SAFETY: what `kmip_agility_guard_decide` gave.
-    unsafe {
-        kmip_agility_string_free(decision.reason);
-        free_bytes(decision.message, decision.message_len);
-    }
-    decision.reason = ptr::null_mut();
-    decision.message = ptr::null_mut();
-    decision.message_len = 0;
-    decision.verdict = 0;
+    guard_void(|| {
+        // SAFETY: null or the caller's structure.
+        let Ok(decision) = (unsafe { sized_mut(decision, "decision") }) else {
+            return;
+        };
+        // SAFETY: what `kmip_agility_guard_decide` gave.
+        unsafe {
+            kmip_agility_string_free(decision.reason);
+            free_bytes(decision.message, decision.message_len);
+        }
+        *decision = kmip_agility_decision::empty(decision.size);
+    })
 }
 
 // ---- keys by recipe ----
@@ -961,6 +1133,23 @@ pub struct kmip_agility_key_request {
     pub public_key_attributes_len: usize,
 }
 
+impl kmip_agility_key_request {
+    /// One of `size` that holds nothing.
+    fn empty(size: usize) -> kmip_agility_key_request {
+        kmip_agility_key_request {
+            size,
+            kind: 0,
+            object_type: 0,
+            attributes: ptr::null_mut(),
+            attributes_len: 0,
+            private_key_attributes: ptr::null_mut(),
+            private_key_attributes_len: 0,
+            public_key_attributes: ptr::null_mut(),
+            public_key_attributes_len: 0,
+        }
+    }
+}
+
 fn encoded(attributes: &[Attribute], version: Version) -> Result<Vec<u8>, Failure> {
     // An attribute of the recipe the version does not have.
     let item = Attribute::encode_all(Tag::Attributes, attributes, version)
@@ -982,12 +1171,11 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
-        required(out, "out")?;
-        // SAFETY: the caller's structure, checked whole before it is
-        // borrowed to be filled.
-        unsafe { sized(out.cast_const(), "out") }?;
-        // SAFETY: not null, and whole.
-        let request = unsafe { &mut *out };
+        // SAFETY: the caller's structure.
+        let request = unsafe { sized_mut(out, "out") }?;
+        // Emptied first: what a reused structure points to is not the
+        // library's to free.
+        *request = kmip_agility_key_request::empty(request.size);
         // SAFETY: the header's contract for the arguments.
         let (guard, recipe, name) = unsafe {
             (
@@ -1047,35 +1235,360 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
 /// Frees what a key request points to, and empties it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_key_request_free(request: *mut kmip_agility_key_request) {
-    // SAFETY: null or the caller's structure.
-    let Some(request) = (unsafe { request.as_mut() }) else {
-        return;
-    };
-    if request.size < std::mem::size_of::<kmip_agility_key_request>() {
-        return;
+    guard_void(|| {
+        // SAFETY: null or the caller's structure.
+        let Ok(request) = (unsafe { sized_mut(request, "request") }) else {
+            return;
+        };
+        // SAFETY: what `kmip_agility_guard_key_request` gave.
+        unsafe {
+            free_bytes(request.attributes, request.attributes_len);
+            free_bytes(
+                request.private_key_attributes,
+                request.private_key_attributes_len,
+            );
+            free_bytes(
+                request.public_key_attributes,
+                request.public_key_attributes_len,
+            );
+        }
+        *request = kmip_agility_key_request::empty(request.size);
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use kmipkit::protocol::message::RequestBatchItem;
+    use kmipkit::spec::{CryptographicAlgorithm, ObjectType, Operation};
+    use kmipkit::ttlv::{Ttlv, Value};
+
+    use super::store::*;
+    use super::*;
+
+    /// Every function of the ABI runs inside `catch_unwind` (and makes the
+    /// stack ready, and reads the logs' environment): its body begins with
+    /// `call(`, `guard_value(` or `guard_void(`, or hands everything to
+    /// `mark`, which does. A function added without one fails here.
+    #[test]
+    fn every_function_of_the_abi_catches_a_panic() {
+        const EXPORTED: &str = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn ";
+        let starts = ["call(", "guard_value(", "guard_void(", "unsafe { mark("];
+        let (mut seen, mut bare) = (0, Vec::new());
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for file in std::fs::read_dir(src).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path())
+                .unwrap()
+                .replace("\r\n", "\n");
+            for (at, _) in text.match_indices(EXPORTED) {
+                seen += 1;
+                let rest = &text[at + EXPORTED.len()..];
+                let body = &rest[rest.find("{\n").unwrap() + 2..];
+                let first: Vec<&str> = body
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty() && !line.starts_with("//"))
+                    .take(2)
+                    .collect();
+                if !starts
+                    .iter()
+                    .any(|start| first.join(" ").starts_with(start))
+                {
+                    bare.push(rest[..rest.find('(').unwrap()].to_string());
+                }
+            }
+        }
+        assert!(seen > 60, "only {seen} functions found");
+        assert!(bare.is_empty(), "not guarded: {bare:?}");
     }
-    // SAFETY: what `kmip_agility_guard_key_request` gave.
-    unsafe {
-        free_bytes(request.attributes, request.attributes_len);
-        free_bytes(
-            request.private_key_attributes,
-            request.private_key_attributes_len,
+
+    const POLICY: &CStr = c"format: 1\nname: payments\nserial: 1\nrules:\n  - rule: note-aes\n    field: Cryptographic Algorithm\n    warn: AES\n";
+
+    fn guard() -> *mut kmip_agility_guard {
+        let (mut policy, mut guard) = (ptr::null_mut(), ptr::null_mut());
+        unsafe {
+            assert_eq!(
+                kmip_agility_policy_from_yaml(POLICY.as_ptr(), &mut policy, ptr::null_mut()),
+                OK
+            );
+            assert_eq!(
+                kmip_agility_guard_new(policy, 2, &mut guard, ptr::null_mut()),
+                OK
+            );
+            kmip_agility_policy_free(policy);
+        }
+        guard
+    }
+
+    /// A *Create* of an AES key with `more` attributes, in TTLV.
+    fn create(more: Vec<Ttlv>) -> Vec<u8> {
+        let mut attributes = vec![Ttlv::new(
+            Tag::CryptographicAlgorithm,
+            Value::Enumeration(CryptographicAlgorithm::Aes.value()),
+        )];
+        attributes.extend(more);
+        let message = RequestMessage::new(
+            Version::V2_1,
+            vec![RequestBatchItem::new(
+                Operation::Create,
+                vec![
+                    Ttlv::new(
+                        Tag::ObjectType,
+                        Value::Enumeration(ObjectType::SymmetricKey.value()),
+                    ),
+                    Ttlv::structure(Tag::Attributes, attributes),
+                ],
+            )],
         );
-        free_bytes(
-            request.public_key_attributes,
-            request.public_key_attributes_len,
+        kmipkit::ttlv::encode(&message.encode().unwrap()).unwrap()
+    }
+
+    fn decide(
+        guard: *const kmip_agility_guard,
+        message: &[u8],
+        decision: &mut kmip_agility_decision,
+    ) -> kmip_status {
+        unsafe {
+            kmip_agility_guard_decide(
+                guard,
+                message.as_ptr(),
+                message.len(),
+                decision,
+                ptr::null_mut(),
+            )
+        }
+    }
+
+    /// A reused structure: what it points to is emptied, not freed, even
+    /// when the call fails.
+    #[test]
+    fn a_decision_is_emptied_before_it_is_filled() {
+        let guard = guard();
+        let mut decision = kmip_agility_decision::empty(size_of::<kmip_agility_decision>());
+        decision.reason = ptr::dangling_mut();
+        decision.message = ptr::dangling_mut();
+        decision.message_len = 3;
+        assert_eq!(decide(guard, &[1, 2, 3], &mut decision), INVALID_ARGUMENT);
+        assert!(decision.reason.is_null() && decision.message.is_null());
+        unsafe {
+            kmip_agility_decision_free(&mut decision);
+            kmip_agility_guard_free(guard);
+        }
+    }
+
+    /// A message larger than the default limit of TTLV (16 MiB) is the
+    /// program's own, and is read whole.
+    #[test]
+    fn a_message_larger_than_16_mib_is_decided() {
+        let guard = guard();
+        let description = Ttlv::new(Tag::Description, Value::TextString("x".repeat(17 << 20)));
+        let mut decision = kmip_agility_decision::empty(size_of::<kmip_agility_decision>());
+        assert_eq!(decide(guard, &create(vec![description]), &mut decision), OK);
+        assert_eq!(decision.verdict, 2, "filled with the mark");
+        assert!(decision.message_len > 17 << 20);
+        unsafe {
+            kmip_agility_decision_free(&mut decision);
+            kmip_agility_guard_free(guard);
+        }
+    }
+
+    static KINDS: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "C" fn kinds(_: *mut c_void, finding: *const kmip_agility_finding) {
+        KINDS.fetch_or(1 << unsafe { (*finding).kind }, Ordering::SeqCst);
+    }
+
+    /// The program wrote the attribute the mark goes in: a finding
+    /// `KMIP_AGILITY_FINDING_NOT_MARKED` (5).
+    #[test]
+    fn an_object_not_marked_is_finding_5() {
+        let guard = guard();
+        unsafe {
+            kmip_agility_guard_on_finding(guard, Some(kinds), ptr::null_mut(), ptr::null_mut())
+        };
+        let information = Ttlv::structure(
+            Tag::ApplicationSpecificInformation,
+            vec![
+                Ttlv::new(
+                    Tag::ApplicationNamespace,
+                    Value::TextString("billing".into()),
+                ),
+                Ttlv::new(Tag::ApplicationData, Value::TextString("acct-42".into())),
+            ],
+        );
+        let mut decision = kmip_agility_decision::empty(size_of::<kmip_agility_decision>());
+        assert_eq!(decide(guard, &create(vec![information]), &mut decision), OK);
+        assert_ne!(KINDS.load(Ordering::SeqCst) & 1 << 5, 0);
+        unsafe {
+            kmip_agility_decision_free(&mut decision);
+            kmip_agility_guard_free(guard);
+        }
+    }
+
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static CHANGED: AtomicU32 = AtomicU32::new(OK);
+
+    /// A listener that changes its own listener, and sends a request of its
+    /// own through its guard.
+    unsafe extern "C" fn reenters(user: *mut c_void, _: *const kmip_agility_finding) {
+        if CALLS.fetch_add(1, Ordering::SeqCst) > 0 {
+            return;
+        }
+        let guard = user.cast_const().cast::<kmip_agility_guard>();
+        let changed =
+            unsafe { kmip_agility_guard_on_finding(guard, None, ptr::null_mut(), ptr::null_mut()) };
+        CHANGED.store(changed, Ordering::SeqCst);
+        let mut decision = kmip_agility_decision::empty(size_of::<kmip_agility_decision>());
+        decide(guard, &create(Vec::new()), &mut decision);
+        unsafe { kmip_agility_decision_free(&mut decision) };
+    }
+
+    /// Neither waits forever: the change is refused, and the listener is
+    /// called again for its own request.
+    #[test]
+    fn a_listener_may_call_its_own_guard() {
+        let guard = guard();
+        let status = unsafe {
+            kmip_agility_guard_on_finding(guard, Some(reenters), guard.cast(), ptr::null_mut())
+        };
+        assert_eq!(status, OK);
+        let mut decision = kmip_agility_decision::empty(size_of::<kmip_agility_decision>());
+        assert_eq!(decide(guard, &create(Vec::new()), &mut decision), OK);
+        assert_eq!(CHANGED.load(Ordering::SeqCst), INVALID_ARGUMENT);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+        unsafe {
+            kmip_agility_decision_free(&mut decision);
+            kmip_agility_guard_free(guard);
+        }
+    }
+
+    /// The policies of a guard at once, in a list of their own.
+    #[test]
+    fn the_policies_of_a_guard_at_once() {
+        let guard = guard();
+        let mut list = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                kmip_agility_guard_policies(guard, &mut list, ptr::null_mut()),
+                OK
+            );
+            kmip_agility_guard_free(guard);
+            assert_eq!(kmip_agility_stored_count(list), 1);
+            let name = CStr::from_ptr(kmip_agility_policy_name(kmip_agility_stored_policy(
+                list, 0,
+            )));
+            assert_eq!(name, c"payments");
+            assert!(kmip_agility_stored_fingerprint(list, 0).is_null());
+            kmip_agility_stored_free(list);
+        }
+    }
+
+    /// Null where the header allows it gives null or 0, and no crash.
+    #[test]
+    fn null_objects() {
+        unsafe {
+            assert!(kmip_agility_error_key(ptr::null()).is_null());
+            assert!(kmip_agility_error_message(ptr::null()).is_null());
+            assert_eq!(kmip_agility_guard_tag(ptr::null()), 0);
+            assert_eq!(kmip_agility_guard_mode(ptr::null()), 0);
+        }
+    }
+
+    /// A connection to a KMIP server as the store makes it, with `edit`
+    /// applied; the status of the source.
+    fn source_kmip(
+        edit: impl FnOnce(&mut kmip_agility_connection),
+        names: &[*const c_char],
+    ) -> (kmip_status, *mut kmip_agility_source, String) {
+        let mut connection = kmip_agility_connection {
+            size: size_of::<kmip_agility_connection>(),
+            host: c"localhost".as_ptr(),
+            port: 0,
+            ca_file: ptr::null(),
+            certificate_file: c"client.pem".as_ptr(),
+            key_file: c"client.key".as_ptr(),
+            version: 0,
+            profile_product: ptr::null(),
+            profile_version: ptr::null(),
+            timeout_ms: 0,
+        };
+        edit(&mut connection);
+        let (mut source, mut error) = (ptr::null_mut(), ptr::null_mut());
+        unsafe {
+            let status = kmip_agility_source_kmip(
+                &connection,
+                names.as_ptr(),
+                names.len(),
+                &mut source,
+                &mut error,
+            );
+            let message = error.as_ref().map_or(String::new(), |error| {
+                error.message.to_string_lossy().into_owned()
+            });
+            kmip_agility_error_free(error);
+            (status, source, message)
+        }
+    }
+
+    /// Without a client certificate and its key, no connection.
+    #[test]
+    fn a_connection_shows_a_certificate() {
+        let names = [c"payments".as_ptr()];
+        let (status, _, message) = source_kmip(|c| c.certificate_file = ptr::null(), &names);
+        assert_eq!(status, INVALID_ARGUMENT);
+        assert!(
+            message.contains("connection.certificate_file is required"),
+            "{message}"
+        );
+        let (status, _, message) = source_kmip(|c| c.key_file = ptr::null(), &names);
+        assert_eq!(status, INVALID_ARGUMENT);
+        assert!(message.contains("connection.key_file"), "{message}");
+    }
+
+    /// A profile this library loaded is one a connection may name.
+    #[test]
+    fn a_profile_loaded_here_is_found() {
+        let names = [c"payments".as_ptr()];
+        let profile = |c: &mut kmip_agility_connection| {
+            c.profile_product = c"Agility Loaded KMS".as_ptr();
+            c.profile_version = c"1.0.0".as_ptr();
+        };
+        assert_eq!(source_kmip(profile, &names).0, 1, "not loaded yet");
+        let text = c"format: 1\nproduct: Agility Loaded KMS\nversions: [\"1.0.0\"]\nsource: a test\nsettings: []\n";
+        assert_eq!(
+            unsafe { kmip_agility_profile_load_text(text.as_ptr(), ptr::null_mut()) },
+            OK
+        );
+        let (status, source, message) = source_kmip(profile, &names);
+        assert_eq!(status, OK, "{message}");
+        unsafe { kmip_agility_source_free(source) };
+        assert_eq!(
+            unsafe { kmip_agility_profile_load_text(c"format: 9".as_ptr(), ptr::null_mut()) },
+            INVALID_ARGUMENT
         );
     }
-    let size = request.size;
-    *request = kmip_agility_key_request {
-        size,
-        kind: 0,
-        object_type: 0,
-        attributes: ptr::null_mut(),
-        attributes_len: 0,
-        private_key_attributes: ptr::null_mut(),
-        private_key_attributes_len: 0,
-        public_key_attributes: ptr::null_mut(),
-        public_key_attributes_len: 0,
-    };
+
+    /// A KMS with no policy named: the first guard says why, and nothing
+    /// is read.
+    #[test]
+    fn a_kms_source_without_names_is_refused() {
+        let (status, source, _) = source_kmip(|_| {}, &[]);
+        assert_eq!(status, OK);
+        let (mut store, mut guard, mut error) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        unsafe {
+            assert_eq!(
+                kmip_agility_store_new(source, ptr::null(), &mut store, ptr::null_mut()),
+                OK
+            );
+            assert_eq!(
+                kmip_agility_store_guard(store, 2, &mut guard, &mut error),
+                123
+            );
+            let message = CStr::from_ptr(kmip_agility_error_message(error)).to_string_lossy();
+            assert!(message.contains("names no policy"), "{message}");
+            kmip_agility_error_free(error);
+            kmip_agility_store_free(store);
+        }
+    }
 }

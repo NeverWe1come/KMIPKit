@@ -13,6 +13,10 @@
  * object is freed once, by its _free function, and not used afterwards.
  * Every function that can fail returns a kmip_status and, if `error` is
  * not null, sets `*error` to a kmip_agility_error for the caller to free.
+ *
+ * Its logs are turned on by the environment, KMIPKIT_LOG and
+ * KMIPKIT_LOG_FILE, read when the library is first used, as the core's;
+ * kmip_log_set of the core does not reach them.
  */
 
 #ifndef KMIPKIT_AGILITY_H
@@ -87,6 +91,12 @@ extern "C" {
 #define KMIP_AGILITY_FINDING_FILLED 3u
 /** The store could not have its policy and refuses every request. */
 #define KMIP_AGILITY_FINDING_UNAVAILABLE 4u
+/**
+ * The object was sent unmarked: the program wrote the attribute the mark
+ * goes in (kmip_agility_guard_set_tag) itself. The rule is "".
+ */
+#define KMIP_AGILITY_FINDING_NOT_MARKED 5u
+/* 0: a kind of a later library this one does not know. */
 
 /** Send the message as it is. */
 #define KMIP_AGILITY_VERDICT_SEND 0u
@@ -107,13 +117,13 @@ typedef struct kmip_agility_error kmip_agility_error;
 
 /** The status the failed call returned. */
 kmip_status kmip_agility_error_status(const kmip_agility_error *error);
-/** What happened, in English. */
+/** What happened, in English; null if `error` is null. */
 const char *kmip_agility_error_message(const kmip_agility_error *error);
 /** For an invalid policy, the line of the problem, from 1; 0 if none. */
 size_t kmip_agility_error_line(const kmip_agility_error *error);
 /** Its column, from 1; 0 if none. */
 size_t kmip_agility_error_column(const kmip_agility_error *error);
-/** The key of the policy it is in (`rules[2].allow`), or "". */
+/** The key of the policy it is in (`rules[2].allow`), or ""; null if `error` is null. */
 const char *kmip_agility_error_key(const kmip_agility_error *error);
 /** Frees an error. Null is accepted. */
 void kmip_agility_error_free(kmip_agility_error *error);
@@ -237,7 +247,7 @@ kmip_status kmip_agility_guard_set_mode(
     uint32_t mode,
     kmip_agility_error **error);
 
-/** The mode, KMIP_AGILITY_MODE_*. */
+/** The mode, KMIP_AGILITY_MODE_*; KMIP_AGILITY_MODE_OFF if `guard` is null. */
 uint32_t kmip_agility_guard_mode(const kmip_agility_guard *guard);
 
 /**
@@ -249,10 +259,17 @@ kmip_status kmip_agility_guard_set_tag(
     uint32_t tag,
     kmip_agility_error **error);
 
-/** Where the guard writes the mark, KMIP_AGILITY_TAG_*. */
+/**
+ * Where the guard writes the mark, KMIP_AGILITY_TAG_*; 0 if `guard` is
+ * null.
+ */
 uint32_t kmip_agility_guard_tag(const kmip_agility_guard *guard);
 
-/** How many policies are in force. */
+/**
+ * How many policies are in force. With a store, or another thread that
+ * sets the policy, they may change before kmip_agility_guard_policy is
+ * called: kmip_agility_guard_policies takes them all at once.
+ */
 size_t kmip_agility_guard_policy_count(const kmip_agility_guard *guard);
 
 /** The policy in force `index` (by name), for the caller to free. */
@@ -260,6 +277,19 @@ kmip_status kmip_agility_guard_policy(
     const kmip_agility_guard *guard,
     size_t index,
     kmip_agility_policy **out,
+    kmip_agility_error **error);
+
+/** A list of policies (kmip_agility_stored_count and the like below). */
+typedef struct kmip_agility_stored kmip_agility_stored;
+
+/**
+ * Every policy in force, by name, taken at once: a list that does not
+ * change, read with kmip_agility_stored_count and kmip_agility_stored_policy
+ * (a guard's have no fingerprint), freed with kmip_agility_stored_free.
+ */
+kmip_status kmip_agility_guard_policies(
+    const kmip_agility_guard *guard,
+    kmip_agility_stored **out,
     kmip_agility_error **error);
 
 /** What a rule did or found, lent to the listener for its call. */
@@ -286,7 +316,9 @@ typedef struct kmip_agility_finding {
 /**
  * Called with every finding, on the thread that sends the request, before
  * it is sent: with a pool, on several threads at once. It must be quick,
- * must not block, and must be safe to call from several threads.
+ * must not block, and must be safe to call from several threads. It may
+ * use its guard (a request of its own is decided, and its findings told,
+ * on the same thread), but not change its listener nor free it.
  */
 typedef void (*kmip_agility_finding_listener)(void *user, const kmip_agility_finding *finding);
 
@@ -294,7 +326,8 @@ typedef void (*kmip_agility_finding_listener)(void *user, const kmip_agility_fin
  * Calls `listener` with `user` and every finding from now on; null stops
  * it. Once this returns, and once kmip_agility_guard_free returns, the old
  * listener is called no more, on any thread: `user` may then be freed. So
- * the listener must not call this function, nor free its guard.
+ * the listener cannot call this function for its own guard
+ * (KMIP_STATUS_INVALID_ARGUMENT), and must not free its guard.
  */
 kmip_status kmip_agility_guard_on_finding(
     const kmip_agility_guard *guard,
@@ -328,8 +361,11 @@ typedef struct kmip_agility_decision {
 
 /**
  * What the policies say of the request message `message` (TTLV, `len`
- * bytes): what kmip_agility_hook answers. `out` starts as
- * KMIP_AGILITY_DECISION_INIT and is freed with kmip_agility_decision_free.
+ * bytes, however many): what kmip_agility_hook answers. `out` starts as
+ * KMIP_AGILITY_DECISION_INIT and is freed with kmip_agility_decision_free;
+ * it is emptied first, without freeing what it pointed to. A verdict this
+ * library does not know is KMIP_AGILITY_VERDICT_REFUSE. The message to send
+ * in place of `message` may hold a key: kmip_agility_decision_free wipes it.
  */
 kmip_status kmip_agility_guard_decide(
     const kmip_agility_guard *guard,
@@ -366,10 +402,14 @@ static inline void kmip_agility_hook(
         kmip_agility_error_free(failure);
         return;
     }
-    if (decision.verdict == KMIP_AGILITY_VERDICT_REFUSE) {
-        kmip_verdict_refuse(verdict, decision.reason, NULL);
-    } else if (decision.verdict == KMIP_AGILITY_VERDICT_FILL) {
+    /* Sent as written only when the guard says so. */
+    if (decision.verdict == KMIP_AGILITY_VERDICT_FILL) {
         kmip_verdict_fill(verdict, decision.message, decision.message_len, NULL);
+    } else if (decision.verdict != KMIP_AGILITY_VERDICT_SEND) {
+        kmip_verdict_refuse(verdict,
+                            decision.reason != NULL ? decision.reason
+                                                    : "kmipkit-agility: a verdict this header does not know",
+                            NULL);
     }
     kmip_agility_decision_free(&decision);
 }
@@ -492,6 +532,8 @@ static inline kmip_status kmip_agility_attributes_(
  * `agility_error` if the guard refused before anything was sent (no such
  * recipe: KMIP_STATUS_REFUSED), `error` if sending failed. Either may be
  * null. A null `created` is KMIP_STATUS_INVALID_ARGUMENT, with neither set.
+ * KMIP_STATUS_INTERNAL, with neither set, if the identifiers could not be
+ * copied (out of memory): the key was made.
  */
 static inline kmip_status kmip_agility_create_key(
     kmip_client *client,
@@ -531,6 +573,9 @@ static inline kmip_status kmip_agility_create_key(
         status = kmip_create(client, &request, &response, error);
         if (status == KMIP_STATUS_OK) {
             created->unique_identifier = kmip_agility_copy_(response.unique_identifier.text);
+            if (created->unique_identifier == NULL) {
+                status = KMIP_STATUS_INTERNAL;
+            }
         }
         kmip_response_free(&response);
     } else if (status == KMIP_STATUS_OK) {
@@ -544,6 +589,10 @@ static inline kmip_status kmip_agility_create_key(
             created->unique_identifier =
                 kmip_agility_copy_(response.private_key_unique_identifier.text);
             created->public_key = kmip_agility_copy_(response.public_key_unique_identifier.text);
+            if (created->unique_identifier == NULL || created->public_key == NULL) {
+                kmip_agility_created_free(created);
+                status = KMIP_STATUS_INTERNAL;
+            }
         }
         kmip_response_free(&response);
     }
@@ -566,13 +615,17 @@ typedef struct kmip_agility_connection {
     uint16_t port;
     /** A PEM file with the authority that signed the server's certificate; null for the system's. */
     const char *ca_file;
-    /** A PEM file with the client's certificate; null for none. */
+    /** A PEM file with the client's certificate. Required: mutual TLS. */
     const char *certificate_file;
-    /** A PEM file with its key; null for none. */
+    /** A PEM file with its key. Required. */
     const char *key_file;
     /** The KMIP version, KMIP_VERSION_*; 0 for the library's default. */
     uint32_t version;
-    /** A server profile: the product ("Cosmian KMS"); null for standard KMIP. */
+    /**
+     * A server profile: the product ("Cosmian KMS"); null for standard
+     * KMIP. One built in, or loaded with kmip_agility_profile_load_file:
+     * those the program loaded into the core's library are not seen here.
+     */
     const char *profile_product;
     /** The version of the product ("5.30.0"). */
     const char *profile_version;
@@ -587,6 +640,18 @@ typedef struct kmip_agility_connection {
 #else
 #define KMIP_AGILITY_CONNECTION_INIT { .size = sizeof(kmip_agility_connection) }
 #endif
+
+/**
+ * Loads the server profile in the file `path` (docs/profiles/format.md) into
+ * this library, as kmip_profile_load_file loads it into the core's: from
+ * then on a kmip_agility_connection may name it. Each library has its own
+ * profiles; a program that loads one for both calls both functions. Fails
+ * with KMIP_STATUS_INVALID_ARGUMENT, and why, as kmip_profile_load_file.
+ */
+kmip_status kmip_agility_profile_load_file(const char *path, kmip_agility_error **error);
+
+/** Loads a server profile from its text, as kmip_agility_profile_load_file does from a file. */
+kmip_status kmip_agility_profile_load_text(const char *text, kmip_agility_error **error);
 
 /** What a store reads its policies from. */
 typedef struct kmip_agility_source kmip_agility_source;
@@ -603,7 +668,9 @@ kmip_status kmip_agility_source_folder(
 /**
  * A KMIP server: the `count` policies `names`, each the Opaque Object
  * whose Name it is. The store connects as `connection` says, with a
- * connection of its own (copied now), again after a failure.
+ * connection of its own (copied now), again after a failure. With no
+ * names, the first kmip_agility_store_guard fails
+ * (KMIP_AGILITY_STATUS_UNAVAILABLE): nothing is read.
  */
 kmip_status kmip_agility_source_kmip(
     const kmip_agility_connection *connection,
@@ -695,9 +762,6 @@ kmip_status kmip_agility_store_guard(
     kmip_agility_guard **out,
     kmip_agility_error **error);
 
-/** The policies a store holds. */
-typedef struct kmip_agility_stored kmip_agility_stored;
-
 /**
  * Every policy the store holds, deprecated ones too, by name, for the
  * caller to free with kmip_agility_stored_free.
@@ -710,7 +774,7 @@ kmip_status kmip_agility_store_policies(
 size_t kmip_agility_stored_count(const kmip_agility_stored *stored);
 /** The policy `index`, which lives as long as the list; null past the last. */
 const kmip_agility_policy *kmip_agility_stored_policy(const kmip_agility_stored *stored, size_t index);
-/** Its fingerprint, as its source gives it; null past the last. */
+/** Its fingerprint, as its source gives it; null past the last, and for a guard's. */
 const char *kmip_agility_stored_fingerprint(const kmip_agility_stored *stored, size_t index);
 /** Frees the list. Null is accepted. */
 void kmip_agility_stored_free(kmip_agility_stored *stored);
@@ -765,7 +829,9 @@ void kmip_agility_changes_free(kmip_agility_changes *changes);
  * Called with every change, on the thread that read the policy: the
  * store's, the program's (kmip_agility_store_refresh, the first
  * kmip_agility_store_guard) or the connection to a central server, maybe
- * two at once. It must be safe to call from several threads.
+ * two at once. It must be safe to call from several threads. It may use
+ * its store (a refresh tells its changes on the same thread), but not
+ * change its listener nor free it.
  */
 typedef void (*kmip_agility_change_listener)(void *user, const kmip_agility_change *change);
 
@@ -773,7 +839,8 @@ typedef void (*kmip_agility_change_listener)(void *user, const kmip_agility_chan
  * Calls `listener` with `user` and every change from now on; null stops
  * it. Once this returns, and once kmip_agility_store_free returns, the old
  * listener is called no more, on any thread: `user` may then be freed. So
- * the listener must not call this function, nor free its store.
+ * the listener cannot call this function for its own store
+ * (KMIP_STATUS_INVALID_ARGUMENT), and must not free its store.
  */
 kmip_status kmip_agility_store_on_change(
     const kmip_agility_store *store,

@@ -13,6 +13,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The malloc of the header's inline functions, which can be made to fail. */
+static int out_of_memory = 0;
+static void *test_malloc(size_t size)
+{
+    return out_of_memory ? NULL : malloc(size);
+}
+#define malloc(size) test_malloc(size)
+
 #include "kmipkit_agility.h"
 
 static int failures = 0;
@@ -220,6 +228,13 @@ static void guard(void)
                                   &error) == KMIP_STATUS_OK);
     CHECK(created.unique_identifier != NULL && created.public_key == NULL);
     kmip_agility_created_free(&created);
+
+    /* Made, but its identifier cannot be copied: a failure, not a null. */
+    out_of_memory = 1;
+    CHECK(kmip_agility_create_key(client, guard, "payments-dek", "lost", &created, &refused,
+                                  &error) == KMIP_STATUS_INTERNAL);
+    out_of_memory = 0;
+    CHECK(created.unique_identifier == NULL && refused == NULL && error == NULL);
 
     /* A recipe no policy has: refused before anything is sent. */
     CHECK(kmip_agility_create_key(client, guard, "nothing", "x", &created, &refused, &error)

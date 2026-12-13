@@ -12,6 +12,38 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- `kmip_agility_guard_policies`: the policies in force taken at once, in a
+  `kmip_agility_stored` (no fingerprint), where `_policy_count` and
+  `_policy` may see them change between two calls.
+- `kmip_agility_profile_load_file` and `kmip_agility_profile_load_text`: a
+  server profile loaded into this library, which does not see those loaded
+  into the core's.
+- `KMIP_AGILITY_FINDING_NOT_MARKED` (5): an object sent unmarked because the
+  program wrote the attribute the mark goes in. 0 is a kind of a later
+  library.
+- The logs, turned on by `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`.
+
+### Fixed
+
+- A verdict the library does not know is a refusal, in
+  `kmip_agility_guard_decide` and in the hook `kmip_agility_hook`, which
+  sends a message only on `KMIP_AGILITY_VERDICT_SEND` or `_FILL`.
+- `kmip_agility_connection` requires `certificate_file` and `key_file`
+  (mutual TLS).
+- `kmip_agility_guard_decide` and `kmip_agility_guard_key_request` empty
+  `out` first, so that a reused structure is never freed twice; the
+  `_free` functions read `size` before they borrow the structure.
+- `kmip_agility_decision_free` wipes the message to send, which may hold a
+  key.
+- `kmip_agility_guard_decide` reads a message larger than 16 MiB.
+- Every function catches a panic and makes the caller's stack ready on
+  Windows (JDK-8394484), as the core's do.
+- A listener that calls its own guard or store no longer waits forever:
+  a request or a refresh of its own works, and changing its own listener
+  fails with `KMIP_STATUS_INVALID_ARGUMENT`.
+- `kmip_agility_create_key` returns `KMIP_STATUS_INTERNAL`, not OK with a
+  null identifier, when it cannot copy the identifiers.
+
 - Once `kmip_agility_guard_on_finding` or `kmip_agility_store_on_change`
   returns, or the guard or store is freed, the old listener is called no
   more, on any thread (the connection to a central server included): its

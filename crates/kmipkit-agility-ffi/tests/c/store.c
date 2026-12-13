@@ -149,6 +149,8 @@ static void mistakes(void)
     /* A profile the library does not have. */
     kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
     connection.host = "localhost";
+    connection.certificate_file = "client.pem";
+    connection.key_file = "client.key";
     connection.profile_product = "Nothing";
     connection.profile_version = "1.0";
     const char *names[] = {"payments"};
