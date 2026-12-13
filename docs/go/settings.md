@@ -443,6 +443,7 @@ with the same fields as `CallOptions`, besides its own two
 | `HTTPSPath` | `/kmip` | The path of those requests. |
 | `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever. |
 | `AcceptTimeout` | 0: 5 minutes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.Close()` interrupts the wait either way. |
+| `HandshakeTimeout` | 0: `Timeout` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond `Timeout` for each read and write. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
 | `MaxDepth` | 64 levels | The most deeply nested request read. At most 128. |
 | `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
