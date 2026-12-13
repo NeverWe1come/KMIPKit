@@ -1,0 +1,121 @@
+package agility_test
+
+// The fake server of the core's tests (kmipkit-test-server), started once:
+// the program KMIPKIT_TEST_SERVER names, or the one cargo builds.
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+)
+
+// repository is the root of the repository.
+var repository, _ = filepath.Abs(filepath.Join("..", ".."))
+
+type testServer struct {
+	port uint16
+	dir  string
+	in   io.WriteCloser
+	cmd  *exec.Cmd
+}
+
+var (
+	server     *testServer
+	serverWhy  string
+	serverOnce sync.Once
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if server != nil {
+		server.in.Close()
+		_ = server.cmd.Wait()
+		os.RemoveAll(server.dir)
+	}
+	os.Exit(code)
+}
+
+// needServer starts the server the first time it is needed, or skips the
+// test if it cannot be.
+func needServer(t *testing.T) *testServer {
+	t.Helper()
+	serverOnce.Do(func() { server, serverWhy = startServer() })
+	if server == nil {
+		t.Skip("no fake server: " + serverWhy)
+	}
+	return server
+}
+
+func startServer() (*testServer, string) {
+	program := os.Getenv("KMIPKIT_TEST_SERVER")
+	if program == "" {
+		cargo, err := exec.LookPath("cargo")
+		if err != nil {
+			return nil, "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+		}
+		build := exec.Command(cargo, "build", "--quiet", "--locked", "-p", "kmipkit-test-server")
+		build.Dir, build.Stderr = repository, os.Stderr
+		if err := build.Run(); err != nil {
+			return nil, "cargo build -p kmipkit-test-server: " + err.Error()
+		}
+		target := os.Getenv("CARGO_TARGET_DIR")
+		if target == "" {
+			target = filepath.Join(repository, "target")
+		}
+		program = filepath.Join(target, "debug", "kmipkit-test-server")
+		if runtime.GOOS == "windows" {
+			program += ".exe"
+		}
+	}
+	dir, err := os.MkdirTemp("", "kmipkit-agility-go-test")
+	if err != nil {
+		return nil, err.Error()
+	}
+	cmd := exec.Command(program, dir)
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err.Error()
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err.Error()
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err.Error()
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	fields := strings.Fields(line)
+	if err != nil || len(fields) != 3 || fields[0] != "ready" {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Sprintf("the fake server did not start: %q %v", line, err)
+	}
+	port, _ := strconv.Atoi(fields[1])
+	return &testServer{port: uint16(port), dir: dir, in: in, cmd: cmd}, ""
+}
+
+func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }
+
+// options are those of the server, KMIP 2.1, every request through hook.
+func (s *testServer) options(hook kmipkit.RequestHook) *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:            "localhost",
+		Port:            s.port,
+		CAFile:          s.file("ca.pem"),
+		CertificateFile: s.file("client.pem"),
+		KeyFile:         s.file("client.key"),
+		Timeout:         10 * time.Second,
+		RequestHook:     hook,
+	}
+}

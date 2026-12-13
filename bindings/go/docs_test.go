@@ -78,7 +78,9 @@ func docPages(t *testing.T) []string {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".md") {
+			// docs/go/agility.md is the page of another module,
+			// go-agility: its own tests read it.
+			if strings.HasSuffix(entry.Name(), ".md") && dir+entry.Name() != "docs/go/agility.md" {
 				pages = append(pages, dir+entry.Name())
 			}
 		}

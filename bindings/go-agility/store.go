@@ -1,0 +1,352 @@
+package agility
+
+// #include <stdlib.h>
+// #include "shim.h"
+import "C"
+
+import (
+	"runtime"
+	"runtime/cgo"
+	"sync"
+	"time"
+	"unsafe"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+)
+
+// Connection is how a store reaches a KMS or a central server: always
+// mutual TLS, in TTLV.
+type Connection struct {
+	// Host is the server. Port is its port; 0: 5696.
+	Host string
+	Port uint16
+	// CAFile is the authority that signed the server's certificate; "": the
+	// system's.
+	CAFile string
+	// CertificateFile and KeyFile are the program's certificate and key.
+	CertificateFile string
+	KeyFile         string
+	// Version is the KMIP version; 0: the library's default.
+	Version kmipkit.Version
+	// ProfileProduct and ProfileVersion name the server profile
+	// (docs/profiles.md); "": none.
+	ProfileProduct string
+	ProfileVersion string
+	// Timeout is how long a request may take; 0: 30 seconds.
+	Timeout time.Duration
+}
+
+func (c *Connection) toC(texts *cstrings) C.kmip_agility_connection {
+	return C.kmip_agility_connection{
+		size:             C.size_t(unsafe.Sizeof(C.kmip_agility_connection{})),
+		host:             texts.of(c.Host),
+		port:             C.uint16_t(c.Port),
+		ca_file:          texts.of(c.CAFile),
+		certificate_file: texts.of(c.CertificateFile),
+		key_file:         texts.of(c.KeyFile),
+		version:          C.uint32_t(c.Version),
+		profile_product:  texts.of(c.ProfileProduct),
+		profile_version:  texts.of(c.ProfileVersion),
+		timeout_ms:       milliseconds(c.Timeout),
+	}
+}
+
+// Source is where a store reads its policies. A store takes it: it is used once.
+type Source struct {
+	owned[*C.kmip_agility_source]
+}
+
+func newSource(pointer *C.kmip_agility_source) *Source {
+	s := &Source{}
+	own(s, &s.owned, pointer, func(q *C.kmip_agility_source) { C.kmip_agility_source_free(q) })
+	return s
+}
+
+// SourceFolder is every *.yaml / *.yml file of the folder path, one policy each.
+func SourceFolder(path string) (*Source, error) {
+	var texts cstrings
+	defer texts.free()
+	var out *C.kmip_agility_source
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_source_folder(texts.of(path), &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return newSource(out), nil
+}
+
+// SourceKMIP is the policies names, kept as Opaque Objects of that name in a KMS.
+func SourceKMIP(connection Connection, names []string) (*Source, error) {
+	var texts cstrings
+	defer texts.free()
+	c := connection.toC(&texts)
+	list := make([]*C.char, len(names))
+	for index, name := range names {
+		list[index] = texts.of(name)
+	}
+	array, free := pointers(list)
+	defer free()
+	var out *C.kmip_agility_source
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_source_kmip(&c, array, C.size_t(len(names)), &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return newSource(out), nil
+}
+
+// SourceCentral is the policies a central server gives this program's
+// certificate, pushed to it as they change (docs/agility/central-server.md).
+func SourceCentral(connection Connection) (*Source, error) {
+	var texts cstrings
+	defer texts.free()
+	c := connection.toC(&texts)
+	var out *C.kmip_agility_source
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_source_central(&c, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return newSource(out), nil
+}
+
+// Close frees a source that was not given to a store.
+func (s *Source) Close() error {
+	s.close()
+	return nil
+}
+
+// Unavailable is what a store does while a policy cannot be had.
+type Unavailable uint32
+
+const (
+	// KeepLast keeps the last valid version in force (the default).
+	KeepLast Unavailable = 0
+	// RefuseAll refuses every request of its guards until it can be had.
+	RefuseAll Unavailable = 1
+)
+
+// StoreOptions is how a store reads; the zero value of each field is its default.
+type StoreOptions struct {
+	// Every is how often it reads, on a goroutine of its own (at least
+	// 10 ms); 0: never, the program calls Refresh. A central source is
+	// pushed to.
+	Every time.Duration
+	// Floor is what no version may be weaker than; nil: none.
+	Floor *Policy
+	// SignedBy are the keys every policy must be signed by; none: no
+	// signature asked for.
+	SignedBy []*TrustedKey
+	// ReconnectShortest and ReconnectLongest are the waits before
+	// connecting again to a central server; 0: 1 second and 5 minutes.
+	ReconnectShortest time.Duration
+	ReconnectLongest  time.Duration
+	// RememberSerials is a file where the serial of each policy is kept,
+	// so that none goes down across restarts; "": none.
+	RememberSerials string
+	// WhenUnavailable is what it does while a policy cannot be had.
+	WhenUnavailable Unavailable
+}
+
+// ChangeKind is what happened to a policy of a store.
+type ChangeKind uint32
+
+const (
+	// ChangeApplied: a new version was read, checked whole and put in force.
+	ChangeApplied ChangeKind = 1
+	// ChangeInvalid: a new version is invalid, or below the floor: the
+	// previous one stays.
+	ChangeInvalid ChangeKind = 2
+	// ChangeUnavailable: the policy cannot be had.
+	ChangeUnavailable ChangeKind = 3
+	// ChangeAvailable: it can be had again, unchanged.
+	ChangeAvailable ChangeKind = 4
+	// ChangeDeprecated: a new version says deprecated: true; it is no
+	// longer applied.
+	ChangeDeprecated ChangeKind = 5
+	// ChangeWithdrawn: the source no longer gives it, and it is no longer
+	// applied.
+	ChangeWithdrawn ChangeKind = 6
+	// ChangeKept: the source no longer gives it, and with signatures it
+	// stays in force.
+	ChangeKept ChangeKind = 7
+)
+
+// Change is what happened to the policy Policy of a store, and why.
+type Change struct {
+	Policy  string
+	Kind    ChangeKind
+	Message string
+}
+
+// Stored is a policy of a store, and the fingerprint of the text it was
+// read from.
+type Stored struct {
+	Policy      *Policy
+	Fingerprint string
+}
+
+// Store is the policies of a source, read when it is made and again on
+// Refresh, every Every, or as a central server pushes them, each checked
+// whole before it is put in force; its guards follow it. Its methods may be
+// called from any goroutine.
+type Store struct {
+	owned[*C.kmip_agility_store]
+	mu       sync.Mutex
+	listener cgo.Handle
+}
+
+// NewStore is a store of source, which it takes; options nil: the defaults.
+// An *Error of StatusUnavailable if the source cannot give its policies the
+// first time.
+func NewStore(source *Source, options *StoreOptions) (*Store, error) {
+	if options == nil {
+		options = &StoreOptions{}
+	}
+	keys, release, err := trusted(options.SignedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	array, free := pointers(keys)
+	defer free()
+	var floor *C.kmip_agility_policy
+	if options.Floor != nil {
+		if floor, err = options.Floor.get(); err != nil {
+			return nil, err
+		}
+		defer runtime.KeepAlive(options.Floor)
+	}
+	var texts cstrings
+	defer texts.free()
+	c := C.kmip_agility_store_options{
+		size:                  C.size_t(unsafe.Sizeof(C.kmip_agility_store_options{})),
+		every_ms:              milliseconds(options.Every),
+		floor:                 floor,
+		signed_by:             array,
+		signed_by_count:       C.size_t(len(keys)),
+		reconnect_shortest_ms: milliseconds(options.ReconnectShortest),
+		reconnect_longest_ms:  milliseconds(options.ReconnectLongest),
+		remember_serials:      texts.of(options.RememberSerials),
+		when_unavailable:      C.uint32_t(options.WhenUnavailable),
+	}
+	given, err := source.take()
+	if err != nil {
+		return nil, err
+	}
+	var out *C.kmip_agility_store
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_store_new(given, &c, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	s := &Store{}
+	own(s, &s.owned, out, func(q *C.kmip_agility_store) { C.kmip_agility_store_free(q) })
+	return s, nil
+}
+
+// Guard is a guard of every policy of the store, in mode, which follows it.
+func (s *Store) Guard(mode Mode) (*Guard, error) {
+	pointer, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.KeepAlive(s)
+	var out *C.kmip_agility_guard
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_store_guard(pointer, C.uint32_t(mode), &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return newGuard(out), nil
+}
+
+// Policies are every policy it holds, with its fingerprint: copies, for
+// the caller to close.
+func (s *Store) Policies() ([]Stored, error) {
+	pointer, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.KeepAlive(s)
+	var out *C.kmip_agility_stored
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_store_policies(pointer, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	defer C.kmip_agility_stored_free(out)
+	stored := []Stored{}
+	for index := range C.kmip_agility_stored_count(out) {
+		stored = append(stored, Stored{
+			Policy:      copyOf(C.kmip_agility_stored_policy(out, index)),
+			Fingerprint: C.GoString(C.kmip_agility_stored_fingerprint(out, index)),
+		})
+	}
+	return stored, nil
+}
+
+// Refresh reads the source now, as it does every Every: what changed.
+func (s *Store) Refresh() ([]Change, error) {
+	pointer, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.KeepAlive(s)
+	var out *C.kmip_agility_changes
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_store_refresh(pointer, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	defer C.kmip_agility_changes_free(out)
+	changes := []Change{}
+	for index := range C.kmip_agility_changes_count(out) {
+		changes = append(changes, changeOf(C.kmip_agility_changes_at(out, index)))
+	}
+	return changes, nil
+}
+
+// OnChange calls listener with every change from now on, on the goroutine
+// that read the policy (the store's, the one that calls Refresh or the
+// first Guard, or the connection to a central server); nil stops it, and
+// once that returns it is called no more. A panic of it is ignored.
+func (s *Store) OnChange(listener func(Change)) error {
+	pointer, err := s.get()
+	if err != nil {
+		return err
+	}
+	defer runtime.KeepAlive(s)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var handle cgo.Handle
+	if listener != nil {
+		handle = cgo.NewHandle(listener)
+	}
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmipkit_agility_go_on_change(pointer, C.uintptr_t(handle), e)
+	}); err != nil {
+		if handle != 0 {
+			handle.Delete()
+		}
+		return err
+	}
+	if s.listener != 0 {
+		s.listener.Delete()
+	}
+	s.listener = handle
+	return nil
+}
+
+// Close stops it and frees it; its listener is called no more. Its guards
+// keep the policies they have.
+func (s *Store) Close() error {
+	s.close()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener != 0 {
+		s.listener.Delete()
+		s.listener = 0
+	}
+	return nil
+}

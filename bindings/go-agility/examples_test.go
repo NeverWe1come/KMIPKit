@@ -1,0 +1,83 @@
+package agility_test
+
+// The examples (bindings/go-agility/examples) run against the fake server,
+// each built as a reader builds it and run in a process of its own,
+// printing what the C, Java and Python examples print.
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// run builds the example name and runs it from the root of the repository:
+// what it printed.
+func run(t *testing.T, name string, arguments ...string) []string {
+	t.Helper()
+	s := needServer(t)
+	program := filepath.Join(t.TempDir(), name)
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", program, "./examples/"+name)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./examples/%s: %v\n%s", name, err, out)
+	}
+	command := exec.Command(program, arguments...)
+	command.Dir = repository
+	command.Env = append(os.Environ(),
+		"KMIP_HOST=localhost",
+		"KMIP_PORT="+strconv.Itoa(int(s.port)),
+		"KMIP_CA="+s.file("ca.pem"),
+		"KMIP_CERT="+s.file("client.pem"),
+		"KMIP_KEY="+s.file("client.key"),
+		"CENTRAL_CERT="+s.file("server.pem"),
+		"CENTRAL_KEY="+s.file("server.key"),
+		"KMIP_PROFILE=", "KMIP_TRACE=")
+	var printed, errors bytes.Buffer
+	command.Stdout, command.Stderr = &printed, &errors
+	if err := command.Run(); err != nil {
+		t.Fatalf("%s: %v\n%s%s", name, err, printed.String(), errors.String())
+	}
+	return strings.Split(strings.TrimRight(printed.String(), "\n"), "\n")
+}
+
+func TestTheExampleOfAPolicy(t *testing.T) {
+	lines := run(t, "policy")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "made ") || !strings.HasSuffix(lines[0], " as the recipe payments-dek says") ||
+		!strings.HasPrefix(lines[1], "refused, as the policy says: ") || !strings.Contains(lines[1], "no-des") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfAStore(t *testing.T) {
+	lines := run(t, "store")
+	applied := "the store put a new version of payments in force"
+	if len(lines) != 6 || lines[0] != applied || !strings.HasPrefix(lines[1], "made ") || lines[2] != applied ||
+		!strings.HasPrefix(lines[3], "refused, as the new version says: ") || !strings.Contains(lines[3], "ChaCha20") ||
+		!strings.HasPrefix(lines[4], "the store says of payments: ") || !strings.HasPrefix(lines[5], "made ") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfACentralServer(t *testing.T) {
+	folder := t.TempDir()
+	sample, err := os.ReadFile(filepath.Join(repository, "docs", "agility", "samples", "payments.yaml"))
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(folder, "payments.yaml"), sample, 0o600))
+	check(t, os.WriteFile(filepath.Join(folder, "clients.yaml"),
+		[]byte("format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n"), 0o600))
+	lines := run(t, "central", folder)
+	if len(lines) < 5 || !strings.HasPrefix(lines[0], "the central server listens on 127.0.0.1:") ||
+		!strings.HasPrefix(lines[1], "made ") || !strings.HasSuffix(lines[1], " as the recipe says") ||
+		lines[2] != "the server pushed 1 new version(s)" ||
+		!strings.HasPrefix(lines[3], "refused, as the new version says: ") || !strings.Contains(lines[3], "ChaCha20") ||
+		lines[4] != "what the server knows:" || !strings.Contains(strings.Join(lines, "\n"), `"payments"`) {
+		t.Fatalf("printed %q", lines)
+	}
+}

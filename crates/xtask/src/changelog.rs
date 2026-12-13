@@ -66,6 +66,15 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/python-agility/src/"),
     },
     Package {
+        changelog: "bindings/go-agility/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("bindings/go-agility/")
+                && !path.starts_with("bindings/go-agility/examples/")
+                && !path.ends_with("_test.go")
+                && [".go", ".c", ".h"].iter().any(|end| path.ends_with(end))
+        },
+    },
+    Package {
         changelog: "bindings/python/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/python/src/"),
     },
