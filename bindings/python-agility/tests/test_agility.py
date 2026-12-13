@@ -241,7 +241,9 @@ def test_the_guard(server: Server) -> None:
 
 def write(folder: Path, text: str) -> None:
     temporary = folder / ".payments.yaml.new"
-    temporary.write_text(text)
+    # As written: on Windows, text mode would turn each newline into \r\n,
+    # and a signed policy changed after it was signed is refused.
+    temporary.write_text(text, newline="")
     temporary.replace(folder / "payments.yaml")
 
 
