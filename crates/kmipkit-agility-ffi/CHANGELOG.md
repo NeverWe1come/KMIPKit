@@ -12,6 +12,11 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The central server (`kmip_agility_central_*`): started from
+  `kmip_agility_central_options`, its address, a refresh that pushes, its
+  status as the JSON of `status.json`; and the commands
+  `kmip_agility_validate`, `kmip_agility_deprecate` and
+  `kmip_agility_restore`. The example `central.c`.
 - The store (`kmip_agility_store_*`): policies from a folder, a KMIP
   server (`kmip_agility_source_kmip`) or a central server
   (`kmip_agility_source_central`), each on a connection of the store's own

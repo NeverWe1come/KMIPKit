@@ -58,7 +58,10 @@ pub struct kmip_agility_source {
 }
 
 /// Text that may be null.
-unsafe fn optional<'a>(pointer: *const c_char, what: &str) -> Result<Option<&'a str>, Failure> {
+pub(crate) unsafe fn optional<'a>(
+    pointer: *const c_char,
+    what: &str,
+) -> Result<Option<&'a str>, Failure> {
     if pointer.is_null() {
         Ok(None)
     } else {

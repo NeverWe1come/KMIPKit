@@ -46,6 +46,8 @@ extern "C" {
 #define KMIP_AGILITY_STATUS_SIGNATURE 122u
 /** A store's source could not give its policies the first time. */
 #define KMIP_AGILITY_STATUS_UNAVAILABLE 123u
+/** kmip_agility_deprecate or kmip_agility_restore could not write the new version. */
+#define KMIP_AGILITY_STATUS_FAILED 124u
 
 /* ---- constants ---- */
 
@@ -766,6 +768,144 @@ kmip_status kmip_agility_store_on_change(
     kmip_agility_change_listener listener,
     void *user,
     kmip_agility_error **error);
+
+/* ---- the central server ---- */
+
+/** A list of texts. */
+typedef struct kmip_agility_strings kmip_agility_strings;
+/** How many. */
+size_t kmip_agility_strings_count(const kmip_agility_strings *strings);
+/** The text `index`, which lives as long as the list; null past the last. */
+const char *kmip_agility_strings_at(const kmip_agility_strings *strings, size_t index);
+/** Frees the list. Null is accepted. */
+void kmip_agility_strings_free(kmip_agility_strings *strings);
+
+/**
+ * Checks a folder of policies as a central server would publish it,
+ * without starting anything or using the network: each file (its format,
+ * its name, its signature if `count` keys are given), that no two say the
+ * same name, the assignments (`clients_file`, or `clients.yaml` in the
+ * folder if null), and, with the server's `state_folder` (null: none),
+ * that no serial goes down. `mistakes` receives one line per mistake, as a
+ * compiler writes them; none if the folder can be published.
+ */
+kmip_status kmip_agility_validate(
+    const char *folder,
+    const char *clients_file,
+    const kmip_agility_trusted_key *const *keys,
+    size_t count,
+    const char *state_folder,
+    kmip_agility_strings **mistakes,
+    kmip_agility_error **error);
+
+/**
+ * Deprecates the policy `name` of `folder`: a new version of its file,
+ * with `deprecated: true` and its serial raised by one; its rules and
+ * recipes stay. A signed file is signed again with `signing`, then
+ * required (null otherwise). `written`, if not null, receives the path of
+ * the file, for the caller to free with kmip_agility_string_free.
+ */
+kmip_status kmip_agility_deprecate(
+    const char *folder,
+    const char *name,
+    const kmip_agility_signing_key *signing,
+    char **written,
+    kmip_agility_error **error);
+
+/** Restores the deprecated policy `name` of `folder`, as kmip_agility_deprecate writes it. */
+kmip_status kmip_agility_restore(
+    const char *folder,
+    const char *name,
+    const kmip_agility_signing_key *signing,
+    char **written,
+    kmip_agility_error **error);
+
+/** How a central server starts; zero is the default of each field that has one. */
+typedef struct kmip_agility_central_options {
+    /** sizeof(kmip_agility_central_options): set by its _INIT macro. */
+    size_t size;
+    /** The folder of the policies. Required. */
+    const char *folder;
+    /** The server's certificate, PEM. Required. */
+    const char *certificate_file;
+    /** Its key, PEM. Required. */
+    const char *key_file;
+    /** The authorities of the clients' certificates, PEM. Required: every client shows one. */
+    const char *ca_file;
+    /** Where it listens; null: "0.0.0.0:5696". */
+    const char *address;
+    /** How often it reads the folder, in milliseconds; 0: every second. */
+    uint64_t every_ms;
+    /** How often it asks each client something; 0: every 10 seconds. */
+    uint64_t ping_ms;
+    /** Publish only policies signed by one of these keys; none: no signature asked for. */
+    const kmip_agility_trusted_key *const *signed_by;
+    size_t signed_by_count;
+    /** The assignments; null: clients.yaml in the folder. */
+    const char *clients_file;
+    /** The state folder; null: .state in the folder. */
+    const char *state_folder;
+    /** TLS handshakes at once; 0: 64. */
+    size_t handshakes;
+    /** TLS handshakes at once from one address; 0: 8. */
+    size_t handshakes_per_address;
+    /** How long a handshake may take, in milliseconds; 0: 5 seconds. */
+    uint64_t handshake_timeout_ms;
+    /** Connections open at once; 0: 2048. */
+    size_t max_connections;
+} kmip_agility_central_options;
+
+/** A kmip_agility_central_options ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_CENTRAL_OPTIONS_INIT \
+    ([] { kmip_agility_central_options value = kmip_agility_central_options(); value.size = sizeof(kmip_agility_central_options); return value; }())
+#else
+#define KMIP_AGILITY_CENTRAL_OPTIONS_INIT { .size = sizeof(kmip_agility_central_options) }
+#endif
+
+/** A central server of policies, running. */
+typedef struct kmip_agility_central kmip_agility_central;
+
+/**
+ * Starts a central server as `options` say (docs/agility/central-server.md):
+ * it reads the folder and clients.yaml, and fails if they cannot be
+ * published, or if it cannot listen. It serves on threads of its own until
+ * it is freed.
+ */
+kmip_status kmip_agility_central_start(
+    const kmip_agility_central_options *options,
+    kmip_agility_central **out,
+    kmip_agility_error **error);
+
+/** The address it listens on ("127.0.0.1:5696"): with port 0 asked for, the port given. */
+const char *kmip_agility_central_address(const kmip_agility_central *central);
+/** Its port. */
+uint16_t kmip_agility_central_port(const kmip_agility_central *central);
+
+/**
+ * Reads the folder now, as it does every `every_ms`, and pushes what
+ * changed; `names` receives the names of the policies with a new version.
+ */
+kmip_status kmip_agility_central_refresh(
+    const kmip_agility_central *central,
+    kmip_agility_strings **names,
+    kmip_agility_error **error);
+
+/**
+ * What it knows now, in the JSON of its status.json (the policies, their
+ * state, the clients and what each was sent), for the caller to free with
+ * kmip_agility_string_free.
+ */
+kmip_status kmip_agility_central_status(
+    const kmip_agility_central *central,
+    char **json,
+    kmip_agility_error **error);
+
+/**
+ * Stops it, releasing the port and closing the connections that listen,
+ * and frees it. Null is accepted.
+ */
+void kmip_agility_central_free(kmip_agility_central *central);
 
 #ifdef __cplusplus
 }

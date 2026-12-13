@@ -14,8 +14,8 @@ The two functions that join them, `kmip_agility_hook` and
 `kmip_agility_create_key`, are `static inline` in the header
 `kmipkit_agility.h`, written with the functions of `kmipkit.h`.
 
-It has policies, signatures, the guard, keys by recipe and the store. The
-central server comes next.
+It has everything the Rust crate has: policies, signatures, the guard, keys
+by recipe, the store, and the central server with its commands.
 
 ## Building and linking
 
@@ -262,6 +262,109 @@ if (kmip_agility_source_kmip(&connection, names, 1, &source, NULL) == KMIP_STATU
 }
 kmip_agility_store_free(store);
 ```
+
+## A central server
+
+The [central server](../agility/central-server.md) serves the policies of
+its folder to the stores of the programs `clients.yaml` names, by the
+Common Name of their certificates, and pushes each new version.
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_central_start(&options, &central, &error)` | Starts it: `kmip_agility_central_options` (from `KMIP_AGILITY_CENTRAL_OPTIONS_INIT`) has `folder`, `certificate_file`, `key_file` and `ca_file` (required: every client shows a certificate), `address` (null: `0.0.0.0:5696`), `every_ms`, `ping_ms`, `signed_by` and `signed_by_count`, `clients_file`, `state_folder`, and the caps on handshakes and connections. Fails if the folder or `clients.yaml` cannot be published, or if it cannot listen. |
+| `kmip_agility_central_address`, `kmip_agility_central_port` | Where it listens: with port 0 asked for, the port given. |
+| `kmip_agility_central_refresh(central, &names, &error)` | Reads the folder now, as it does every `every_ms`, and pushes what changed; `names` (a `kmip_agility_strings`) are the policies with a new version. |
+| `kmip_agility_central_status(central, &json, &error)` | What it knows, in the JSON of its `status.json`: the policies and their state, each program and the state of each of its policies there. |
+| `kmip_agility_central_free(central)` | Stops it: the port is released, the connections that listen are closed. It does not wait for the threads of the other connections, which end at their next request or when their wait ends. |
+| `kmip_agility_validate(folder, clients_file, keys, count, state_folder, &mistakes, &error)` | Checks a folder as the server would publish it, without starting anything: one line per mistake, as a compiler writes them. |
+| `kmip_agility_deprecate(folder, name, signing, &written, &error)`, `kmip_agility_restore(...)` | A new version of the policy's file, deprecated or restored, its serial raised by one; signed again with `signing` if the file is signed. `KMIP_AGILITY_STATUS_FAILED` if it cannot be written. |
+
+A central server and a program of the same process that listens to it
+([`central.c`](../../crates/kmipkit-agility-ffi/examples/central.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/central.c#server -->
+```c
+/* 1. The central server: its certificate, the authority the programs'
+ *    certificates are signed by, and its folder. Port 0 is any free port. */
+kmip_agility_central_options options = KMIP_AGILITY_CENTRAL_OPTIONS_INIT;
+options.folder = folder;
+options.certificate_file = required("CENTRAL_CERT");
+options.key_file = required("CENTRAL_KEY");
+options.ca_file = required("KMIP_CA");
+options.address = "127.0.0.1:0";
+kmip_agility_central *central = NULL;
+kmip_agility_error *problem = NULL;
+if (kmip_agility_central_start(&options, &central, &problem) != KMIP_STATUS_OK) {
+    fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+    kmip_agility_error_free(problem);
+    return EXIT_FAILURE;
+}
+printf("the central server listens on %s\n", kmip_agility_central_address(central));
+
+/* 2. The program: a store of the central server, which reads each
+ *    policy from it and listens to what it pushes, on a connection of
+ *    its own. */
+kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
+connection.host = "localhost";
+connection.port = kmip_agility_central_port(central);
+connection.ca_file = required("KMIP_CA");
+connection.certificate_file = required("KMIP_CERT");
+connection.key_file = required("KMIP_KEY");
+kmip_agility_source *source = NULL;
+kmip_agility_store *store = NULL;
+kmip_agility_guard *guard = NULL;
+kmip_status status = kmip_agility_source_central(&connection, &source, &problem);
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_new(source, NULL, &store, &problem);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_guard(store, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);
+}
+```
+
+A new version, pushed:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/central.c#push -->
+```c
+/* 3. Whoever administers the policies writes a new version, which also
+ *    refuses ChaCha20, in the server's folder. The server reads it
+ *    within a second and pushes it; here it is asked to now. */
+char *next = read_text(path);
+next = replace(next, "serial: 1", "serial: 2");
+next = replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+FILE *file = fopen(path, "wb");
+if (next == NULL || file == NULL) {
+    fprintf(stderr, "error: %s cannot be written\n", path);
+    free(next);
+    if (file != NULL) {
+        fclose(file);
+    }
+    return KMIP_STATUS_INTERNAL;
+}
+fputs(next, file);
+fclose(file);
+free(next);
+kmip_agility_strings *pushed = NULL;
+kmip_agility_central_refresh(central, &pushed, NULL);
+printf("the server pushed %zu new version(s)\n", kmip_agility_strings_count(pushed));
+kmip_agility_strings_free(pushed);
+/* The program takes it as it arrives; a refresh makes sure it has. */
+kmip_agility_changes *changes = NULL;
+kmip_agility_store_refresh(store, &changes, NULL);
+kmip_agility_changes_free(changes);
+```
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+make -C crates/kmipkit-agility-ffi/examples
+mkdir central && cp docs/agility/samples/payments.yaml central/
+printf 'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n' > central/clients.yaml
+CENTRAL_CERT=server.pem CENTRAL_KEY=server.key crates/kmipkit-agility-ffi/examples/central central
+```
+
+`CENTRAL_CERT` and `CENTRAL_KEY` are the server's certificate for
+`localhost` and its key, signed by the authority of `KMIP_CA`, which also
+signed the program's certificate (`KMIP_CERT`).
 
 ## A key in a batch, or through a pool
 

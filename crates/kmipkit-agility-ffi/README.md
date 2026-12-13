@@ -19,10 +19,10 @@ crates/kmipkit-agility-ffi/examples/policy
 The guide: [Crypto-agility in C](../../docs/c/agility.md). The examples:
 [`examples/policy.c`](examples/policy.c) (a policy, keys by recipe) and
 [`examples/store.c`](examples/store.c) (a store of a folder, changed while
-the program runs). The tests
+the program runs) and [`examples/central.c`](examples/central.c) (a central
+server, and a program that listens to it). The tests
 ([`tests/c.rs`](tests/c.rs)) build a C program with both libraries, shared
 and static, under the sanitizers, and run it against the fake server of the
 core's tests. Changes: [CHANGELOG.md](CHANGELOG.md).
 
-Not released yet: it comes from the repository. The central server comes
-next.
+Not released yet: it comes from the repository.

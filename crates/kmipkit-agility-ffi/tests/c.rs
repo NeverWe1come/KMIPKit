@@ -200,6 +200,11 @@ fn the_two_static_libraries_in_one_program() {
 /// the repository against a fresh fake server, as the guide says to: what
 /// it printed. It must leave nothing behind on the server.
 fn run_example(name: &str) -> String {
+    run_example_with(name, &[], true)
+}
+
+/// The same, with arguments, and with the leak checker only if `leaks`.
+fn run_example_with(name: &str, arguments: &[&Path], leaks: bool) -> String {
     let library = library_dir();
     let certificates = Certificates::new();
     let server = servers::serve(&certificates, 0);
@@ -218,6 +223,7 @@ fn run_example(name: &str) -> String {
         &shared(&library),
     );
     let output = Command::new(&program)
+        .args(arguments)
         .current_dir(crate_dir.join("../.."))
         .env("KMIP_HOST", "localhost")
         .env("KMIP_PORT", server.port.to_string())
@@ -233,14 +239,22 @@ fn run_example(name: &str) -> String {
             "KMIP_KEY",
             write("client.key", certificates.client.key_pem()),
         )
+        .env(
+            "CENTRAL_CERT",
+            write("server.pem", certificates.server.certificate_pem()),
+        )
+        .env(
+            "CENTRAL_KEY",
+            write("server.key", certificates.server.key_pem()),
+        )
         .env_remove("KMIP_TRACE")
         .env_remove("KMIP_PROFILE")
         .env(
             "ASAN_OPTIONS",
-            if cfg!(target_os = "linux") {
+            if leaks && cfg!(target_os = "linux") {
                 "detect_leaks=1"
             } else {
-                ""
+                "detect_leaks=0"
             },
         )
         .output()
@@ -301,6 +315,45 @@ fn the_example_of_a_store_runs() {
         "{printed}"
     );
     assert!(made(lines[5]), "{printed}");
+}
+
+/// `examples/central.c`: a central server and a store of the same program,
+/// a key by recipe, a new version pushed and in force. Without the leak
+/// checker: the server does not wait for the threads of its connections,
+/// which may still hold what they read when the example ends.
+#[test]
+fn the_example_of_a_central_server_runs() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-example-central-folder");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::copy(
+        crate_dir.join("../../docs/agility/samples/payments.yaml"),
+        folder.join("payments.yaml"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )
+    .unwrap();
+    let printed = run_example_with("central", &[&folder], false);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(
+        lines[0].starts_with("the central server listens on 127.0.0.1:"),
+        "{printed}"
+    );
+    assert!(
+        lines[1].starts_with("made ") && lines[1].ends_with(" as the recipe says"),
+        "{printed}"
+    );
+    assert_eq!(lines[2], "the server pushed 1 new version(s)", "{printed}");
+    assert!(
+        lines[3].starts_with("refused, as the new version says: ") && lines[3].contains("ChaCha20"),
+        "{printed}"
+    );
+    assert_eq!(lines[4], "what the server knows:", "{printed}");
+    assert!(printed.contains("\"payments\""), "{printed}");
 }
 
 /// The shared libraries, as `-l` flags.
@@ -390,4 +443,67 @@ fn the_store() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "store: ok\n");
+}
+
+/// The central server from C (`tests/c/central.c`), with a store of the
+/// same program connected to it.
+#[test]
+fn the_central_server() {
+    let library = library_dir();
+    let certificates = Certificates::new();
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-central");
+    let folder = directory.join("policies");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let write = |file: &str, contents: Vec<u8>| {
+        let path = directory.join(file);
+        fs::write(&path, contents).unwrap();
+        path
+    };
+    let program = directory.join("central");
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    compile(
+        &crate_dir.join("tests/c/central.c"),
+        &program,
+        &shared(&library),
+    );
+    let output = Command::new(&program)
+        .env("KMIP_TEST_FOLDER", &folder)
+        .env(
+            "KMIP_TEST_CA",
+            write("ca.pem", certificates.authority.certificate_pem()),
+        )
+        .env(
+            "KMIP_TEST_CERT",
+            write("client.pem", certificates.client.certificate_pem()),
+        )
+        .env(
+            "KMIP_TEST_KEY",
+            write("client.key", certificates.client.key_pem()),
+        )
+        .env(
+            "KMIP_TEST_SERVER_CERT",
+            write("server.pem", certificates.server.certificate_pem()),
+        )
+        .env(
+            "KMIP_TEST_SERVER_KEY",
+            write("server.key", certificates.server.key_pem()),
+        )
+        .env(
+            "ASAN_OPTIONS",
+            if cfg!(target_os = "linux") {
+                "detect_leaks=1"
+            } else {
+                ""
+            },
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "central.c failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "central: ok\n");
 }
