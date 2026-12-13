@@ -20,9 +20,11 @@ import io.github.kmipkit.Verdict;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,7 +34,10 @@ import java.util.function.Consumer;
 /**
  * Policies applied to every request of the clients it is the request hook
  * of ({@link #hook()}), and keys made by recipe ({@link #createKey}). Its
- * methods may be called from any thread.
+ * methods may be called from any thread, but {@link #close()} must not run
+ * while another call on it does, nor while a client may still send through
+ * it; closed, it refuses every request. A guard of a store keeps the store
+ * alive, so that it keeps following it.
  *
  * <pre>{@code
  * try (Policy policy = Policy.fromFile(Path.of("payments.yaml"));
@@ -70,10 +75,24 @@ public final class Guard extends Owned {
     }
 
     /** The number of this guard's listener, or 0. */
-    private final AtomicLong listener = new AtomicLong();
+    private final AtomicLong listener;
+    /** The store it follows, kept alive while it is. */
+    @SuppressWarnings("unused")
+    private final Store store;
 
     Guard(MemorySegment pointer) {
-        super(pointer, Native.GUARD_FREE);
+        this(pointer, new AtomicLong(), null);
+    }
+
+    Guard(MemorySegment pointer, Store store) {
+        this(pointer, new AtomicLong(), store);
+    }
+
+    // Collected without close(), it forgets its listener too.
+    private Guard(MemorySegment pointer, AtomicLong listener, Store store) {
+        super(pointer, Native.GUARD_FREE, () -> LISTENERS.remove(listener.getAndSet(0)));
+        this.listener = listener;
+        this.store = store;
     }
 
     /**
@@ -88,7 +107,7 @@ public final class Guard extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.GUARD_NEW.invokeExact(
-                policy.pointer(), mode.ordinal(), out, error));
+                policy.pointer(), mode.ordinal(), out, error), policy);
             return new Guard(out.get(ADDRESS, 0));
         }
     }
@@ -101,7 +120,7 @@ public final class Guard extends Owned {
     public void setPolicy(Policy policy) {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(arena, error -> (int) Native.GUARD_SET_POLICY.invokeExact(
-                pointer(), policy.pointer(), error));
+                pointer(), policy.pointer(), error), this, policy);
         }
     }
 
@@ -113,7 +132,7 @@ public final class Guard extends Owned {
     public void setMode(Mode mode) {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(arena, error -> (int) Native.GUARD_SET_MODE.invokeExact(
-                pointer(), mode.ordinal(), error));
+                pointer(), mode.ordinal(), error), this);
         }
     }
 
@@ -123,7 +142,11 @@ public final class Guard extends Owned {
      * @return the mode
      */
     public Mode mode() {
-        return Mode.of((int) Native.get(Native.GUARD_MODE, pointer()));
+        try {
+            return Mode.of((int) Native.get(Native.GUARD_MODE, pointer()));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     /**
@@ -135,7 +158,7 @@ public final class Guard extends Owned {
     public void setTag(PolicyTag tag) {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(arena, error -> (int) Native.GUARD_SET_TAG.invokeExact(
-                pointer(), tag.ordinal(), error));
+                pointer(), tag.ordinal(), error), this);
         }
     }
 
@@ -145,7 +168,11 @@ public final class Guard extends Owned {
      * @return where
      */
     public PolicyTag tag() {
-        return PolicyTag.of((int) Native.get(Native.GUARD_TAG, pointer()));
+        try {
+            return PolicyTag.of((int) Native.get(Native.GUARD_TAG, pointer()));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     /**
@@ -161,7 +188,7 @@ public final class Guard extends Owned {
                 MemorySegment out = arena.allocate(ADDRESS);
                 long at = index;
                 Native.check(arena, error -> (int) Native.GUARD_POLICY.invokeExact(
-                    pointer(), at, out, error));
+                    pointer(), at, out, error), this);
                 policies.add(new Policy(out.get(ADDRESS, 0)));
             }
         }
@@ -183,7 +210,7 @@ public final class Guard extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
             Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
-                pointer(), function, MemorySegment.ofAddress(number), error));
+                pointer(), function, MemorySegment.ofAddress(number), error), this);
         } catch (RuntimeException failed) {
             LISTENERS.remove(number);
             throw failed;
@@ -223,8 +250,14 @@ public final class Guard extends Owned {
             MemorySegment decision = arena.allocate(Native.DECISION);
             decision.set(JAVA_LONG, 0, Native.DECISION.byteSize());
             MemorySegment data = arena.allocateFrom(JAVA_BYTE, bytes);
-            Native.check(arena, error -> (int) Native.GUARD_DECIDE.invokeExact(
-                pointer(), data, (long) bytes.length, decision, error));
+            try {
+                Native.check(arena, error -> (int) Native.GUARD_DECIDE.invokeExact(
+                    pointer(), data, (long) bytes.length, decision, error), this);
+            } finally {
+                // The request may carry key material.
+                data.fill((byte) 0);
+                Arrays.fill(bytes, (byte) 0);
+            }
             try {
                 int verdict = decision.get(JAVA_INT, Native.offset(Native.DECISION, "verdict"));
                 if (verdict == 1) {
@@ -272,7 +305,7 @@ public final class Guard extends Owned {
             MemorySegment made = arena.allocate(Native.KEY_REQUEST);
             made.set(JAVA_LONG, 0, Native.KEY_REQUEST.byteSize());
             Native.check(arena, error -> (int) Native.GUARD_KEY_REQUEST.invokeExact(
-                pointer(), Native.c(arena, recipe), Native.c(arena, name), version.number(), made, error));
+                pointer(), Native.c(arena, recipe), Native.c(arena, name), version.number(), made, error), this);
             try {
                 Attributes attributes = attributes(made, "attributes");
                 if (made.get(JAVA_INT, Native.offset(Native.KEY_REQUEST, "kind")) == 1) {
@@ -328,10 +361,4 @@ public final class Guard extends Owned {
             response.privateKeyUniqueIdentifier().text(), response.publicKeyUniqueIdentifier().text());
     }
 
-    /** Frees it, and forgets its listener. */
-    @Override
-    public void close() {
-        super.close();
-        LISTENERS.remove(listener.getAndSet(0));
-    }
 }

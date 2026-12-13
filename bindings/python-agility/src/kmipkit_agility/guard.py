@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from ctypes import byref, sizeof, string_at
 from dataclasses import dataclass
 from enum import IntEnum
@@ -96,8 +97,8 @@ def _text(value: bytes | None) -> str:
 class Guard(Owned):
     """Policies applied to every request of the clients it is the request
     hook of (`hook`), and keys made by recipe (`create_key`). Its methods may
-    be called from any thread. It must not be closed while a client may
-    still send through it.
+    be called from any thread, but `close()` must not run while another
+    call on it does, nor while a client may still send through it.
 
         with Policy.from_file("payments.yaml") as policy, Guard(policy) as guard:
             with Client.connect(options, request_hook=guard.hook) as client:
@@ -108,14 +109,17 @@ class Guard(Owned):
         """A guard with `policy` (copied: close yours when you like) in `mode`."""
         self._init(made(lib().kmip_agility_guard_new, policy._handle, int(mode)))
 
-    def _init(self, handle: int) -> None:
+    def _init(self, handle: int, store: object = None) -> None:
         super().__init__(handle, "kmip_agility_guard_free")
         self._listener: Any = None
+        self._lock = threading.Lock()
+        # A guard of a store follows it only while the store lives.
+        self._store = store
 
     @classmethod
-    def _of(cls, handle: int) -> Guard:
+    def _of(cls, handle: int, store: object) -> Guard:
         guard = cls.__new__(cls)
-        guard._init(handle)
+        guard._init(handle, store)
         return guard
 
     def set_policy(self, policy: Policy) -> None:
@@ -177,11 +181,14 @@ class Guard(Owned):
                     pass
 
             function = _ffi.FindingListener(told)
-        check(
-            lambda error: lib().kmip_agility_guard_on_finding(self._handle, function, None, error)
-        )
-        # The old one is called no more: it may go.
-        self._listener = function
+        with self._lock:
+            check(
+                lambda error: lib().kmip_agility_guard_on_finding(
+                    self._handle, function, None, error
+                )
+            )
+            # The old one is called no more: it may go.
+            self._listener = function
 
     def decide(self, message: Item) -> Verdict:
         """What the policies say of `message`: the request hook's answer."""

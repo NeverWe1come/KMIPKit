@@ -19,6 +19,11 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
     private final Cleaner.Cleanable cleanable;
 
     Owned(MemorySegment pointer, MethodHandle free) {
+        this(pointer, free, () -> { });
+    }
+
+    /** With {@code also} run once it is freed, closed or collected; it must not refer to this. */
+    Owned(MemorySegment pointer, MethodHandle free, Runnable also) {
         AtomicReference<MemorySegment> held = new AtomicReference<>(pointer);
         this.pointer = held;
         this.cleanable = CLEANER.register(this, () -> {
@@ -26,6 +31,7 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
             if (left != null) {
                 Native.run(free, left);
             }
+            also.run();
         });
     }
 

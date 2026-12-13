@@ -5,7 +5,27 @@ import "C"
 
 import (
 	"runtime/cgo"
+	"sync"
 )
+
+// slot is the handle of the listener given to the library. It is apart from
+// its guard or store so that their cleanup, which may not refer to them,
+// deletes it too: one never closed leaks no handle.
+type slot struct {
+	mu     sync.Mutex
+	handle cgo.Handle
+}
+
+// set replaces the handle (0: none) once the library has the new one: the
+// old one is called no more.
+func (s *slot) set(handle cgo.Handle) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handle != 0 {
+		s.handle.Delete()
+	}
+	s.handle = handle
+}
 
 //export goAgilityFinding
 func goAgilityFinding(user C.uintptr_t, found *C.kmip_agility_finding) {

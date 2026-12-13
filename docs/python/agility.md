@@ -48,8 +48,12 @@ looks.
 
 Each object that holds something of the library (`Policy`, `Guard`,
 `Store`...) is a context manager: close it when done (`close()` or the end
-of a `with`), or it is freed once it is no longer reachable. A `Guard` must
-not be closed while a client may still send through it.
+of a `with`), or it is freed once it is no longer reachable. `close()`
+must not run while another call on the same object does, and a `Guard`
+must not be closed while a client may still send through it; a closed
+guard refuses every request. A guard of a store keeps the store alive, so
+that it keeps following it; a store whose listener refers to it is freed
+only by `close()`.
 
 ## Making keys by recipe, and a refusal
 

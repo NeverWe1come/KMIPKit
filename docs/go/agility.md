@@ -60,8 +60,11 @@ replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => ../KMIPKit/bindin
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
-the value is no longer reachable. A `Guard` must not be closed while a
-client may still send through it.
+the value is no longer reachable, its listener too. `Close` must not run
+while another call on the same value does, and a `Guard` must not be
+closed while a client may still send through it; a closed guard refuses
+every request. A guard of a store keeps the store alive, so that it keeps
+following it.
 
 ## Making keys by recipe, and a refusal
 

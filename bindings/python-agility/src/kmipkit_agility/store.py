@@ -26,7 +26,10 @@ def _c(text: str | os.PathLike[str] | None) -> bytes | None:
 
 
 def _ms(duration: timedelta | None) -> int:
-    return 0 if duration is None else max(1, int(duration.total_seconds() * 1000))
+    """Milliseconds for the library; None and zero are 0, its default."""
+    if duration is None or duration <= timedelta(0):
+        return 0
+    return max(1, int(duration.total_seconds() * 1000))
 
 
 @dataclass(frozen=True)
@@ -143,10 +146,12 @@ def _change(change: _ffi.Change) -> Change:
 
 
 class Store(Owned):
-    """The policies of a source, read when it is made and again on
+    """The policies of a source, read by the first `guard()` and again on
     `refresh()`, every `every`, or as a central server pushes them, each
-    checked whole before it is put in force; its guards follow it. Its methods may be called from
-    any thread.
+    checked whole before it is put in force; its guards follow it, and keep
+    it alive. Its methods may be called from any thread, but `close()` must
+    not run while another call on it does. Close it when done: a listener
+    that refers to it would otherwise keep it, and its thread, alive.
 
         with Store(Source.folder("policies")) as store, store.guard() as guard:
             ...
@@ -163,16 +168,20 @@ class Store(Owned):
         remember_serials: str | os.PathLike[str] | None = None,
         when_unavailable: Unavailable = Unavailable.KEEP_LAST,
     ) -> None:
-        """A store of `source`, which it takes. `every`: how often it reads on a
-        thread of its own (at least 10 ms; None: never, the program calls
-        `refresh`; a central source is pushed to); `floor`: what no
-        version may be weaker than; `signed_by`: the keys every policy must
-        be signed by; `reconnect`: the shortest and longest wait before
-        connecting again to a central server (1 second and 5 minutes); `remember_serials`: a file
-        where the serial of each policy is kept, so that none goes down
-        across restarts; `when_unavailable`: what it does while a policy
-        cannot be had. `AgilityError` with `UNAVAILABLE` if the source
-        cannot give its policies the first time."""
+        """A store of `source`, which it takes.
+
+        `every`: how often it reads, on a thread of its own (at least 10 ms;
+        None or zero: never, the program calls `refresh`; a central source
+        is pushed to). `floor`: what no version may be weaker than.
+        `signed_by`: the keys every policy must be signed by. `reconnect`:
+        the shortest and longest wait before connecting again to a central
+        server (1 second and 5 minutes). `remember_serials`: with
+        `signed_by`, a file (JSON) where the highest serial of each policy
+        is kept, so that none goes down across restarts.
+        `when_unavailable`: what it does while a policy cannot be had.
+
+        Nothing is read yet: the first `guard()` raises `AgilityError` with
+        `UNAVAILABLE` if the source cannot give its policies."""
         keys = keys_array(signed_by)
         shortest, longest = reconnect if reconnect is not None else (None, None)
         options = _ffi.StoreOptions(
@@ -195,7 +204,7 @@ class Store(Owned):
 
     def guard(self, mode: Mode = Mode.ENFORCE) -> Guard:
         """A guard of every policy of the store, in `mode`, which follows it."""
-        return Guard._of(made(lib().kmip_agility_store_guard, self._handle, int(mode)))
+        return Guard._of(made(lib().kmip_agility_store_guard, self._handle, int(mode)), self)
 
     def policies(self) -> list[Stored]:
         """Every policy it holds, with its fingerprint: copies, for the caller to close."""

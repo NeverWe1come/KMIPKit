@@ -101,17 +101,24 @@ type KeyRequest struct {
 
 // Guard is policies applied to every request of the clients it is the
 // request hook of (Hook), and keys made by recipe (CreateKey). Its methods
-// may be called from any goroutine. It must not be closed while a client
-// may still send through it.
+// may be called from any goroutine, but Close must not run while another
+// call on it does, nor while a client may still send through it; closed, it
+// refuses every request. A guard of a store keeps the store alive, so that
+// it keeps following it.
 type Guard struct {
 	owned[*C.kmip_agility_guard]
 	mu       sync.Mutex
-	listener cgo.Handle
+	listener *slot
+	store    *Store
 }
 
-func newGuard(pointer *C.kmip_agility_guard) *Guard {
-	g := &Guard{}
-	own(g, &g.owned, pointer, func(q *C.kmip_agility_guard) { C.kmip_agility_guard_free(q) })
+func newGuard(pointer *C.kmip_agility_guard, store *Store) *Guard {
+	listener := &slot{}
+	g := &Guard{listener: listener, store: store}
+	own(g, &g.owned, pointer, func(q *C.kmip_agility_guard) {
+		C.kmip_agility_guard_free(q)
+		listener.set(0)
+	})
 	return g
 }
 
@@ -128,7 +135,7 @@ func NewGuard(policy *Policy, mode Mode) (*Guard, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return newGuard(out), nil
+	return newGuard(out, nil), nil
 }
 
 // SetPolicy puts policy (copied) in force, alone, for the requests from now on.
@@ -237,10 +244,7 @@ func (g *Guard) OnFinding(listener func(Finding)) error {
 		return err
 	}
 	// The old one is called no more: its handle may go.
-	if g.listener != 0 {
-		g.listener.Delete()
-	}
-	g.listener = handle
+	g.listener.set(handle)
 	return nil
 }
 
@@ -370,11 +374,5 @@ func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, n
 // Close frees it; its listener is called no more.
 func (g *Guard) Close() error {
 	g.close()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.listener != 0 {
-		g.listener.Delete()
-		g.listener = 0
-	}
 	return nil
 }

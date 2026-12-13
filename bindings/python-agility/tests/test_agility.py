@@ -4,7 +4,10 @@ kmipkit-agility-ffi and the Java ones do."""
 from __future__ import annotations
 
 import dataclasses
+import gc
 import subprocess
+import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -347,3 +350,72 @@ def test_the_central_server(tmp_path: Path, server: Server) -> None:
         assert failed.value.status == agility.FAILED
         status = central.status()
         assert "payments" in str(status) and "client" in str(status), status
+
+
+def test_listeners_are_replaced_and_a_closed_guard_refuses(server: Server) -> None:
+    first: list[agility.Finding] = []
+    second: list[agility.Finding] = []
+    with Policy.from_yaml(POLICY) as policy:
+        guard = Guard(policy)
+    with Client(options(server, request_hook=guard.hook)) as client:
+        guard.on_finding(first.append)
+        guard.on_finding(second.append)
+        with pytest.raises(Refused):
+            client.send(aes(128))
+        assert (len(first), len(second)) == (0, 1)
+
+        # Closed, it refuses everything: the policies are always followed.
+        guard.close()
+        with pytest.raises(Refused, match="closed"):
+            client.send(aes(256))
+
+
+def test_a_store_reads_on_its_own_and_its_guards_keep_it(tmp_path: Path) -> None:
+    private, public = keys(tmp_path, "ours")
+    folder = tmp_path / "policies"
+    folder.mkdir()
+    serials = tmp_path / "serials.json"
+    with SigningKey(private) as signing, TrustedKey(public) as trusted:
+        write(folder, signing.sign(version(1, "DES")))
+        with Policy.from_yaml(version(1, "DES")) as floor:
+            # Nothing but the guard holds the store: it still reads every 20 ms.
+            guard = Store(
+                Source.folder(folder),
+                every=timedelta(milliseconds=20),
+                floor=floor,
+                signed_by=[trusted],
+                remember_serials=serials,
+            ).guard()
+        gc.collect()
+        write(folder, signing.sign(version(2, "DES")))
+    deadline = time.monotonic() + 10
+    while serial(guard) != 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert serial(guard) == 2
+    assert "payments" in serials.read_text()
+    guard.close()
+
+
+def test_the_options_of_a_central_server_arrive(tmp_path: Path, server: Server) -> None:
+    folder, elsewhere = tmp_path / "policies", tmp_path / "elsewhere"
+    folder.mkdir()
+    elsewhere.mkdir()
+    write(folder, version(1, "DES"))
+    clients = elsewhere / "who.yaml"
+    clients.write_text("format: 1\nclients:\n  - cn: client\n    policies: [payments]\n")
+    with CentralServer(
+        folder,
+        server.file("server.pem"),
+        server.file("server.key"),
+        server.file("ca.pem"),
+        address="127.0.0.1:0",
+        every=timedelta(seconds=30),
+        ping_every=timedelta(seconds=30),
+        clients=clients,
+        state=elsewhere / "state",
+        handshakes=(4, 2),
+        handshake_timeout=timedelta(seconds=2),
+        max_connections=8,
+    ) as central:
+        assert central.status()
+    assert (elsewhere / "state" / "status.json").is_file()

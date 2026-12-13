@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -302,5 +303,87 @@ class AgilityTest {
             String status = central.status();
             assertTrue(status.contains("\"payments\"") && status.contains("client"), status);
         }
+    }
+
+    @Test
+    void listenersAreReplacedAndAClosedGuardRefuses() {
+        TestServer server = TestServer.get();
+        List<Finding> first = Collections.synchronizedList(new ArrayList<>());
+        List<Finding> second = Collections.synchronizedList(new ArrayList<>());
+        Guard guard;
+        try (Policy policy = Policy.fromYaml(POLICY)) {
+            guard = Guard.of(policy, Mode.ENFORCE);
+        }
+        try (Client client = Client.connect(server.options().requestHook(guard.hook()))) {
+            guard.onFinding(first::add);
+            guard.onFinding(second::add);
+            assertThrows(KmipException.class, () -> client.send(aes(128)));
+            assertEquals(List.of(0, 1), List.of(first.size(), second.size()));
+
+            // Closed, it refuses everything: the policies are always followed.
+            guard.close();
+            KmipException refused = assertThrows(KmipException.class, () -> client.send(aes(256)));
+            assertEquals(ErrorKind.REFUSED, refused.kind());
+            assertTrue(refused.getMessage().contains("closed"), refused.getMessage());
+        }
+    }
+
+    @Test
+    void aStoreReadsOnItsOwnAndItsGuardsKeepIt(@TempDir Path folder) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        KeyPair pair = generator.generateKeyPair();
+        Path policies = Files.createDirectory(folder.resolve("policies"));
+        Path serials = folder.resolve("serials.json");
+        try (SigningKey signing = SigningKey.fromPem(
+                 pem("PRIVATE KEY", pair.getPrivate().getEncoded()).getBytes(StandardCharsets.US_ASCII));
+             TrustedKey trusted = TrustedKey.fromPem(
+                 pem("PUBLIC KEY", pair.getPublic().getEncoded()).getBytes(StandardCharsets.US_ASCII));
+             Policy floor = Policy.fromYaml(version(1, "DES"))) {
+            write(policies, signing.sign(version(1, "DES")));
+            // Nothing but the guard holds the store: it still reads every 20 ms.
+            Guard guard = Store.builder(Source.folder(policies))
+                .every(Duration.ofMillis(20))
+                .floor(floor)
+                .signedBy(List.of(trusted))
+                .reconnect(Duration.ofSeconds(1), Duration.ofSeconds(2))
+                .rememberSerials(serials)
+                .build()
+                .guard(Mode.ENFORCE);
+            System.gc();
+            write(policies, signing.sign(version(2, "DES")));
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            while (serial(guard) != 2 && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+                System.gc();
+            }
+            assertEquals(2, serial(guard));
+            assertTrue(Files.readString(serials).contains("payments"));
+            guard.close();
+        }
+    }
+
+    @Test
+    void theOptionsOfACentralServerArrive(@TempDir Path folder) throws Exception {
+        TestServer server = TestServer.get();
+        Path policies = Files.createDirectory(folder.resolve("policies"));
+        Path elsewhere = Files.createDirectory(folder.resolve("elsewhere"));
+        write(policies, version(1, "DES"));
+        Path clients = elsewhere.resolve("who.yaml");
+        Files.writeString(clients, "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+        try (CentralServer central = CentralServer.builder(policies, server.file("server.pem"),
+                 server.file("server.key"), server.file("ca.pem"))
+                 .address("127.0.0.1:0")
+                 .every(Duration.ofSeconds(30))
+                 .pingEvery(Duration.ofSeconds(30))
+                 .clients(clients)
+                 .state(elsewhere.resolve("state"))
+                 .handshakes(4, 2)
+                 .handshakeTimeout(Duration.ofSeconds(2))
+                 .maxConnections(8)
+                 .start()) {
+            assertFalse(central.status().isEmpty());
+        }
+        assertTrue(Files.isRegularFile(elsewhere.resolve("state").resolve("status.json")));
     }
 }

@@ -23,8 +23,12 @@ public final class SigningKey extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             MemorySegment bytes = arena.allocateFrom(JAVA_BYTE, pem);
-            Native.check(arena, error -> (int) Native.SIGNING_KEY_FROM_PEM.invokeExact(
-                bytes, (long) pem.length, out, error));
+            try {
+                Native.check(arena, error -> (int) Native.SIGNING_KEY_FROM_PEM.invokeExact(
+                    bytes, (long) pem.length, out, error));
+            } finally {
+                bytes.fill((byte) 0);
+            }
             return new SigningKey(out.get(ADDRESS, 0));
         }
     }
@@ -39,7 +43,7 @@ public final class SigningKey extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.SIGNING_KEY_SIGN.invokeExact(
-                pointer(), Native.c(arena, text), out, error));
+                pointer(), Native.c(arena, text), out, error), this);
             return Native.owned(out.get(ADDRESS, 0));
         }
     }

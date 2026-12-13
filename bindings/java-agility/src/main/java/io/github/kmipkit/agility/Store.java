@@ -22,7 +22,8 @@ import java.util.function.Consumer;
 /**
  * Policies read from a {@link Source}, kept up to date, and put in force in
  * the guards it gives ({@link #guard}). It reads nothing until the first
- * guard does.
+ * guard does. Its methods may be called from any thread, but
+ * {@link #close()} must not run while another call on it does.
  *
  * <pre>{@code
  * try (Store store = Store.builder(Source.folder(Path.of("policies")))
@@ -57,10 +58,16 @@ public final class Store extends Owned {
         }
     }
 
-    private final AtomicLong listener = new AtomicLong();
+    private final AtomicLong listener;
 
     private Store(MemorySegment pointer) {
-        super(pointer, Native.STORE_FREE);
+        this(pointer, new AtomicLong());
+    }
+
+    // Collected without close(), it forgets its listener too.
+    private Store(MemorySegment pointer, AtomicLong listener) {
+        super(pointer, Native.STORE_FREE, () -> LISTENERS.remove(listener.getAndSet(0)));
+        this.listener = listener;
     }
 
     /**
@@ -100,8 +107,8 @@ public final class Store extends Owned {
 
         /**
          * Refresh every {@code every} (at least 10 ms), on a thread of the
-         * store's own; by default there is none, and the program calls
-         * {@link Store#refresh}.
+         * store's own; by default (or zero) there is none, and the program
+         * calls {@link Store#refresh}.
          *
          * @param every how often
          * @return this builder
@@ -181,7 +188,7 @@ public final class Store extends Owned {
                 MemorySegment options = arena.allocate(Native.STORE_OPTIONS);
                 options.set(JAVA_LONG, 0, Native.STORE_OPTIONS.byteSize());
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "every_ms"),
-                    every == null ? 0 : Math.max(1, every.toMillis()));
+                    every == null || every.isZero() ? 0 : Math.max(1, every.toMillis()));
                 options.set(ADDRESS, Native.offset(Native.STORE_OPTIONS, "floor"),
                     floor == null ? MemorySegment.NULL : floor.pointer());
                 options.set(ADDRESS, Native.offset(Native.STORE_OPTIONS, "signed_by"),
@@ -197,7 +204,7 @@ public final class Store extends Owned {
                     whenUnavailable.ordinal());
                 MemorySegment taken = source.giveAway();
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.check(arena, error -> (int) Native.STORE_NEW.invokeExact(taken, options, out, error));
+                Native.check(arena, error -> (int) Native.STORE_NEW.invokeExact(taken, options, out, error), this);
                 return new Store(out.get(ADDRESS, 0));
             }
         }
@@ -217,8 +224,8 @@ public final class Store extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.STORE_GUARD.invokeExact(
-                pointer(), mode.ordinal(), out, error));
-            return new Guard(out.get(ADDRESS, 0));
+                pointer(), mode.ordinal(), out, error), this);
+            return new Guard(out.get(ADDRESS, 0), this);
         }
     }
 
@@ -230,7 +237,7 @@ public final class Store extends Owned {
     public List<Stored> policies() {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.check(arena, error -> (int) Native.STORE_POLICIES.invokeExact(pointer(), out, error));
+            Native.check(arena, error -> (int) Native.STORE_POLICIES.invokeExact(pointer(), out, error), this);
             MemorySegment stored = out.get(ADDRESS, 0);
             try {
                 long count = (long) Native.get(Native.STORED_COUNT, stored);
@@ -255,7 +262,7 @@ public final class Store extends Owned {
     public List<Change> refresh() {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.check(arena, error -> (int) Native.STORE_REFRESH.invokeExact(pointer(), out, error));
+            Native.check(arena, error -> (int) Native.STORE_REFRESH.invokeExact(pointer(), out, error), this);
             MemorySegment changes = out.get(ADDRESS, 0);
             try {
                 long count = (long) Native.get(Native.CHANGES_COUNT, changes);
@@ -296,7 +303,7 @@ public final class Store extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
             Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
-                pointer(), function, MemorySegment.ofAddress(number), error));
+                pointer(), function, MemorySegment.ofAddress(number), error), this);
         } catch (RuntimeException failed) {
             LISTENERS.remove(number);
             throw failed;
@@ -319,6 +326,5 @@ public final class Store extends Owned {
     @Override
     public void close() {
         super.close();
-        LISTENERS.remove(listener.getAndSet(0));
     }
 }

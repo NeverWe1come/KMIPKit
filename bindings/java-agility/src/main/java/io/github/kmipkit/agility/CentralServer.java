@@ -5,6 +5,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -189,13 +190,13 @@ public final class CentralServer extends Owned {
                 set(options, "handshake_timeout_ms", millis(handshakeTimeout));
                 set(options, "max_connections", maxConnections);
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error));
+                Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error), this);
                 return new CentralServer(out.get(ADDRESS, 0));
             }
         }
 
         private static long millis(Duration duration) {
-            return duration == null ? 0 : Math.max(1, duration.toMillis());
+            return duration == null || duration.isZero() ? 0 : Math.max(1, duration.toMillis());
         }
 
         private static void set(MemorySegment options, String field, MemorySegment value) {
@@ -222,7 +223,11 @@ public final class CentralServer extends Owned {
      * @return the port
      */
     public int port() {
-        return Short.toUnsignedInt((short) Native.get(Native.CENTRAL_PORT, pointer()));
+        try {
+            return Short.toUnsignedInt((short) Native.get(Native.CENTRAL_PORT, pointer()));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     /**
@@ -233,7 +238,7 @@ public final class CentralServer extends Owned {
     public List<String> refresh() {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.check(arena, error -> (int) Native.CENTRAL_REFRESH.invokeExact(pointer(), out, error));
+            Native.check(arena, error -> (int) Native.CENTRAL_REFRESH.invokeExact(pointer(), out, error), this);
             return Native.strings(out.get(ADDRESS, 0));
         }
     }
@@ -248,7 +253,7 @@ public final class CentralServer extends Owned {
     public String status() {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.check(arena, error -> (int) Native.CENTRAL_STATUS.invokeExact(pointer(), out, error));
+            Native.check(arena, error -> (int) Native.CENTRAL_STATUS.invokeExact(pointer(), out, error), this);
             return Native.owned(out.get(ADDRESS, 0));
         }
     }

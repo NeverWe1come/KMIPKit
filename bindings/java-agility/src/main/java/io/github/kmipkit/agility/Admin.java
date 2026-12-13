@@ -32,7 +32,7 @@ public final class Admin {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.VALIDATE.invokeExact(
                 Native.c(arena, folder), Native.c(arena, clients), Native.pointers(arena, keys),
-                (long) keys.size(), Native.c(arena, state), out, error));
+                (long) keys.size(), Native.c(arena, state), out, error), keys);
             return Native.strings(out.get(ADDRESS, 0));
         }
     }
@@ -69,7 +69,7 @@ public final class Admin {
             MemorySegment out = arena.allocate(ADDRESS);
             MemorySegment key = signing == null ? MemorySegment.NULL : signing.pointer();
             Native.check(arena, error -> (int) command.invokeExact(
-                Native.c(arena, folder), Native.c(arena, name), key, out, error));
+                Native.c(arena, folder), Native.c(arena, name), key, out, error), signing);
             return Path.of(Native.owned(out.get(ADDRESS, 0)));
         }
     }

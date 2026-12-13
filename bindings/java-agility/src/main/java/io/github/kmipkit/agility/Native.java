@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
 import java.lang.foreign.Arena;
+import java.lang.ref.Reference;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
 import java.lang.foreign.MemoryLayout;
@@ -239,7 +240,7 @@ final class Native {
      * Calls {@code call} with an out-parameter for the error, and throws an
      * {@link AgilityException} if the status it returns is not 0.
      */
-    static void check(Arena arena, Call call) {
+    static void check(Arena arena, Call call, Object... keep) {
         MemorySegment error = arena.allocate(ADDRESS);
         error.set(ADDRESS, 0, MemorySegment.NULL);
         int status;
@@ -249,6 +250,10 @@ final class Native {
             throw passed;
         } catch (Throwable failure) {
             throw new IllegalStateException(failure);
+        } finally {
+            // What the call uses the pointers of is not freed by its Cleaner
+            // before the call returns.
+            Reference.reachabilityFence(keep);
         }
         if (status != 0) {
             throw AgilityException.from(status, error.get(ADDRESS, 0));

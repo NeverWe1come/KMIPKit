@@ -48,7 +48,7 @@ name where the system's loader looks, then in `java.library.path`.
 |---|---|
 | `Policy` | A policy, read and checked: `Policy.fromYaml(text)`, `fromFile(path)`, `fromSignedYaml(text, keys)`; its `name()`, `version()`, `serial()`, `deprecated()` and `recipes()`. |
 | `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM, of any algorithm. |
-| `Guard` | Policies applied to every request: `Guard.of(policy, mode)` or `store.guard(mode)`; `hook()` for the client, `createKey`, `keyRequest`, `onFinding`, `setPolicy`, `setMode`, `setTag`, `policies()`. Its methods may be called from any thread. |
+| `Guard` | Policies applied to every request: `Guard.of(policy, mode)` or `store.guard(mode)`; `hook()` for the client, `createKey`, `keyRequest`, `onFinding`, `setPolicy`, `setMode`, `setTag`, `policies()`. Its methods may be called from any thread, but `close()` must not run while another call on it does, nor while a client may still send through it; closed, it refuses every request. A guard of a store keeps the store alive. |
 | `Mode` | `OFF`, `WARN` (only report), `ENFORCE`. |
 | `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
 | `Finding` | What a rule did or found: the policy, the rule, its kind (`REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`), the operation, a message, and whether it was applied. |
@@ -59,8 +59,10 @@ name where the system's loader looks, then in `java.library.path`.
 
 Each class that holds something of the library (`Policy`, `Guard`,
 `Store`...) is `AutoCloseable`: close it when done, or the library frees it
-once it is no longer reachable. A `Guard` must not be closed while a
-client may still send through it.
+once it is no longer reachable. `close()` must not run while another call
+on the same object does, and a `Guard` must not be closed while a client
+may still send through it; a closed guard refuses every request. A guard
+of a store keeps the store alive, so that it keeps following it.
 
 ## Making keys by recipe, and a refusal
 

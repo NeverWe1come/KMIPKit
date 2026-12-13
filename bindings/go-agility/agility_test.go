@@ -14,10 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
@@ -427,5 +429,112 @@ func TestTheCentralServer(t *testing.T) {
 	status := must(central.Status())
 	if !strings.Contains(status, `"payments"`) || !strings.Contains(status, "client") {
 		t.Fatal(status)
+	}
+}
+
+func TestListenersAreReplacedAndAClosedGuardRefuses(t *testing.T) {
+	s := needServer(t)
+	ctx := context.Background()
+	policy := must(agility.PolicyFromYAML(policyText))
+	guard := must(agility.NewGuard(policy, agility.ModeEnforce))
+	policy.Close()
+	client := must(kmipkit.Connect(s.options(guard.Hook())))
+	defer client.Close()
+
+	var mu sync.Mutex
+	counts := [2]int{}
+	for index := range counts {
+		check(t, guard.OnFinding(func(agility.Finding) {
+			mu.Lock()
+			defer mu.Unlock()
+			counts[index]++
+		}))
+	}
+	if err := client.Send(ctx, aes(128), &kmipkit.CreateResponse{}); err == nil {
+		t.Fatal("sent")
+	}
+	mu.Lock()
+	if counts != [2]int{0, 1} {
+		t.Fatalf("listeners called %v", counts)
+	}
+	mu.Unlock()
+
+	// Closed, it refuses everything: the policies are always followed.
+	check(t, guard.Close())
+	err := client.Send(ctx, aes(256), &kmipkit.CreateResponse{})
+	var refused *kmipkit.Error
+	if !errors.As(err, &refused) || refused.Kind != kmipkit.StatusRefused || !strings.Contains(refused.Message, "closed") {
+		t.Fatalf("not refused: %v", err)
+	}
+}
+
+func TestAStoreReadsOnItsOwnAndItsGuardsKeepIt(t *testing.T) {
+	private, public := keyPair(t)
+	signing := must(agility.SigningKeyFromPEM(private))
+	defer signing.Close()
+	trusted := must(agility.TrustedKeyFromPEM(public))
+	defer trusted.Close()
+	floor := must(agility.PolicyFromYAML(version(1, "DES")))
+	defer floor.Close()
+	folder := filepath.Join(t.TempDir(), "policies")
+	check(t, os.Mkdir(folder, 0o700))
+	serials := filepath.Join(t.TempDir(), "serials.json")
+	write(t, folder, must(signing.Sign(version(1, "DES"))))
+
+	// Nothing but the guard holds the store: it still reads every 20 ms.
+	guard := func() *agility.Guard {
+		store := must(agility.NewStore(must(agility.SourceFolder(folder)), &agility.StoreOptions{
+			Every:             20 * time.Millisecond,
+			Floor:             floor,
+			SignedBy:          []*agility.TrustedKey{trusted},
+			ReconnectShortest: time.Second,
+			ReconnectLongest:  2 * time.Second,
+			RememberSerials:   serials,
+		}))
+		return must(store.Guard(agility.ModeEnforce))
+	}()
+	defer guard.Close()
+	runtime.GC()
+	write(t, folder, must(signing.Sign(version(2, "DES"))))
+	deadline := time.Now().Add(10 * time.Second)
+	for serial(t, guard) != 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		runtime.GC()
+	}
+	if got := serial(t, guard); got != 2 {
+		t.Fatalf("serial %d", got)
+	}
+	if kept := string(must(os.ReadFile(serials))); !strings.Contains(kept, "payments") {
+		t.Fatalf("serials %q", kept)
+	}
+}
+
+func TestTheOptionsOfACentralServerArrive(t *testing.T) {
+	s := needServer(t)
+	folder, elsewhere := t.TempDir(), t.TempDir()
+	write(t, folder, version(1, "DES"))
+	clients := filepath.Join(elsewhere, "who.yaml")
+	check(t, os.WriteFile(clients, []byte("format: 1\nclients:\n  - cn: client\n    policies: [payments]\n"), 0o600))
+	central := must(agility.StartCentral(&agility.CentralOptions{
+		Folder:               folder,
+		CertificateFile:      s.file("server.pem"),
+		KeyFile:              s.file("server.key"),
+		CAFile:               s.file("ca.pem"),
+		Address:              "127.0.0.1:0",
+		Every:                30 * time.Second,
+		PingEvery:            30 * time.Second,
+		Clients:              clients,
+		State:                filepath.Join(elsewhere, "state"),
+		Handshakes:           4,
+		HandshakesPerAddress: 2,
+		HandshakeTimeout:     2 * time.Second,
+		MaxConnections:       8,
+	}))
+	if status := must(central.Status()); status == "" {
+		t.Fatal("no status")
+	}
+	check(t, central.Close())
+	if _, err := os.Stat(filepath.Join(elsewhere, "state", "status.json")); err != nil {
+		t.Fatal(err)
 	}
 }

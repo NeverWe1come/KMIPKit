@@ -186,19 +186,20 @@ type Stored struct {
 	Fingerprint string
 }
 
-// Store is the policies of a source, read when it is made and again on
+// Store is the policies of a source, read by the first Guard and again on
 // Refresh, every Every, or as a central server pushes them, each checked
-// whole before it is put in force; its guards follow it. Its methods may be
-// called from any goroutine.
+// whole before it is put in force; its guards follow it, and keep it alive.
+// Its methods may be called from any goroutine, but Close must not run
+// while another call on it does.
 type Store struct {
 	owned[*C.kmip_agility_store]
 	mu       sync.Mutex
-	listener cgo.Handle
+	listener *slot
 }
 
 // NewStore is a store of source, which it takes; options nil: the defaults.
-// An *Error of StatusUnavailable if the source cannot give its policies the
-// first time.
+// Nothing is read yet: the first Guard is an *Error of StatusUnavailable if
+// the source cannot give its policies.
 func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 	if options == nil {
 		options = &StoreOptions{}
@@ -240,8 +241,12 @@ func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 	}); err != nil {
 		return nil, err
 	}
-	s := &Store{}
-	own(s, &s.owned, out, func(q *C.kmip_agility_store) { C.kmip_agility_store_free(q) })
+	listener := &slot{}
+	s := &Store{listener: listener}
+	own(s, &s.owned, out, func(q *C.kmip_agility_store) {
+		C.kmip_agility_store_free(q)
+		listener.set(0)
+	})
 	return s, nil
 }
 
@@ -258,7 +263,7 @@ func (s *Store) Guard(mode Mode) (*Guard, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return newGuard(out), nil
+	return newGuard(out, s), nil
 }
 
 // Policies are every policy it holds, with its fingerprint: copies, for
@@ -331,10 +336,7 @@ func (s *Store) OnChange(listener func(Change)) error {
 		}
 		return err
 	}
-	if s.listener != 0 {
-		s.listener.Delete()
-	}
-	s.listener = handle
+	s.listener.set(handle)
 	return nil
 }
 
@@ -342,11 +344,5 @@ func (s *Store) OnChange(listener func(Change)) error {
 // keep the policies they have.
 func (s *Store) Close() error {
 	s.close()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.listener != 0 {
-		s.listener.Delete()
-		s.listener = 0
-	}
 	return nil
 }
