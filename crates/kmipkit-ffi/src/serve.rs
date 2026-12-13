@@ -338,6 +338,12 @@ pub struct kmip_listener_options {
     /// (`kmip_naming`, from `KMIP_NAMING_INIT`). Null: the forms of the
     /// standard, as KMIP's names only.
     pub naming: *const kmip_naming,
+    /// How long the whole TLS handshake with a server that connected may
+    /// take, in milliseconds, however its reads and writes are spread: past
+    /// it, the handshake fails and the connection is closed. 0: the
+    /// default, `timeout_ms`; negative: no bound beyond `timeout_ms` for
+    /// each read and write.
+    pub handshake_timeout_ms: i64,
 }
 
 /// A port servers connect to. Can be used by several threads at once.
@@ -455,6 +461,13 @@ pub unsafe extern "C" fn kmip_listener_bind(
             0 => config,
             negative if negative < 0 => config.timeout(None),
             positive => config.timeout(Some(std::time::Duration::from_millis(positive as u64))),
+        };
+        config = match options.handshake_timeout_ms {
+            0 => config,
+            negative if negative < 0 => config.handshake_timeout(None),
+            positive => {
+                config.handshake_timeout(Some(std::time::Duration::from_millis(positive as u64)))
+            }
         };
         config = match options.accept_timeout_ms {
             0 => config,

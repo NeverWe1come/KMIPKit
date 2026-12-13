@@ -409,7 +409,8 @@ final class Structs {
         JAVA_LONG.withName("max_depth"),
         ADDRESS.withName("key_passphrase"),
         JAVA_LONG.withName("accept_timeout_ms"),
-        ADDRESS.withName("naming"));
+        ADDRESS.withName("naming"),
+        JAVA_LONG.withName("handshake_timeout_ms"));
 
     /**
      * What a run of the probe is told. Only {@code connection} is required: what is

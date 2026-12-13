@@ -3760,6 +3760,14 @@ typedef struct kmip_listener_options {
      * standard, as KMIP's names only.
      */
     const kmip_naming *naming;
+    /**
+     * How long the whole TLS handshake with a server that connected may
+     * take, in milliseconds, however its reads and writes are spread: past
+     * it, the handshake fails and the connection is closed. 0: the
+     * default, `timeout_ms`; negative: no bound beyond `timeout_ms` for
+     * each read and write.
+     */
+    int64_t handshake_timeout_ms;
 } kmip_listener_options;
 
 /** A `kmip_listener_options` with nothing set. */

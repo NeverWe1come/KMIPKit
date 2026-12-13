@@ -37,7 +37,8 @@ of the package (docs/releases.md).
 ### Changed
 
 - `timeout_ms` of a listener bounds a server's whole TLS handshake too,
-  not only each read and write of it.
+  not only each read and write of it, unless `handshake_timeout_ms`
+  (new) says otherwise.
 
 ## [0.4.0] - 2026-12-12
 
