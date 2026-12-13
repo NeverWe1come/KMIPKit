@@ -543,7 +543,10 @@ fn parse(text: &str) -> Result<Policy, Problem> {
             format!("this library reads format {FORMAT}, not {format:?}"),
         ));
     }
-    let (name, _) = document.required_text("name")?;
+    let (name, name_at) = document.required_text("name")?;
+    if name.is_empty() {
+        return Err(problem(name_at, "name", "a policy has a name"));
+    }
     let serial = match document.text("serial")? {
         None => 0,
         Some((text, at)) => text
@@ -854,12 +857,16 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
                 "at_least is above at_most: nothing is in it",
             ));
         }
-        if names::kind(field) != Kind::Other || scalar_of(field, &[]) != Scalar::Number {
-            return Err(problem(
-                at,
-                key,
-                format!("{} is not a number", field.name()),
-            ));
+        let scalar = names::scalar(field);
+        if names::kind(field) != Kind::Other || scalar != Some(Scalar::Number) {
+            // Of a field of no known type, a range is refused: on a text
+            // it would never match.
+            let why = if names::kind(field) == Kind::Other && scalar.is_none() {
+                "the library does not know the type of {}: a range is for numbers"
+            } else {
+                "{} is not a number"
+            };
+            return Err(problem(at, key, why.replace("{}", field.name())));
         }
         return Ok(Values::Range { at_least, at_most });
     }
@@ -888,7 +895,7 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
             }
             Ok(Values::Mask(bits, shown))
         }
-        Kind::Other => match scalar_of(field, &texts) {
+        Kind::Other => match scalar_of(field, &texts, key)? {
             Scalar::Number => texts
                 .iter()
                 .map(|(text, at)| {
@@ -920,26 +927,37 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
     }
 }
 
-/// The type `field`'s values are compared as: the type `kmipkit` reads the
-/// attribute with; for a field that is not an attribute (*Tag Length*, in
-/// *Cryptographic Parameters*), the type all of `texts` are written in.
-fn scalar_of(field: Tag, texts: &[(String, Position)]) -> Scalar {
+/// The type `field`'s values are compared as: the type `kmipkit` reads
+/// it with ([`names::scalar`]); for a field it cannot tell the type of, the
+/// type all of `texts` are written in. A list of mixed types is refused:
+/// one type would compare the others as never matching. A number or a
+/// boolean so read is also compared with a text by how it is written
+/// (`engine::among`), since the field may be a text after all.
+fn scalar_of(field: Tag, texts: &[(String, Position)], key: &str) -> Result<Scalar, Problem> {
     if let Some(scalar) = names::scalar(field) {
-        return scalar;
+        return Ok(scalar);
     }
-    if !texts.is_empty() && texts.iter().all(|(text, _)| text.parse::<i64>().is_ok()) {
-        Scalar::Number
-    } else if !texts.is_empty()
-        && texts
-            .iter()
-            .all(|(text, _)| text == "true" || text == "false")
-    {
-        Scalar::Boolean
-    } else if texts.is_empty() {
-        // A range on a field that is not an attribute: a number.
-        Scalar::Number
-    } else {
-        Scalar::Text
+    let written = |text: &str| {
+        if text.parse::<i64>().is_ok() {
+            Scalar::Number
+        } else if text == "true" || text == "false" {
+            Scalar::Boolean
+        } else {
+            Scalar::Text
+        }
+    };
+    let first = written(&texts[0].0);
+    match texts.iter().find(|(text, _)| written(text) != first) {
+        Some((text, at)) => Err(problem(
+            *at,
+            key,
+            format!(
+                "{text:?} is not of the type of {:?}: the values of {}, a field whose type the library does not know, must all be numbers, all true or false, or all texts",
+                texts[0].0,
+                field.name()
+            ),
+        )),
+        None => Ok(first),
     }
 }
 

@@ -819,3 +819,133 @@ fn the_error_shown_in_the_format_is_the_one_given() {
     );
     assert!(format.contains(&format!("\n{problem}\n")), "{problem}");
 }
+
+#[test]
+fn a_rule_on_a_rotate_name_reads_its_text_in_every_version() {
+    // A structure up to KMIP 2.1, whose text is its Rotate Name Value.
+    let guard = rules("  - rule: rotated\n    field: Rotate Name\n    deny: [legacy-*]\n");
+    let rotate_name = |text: &str| {
+        Ttlv::structure(
+            Tag::RotateName,
+            vec![
+                Ttlv::new(Tag::RotateNameValue, Value::TextString(text.into())),
+                enumeration(Tag::RotateNameType, 1),
+            ],
+        )
+    };
+    let request = create_in(Version::V2_1, vec![rotate_name("legacy-1")]);
+    assert!(matches!(guard.decide(&request), Verdict::Refuse(_)));
+    let request = create_in(Version::V2_1, vec![rotate_name("new-1")]);
+    assert_eq!(guard.decide(&request), Verdict::Send);
+    let text = Ttlv::new(Tag::RotateName, Value::TextString("legacy-2".into()));
+    let request = create_in(Version::V3_0, vec![text]);
+    assert!(matches!(guard.decide(&request), Verdict::Refuse(_)));
+}
+
+#[test]
+fn a_field_of_no_known_type_takes_values_of_one_type_and_no_range() {
+    // Application Data, in Application Specific Information: its type is
+    // not known alone. A number is compared with a text as it is written.
+    let guard = rules("  - rule: data\n    field: Application Data\n    deny: [\"1234\"]\n");
+    let information = |data: &str| {
+        Ttlv::structure(
+            Tag::ApplicationSpecificInformation,
+            vec![
+                Ttlv::new(Tag::ApplicationNamespace, Value::TextString("app".into())),
+                Ttlv::new(Tag::ApplicationData, Value::TextString(data.into())),
+            ],
+        )
+    };
+    let request = message(vec![create(vec![information("1234")])]);
+    assert!(matches!(guard.decide(&request), Verdict::Refuse(_)));
+    let request = message(vec![create(vec![information("12345")])]);
+    assert_eq!(guard.decide(&request), Verdict::Send);
+
+    let mistakes = [
+        (
+            "field: Application Data\n    deny: [4, abc]",
+            "\"abc\" is not of the type of \"4\"",
+        ),
+        (
+            "field: Application Data\n    allow: {at_least: 1}",
+            "the library does not know the type of Application Data",
+        ),
+        // Tag Length is read inside Cryptographic Parameters: a number.
+        (
+            "field: Tag Length\n    deny: [4, 8b]",
+            "Tag Length is a number, not \"8b\"",
+        ),
+    ];
+    for (rule, expected) in mistakes {
+        let text = format!("format: 1\nname: x\nrules:\n  - rule: a\n    {rule}\n");
+        let problem = invalid(&text);
+        assert!(problem.contains(expected), "{rule}\n  gave: {problem}");
+    }
+    rules("  - rule: tag\n    field: Tag Length\n    allow: {at_least: 12}\n");
+}
+
+#[test]
+fn a_fill_for_one_key_of_a_pair_goes_in_that_key_s_attributes() {
+    let guard = rules(
+        "  - rule: private-sign\n    object_types: [Private Key]\n    field: Cryptographic Usage Mask\n    fill: [Sign]\n",
+    );
+    let usage = |bits: i32| Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(bits));
+    let pair = RequestBatchItem::new(
+        Operation::CreateKeyPair,
+        vec![
+            Ttlv::structure(Tag::CommonAttributes, Vec::new()),
+            Ttlv::structure(Tag::PrivateKeyAttributes, Vec::new()),
+            // Verify, on the public key only: not the private key's.
+            Ttlv::structure(Tag::PublicKeyAttributes, vec![usage(2)]),
+        ],
+    );
+    let Verdict::Fill(filled) = guard.decide(&message(vec![pair])) else {
+        panic!("expected the private key's usage to be filled in");
+    };
+    let of = |tag| {
+        filled.batch_items[0]
+            .payload
+            .iter()
+            .find(|item| item.tag.known() == Some(tag))
+            .map(|item| match &item.value {
+                Value::Structure(children) => children.clone(),
+                _ => Vec::new(),
+            })
+            .unwrap()
+    };
+    // Sign is the bit 1.
+    assert_eq!(of(Tag::PrivateKeyAttributes), [usage(1)]);
+    assert!(of(Tag::CommonAttributes).is_empty());
+    assert_eq!(of(Tag::PublicKeyAttributes), [usage(2)]);
+}
+
+#[test]
+fn a_policy_has_a_name() {
+    assert!(invalid("format: 1\nname: \"\"\n").contains("a policy has a name"));
+}
+
+#[test]
+fn a_deprecated_policy_given_to_a_guard_is_not_applied() {
+    let deprecated = Policy::from_yaml(&PAYMENTS.replace(
+        "name: payments\n",
+        "name: payments\nserial: 2\ndeprecated: true\n",
+    ))
+    .unwrap();
+    let des = || {
+        let mut attributes = aes(256, "payments-1");
+        attributes[0] = enumeration(
+            Tag::CryptographicAlgorithm,
+            CryptographicAlgorithm::Des.value(),
+        );
+        message(vec![create(attributes)])
+    };
+    let check = |guard: &Guard| {
+        assert!(guard.policies().is_empty());
+        assert_eq!(guard.decide(&des()), Verdict::Send);
+    };
+    let guard = guard(deprecated.clone(), Mode::Enforce);
+    check(&guard);
+    let other = rules("  - rule: none\n    field: Object Group\n    deny: [x]\n");
+    other.set_policy(deprecated);
+    check(&other);
+}

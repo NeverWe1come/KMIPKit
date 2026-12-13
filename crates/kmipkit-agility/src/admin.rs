@@ -24,9 +24,10 @@ pub(crate) type Published = HashMap<String, (u64, String)>;
 
 /// Reads the journal in `state`: none if there is no journal yet. A last
 /// line without its end is a line cut short (the server stopped while
-/// writing it): it is cut off, with a warning, and its version is
-/// recorded again when it is published again.
-pub(crate) fn read_journal(state: &Path) -> Result<Published, String> {
+/// writing it, or is writing it now): it is not read, and, with `repair`
+/// (the server, at its start), it is cut off the file, with a warning, and
+/// its version is recorded again when it is published again.
+pub(crate) fn read_journal(state: &Path, repair: bool) -> Result<Published, String> {
     let path = state.join(JOURNAL);
     let mut text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -35,10 +36,12 @@ pub(crate) fn read_journal(state: &Path) -> Result<Published, String> {
     };
     if !text.is_empty() && !text.ends_with('\n') {
         let whole = text.rfind('\n').map_or(0, |end| end + 1);
-        log::warn!(target: crate::LOG_TARGET, "{}: its last line was cut short; it is taken away", path.display());
         text.truncate(whole);
-        write_whole(&path, text.as_bytes())
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if repair {
+            log::warn!(target: crate::LOG_TARGET, "{}: its last line was cut short; it is taken away", path.display());
+            write_whole(&path, text.as_bytes())
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+        }
     }
     let mut last = HashMap::new();
     for (index, line) in text.lines().enumerate() {
@@ -56,6 +59,18 @@ pub(crate) fn read_journal(state: &Path) -> Result<Published, String> {
         let policy = entry["policy"].as_str().ok_or_else(wrong)?;
         let version = entry["version"].as_str().ok_or_else(wrong)?;
         let serial = entry["serial"].as_u64().ok_or_else(wrong)?;
+        // `<policy>-<16 hexadecimal digits>`, as the server names a
+        // version: the digits name a file of the history.
+        let digits = version
+            .strip_prefix(policy)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .filter(|digits| digits.len() == 16 && digits.bytes().all(|b| b.is_ascii_hexdigit()));
+        if digits.is_none() {
+            return Err(format!(
+                "{}: the version {version:?} is not one the server names",
+                wrong()
+            ));
+        }
         last.insert(policy.to_string(), (serial, version.to_string()));
     }
     Ok(last)
@@ -206,7 +221,8 @@ pub fn validate(
         }
     }
     if let Some(state) = state {
-        match read_journal(state) {
+        // Read only: the server may be writing it.
+        match read_journal(state, false) {
             Ok(published) => {
                 for (name, found) in &policies {
                     let Some((serial, version)) = published.get(name) else {
@@ -350,7 +366,9 @@ fn mark(
             if deprecated { "" } else { "not " }
         ));
     }
-    let serial = policy.serial() + 1;
+    let serial = policy.serial().checked_add(1).ok_or_else(|| {
+        format!("{path}: its serial is the largest there is: no later version can be written")
+    })?;
     let mut lines: Vec<String> = Vec::new();
     let mut serial_written = false;
     for line in body.lines() {

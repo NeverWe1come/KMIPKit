@@ -96,8 +96,8 @@ kmipkit-agility-server status --state /var/lib/kmipkit
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `validate --folder <f> [--clients <file>] [--trusted <key>]... [--state <s>]` | Checks the folder as the server would publish it: each file (format, names, rules, recipes, and the signature with `--trusted`), two files with one `name:`, `clients.yaml` and that each policy it names exists, each set of policies it gives a program (two recipes of one name, a recipe another policy refuses), and, with `--state`, that no serial goes below the one published last. One line per mistake, as a compiler writes them (`policies/payments.yaml:14:17: rules[0].deny: "ECD" is not a value of ...`): for CI, before publishing | 0 if all is valid, 1 if not |
-| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one, `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
+| `validate --folder <f> [--clients <file>] [--trusted <key>]... [--state <s>]` | Checks the folder as the server would publish it: each file (format, names, rules, recipes, and the signature with `--trusted`), two files with one `name:`, `clients.yaml` and that each policy it names exists, each set of policies it gives a program (two recipes of one name, a recipe another policy refuses), and, with `--state`, that no serial goes below the one published last. It writes nothing, not even in `--state`. One line per mistake, as a compiler writes them (`policies/payments.yaml:14:17: rules[0].deny: "ECD" is not a value of ...`): for CI, before publishing | 0 if all is valid, 1 if not |
+| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one (refused at the largest serial there is), `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
 | `restore <policy> --folder <f> [--sign-with <key>]` | The same, taking `deprecated` away | 0, or 2 with why |
 | `status (--state <s> \| --folder <f>)` | Shows what the running server knows (its `status.json`): each policy, each program and where it stands with each policy it is given, and what is wrong | 1 if a version or a program was refused, or something is wrong: ready for an alarm |
 
@@ -156,8 +156,7 @@ for a store of a folder:
   no file says are not put in force: logged, and the last valid ones
   stay.
 - **A file removed** takes nothing away: while the assignments name it,
-  its last version stays published, and the assignments that still name
-  it are invalid, logged. To take a policy away from the programs,
+  its last version stays published, and assignments may still name it. To take a policy away from the programs,
   deprecate it (`deprecate`, which writes a new version with
   `deprecated: true`), or take it out of their lines. Nothing is deleted:
   `restore` brings it back.
@@ -251,7 +250,8 @@ opened by the program, so that firewalls and NAT are no obstacle.
   and no older version than the one in force.
 - **Mutual TLS**: the server accepts only programs whose certificate is
   signed by an authority of `--ca`, and the programs only a server their
-  client trusts.
+  client trusts. In Rust, a listener that accepts anyone
+  (`insecure_accept_anyone`) keeps the server from starting.
 - **A program sees only the policies its line gives it**: it cannot list
   or read the others. Who a program is, is the Common Name of its
   certificate, so whoever signs the certificates decides who is who: use
