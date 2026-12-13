@@ -12,6 +12,9 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
+  with the mark, to send it another way (a batch, a pool, another
+  language's library).
 - The mark of the policies: the guard writes in each object made under its
   policies which ones they were (name, version, serial) and, for a key
   made by recipe, which recipe, in *Application Specific Information*

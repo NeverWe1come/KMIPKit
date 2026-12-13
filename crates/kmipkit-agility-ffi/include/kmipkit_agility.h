@@ -1,0 +1,550 @@
+/*
+ * kmipkit_agility.h: the C ABI of kmipkit-agility, policies kept outside
+ * the program (docs/agility.md; the guide for C is docs/c/agility.md).
+ *
+ * A library of its own, libkmipkit_agility_c, next to the core's
+ * libkmipkit_c: a program links both. What passes between them is a
+ * request message in TTLV and a verdict (decision 0036), and the two
+ * functions that join them, kmip_agility_hook and kmip_agility_create_key,
+ * are written here with the functions of kmipkit.h.
+ *
+ * Rules of every function, as in kmipkit.h: a pointer is null only where
+ * this header says it may be; text is UTF-8 and ends with a zero byte; an
+ * object is freed once, by its _free function, and not used afterwards.
+ * Every function that can fail returns a kmip_status and, if `error` is
+ * not null, sets `*error` to a kmip_agility_error for the caller to free.
+ */
+
+#ifndef KMIPKIT_AGILITY_H
+#define KMIPKIT_AGILITY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "kmipkit.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- statuses ---- */
+
+/*
+ * Besides the statuses of kmipkit.h (KMIP_STATUS_INVALID_ARGUMENT,
+ * KMIP_STATUS_INTERNAL, and KMIP_STATUS_REFUSED for a key the policies do
+ * not let be made):
+ */
+
+/** The text is not a valid policy: kmip_agility_error_line says where. */
+#define KMIP_AGILITY_STATUS_INVALID_POLICY 120u
+/** A file could not be read. */
+#define KMIP_AGILITY_STATUS_IO 121u
+/** A key could not be read, or a signature made or checked. */
+#define KMIP_AGILITY_STATUS_SIGNATURE 122u
+
+/* ---- constants ---- */
+
+/** The namespace of the mark in Application Specific Information. */
+#define KMIP_AGILITY_TAG_NAMESPACE "kmipkit-agility"
+/** The vendor and name of the mark as a Vendor Attribute. */
+#define KMIP_AGILITY_TAG_VENDOR "kmipkit"
+#define KMIP_AGILITY_TAG_ATTRIBUTE "agility-policy"
+/** What is added to a name to name the public key of a pair. */
+#define KMIP_AGILITY_PUBLIC_SUFFIX "-public"
+
+/** The mode of a guard. Off: every request is sent as written. */
+#define KMIP_AGILITY_MODE_OFF 0u
+/** Warn: sent as written; what would be refused or filled is reported. */
+#define KMIP_AGILITY_MODE_WARN 1u
+/** Enforce: what is refused is not sent, and what is filled is added. */
+#define KMIP_AGILITY_MODE_ENFORCE 2u
+
+/** Where a guard writes the policies an object was made under (the default). */
+#define KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION 0u
+/** In a Vendor Attribute, KMIP_AGILITY_TAG_VENDOR / KMIP_AGILITY_TAG_ATTRIBUTE. */
+#define KMIP_AGILITY_TAG_VENDOR_ATTRIBUTE 1u
+/** In the Description, only if the request has none. */
+#define KMIP_AGILITY_TAG_DESCRIPTION 2u
+/** Nowhere. */
+#define KMIP_AGILITY_TAG_OFF 3u
+
+/** A rule refuses the request. */
+#define KMIP_AGILITY_FINDING_REFUSED 1u
+/** A warn rule found one of its values. */
+#define KMIP_AGILITY_FINDING_WARNED 2u
+/** A fill rule added a field. */
+#define KMIP_AGILITY_FINDING_FILLED 3u
+/** The store could not have its policy and refuses every request. */
+#define KMIP_AGILITY_FINDING_UNAVAILABLE 4u
+
+/** Send the message as it is. */
+#define KMIP_AGILITY_VERDICT_SEND 0u
+/** Do not send it: `reason` says why. */
+#define KMIP_AGILITY_VERDICT_REFUSE 1u
+/** Send `message` in its place: the same message with fields added. */
+#define KMIP_AGILITY_VERDICT_FILL 2u
+
+/** A recipe that makes one object: a Create. */
+#define KMIP_AGILITY_KEY_OBJECT 1u
+/** A recipe that makes a key pair: a Create Key Pair. */
+#define KMIP_AGILITY_KEY_PAIR 2u
+
+/* ---- errors ---- */
+
+/** What went wrong in a call of this library. */
+typedef struct kmip_agility_error kmip_agility_error;
+
+/** The status the failed call returned. */
+kmip_status kmip_agility_error_status(const kmip_agility_error *error);
+/** What happened, in English. */
+const char *kmip_agility_error_message(const kmip_agility_error *error);
+/** For an invalid policy, the line of the problem, from 1; 0 if none. */
+size_t kmip_agility_error_line(const kmip_agility_error *error);
+/** Its column, from 1; 0 if none. */
+size_t kmip_agility_error_column(const kmip_agility_error *error);
+/** The key of the policy it is in (`rules[2].allow`), or "". */
+const char *kmip_agility_error_key(const kmip_agility_error *error);
+/** Frees an error. Null is accepted. */
+void kmip_agility_error_free(kmip_agility_error *error);
+/** Frees text this library returned as `char *`. Null is accepted. */
+void kmip_agility_string_free(char *text);
+
+/* ---- policies ---- */
+
+/** A policy, read and checked. */
+typedef struct kmip_agility_policy kmip_agility_policy;
+/** A public key a signed policy is checked with. */
+typedef struct kmip_agility_trusted_key kmip_agility_trusted_key;
+/** A private key that signs policies. */
+typedef struct kmip_agility_signing_key kmip_agility_signing_key;
+
+/** Reads and checks the policy in `text` (docs/policy-format.md). */
+kmip_status kmip_agility_policy_from_yaml(
+    const char *text,
+    kmip_agility_policy **out,
+    kmip_agility_error **error);
+
+/** Reads and checks the policy in the file at `path`. */
+kmip_status kmip_agility_policy_from_file(
+    const char *path,
+    kmip_agility_policy **out,
+    kmip_agility_error **error);
+
+/**
+ * Reads and checks the policy in `text`, which must be signed by one of
+ * the `count` keys of `keys`.
+ */
+kmip_status kmip_agility_policy_from_signed_yaml(
+    const char *text,
+    const kmip_agility_trusted_key *const *keys,
+    size_t count,
+    kmip_agility_policy **out,
+    kmip_agility_error **error);
+
+/** Its `name`. */
+const char *kmip_agility_policy_name(const kmip_agility_policy *policy);
+/**
+ * Its version: the first 16 hexadecimal digits of the SHA-256 of the text
+ * it was read from, signature included.
+ */
+const char *kmip_agility_policy_version(const kmip_agility_policy *policy);
+/** Its `serial`. */
+uint64_t kmip_agility_policy_serial(const kmip_agility_policy *policy);
+/** Whether it says `deprecated: true`. */
+bool kmip_agility_policy_deprecated(const kmip_agility_policy *policy);
+/** How many recipes it has. */
+size_t kmip_agility_policy_recipe_count(const kmip_agility_policy *policy);
+/** The name of its recipe `index`; null past the last. */
+const char *kmip_agility_policy_recipe_name(const kmip_agility_policy *policy, size_t index);
+/** Frees a policy. Null is accepted. */
+void kmip_agility_policy_free(kmip_agility_policy *policy);
+
+/** A private key in PEM (`len` bytes), to sign policies with. */
+kmip_status kmip_agility_signing_key_from_pem(
+    const uint8_t *pem,
+    size_t len,
+    kmip_agility_signing_key **out,
+    kmip_agility_error **error);
+
+/**
+ * `text` with its signature as the last line, for the caller to free with
+ * kmip_agility_string_free.
+ */
+kmip_status kmip_agility_signing_key_sign(
+    const kmip_agility_signing_key *key,
+    const char *text,
+    char **signed_text,
+    kmip_agility_error **error);
+
+/** Frees a signing key. Null is accepted. */
+void kmip_agility_signing_key_free(kmip_agility_signing_key *key);
+
+/** A public key in PEM (`len` bytes), to check signed policies with. */
+kmip_status kmip_agility_trusted_key_from_pem(
+    const uint8_t *pem,
+    size_t len,
+    kmip_agility_trusted_key **out,
+    kmip_agility_error **error);
+
+/** Frees a trusted key. Null is accepted. */
+void kmip_agility_trusted_key_free(kmip_agility_trusted_key *key);
+
+/* ---- the guard ---- */
+
+/**
+ * A guard: a policy applied to every request of the clients it is the
+ * request hook of. Its functions may be called from any thread.
+ */
+typedef struct kmip_agility_guard kmip_agility_guard;
+
+/**
+ * A guard with `policy` (copied: free yours when you like) in the mode
+ * `mode` (KMIP_AGILITY_MODE_*).
+ */
+kmip_status kmip_agility_guard_new(
+    const kmip_agility_policy *policy,
+    uint32_t mode,
+    kmip_agility_guard **out,
+    kmip_agility_error **error);
+
+/**
+ * Frees a guard. A client or pool whose hook it is must not send anything
+ * afterwards: give it another hook (or null), or free it first. Null is
+ * accepted.
+ */
+void kmip_agility_guard_free(kmip_agility_guard *guard);
+
+/** Puts `policy` (copied) in force, alone, for the requests from now on. */
+kmip_status kmip_agility_guard_set_policy(
+    const kmip_agility_guard *guard,
+    const kmip_agility_policy *policy,
+    kmip_agility_error **error);
+
+/** Changes the mode (KMIP_AGILITY_MODE_*) for the requests from now on. */
+kmip_status kmip_agility_guard_set_mode(
+    const kmip_agility_guard *guard,
+    uint32_t mode,
+    kmip_agility_error **error);
+
+/** The mode, KMIP_AGILITY_MODE_*. */
+uint32_t kmip_agility_guard_mode(const kmip_agility_guard *guard);
+
+/**
+ * Where the guard writes which policies each object was made under,
+ * KMIP_AGILITY_TAG_* (docs/agility.md).
+ */
+kmip_status kmip_agility_guard_set_tag(
+    const kmip_agility_guard *guard,
+    uint32_t tag,
+    kmip_agility_error **error);
+
+/** Where the guard writes the mark, KMIP_AGILITY_TAG_*. */
+uint32_t kmip_agility_guard_tag(const kmip_agility_guard *guard);
+
+/** How many policies are in force. */
+size_t kmip_agility_guard_policy_count(const kmip_agility_guard *guard);
+
+/** The policy in force `index` (by name), for the caller to free. */
+kmip_status kmip_agility_guard_policy(
+    const kmip_agility_guard *guard,
+    size_t index,
+    kmip_agility_policy **out,
+    kmip_agility_error **error);
+
+/** What a rule did or found, lent to the listener for its call. */
+typedef struct kmip_agility_finding {
+    /** sizeof(kmip_agility_finding): read only the fields that fit. */
+    size_t size;
+    /** The policy's `name`. */
+    const char *policy;
+    /** The rule's `rule`; "" for KMIP_AGILITY_FINDING_UNAVAILABLE. */
+    const char *rule;
+    /** KMIP_AGILITY_FINDING_*. */
+    uint32_t kind;
+    /** The operation, KMIP_OPERATION_*, or 0. */
+    uint32_t operation;
+    /** What it found, in words: `Cryptographic Algorithm DES is denied`. */
+    const char *message;
+    /**
+     * Whether it was applied: false in Warn mode for a refusal or a field
+     * filled in, which were only reported.
+     */
+    bool enforced;
+} kmip_agility_finding;
+
+/**
+ * Called with every finding, on the thread that sends the request, before
+ * it is sent. It must be quick and must not block.
+ */
+typedef void (*kmip_agility_finding_listener)(void *user, const kmip_agility_finding *finding);
+
+/**
+ * Calls `listener` with `user` and every finding from now on; null stops
+ * it. Both must stay valid as long as the guard.
+ */
+kmip_status kmip_agility_guard_on_finding(
+    const kmip_agility_guard *guard,
+    kmip_agility_finding_listener listener,
+    void *user,
+    kmip_agility_error **error);
+
+/* ---- decisions ---- */
+
+/** What the guard says of a request message. */
+typedef struct kmip_agility_decision {
+    /** sizeof(kmip_agility_decision): set by KMIP_AGILITY_DECISION_INIT. */
+    size_t size;
+    /** KMIP_AGILITY_VERDICT_*. */
+    uint32_t verdict;
+    /** Why it is refused; null otherwise. */
+    char *reason;
+    /** The message to send in its place, in TTLV; null otherwise. */
+    uint8_t *message;
+    /** Its length. */
+    size_t message_len;
+} kmip_agility_decision;
+
+/** A kmip_agility_decision ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_DECISION_INIT \
+    ([] { kmip_agility_decision value = kmip_agility_decision(); value.size = sizeof(kmip_agility_decision); return value; }())
+#else
+#define KMIP_AGILITY_DECISION_INIT { .size = sizeof(kmip_agility_decision) }
+#endif
+
+/**
+ * What the policies say of the request message `message` (TTLV, `len`
+ * bytes): what kmip_agility_hook answers. `out` starts as
+ * KMIP_AGILITY_DECISION_INIT and is freed with kmip_agility_decision_free.
+ */
+kmip_status kmip_agility_guard_decide(
+    const kmip_agility_guard *guard,
+    const uint8_t *message,
+    size_t len,
+    kmip_agility_decision *out,
+    kmip_agility_error **error);
+
+/** Frees what a decision points to, and empties it. Null is accepted. */
+void kmip_agility_decision_free(kmip_agility_decision *decision);
+
+/**
+ * The request hook of a guard: give it to a client with the guard as its
+ * `user`,
+ *
+ *     kmip_client_set_request_hook(client, kmip_agility_hook, guard, &error);
+ *
+ * or in kmip_options (request_hook, request_hook_user) for a pool. A
+ * message the guard cannot read is refused, not sent: the policies are
+ * always followed.
+ */
+static inline void kmip_agility_hook(
+    void *user,
+    const uint8_t *message,
+    size_t len,
+    kmip_verdict *verdict)
+{
+    kmip_agility_decision decision = KMIP_AGILITY_DECISION_INIT;
+    kmip_agility_error *failure = NULL;
+    if (kmip_agility_guard_decide((const kmip_agility_guard *)user, message, len, &decision, &failure)
+        != KMIP_STATUS_OK) {
+        const char *why = kmip_agility_error_message(failure);
+        kmip_verdict_refuse(verdict, why != NULL ? why : "kmipkit-agility: the guard failed", NULL);
+        kmip_agility_error_free(failure);
+        return;
+    }
+    if (decision.verdict == KMIP_AGILITY_VERDICT_REFUSE) {
+        kmip_verdict_refuse(verdict, decision.reason, NULL);
+    } else if (decision.verdict == KMIP_AGILITY_VERDICT_FILL) {
+        kmip_verdict_fill(verdict, decision.message, decision.message_len, NULL);
+    }
+    kmip_agility_decision_free(&decision);
+}
+
+/* ---- keys by recipe ---- */
+
+/**
+ * The request that makes a key by recipe: each list of attributes as an
+ * Attributes structure in TTLV, for kmip_item_decode.
+ */
+typedef struct kmip_agility_key_request {
+    /** sizeof(kmip_agility_key_request): set by its _INIT macro. */
+    size_t size;
+    /** KMIP_AGILITY_KEY_OBJECT (a Create) or KMIP_AGILITY_KEY_PAIR. */
+    uint32_t kind;
+    /** For a Create, the Object Type (KMIP_OBJECT_TYPE_*). */
+    uint32_t object_type;
+    /** The attributes of a Create, or the common ones of a pair. */
+    uint8_t *attributes;
+    size_t attributes_len;
+    /** The private key's attributes of a pair; null for a Create. */
+    uint8_t *private_key_attributes;
+    size_t private_key_attributes_len;
+    /** The public key's attributes of a pair; null for a Create. */
+    uint8_t *public_key_attributes;
+    size_t public_key_attributes_len;
+} kmip_agility_key_request;
+
+/** A kmip_agility_key_request ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_KEY_REQUEST_INIT \
+    ([] { kmip_agility_key_request value = kmip_agility_key_request(); value.size = sizeof(kmip_agility_key_request); return value; }())
+#else
+#define KMIP_AGILITY_KEY_REQUEST_INIT { .size = sizeof(kmip_agility_key_request) }
+#endif
+
+/**
+ * The request kmip_agility_create_key sends: the key the recipe `recipe`
+ * says, named `name`, in the KMIP version `version` (KMIP_VERSION_*,
+ * usually kmip_client_version(client)), with the mark of the policies. To
+ * send it another way: in a batch, through a pool. KMIP_STATUS_REFUSED if
+ * no policy in force has the recipe, or its policy is deprecated. Freed
+ * with kmip_agility_key_request_free.
+ */
+kmip_status kmip_agility_guard_key_request(
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    uint32_t version,
+    kmip_agility_key_request *out,
+    kmip_agility_error **error);
+
+/** Frees what a key request points to, and empties it. Null is accepted. */
+void kmip_agility_key_request_free(kmip_agility_key_request *request);
+
+/** The key kmip_agility_create_key made. */
+typedef struct kmip_agility_created {
+    /** The Unique Identifier of the object made; of a pair, the private key. */
+    char *unique_identifier;
+    /** Of a pair, the public key's; null otherwise. */
+    char *public_key;
+} kmip_agility_created;
+
+/** Frees the identifiers of a kmip_agility_created, and empties it. */
+static inline void kmip_agility_created_free(kmip_agility_created *created)
+{
+    if (created == NULL) {
+        return;
+    }
+    free(created->unique_identifier);
+    free(created->public_key);
+    created->unique_identifier = NULL;
+    created->public_key = NULL;
+}
+
+/** A copy of `text`, by malloc; null for null. */
+static inline char *kmip_agility_copy_(const char *text)
+{
+    if (text == NULL) {
+        return NULL;
+    }
+    size_t len = strlen(text) + 1;
+    char *copy = (char *)malloc(len);
+    if (copy != NULL) {
+        memcpy(copy, text, len);
+    }
+    return copy;
+}
+
+/** A list of attributes from an Attributes structure in TTLV; null if empty. */
+static inline kmip_status kmip_agility_attributes_(
+    const uint8_t *data,
+    size_t len,
+    kmip_attributes **out,
+    kmip_error **error)
+{
+    *out = NULL;
+    if (data == NULL || len == 0) {
+        return KMIP_STATUS_OK;
+    }
+    kmip_item *structure = NULL;
+    kmip_status status = kmip_item_decode(KMIP_ENCODING_TTLV, data, len, &structure, error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    kmip_attributes *attributes = kmip_attributes_new();
+    for (size_t index = 0; index < kmip_item_count(structure); index++) {
+        kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(structure, index)));
+    }
+    kmip_item_free(structure);
+    *out = attributes;
+    return KMIP_STATUS_OK;
+}
+
+/**
+ * Makes the key the recipe `recipe` of a policy in force says, named
+ * `name` (a pair: the private key `name`, the public key `name` +
+ * KMIP_AGILITY_PUBLIC_SUFFIX), and fills `created`, to be freed with
+ * kmip_agility_created_free. On failure one of the two errors is set:
+ * `agility_error` if the guard refused before anything was sent (no such
+ * recipe: KMIP_STATUS_REFUSED), `error` if sending failed. Either may be
+ * null.
+ */
+static inline kmip_status kmip_agility_create_key(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    kmip_agility_created *created,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    if (created == NULL) {
+        return KMIP_STATUS_INVALID_ARGUMENT;
+    }
+    created->unique_identifier = NULL;
+    created->public_key = NULL;
+    kmip_agility_key_request made = KMIP_AGILITY_KEY_REQUEST_INIT;
+    kmip_status status = kmip_agility_guard_key_request(
+        guard, recipe, name, kmip_client_version(client), &made, agility_error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    kmip_attributes *lists[3] = {NULL, NULL, NULL};
+    status = kmip_agility_attributes_(made.attributes, made.attributes_len, &lists[0], error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_agility_attributes_(
+            made.private_key_attributes, made.private_key_attributes_len, &lists[1], error);
+    }
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_agility_attributes_(
+            made.public_key_attributes, made.public_key_attributes_len, &lists[2], error);
+    }
+    if (status == KMIP_STATUS_OK && made.kind == KMIP_AGILITY_KEY_OBJECT) {
+        kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+        request.object_type = made.object_type;
+        request.attributes = lists[0];
+        kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
+        status = kmip_create(client, &request, &response, error);
+        if (status == KMIP_STATUS_OK) {
+            created->unique_identifier = kmip_agility_copy_(response.unique_identifier.text);
+        }
+        kmip_response_free(&response);
+    } else if (status == KMIP_STATUS_OK) {
+        kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+        request.common_attributes = lists[0];
+        request.private_key_attributes = lists[1];
+        request.public_key_attributes = lists[2];
+        kmip_create_key_pair_response response = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
+        status = kmip_create_key_pair(client, &request, &response, error);
+        if (status == KMIP_STATUS_OK) {
+            created->unique_identifier =
+                kmip_agility_copy_(response.private_key_unique_identifier.text);
+            created->public_key = kmip_agility_copy_(response.public_key_unique_identifier.text);
+        }
+        kmip_response_free(&response);
+    }
+    for (size_t index = 0; index < 3; index++) {
+        kmip_attributes_free(lists[index]);
+    }
+    kmip_agility_key_request_free(&made);
+    return status;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* KMIPKIT_AGILITY_H */

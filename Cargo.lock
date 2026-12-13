@@ -237,6 +237,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-agility-ffi"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "kmipkit-agility",
+ "openssl",
+]
+
+[[package]]
 name = "kmipkit-bench"
 version = "0.1.0"
 dependencies = [

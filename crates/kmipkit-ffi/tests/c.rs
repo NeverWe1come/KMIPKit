@@ -332,7 +332,7 @@ fn the_examples_of_the_guide_compile() {
         let text = fs::read_to_string(&document).unwrap();
         let mut source = String::from(
             "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
-             #include \"kmipkit.h\"\n\n",
+             #include \"kmipkit.h\"\n#include \"kmipkit_agility.h\"\n\n",
         );
         let mut any = false;
         for block in blocks(&text) {
@@ -388,6 +388,9 @@ fn the_examples_of_the_guide_compile() {
             ])
             .arg("-I")
             .arg(crate_dir.join("include"))
+            // The pages of kmipkit-agility's C library (docs/c/agility.md).
+            .arg("-I")
+            .arg(crate_dir.join("../kmipkit-agility-ffi/include"))
             .arg(&path)
             .output()
             .unwrap();

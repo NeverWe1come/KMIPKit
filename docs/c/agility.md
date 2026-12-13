@@ -1,0 +1,197 @@
+# Crypto-agility in C
+
+Part of the [C guide](../c-abi.md). The library `kmipkit_agility_c` applies
+a policy kept outside the program to every request a client sends, and
+makes keys as the policy's recipes say. What a policy says and how it is
+applied, in every language: [Crypto-agility](../agility.md). The format of
+a policy: [its reference](../agility/policy-format.md).
+
+It is a library of its own, next to the core's `kmipkit_c`, and a program
+links both. What passes between them is a request message in TTLV and a
+verdict, never a type of either
+([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md)).
+The two functions that join them, `kmip_agility_hook` and
+`kmip_agility_create_key`, are `static inline` in the header
+`kmipkit_agility.h`, written with the functions of `kmipkit.h`.
+
+This first part has policies, signatures, the guard and keys by recipe. The
+store and the central server come next, each in a pull request of its own.
+
+## Building and linking
+
+From the root of the repository:
+
+```sh
+cargo build --release -p kmipkit-ffi -p kmipkit-agility-ffi
+cc -std=c11 -Icrates/kmipkit-ffi/include -Icrates/kmipkit-agility-ffi/include \
+   program.c -Ltarget/release -lkmipkit_agility_c -lkmipkit_c -lpthread
+```
+
+The shared libraries and the static ones (`libkmipkit_agility_c.a` with
+`libkmipkit_c.a`, `-lssl -lcrypto -lpthread -ldl -lm`) both link into one
+program; each static one carries its own copy of Rust's standard library,
+and the linker takes one. Both ways are tested on Linux with GCC
+(`crates/kmipkit-agility-ffi/tests/c.rs`); macOS and Windows are not tried
+yet. There is no release of this library yet: it comes from the
+repository.
+
+## The pieces
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_policy_from_file(path, &policy, &error)`, `kmip_agility_policy_from_yaml(text, ...)` | Reads a policy and checks it whole. Fails with `KMIP_AGILITY_STATUS_IO` if the file cannot be read, and `KMIP_AGILITY_STATUS_INVALID_POLICY` if it is not a valid policy: `kmip_agility_error_line`, `_column` and `_key` say where, `kmip_agility_error_message` why. |
+| `kmip_agility_policy_name`, `_version`, `_serial`, `_deprecated`, `_recipe_count`, `_recipe_name` | What a policy says. The version is the first 16 hexadecimal digits of the SHA-256 of its text, signature included. |
+| `kmip_agility_guard_new(policy, mode, &guard, &error)` | A guard with a copy of `policy`, in `KMIP_AGILITY_MODE_ENFORCE`, `_WARN` (every rule is reported, past a refusal) or `_OFF`. Its functions may be called from any thread. |
+| `kmip_agility_hook`, with the guard as its `user` | The request hook to give to `kmip_client_set_request_hook`, or in `kmip_options` (`request_hook`, `request_hook_user`) for a pool: every request of the client goes through the policy. A message the guard cannot read is refused, not sent. |
+| `kmip_agility_guard_set_policy`, `_set_mode`, `_mode`, `_policy_count`, `_policy` | Another policy, another mode, for the requests from now on; the policies in force. |
+| `kmip_agility_guard_on_finding(guard, listener, user, &error)` | Calls `listener` with each `kmip_agility_finding`: the policy, the rule, `KMIP_AGILITY_FINDING_REFUSED`, `_WARNED`, `_FILLED` or `_UNAVAILABLE`, the operation, a message, and whether it was applied. On the thread that sends the request; it must be quick. |
+| `kmip_agility_guard_set_tag(guard, tag, &error)`, `_tag` | Where the guard writes which policies each object was made under: `KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION` (the default), `_VENDOR_ATTRIBUTE`, `_DESCRIPTION` or `_OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
+| `kmip_agility_create_key(client, guard, recipe, name, &created, &agility_error, &error)` | Makes the key the recipe says, named `name` (a pair: the private key `name`, the public key `name` + `KMIP_AGILITY_PUBLIC_SUFFIX`), and gives its identifiers in a `kmip_agility_created`, freed with `kmip_agility_created_free`. On failure `agility_error` is set if the guard refused before anything was sent (no such recipe, or its policy deprecated: `KMIP_STATUS_REFUSED`), `error` if sending failed. |
+| `kmip_agility_guard_key_request(guard, recipe, name, version, &request, &error)` | The request `kmip_agility_create_key` sends, with the mark: each list of attributes in TTLV, for a batch or a pool. Freed with `kmip_agility_key_request_free`. |
+| `kmip_agility_guard_decide(guard, message, len, &decision, &error)` | What the policies say of a request message: what the hook answers. For a binding that writes its own hook. |
+| `kmip_agility_signing_key_from_pem`, `kmip_agility_signing_key_sign` | Signs a policy: its text with the signature as the last line ([signed policies](../agility/policy-format.md#signed-policies)). |
+| `kmip_agility_trusted_key_from_pem`, `kmip_agility_policy_from_signed_yaml(text, keys, count, ...)` | Reads a policy that must be signed by one of `keys`. |
+
+Every object is freed by its `_free` function; text the library returns
+as `char *` by `kmip_agility_string_free`; an error by
+`kmip_agility_error_free`. A refusal of the policy is a failure of the
+core's call, `KMIP_STATUS_REFUSED`, with the rule in its message.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a `payments-dek` and names no algorithm; a DES key is
+refused before the request leaves
+([`policy.c`](../../crates/kmipkit-agility-ffi/examples/policy.c), with the
+policy [`payments.yaml`](../agility/samples/payments.yaml)). The guard is
+given to the connection:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy.c#guard -->
+```c
+const char *path = argc > 1 ? argv[1] : "docs/agility/samples/payments.yaml";
+kmip_agility_policy *policy = NULL;
+kmip_agility_error *problem = NULL;
+if (kmip_agility_policy_from_file(path, &policy, &problem) != KMIP_STATUS_OK) {
+    fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+    kmip_agility_error_free(problem);
+    return EXIT_FAILURE;
+}
+kmip_agility_guard *guard = NULL;
+kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, NULL);
+kmip_agility_policy_free(policy);
+
+/* Every request of this client goes through the policy. */
+kmip_options options = common_options();
+options.request_hook = kmip_agility_hook;
+options.request_hook_user = guard;
+```
+
+and the program uses it:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy.c#example -->
+```c
+static int example(kmip_client *client, const kmip_agility_guard *guard)
+{
+    kmip_error *error = NULL;
+    kmip_agility_error *refused = NULL;
+
+    /* 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to
+     *    encrypt and decrypt. The program names no algorithm. */
+    char name[96];
+    common_unique_name(name, sizeof name, "dek");
+    kmip_agility_created key = {0};
+    kmip_status status =
+        kmip_agility_create_key(client, guard, "payments-dek", name, &key, &refused, &error);
+    if (status != KMIP_STATUS_OK) {
+        if (refused != NULL) {
+            fprintf(stderr, "error: %s\n", kmip_agility_error_message(refused));
+            kmip_agility_error_free(refused);
+            return EXIT_FAILURE;
+        }
+        return common_report(status, error);
+    }
+    printf("made %s as the recipe payments-dek says\n", key.unique_identifier);
+
+    /* 2. A DES key: the rule "no-des" refuses it, and nothing is sent. */
+    kmip_attributes *attributes = kmip_attributes_new();
+    kmip_create_request legacy = KMIP_CREATE_REQUEST_INIT;
+    kmip_create_request_set_symmetric_key(&legacy, attributes,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_DES, 64, &error);
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+    status = kmip_create(client, &legacy, &created, &error);
+    int outcome = EXIT_SUCCESS;
+    if (status == KMIP_STATUS_REFUSED) {
+        printf("refused, as the policy says: %s\n", kmip_error_message(error));
+    } else if (status == KMIP_STATUS_OK) {
+        fprintf(stderr, "the policy did not refuse a DES key\n");
+        common_retire(client, created.unique_identifier.text);
+        outcome = EXIT_FAILURE;
+    } else {
+        common_print_error(status, error);
+        outcome = EXIT_FAILURE;
+    }
+    kmip_error_free(error);
+    kmip_response_free(&created);
+    kmip_attributes_free(attributes);
+
+    common_retire(client, key.unique_identifier);
+    kmip_agility_created_free(&key);
+    return outcome;
+}
+```
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+make -C crates/kmipkit-agility-ffi/examples
+crates/kmipkit-agility-ffi/examples/policy
+```
+
+The server is named as for every C example (`KMIP_HOST`, `KMIP_PORT`,
+`KMIP_CA`, `KMIP_CERT`, `KMIP_KEY`: [`common.h`](../../crates/kmipkit-ffi/examples/common.h)).
+
+## Reporting what the policy found
+
+A listener sees every finding, in Enforce mode and in Warn mode, where
+nothing is refused and the program learns what a stricter policy would do:
+
+```c
+static void report(void *user, const kmip_agility_finding *finding)
+{
+    (void)user;
+    fprintf(stderr, "policy %s, rule %s: %s%s\n", finding->policy, finding->rule,
+            finding->message, finding->enforced ? "" : " (only reported)");
+}
+```
+
+```c
+kmip_agility_guard *guard = NULL;
+kmip_agility_policy *policy = NULL;
+kmip_agility_policy_from_file("payments.yaml", &policy, NULL);
+kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_WARN, &guard, NULL);
+kmip_agility_policy_free(policy);
+kmip_agility_guard_on_finding(guard, report, NULL, NULL);
+kmip_client_set_request_hook(client, kmip_agility_hook, guard, &error);
+```
+
+## A key in a batch, or through a pool
+
+`kmip_agility_create_key` sends on one client. For anything else, the
+request is the guard's and the sending is the program's: each list of
+attributes is an *Attributes* structure in TTLV, read with
+`kmip_item_decode` and added with `kmip_attributes_add_item`, as
+`kmip_agility_create_key` does in the header.
+
+```c
+static void receipts_key(const kmip_agility_guard *guard)
+{
+    kmip_agility_key_request made = KMIP_AGILITY_KEY_REQUEST_INIT;
+    kmip_agility_error *refused = NULL;
+    if (kmip_agility_guard_key_request(guard, "payments-signing", "receipts",
+                                       KMIP_VERSION_2_1, &made, &refused) == KMIP_STATUS_OK) {
+        /* made.kind is KMIP_AGILITY_KEY_PAIR: made.attributes are the common
+         * attributes, made.private_key_attributes and made.public_key_attributes
+         * those of each key. */
+        kmip_agility_key_request_free(&made);
+    }
+    kmip_agility_error_free(refused);
+}
+```

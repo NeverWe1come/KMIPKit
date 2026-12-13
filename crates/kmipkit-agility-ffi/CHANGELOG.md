@@ -1,0 +1,21 @@
+# Changelog: `kmipkit-agility-ffi`
+
+All notable changes to the C library of crypto-agility, `kmipkit_agility_c`
+(`crates/kmipkit-agility-ffi`), are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility. While the version is 0.x, a MINOR version may break.
+
+A change to the library adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+### Added
+
+- The library and its header `kmipkit_agility.h`, next to the core's
+  `kmipkit_c`: policies (`kmip_agility_policy_*`), signing and trusted
+  keys, the guard (`kmip_agility_guard_*`) with its findings and its mark,
+  the request hook `kmip_agility_hook`, keys by recipe
+  (`kmip_agility_create_key`, `kmip_agility_guard_key_request`), and
+  `kmip_agility_guard_decide` for a binding's own hook. The example
+  `policy.c`; the guide `docs/c/agility.md`.

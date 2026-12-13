@@ -417,6 +417,7 @@ of it is needed to start.
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](c/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.c`](../crates/kmipkit-ffi/examples/reencrypt.c) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](c/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.c`](../crates/kmipkit-ffi/examples/connect.c) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](c/request-hook.md) | [`request_hook.c`](../crates/kmipkit-ffi/examples/request_hook.c) |
+| Keep the cryptography in a policy file: make keys by recipe, refuse what the policy forbids | [Crypto-agility](c/agility.md) | [`policy.c`](../crates/kmipkit-agility-ffi/examples/policy.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
 

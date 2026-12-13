@@ -467,9 +467,9 @@ impl Guard {
         recipe: &str,
         name: &str,
     ) -> Result<Created, Error> {
-        match self.request(recipe, name, client.version())? {
-            Request::Object(request) => Ok(Created::object(client.send(&request)?)),
-            Request::Pair(request) => Ok(Created::pair(client.send(&request)?)),
+        match self.key_request(recipe, name, client.version())? {
+            KeyRequest::Object(request) => Ok(Created::object(client.send(&request)?)),
+            KeyRequest::Pair(request) => Ok(Created::pair(client.send(&request)?)),
         }
     }
 
@@ -481,14 +481,23 @@ impl Guard {
         recipe: &str,
         name: &str,
     ) -> Result<Created, Error> {
-        match self.request(recipe, name, client.version())? {
-            Request::Object(request) => Ok(Created::object(client.send(&request).await?)),
-            Request::Pair(request) => Ok(Created::pair(client.send(&request).await?)),
+        match self.key_request(recipe, name, client.version())? {
+            KeyRequest::Object(request) => Ok(Created::object(client.send(&request).await?)),
+            KeyRequest::Pair(request) => Ok(Created::pair(client.send(&request).await?)),
         }
     }
 
-    /// The request that makes a key by `recipe`, named `name`, in `version`.
-    fn request(&self, recipe: &str, name: &str, version: Version) -> Result<Request, Error> {
+    /// The request [`create_key`](Guard::create_key) sends: the key the
+    /// recipe `recipe` says, named `name`, in the KMIP version `version`,
+    /// with the mark of the policies ([`set_tag`](Guard::set_tag)). To send
+    /// it another way: through a pool, in a batch, or from another
+    /// language. Fails as `create_key` fails before sending anything.
+    pub fn key_request(
+        &self,
+        recipe: &str,
+        name: &str,
+        version: Version,
+    ) -> Result<KeyRequest, Error> {
         let (policy, deprecated, mark) = {
             let state = self.read();
             let mark = tag::text(&state.members, Some(recipe))
@@ -534,14 +543,14 @@ impl Guard {
             Ok(attributes)
         };
         Ok(match recipe.makes() {
-            Makes::Object(object_type) => Request::Object(CreateRequest {
+            Makes::Object(object_type) => KeyRequest::Object(CreateRequest {
                 object_type: object_type.into(),
                 attributes: marked(named(recipe.attributes(), name.to_string())?),
                 protection_storage_masks: None,
             }),
             // Each key its own name, in its own attributes: names are
             // unique, and Create Key Pair keeps them out of the common ones.
-            Makes::KeyPair => Request::Pair(CreateKeyPairRequest {
+            Makes::KeyPair => KeyRequest::Pair(CreateKeyPairRequest {
                 common_attributes: Some(marked(attributes(recipe.attributes())?)),
                 private_key_attributes: Some(named(
                     recipe.private_key_attributes(),
@@ -557,9 +566,14 @@ impl Guard {
     }
 }
 
-/// The request a recipe makes.
-enum Request {
+/// The request a recipe makes ([`Guard::key_request`]).
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum KeyRequest {
+    /// A *Create*.
     Object(CreateRequest),
+    /// A *Create Key Pair*: the private key named as asked, the public key
+    /// with [`PUBLIC_SUFFIX`].
     Pair(CreateKeyPairRequest),
 }
 

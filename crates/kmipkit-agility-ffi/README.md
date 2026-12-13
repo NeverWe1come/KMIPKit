@@ -1,0 +1,26 @@
+# kmipkit-agility-ffi
+
+The C library of [crypto-agility](../../docs/agility.md): policies kept
+outside the program, applied to every request a client sends, and keys made
+as their recipes say, behind the header
+[`include/kmipkit_agility.h`](include/kmipkit_agility.h).
+
+It is a library of its own, `kmipkit_agility_c`, next to the core's
+`kmipkit_c` ([`crates/kmipkit-ffi`](../kmipkit-ffi/README.md)); a program
+links both. What passes between them is a request message in TTLV and a
+verdict, never a type of either.
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+make -C crates/kmipkit-agility-ffi/examples
+crates/kmipkit-agility-ffi/examples/policy
+```
+
+The guide: [Crypto-agility in C](../../docs/c/agility.md). The example:
+[`examples/policy.c`](examples/policy.c). The tests
+([`tests/c.rs`](tests/c.rs)) build a C program with both libraries, shared
+and static, under the sanitizers, and run it against the fake server of the
+core's tests. Changes: [CHANGELOG.md](CHANGELOG.md).
+
+Not released yet: it comes from the repository. The store and the central
+server come next.

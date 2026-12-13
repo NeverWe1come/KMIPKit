@@ -2,6 +2,7 @@
 members = [
     "crates/kmipkit",
     "crates/kmipkit-agility",
+    "crates/kmipkit-agility-ffi",
     "crates/kmipkit-bench",
     "crates/kmipkit-ffi",
     "crates/kmipkit-probe",
