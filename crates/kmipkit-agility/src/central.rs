@@ -306,14 +306,16 @@ impl State {
     /// replaces and itself.
     fn read_clients(&self, seen: &[String]) -> Result<Option<Reassigned>, String> {
         let path = self.clients_path.display();
-        let text = std::fs::read_to_string(&self.clients_path)
-            .map_err(|error| format!("{path}: {error}"))?;
-        let clients = Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))?;
+        let clients = self.load_clients()?;
+        // A policy published stays nameable when its file is gone or
+        // wrong: the history publishes it.
+        let published = lock(&self.policies);
         let unknown: Vec<&str> = clients
             .names()
             .into_iter()
-            .filter(|name| !seen.iter().any(|seen| seen == name))
+            .filter(|name| !seen.iter().any(|seen| seen == name) && !published.contains_key(*name))
             .collect();
+        drop(published);
         if !unknown.is_empty() {
             return Err(format!(
                 "{path} names policies no file says: {}",
@@ -328,6 +330,14 @@ impl State {
         let new = Arc::new(clients);
         let old = std::mem::replace(&mut *current, Arc::clone(&new));
         Ok(Some((old, new)))
+    }
+
+    /// `clients.yaml`, read and valid, but not checked against the folder.
+    fn load_clients(&self) -> Result<Clients, String> {
+        let path = self.clients_path.display();
+        let text = std::fs::read_to_string(&self.clients_path)
+            .map_err(|error| format!("{path}: {error}"))?;
+        Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))
     }
 
     /// Tells each connection that listens what `new` gives it that `old`
@@ -384,9 +394,18 @@ impl State {
             file.path != self.clients_path
                 && (assignments.is_none() || std::fs::canonicalize(&file.path).ok() != assignments)
         });
-        // What a file without a name had is said again if it still has it.
-        lock(&self.rejected).retain(|key, _| !key.starts_with('\0'));
-        lock(&self.problems).retain(|key, _| !key.starts_with('\0'));
+        // A file that says a name now, or is gone, is no longer a problem;
+        // one that still says none stays one, logged once. The key of
+        // clients.yaml is `read_clients`'.
+        let unnamed: Vec<String> = files
+            .iter()
+            .filter(|file| file.name.is_err())
+            .map(|file| format!("\0{}", file.path.display()))
+            .collect();
+        let owned =
+            |key: &String| !key.starts_with('\0') || key == CLIENTS_KEY || unnamed.contains(key);
+        lock(&self.rejected).retain(|key, _| owned(key));
+        lock(&self.problems).retain(|key, _| owned(key));
         let mut named: BTreeMap<&str, Vec<&crate::folder::File>> = BTreeMap::new();
         for file in &files {
             match &file.name {
@@ -822,8 +841,15 @@ impl CentralBuilder {
     /// invalid ([`transport::Error::Configuration`]), the address cannot be
     /// listened on, or the listener's certificates cannot be read. The
     /// listener must carry TTLV straight over TLS, its default: over HTTPS
-    /// the server cannot send requests.
+    /// the server cannot send requests. A listener that does not ask for
+    /// the clients' certificates (`insecure_accept_anyone`) is refused:
+    /// whom a policy is given to is told by them.
     pub fn start(self) -> Result<CentralServer, transport::Error> {
+        if !self.listener.verifies_clients() {
+            return Err(transport::Error::Configuration(
+                "a central server of policies asks every client for its certificate: a listener that accepts anyone (insecure_accept_anyone) is refused".into(),
+            ));
+        }
         let clients_path = self
             .clients
             .unwrap_or_else(|| self.folder.join(CLIENTS_FILE));
@@ -837,7 +863,7 @@ impl CentralBuilder {
                     .open(state_path.join(admin::JOURNAL))
                     .map_err(|error| error.to_string())
             })
-            .and_then(|_| admin::read_journal(&state_path))
+            .and_then(|_| admin::read_journal(&state_path, true))
             .map_err(|why| {
                 transport::Error::Configuration(format!(
                     "the state folder {} cannot be used: {why}; give one the server can write (--state)",
@@ -867,6 +893,12 @@ impl CentralBuilder {
         });
         if self.ping >= Duration::from_secs(30) {
             log::warn!(target: LOG_TARGET, "asking every {:?} whether each store is there: a store whose client waits 30 seconds, the default, opens its connection again before", self.ping);
+        }
+        // The assignments first, unchecked: what they name is published
+        // again from the history if its file is gone or wrong (0037,
+        // point 4). They are checked against the folder next.
+        if let Ok(clients) = state.load_clients() {
+            *lock(&state.clients) = Arc::new(clients);
         }
         let (_, seen) = state.read_folder();
         if let Err(why) = state.read_clients(&seen) {
@@ -915,11 +947,13 @@ impl CentralBuilder {
                 .name("kmipkit-agility-central-status".into())
                 .spawn(move || {
                     let mut last = String::new();
-                    let mut written = std::time::Instant::now() - Duration::from_secs(1);
+                    // None: not written yet (a clock that started less than
+                    // a second ago has no instant a second back).
+                    let mut written: Option<std::time::Instant> = None;
                     while !state.stopped.load(Ordering::SeqCst) {
-                        if written.elapsed() >= Duration::from_secs(1) {
+                        if written.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                             state.write_status(&mut last);
-                            written = std::time::Instant::now();
+                            written = Some(std::time::Instant::now());
                         }
                         std::thread::sleep(Duration::from_millis(100));
                     }
@@ -1523,8 +1557,14 @@ fn respond(
                     break;
                 }
             }
+            let mut header = ResponseHeader::new(version, now());
+            // Logged, as KMIP 2.1 §9.9 asks, and given back as it came.
+            if let Some(value) = &message.header.client_correlation_value {
+                log::debug!(target: LOG_TARGET, "Client Correlation Value {value:?}");
+                header.client_correlation_value = Some(value.clone());
+            }
             ResponseMessage {
-                header: ResponseHeader::new(version, now()),
+                header,
                 batch_items: items,
             }
         }
@@ -1625,25 +1665,28 @@ fn answer(
         }
         Some(Operation::Locate) => {
             let request = LocateRequest::decode(fields, version).map_err(invalid)?;
+            let count = |given: Option<i32>, what: &str| {
+                given
+                    .map(|given| {
+                        usize::try_from(given)
+                            .map_err(|_| (ResultReason::InvalidField, format!("{what} is below 0")))
+                    })
+                    .transpose()
+            };
+            let offset = count(request.offset_items, "Offset Items")?.unwrap_or(0);
+            let maximum = count(request.maximum_items, "Maximum Items")?.unwrap_or(usize::MAX);
             let found = locate(state, &request, assigned);
-            if let Some(first) = found.first() {
-                *placeholder = Some(first.clone());
-            }
             let located = i32::try_from(found.len()).unwrap_or(i32::MAX);
-            let offset = request
-                .offset_items
-                .map_or(0, |offset| usize::try_from(offset).unwrap_or(0));
-            let maximum = request
-                .maximum_items
-                .map_or(usize::MAX, |maximum| usize::try_from(maximum).unwrap_or(0));
+            let returned: Vec<String> = found.into_iter().skip(offset).take(maximum).collect();
+            // KMIP 2.1 §6.1.28: the ID Placeholder is the identifier
+            // returned if one only is; it is emptied otherwise.
+            *placeholder = match &returned[..] {
+                [one] => Some(one.clone()),
+                _ => None,
+            };
             LocateResponse {
                 located_items: Some(located),
-                unique_identifiers: found
-                    .into_iter()
-                    .skip(offset)
-                    .take(maximum)
-                    .map(Into::into)
-                    .collect(),
+                unique_identifiers: returned.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }
             .encode(version)
@@ -1710,9 +1753,10 @@ fn answer(
             let request = SetEndpointRoleRequest::decode(fields, version).map_err(invalid)?;
             match request.endpoint_role.known() {
                 Some(EndpointRole::Server) => *handed = Some(version),
-                // The roles are as they were: nothing to swap back. The
+                // The roles stay as they are, even after a Server earlier in
+                // the batch: the role applied is the one answered. The
                 // reading of the core's s2c, whose clients ask this way.
-                Some(EndpointRole::Client) => {}
+                Some(EndpointRole::Client) => *handed = None,
                 _ => {
                     return Err((
                         ResultReason::InvalidField,
@@ -1773,6 +1817,13 @@ fn find(
     assigned: &[String],
 ) -> Result<Published, (ResultReason, String)> {
     use kmipkit::protocol::Identifier;
+    use kmipkit::spec::UniqueIdentifier;
+    let held = || {
+        placeholder.clone().ok_or((
+            ResultReason::ItemNotFound,
+            "no Unique Identifier, and no ID Placeholder".to_string(),
+        ))
+    };
     let id = match id {
         Some(Identifier::Id(id) | Identifier::Reference(id)) => id.clone(),
         // KMIP 3.0: the object by its Name, the version in force.
@@ -1784,10 +1835,17 @@ fn find(
                 ResultReason::ItemNotFound,
                 format!("no policy is named {name:?}"),
             ))?,
-        None | Some(Identifier::Placeholder(_)) => placeholder.clone().ok_or((
-            ResultReason::ItemNotFound,
-            "no Unique Identifier, and no ID Placeholder".to_string(),
-        ))?,
+        // KMIP 2.1 §11.58: the ID Placeholder, or the result of the last
+        // Locate, the only operation here that gives one.
+        None => held()?,
+        Some(Identifier::Placeholder(which))
+            if matches!(
+                which.known(),
+                Some(UniqueIdentifier::IdPlaceholder | UniqueIdentifier::Locate)
+            ) =>
+        {
+            held()?
+        }
         Some(other) => {
             return Err((
                 ResultReason::ItemNotFound,
