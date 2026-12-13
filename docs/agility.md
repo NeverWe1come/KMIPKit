@@ -109,7 +109,7 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there, or whose policy adds one with `fill`, gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there, or whose policy adds one with `fill`, gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Where policies are kept: the store

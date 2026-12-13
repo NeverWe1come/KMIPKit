@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# The examples of crypto-agility of the five languages (a policy, a store of
+# a folder, a central server) against the KMS that verifications/cosmian/
+# start.sh started: that each package makes its keys there as the policy
+# says, refuses what it forbids, and follows a new version, against a real
+# server and not only the fake one of the tests. The interoperability check
+# of the packages, run every night by .github/workflows/interop.yml.
+#
+#   verifications/cosmian/agility-examples.sh <the certificates' folder>
+#
+# From the root of the repository, after building: cargo build -p
+# kmipkit-ffi -p kmipkit-agility-ffi; mvn install of bindings/java and
+# bindings/java-agility; make -C bindings/go-agility; the venv of
+# bindings/python-agility with both packages (its README). The central
+# server's certificate is the KMS's, for localhost, signed by the same
+# authority as the client's.
+set -u
+certs=$1
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+export KMIP_HOST=localhost KMIP_PORT="${KMIP_PORT:-5696}"
+export KMIP_CA="$certs/ca.crt" KMIP_CERT="$certs/client.crt" KMIP_KEY="$certs/client.key"
+export CENTRAL_CERT="$certs/server.crt" CENTRAL_KEY="$certs/server.key"
+export KMIPKIT_LIBRARY="$root/target/debug/libkmipkit_c.so"
+export KMIPKIT_AGILITY_LIBRARY="$root/target/debug/libkmipkit_agility_c.so"
+export PKG_CONFIG_PATH="$root/bindings/go/.pkgconfig"
+unset KMIP_PROFILE KMIP_TRACE
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# A folder of a central server: the sample policy, given to every client.
+central() {
+    local folder="$work/central-$1"
+    mkdir -p "$folder"
+    cp docs/agility/samples/payments.yaml "$folder/"
+    printf 'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n' > "$folder/clients.yaml"
+    echo "$folder"
+}
+
+failed=()
+run() {
+    local name=$1
+    shift
+    echo "== $name"
+    if ! "$@"; then
+        failed+=("$name")
+    fi
+}
+
+# Rust.
+cargo build -q -p kmipkit-agility --examples --locked || failed+=("rust: build")
+for example in policy policy_store policy_central; do
+    run "rust: $example" target/debug/examples/"$example"
+done
+
+# C.
+make -s -C crates/kmipkit-agility-ffi/examples || failed+=("c: build")
+run "c: policy" crates/kmipkit-agility-ffi/examples/policy
+run "c: store" crates/kmipkit-agility-ffi/examples/store
+run "c: central" crates/kmipkit-agility-ffi/examples/central "$(central c)"
+
+# Java.
+classes="$work/java"
+path="bindings/java/target/kmipkit-0.4.0.jar:bindings/java-agility/target/kmipkit-agility-0.1.0.jar"
+java=(java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path="$KMIPKIT_LIBRARY"
+    -Dkmipkit.agility.library.path="$KMIPKIT_AGILITY_LIBRARY" -cp "$path:$classes")
+javac -proc:none -cp "$path" -d "$classes" bindings/java-agility/examples/*.java || failed+=("java: build")
+run "java: PolicyExample" "${java[@]}" PolicyExample
+run "java: StoreExample" "${java[@]}" StoreExample
+run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
+
+# Python.
+python=bindings/python-agility/.venv/bin/python
+run "python: policy.py" "$python" bindings/python-agility/examples/policy.py
+run "python: store.py" "$python" bindings/python-agility/examples/store.py
+run "python: central.py" "$python" bindings/python-agility/examples/central.py "$(central python)"
+
+# Go.
+(cd bindings/go-agility && go build -o "$work/go/" ./examples/...) || failed+=("go: build")
+run "go: policy" "$work/go/policy"
+run "go: store" "$work/go/store"
+run "go: central" "$work/go/central" "$(central go)"
+
+if [ ${#failed[@]} -ne 0 ]; then
+    printf 'failed: %s\n' "${failed[@]}" >&2
+    exit 1
+fi
+echo "every example of crypto-agility ran against the server"
