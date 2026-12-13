@@ -41,7 +41,8 @@ says so, and the heading of the release gives the new number.
 ### Changed
 
 - `kmip_listener_options.timeout_ms` bounds a server's whole TLS
-  handshake too, not only each read and write of it.
+  handshake too, not only each read and write of it, unless
+  `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
 
 ## [0.4.0] - 2026-12-12
 
