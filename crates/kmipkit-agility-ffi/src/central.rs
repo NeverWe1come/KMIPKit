@@ -12,8 +12,8 @@ use kmipkit_agility::{CentralServer, SigningKey};
 
 use crate::store::optional;
 use crate::{
-    Failure, call, kmip_agility_error, kmip_agility_signing_key, kmip_agility_trusted_key,
-    kmip_status, required, sized, str_at, text, trusted,
+    Failure, call, guard_value, guard_void, kmip_agility_error, kmip_agility_signing_key,
+    kmip_agility_trusted_key, kmip_status, required, sized, str_at, text, trusted,
 };
 
 /// What `kmip_agility_validate`, `_deprecate` and `_restore` could not do.
@@ -33,8 +33,10 @@ fn give_strings(texts: Vec<String>, out: *mut *mut kmip_agility_strings) {
 /// How many.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_strings_count(strings: *const kmip_agility_strings) -> usize {
-    // SAFETY: null or a list of this library.
-    unsafe { strings.as_ref() }.map_or(0, |strings| strings.texts.len())
+    guard_value(0, || {
+        // SAFETY: null or a list of this library.
+        unsafe { strings.as_ref() }.map_or(0, |strings| strings.texts.len())
+    })
 }
 
 /// The text `index`, which lives as long as the list; null past the last.
@@ -43,19 +45,23 @@ pub unsafe extern "C" fn kmip_agility_strings_at(
     strings: *const kmip_agility_strings,
     index: usize,
 ) -> *const c_char {
-    // SAFETY: null or a list of this library.
-    unsafe { strings.as_ref() }
-        .and_then(|strings| strings.texts.get(index))
-        .map_or(ptr::null(), |text| text.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a list of this library.
+        unsafe { strings.as_ref() }
+            .and_then(|strings| strings.texts.get(index))
+            .map_or(ptr::null(), |text| text.as_ptr())
+    })
 }
 
 /// Frees the list. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_strings_free(strings: *mut kmip_agility_strings) {
-    if !strings.is_null() {
-        // SAFETY: a list this library made, not freed before.
-        drop(unsafe { Box::from_raw(strings) });
-    }
+    guard_void(|| {
+        if !strings.is_null() {
+            // SAFETY: a list this library made, not freed before.
+            drop(unsafe { Box::from_raw(strings) });
+        }
+    })
 }
 
 // ---- the commands ----
@@ -302,15 +308,19 @@ pub unsafe extern "C" fn kmip_agility_central_start(
 pub unsafe extern "C" fn kmip_agility_central_address(
     central: *const kmip_agility_central,
 ) -> *const c_char {
-    // SAFETY: the header's contract for `central`.
-    unsafe { central_at(central) }.map_or(ptr::null(), |central| central.address.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: the header's contract for `central`.
+        unsafe { central_at(central) }.map_or(ptr::null(), |central| central.address.as_ptr())
+    })
 }
 
 /// Its port.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_central_port(central: *const kmip_agility_central) -> u16 {
-    // SAFETY: the header's contract for `central`.
-    unsafe { central_at(central) }.map_or(0, |central| central.server.local_addr().port())
+    guard_value(0, || {
+        // SAFETY: the header's contract for `central`.
+        unsafe { central_at(central) }.map_or(0, |central| central.server.local_addr().port())
+    })
 }
 
 /// Reads the folder now and pushes what changed; `names` receives the
@@ -352,9 +362,11 @@ pub unsafe extern "C" fn kmip_agility_central_status(
 /// listen are closed. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_central_free(central: *mut kmip_agility_central) {
-    if !central.is_null() {
-        // SAFETY: a server this library made, not freed before.
-        let mut central = unsafe { Box::from_raw(central) };
-        central.server.stop();
-    }
+    guard_void(|| {
+        if !central.is_null() {
+            // SAFETY: a server this library made, not freed before.
+            let mut central = unsafe { Box::from_raw(central) };
+            central.server.stop();
+        }
+    })
 }

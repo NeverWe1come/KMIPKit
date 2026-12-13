@@ -7,6 +7,7 @@
 
 use std::ffi::{CString, c_char, c_void};
 use std::ptr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use kmipkit::transport::tls::TlsConfig;
@@ -16,9 +17,9 @@ use kmipkit_agility::{
 };
 
 use crate::{
-    Failure, Slot, call, kmip_agility_error, kmip_agility_guard, kmip_agility_policy,
-    kmip_agility_trusted_key, kmip_status, mode_of, policy_at, required, sized, str_at, text,
-    trusted,
+    Failure, Slot, call, guard_at, guard_value, guard_void, kmip_agility_error, kmip_agility_guard,
+    kmip_agility_policy, kmip_agility_trusted_key, kmip_status, mode_of, policy_at, required,
+    sized, str_at, text, trusted,
 };
 
 const UNAVAILABLE: kmip_status = 123;
@@ -78,23 +79,31 @@ unsafe fn connector(
     // SAFETY: null or the caller's structure.
     let connection = unsafe { sized(connection, "connection") }?
         .ok_or_else(|| Failure::argument("connection is null"))?;
+    // The store always shows a certificate (mutual TLS): a KMIP client is
+    // identified by its certificate.
+    let identity =
+        |file: *const c_char, what: &str| {
+            // SAFETY: the header's contract for the text.
+            unsafe { str_at(file, what) }.map(str::to_string).map_err(|_| {
+            Failure::argument(format!(
+                "{what} is required: the store connects with a client certificate and its key \
+                 (mutual TLS)"
+            ))
+        })
+        };
+    let (certificate, key) = (
+        identity(connection.certificate_file, "connection.certificate_file")?,
+        identity(connection.key_file, "connection.key_file")?,
+    );
     // SAFETY: the header's contract for each text.
-    let (host, ca, certificate, key, product, product_version) = unsafe {
+    let (host, ca, product, product_version) = unsafe {
         (
             str_at(connection.host, "connection.host")?.to_string(),
             optional(connection.ca_file, "connection.ca_file")?.map(str::to_string),
-            optional(connection.certificate_file, "connection.certificate_file")?
-                .map(str::to_string),
-            optional(connection.key_file, "connection.key_file")?.map(str::to_string),
             optional(connection.profile_product, "connection.profile_product")?,
             optional(connection.profile_version, "connection.profile_version")?,
         )
     };
-    if certificate.is_some() != key.is_some() {
-        return Err(Failure::argument(
-            "connection.certificate_file and connection.key_file go together",
-        ));
-    }
     let version = match connection.version {
         0 => None,
         number => Some(
@@ -116,9 +125,7 @@ unsafe fn connector(
         if let Some(ca) = &ca {
             tls = tls.ca_file(ca);
         }
-        if let (Some(certificate), Some(key)) = (&certificate, &key) {
-            tls = tls.identity_files(certificate, key);
-        }
+        tls = tls.identity_files(&certificate, &key);
         if timeout != 0 {
             tls = tls.timeout(Some(Duration::from_millis(timeout)));
         }
@@ -133,6 +140,47 @@ unsafe fn connector(
             builder = builder.profile(profile);
         }
         builder.connect()
+    })
+}
+
+/// A profile loaded, or why not.
+fn loaded(
+    table: Result<&'static kmipkit::profiles::Table, kmipkit::profiles::Error>,
+) -> Result<(), Failure> {
+    table
+        .map(|_| ())
+        .map_err(|why| Failure::argument(why.to_string()))
+}
+
+/// Loads the server profile in the file `path`, as the core's
+/// `kmip_profile_load_file` does, for this library: the two libraries have
+/// each their own profiles, and a connection of a store finds only those
+/// built in and those loaded here.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_profile_load_file(
+    path: *const c_char,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        // SAFETY: the header's contract for `path`.
+        loaded(kmipkit::profiles::load_file(unsafe {
+            str_at(path, "path")
+        }?))
+    })
+}
+
+/// Loads a server profile from its text, as `kmip_agility_profile_load_file`
+/// does from a file.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_profile_load_text(
+    text: *const c_char,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        // SAFETY: the header's contract for `text`.
+        loaded(kmipkit::profiles::load_str(unsafe {
+            str_at(text, "text")
+        }?))
     })
 }
 
@@ -209,10 +257,12 @@ pub unsafe extern "C" fn kmip_agility_source_central(
 /// Frees a source that was not given to a store. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_source_free(source: *mut kmip_agility_source) {
-    if !source.is_null() {
-        // SAFETY: a source this library made, not freed or given before.
-        drop(unsafe { Box::from_raw(source) });
-    }
+    guard_void(|| {
+        if !source.is_null() {
+            // SAFETY: a source this library made, not freed or given before.
+            drop(unsafe { Box::from_raw(source) });
+        }
+    })
 }
 
 // ---- the store ----
@@ -257,7 +307,7 @@ impl Drop for kmip_agility_store {
         // The connection to a central server may still tell a change after
         // the store is gone: no listener is left to call by then, and one in
         // progress on another thread has returned.
-        self.listener.set(None, ptr::null_mut());
+        let _ = self.listener.set(None, ptr::null_mut());
     }
 }
 
@@ -277,12 +327,12 @@ pub unsafe extern "C" fn kmip_agility_store_new(
     out: *mut *mut kmip_agility_store,
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
-    // Taken whatever happens next.
-    let source = (!source.is_null()).then(|| {
-        // SAFETY: a source this library made, not freed or given before.
-        unsafe { Box::from_raw(source) }.source
-    });
-    call(error, move || {
+    call(error, || {
+        // Taken whatever happens next.
+        let source = (!source.is_null()).then(|| {
+            // SAFETY: a source this library made, not freed or given before.
+            unsafe { Box::from_raw(source) }.source
+        });
         required(out, "out")?;
         let source = source.ok_or_else(|| Failure::argument("source is null"))?;
         let mut builder = Store::builder(source);
@@ -343,10 +393,12 @@ pub unsafe extern "C" fn kmip_agility_store_new(
 /// have. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_store_free(store: *mut kmip_agility_store) {
-    if !store.is_null() {
-        // SAFETY: a store this library made, not freed before.
-        drop(unsafe { Box::from_raw(store) });
-    }
+    guard_void(|| {
+        if !store.is_null() {
+            // SAFETY: a store this library made, not freed before.
+            drop(unsafe { Box::from_raw(store) });
+        }
+    })
 }
 
 /// A guard of every policy of the store, kept up to date. The first reads
@@ -372,9 +424,21 @@ pub unsafe extern "C" fn kmip_agility_store_guard(
     })
 }
 
-/// The policies a store holds (`kmip_agility_stored`).
+/// The policies a store holds, or a guard has in force
+/// (`kmip_agility_stored`): the fingerprint of each, for a store's.
 pub struct kmip_agility_stored {
-    policies: Vec<(*mut kmip_agility_policy, CString)>,
+    policies: Vec<(*mut kmip_agility_policy, Option<CString>)>,
+}
+
+fn give_stored(
+    policies: impl Iterator<Item = (Arc<Policy>, Option<CString>)>,
+    out: *mut *mut kmip_agility_stored,
+) {
+    let policies = policies
+        .map(|(policy, fingerprint)| (kmip_agility_policy::of(policy), fingerprint))
+        .collect();
+    // SAFETY: checked not null by the caller of this function.
+    unsafe { *out = Box::into_raw(Box::new(kmip_agility_stored { policies })) };
 }
 
 /// Every policy the store holds, deprecated ones too, by name, for the
@@ -388,18 +452,30 @@ pub unsafe extern "C" fn kmip_agility_store_policies(
     call(error, || {
         required(out, "out")?;
         // SAFETY: the header's contract for `store`.
-        let policies = unsafe { store_at(store) }?
-            .policies()
-            .into_iter()
-            .map(|stored| {
-                (
-                    kmip_agility_policy::of(stored.policy),
-                    text(stored.fingerprint),
-                )
-            })
-            .collect();
-        // SAFETY: checked not null.
-        unsafe { *out = Box::into_raw(Box::new(kmip_agility_stored { policies })) };
+        let policies = unsafe { store_at(store) }?.policies().into_iter();
+        give_stored(
+            policies.map(|stored| (stored.policy, Some(text(stored.fingerprint)))),
+            out,
+        );
+        Ok(())
+    })
+}
+
+/// Every policy the guard has in force, by name, at once, for the caller to
+/// free with `kmip_agility_stored_free`: a list that does not change, where
+/// `kmip_agility_guard_policy_count` and `_policy` may see the policies
+/// change between two calls. A guard's have no fingerprint.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_guard_policies(
+    guard: *const kmip_agility_guard,
+    out: *mut *mut kmip_agility_stored,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        required(out, "out")?;
+        // SAFETY: the header's contract for `guard`.
+        let policies = unsafe { guard_at(guard) }?.policies().into_iter();
+        give_stored(policies.map(|policy| (policy, None)), out);
         Ok(())
     })
 }
@@ -407,8 +483,10 @@ pub unsafe extern "C" fn kmip_agility_store_policies(
 /// How many.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_stored_count(stored: *const kmip_agility_stored) -> usize {
-    // SAFETY: null or a list of this library.
-    unsafe { stored.as_ref() }.map_or(0, |stored| stored.policies.len())
+    guard_value(0, || {
+        // SAFETY: null or a list of this library.
+        unsafe { stored.as_ref() }.map_or(0, |stored| stored.policies.len())
+    })
 }
 
 /// The policy `index`, lent: it lives as long as the list. Null past the last.
@@ -417,36 +495,44 @@ pub unsafe extern "C" fn kmip_agility_stored_policy(
     stored: *const kmip_agility_stored,
     index: usize,
 ) -> *const kmip_agility_policy {
-    // SAFETY: null or a list of this library.
-    unsafe { stored.as_ref() }
-        .and_then(|stored| stored.policies.get(index))
-        .map_or(ptr::null(), |(policy, _)| policy.cast_const())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a list of this library.
+        unsafe { stored.as_ref() }
+            .and_then(|stored| stored.policies.get(index))
+            .map_or(ptr::null(), |(policy, _)| policy.cast_const())
+    })
 }
 
-/// Its fingerprint, as its source gives it. Null past the last.
+/// Its fingerprint, as its source gives it. Null past the last, and for
+/// the policies of a guard.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_stored_fingerprint(
     stored: *const kmip_agility_stored,
     index: usize,
 ) -> *const c_char {
-    // SAFETY: null or a list of this library.
-    unsafe { stored.as_ref() }
-        .and_then(|stored| stored.policies.get(index))
-        .map_or(ptr::null(), |(_, fingerprint)| fingerprint.as_ptr())
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a list of this library.
+        unsafe { stored.as_ref() }
+            .and_then(|stored| stored.policies.get(index))
+            .and_then(|(_, fingerprint)| fingerprint.as_ref())
+            .map_or(ptr::null(), |fingerprint| fingerprint.as_ptr())
+    })
 }
 
 /// Frees the list and its policies. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_stored_free(stored: *mut kmip_agility_stored) {
-    if stored.is_null() {
-        return;
-    }
-    // SAFETY: a list this library made, not freed before.
-    let stored = unsafe { Box::from_raw(stored) };
-    for (policy, _) in stored.policies {
-        // SAFETY: made by `kmip_agility_policy::of` for this list.
-        unsafe { crate::kmip_agility_policy_free(policy) };
-    }
+    guard_void(|| {
+        if stored.is_null() {
+            return;
+        }
+        // SAFETY: a list this library made, not freed before.
+        let stored = unsafe { Box::from_raw(stored) };
+        for (policy, _) in stored.policies {
+            // SAFETY: made by `kmip_agility_policy::of` for this list.
+            unsafe { crate::kmip_agility_policy_free(policy) };
+        }
+    })
 }
 
 // ---- changes ----
@@ -536,8 +622,10 @@ pub unsafe extern "C" fn kmip_agility_store_refresh(
 /// How many.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_changes_count(changes: *const kmip_agility_changes) -> usize {
-    // SAFETY: null or a list of this library.
-    unsafe { changes.as_ref() }.map_or(0, |changes| changes.owned.len())
+    guard_value(0, || {
+        // SAFETY: null or a list of this library.
+        unsafe { changes.as_ref() }.map_or(0, |changes| changes.owned.len())
+    })
 }
 
 /// The change `index`, lent: it lives as long as the list. Null past the last.
@@ -546,19 +634,23 @@ pub unsafe extern "C" fn kmip_agility_changes_at(
     changes: *const kmip_agility_changes,
     index: usize,
 ) -> *const kmip_agility_change {
-    // SAFETY: null or a list of this library.
-    unsafe { changes.as_ref() }
-        .and_then(|changes| changes.lent.get(index))
-        .map_or(ptr::null(), |change| change as *const kmip_agility_change)
+    guard_value(ptr::null(), || {
+        // SAFETY: null or a list of this library.
+        unsafe { changes.as_ref() }
+            .and_then(|changes| changes.lent.get(index))
+            .map_or(ptr::null(), |change| change as *const kmip_agility_change)
+    })
 }
 
 /// Frees the list. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_changes_free(changes: *mut kmip_agility_changes) {
-    if !changes.is_null() {
-        // SAFETY: a list this library made, not freed before.
-        drop(unsafe { Box::from_raw(changes) });
-    }
+    guard_void(|| {
+        if !changes.is_null() {
+            // SAFETY: a list this library made, not freed before.
+            drop(unsafe { Box::from_raw(changes) });
+        }
+    })
 }
 
 /// The function a store calls with each change.
@@ -577,7 +669,7 @@ pub unsafe extern "C" fn kmip_agility_store_on_change(
     call(error, || {
         // SAFETY: null or a store of this library.
         let held = unsafe { store.as_ref() }.ok_or_else(|| Failure::argument("store is null"))?;
-        held.listener.set(listener, user);
+        held.listener.set(listener, user)?;
         let slot = held.listener.clone();
         held.store.on_change(move |change: &Change| {
             slot.with(|listener, user| {

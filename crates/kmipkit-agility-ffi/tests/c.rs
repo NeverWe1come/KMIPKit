@@ -152,11 +152,11 @@ fn run(name: &str, link: &[String]) -> Vec<String> {
 
 /// What the server received: the AES key of 256 bits marked, the one of
 /// 128 bits only in Warn mode (unmarked), the key by recipe marked once,
-/// with its recipe.
+/// with its recipe, and again with no memory left for its identifier.
 fn check(creates: &[String]) {
     let marks = |create: &String| create.matches("kmipkit-agility").count();
     // Enforce: marked; Warn, twice: sent as written; by recipe: marked.
-    assert_eq!(creates.len(), 4, "{creates:#?}");
+    assert_eq!(creates.len(), 5, "{creates:#?}");
     assert_eq!(marks(&creates[0]), 1, "{}", creates[0]);
     assert!(!creates[0].contains("recipe"), "{}", creates[0]);
     assert_eq!(marks(&creates[1]), 0, "{}", creates[1]);
@@ -167,6 +167,7 @@ fn check(creates: &[String]) {
         "{}",
         creates[3]
     );
+    assert_eq!(marks(&creates[4]), 1, "{}", creates[4]);
 }
 
 #[test]
@@ -414,6 +415,9 @@ fn the_store() {
         &shared(&library),
     );
     let output = Command::new(&program)
+        // The library's logs, as the environment asks.
+        .env("KMIPKIT_LOG", "info")
+        .env_remove("KMIPKIT_LOG_FILE")
         .env("KMIP_TEST_FOLDER", &folder)
         .env("KMIP_TEST_PORT", server.port.to_string())
         .env(
@@ -445,6 +449,11 @@ fn the_store() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "store: ok\n");
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        logs.contains("kmipkit_agility_c: conn=- call=- logs at info"),
+        "{logs}"
+    );
 }
 
 /// The central server from C (`tests/c/central.c`), with a store of the

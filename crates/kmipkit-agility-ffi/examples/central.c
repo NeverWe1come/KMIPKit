@@ -38,9 +38,13 @@ static char *read_text(const char *path)
     return text;
 }
 
-/* `text` with `from` replaced by `to`, once, in place of `text`. */
+/* `text` with `from` replaced by `to`, once, in place of `text`; null for
+ * null. */
 static char *replace(char *text, const char *from, const char *to)
 {
+    if (text == NULL) {
+        return NULL;
+    }
     const char *at = strstr(text, from);
     if (at == NULL) {
         return text;
@@ -111,21 +115,31 @@ static kmip_status use(kmip_client *client, const kmip_agility_guard *guard,
     fclose(file);
     free(next);
     kmip_agility_strings *pushed = NULL;
-    kmip_agility_central_refresh(central, &pushed, NULL);
-    printf("the server pushed %zu new version(s)\n", kmip_agility_strings_count(pushed));
-    kmip_agility_strings_free(pushed);
-    /* The program takes it as it arrives; a refresh makes sure it has. */
-    kmip_agility_changes *changes = NULL;
-    kmip_agility_store_refresh(store, &changes, NULL);
-    kmip_agility_changes_free(changes);
+    kmip_agility_error *problem = NULL;
+    if (kmip_agility_central_refresh(central, &pushed, &problem) == KMIP_STATUS_OK) {
+        printf("the server pushed %zu new version(s)\n", kmip_agility_strings_count(pushed));
+        kmip_agility_strings_free(pushed);
+        /* The program takes it as it arrives; a refresh makes sure it has. */
+        kmip_agility_changes *changes = NULL;
+        if (kmip_agility_store_refresh(store, &changes, &problem) == KMIP_STATUS_OK) {
+            kmip_agility_changes_free(changes);
+        }
+    }
+    if (problem != NULL) {
+        fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+        kmip_agility_error_free(problem);
+        return KMIP_STATUS_INTERNAL;
+    }
     /* [/push] */
 
     kmip_attributes *attributes = kmip_attributes_new();
     kmip_create_request chacha = KMIP_CREATE_REQUEST_INIT;
-    kmip_create_request_set_symmetric_key(&chacha, attributes,
-                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_CHACHA20, 256, error);
+    status = kmip_create_request_set_symmetric_key(
+        &chacha, attributes, KMIP_CRYPTOGRAPHIC_ALGORITHM_CHACHA20, 256, error);
     kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
-    status = kmip_create(client, &chacha, &created, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_create(client, &chacha, &created, error);
+    }
     if (status == KMIP_STATUS_REFUSED) {
         printf("refused, as the new version says: %s\n", kmip_error_message(*error));
         kmip_error_free(*error);
