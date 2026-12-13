@@ -76,8 +76,13 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     kmip_agility_guard *guard = NULL;
-    kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, NULL);
-    kmip_agility_policy_free(policy);
+    kmip_status made = kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);
+    kmip_agility_policy_free(policy); /* the guard has its own copy */
+    if (made != KMIP_STATUS_OK) {
+        fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+        kmip_agility_error_free(problem);
+        return EXIT_FAILURE;
+    }
 
     /* Every request of this client goes through the policy. */
     kmip_options options = common_options();
