@@ -118,7 +118,14 @@ fn a_key_pair_is_asked_for_as_its_recipe_says() {
                 .unwrap()
         )
     };
-    assert!(!part(Tag::CommonAttributes).contains("Name"));
+    let common = part(Tag::CommonAttributes);
+    assert!(!common.contains("payments-signing-2026"), "{common}");
+    // The mark of the policies goes in the common ones, with the recipe.
+    assert!(common.contains("kmipkit-agility"), "{common}");
+    assert!(
+        common.contains("\\\"recipe\\\":\\\"payments-signing\\\""),
+        "{common}"
+    );
     assert!(part(Tag::PrivateKeyAttributes).contains("\"payments-signing-2026\""));
     assert!(part(Tag::PublicKeyAttributes).contains("\"payments-signing-2026-public\""));
 }

@@ -12,6 +12,15 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The mark of the policies: the guard writes in each object made under its
+  policies which ones they were (name, version, serial) and, for a key
+  made by recipe, which recipe, in *Application Specific Information*
+  with the namespace `kmipkit-agility` (`Guard::set_tag`, `PolicyTag`,
+  `TAG_NAMESPACE`, `TAG_VENDOR`): in Enforce mode in each request that
+  makes an object, and in every key `create_key` makes; never over the
+  program's, never in a *Locate*, and unseen by the rules.
+  `Policy::version`: the first 16 digits of the SHA-256 of its text, as
+  the central server names its versions. Example `policy_tag`.
 - The crate: policies kept outside the program, in a YAML format of its
   own (`docs/agility/policy-format.md`, `format: 1`), read strictly and
   checked whole, with **recipes** (how each kind of key is made: `Policy`,

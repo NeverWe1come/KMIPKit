@@ -250,6 +250,7 @@ installs it; without it, nothing here exists. The Rust names, as in
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `Guard::new(policy, mode)`, `store.guard(mode)` | none: the mode is asked for (`Mode::default()` is `Off`) | Whether the policies refuse and fill in (`Enforce`), only report (`Warn`), or do nothing (`Off`). | Trying a policy before enforcing it: `Warn`. |
+| `guard.set_tag(tag)` | `PolicyTag::ApplicationSpecificInformation` | Where the guard writes, in each object made under its policies, which policies and versions they were ([the mark](agility.md#which-policies-each-object-was-made-under)): *Application Specific Information*, a *Vendor Attribute*, the *Description*, or nowhere (`Off`). | The server refuses the attribute. |
 | `StoreBuilder::every(interval)` | none: no thread; the program calls `refresh` | How often the store reads its source again. | Policies should come into force by themselves. |
 | `StoreBuilder::floor(policy)` | none | Rules no policy from outside can lower. | Something must never be allowed, whatever a server says. |
 | `StoreBuilder::signed_by(key)` | none: no signature asked for | Which keys a policy must be signed with. | The source of the policies is not fully trusted. |

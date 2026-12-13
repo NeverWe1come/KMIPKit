@@ -1,0 +1,149 @@
+//! The mark a guard leaves on each object made under its policies: which
+//! policies, in which versions, and which recipe (decision 0037). One
+//! attribute, written the same way every time, so that a *Locate* by it
+//! finds the objects made under the same set.
+
+use std::sync::Arc;
+
+use kmipkit::Version;
+use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute, VendorAttribute};
+use kmipkit::protocol::message::RequestMessage;
+use kmipkit::spec::Tag;
+use kmipkit::ttlv::{Ttlv, Value};
+
+use crate::Policy;
+
+/// The *Application Namespace* of the mark.
+pub const TAG_NAMESPACE: &str = "kmipkit-agility";
+
+/// The *Vendor Identification* and *Attribute Name* of the mark, with
+/// [`PolicyTag::VendorAttribute`].
+pub const TAG_VENDOR: (&str, &str) = ("kmipkit", "agility-policy");
+
+/// Where a guard writes the policies an object was made under
+/// ([`Guard::set_tag`](crate::Guard::set_tag)).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PolicyTag {
+    /// *Application Specific Information*, *Application Namespace*
+    /// [`TAG_NAMESPACE`]: the attribute KMIP has for what an application
+    /// attaches to an object. The default.
+    #[default]
+    ApplicationSpecificInformation,
+    /// A *Vendor Attribute*, [`TAG_VENDOR`], for a server that refuses the
+    /// other.
+    VendorAttribute,
+    /// *Description*, only if the request has none.
+    Description,
+    /// No mark.
+    Off,
+}
+
+/// The text of the mark: `{"policies":[{"name":…,"version":…,"serial":…}],"recipe":…}`,
+/// the policies by name, `recipe` only for a key made by one. `None`
+/// without a policy in force.
+pub(crate) fn text(members: &[Arc<Policy>], recipe: Option<&str>) -> Option<String> {
+    if members.is_empty() {
+        return None;
+    }
+    let json = |text: &str| serde_json::Value::from(text).to_string();
+    let mut sorted: Vec<&Policy> = members.iter().map(AsRef::as_ref).collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let policies: Vec<String> = sorted
+        .iter()
+        .map(|policy| {
+            format!(
+                "{{\"name\":{},\"version\":{},\"serial\":{}}}",
+                json(&policy.name),
+                json(&policy.version),
+                policy.serial
+            )
+        })
+        .collect();
+    let recipe = recipe.map_or(String::new(), |recipe| {
+        format!(",\"recipe\":{}", json(recipe))
+    });
+    Some(format!("{{\"policies\":[{}]{recipe}}}", policies.join(",")))
+}
+
+/// The mark as an attribute.
+pub(crate) fn attribute(tag: PolicyTag, text: String) -> Option<Attribute> {
+    match tag {
+        PolicyTag::ApplicationSpecificInformation => Some(
+            Attribute::ApplicationSpecificInformation(ApplicationSpecificInformation {
+                namespace: TAG_NAMESPACE.to_string(),
+                data: Some(text),
+            }),
+        ),
+        PolicyTag::VendorAttribute => Some(Attribute::Vendor(VendorAttribute {
+            vendor_identification: TAG_VENDOR.0.to_string(),
+            attribute_name: TAG_VENDOR.1.to_string(),
+            attribute_value: Some(Value::TextString(text)),
+        })),
+        PolicyTag::Description => Some(Attribute::Description(text)),
+        PolicyTag::Off => None,
+    }
+}
+
+fn text_of(children: &[Ttlv], tag: Tag) -> Option<&str> {
+    children
+        .iter()
+        .find_map(|child| match (&child.value, child.tag.known()) {
+            (Value::TextString(text), Some(found)) if found == tag => Some(text.as_str()),
+            _ => None,
+        })
+}
+
+/// Whether `item` is a guard's mark: rules do not see it, so that a rule
+/// on *Application Specific Information* or *Description* cannot refuse
+/// it, nor be satisfied by it.
+pub(crate) fn is_mark(item: &Ttlv) -> bool {
+    match (item.tag.known(), &item.value) {
+        (Some(Tag::ApplicationSpecificInformation), Value::Structure(children)) => {
+            text_of(children, Tag::ApplicationNamespace) == Some(TAG_NAMESPACE)
+        }
+        (Some(Tag::Attribute), Value::Structure(children)) => {
+            text_of(children, Tag::VendorIdentification) == Some(TAG_VENDOR.0)
+                && text_of(children, Tag::AttributeName) == Some(TAG_VENDOR.1)
+        }
+        (Some(Tag::Description), Value::TextString(text)) => text.starts_with("{\"policies\":["),
+        _ => false,
+    }
+}
+
+/// Whether `attributes` have the place `tag` writes in taken: a mark of
+/// that kind already (the program's, or `create_key`'s), or, for
+/// *Description*, any.
+pub(crate) fn taken(tag: PolicyTag, attributes: &[Ttlv]) -> bool {
+    attributes.iter().any(|item| match tag {
+        PolicyTag::Description => item.tag.known() == Some(Tag::Description),
+        PolicyTag::ApplicationSpecificInformation => {
+            item.tag.known() == Some(Tag::ApplicationSpecificInformation) && is_mark(item)
+        }
+        _ => item.tag.known() != Some(Tag::ApplicationSpecificInformation) && is_mark(item),
+    })
+}
+
+/// Adds the mark `text` to each item of `message` that makes an object and
+/// has attributes (*Attributes*, or the *Common Attributes* of a key
+/// pair), unless its place is taken. Whether anything was added.
+pub(crate) fn mark(message: &mut RequestMessage, tag: PolicyTag, text: &str) -> bool {
+    let version: Version = message.header.version;
+    let Some(added) = attribute(tag, text.to_string()).and_then(|mark| mark.encode(version).ok())
+    else {
+        return false;
+    };
+    let mut any = false;
+    for item in &mut message.batch_items {
+        if !crate::engine::makes_object(item.operation.known()) {
+            continue;
+        }
+        if let Some(attributes) = crate::engine::attributes(&mut item.payload)
+            && !taken(tag, attributes)
+        {
+            attributes.push(added.clone());
+            any = true;
+        }
+    }
+    any
+}

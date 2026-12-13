@@ -78,12 +78,21 @@ const MAKING: [Operation; 7] = [
     Operation::Import,
 ];
 
-/// Every value of `tag` in `items` and in the structures inside them. A
+/// Whether `operation` makes an object: one of [`MAKING`].
+pub(crate) fn makes_object(operation: Option<Operation>) -> bool {
+    operation.is_some_and(|operation| MAKING.contains(&operation))
+}
+
+/// Every value of `tag` in `items` and in the structures inside them, but
+/// a guard's mark ([`crate::tag`]), which rules do not see. A
 /// *Name* is a structure up to KMIP 2.1, whose text is its *Name Value*,
 /// and a Text String in 3.0: either way its value is its text.
 fn values<'a>(items: impl IntoIterator<Item = &'a Ttlv>, tag: Tag) -> Vec<&'a Value> {
     let mut found = Vec::new();
     for item in items {
+        if crate::tag::is_mark(item) {
+            continue;
+        }
         if item.tag.known() == Some(tag) {
             match (&item.value, tag) {
                 (Value::Structure(children), Tag::Name) => found.extend(
@@ -238,7 +247,7 @@ fn warning(rule: &Rule, item: &Item<'_>) -> Option<String> {
 
 /// The structure of a payload attributes are added to: *Attributes*, or
 /// *Common Attributes* in a *Create Key Pair*.
-fn attributes(payload: &mut [Ttlv]) -> Option<&mut Vec<Ttlv>> {
+pub(crate) fn attributes(payload: &mut [Ttlv]) -> Option<&mut Vec<Ttlv>> {
     payload.iter_mut().find_map(|item| {
         let tag = item.tag.known()?;
         if tag != Tag::Attributes && tag != Tag::CommonAttributes {

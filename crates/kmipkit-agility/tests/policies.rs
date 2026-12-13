@@ -10,7 +10,15 @@ use kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, Enumeration, ObjectType, Operation, Tag,
 };
 use kmipkit::ttlv::{Ttlv, Value};
-use kmipkit_agility::{Finding, FindingKind, Guard, Makes, Mode, Policy, PolicyError};
+use kmipkit_agility::{Finding, FindingKind, Guard, Makes, Mode, Policy, PolicyError, PolicyTag};
+
+/// A guard without the mark of its policies ([`PolicyTag::Off`]): these
+/// tests are about what the rules do; `tag.rs` is about the mark.
+fn guard(policy: Policy, mode: Mode) -> Guard {
+    let guard = Guard::new(policy, mode);
+    guard.set_tag(PolicyTag::Off);
+    guard
+}
 
 /// The policy of the examples of `docs/agility/policy-format.md`.
 const PAYMENTS: &str = "\
@@ -126,7 +134,7 @@ fn refusal(verdict: Verdict) -> String {
 
 /// A guard whose findings are kept.
 fn watched(mode: Mode) -> (Guard, Arc<Mutex<Vec<Finding>>>) {
-    let guard = Guard::new(policy(), mode);
+    let guard = guard(policy(), mode);
     let findings = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&findings);
     guard.on_finding(move |finding| kept.lock().unwrap().push(finding.clone()));
@@ -149,7 +157,7 @@ fn a_policy_is_read_with_its_recipes() {
 
 #[test]
 fn a_request_the_policy_allows_is_sent_as_written() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let verdict = guard.decide(&message(vec![create(aes(256, "orders-1"))]));
     assert_eq!(verdict, Verdict::Send);
 }
@@ -177,7 +185,7 @@ fn a_denied_value_refuses_the_request_with_the_rule_and_its_reason() {
 
 #[test]
 fn allow_takes_a_range_and_the_bits_of_a_mask() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let reason = refusal(guard.decide(&message(vec![create(aes(128, "orders-1"))])));
     assert!(
         reason.ends_with(
@@ -200,7 +208,7 @@ fn allow_takes_a_range_and_the_bits_of_a_mask() {
 
 #[test]
 fn a_rule_looks_inside_the_structures_of_any_operation() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let encrypt = |mode: BlockCipherMode| {
         message(vec![RequestBatchItem::new(
             Operation::Encrypt,
@@ -223,7 +231,7 @@ fn a_rule_looks_inside_the_structures_of_any_operation() {
 
 #[test]
 fn require_refuses_a_request_without_the_field() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let mut attributes = aes(256, "x");
     attributes.pop();
     let reason = refusal(guard.decide(&message(vec![create(attributes)])));
@@ -341,7 +349,7 @@ rules:
 ",
     )
     .unwrap();
-    let guard = Guard::new(policy, Mode::Enforce);
+    let guard = guard(policy, Mode::Enforce);
     let pair = |algorithm: CryptographicAlgorithm, length: i32| {
         message(vec![RequestBatchItem::new(
             Operation::CreateKeyPair,
@@ -371,7 +379,7 @@ rules:
 
 #[test]
 fn a_batch_is_refused_whole_by_any_of_its_items() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let reason = refusal(guard.decide(&message(vec![
         create(aes(256, "orders-1")),
         create(aes(128, "orders-2")),
@@ -381,7 +389,7 @@ fn a_batch_is_refused_whole_by_any_of_its_items() {
 
 #[test]
 fn a_new_policy_applies_to_the_requests_sent_after_it() {
-    let guard = Guard::new(policy(), Mode::Enforce);
+    let guard = guard(policy(), Mode::Enforce);
     let hook = guard.hook();
     let request = message(vec![create(aes(128, "orders-1"))]);
     assert!(matches!(hook(&request), Verdict::Refuse(_)));
@@ -536,7 +544,7 @@ fn every_example_of_the_reference_of_the_format_is_valid() {
 fn rules(text: &str) -> Guard {
     let policy = Policy::from_yaml(&format!("format: 1\nname: test\nrules:\n{text}"))
         .unwrap_or_else(|error| panic!("{error}"));
-    Guard::new(policy, Mode::Enforce)
+    guard(policy, Mode::Enforce)
 }
 
 fn create_in(version: Version, attributes: Vec<Ttlv>) -> RequestMessage {

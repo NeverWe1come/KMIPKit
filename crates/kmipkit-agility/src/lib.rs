@@ -68,6 +68,7 @@ mod names;
 mod policy;
 mod signature;
 mod store;
+mod tag;
 mod yaml;
 
 use std::sync::{Arc, RwLock};
@@ -96,6 +97,7 @@ pub use store::{
     Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,
     StoreError, StoredPolicy, WhenUnavailable,
 };
+pub use tag::{PolicyTag, TAG_NAMESPACE, TAG_VENDOR};
 pub use yaml::Problem;
 
 /// The target of the layer's log lines (the `log` facade): refusals and
@@ -188,6 +190,7 @@ struct State {
     /// named when one of their recipes is asked for.
     deprecated: Vec<Arc<Policy>>,
     mode: Mode,
+    tag: PolicyTag,
     listener: Option<Listener>,
     /// Why the policy cannot be had, while requests are refused for it.
     unavailable: Option<String>,
@@ -240,6 +243,7 @@ impl Guard {
                 members,
                 deprecated,
                 mode,
+                tag: PolicyTag::default(),
                 listener: None,
                 unavailable: None,
             })),
@@ -319,6 +323,26 @@ impl Guard {
         self.write().unavailable = None;
     }
 
+    /// Where the guard writes, in each object made under its policies,
+    /// which policies (name, [version](Policy::version) and serial) and
+    /// which recipe: the default, *Application Specific Information* with
+    /// namespace [`TAG_NAMESPACE`]. The hook writes it in [`Mode::Enforce`]
+    /// only (in warn mode the policies were not applied), in each request
+    /// that makes an object and has attributes, unless the request has one
+    /// already; [`create_key`](Guard::create_key) writes it in any mode.
+    /// Never in a *Locate*. `PolicyTag::Off`: no mark. For a server that
+    /// refuses the attribute, the creation fails with its error: nothing
+    /// is retried without the mark.
+    pub fn set_tag(&self, tag: PolicyTag) {
+        self.write().tag = tag;
+    }
+
+    /// Where the guard writes the policies of each object it makes
+    /// ([`set_tag`](Guard::set_tag)).
+    pub fn tag(&self) -> PolicyTag {
+        self.read().tag
+    }
+
     /// The mode.
     pub fn mode(&self) -> Mode {
         self.read().mode
@@ -331,13 +355,14 @@ impl Guard {
 
     /// What the policy says of `message`, as the hook answers.
     pub fn decide(&self, message: &RequestMessage) -> Verdict {
-        let (policy, mode, listener, unavailable) = {
+        let (policy, mode, listener, unavailable, tag) = {
             let state = self.read();
             (
                 Arc::clone(&state.policy),
                 state.mode,
                 state.listener.clone(),
                 state.unavailable.clone(),
+                state.tag,
             )
         };
         if mode == Mode::Off {
@@ -401,9 +426,27 @@ impl Guard {
                 refused.owner, refused.rule, refused.message
             ));
         }
-        match outcome.filled {
-            Some(filled) if enforce => Verdict::Fill(filled),
-            _ => Verdict::Send,
+        if !enforce {
+            return Verdict::Send;
+        }
+        let mut sent = outcome.filled;
+        let making = message
+            .batch_items
+            .iter()
+            .any(|item| engine::makes_object(item.operation.known()));
+        if making
+            && tag != PolicyTag::Off
+            && let Some(text) = tag::text(&self.read().members, None)
+        {
+            let mut marked = sent.clone().unwrap_or_else(|| message.clone());
+            if tag::mark(&mut marked, tag, &text) {
+                log::debug!(target: LOG_TARGET, "marked {tag:?}: {text}");
+                sent = Some(marked);
+            }
+        }
+        match sent {
+            Some(sent) => Verdict::Fill(sent),
+            None => Verdict::Send,
         }
     }
 
@@ -444,9 +487,11 @@ impl Guard {
 
     /// The request that makes a key by `recipe`, named `name`, in `version`.
     fn request(&self, recipe: &str, name: &str, version: Version) -> Result<Request, Error> {
-        let (policy, deprecated) = {
+        let (policy, deprecated, mark) = {
             let state = self.read();
-            (Arc::clone(&state.policy), state.deprecated.clone())
+            let mark = tag::text(&state.members, Some(recipe))
+                .and_then(|text| tag::attribute(state.tag, text).map(|mark| (state.tag, mark)));
+            (Arc::clone(&state.policy), state.deprecated.clone(), mark)
         };
         let recipe = policy.recipe(recipe).ok_or_else(|| {
             match deprecated
@@ -463,6 +508,15 @@ impl Guard {
                 )),
             }
         })?;
+        // The mark, unless the recipe's own attributes take its place.
+        let marked = |items: &[Ttlv], mut attributes: Vec<Attribute>| {
+            if let Some((tag, mark)) = &mark
+                && !tag::taken(*tag, items)
+            {
+                attributes.push(mark.clone());
+            }
+            attributes
+        };
         let attributes = |items: &[Ttlv]| -> Result<Vec<Attribute>, Error> {
             items.iter().map(|item| attribute(item, version)).collect()
         };
@@ -474,13 +528,19 @@ impl Guard {
         Ok(match recipe.makes() {
             Makes::Object(object_type) => Request::Object(CreateRequest {
                 object_type: object_type.into(),
-                attributes: named(recipe.attributes(), name.to_string())?,
+                attributes: marked(
+                    recipe.attributes(),
+                    named(recipe.attributes(), name.to_string())?,
+                ),
                 protection_storage_masks: None,
             }),
             // Each key its own name, in its own attributes: names are
             // unique, and Create Key Pair keeps them out of the common ones.
             Makes::KeyPair => Request::Pair(CreateKeyPairRequest {
-                common_attributes: Some(attributes(recipe.attributes())?),
+                common_attributes: Some(marked(
+                    recipe.attributes(),
+                    attributes(recipe.attributes())?,
+                )),
                 private_key_attributes: Some(named(
                     recipe.private_key_attributes(),
                     name.to_string(),

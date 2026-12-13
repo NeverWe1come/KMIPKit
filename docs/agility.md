@@ -66,6 +66,44 @@ A new policy can be put in force while the program runs; the requests sent
 from then on follow it, and a request already on its way finishes under the
 one it started with.
 
+### Which policies each object was made under
+
+The guard writes in each object made under its policies which ones they
+were, in which version and serial, and, for a key made by recipe, which
+recipe: an attribute of the object, so that it stays with it on the
+server. By default it is *Application Specific Information*, the attribute
+KMIP has for what an application attaches to an object, with its own
+namespace, `kmipkit-agility`, and a short JSON text written the same way
+every time:
+
+```json
+{"policies":[{"name":"base","version":"4f0c9a1e22b7d310","serial":3},{"name":"payments","version":"26cb2313bcb69d98","serial":7}],"recipe":"payments-dek"}
+```
+
+The version is the first 16 digits of the SHA-256 of the policy's file:
+the central server names its versions and its history the same way. A
+*Locate* with that namespace and that text finds every object made under
+the same versions.
+
+- **When.** In Enforce mode, in every request that makes an object
+  (*Create*, *Create Key Pair*, in its common attributes, *Register*,
+  *Derive Key*, *Re-key*, *Re-key Key Pair*, *Import*) and has attributes;
+  in Warn mode, never, because the policies were not applied. A key made
+  by recipe is marked in any mode: it was made as the recipe says. Never
+  in a *Locate*, which it would narrow.
+- **Never over the program's.** A request that has a mark of this
+  namespace already keeps it. Rules do not see the mark: a rule on
+  *Application Specific Information* applies to the program's only.
+- **Elsewhere, or off.** For a server that refuses the attribute, the mark
+  can go in a *Vendor Attribute* (`kmipkit`, `agility-policy`), in the
+  *Description* (only if the request has none), or nowhere. The creation
+  fails with the server's error otherwise: nothing is retried without it.
+
+| Server | The default |
+|---|---|
+| Cosmian KMS 5.30.0 | Works: written by *Create*, read back, and found by *Locate* (2026-12-13, with the guard). |
+| Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
+
 ## Where policies are kept: the store
 
 A program does not have to read its policies itself. A **store** reads them

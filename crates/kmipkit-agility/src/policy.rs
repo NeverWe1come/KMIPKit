@@ -24,6 +24,9 @@ pub const FORMAT: &str = "1";
 #[derive(Debug, Clone)]
 pub struct Policy {
     pub(crate) name: String,
+    /// The first 16 hexadecimal digits of the SHA-256 of the text it was
+    /// read from; empty for a policy made of others.
+    pub(crate) version: String,
     pub(crate) serial: u64,
     pub(crate) deprecated: bool,
     pub(crate) recipes: Vec<Recipe>,
@@ -217,7 +220,9 @@ impl Policy {
     /// # Ok::<(), kmipkit_agility::PolicyError>(())
     /// ```
     pub fn from_yaml(text: &str) -> Result<Policy, PolicyError> {
-        Ok(parse(text)?)
+        let mut policy = parse(text)?;
+        policy.version = version_of(text);
+        Ok(policy)
     }
 
     /// Reads and checks the policy in `text`, whose last line is a
@@ -235,7 +240,10 @@ impl Policy {
                 message,
             })
         })?;
-        Policy::from_yaml(signed)
+        let mut policy = Policy::from_yaml(signed)?;
+        // The whole file, signature included: as the central server names it.
+        policy.version = version_of(text);
+        Ok(policy)
     }
 
     /// Reads and checks the policy in the file at `path`.
@@ -256,6 +264,14 @@ impl Policy {
     /// Its `name`.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Its version: the first 16 hexadecimal digits of the SHA-256 of the
+    /// text it was read from, signature included. The central server names
+    /// its versions and its history with the same digits, and a guard's
+    /// mark on each object says them.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
     /// Its `serial`, 0 if it has none: a store that asks for signatures
@@ -311,6 +327,7 @@ impl Policy {
         rules.extend(self.rules.iter().cloned());
         let policy = Policy {
             name: self.name.clone(),
+            version: self.version.clone(),
             serial: self.serial,
             deprecated: self.deprecated,
             recipes: self.recipes.clone(),
@@ -326,6 +343,12 @@ impl Policy {
         })?;
         Ok(policy)
     }
+}
+
+/// The version of a policy read from `text` ([`Policy::version`]).
+fn version_of(text: &str) -> String {
+    let digest = crate::store::hex(&openssl::sha::sha256(text.as_bytes()));
+    digest[..16].to_string()
 }
 
 /// The policies of a set in force at once (decision 0037), as one: the
@@ -347,6 +370,7 @@ pub(crate) fn combine(members: &[&Policy], floor: Option<&Policy>) -> Result<Pol
             .map(|policy| policy.name.as_str())
             .collect::<Vec<_>>()
             .join(", "),
+        version: String::new(),
         serial: 0,
         deprecated: false,
         recipes: Vec::new(),
@@ -572,6 +596,7 @@ fn parse(text: &str) -> Result<Policy, Problem> {
     let (recipes, positions): (Vec<Recipe>, Vec<Position>) = recipes.into_iter().unzip();
     let policy = Policy {
         name,
+        version: String::new(),
         serial,
         deprecated,
         recipes,
