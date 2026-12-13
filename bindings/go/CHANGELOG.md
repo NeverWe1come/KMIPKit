@@ -31,6 +31,9 @@ its shared library: the notes of each release say which release of
   `RequestHook`, which answers each request message with a `Verdict`
   (`Send`, `Refuse`, `Fill`). A refused request fails with `StatusRefused`
   (docs/go/request-hook.md).
+- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS
+  handshake may take. At 0, the listener's `Timeout` now bounds it, not
+  only each read and write of it.
 
 ## [0.4.0] - 2026-12-12
 

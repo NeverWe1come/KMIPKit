@@ -31,6 +31,9 @@ native library alone is a release of the C library, not of the jar.
   `Client.setRequestHook` take a `RequestHook`, which answers each request
   message with a `Verdict` (`send`, `refuse`, `fill`). A refused request
   throws `ErrorKind.REFUSED` (docs/java/request-hook.md).
+- `ListenerOptions.handshakeTimeout`: how long a server's whole TLS
+  handshake may take. Unset, the listener's `timeout` now bounds it, not
+  only each read and write of it.
 
 ## [0.4.0] - 2026-12-12
 
