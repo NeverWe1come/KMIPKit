@@ -36,14 +36,7 @@ pub(crate) fn start(
         .name("kmipkit-agility-central".into())
         .spawn(move || {
             let mut wait = shortest;
-            let mut again = false;
             while shared.strong_count() > 0 {
-                // Back after a loss: what changed meanwhile is read first.
-                if std::mem::replace(&mut again, true)
-                    && let Some(shared) = shared.upgrade()
-                {
-                    shared.refresh();
-                }
                 let mut channel = Channel {
                     shared: shared.clone(),
                     served: false,
@@ -127,7 +120,14 @@ impl Channel {
 
 impl Handler for Channel {
     fn on_message(&mut self, _: Version) {
-        self.served = true;
+        // The first message of the server on a connection: it pushes to it
+        // from now on, so what changed before (a policy withdrawn since the
+        // first read, or while the connection was lost) is read now.
+        if !std::mem::replace(&mut self.served, true)
+            && let Some(shared) = self.shared.upgrade()
+        {
+            shared.refresh();
+        }
     }
 
     fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
