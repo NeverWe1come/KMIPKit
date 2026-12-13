@@ -14,8 +14,8 @@ The two functions that join them, `kmip_agility_hook` and
 `kmip_agility_create_key`, are `static inline` in the header
 `kmipkit_agility.h`, written with the functions of `kmipkit.h`.
 
-This first part has policies, signatures, the guard and keys by recipe. The
-store and the central server come next, each in a pull request of its own.
+It has policies, signatures, the guard, keys by recipe and the store. The
+central server comes next.
 
 ## Building and linking
 
@@ -170,6 +170,97 @@ kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_WARN, &guard, NULL);
 kmip_agility_policy_free(policy);
 kmip_agility_guard_on_finding(guard, report, NULL, NULL);
 kmip_client_set_request_hook(client, kmip_agility_hook, guard, &error);
+```
+
+## Policies kept outside the program: the store
+
+A **store** reads every policy of a **source**, keeps them up to date, and
+puts each new version in force in the guards it gives
+([the store, in every language](../agility.md#where-policies-are-kept-the-store)).
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_source_folder(path, &source, &error)` | Every policy in a folder: each `*.yaml` and `*.yml` file, the one that says its `name:`. |
+| `kmip_agility_source_kmip(&connection, names, count, &source, &error)` | The policies `names` of a KMIP server, each the *Opaque Object* whose *Name* it is. |
+| `kmip_agility_source_central(&connection, &source, &error)` | A [central server](../agility/central-server.md): every policy it gives this program, and each new version it sends. |
+| `kmip_agility_connection` | How the store connects: `host`, `port`, `ca_file`, `certificate_file` and `key_file`, `version`, a profile (`profile_product`, `profile_version`), `timeout_ms`. The store opens a connection of its own: the program's clients belong to the core's library. Starts as `KMIP_AGILITY_CONNECTION_INIT`. |
+| `kmip_agility_store_new(source, &options, &store, &error)` | A store that takes `source`. `kmip_agility_store_options` (from `KMIP_AGILITY_STORE_OPTIONS_INIT`; null is the defaults): `every_ms` (a thread that refreshes; 0, none), `floor`, `signed_by` and `signed_by_count`, `reconnect_shortest_ms` and `reconnect_longest_ms`, `remember_serials`, `when_unavailable` (`KMIP_AGILITY_UNAVAILABLE_KEEP_LAST` or `_REFUSE`). |
+| `kmip_agility_store_guard(store, mode, &guard, &error)` | A guard of every policy of the store, kept up to date. The first reads every policy, and fails with `KMIP_AGILITY_STATUS_UNAVAILABLE` if one cannot be had, `KMIP_AGILITY_STATUS_INVALID_POLICY` if one cannot be put in force. |
+| `kmip_agility_store_refresh(store, &changes, &error)` | Reads the source again; `kmip_agility_changes_count` and `kmip_agility_changes_at` say what changed. |
+| `kmip_agility_store_on_change(store, listener, user, &error)` | Calls `listener` with each `kmip_agility_change`: the policy, `KMIP_AGILITY_CHANGE_APPLIED`, `_INVALID`, `_UNAVAILABLE`, `_AVAILABLE`, `_DEPRECATED`, `_WITHDRAWN` or `_KEPT`, and a message. |
+| `kmip_agility_store_policies(store, &stored, &error)` | Every policy it holds, with its fingerprint (`kmip_agility_stored_count`, `_policy`, `_fingerprint`). |
+| `kmip_agility_store_free(store)` | Stops its thread; its guards keep the policies they have. |
+
+A policy kept in a folder and changed while the program runs
+([`store.c`](../../crates/kmipkit-agility-ffi/examples/store.c)). The store
+and its guard:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/store.c#store -->
+```c
+/* 1. A store of the folder, and a guard that applies every policy in it. */
+kmip_agility_source *source = NULL;
+kmip_agility_store *store = NULL;
+kmip_agility_guard *guard = NULL;
+kmip_agility_error *problem = NULL;
+kmip_status status = kmip_agility_source_folder(folder, &source, &problem);
+if (status == KMIP_STATUS_OK) {
+    /* The store takes the source. Options null: no thread of its own,
+     * the program calls kmip_agility_store_refresh. */
+    status = kmip_agility_store_new(source, NULL, &store, &problem);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_on_change(store, told, NULL, &problem);
+}
+if (status == KMIP_STATUS_OK) {
+    /* The first guard reads every policy, and fails if one is invalid. */
+    status = kmip_agility_store_guard(store, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);
+}
+if (status != KMIP_STATUS_OK) {
+    fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+    kmip_agility_error_free(problem);
+    kmip_agility_store_free(store);
+    return EXIT_FAILURE;
+}
+```
+
+What it tells, as it reads:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/store.c#told -->
+```c
+/* What the store does: a real program logs it. */
+static void told(void *user, const kmip_agility_change *change)
+{
+    (void)user;
+    if (change->kind == KMIP_AGILITY_CHANGE_APPLIED) {
+        printf("the store put a new version of %s in force\n", change->policy);
+    } else {
+        printf("the store says of %s: %s\n", change->policy, change->message);
+    }
+}
+```
+
+The example then makes a key, writes a version that also refuses ChaCha20
+(in force at the next refresh: a ChaCha20 key is refused), and a version
+with a mistake (reported; the previous one stays, and a key is still made).
+
+From a KMIP server, with a connection of the store's own:
+
+```c
+kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
+connection.host = "kms.example.com";
+connection.ca_file = "ca.pem";
+connection.certificate_file = "client.pem";
+connection.key_file = "client.key";
+const char *names[] = {"payments"};
+kmip_agility_source *source = NULL;
+kmip_agility_store_options options = KMIP_AGILITY_STORE_OPTIONS_INIT;
+options.every_ms = 60000; /* once a minute */
+kmip_agility_store *store = NULL;
+if (kmip_agility_source_kmip(&connection, names, 1, &source, NULL) == KMIP_STATUS_OK
+    && kmip_agility_store_new(source, &options, &store, NULL) == KMIP_STATUS_OK) {
+    /* kmip_agility_store_guard(store, KMIP_AGILITY_MODE_ENFORCE, ...) */
+}
+kmip_agility_store_free(store);
 ```
 
 ## A key in a batch, or through a pool

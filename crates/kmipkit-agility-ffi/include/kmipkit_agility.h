@@ -44,6 +44,8 @@ extern "C" {
 #define KMIP_AGILITY_STATUS_IO 121u
 /** A key could not be read, or a signature made or checked. */
 #define KMIP_AGILITY_STATUS_SIGNATURE 122u
+/** A store's source could not give its policies the first time. */
+#define KMIP_AGILITY_STATUS_UNAVAILABLE 123u
 
 /* ---- constants ---- */
 
@@ -542,6 +544,228 @@ static inline kmip_status kmip_agility_create_key(
     kmip_agility_key_request_free(&made);
     return status;
 }
+
+/* ---- the store ---- */
+
+/** How a store connects to a KMIP server or a central server. */
+typedef struct kmip_agility_connection {
+    /** sizeof(kmip_agility_connection): set by its _INIT macro. */
+    size_t size;
+    /** The host name of the server. Required. */
+    const char *host;
+    /** Its port; 0 is 5696. */
+    uint16_t port;
+    /** A PEM file with the authority that signed the server's certificate; null for the system's. */
+    const char *ca_file;
+    /** A PEM file with the client's certificate; null for none. */
+    const char *certificate_file;
+    /** A PEM file with its key; null for none. */
+    const char *key_file;
+    /** The KMIP version, KMIP_VERSION_*; 0 for the library's default. */
+    uint32_t version;
+    /** A server profile: the product ("Cosmian KMS"); null for standard KMIP. */
+    const char *profile_product;
+    /** The version of the product ("5.30.0"). */
+    const char *profile_version;
+    /** How long a request may take, in milliseconds; 0 for 30 seconds. */
+    uint64_t timeout_ms;
+} kmip_agility_connection;
+
+/** A kmip_agility_connection ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_CONNECTION_INIT \
+    ([] { kmip_agility_connection value = kmip_agility_connection(); value.size = sizeof(kmip_agility_connection); return value; }())
+#else
+#define KMIP_AGILITY_CONNECTION_INIT { .size = sizeof(kmip_agility_connection) }
+#endif
+
+/** What a store reads its policies from. */
+typedef struct kmip_agility_source kmip_agility_source;
+
+/**
+ * A folder: every policy in it (each *.yaml and *.yml file), each the file
+ * that says its `name:`, whatever the file is called.
+ */
+kmip_status kmip_agility_source_folder(
+    const char *path,
+    kmip_agility_source **out,
+    kmip_agility_error **error);
+
+/**
+ * A KMIP server: the `count` policies `names`, each the Opaque Object
+ * whose Name it is. The store connects as `connection` says, with a
+ * connection of its own (copied now), again after a failure.
+ */
+kmip_status kmip_agility_source_kmip(
+    const kmip_agility_connection *connection,
+    const char *const *names,
+    size_t count,
+    kmip_agility_source **out,
+    kmip_agility_error **error);
+
+/**
+ * A central server of policies: every policy it gives this program, and
+ * each new version it sends, on a connection of the store's own.
+ */
+kmip_status kmip_agility_source_central(
+    const kmip_agility_connection *connection,
+    kmip_agility_source **out,
+    kmip_agility_error **error);
+
+/** Frees a source that was not given to a store. Null is accepted. */
+void kmip_agility_source_free(kmip_agility_source *source);
+
+/** Keep the last valid policy in force when one cannot be had (the default). */
+#define KMIP_AGILITY_UNAVAILABLE_KEEP_LAST 0u
+/** Refuse every request of the store's guards until it can be had. */
+#define KMIP_AGILITY_UNAVAILABLE_REFUSE 1u
+
+/** How a store reads; zero is the default of each field. */
+typedef struct kmip_agility_store_options {
+    /** sizeof(kmip_agility_store_options): set by its _INIT macro. */
+    size_t size;
+    /**
+     * Refresh every so many milliseconds (at least 10), on a thread of
+     * the store's own; 0: no thread, the program calls
+     * kmip_agility_store_refresh.
+     */
+    uint64_t every_ms;
+    /** A local policy every policy of the store is put under; null for none. */
+    const kmip_agility_policy *floor;
+    /** Accept only policies signed by one of these keys; none: no signature asked for. */
+    const kmip_agility_trusted_key *const *signed_by;
+    size_t signed_by_count;
+    /** For a central server: the first wait before connecting again; 0: 1 second. */
+    uint64_t reconnect_shortest_ms;
+    /** The longest wait; 0: 5 minutes. */
+    uint64_t reconnect_longest_ms;
+    /** With signatures: the file that keeps the highest serial taken; null: none. */
+    const char *remember_serials;
+    /** KMIP_AGILITY_UNAVAILABLE_*. */
+    uint32_t when_unavailable;
+} kmip_agility_store_options;
+
+/** A kmip_agility_store_options ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_STORE_OPTIONS_INIT \
+    ([] { kmip_agility_store_options value = kmip_agility_store_options(); value.size = sizeof(kmip_agility_store_options); return value; }())
+#else
+#define KMIP_AGILITY_STORE_OPTIONS_INIT { .size = sizeof(kmip_agility_store_options) }
+#endif
+
+/** Policies read from a source, kept up to date, put in force in its guards. */
+typedef struct kmip_agility_store kmip_agility_store;
+
+/**
+ * A store that reads from `source`, which it takes (even when it fails;
+ * do not free it), as `options` say (null: the defaults). It reads
+ * nothing yet: the first guard does.
+ */
+kmip_status kmip_agility_store_new(
+    kmip_agility_source *source,
+    const kmip_agility_store_options *options,
+    kmip_agility_store **out,
+    kmip_agility_error **error);
+
+/**
+ * Frees a store: its thread stops, once a refresh in progress ends; its
+ * guards keep the policies they have. Null is accepted.
+ */
+void kmip_agility_store_free(kmip_agility_store *store);
+
+/**
+ * A guard of every policy of the store, in the mode `mode`, which the store
+ * keeps up to date. The first reads every policy of the source, and fails
+ * if one cannot be had (KMIP_AGILITY_STATUS_UNAVAILABLE) or put in force
+ * (KMIP_AGILITY_STATUS_INVALID_POLICY). Free it with
+ * kmip_agility_guard_free.
+ */
+kmip_status kmip_agility_store_guard(
+    const kmip_agility_store *store,
+    uint32_t mode,
+    kmip_agility_guard **out,
+    kmip_agility_error **error);
+
+/** The policies a store holds. */
+typedef struct kmip_agility_stored kmip_agility_stored;
+
+/**
+ * Every policy the store holds, deprecated ones too, by name, for the
+ * caller to free with kmip_agility_stored_free.
+ */
+kmip_status kmip_agility_store_policies(
+    const kmip_agility_store *store,
+    kmip_agility_stored **out,
+    kmip_agility_error **error);
+/** How many. */
+size_t kmip_agility_stored_count(const kmip_agility_stored *stored);
+/** The policy `index`, which lives as long as the list; null past the last. */
+const kmip_agility_policy *kmip_agility_stored_policy(const kmip_agility_stored *stored, size_t index);
+/** Its fingerprint, as its source gives it; null past the last. */
+const char *kmip_agility_stored_fingerprint(const kmip_agility_stored *stored, size_t index);
+/** Frees the list. Null is accepted. */
+void kmip_agility_stored_free(kmip_agility_stored *stored);
+
+/** A new version was read, checked whole and put in force. */
+#define KMIP_AGILITY_CHANGE_APPLIED 1u
+/** A new version is invalid, or below the floor: the previous one stays. */
+#define KMIP_AGILITY_CHANGE_INVALID 2u
+/** The policy cannot be had. */
+#define KMIP_AGILITY_CHANGE_UNAVAILABLE 3u
+/** It can be had again, unchanged. */
+#define KMIP_AGILITY_CHANGE_AVAILABLE 4u
+/** A new version says `deprecated: true`: it is no longer applied. */
+#define KMIP_AGILITY_CHANGE_DEPRECATED 5u
+/** The source no longer gives it, and it is no longer applied. */
+#define KMIP_AGILITY_CHANGE_WITHDRAWN 6u
+/** The source no longer gives it, and with signatures it stays in force. */
+#define KMIP_AGILITY_CHANGE_KEPT 7u
+
+/** What happened to a policy of a store. */
+typedef struct kmip_agility_change {
+    /** sizeof(kmip_agility_change): read only the fields that fit. */
+    size_t size;
+    /** The name of the policy. */
+    const char *policy;
+    /** KMIP_AGILITY_CHANGE_*. */
+    uint32_t kind;
+    /** In words: the new fingerprint, or why. */
+    const char *message;
+} kmip_agility_change;
+
+/** What a refresh changed. */
+typedef struct kmip_agility_changes kmip_agility_changes;
+
+/**
+ * Reads the source again and puts in force what changed and is valid;
+ * `changes` receives what happened (nothing for a policy that did not
+ * change), for the caller to free with kmip_agility_changes_free.
+ */
+kmip_status kmip_agility_store_refresh(
+    const kmip_agility_store *store,
+    kmip_agility_changes **changes,
+    kmip_agility_error **error);
+/** How many. */
+size_t kmip_agility_changes_count(const kmip_agility_changes *changes);
+/** The change `index`, which lives as long as the list; null past the last. */
+const kmip_agility_change *kmip_agility_changes_at(const kmip_agility_changes *changes, size_t index);
+/** Frees the list. Null is accepted. */
+void kmip_agility_changes_free(kmip_agility_changes *changes);
+
+/** Called with every change, on the thread that read the policy. */
+typedef void (*kmip_agility_change_listener)(void *user, const kmip_agility_change *change);
+
+/**
+ * Calls `listener` with `user` and every change from now on: on the
+ * store's thread, or the program's in kmip_agility_store_refresh and the
+ * first kmip_agility_store_guard. Null stops it. Both must stay valid as
+ * long as the store.
+ */
+kmip_status kmip_agility_store_on_change(
+    const kmip_agility_store *store,
+    kmip_agility_change_listener listener,
+    void *user,
+    kmip_agility_error **error);
 
 #ifdef __cplusplus
 }

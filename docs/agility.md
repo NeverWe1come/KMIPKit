@@ -231,7 +231,7 @@ version before publishing it, and accepts none over the network.
 | Language | Status | Page |
 |---|---|---|
 | Rust | Policies, recipes, rules, the guard, the store, signed policies and the central server: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
-| C | Policies, recipes, rules, the guard, signed policies: library `kmipkit_agility_c`, next to the core's; the store and the central server come next | [Crypto-agility in C](c/agility.md) |
+| C | Policies, recipes, rules, the guard, signed policies, the store: library `kmipkit_agility_c`, next to the core's; the central server comes next | [Crypto-agility in C](c/agility.md) |
 | Java | Being built, on the C ABI | |
 | Python | Being built, on the C ABI | |
 | Go | Being built, on the C ABI | |
@@ -244,8 +244,8 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **The rest of the C library** (the store, the central server), and **the
-  packages of Java, Python and Go**, on it.
+- **The central server in C**, and **the packages of Java, Python and Go**,
+  on the C library.
 - **Capabilities**, **keys by name, rotation and inventory**, and
   **migration**: re-encrypting data under new keys without the plaintext
   leaving the server where the server allows it.

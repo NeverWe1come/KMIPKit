@@ -169,18 +169,7 @@ fn check(creates: &[String]) {
 
 #[test]
 fn the_two_shared_libraries_in_one_program() {
-    let library = library_dir();
-    let creates = run(
-        "shared",
-        &[
-            "-L".into(),
-            library.display().to_string(),
-            format!("-Wl,-rpath,{}", library.display()),
-            "-lkmipkit_agility_c".into(),
-            "-lkmipkit_c".into(),
-            "-lpthread".into(),
-        ],
-    );
+    let creates = run("shared", &shared(&library_dir()));
     check(&creates);
 }
 
@@ -207,34 +196,26 @@ fn the_two_static_libraries_in_one_program() {
     check(&creates);
 }
 
-/// The example of the guide (`examples/policy.c`, which `docs/c/agility.md`
-/// shows) makes a key by recipe and sees a DES key refused, and leaves
-/// nothing behind on the server.
-#[test]
-fn the_example_runs() {
+/// Compiles the example `examples/<name>.c` and runs it from the root of
+/// the repository against a fresh fake server, as the guide says to: what
+/// it printed. It must leave nothing behind on the server.
+fn run_example(name: &str) -> String {
     let library = library_dir();
     let certificates = Certificates::new();
     let server = servers::serve(&certificates, 0);
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-example");
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-example-{name}"));
     fs::create_dir_all(&directory).unwrap();
     let write = |file: &str, contents: Vec<u8>| {
         let path = directory.join(file);
         fs::write(&path, contents).unwrap();
         path
     };
-    let program = directory.join("policy");
+    let program = directory.join(name);
     compile(
-        &crate_dir.join("examples/policy.c"),
+        &crate_dir.join(format!("examples/{name}.c")),
         &program,
-        &[
-            "-L".into(),
-            library.display().to_string(),
-            format!("-Wl,-rpath,{}", library.display()),
-            "-lkmipkit_agility_c".into(),
-            "-lkmipkit_c".into(),
-            "-lpthread".into(),
-        ],
+        &shared(&library),
     );
     let output = Command::new(&program)
         .current_dir(crate_dir.join("../.."))
@@ -264,12 +245,25 @@ fn the_example_runs() {
         )
         .output()
         .unwrap();
-    let printed = String::from_utf8_lossy(&output.stdout);
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
         output.status.success(),
-        "{printed}{}",
+        "{name}: {printed}{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    assert_eq!(
+        server.state.lock().unwrap().stored(),
+        0,
+        "{name} left objects behind"
+    );
+    printed
+}
+
+/// `examples/policy.c`, which `docs/c/agility.md` shows: a key by recipe,
+/// and a DES key refused.
+#[test]
+fn the_example_of_a_policy_runs() {
+    let printed = run_example("policy");
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(lines.len(), 2, "{printed}");
     assert!(
@@ -280,9 +274,120 @@ fn the_example_runs() {
         lines[1].starts_with("refused, as the policy says: ") && lines[1].contains("no-des"),
         "{printed}"
     );
-    assert_eq!(
-        server.state.lock().unwrap().stored(),
-        0,
-        "the example left objects behind"
+}
+
+/// `examples/store.c`: a policy in a folder, changed while the program
+/// runs; a stricter version is put in force, a mistaken one is reported and
+/// the previous one stays.
+#[test]
+fn the_example_of_a_store_runs() {
+    let printed = run_example("store");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 6, "{printed}");
+    let applied = "the store put a new version of payments in force";
+    let made = |line: &str| {
+        line.starts_with("made ") && line.ends_with(" as the recipe payments-dek says")
+    };
+    assert!(
+        lines[0] == applied && made(lines[1]) && lines[2] == applied,
+        "{printed}"
     );
+    assert!(
+        lines[3].starts_with("refused, as the new version says: ") && lines[3].contains("ChaCha20"),
+        "{printed}"
+    );
+    assert!(
+        lines[4].starts_with("the store says of payments: "),
+        "{printed}"
+    );
+    assert!(made(lines[5]), "{printed}");
+}
+
+/// The shared libraries, as `-l` flags.
+fn shared(library: &Path) -> Vec<String> {
+    vec![
+        "-L".into(),
+        library.display().to_string(),
+        format!("-Wl,-rpath,{}", library.display()),
+        "-lkmipkit_agility_c".into(),
+        "-lkmipkit_c".into(),
+        "-lpthread".into(),
+    ]
+}
+
+/// The store from C (`tests/c/store.c`): a folder that changes while the
+/// program runs, and the policy "payments" of serial 5, an *Opaque Object*
+/// of the fake server, read through the store's own connection.
+#[test]
+fn the_store() {
+    use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+
+    let library = library_dir();
+    let certificates = Certificates::new();
+    let server = servers::serve(&certificates, 0);
+    let mut admin = kmipkit::Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(kmipkit::Version::V2_1)
+        .connect()
+        .unwrap();
+    let policy = "format: 1\nname: payments\nserial: 5\nrules:\n  - rule: no-des\n    \
+                  field: Cryptographic Algorithm\n    deny: [DES]\n";
+    admin
+        .register(ManagedObject::OpaqueObject(OpaqueObject {
+            opaque_data_type: 0x8000_0001,
+            opaque_data_value: policy.as_bytes().to_vec().into(),
+        }))
+        .name("payments")
+        .send()
+        .unwrap();
+
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-store");
+    let folder = directory.join("policies");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let write = |file: &str, contents: Vec<u8>| {
+        let path = directory.join(file);
+        fs::write(&path, contents).unwrap();
+        path
+    };
+    let program = directory.join("store");
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    compile(
+        &crate_dir.join("tests/c/store.c"),
+        &program,
+        &shared(&library),
+    );
+    let output = Command::new(&program)
+        .env("KMIP_TEST_FOLDER", &folder)
+        .env("KMIP_TEST_PORT", server.port.to_string())
+        .env(
+            "KMIP_TEST_CA",
+            write("ca.pem", certificates.authority.certificate_pem()),
+        )
+        .env(
+            "KMIP_TEST_CERT",
+            write("client.pem", certificates.client.certificate_pem()),
+        )
+        .env(
+            "KMIP_TEST_KEY",
+            write("client.key", certificates.client.key_pem()),
+        )
+        .env(
+            "ASAN_OPTIONS",
+            if cfg!(target_os = "linux") {
+                "detect_leaks=1"
+            } else {
+                ""
+            },
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "store.c failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "store: ok\n");
 }

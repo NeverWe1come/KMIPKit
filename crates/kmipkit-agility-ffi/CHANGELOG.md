@@ -12,6 +12,11 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The store (`kmip_agility_store_*`): policies from a folder, a KMIP
+  server (`kmip_agility_source_kmip`) or a central server
+  (`kmip_agility_source_central`), each on a connection of the store's own
+  (`kmip_agility_connection`); its options, guards, refreshes, changes and
+  the policies it holds. The example `store.c`.
 - The library and its header `kmipkit_agility.h`, next to the core's
   `kmipkit_c`: policies (`kmip_agility_policy_*`), signing and trusted
   keys, the guard (`kmip_agility_guard_*`) with its findings and its mark,

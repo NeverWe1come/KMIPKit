@@ -18,6 +18,8 @@
 // The safety contract of each function is the header's, stated once above.
 #![allow(clippy::missing_safety_doc)]
 
+pub mod store;
+
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
