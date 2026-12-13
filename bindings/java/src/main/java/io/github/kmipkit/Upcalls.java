@@ -153,6 +153,11 @@ final class Upcalls {
                 }
                 try (Marshal marshal = new Marshal()) {
                     Native.kmip_verdict_refuse(verdict, marshal.cText(refused.replace('\0', ' ')), MemorySegment.NULL);
+                } catch (Throwable failure) {
+                    // Saying why failed too (a message that throws, no memory):
+                    // it is refused all the same, with no reason, which needs
+                    // nothing allocated. A request is never sent by a failure.
+                    Native.kmip_verdict_refuse(verdict, MemorySegment.NULL, MemorySegment.NULL);
                 }
             });
         }
