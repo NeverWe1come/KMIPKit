@@ -242,7 +242,9 @@ version = "0.1.0"
 dependencies = [
  "kmipkit",
  "kmipkit-agility",
+ "log",
  "openssl",
+ "zeroize",
 ]
 
 [[package]]
