@@ -1,0 +1,267 @@
+"""The guard: policies applied to every request of a client."""
+
+from __future__ import annotations
+
+from ctypes import byref, sizeof, string_at
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Any
+
+from kmipkit import Attributes, Client, Fill, Item, Refuse, Send, Verdict
+from kmipkit.constants import Version
+from kmipkit.operations import CreateKeyPairRequest, CreateRequest
+
+from . import _ffi
+from ._ffi import lib
+from ._owned import Owned, made
+from .errors import check
+from .policy import Policy
+
+#: The namespace of the mark in an *Application Specific Information*.
+TAG_NAMESPACE = "kmipkit-agility"
+#: The vendor of the mark as a vendor attribute.
+TAG_VENDOR = "kmipkit"
+#: The name of the mark as a vendor attribute.
+TAG_ATTRIBUTE = "agility-policy"
+#: What the name of the public key of a pair ends with.
+PUBLIC_SUFFIX = "-public"
+
+
+class Mode(IntEnum):
+    """What a guard does with what its policies find."""
+
+    #: Nothing: every request is sent as it is.
+    OFF = 0
+    #: Only report: what would be refused or filled in is sent as it is.
+    WARN = 1
+    #: Refuse what the policies do not allow, and fill in what they say.
+    ENFORCE = 2
+
+
+class PolicyTag(IntEnum):
+    """Where a guard writes, in each object it makes, which policies it was
+    made under (docs/agility.md)."""
+
+    #: An *Application Specific Information* of namespace `kmipkit-agility` (the default).
+    APPLICATION_SPECIFIC_INFORMATION = 0
+    #: A vendor attribute `kmipkit` / `agility-policy`.
+    VENDOR_ATTRIBUTE = 1
+    #: The *Description*.
+    DESCRIPTION = 2
+    #: Nowhere.
+    OFF = 3
+
+
+class FindingKind(IntEnum):
+    """What a finding is."""
+
+    #: The request was refused, or would have been.
+    REFUSED = 1
+    #: A rule of `effect: warn` matched.
+    WARNED = 2
+    #: A field was filled in, or would have been.
+    FILLED = 3
+    #: The policy could not be had, and the store refuses.
+    UNAVAILABLE = 4
+
+
+@dataclass(frozen=True)
+class Finding:
+    """What a rule of a policy did or found in a request: the policy's
+    `name`, the rule's `rule` ("" for `UNAVAILABLE`), what it is, the
+    operation (an `Operation`, or 0), a message, and whether it was applied
+    (false in `Mode.WARN` for a refusal or a field filled in)."""
+
+    policy: str
+    rule: str
+    kind: FindingKind
+    operation: int
+    message: str
+    enforced: bool
+
+
+@dataclass(frozen=True)
+class Created:
+    """The key `Guard.create_key` made: its *Unique Identifier* (of a pair,
+    the private key's), and of a pair, the public key's."""
+
+    unique_identifier: str
+    public_key: str | None = None
+
+
+def _text(value: bytes | None) -> str:
+    return "" if value is None else value.decode("utf-8", "replace")
+
+
+class Guard(Owned):
+    """Policies applied to every request of the clients it is the request
+    hook of (`hook`), and keys made by recipe (`create_key`). Its methods may
+    be called from any thread. It must not be closed while a client may
+    still send through it.
+
+        with Policy.from_file("payments.yaml") as policy, Guard(policy) as guard:
+            with Client.connect(options, request_hook=guard.hook) as client:
+                key = guard.create_key(client, "payments-dek", "orders-2026")
+    """
+
+    def __init__(self, policy: Policy, mode: Mode = Mode.ENFORCE) -> None:
+        """A guard with `policy` (copied: close yours when you like) in `mode`."""
+        self._init(made(lib().kmip_agility_guard_new, policy._handle, int(mode)))
+
+    def _init(self, handle: int) -> None:
+        super().__init__(handle, "kmip_agility_guard_free")
+        self._listener: Any = None
+
+    @classmethod
+    def _of(cls, handle: int) -> Guard:
+        guard = cls.__new__(cls)
+        guard._init(handle)
+        return guard
+
+    def set_policy(self, policy: Policy) -> None:
+        """Puts `policy` (copied) in force, alone, for the requests from now on."""
+        check(
+            lambda error: lib().kmip_agility_guard_set_policy(self._handle, policy._handle, error)
+        )
+
+    @property
+    def mode(self) -> Mode:
+        """The mode; setting it changes it for the requests from now on."""
+        return Mode(lib().kmip_agility_guard_mode(self._handle))
+
+    @mode.setter
+    def mode(self, mode: Mode) -> None:
+        check(lambda error: lib().kmip_agility_guard_set_mode(self._handle, int(mode), error))
+
+    @property
+    def tag(self) -> PolicyTag:
+        """Where the guard writes the mark of the policies."""
+        return PolicyTag(lib().kmip_agility_guard_tag(self._handle))
+
+    @tag.setter
+    def tag(self, tag: PolicyTag) -> None:
+        check(lambda error: lib().kmip_agility_guard_set_tag(self._handle, int(tag), error))
+
+    def policies(self) -> list[Policy]:
+        """The policies in force, by name: copies, for the caller to close."""
+        count = lib().kmip_agility_guard_policy_count(self._handle)
+        return [
+            Policy(made(lib().kmip_agility_guard_policy, self._handle, index))
+            for index in range(count)
+        ]
+
+    def on_finding(self, listener: Any) -> None:
+        """Calls `listener(finding)` with every finding from now on, on the
+        thread that sends the request, before it is sent; None stops it, and
+        once that returns it is called no more. It must be quick and must not
+        block; what it raises is ignored."""
+        if listener is None:
+            function = _ffi.FindingListener()
+        else:
+
+            def told(user: Any, pointer: Any) -> None:
+                del user
+                try:
+                    finding = pointer.contents
+                    listener(
+                        Finding(
+                            _text(finding.policy),
+                            _text(finding.rule),
+                            FindingKind(finding.kind),
+                            int(finding.operation),
+                            _text(finding.message),
+                            bool(finding.enforced),
+                        )
+                    )
+                except Exception:  # noqa: BLE001 - nothing may cross into the library
+                    pass
+
+            function = _ffi.FindingListener(told)
+        check(
+            lambda error: lib().kmip_agility_guard_on_finding(self._handle, function, None, error)
+        )
+        # The old one is called no more: it may go.
+        self._listener = function
+
+    def decide(self, message: Item) -> Verdict:
+        """What the policies say of `message`: the request hook's answer."""
+        data = message.encode()
+        decision = _ffi.Decision(size=sizeof(_ffi.Decision))
+        check(
+            lambda error: lib().kmip_agility_guard_decide(
+                self._handle, data, len(data), byref(decision), error
+            )
+        )
+        try:
+            if decision.verdict == 1:
+                return Refuse(string_at(decision.reason).decode("utf-8", "replace"))
+            if decision.verdict == 2:
+                return Fill(Item.decode(string_at(decision.message, decision.message_len)))
+            return Send()
+        finally:
+            lib().kmip_agility_decision_free(byref(decision))
+
+    @property
+    def hook(self) -> Any:
+        """The request hook of this guard, for `request_hook` of the client's
+        options or `client.set_request_hook`. A message the guard cannot
+        read is refused, not sent: the policies are always followed."""
+        return self.decide
+
+    def key_request(
+        self, recipe: str, name: str, version: Version
+    ) -> CreateRequest | CreateKeyPairRequest:
+        """The request `create_key` sends: the key the recipe `recipe` says,
+        named `name`, in the KMIP version `version`, with the mark of the
+        policies; to send another way (in a batch, through a pool).
+        `AgilityError` with `REFUSED` if no policy in force has the recipe."""
+        made_request = _ffi.KeyRequest(size=sizeof(_ffi.KeyRequest))
+        check(
+            lambda error: lib().kmip_agility_guard_key_request(
+                self._handle,
+                recipe.encode("utf-8"),
+                name.encode("utf-8"),
+                int(version),
+                byref(made_request),
+                error,
+            )
+        )
+        try:
+            attributes = _attributes(made_request.attributes, made_request.attributes_len)
+            if made_request.kind == 1:
+                return CreateRequest(object_type=made_request.object_type, attributes=attributes)
+            return CreateKeyPairRequest(
+                common_attributes=attributes,
+                private_key_attributes=_attributes(
+                    made_request.private_key_attributes, made_request.private_key_attributes_len
+                ),
+                public_key_attributes=_attributes(
+                    made_request.public_key_attributes, made_request.public_key_attributes_len
+                ),
+            )
+        finally:
+            lib().kmip_agility_key_request_free(byref(made_request))
+
+    def create_key(self, client: Client, recipe: str, name: str) -> Created:
+        """Makes the key the recipe `recipe` of a policy in force says, named
+        `name` (a pair: the private key `name`, the public key `name` +
+        `PUBLIC_SUFFIX`), with `client`, whose hook this guard should be."""
+        request = self.key_request(recipe, name, client.version)
+        if isinstance(request, CreateRequest):
+            return Created(str(client.send(request).unique_identifier))
+        response = client.send(request)
+        return Created(
+            str(response.private_key_unique_identifier), str(response.public_key_unique_identifier)
+        )
+
+    def close(self) -> None:
+        """Frees it; its listener is called no more."""
+        super().close()
+        self._listener = None
+
+
+def _attributes(data: int | None, length: int) -> Attributes | None:
+    if not data or not length:
+        return None
+    structure = Item.decode(string_at(data, length))
+    return Attributes(*structure)

@@ -1,0 +1,264 @@
+"""The C library of crypto-agility, `kmipkit_agility_c`: finding it, and
+its functions and structures with the types of `kmipkit_agility.h`.
+
+Where it is looked for, in this order: the path given to `load_library`
+before anything else is used; the path in the environment variable
+`KMIPKIT_AGILITY_LIBRARY`; the system's loader
+(`ctypes.util.find_library("kmipkit_agility_c")`, then the bare file name).
+"""
+
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import os
+import sys
+import threading
+from ctypes import (
+    CFUNCTYPE,
+    POINTER,
+    Structure,
+    c_bool,
+    c_char_p,
+    c_size_t,
+    c_uint16,
+    c_uint32,
+    c_uint64,
+    c_void_p,
+)
+from typing import Any
+
+ENVIRONMENT = "KMIPKIT_AGILITY_LIBRARY"
+
+
+class Finding(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("policy", c_char_p),
+        ("rule", c_char_p),
+        ("kind", c_uint32),
+        ("operation", c_uint32),
+        ("message", c_char_p),
+        ("enforced", c_bool),
+    ]
+
+
+class Decision(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("verdict", c_uint32),
+        ("reason", c_void_p),
+        ("message", c_void_p),
+        ("message_len", c_size_t),
+    ]
+
+
+class KeyRequest(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("kind", c_uint32),
+        ("object_type", c_uint32),
+        ("attributes", c_void_p),
+        ("attributes_len", c_size_t),
+        ("private_key_attributes", c_void_p),
+        ("private_key_attributes_len", c_size_t),
+        ("public_key_attributes", c_void_p),
+        ("public_key_attributes_len", c_size_t),
+    ]
+
+
+class Connection(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("host", c_char_p),
+        ("port", c_uint16),
+        ("ca_file", c_char_p),
+        ("certificate_file", c_char_p),
+        ("key_file", c_char_p),
+        ("version", c_uint32),
+        ("profile_product", c_char_p),
+        ("profile_version", c_char_p),
+        ("timeout_ms", c_uint64),
+    ]
+
+
+class StoreOptions(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("every_ms", c_uint64),
+        ("floor", c_void_p),
+        ("signed_by", POINTER(c_void_p)),
+        ("signed_by_count", c_size_t),
+        ("reconnect_shortest_ms", c_uint64),
+        ("reconnect_longest_ms", c_uint64),
+        ("remember_serials", c_char_p),
+        ("when_unavailable", c_uint32),
+    ]
+
+
+class Change(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("policy", c_char_p),
+        ("kind", c_uint32),
+        ("message", c_char_p),
+    ]
+
+
+class CentralOptions(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("folder", c_char_p),
+        ("certificate_file", c_char_p),
+        ("key_file", c_char_p),
+        ("ca_file", c_char_p),
+        ("address", c_char_p),
+        ("every_ms", c_uint64),
+        ("ping_ms", c_uint64),
+        ("signed_by", POINTER(c_void_p)),
+        ("signed_by_count", c_size_t),
+        ("clients_file", c_char_p),
+        ("state_folder", c_char_p),
+        ("handshakes", c_size_t),
+        ("handshakes_per_address", c_size_t),
+        ("handshake_timeout_ms", c_uint64),
+        ("max_connections", c_size_t),
+    ]
+
+
+FindingListener = CFUNCTYPE(None, c_void_p, POINTER(Finding))
+ChangeListener = CFUNCTYPE(None, c_void_p, POINTER(Change))
+
+_P = c_void_p
+_PP = POINTER(c_void_p)
+_S = c_uint32
+
+#: Every function: its result and its arguments.
+FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
+    "kmip_agility_error_status": (c_uint32, (_P,)),
+    "kmip_agility_error_message": (c_char_p, (_P,)),
+    "kmip_agility_error_line": (c_size_t, (_P,)),
+    "kmip_agility_error_column": (c_size_t, (_P,)),
+    "kmip_agility_error_key": (c_char_p, (_P,)),
+    "kmip_agility_error_free": (None, (_P,)),
+    "kmip_agility_string_free": (None, (_P,)),
+    "kmip_agility_policy_from_yaml": (_S, (c_char_p, _PP, _PP)),
+    "kmip_agility_policy_from_file": (_S, (c_char_p, _PP, _PP)),
+    "kmip_agility_policy_from_signed_yaml": (_S, (c_char_p, _PP, c_size_t, _PP, _PP)),
+    "kmip_agility_policy_clone": (_P, (_P,)),
+    "kmip_agility_policy_name": (c_char_p, (_P,)),
+    "kmip_agility_policy_version": (c_char_p, (_P,)),
+    "kmip_agility_policy_serial": (c_uint64, (_P,)),
+    "kmip_agility_policy_deprecated": (c_bool, (_P,)),
+    "kmip_agility_policy_recipe_count": (c_size_t, (_P,)),
+    "kmip_agility_policy_recipe_name": (c_char_p, (_P, c_size_t)),
+    "kmip_agility_policy_free": (None, (_P,)),
+    "kmip_agility_signing_key_from_pem": (_S, (c_char_p, c_size_t, _PP, _PP)),
+    "kmip_agility_signing_key_sign": (_S, (_P, c_char_p, _PP, _PP)),
+    "kmip_agility_signing_key_free": (None, (_P,)),
+    "kmip_agility_trusted_key_from_pem": (_S, (c_char_p, c_size_t, _PP, _PP)),
+    "kmip_agility_trusted_key_free": (None, (_P,)),
+    "kmip_agility_guard_new": (_S, (_P, c_uint32, _PP, _PP)),
+    "kmip_agility_guard_free": (None, (_P,)),
+    "kmip_agility_guard_set_policy": (_S, (_P, _P, _PP)),
+    "kmip_agility_guard_set_mode": (_S, (_P, c_uint32, _PP)),
+    "kmip_agility_guard_mode": (c_uint32, (_P,)),
+    "kmip_agility_guard_set_tag": (_S, (_P, c_uint32, _PP)),
+    "kmip_agility_guard_tag": (c_uint32, (_P,)),
+    "kmip_agility_guard_policy_count": (c_size_t, (_P,)),
+    "kmip_agility_guard_policy": (_S, (_P, c_size_t, _PP, _PP)),
+    "kmip_agility_guard_on_finding": (_S, (_P, FindingListener, _P, _PP)),
+    "kmip_agility_guard_decide": (_S, (_P, c_char_p, c_size_t, POINTER(Decision), _PP)),
+    "kmip_agility_decision_free": (None, (POINTER(Decision),)),
+    "kmip_agility_guard_key_request": (
+        _S,
+        (_P, c_char_p, c_char_p, c_uint32, POINTER(KeyRequest), _PP),
+    ),
+    "kmip_agility_key_request_free": (None, (POINTER(KeyRequest),)),
+    "kmip_agility_source_folder": (_S, (c_char_p, _PP, _PP)),
+    "kmip_agility_source_kmip": (_S, (POINTER(Connection), POINTER(c_char_p), c_size_t, _PP, _PP)),
+    "kmip_agility_source_central": (_S, (POINTER(Connection), _PP, _PP)),
+    "kmip_agility_source_free": (None, (_P,)),
+    "kmip_agility_store_new": (_S, (_P, POINTER(StoreOptions), _PP, _PP)),
+    "kmip_agility_store_free": (None, (_P,)),
+    "kmip_agility_store_guard": (_S, (_P, c_uint32, _PP, _PP)),
+    "kmip_agility_store_policies": (_S, (_P, _PP, _PP)),
+    "kmip_agility_stored_count": (c_size_t, (_P,)),
+    "kmip_agility_stored_policy": (_P, (_P, c_size_t)),
+    "kmip_agility_stored_fingerprint": (c_char_p, (_P, c_size_t)),
+    "kmip_agility_stored_free": (None, (_P,)),
+    "kmip_agility_store_refresh": (_S, (_P, _PP, _PP)),
+    "kmip_agility_changes_count": (c_size_t, (_P,)),
+    "kmip_agility_changes_at": (POINTER(Change), (_P, c_size_t)),
+    "kmip_agility_changes_free": (None, (_P,)),
+    "kmip_agility_store_on_change": (_S, (_P, ChangeListener, _P, _PP)),
+    "kmip_agility_strings_count": (c_size_t, (_P,)),
+    "kmip_agility_strings_at": (c_char_p, (_P, c_size_t)),
+    "kmip_agility_strings_free": (None, (_P,)),
+    "kmip_agility_validate": (_S, (c_char_p, c_char_p, _PP, c_size_t, c_char_p, _PP, _PP)),
+    "kmip_agility_deprecate": (_S, (c_char_p, c_char_p, _P, _PP, _PP)),
+    "kmip_agility_restore": (_S, (c_char_p, c_char_p, _P, _PP, _PP)),
+    "kmip_agility_central_start": (_S, (POINTER(CentralOptions), _PP, _PP)),
+    "kmip_agility_central_address": (c_char_p, (_P,)),
+    "kmip_agility_central_port": (c_uint16, (_P,)),
+    "kmip_agility_central_refresh": (_S, (_P, _PP, _PP)),
+    "kmip_agility_central_status": (_S, (_P, _PP, _PP)),
+    "kmip_agility_central_free": (None, (_P,)),
+}
+
+_lock = threading.Lock()
+_library: ctypes.CDLL | None = None
+
+
+def _file_names() -> list[str]:
+    if sys.platform == "win32":
+        return ["kmipkit_agility_c.dll"]
+    if sys.platform == "darwin":
+        return ["libkmipkit_agility_c.dylib"]
+    return ["libkmipkit_agility_c.so"]
+
+
+def load_library(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
+    """Loads the library, from `path` if given, and declares its functions.
+    Called by the first use of the package; call it first to name the file."""
+    global _library  # noqa: PLW0603 - loaded once, for the process
+    with _lock:
+        if _library is not None:
+            return _library
+        if path is not None:
+            candidates = [os.fspath(path)]
+        elif os.environ.get(ENVIRONMENT):
+            candidates = [os.environ[ENVIRONMENT]]
+        else:
+            candidates = []
+            found = ctypes.util.find_library("kmipkit_agility_c")
+            if found is not None:
+                candidates.append(found)
+            candidates.extend(_file_names())
+        problems: list[str] = []
+        for candidate in candidates:
+            try:
+                if sys.platform == "win32" and os.path.isdir(os.path.dirname(candidate)):
+                    # The DLLs it needs (OpenSSL's) are looked for next to it too.
+                    os.add_dll_directory(os.path.dirname(os.path.abspath(candidate)))
+                library = ctypes.CDLL(candidate)
+                break
+            except OSError as why:
+                problems.append(f"{candidate}: {why}")
+        else:
+            raise OSError(
+                "cannot load the kmipkit-agility library (kmipkit_agility_c): name its file "
+                f"with the environment variable {ENVIRONMENT} or load_library(path) "
+                "(docs/python/agility.md); tried " + "; ".join(problems)
+            )
+        for name, (result, arguments) in FUNCTIONS.items():
+            function = getattr(library, name)
+            function.restype = result
+            function.argtypes = list(arguments)
+        _library = library
+        return library
+
+
+def lib() -> Any:
+    """The library, loaded on first use."""
+    return _library if _library is not None else load_library()

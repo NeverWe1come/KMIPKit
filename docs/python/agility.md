@@ -1,0 +1,250 @@
+# Crypto-agility in Python
+
+The package `kmipkit-agility` (module `kmipkit_agility`) brings
+[crypto-agility](../agility.md) to Python: policies kept outside the
+program, applied to every request of a client, keys made by recipe, and
+policies kept up to date from a folder, a KMS or a
+[central server](../agility/central-server.md). It is apart from the core:
+a program that does not use it does not load it.
+
+It runs on the C library of crypto-agility, `kmipkit_agility_c`
+([its guide](../c/agility.md)), through `ctypes`, next to the core's
+`kmipkit_c`, as `kmipkit` runs on `kmipkit_c`: the two libraries pass each
+other only the request message, in TTLV, and what the policies say of it.
+It has what the C library has: policies, signatures, the guard, keys by
+recipe, the store, and the central server with its commands.
+
+## Building and running
+
+From the root of the repository (Rust, Python 3.10 or later):
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+pip install -e bindings/python -e bindings/python-agility
+export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
+export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
+```
+
+`KMIPKIT_AGILITY_LIBRARY` names the file of `kmipkit_agility_c`, as
+`KMIPKIT_LIBRARY` names the core's ([installation](install.md));
+`kmipkit_agility.load_library(path)`, called first, does the same. Without
+either, the library is looked for by its name where the system's loader
+looks.
+
+## The pieces
+
+| Name | What it is |
+|---|---|
+| `Policy` | A policy, read and checked: `Policy.from_yaml(text)`, `from_file(path)`, `from_signed_yaml(text, keys)`; its `name`, `version`, `serial`, `deprecated` and `recipes`. |
+| `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM, of any algorithm. |
+| `Guard` | Policies applied to every request: `Guard(policy, mode)` or `store.guard(mode)`; `hook` for the client, `create_key`, `key_request`, `on_finding`, `set_policy`, `mode`, `tag`, `policies()`. Its methods may be called from any thread. |
+| `Mode` | `OFF`, `WARN` (only report), `ENFORCE`. |
+| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
+| `Finding` | What a rule did or found: the policy, the rule, its kind (a `FindingKind`: `REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`), the operation, a message, and whether it was applied. |
+| `Created` | The key `create_key` made; `key_request` gives the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
+| `Source`, `Connection`, `Store`, `Change` (its `ChangeKind`), `Stored`, `Unavailable` | Policies kept outside the program, kept up to date. |
+| `CentralServer`, `validate`, `deprecate`, `restore` | The central server, and its commands. |
+| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
+
+Each object that holds something of the library (`Policy`, `Guard`,
+`Store`...) is a context manager: close it when done (`close()` or the end
+of a `with`), or it is freed once it is no longer reachable. A `Guard` must
+not be closed while a client may still send through it.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a key by the name of its recipe, and names no
+algorithm: the policy says what it is. A request the policy forbids is
+refused before it leaves, with the core's `Refused`
+([`policy.py`](../../bindings/python-agility/examples/policy.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy.py#guard -->
+```python
+path = sys.argv[1] if len(sys.argv) > 1 else "docs/agility/samples/payments.yaml"
+with (
+    Policy.from_file(path) as policy,
+    Guard(policy, Mode.ENFORCE) as guard,
+    # The guard is the hook of the client: every request goes through it.
+    Client(options(guard.hook)) as client,
+):
+    return example(client, guard)
+```
+
+<!-- python-example: bindings/python-agility/examples/policy.py#example -->
+```python
+def example(client: Client, guard: Guard) -> int:
+    # 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to
+    #    encrypt and decrypt. The program names no algorithm.
+    key = guard.create_key(client, "payments-dek", unique_name("dek"))
+    print(f"made {key.unique_identifier} as the recipe payments-dek says")
+    try:
+        # 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
+        made = client.send(symmetric_key(CryptographicAlgorithm.DES, 64)).unique_identifier
+        print("the policy did not refuse a DES key", file=sys.stderr)
+        retire(client, str(made))
+        return 1
+    except Refused as refused:
+        print(f"refused, as the policy says: {refused.message}")
+        return 0
+    finally:
+        retire(client, key.unique_identifier)
+```
+
+A recipe no policy in force has, or one of a deprecated policy, is an
+`AgilityError` of status `REFUSED`, before anything is sent. To send the
+request another way (in a batch, through a pool), `key_request` gives it:
+
+```python
+request = guard.key_request("payments-dek", "orders", client.version)
+client.send(request)
+```
+
+## Reporting what the policy found
+
+A listener sees every finding, in Enforce mode and in Warn mode, where
+nothing is refused and the program can see what would be:
+
+```python
+def report(finding: Finding) -> None:
+    applied = "" if finding.enforced else " (only reported)"
+    print(f"{finding.policy}/{finding.rule}: {finding.message}{applied}", file=sys.stderr)
+
+
+guard.on_finding(report)
+guard.mode = Mode.WARN
+```
+
+It is called on the thread that sends the request, maybe several at once:
+it must be quick, must not block, and must be safe to call from several
+threads. What it raises is ignored. `on_finding(None)` stops it: once that
+returns, or once the guard is closed, it is called no more.
+
+## Policies kept outside the program: the store
+
+A `Store` reads its policies from a `Source`, puts them in force in the
+guards it gives, and keeps them up to date:
+
+| Source | What it reads |
+|---|---|
+| `Source.folder(path)` | Every policy of a folder, each the file that says its `name:`. |
+| `Source.kmip(connection, names)` | The *Opaque Objects* of a KMS whose *Name* is each of `names`. |
+| `Source.central(connection)` | What a central server gives the program, by the Common Name of its certificate, and each version it pushes. |
+
+`Store(source, ...)` takes how as keywords: `every` (a thread of the
+store's own; without it, the program calls `refresh()`), `floor`,
+`signed_by`, `reconnect=(shortest, longest)`, `remember_serials`,
+`when_unavailable` (`Unavailable.KEEP_LAST` or `REFUSE`). A `Connection` is
+the store's own, apart from the program's clients: `host`, and as keywords
+`certificate_file`, `key_file`, `port`, `ca_file`, `version`, `profile`,
+`timeout`.
+
+A folder, changed while the program runs
+([`store.py`](../../bindings/python-agility/examples/store.py)):
+
+<!-- python-example: bindings/python-agility/examples/store.py#store -->
+```python
+# 1. A store of the folder, and a guard that applies every policy in it.
+#    Without every=..., no thread of its own: the program calls refresh.
+#    The first guard reads every policy, and fails if one is invalid.
+with Store(Source.folder(folder)) as store:
+    store.on_change(told)
+    with store.guard(Mode.ENFORCE) as guard, Client(options(guard.hook)) as client:
+```
+
+<!-- python-example: bindings/python-agility/examples/store.py#told -->
+```python
+def told(change: Change) -> None:
+    """What the store tells: on the thread that read the policy."""
+    if change.kind == ChangeKind.APPLIED:
+        print(f"the store put a new version of {change.policy} in force")
+    else:
+        print(f"the store says of {change.policy}: {change.message}")
+```
+
+The listener of `on_change` is called on the thread that read the policy:
+the store's, the program's (`refresh`, the first `guard`), or the
+connection to a central server, maybe two at once. It must not close the
+store. Closing the store stops its thread; its guards keep the policies
+they have.
+
+## A central server
+
+The [central server](../agility/central-server.md) serves the policies of
+its folder to the programs `clients.yaml` names, and pushes each new
+version. `CentralServer(folder, certificate_file, key_file, ca_file, ...)`
+takes as keywords `address`, `every`, `ping_every`, `signed_by`, `clients`,
+`state`, `handshakes`, `handshake_timeout` and `max_connections`, and fails
+if the folder or `clients.yaml` cannot be published. It has `address`,
+`port`, `refresh()` (the names of the policies with a new version) and
+`status()` (its `status.json`, as a `dict`). `validate`, `deprecate` and
+`restore` are its commands.
+
+A central server and a program of the same process that listens to it
+([`central.py`](../../bindings/python-agility/examples/central.py)):
+
+<!-- python-example: bindings/python-agility/examples/central.py#server -->
+```python
+# 1. The central server: its certificate, the authority the programs'
+#    certificates are signed by, and its folder. Port 0 is any free port.
+with (
+    CentralServer(
+        folder,
+        required("CENTRAL_CERT"),
+        required("CENTRAL_KEY"),
+        required("KMIP_CA"),
+        address="127.0.0.1:0",
+    ) as central,
+    # 2. The program: a store of the central server, which reads each
+    #    policy from it and listens to what it pushes, on a connection of
+    #    its own.
+    Store(
+        Source.central(
+            Connection(
+                "localhost",
+                port=central.port,
+                ca_file=required("KMIP_CA"),
+                certificate_file=required("KMIP_CERT"),
+                key_file=required("KMIP_KEY"),
+            )
+        )
+    ) as store,
+    store.guard(Mode.ENFORCE) as guard,
+    Client(options(guard.hook)) as client,
+):
+    print(f"the central server listens on {central.address}")
+```
+
+A new version, pushed:
+
+<!-- python-example: bindings/python-agility/examples/central.py#push -->
+```python
+# 3. Whoever administers the policies writes a new version, which
+#    also refuses ChaCha20, in the server's folder. The server reads
+#    it within a second and pushes it; here it is asked to now.
+path = folder / "payments.yaml"
+following = (
+    path.read_text()
+    .replace("serial: 1", "serial: 2")
+    .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]")
+)
+temporary = folder / ".payments.yaml.new"
+temporary.write_text(following)
+temporary.replace(path)
+print(f"the server pushed {len(central.refresh())} new version(s)")
+# The program takes it as it arrives; a refresh makes sure it has.
+store.refresh()
+```
+
+## Running the examples
+
+From the root of the repository, after building as above, against any KMS
+named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
+`KMIP_CERT`, `KMIP_KEY`):
+
+```sh
+python bindings/python-agility/examples/policy.py docs/agility/samples/payments.yaml
+```
+
+`central.py` also needs `CENTRAL_CERT` and `CENTRAL_KEY`, the central
+server's certificate for `localhost` and its key, signed by the authority of
+`KMIP_CA`, and the server's folder as its argument.

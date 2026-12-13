@@ -233,7 +233,7 @@ version before publishing it, and accepts none over the network.
 | Rust | Policies, recipes, rules, the guard, the store, signed policies and the central server: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
-| Python | Being built, on the C ABI | |
+| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
 | Go | Being built, on the C ABI | |
 
 The engine is written once, in Rust; the other languages will reach it
@@ -244,7 +244,7 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **The packages of Python and Go**, on the C library.
+- **The package of Go**, on the C library.
 - **Capabilities**, **keys by name, rotation and inventory**, and
   **migration**: re-encrypting data under new keys without the plaintext
   leaving the server where the server allows it.

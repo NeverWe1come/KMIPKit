@@ -1,0 +1,35 @@
+# kmipkit-agility for Python
+
+[Crypto-agility](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility.md)
+in Python: policies kept outside the program, applied to every request a
+client sends, keys made as their recipes say, and policies kept up to date
+from a folder, a KMS or a
+[central server](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/central-server.md).
+The distribution `kmipkit-agility`, the module `kmipkit_agility`.
+
+It is a package of its own, next to the core's
+([`kmipkit`](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python/README.md)),
+which a program that does not use crypto-agility does not need. It runs on
+the C library of crypto-agility, `kmipkit_agility_c`
+([`crates/kmipkit-agility-ffi`](https://github.com/NeverWe1come/KMIPKit/blob/main/crates/kmipkit-agility-ffi/README.md)),
+through `ctypes`, as `kmipkit` runs on `kmipkit_c`; the environment
+variable `KMIPKIT_AGILITY_LIBRARY` names its file.
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+pip install -e bindings/python -e bindings/python-agility
+export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
+export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
+```
+
+The guide:
+[Crypto-agility in Python](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python/agility.md).
+The examples, in [`examples/`](https://github.com/NeverWe1come/KMIPKit/tree/main/bindings/python-agility/examples):
+`policy.py` (a policy, keys by recipe), `store.py` (a store of a folder,
+changed while the program runs) and `central.py` (a central server, and a
+program that listens to it). The tests run the package and the examples
+against the fake server of the core's tests, and check that the guide
+shows what the package has. Changes:
+[CHANGELOG.md](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).
+
+Not released yet: it comes from the repository.
