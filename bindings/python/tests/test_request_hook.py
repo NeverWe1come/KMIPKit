@@ -5,7 +5,9 @@ tests."""
 from __future__ import annotations
 
 import asyncio
+import gc
 import threading
+import weakref
 
 import pytest
 
@@ -166,5 +168,30 @@ def test_the_asynchronous_pool_asks_it_too(servers: Servers) -> None:
                 await pool.destroy(key)
         with Client(options(servers)) as client:
             client.destroy(key)
+
+    asyncio.run(run())
+
+
+def test_a_hook_of_a_pool_cannot_close_it_and_does_not_keep_it(servers: Servers) -> None:
+    async def run() -> None:
+        box: dict[str, AsyncPool] = {}
+
+        def closing(message: Item) -> Verdict:
+            del message
+            # On the pool's own thread: it would wait for this very request.
+            box["pool"].close()
+            return Send()
+
+        pool = await AsyncPool.connect(options(servers, request_hook=closing), 1)
+        box["pool"] = pool
+        with pytest.raises(kmipkit.Refused, match="own thread"):
+            await pool.create_aes_key(256)
+        await pool.aclose()
+        # The hook refers to its pool, which still goes.
+        gone = weakref.ref(pool)
+        box.clear()
+        del pool
+        gc.collect()
+        assert gone() is None
 
     asyncio.run(run())
