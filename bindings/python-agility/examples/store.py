@@ -1,11 +1,10 @@
 """Policies kept in a folder, changed while the program runs: a store reads
 them and puts each new version in force in its guard. A stricter version
 refuses ChaCha20 from then on; a version with a mistake is reported, and
-the previous one stays. The policy is docs/agility/samples/payments.yaml
-(or the file given as the first argument), copied to a folder of the
-example's own.
+the previous one stays. The policy is docs/agility/samples/payments.yaml,
+copied to a folder of the example's own.
 
-    python store.py [policy.yaml]
+    python store.py
 """
 
 from __future__ import annotations
@@ -77,9 +76,11 @@ def run(folder: Path, first: str) -> int:
             return 0
 
 
+SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples" / "payments.yaml"
+
+
 def main() -> int:
-    path = sys.argv[1] if len(sys.argv) > 1 else "docs/agility/samples/payments.yaml"
-    first = Path(path).read_text()
+    first = SAMPLE.read_text()
     # The folder the policies are kept in; a real program is given one.
     with tempfile.TemporaryDirectory(prefix="kmipkit-example-policies") as folder:
         write(Path(folder), first)

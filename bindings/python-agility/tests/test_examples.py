@@ -5,10 +5,8 @@ the C and Java examples print."""
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 from .conftest import ROOT, Server
 
@@ -60,12 +58,8 @@ def test_the_store(server: Server) -> None:
     assert lines[5].startswith("made ")
 
 
-def test_the_central_server(server: Server, tmp_path: Path) -> None:
-    shutil.copy(ROOT / "docs" / "agility" / "samples" / "payments.yaml", tmp_path)
-    (tmp_path / "clients.yaml").write_text(
-        'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n'
-    )
-    lines = run(server, "central.py", str(tmp_path))
+def test_the_central_server(server: Server) -> None:
+    lines = run(server, "central.py")
     assert lines[0].startswith("the central server listens on 127.0.0.1:"), lines
     assert lines[1].startswith("made ") and lines[1].endswith(" as the recipe says")
     assert lines[2] == "the server pushed 1 new version(s)"

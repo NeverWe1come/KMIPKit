@@ -3,20 +3,23 @@ server reads the policies from its folder and pushes each new version to
 the program, which puts it in force; the keys are still made on the KMS, as
 the policy says.
 
-The folder is the first argument: the server's own, with the policy
-payments.yaml and its clients.yaml. Besides the variables of every example
+The server's folder is a new one, with the sample policy payments.yaml
+and a clients.yaml that gives it to every program; a real server is given
+a folder of its own. Besides the variables of every example
 (KMIP_HOST, KMIP_CA, KMIP_CERT, KMIP_KEY...), for the KMS: CENTRAL_CERT and
 CENTRAL_KEY, the central server's certificate for localhost and its key,
 signed by the authority of KMIP_CA, which also signed the program's
 certificate (KMIP_CERT).
 
-    python central.py <the server's folder>
+    python central.py
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from _common import options, required, retire, symmetric_key, unique_name
@@ -25,12 +28,20 @@ from kmipkit.constants import CryptographicAlgorithm
 
 from kmipkit_agility import CentralServer, Connection, Mode, Source, Store
 
+SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples" / "payments.yaml"
+
 
 def main() -> int:
-    if len(sys.argv) < 2:
-        print("usage: central.py <the server's folder>", file=sys.stderr)
-        return 2
-    folder = Path(sys.argv[1])
+    with tempfile.TemporaryDirectory(prefix="kmipkit-example-central") as made:
+        folder = Path(made)
+        shutil.copy(SAMPLE, folder)
+        (folder / "clients.yaml").write_text(
+            'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n'
+        )
+        return run(folder)
+
+
+def run(folder: Path) -> int:
     # [server]
     # 1. The central server: its certificate, the authority the programs'
     #    certificates are signed by, and its folder. Port 0 is any free port.
