@@ -41,6 +41,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   handshake (`Incoming`: `peer_addr`, then `handshake`), so a program can
   make each handshake on a thread of its own.
   `ListenerConfig::handshake_timeout` bounds the whole handshake.
+- `ListenerConfig::verifies_clients` says whether the listener asks for
+  the clients' certificates (false after `insecure_accept_anyone`).
 
 ### Changed
 

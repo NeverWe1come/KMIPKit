@@ -470,3 +470,53 @@ fn a_store_dropped_by_its_own_listener_ends_quietly() {
     done.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(held.lock().unwrap().is_none());
 }
+
+#[test]
+fn a_store_told_to_refuse_refuses_while_one_policy_of_a_folder_cannot_be_had() {
+    let folder = folder("refuse-one");
+    write(&folder, "a", &common::policy("a", "DES", "AES"));
+    write(&folder, "b", &common::policy("b", "RC4", "AES"));
+    let store = Store::builder(Source::folder(&folder))
+        .when_unavailable(WhenUnavailable::Refuse)
+        .build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let aes = |guard: &Guard| refused(guard, CryptographicAlgorithm::Aes);
+    assert!(!aes(&guard));
+
+    // Its file gone.
+    std::fs::remove_file(folder.join("a.yaml")).unwrap();
+    let changes = kinds(&store);
+    assert!(changes.contains(&ChangeKind::Unavailable), "{changes:?}");
+    assert!(aes(&guard));
+    write(&folder, "a", &common::policy("a", "DES", "AES"));
+    store.refresh();
+    assert!(!aes(&guard));
+
+    // Two files of its name.
+    write(&folder, "a2", &common::policy("a", "DES", "AES"));
+    store.refresh();
+    assert!(aes(&guard));
+    std::fs::remove_file(folder.join("a2.yaml")).unwrap();
+    store.refresh();
+    assert!(!aes(&guard));
+
+    // A file that cannot be read in its place, and none of the others: no
+    // policy read, so the refusal is not lifted by it.
+    std::fs::remove_file(folder.join("a.yaml")).unwrap();
+    std::fs::remove_file(folder.join("b.yaml")).unwrap();
+    store.refresh();
+    assert!(aes(&guard));
+    write(&folder, "a", ":::");
+    store.refresh();
+    assert!(aes(&guard));
+}
+
+#[test]
+fn a_kms_source_names_its_policies() {
+    let connect = || -> Result<Client, kmipkit::Error> { unreachable!("nothing is read") };
+    let error = Store::builder(Source::kmip(connect, Vec::<String>::new()))
+        .build()
+        .guard(Mode::Enforce)
+        .unwrap_err();
+    assert!(error.to_string().contains("names no policy"), "{error}");
+}

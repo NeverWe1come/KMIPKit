@@ -451,3 +451,81 @@ fn remembered_serials_keep_an_older_version_out_after_a_restart() {
         "{error}"
     );
 }
+
+#[test]
+fn the_same_text_with_its_signature_taken_away_or_forged_is_invalid() {
+    let (signing, trusted) = keys();
+    let folder = folder("stripped");
+    let signed = signing.sign(POLICY).unwrap();
+    write(&folder, "payments", &signed);
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let _guard = store.guard(Mode::Enforce).unwrap();
+    let (body, _) = signed.rsplit_once(SIGNATURE_PREFIX).unwrap();
+    for tampered in [body.to_string(), format!("{body}{SIGNATURE_PREFIX}AAAA\n")] {
+        write(&folder, "payments", &tampered);
+        let changes = store.refresh();
+        assert_eq!(changes[0].kind, ChangeKind::Invalid, "{tampered}");
+    }
+    // The fingerprint in force is still the signed file's.
+    write(&folder, "payments", &signed);
+    assert!(store.refresh().is_empty());
+}
+
+#[test]
+fn a_remembered_policy_gone_at_a_restart_is_unavailable_unless_deprecated() {
+    let (signing, trusted) = keys();
+    let folder = folder("serials-gone");
+    let serials = folder.join("serials").join("kmipkit-serials.json");
+    std::fs::create_dir_all(serials.parent().unwrap()).unwrap();
+    let store = || {
+        Store::builder(Source::folder(&folder))
+            .signed_by(trusted.clone())
+            .remember_serials(&serials)
+            .build()
+    };
+    let other = signing
+        .sign(&common::policy("other", "RC4", "AES"))
+        .unwrap();
+    write(&folder, "other", &other);
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
+    store().guard(Mode::Enforce).unwrap();
+
+    // Gone while the program was stopped: not silently dropped.
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    let error = store().guard(Mode::Enforce).unwrap_err();
+    assert!(
+        matches!(&error, StoreError::Unavailable(why) if why.contains("not given: payments")),
+        "{error}"
+    );
+
+    // A signed deprecation, taken, lets it go.
+    let deprecated = signing
+        .sign(&POLICY.replace(
+            "name: payments\n",
+            "name: payments\nserial: 3\ndeprecated: true\n",
+        ))
+        .unwrap();
+    write(&folder, "payments", &deprecated);
+    store().guard(Mode::Enforce).unwrap();
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    store().guard(Mode::Enforce).unwrap();
+}
+
+#[test]
+fn an_rsa_pss_key_bound_to_another_digest_is_taken() {
+    // Made by `openssl genpkey -algorithm RSA-PSS -pkeyopt
+    // rsa_pss_keygen_md:sha384 -pkeyopt rsa_pss_keygen_mgf1_md:sha384`.
+    TrustedKey::from_pem(&fixture("rsa-pss-sha384.pub")).unwrap();
+}
+
+#[test]
+fn an_encrypted_signing_key_is_refused_without_asking_for_its_password() {
+    let key = PKey::generate_ed25519().unwrap();
+    let pem = key
+        .private_key_to_pem_pkcs8_passphrase(openssl::symm::Cipher::aes_256_cbc(), b"secret")
+        .unwrap();
+    let error = SigningKey::from_pem(&pem).unwrap_err();
+    assert!(error.to_string().contains("encrypted"), "{error}");
+}

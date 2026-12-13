@@ -84,9 +84,16 @@ impl TrustedKey {
             .map_err(|error| SignatureError(format!("not a public key in PEM: {error}")))?;
         // A key that cannot verify (X25519, ML-KEM) would refuse every
         // policy: said now, not at the first one.
-        verifier(&key, digest(default_digest(key.id()))?).map_err(|error| {
-            SignatureError(format!("this key does not verify signatures: {error}"))
-        })?;
+        verifier(&key, digest(default_digest(key.id()))?)
+            .or_else(|error| match key.id() {
+                // An RSA-PSS key may be restricted to another digest
+                // (SHA-384): it then verifies with the one it names.
+                Id::RSA_PSS => verifier(&key, None),
+                _ => Err(error),
+            })
+            .map_err(|error| {
+                SignatureError(format!("this key does not verify signatures: {error}"))
+            })?;
         Ok(TrustedKey(key))
     }
 
@@ -113,10 +120,18 @@ impl std::fmt::Debug for SigningKey {
 }
 
 impl SigningKey {
-    /// The private key in `pem` (`-----BEGIN PRIVATE KEY-----`).
+    /// The private key in `pem` (`-----BEGIN PRIVATE KEY-----`), not
+    /// encrypted.
     pub fn from_pem(pem: &[u8]) -> Result<SigningKey, SignatureError> {
-        let key = PKey::private_key_from_pem(pem)
-            .map_err(|error| SignatureError(format!("not a private key in PEM: {error}")))?;
+        // A password asked for is refused: OpenSSL would otherwise ask
+        // for it on the terminal, and wait.
+        let key =
+            PKey::private_key_from_pem_callback(pem, |_| Err(openssl::error::ErrorStack::get()))
+                .map_err(|error| {
+                    SignatureError(format!(
+                        "not a private key in PEM, or an encrypted one: {error}"
+                    ))
+                })?;
         Ok(SigningKey(key))
     }
 
