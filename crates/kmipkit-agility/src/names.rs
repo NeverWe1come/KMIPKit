@@ -49,9 +49,11 @@ pub enum Scalar {
     Boolean,
 }
 
-/// The type of the value of `tag`, if it is an attribute `kmipkit` reads:
-/// the first type it reads it with, in some version. `None` for a field
-/// that is not an attribute (or is a structure in every version).
+/// The type of the value of `tag`, if it is an attribute `kmipkit` reads,
+/// or a field it reads alone inside one (*Tag Length*, in *Cryptographic
+/// Parameters*): the first type it reads it with, in some version. `None`
+/// for a field it cannot tell the type of (one that is a structure in every
+/// version, or that its structure does not take alone).
 pub fn scalar(tag: Tag) -> Option<Scalar> {
     let candidates = [
         (Value::Integer(0), Scalar::Number),
@@ -63,16 +65,26 @@ pub fn scalar(tag: Tag) -> Option<Scalar> {
     ];
     for (value, scalar) in candidates {
         let item = Ttlv::new(tag, value);
-        let read = [Version::V2_1, Version::V3_0, Version::V2_0]
-            .iter()
-            .any(|version| {
-                matches!(Attribute::decode(&item, *version), Ok(attribute) if !matches!(attribute, Attribute::Other(_)))
-            });
-        if read {
+        // A structure fails on a field it does not have, or of another type.
+        let inside = || {
+            Tag::ENTRIES
+                .iter()
+                .any(|entry| reads(&Ttlv::structure(entry.item, vec![item.clone()])))
+        };
+        if reads(&item) || inside() {
             return Some(scalar);
         }
     }
     None
+}
+
+/// Whether `item` is an attribute `kmipkit` reads, in some version.
+fn reads(item: &Ttlv) -> bool {
+    [Version::V2_1, Version::V3_0, Version::V2_0]
+        .iter()
+        .any(|version| {
+            matches!(Attribute::decode(item, *version), Ok(attribute) if !matches!(attribute, Attribute::Other(_)))
+        })
 }
 
 /// The tag the specification calls `name`.
@@ -129,9 +141,21 @@ pub fn show(tag: Tag, value: &Value) -> String {
         (_, Value::Interval(number)) => number.to_string(),
         (_, Value::DateTime(number)) => number.to_string(),
         (_, Value::Boolean(flag)) => flag.to_string(),
-        (_, Value::TextString(text)) => text.clone(),
         (_, Value::Structure(_)) => "a structure".to_string(),
-        _ => "a value".to_string(),
+        (_, value) => text(value).map_or_else(|| "a value".to_string(), str::to_string),
+    }
+}
+
+/// The text of a value written as text: a Text String, or one of the
+/// Identifier, Reference and Name Reference of KMIP 3.0, in which 3.0
+/// writes the *Unique Identifier* and the links that 2.x write as text.
+pub fn text(value: &Value) -> Option<&str> {
+    match value {
+        Value::TextString(text)
+        | Value::Identifier(text)
+        | Value::Reference(text)
+        | Value::NameReference(text) => Some(text),
+        _ => None,
     }
 }
 
@@ -180,12 +204,7 @@ pub fn attribute_item(tag: Tag, texts: &[String]) -> Result<Ttlv, String> {
     };
     for value in candidates {
         let item = Ttlv::new(tag, value);
-        let read = [Version::V2_1, Version::V3_0, Version::V2_0]
-            .iter()
-            .any(|version| {
-                matches!(Attribute::decode(&item, *version), Ok(attribute) if !matches!(attribute, Attribute::Other(_)))
-            });
-        if read {
+        if reads(&item) {
             return Ok(item);
         }
     }
@@ -281,6 +300,11 @@ mod tests {
             Ok(Value::TextString("payments".into()))
         );
         assert!(item(Tag::CryptographicLength, "long").is_err());
+        // KMIP 3.0 writes an identifier in a type of its own: still a text.
+        assert_eq!(
+            show(Tag::UniqueIdentifier, &Value::Identifier("key-1".into())),
+            "key-1"
+        );
         assert!(item(Tag::Operation, "Create").is_err());
     }
 

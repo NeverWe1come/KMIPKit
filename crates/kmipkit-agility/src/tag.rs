@@ -134,50 +134,90 @@ fn is_mark_text(text: &str) -> bool {
         && mark.len() == 1 + usize::from(mark.contains_key("recipe"))
 }
 
+/// The tag of the attribute the mark of `tag` is written in.
+fn tag_of(tag: PolicyTag) -> Option<Tag> {
+    match tag {
+        PolicyTag::ApplicationSpecificInformation => Some(Tag::ApplicationSpecificInformation),
+        PolicyTag::VendorAttribute => Some(Tag::Attribute),
+        PolicyTag::Description => Some(Tag::Description),
+        PolicyTag::Off => None,
+    }
+}
+
 /// Whether `attributes` have the place `tag` writes in taken: a mark of
 /// that kind already (the program's, or `create_key`'s), or, for
-/// *Description*, any.
+/// *Description*, which an object has one of, any.
 pub(crate) fn taken(tag: PolicyTag, attributes: &[Ttlv]) -> bool {
-    attributes.iter().any(|item| match tag {
-        PolicyTag::Description => item.tag.known() == Some(Tag::Description),
-        PolicyTag::ApplicationSpecificInformation => {
-            item.tag.known() == Some(Tag::ApplicationSpecificInformation) && is_mark(item)
-        }
-        _ => item.tag.known() != Some(Tag::ApplicationSpecificInformation) && is_mark(item),
+    attributes.iter().any(|item| {
+        item.tag.known() == tag_of(tag) && (tag == PolicyTag::Description || is_mark(item))
     })
+}
+
+/// Whether `attributes` have an attribute of the program's own where `tag`
+/// writes (an *Application Specific Information* of another namespace, a
+/// *Vendor Attribute* of another name): the request hook may only add
+/// fields of tags the program did not write.
+fn own(tag: PolicyTag, attributes: &[Ttlv]) -> bool {
+    attributes
+        .iter()
+        .any(|item| item.tag.known() == tag_of(tag) && !is_mark(item))
 }
 
 /// Adds the mark `text` to each item of `message` that makes an object and
 /// has attributes (*Attributes*, or the *Common Attributes* of a key
-/// pair), unless its place is taken. Whether anything was added.
-pub(crate) fn mark(message: &mut RequestMessage, tag: PolicyTag, text: &str) -> bool {
+/// pair), unless its place is taken. Whether anything was added, and, if
+/// an item was not marked because the program wrote the attribute itself,
+/// its name.
+pub(crate) fn mark(
+    message: &mut RequestMessage,
+    tag: PolicyTag,
+    text: &str,
+) -> (bool, Option<&'static str>) {
     let version: Version = message.header.version;
     let Some(added) = attribute(tag, text.to_string()).and_then(|mark| mark.encode(version).ok())
     else {
-        return false;
+        return (false, None);
     };
     let mut any = false;
+    let mut not_marked = None;
     for item in &mut message.batch_items {
         if !crate::engine::makes_object(item.operation.known()) {
             continue;
         }
-        // Taken in any list of attributes of the item: a key of a pair
-        // with the program's own mark would have two otherwise.
-        let taken_here = item.payload.iter().any(|list| {
-            matches!(
-                list.tag.known(),
-                Some(
-                    Tag::Attributes
-                        | Tag::CommonAttributes
-                        | Tag::PrivateKeyAttributes
-                        | Tag::PublicKeyAttributes
-                )
-            ) && matches!(&list.value, Value::Structure(items) if taken(tag, items))
-        });
-        if !taken_here && let Some(attributes) = crate::engine::attributes(&mut item.payload) {
+        // In any list of attributes of the item: a key of a pair with the
+        // program's own mark would have two otherwise.
+        let lists = || {
+            item.payload
+                .iter()
+                .filter_map(|list| match (list.tag.known(), &list.value) {
+                    (
+                        Some(
+                            Tag::Attributes
+                            | Tag::CommonAttributes
+                            | Tag::PrivateKeyAttributes
+                            | Tag::PublicKeyAttributes,
+                        ),
+                        Value::Structure(items),
+                    ) => Some(items),
+                    _ => None,
+                })
+        };
+        if lists().any(|items| taken(tag, items)) {
+            continue;
+        }
+        if lists().any(|items| own(tag, items)) {
+            // A Description of the program's is `taken`: never here.
+            not_marked = Some(if tag == PolicyTag::VendorAttribute {
+                "Vendor Attribute"
+            } else {
+                "Application Specific Information"
+            });
+            continue;
+        }
+        if let Some(attributes) = crate::engine::attributes(&mut item.payload) {
             attributes.push(added.clone());
             any = true;
         }
     }
-    any
+    (any, not_marked)
 }

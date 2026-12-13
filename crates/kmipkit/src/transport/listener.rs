@@ -186,6 +186,13 @@ impl ListenerConfig {
         self
     }
 
+    /// Whether a client must show a certificate the authorities sign: true
+    /// unless [`insecure_accept_anyone`](ListenerConfig::insecure_accept_anyone)
+    /// was called.
+    pub fn verifies_clients(&self) -> bool {
+        self.verify
+    }
+
     /// Expects messages in `encoding` instead of TTLV, straight over TLS.
     pub fn encoding(mut self, encoding: Encoding) -> ListenerConfig {
         self.framing = Framing::Tls(encoding);

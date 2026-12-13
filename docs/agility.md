@@ -102,6 +102,14 @@ so its text is not that of an object made through the hook.
   namespace already, in any of its lists of attributes, keeps it. A
   *Description* is a mark only if it is exactly the JSON object above. Rules do not see the mark: a rule on
   *Application Specific Information* applies to the program's only.
+- **Not marked when the program wrote the attribute.** A request that
+  makes an object with an *Application Specific Information* of the
+  program's own (another namespace), or, with the mark in a *Vendor
+  Attribute*, a vendor attribute of its own, is sent unmarked: a request
+  hook may add fields, never a second one of a field the program wrote,
+  and KMIPKit refuses a hook that does. It is neither refused nor
+  changed, and the guard reports a finding of kind `NotMarked` that says
+  why.
 - **Elsewhere, or off.** For a server that refuses the attribute, the mark
   can go in a *Vendor Attribute* (`kmipkit`, `agility-policy`), in the
   *Description* (only if the request has none), or nowhere. The creation
@@ -109,7 +117,7 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there, or whose policy adds one with `fill`, gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Where policies are kept: the store
@@ -131,13 +139,15 @@ gives the program, all applied at once
 - **Deprecated**: a version that says `deprecated: true` takes the policy
   out of the set: its rules no longer apply and its recipes are gone. The
   store keeps its name and serial, so an older version cannot bring it
-  back if it is signed. A later version without the mark restores it.
+  back if it is signed. A later version without the mark restores it. A
+  deprecated policy given to a guard by hand is not applied either.
 - **Taken away**: a policy a central server no longer gives the program is
   no longer applied. With signatures, only a signed deprecation takes one
-  away: the store keeps it and reports it. From a folder, a file removed,
-  a folder emptied, or a file that cannot be read takes nothing away: it
-  is reported, and the version in force stays. To take a policy away,
-  deprecate it.
+  away: the store keeps it and reports it, and, if it remembers its
+  serials, a restart does not drop it either. From a folder, a file
+  removed, a folder emptied, or a file that cannot be read takes nothing
+  away: it is reported, and the version in force stays. To take a policy
+  away, deprecate it.
 
 Where a store reads its set:
 
@@ -150,7 +160,8 @@ Where a store reads its set:
 A policy is named by the `name:` inside it. In a folder the file may be
 called anything; two files that say the same name are an error, and
 neither is read. On a KMIP server the object named `payments` holds
-`name: payments`, or it is invalid.
+`name: payments`, or it is invalid; the program names at least one
+policy, or a KMS's every *Opaque Object* would be read.
 
 - **Refreshing.** Given an interval, the store refreshes on a thread of its
   own; without one, the program calls *refresh* when it wants. Each refresh
@@ -159,8 +170,9 @@ neither is read. On a KMIP server the object named `payments` holds
   a refresh is one *Locate* (of an *Opaque Object* by name) and one *Get
   Attributes* per policy, and a *Get* when the fingerprint changed (or
   every time, on a server that keeps neither *Digest* nor *Last Change
-  Date*). A new fingerprint with the same text, as when the server changed
-  an attribute, is not a new version.
+  Date*; a *Digest* without its value counts as none). A new fingerprint
+  with the same text, as when the server changed an attribute, is not a
+  new version; with signatures, only if its signature is good too.
 - **A new version is checked whole** before it is put in force. An invalid
   one is reported once, and the previous one stays.
 - **A local floor**, a policy of the program's own, is put under every
@@ -175,9 +187,10 @@ neither is read. On a KMIP server the object named `payments` holds
   policy's last line ([its format](agility/policy-format.md#signed-policies)).
   Trusting two keys at once lets the signing key be changed.
 - **When the policies cannot be had** (the folder or the server cannot be
-  read, the folder holds none, or two objects have one name), the store
-  keeps the last valid ones in force, by default, or refuses every request
-  until they are back. Either way it is reported, when it starts and when it ends: never "no
+  read, the folder holds none, or two objects have one name; from a
+  folder, also a policy whose file is gone or cannot be read, or that two
+  files say), the store keeps the last valid ones in force, by default, or
+  refuses every request until they are back. Either way it is reported, when it starts and when it ends: never "no
   policy" silently.
 - **What it does is reported** in the log, under the same target, and given
   to a function of the program's: a version applied, a version invalid, a

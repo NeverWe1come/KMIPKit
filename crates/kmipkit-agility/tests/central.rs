@@ -616,3 +616,182 @@ fn what_is_not_a_file_is_left_out() {
     assert_eq!(server.policies().len(), 1);
     assert!(server.refresh().is_empty());
 }
+
+#[test]
+fn a_listener_that_accepts_anyone_is_refused() {
+    let certificates = Certificates::new();
+    let folder = folder("anyone");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let listener = kmipkit::transport::listener::ListenerConfig::new()
+        .identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+        .insecure_accept_anyone();
+    let error = CentralServer::builder(&folder, listener)
+        .address("127.0.0.1:0")
+        .start()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("insecure_accept_anyone"),
+        "{error}"
+    );
+}
+
+/// Sends `message` on `transport`, each item numbered, and reads the
+/// answer.
+fn exchange(
+    transport: &mut kmipkit::transport::tls::TlsTransport,
+    message: &kmipkit::protocol::message::RequestMessage,
+) -> kmipkit::protocol::message::ResponseMessage {
+    use kmipkit::transport::Transport;
+    let mut message = message.clone();
+    for (number, item) in message.batch_items.iter_mut().enumerate() {
+        item.unique_batch_item_id = Some(vec![u8::try_from(number).unwrap()]);
+    }
+    let bytes = kmipkit::ttlv::encode(&message.encode().unwrap()).unwrap();
+    let answer = transport.exchange(&bytes).unwrap();
+    kmipkit::protocol::message::ResponseMessage::decode(&kmipkit::ttlv::decode(&answer).unwrap())
+        .unwrap()
+}
+
+#[test]
+fn batches_are_answered_as_kmip_says() {
+    use kmipkit::Version;
+    use kmipkit::protocol::Identifier;
+    use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
+    use kmipkit::protocol::operations::Payload;
+    use kmipkit::spec::{EndpointRole, Operation, ResultReason, ResultStatus};
+    let certificates = Certificates::new();
+    let folder = folder("as-kmip-says");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let mut client = client_of(&certificates, &server);
+    let mut transport = kmipkit::transport::tls::TlsTransport::connect(
+        "localhost",
+        server.local_addr().port(),
+        &certificates.config(),
+    )
+    .unwrap();
+    let item =
+        |operation, payload: Vec<kmipkit::ttlv::Ttlv>| RequestBatchItem::new(operation, payload);
+    let locate = |client: &mut Client, name: &str, offset: Option<i32>| {
+        let mut call = client.locate().name(name);
+        if let Some(offset) = offset {
+            call = call.offset_items(offset);
+        }
+        item(
+            Operation::Locate,
+            call.into_request().encode(Version::V2_1).unwrap(),
+        )
+    };
+    let get = item(
+        Operation::Get,
+        client
+            .get(Identifier::placeholder())
+            .into_request()
+            .encode(Version::V2_1)
+            .unwrap(),
+    );
+    let failed = |response: &kmipkit::protocol::message::ResponseMessage, index: usize| {
+        let item = &response.batch_items[index];
+        assert_eq!(
+            item.result_status.known(),
+            Some(ResultStatus::OperationFailed)
+        );
+        item.result_reason
+            .as_ref()
+            .and_then(|reason| reason.known())
+    };
+
+    // A Locate that finds nothing empties the ID Placeholder.
+    let mut message = RequestMessage::new(
+        Version::V2_1,
+        vec![
+            locate(&mut client, "payments", None),
+            locate(&mut client, "missing", None),
+            get.clone(),
+        ],
+    );
+    message.header.client_correlation_value = Some("corr-1".into());
+    let response = exchange(&mut transport, &message);
+    assert_eq!(failed(&response, 2), Some(ResultReason::ItemNotFound));
+    // The Client Correlation Value comes back.
+    assert_eq!(
+        response.header.client_correlation_value.as_deref(),
+        Some("corr-1")
+    );
+    // So does one that returns nothing, past an offset.
+    let message = RequestMessage::new(
+        Version::V2_1,
+        vec![locate(&mut client, "payments", Some(1)), get],
+    );
+    let response = exchange(&mut transport, &message);
+    assert_eq!(failed(&response, 1), Some(ResultReason::ItemNotFound));
+    let message = RequestMessage::new(
+        Version::V2_1,
+        vec![locate(&mut client, "payments", Some(-1))],
+    );
+    let response = exchange(&mut transport, &message);
+    assert_eq!(failed(&response, 0), Some(ResultReason::InvalidField));
+
+    // Server then Client: the roles stay; the connection still answers.
+    let role = |client: &mut Client, role| {
+        item(
+            Operation::SetEndpointRole,
+            client
+                .set_endpoint_role(role)
+                .into_request()
+                .encode(Version::V2_1)
+                .unwrap(),
+        )
+    };
+    let message = RequestMessage::new(
+        Version::V2_1,
+        vec![
+            role(&mut client, EndpointRole::Server),
+            role(&mut client, EndpointRole::Client),
+        ],
+    );
+    exchange(&mut transport, &message);
+    let message = RequestMessage::new(Version::V2_1, vec![locate(&mut client, "payments", None)]);
+    let response = exchange(&mut transport, &message);
+    assert_eq!(
+        response.batch_items[0].result_status.known(),
+        Some(ResultStatus::Success)
+    );
+}
+
+#[test]
+fn a_policy_withdrawn_before_the_store_listens_is_withdrawn() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let certificates = Certificates::new();
+    let folder = folder("withdrawn-early");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "billing", &policy("billing", "RC4", "AES"));
+    let server = server(&certificates, &folder);
+    // The second connection, the one the store listens on, waits for `go`.
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let calls = AtomicUsize::new(0);
+    let (port, config) = (server.local_addr().port(), certificates.config());
+    let store = Store::builder(Source::central(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            let _ = wait.lock().unwrap().recv();
+        }
+        Client::builder("localhost")
+            .port(port)
+            .tls(config.clone())
+            .connect()
+    }))
+    .build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    assert_eq!(guard.policies().len(), 2);
+    // Withdrawn between the first read and the listening: no one to tell.
+    everyone(&folder, &["payments"]);
+    server.refresh();
+    go.send(()).unwrap();
+    eventually("withdrawn", || (guard.policies().len() == 1).then_some(()));
+}

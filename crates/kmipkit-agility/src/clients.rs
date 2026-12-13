@@ -77,7 +77,7 @@ impl Clients {
     }
 
     /// The policies of the program whose certificate has the Common Name
-    /// `cn` (`None`: it has none, and only `"*"` matches it); `None` if no
+    /// `cn` (`None`: it has none, and no line matches it); `None` if no
     /// line matches.
     pub(crate) fn policies_of(&self, cn: Option<&str>) -> Option<&[String]> {
         self.line_of(cn)
@@ -89,10 +89,12 @@ impl Clients {
     pub(crate) fn line_of(&self, cn: Option<&str>) -> Option<usize> {
         self.lines
             .iter()
+            // No Common Name is no one's: not even `*` matches it.
             .position(|line| {
-                line.patterns.iter().any(|pattern| match cn {
-                    Some(cn) => crate::names::glob(pattern, cn),
-                    None => pattern == "*",
+                cn.is_some_and(|cn| {
+                    line.patterns
+                        .iter()
+                        .any(|pattern| crate::names::glob(pattern, cn))
                 })
             })
             .map(|index| index + 1)
@@ -173,7 +175,8 @@ clients:
         );
         assert!(clients.policies_of(Some("quiet")).unwrap().is_empty());
         assert_eq!(clients.policies_of(Some("other")).unwrap(), ["base"]);
-        assert_eq!(clients.policies_of(None).unwrap(), ["base"]);
+        // No Common Name is no one's: not even `*` matches it.
+        assert!(clients.policies_of(None).is_none());
         assert_eq!(
             clients.names().into_iter().collect::<Vec<_>>(),
             ["base", "payments", "payments-pqc"]
