@@ -901,12 +901,13 @@ def options_to_c(
     options: Options,
     keep: _convert.Keep,
     wrap_trace: Callable[[Trace], Trace] | None = None,
+    wrap_hook: Callable[[RequestHook], RequestHook] | None = None,
 ) -> tuple[Any, Any]:
     """A `kmip_options` from `options`, and its trace and request hook
     functions, which are to be kept alive as long as what is made with them. Every value is checked
     against the type C gives it. `wrap_trace`, if given, is handed the
     trace of the options (when there is one) and gives the function C is to
-    call in its place."""
+    call in its place; `wrap_hook`, the same for the request hook."""
     if not isinstance(options, Options):
         raise TypeError(f"expected Options, not {type(options).__name__}")
     c = _ffi.kmip_options()
@@ -988,7 +989,10 @@ def options_to_c(
         given = wrap_trace(given)
     trace = _trace_function(given)
     c.trace = trace
-    hook = _request_hook_function(options.request_hook)
+    given_hook = options.request_hook
+    if given_hook is not None and wrap_hook is not None:
+        given_hook = wrap_hook(given_hook)
+    hook = _request_hook_function(given_hook)
     c.request_hook = hook
     return c, (trace, hook)
 

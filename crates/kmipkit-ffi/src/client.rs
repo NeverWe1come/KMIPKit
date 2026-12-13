@@ -691,7 +691,11 @@ pub unsafe extern "C" fn kmip_verdict_fill(
         let bytes = unsafe { (kmip_bytes { data: message, len }).read() }
             .map(Zeroizing::new)
             .ok_or_else(|| Failure::argument("message is required"))?;
-        let read = ttlv::decode(&bytes)
+        // The program's own message, however large: only the depth keeps
+        // its limit, which protects the stack.
+        let mut limits = ttlv::Limits::default();
+        limits.max_message_size = limits.max_message_size.max(bytes.len());
+        let read = ttlv::decode_with(&bytes, &limits)
             .map_err(|e| e.to_string())
             .and_then(|tree| RequestMessage::decode(&tree).map_err(|e| e.to_string()));
         match read {
