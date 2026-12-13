@@ -58,6 +58,7 @@
 //! program can leave it out, and only the server can enforce anything.
 //! Without this crate, KMIPKit sends exactly what it sends today.
 
+mod admin;
 mod central;
 mod channel;
 mod clients;
@@ -82,10 +83,12 @@ use kmipkit::spec::Operation;
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version};
 
+pub use admin::{deprecate, restore, validate};
 pub use central::{
-    Answer, CLIENTS_FILE, CentralBuilder, CentralServer, ClientReport, DEFAULT_EVERY,
+    Answer, CLIENTS_FILE, CentralBuilder, CentralServer, ClientReport, ClientStatus, DEFAULT_EVERY,
     DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES, DEFAULT_HANDSHAKES_PER_ADDRESS,
-    DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, Delivery, ENDED_KEPT, POLICY_DATA_TYPE,
+    DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, Delivery, ENDED_KEPT, POLICY_DATA_TYPE, PolicyState,
+    PolicyStatus, STATE_FOLDER, STATUS_FILE, Status,
 };
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
@@ -181,6 +184,9 @@ struct State {
     policy: Arc<Policy>,
     /// Each of them.
     members: Vec<Arc<Policy>>,
+    /// The policies of the store that are deprecated: no longer applied,
+    /// named when one of their recipes is asked for.
+    deprecated: Vec<Arc<Policy>>,
     mode: Mode,
     listener: Option<Listener>,
     /// Why the policy cannot be had, while requests are refused for it.
@@ -218,15 +224,21 @@ impl Guard {
 
     /// A guard of a policy shared with others, as a [`Store`] makes.
     pub(crate) fn with_shared_policy(policy: Arc<Policy>, mode: Mode) -> Guard {
-        Guard::with_set(vec![Arc::clone(&policy)], policy, mode)
+        Guard::with_set(vec![Arc::clone(&policy)], policy, Vec::new(), mode)
     }
 
     /// A guard of the set `members`, whose policies as one are `combined`.
-    pub(crate) fn with_set(members: Vec<Arc<Policy>>, combined: Arc<Policy>, mode: Mode) -> Guard {
+    pub(crate) fn with_set(
+        members: Vec<Arc<Policy>>,
+        combined: Arc<Policy>,
+        deprecated: Vec<Arc<Policy>>,
+        mode: Mode,
+    ) -> Guard {
         Guard {
             state: Arc::new(RwLock::new(State {
                 policy: combined,
                 members,
+                deprecated,
                 mode,
                 listener: None,
                 unavailable: None,
@@ -274,14 +286,20 @@ impl Guard {
     /// them again at its next change.
     pub fn set_policy(&self, policy: Policy) {
         let policy = Arc::new(policy);
-        self.set_set(vec![Arc::clone(&policy)], policy);
+        self.set_set(vec![Arc::clone(&policy)], policy, Vec::new());
     }
 
     /// Puts a set shared with other guards in force.
-    pub(crate) fn set_set(&self, members: Vec<Arc<Policy>>, combined: Arc<Policy>) {
+    pub(crate) fn set_set(
+        &self,
+        members: Vec<Arc<Policy>>,
+        combined: Arc<Policy>,
+        deprecated: Vec<Arc<Policy>>,
+    ) {
         let mut state = self.write();
         state.policy = combined;
         state.members = members;
+        state.deprecated = deprecated;
         state.unavailable = None;
     }
 
@@ -426,12 +444,24 @@ impl Guard {
 
     /// The request that makes a key by `recipe`, named `name`, in `version`.
     fn request(&self, recipe: &str, name: &str, version: Version) -> Result<Request, Error> {
-        let policy = Arc::clone(&self.read().policy);
+        let (policy, deprecated) = {
+            let state = self.read();
+            (Arc::clone(&state.policy), state.deprecated.clone())
+        };
         let recipe = policy.recipe(recipe).ok_or_else(|| {
-            Error::Refused(format!(
-                "no policy in force ({:?}) has a recipe {recipe:?}",
-                policy.name()
-            ))
+            match deprecated
+                .iter()
+                .find(|deprecated| deprecated.recipe(recipe).is_some())
+            {
+                Some(owner) => Error::Refused(format!(
+                    "the recipe {recipe:?} is of the policy {:?}, which is deprecated: it is no longer applied",
+                    owner.name()
+                )),
+                None => Error::Refused(format!(
+                    "no policy in force ({:?}) has a recipe {recipe:?}",
+                    policy.name()
+                )),
+            }
         })?;
         let attributes = |items: &[Ttlv]| -> Result<Vec<Attribute>, Error> {
             items.iter().map(|item| attribute(item, version)).collect()

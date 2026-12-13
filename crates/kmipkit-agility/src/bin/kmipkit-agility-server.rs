@@ -16,6 +16,18 @@ kmipkit-agility-server: a central server of policies over KMIP
 
 Usage:
   kmipkit-agility-server --folder <folder> --certificate <server.pem> --key <server.key> --ca <ca.pem> [options]
+  kmipkit-agility-server validate --folder <folder> [--clients <file>] [--trusted <public.pem>]... [--state <folder>]
+  kmipkit-agility-server deprecate <policy> --folder <folder> [--sign-with <private.pem>]
+  kmipkit-agility-server restore <policy> --folder <folder> [--sign-with <private.pem>]
+  kmipkit-agility-server status (--state <folder> | --folder <folder>)
+
+validate checks the folder as the server would publish it, without the network:
+each file, two files with one name, clients.yaml and the sets it gives, and,
+with --state, that no serial goes down. One line per mistake; exit 1 if any.
+deprecate writes a new version of the policy's file with deprecated: true and
+its serial raised; restore takes the mark away. A signed file needs
+--sign-with. status shows what the running server knows (its status.json);
+exit 1 if a version or a program was refused, or something is wrong.
 
 Required:
   --folder <folder>         the policies: every *.yaml and *.yml file, each the policy
@@ -31,6 +43,8 @@ Options:
   --every <seconds>         how often the folder is read (default 1)
   --ping <seconds>          how often each store that listens is asked whether it is there (default 10)
   --clients <file>          the assignments, if not the folder's clients.yaml
+  --state <folder>          the server's own folder: history, journal.jsonl, status.json
+                            (default <folder>/.state); it must be writable
   --timeout <seconds>       how long each read and write may wait (default 10)
   --handshake-timeout <s>   how long a whole TLS handshake may take (default 5)
   --handshakes <number>     how many TLS handshakes are made at once (default 64)
@@ -74,6 +88,7 @@ struct Settings {
     ping: Duration,
     timeout: Duration,
     clients: Option<String>,
+    state: Option<String>,
     handshake_timeout: Duration,
     handshakes: usize,
     handshakes_per_address: usize,
@@ -106,7 +121,7 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
     let (mut handshakes, mut max_connections) = (DEFAULT_HANDSHAKES, DEFAULT_MAX_CONNECTIONS);
     let (mut handshake_timeout, mut handshakes_per_address) =
         (DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES_PER_ADDRESS);
-    let mut clients = None;
+    let (mut clients, mut state) = (None, None);
     let mut trusted = Vec::new();
     let mut rest = arguments.iter();
     while let Some(flag) = rest.next() {
@@ -127,6 +142,7 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
             "--ping" => ping = seconds(flag, &value)?,
             "--timeout" => timeout = seconds(flag, &value)?,
             "--clients" => clients = Some(value),
+            "--state" => state = Some(value),
             "--handshake-timeout" => handshake_timeout = seconds(flag, &value)?,
             "--handshakes" => handshakes = count(flag, &value)?,
             "--handshakes-per-address" => handshakes_per_address = count(flag, &value)?,
@@ -146,6 +162,7 @@ fn settings(arguments: &[String]) -> Result<Option<Settings>, String> {
         ping,
         timeout,
         clients,
+        state,
         handshake_timeout,
         handshakes,
         handshakes_per_address,
@@ -170,6 +187,9 @@ fn run(settings: Settings) -> Result<CentralServer, String> {
     if let Some(clients) = &settings.clients {
         builder = builder.clients(clients);
     }
+    if let Some(state) = &settings.state {
+        builder = builder.state(state);
+    }
     for path in &settings.trusted {
         let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
         let key = TrustedKey::from_pem(&pem).map_err(|error| format!("{path}: {error}"))?;
@@ -178,8 +198,139 @@ fn run(settings: Settings) -> Result<CentralServer, String> {
     builder.start().map_err(|error| error.to_string())
 }
 
+/// The words of a command, and its `--flag value` pairs.
+type Options = (Vec<String>, Vec<(String, String)>);
+
+/// The options of a command: `--flag value` pairs, and the words before.
+fn options(arguments: &[String]) -> Result<Options, String> {
+    let (mut words, mut pairs) = (Vec::new(), Vec::new());
+    let mut rest = arguments.iter();
+    while let Some(argument) = rest.next() {
+        if argument.starts_with("--") {
+            let value = rest
+                .next()
+                .ok_or_else(|| format!("{argument}: a value is missing"))?;
+            pairs.push((argument.clone(), value.clone()));
+        } else {
+            words.push(argument.clone());
+        }
+    }
+    Ok((words, pairs))
+}
+
+fn trusted_keys(paths: &[&String]) -> Result<Vec<TrustedKey>, String> {
+    paths
+        .iter()
+        .map(|path| {
+            let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+            TrustedKey::from_pem(&pem).map_err(|error| format!("{path}: {error}"))
+        })
+        .collect()
+}
+
+/// `validate`, `deprecate`, `restore` or `status`: what it prints, and
+/// whether all is well.
+fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
+    let (words, pairs) = options(arguments)?;
+    let get = |flag: &str| {
+        pairs
+            .iter()
+            .rev()
+            .find(|(given, _)| given == flag)
+            .map(|(_, value)| value)
+    };
+    let known: &[&str] = match name {
+        "validate" => &["--folder", "--clients", "--trusted", "--state"],
+        "deprecate" | "restore" => &["--folder", "--sign-with"],
+        _ => &["--folder", "--state"],
+    };
+    if let Some((flag, _)) = pairs
+        .iter()
+        .find(|(flag, _)| !known.contains(&flag.as_str()))
+    {
+        return Err(format!("{flag}: not an option of {name}"));
+    }
+    let folder = get("--folder");
+    match name {
+        "validate" => {
+            let folder = folder.ok_or("--folder is required")?;
+            let trusted: Vec<&String> = pairs
+                .iter()
+                .filter(|(flag, _)| flag == "--trusted")
+                .map(|(_, value)| value)
+                .collect();
+            let trusted = trusted_keys(&trusted)?;
+            let mistakes = kmipkit_agility::validate(
+                folder,
+                get("--clients").map(std::path::Path::new),
+                &trusted,
+                get("--state").map(std::path::Path::new),
+            );
+            for mistake in &mistakes {
+                println!("{mistake}");
+            }
+            if mistakes.is_empty() {
+                println!("{folder}: ok");
+            }
+            Ok(mistakes.is_empty())
+        }
+        "deprecate" | "restore" => {
+            let [policy] = &words[..] else {
+                return Err(format!("{name} takes one policy's name"));
+            };
+            let folder = folder.ok_or("--folder is required")?;
+            let signing = match get("--sign-with") {
+                Some(path) => {
+                    let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+                    Some(
+                        kmipkit_agility::SigningKey::from_pem(&pem)
+                            .map_err(|error| format!("{path}: {error}"))?,
+                    )
+                }
+                None => None,
+            };
+            let written = if name == "deprecate" {
+                kmipkit_agility::deprecate(folder, policy, signing.as_ref())
+            } else {
+                kmipkit_agility::restore(folder, policy, signing.as_ref())
+            }?;
+            println!("{}: a new version of {policy:?} written", written.display());
+            Ok(true)
+        }
+        _ => {
+            let state = match (get("--state"), folder) {
+                (Some(state), _) => std::path::PathBuf::from(state),
+                (None, Some(folder)) => {
+                    std::path::Path::new(folder).join(kmipkit_agility::STATE_FOLDER)
+                }
+                (None, None) => return Err("--state or --folder is required".into()),
+            };
+            let path = state.join(kmipkit_agility::STATUS_FILE);
+            let text = std::fs::read_to_string(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            let status = kmipkit_agility::Status::from_json(&text)
+                .map_err(|why| format!("{}: {why}", path.display()))?;
+            print!("{status}");
+            Ok(!status.has_trouble())
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(name) = arguments
+        .first()
+        .filter(|first| ["validate", "deprecate", "restore", "status"].contains(&first.as_str()))
+    {
+        return match command(name, &arguments[1..]) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(why) => {
+                eprintln!("{why}\n\n{USAGE}");
+                ExitCode::from(2)
+            }
+        };
+    }
     let settings = match settings(&arguments) {
         Ok(Some(settings)) => settings,
         Ok(None) => {

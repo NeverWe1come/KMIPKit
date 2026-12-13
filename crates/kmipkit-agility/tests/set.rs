@@ -206,6 +206,15 @@ fn a_deprecated_policy_is_no_longer_applied_and_can_be_restored() {
     let error = guard
         .create_key(&mut fake_client(), "payments-dek", "x")
         .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("of the policy \"payments\", which is deprecated"),
+        "{error}"
+    );
+    let error = guard
+        .create_key(&mut fake_client(), "none-dek", "x")
+        .unwrap_err();
     assert!(error.to_string().contains("no policy in force"), "{error}");
 
     write(&folder, "a", &policy("payments", 3, "DES", ""));

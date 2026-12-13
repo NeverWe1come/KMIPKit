@@ -60,6 +60,7 @@ kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem -
 |---|---|---|
 | `--folder <folder>` | The policies: every `*.yaml` and `*.yml` file, each the policy its `name:` says; read again every `--every`. And `clients.yaml`, the assignments | required |
 | `--clients <file>` | The assignments, if not the folder's `clients.yaml` ([its format](clients-format.md)) | `<folder>/clients.yaml` |
+| `--state <folder>` | The server's own folder: the history, the journal and the status ([what it keeps](#what-the-server-keeps)). It must be writable, or the server does not start | `<folder>/.state` |
 | `--certificate <file>` | The server's certificate in PEM, and the chain after it | required |
 | `--key <file>` | Its private key in PEM | required |
 | `--ca <file>` | The authorities the programs' certificates must be signed by, in PEM | required |
@@ -80,6 +81,48 @@ and runs until it is stopped. Its log
 goes to the standard error: a line for each version published or left
 out, each connection, and each answer of a program. `KMIPKIT_LOG=debug`
 for more, `KMIPKIT_LOG=warn` for less; `info` by default.
+
+### Commands
+
+The same program, with a command first, does what an administrator does
+by hand, without the network:
+
+```bash
+kmipkit-agility-server validate --folder /etc/kmipkit/policies --trusted signing.pub.pem --state /var/lib/kmipkit
+kmipkit-agility-server deprecate payments --folder /etc/kmipkit/policies --sign-with signing.pem
+kmipkit-agility-server restore payments --folder /etc/kmipkit/policies --sign-with signing.pem
+kmipkit-agility-server status --state /var/lib/kmipkit
+```
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `validate --folder <f> [--clients <file>] [--trusted <key>]... [--state <s>]` | Checks the folder as the server would publish it: each file (format, names, rules, recipes, and the signature with `--trusted`), two files with one `name:`, `clients.yaml` and that each policy it names exists, each set of policies it gives a program (two recipes of one name, a recipe another policy refuses), and, with `--state`, that no serial goes below the one published last. One line per mistake, as a compiler writes them (`policies/payments.yaml:14:17: rules[0].deny: "ECD" is not a value of ...`): for CI, before publishing | 0 if all is valid, 1 if not |
+| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one, `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
+| `restore <policy> --folder <f> [--sign-with <key>]` | The same, taking `deprecated` away | 0, or 2 with why |
+| `status (--state <s> \| --folder <f>)` | Shows what the running server knows (its `status.json`): each policy, each program and where it stands with each policy it is given, and what is wrong | 1 if a version or a program was refused, or something is wrong: ready for an alarm |
+
+`status` shows:
+
+```text
+POLICIES
+  base  base-4f0c2b1e9a77d310  serial 3  in force  for 12 days
+  payments  payments-91ab33f0c2d4e5f6  serial 8  deprecated  for 2 h
+
+CLIENTS
+  pay-01  line 2  connected 3 h  base: applied  payments: deprecated
+  pay-07  line 1  connected 3 h  base: applied  payments-pqc: refused (below the local floor: ...)
+  bill-03  line 2  gone 14 min  base: applied  payments: pending
+  lab-9  no line  gone 2 min  refused
+
+PROBLEMS
+  policy "payments": 2 files say name: payments, /etc/kmipkit/policies/old.yaml, /etc/kmipkit/policies/pay.yaml; neither is published; the version published stays
+```
+
+A program stands, with each policy: `applied` (the version published is
+in force there), `deprecated` (the deprecated version was taken: it no
+longer applies the policy), `refused` (and why), `kept` (no longer given
+to it, and kept: with signatures, only a signed deprecation takes a
+policy away), or `pending` (no answer for the version published yet).
 
 In a Rust program, the same server is `CentralServer`
 ([in Rust](../rust/agility.md#a-central-server)), which also gives what it
@@ -114,13 +157,50 @@ for a store of a folder:
 - **A file removed** takes nothing away: while the assignments name it,
   its last version stays published, and the assignments that still name
   it are invalid, logged. To take a policy away from the programs,
-  deprecate it (`deprecated: true` in a new version), or take it out of
-  their lines.
+  deprecate it (`deprecate`, which writes a new version with
+  `deprecated: true`), or take it out of their lines. Nothing is deleted:
+  `restore` brings it back.
+- **The serial never goes down**: a version whose `serial` is below that
+  of the version published last (with `--trusted`, also the same) is not
+  published: an old file put back by mistake. The server remembers the
+  last across restarts, from its journal.
 - **Raise `serial`** with every version if the programs ask for signed
   policies: they refuse a version that is not later than theirs.
 
 The server accepts no policy over the network: whoever can write in its
 folder decides, and nobody else.
+
+## What the server keeps
+
+The server never writes in the folder of the policies (it can be read
+only, as a Kubernetes ConfigMap is). It writes in its state folder,
+`--state`, `.state` in the folder of the policies by default:
+
+```text
+policies/
+  clients.yaml
+  pay.yaml                     name: payments
+  .state/                      the server's
+    history/payments/0007-26cb2313bcb69d98.yaml
+    history/payments/0008-91ab33f0c2d4e5f6.yaml
+    journal.jsonl
+    status.json
+```
+
+- **`history/`**: each version published, byte for byte, signature
+  included, named by its serial and the start of its SHA-256. Plain
+  files: open them, compare them, copy them. Nothing is removed from it;
+  whoever administers the server prunes it if it grows.
+- **`journal.jsonl`**: a line for each version published: when, the
+  policy, the version, its serial, whether it is a deprecation, and the
+  file it came from. The server reads it at start to know the last
+  serial of each policy.
+- **`status.json`**: what the server knows now (below), rewritten whole
+  within a second of each change.
+
+A version is **in force** if it is the last of its policy and not
+deprecated, **deprecated** if it is the last and says so, and
+**replaced** otherwise: all three are read off the journal.
 
 ## What the server knows of each program
 
@@ -128,7 +208,8 @@ For each connection: who opened it (the subject of its certificate), from
 where, whether it is open, whether it listens, the policies its line of
 `clients.yaml` gives it (none, if no line matches: it was refused), and,
 for each policy, the version last sent and the answer: in force, refused
-and why, or not delivered because the connection ended. The last
+and why, kept, or not delivered because the connection ended. `status`
+and `status.json` show it for each program that listens or was refused. The last
 256 connections that ended are kept too.
 
 ## Programs

@@ -872,16 +872,153 @@ with its settings on the command line. A store listens to it with
 | `.handshakes(number)` | How many TLS handshakes are made at once, each on a thread of its own: `DEFAULT_HANDSHAKES`, 64, by default. A connection past it is closed at once. |
 | `.handshakes_per_address(number)` | How many of them from one address: `DEFAULT_HANDSHAKES_PER_ADDRESS`, 8, by default. |
 | `.handshake_timeout(duration)` | How long a whole TLS handshake may take, however its bytes are spread: `DEFAULT_HANDSHAKE_TIMEOUT`, 5 seconds, by default. It is the listener's `handshake_timeout`. |
+| `.state(path)` | The server's own folder ([what it keeps](../agility/central-server.md#what-the-server-keeps)): `history/`, `journal.jsonl` and `STATUS_FILE` (`status.json`). `STATE_FOLDER` (`.state`) in the folder of the policies by default. It must be writable, or `start` fails with `Configuration`. |
 | `.max_connections(number)` | How many connections are kept open at once: `DEFAULT_MAX_CONNECTIONS`, 2048, by default. Past it, new ones wait. |
 | `.start()` | Reads the folder and the assignments, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error`: `Configuration` if the assignments are missing or invalid (it says the shortest that would do), or if it cannot listen or read its certificates. |
 | `server.local_addr()` | The address it listens on, with the port given. |
 | `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
 | `server.refresh()` | Reads the folder and the assignments now, sends what changed (*Put*) and tells what is no longer given (*Notify*), and returns the names of the policies with a new version. |
-| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, `policies` (what its line of the assignments gives it; `None` if no line matched, and it was refused), and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)` or `Failed(why)`. |
+| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, `policies` (what its line of the assignments gives it; `None` if no line matched, and it was refused), and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)`, `Failed(why)` or `Kept(why)` (told the policy is no longer given, the store keeps it: signatures). |
+| `server.status()` | What it knows now, as its `status.json` says it: a `Status` with `policies` (`PolicyStatus`: `name`, `version`, `serial`, `deprecated`, `since`), `clients` (`ClientStatus`, for each program that listens or was refused: `cn`, `line` of `clients.yaml`, `connected`, `since`, and each policy given with its `PolicyState`: `Applied`, `Deprecated`, `Refused(why)`, `Kept(why)` or `Pending`) and `problems`. `status.has_trouble()`: something was refused or is wrong. `Status::to_json` and `Status::from_json` write and read the file; its `Display` is what `kmipkit-agility-server status` shows. |
 | `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
 
 What it does is logged under `kmipkit::agility`: versions published at
 `info`, files left out and versions refused at `warn`.
+
+What an administrator does by hand, the commands of the program do, and
+these functions too:
+
+| Item | What it is |
+|---|---|
+| `kmipkit_agility::validate(folder, clients, trusted, state)` | Checks a folder as the server would publish it, without the network: each file (and its signature if `trusted` keys are given), two files with one name, the assignments (`clients`: the folder's `clients.yaml` if `None`) and each set of policies they give, and, with the server's `state` folder, that no serial goes down. Returns one line per mistake, as a compiler writes them; none if the folder can be published. |
+| `kmipkit_agility::deprecate(folder, name, signing)` | Writes a new version of the policy `name`'s file: `serial` raised by one, `deprecated: true`; its rules and recipes stay. A signed file is signed again with `signing` (a `SigningKey`), which it then needs. Returns the file written. |
+| `kmipkit_agility::restore(folder, name, signing)` | The same, taking `deprecated` away. |
+
+The example deprecates the policy of a central server, sees the store stop
+applying it, shows the server's status, and restores it:
+
+<!-- example: crates/kmipkit-agility/examples/policy_deprecate.rs -->
+```rust
+//! Deprecating a policy, and restoring it: whoever administers the
+//! central server writes a new version that says `deprecated: true`
+//! (`kmipkit_agility::deprecate`, or `kmipkit-agility-server deprecate`);
+//! the program stops applying it, its recipes are gone, and the server's
+//! status says where the program stands. Nothing is deleted:
+//! `restore` brings it back as it was.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_deprecate
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use kmipkit::Client;
+use kmipkit::transport::listener::ListenerConfig;
+use kmipkit::transport::tls::TlsConfig;
+use kmipkit_agility::{CentralServer, Change, ChangeKind, Mode, Source, Store};
+
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    let folder = std::env::temp_dir().join(common::unique_name("deprecate"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn variable(name: &str) -> Result<String, String> {
+    common::variable(name).ok_or_else(|| format!("{name} is not set"))
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("payments.yaml"), PAYMENTS)?;
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
+    let listener = ListenerConfig::new()
+        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
+        .ca_file(variable("KMIP_CA")?);
+    let server = CentralServer::builder(folder, listener)
+        .address("127.0.0.1:0")
+        .every(Duration::from_millis(200))
+        .start()?;
+    let port = server.local_addr().port();
+    let tls = TlsConfig::new()
+        .ca_file(variable("KMIP_CA")?)
+        .identity_files(variable("KMIP_CERT")?, variable("KMIP_KEY")?);
+    let store = Store::builder(Source::central(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(tls.clone())
+            .connect()
+    }))
+    .build();
+    let guard = store.guard(Mode::Enforce)?;
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = told.send(change.clone());
+    });
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let key = guard.create_key(&mut client, "payments-dek", &common::unique_name("dek"))?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(&mut client, &key.unique_identifier);
+
+    // Deprecated: a new version of the file, serial raised, with
+    // deprecated: true; its rules and recipes stay in it.
+    let written = kmipkit_agility::deprecate(folder, "payments", None)?;
+    println!("{}: deprecated", written.display());
+    expect(&changes, ChangeKind::Deprecated)?;
+    match guard.create_key(&mut client, "payments-dek", &common::unique_name("dek")) {
+        Err(kmipkit::Error::Refused(why)) => println!("refused: {why}"),
+        Err(other) => return Err(other.into()),
+        Ok(made) => {
+            common::retire(&mut client, &made.unique_identifier);
+            return Err("a recipe of a deprecated policy was used".into());
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    print!("{}", server.status());
+
+    // Restored: the next version, as it was.
+    kmipkit_agility::restore(folder, "payments", None)?;
+    expect(&changes, ChangeKind::Applied)?;
+    let key = guard.create_key(&mut client, "payments-dek", &common::unique_name("dek"))?;
+    println!("made {} again", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+    Ok(())
+}
+
+/// Waits for the store to tell a change of `kind`.
+fn expect(changes: &Receiver<Change>, kind: ChangeKind) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    println!("the store: {:?} {:?}", change.policy, change.kind);
+    if change.kind != kind {
+        return Err(format!("expected {kind:?}: {}", change.message).into());
+    }
+    Ok(())
+}
+```
 
 The program starts a central server on a free port, with the certificate of
 `CENTRAL_CERT` and `CENTRAL_KEY`, and a store that listens to it; the keys

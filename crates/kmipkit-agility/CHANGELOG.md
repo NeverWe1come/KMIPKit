@@ -82,6 +82,17 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `CentralBuilder::max_connections` open, answers batches with the *ID
   Placeholder* and stops them at a failure, and still gives the versions
   replaced lately to *Get*.
+  It never writes in the folder of the policies: in its state folder
+  (`CentralBuilder::state`, `.state` by default) it keeps each version
+  published (`history/`), a line for each (`journal.jsonl`), and what it
+  knows now (`status.json`, `CentralServer::status`, `Status`); it
+  publishes no version whose serial is below the one published last
+  (with signatures, nor the same), across restarts. `validate`,
+  `deprecate` and `restore`, and the program's commands of the same
+  names and `status`, do by hand what an administrator does. A store
+  with signatures that keeps a policy no longer given answers the
+  *Notify* with why (`Answer::Kept`); asking a guard for a recipe of a
+  deprecated policy says it is deprecated.
 - Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
   (any key OpenSSL verifies with), `Policy::from_signed_yaml`, and
   `SigningKey::sign` (or `sign_with`, naming the digest) for whoever signs.

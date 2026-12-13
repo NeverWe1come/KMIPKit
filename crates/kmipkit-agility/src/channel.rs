@@ -169,9 +169,21 @@ impl Handler for Channel {
             .map_err(|Pushed::Invalid(why)| Refusal::new(ResultReason::InvalidField, why))
     }
 
-    fn on_notify(&mut self, _: NotifyRequest) -> Result<(), Refusal> {
-        self.store()?.refresh();
-        Ok(())
+    fn on_notify(&mut self, notify: NotifyRequest) -> Result<(), Refusal> {
+        let shared = self.store()?;
+        shared.refresh();
+        // A version it still applies after reading its set again: kept, as
+        // a store with signatures keeps what no signed deprecation took.
+        let id = notify.unique_identifier.to_string();
+        match shared.holds(&id) {
+            Some(name) => Err(Refusal::new(
+                ResultReason::PermissionDenied,
+                format!(
+                    "the policy {name:?} is kept: with signatures, only a signed deprecation takes a policy away"
+                ),
+            )),
+            None => Ok(()),
+        }
     }
 
     fn on_query(

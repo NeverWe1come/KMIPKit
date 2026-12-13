@@ -1,0 +1,421 @@
+//! What whoever administers a central server does: validate a folder,
+//! deprecate and restore a policy, and read what the server keeps (its
+//! history, journal and status) (decision 0037).
+
+#[path = "../../kmipkit/tests/certificates/mod.rs"]
+mod certificates;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use certificates::Certificates;
+use kmipkit::Client;
+use kmipkit::transport::listener::ListenerConfig;
+use kmipkit_agility::{
+    CentralServer, Mode, PolicyState, SigningKey, Source, Store, TrustedKey, deprecate, restore,
+    validate,
+};
+
+fn policy(name: &str, serial: u64, deny: &str) -> String {
+    format!(
+        "format: 1
+name: {name}
+serial: {serial}
+recipes:
+  {name}-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+rules:
+  - rule: no-weak
+    operations: [Create]
+    field: Cryptographic Algorithm
+    deny: [{deny}]
+"
+    )
+}
+
+fn folder(test: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("admin-{test}"));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn write(folder: &Path, file: &str, text: &str) {
+    let temporary = folder.join(format!(".{file}.new"));
+    std::fs::write(&temporary, text).unwrap();
+    std::fs::rename(temporary, folder.join(file)).unwrap();
+}
+
+fn everyone(folder: &Path, names: &str) {
+    write(
+        folder,
+        "clients.yaml",
+        &format!("format: 1\nclients:\n  - cn: \"*\"\n    policies: [{names}]\n"),
+    );
+}
+
+fn keys() -> (SigningKey, TrustedKey) {
+    let key = openssl::pkey::PKey::generate_ed25519().unwrap();
+    (
+        SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap(),
+        TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap(),
+    )
+}
+
+fn server(certificates: &Certificates, folder: &Path) -> kmipkit_agility::CentralBuilder {
+    let listener = ListenerConfig::new()
+        .identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+        .ca_pem(certificates.authority.certificate_pem());
+    CentralServer::builder(folder, listener)
+        .address("127.0.0.1:0")
+        .every(Duration::from_secs(3600))
+        .ping_every(Duration::from_millis(200))
+}
+
+fn store(certificates: &Certificates, server: &CentralServer) -> kmipkit_agility::StoreBuilder {
+    let config = certificates.config();
+    let port = server.local_addr().port();
+    Store::builder(Source::central(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(config.clone())
+            .connect()
+    }))
+    .reconnect_between(Duration::from_millis(50), Duration::from_millis(200))
+}
+
+fn eventually<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = ready() {
+            return found;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn validate_says_each_mistake_on_a_line_of_its_own() {
+    let folder = folder("validate");
+    write(&folder, "a.yaml", &policy("payments", 1, "DES"));
+    write(&folder, "b.yaml", &policy("base", 1, "RC4"));
+    everyone(&folder, "base, payments");
+    assert_eq!(validate(&folder, None, &[], None), Vec::<String>::new());
+
+    // A mistake in a file: where, as a compiler says it.
+    write(&folder, "c.yaml", &policy("orders", 1, "ECD"));
+    // Two files with one name.
+    write(&folder, "d.yaml", &policy("base", 2, "RC4"));
+    // Assignments that name what no file says, and a set that does not go
+    // together: two recipes payments-dek.
+    write(
+        &folder,
+        "e.yaml",
+        &policy("billing", 1, "RC4").replace("billing-dek:", "payments-dek:"),
+    );
+    everyone(&folder, "payments, billing, missing");
+    let mistakes = validate(&folder, None, &[], None);
+    let all = mistakes.join("\n");
+    assert!(
+        mistakes
+            .iter()
+            .any(|line| line.contains("c.yaml:14:12:") && line.contains("rules[0].deny")),
+        "{all}"
+    );
+    assert!(all.contains("2 files say name: base"), "{all}");
+    assert!(
+        all.contains("names policies no file says: missing"),
+        "{all}"
+    );
+    assert!(all.contains("do not go together"), "{all}");
+    // Signatures asked for: every file unsigned is a mistake.
+    let (_, trusted) = keys();
+    let unsigned = validate(&folder, None, &[trusted], None);
+    assert!(
+        unsigned
+            .iter()
+            .filter(|line| line.contains("signature"))
+            .count()
+            >= 4,
+        "{unsigned:?}"
+    );
+}
+
+#[test]
+fn deprecate_and_restore_write_a_new_version() {
+    let folder = folder("deprecate");
+    write(&folder, "pay.yaml", &policy("payments", 4, "DES"));
+    let written = deprecate(&folder, "payments", None).unwrap();
+    assert_eq!(written, folder.join("pay.yaml"));
+    let text = std::fs::read_to_string(&written).unwrap();
+    let deprecated = kmipkit_agility::Policy::from_yaml(&text).unwrap();
+    assert!(deprecated.deprecated());
+    assert_eq!(deprecated.serial(), 5);
+    // Its rules and recipes stay in the file.
+    assert!(
+        text.contains("no-weak") && text.contains("payments-dek"),
+        "{text}"
+    );
+    assert!(
+        deprecate(&folder, "payments", None)
+            .unwrap_err()
+            .contains("already")
+    );
+    restore(&folder, "payments", None).unwrap();
+    let restored = kmipkit_agility::Policy::from_file(folder.join("pay.yaml")).unwrap();
+    assert!(!restored.deprecated());
+    assert_eq!(restored.serial(), 6);
+    assert!(
+        deprecate(&folder, "nothing", None)
+            .unwrap_err()
+            .contains("no file")
+    );
+
+    // Without a serial, one is added.
+    write(
+        &folder,
+        "pay.yaml",
+        &policy("payments", 0, "DES").replace("serial: 0\n", ""),
+    );
+    deprecate(&folder, "payments", None).unwrap();
+    let text = std::fs::read_to_string(folder.join("pay.yaml")).unwrap();
+    assert!(text.contains("serial: 1\ndeprecated: true\n"), "{text}");
+
+    // A signed file is signed again, and needs the key.
+    let (signing, trusted) = keys();
+    write(
+        &folder,
+        "pay.yaml",
+        &signing.sign(&policy("payments", 7, "DES")).unwrap(),
+    );
+    assert!(
+        deprecate(&folder, "payments", None)
+            .unwrap_err()
+            .contains("--sign-with")
+    );
+    deprecate(&folder, "payments", Some(&signing)).unwrap();
+    let text = std::fs::read_to_string(folder.join("pay.yaml")).unwrap();
+    let signed = kmipkit_agility::Policy::from_signed_yaml(&text, &[trusted]).unwrap();
+    assert!(signed.deprecated());
+    assert_eq!(signed.serial(), 8);
+}
+
+#[test]
+fn the_server_keeps_each_version_and_refuses_an_older_serial_across_restarts() {
+    let certificates = Certificates::new();
+    let folder = folder("history");
+    let state = folder.join("state");
+    write(&folder, "pay.yaml", &policy("payments", 3, "DES"));
+    everyone(&folder, "payments");
+    let first = server(&certificates, &folder)
+        .state(&state)
+        .start()
+        .unwrap();
+    write(&folder, "pay.yaml", &policy("payments", 4, "DES, RC4"));
+    assert_eq!(first.refresh(), ["payments"]);
+    let journal = std::fs::read_to_string(state.join("journal.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 2, "{journal}");
+    assert!(journal.contains("\"serial\":4"), "{journal}");
+    let kept: Vec<String> = std::fs::read_dir(state.join("history").join("payments"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        kept.iter().any(|name| name.starts_with("0004-")),
+        "{kept:?}"
+    );
+
+    // An old file put back: not published, and said among the problems.
+    write(&folder, "pay.yaml", &policy("payments", 3, "DES"));
+    assert!(first.refresh().is_empty());
+    let problems = first.status().problems;
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("not above 4")),
+        "{problems:?}"
+    );
+    drop(first);
+
+    // After a restart too: the journal remembers.
+    let again = server(&certificates, &folder)
+        .state(&state)
+        .start()
+        .unwrap();
+    assert!(again.policies().is_empty());
+    write(&folder, "pay.yaml", &policy("payments", 5, "DES"));
+    assert_eq!(again.refresh(), ["payments"]);
+    // validate with the state says the same of a serial going down.
+    write(&folder, "pay.yaml", &policy("payments", 2, "DES"));
+    let mistakes = validate(&folder, None, &[], Some(&state));
+    assert!(
+        mistakes.iter().any(|line| line.contains("not above 5")),
+        "{mistakes:?}"
+    );
+}
+
+#[test]
+fn a_state_folder_that_cannot_be_written_keeps_the_server_from_starting() {
+    let certificates = Certificates::new();
+    let folder = folder("no-state");
+    write(&folder, "pay.yaml", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    // A file where the folder should be.
+    std::fs::write(folder.join("blocked"), "").unwrap();
+    let error = server(&certificates, &folder)
+        .state(folder.join("blocked"))
+        .start()
+        .unwrap_err();
+    assert!(error.to_string().contains("--state"), "{error}");
+}
+
+#[test]
+fn the_status_says_where_each_program_stands() {
+    let certificates = Certificates::new();
+    let folder = folder("status");
+    write(&folder, "pay.yaml", &policy("payments", 1, "DES"));
+    write(&folder, "base.yaml", &policy("base", 1, "RC4"));
+    everyone(&folder, "base, payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    let store = store(&certificates, &server).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let applied = eventually("both applied", || {
+        let status = server.status();
+        let client = status.clients.first()?.clone();
+        (client.policies.len() == 2
+            && client
+                .policies
+                .iter()
+                .all(|(_, state)| *state == PolicyState::Applied))
+        .then_some(client)
+    });
+    assert_eq!(applied.line, Some(1));
+    assert_eq!(applied.cn.as_deref(), Some("client"));
+
+    // Deprecated: the program stops applying it, and the status says so.
+    deprecate(&folder, "payments", None).unwrap();
+    server.refresh();
+    eventually("payments deprecated there", || {
+        let status = server.status();
+        let client = status.clients.first()?.clone();
+        client
+            .policies
+            .contains(&("payments".to_string(), PolicyState::Deprecated))
+            .then_some(())
+    });
+    assert_eq!(guard.policies().len(), 1);
+    let status = server.status();
+    assert!(
+        status
+            .policies
+            .iter()
+            .any(|policy| policy.name == "payments" && policy.deprecated)
+    );
+    assert!(!status.has_trouble(), "{status}");
+
+    // status.json says the same, and the program shows it.
+    let path = folder.join(".state").join("status.json");
+    let written = eventually("status.json", || {
+        let text = std::fs::read_to_string(&path).ok()?;
+        let read = kmipkit_agility::Status::from_json(&text).unwrap();
+        (read == server.status()).then_some(read)
+    });
+    let shown = written.to_string();
+    assert!(shown.contains("payments: deprecated"), "{shown}");
+    let output = Command::new(env!("CARGO_BIN_EXE_kmipkit-agility-server"))
+        .args(["status", "--folder"])
+        .arg(&folder)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("POLICIES"));
+
+    // A mistake makes the status, and the program, say there is trouble.
+    write(&folder, "bad.yaml", &policy("bad", 1, "ECD"));
+    server.refresh();
+    assert!(server.status().has_trouble());
+}
+
+#[test]
+fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
+    let certificates = Certificates::new();
+    let folder = folder("kept");
+    let (signing, trusted) = keys();
+    write(
+        &folder,
+        "pay.yaml",
+        &signing.sign(&policy("payments", 1, "DES")).unwrap(),
+    );
+    write(
+        &folder,
+        "base.yaml",
+        &signing.sign(&policy("base", 1, "RC4")).unwrap(),
+    );
+    everyone(&folder, "base, payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    let store = store(&certificates, &server).signed_by(trusted).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    eventually("listening", || {
+        server
+            .clients()
+            .iter()
+            .any(|client| client.listening)
+            .then_some(())
+    });
+    everyone(&folder, "base");
+    server.refresh();
+    let state = eventually("kept", || {
+        let status = server.status();
+        status
+            .clients
+            .first()?
+            .policies
+            .iter()
+            .find(|(name, _)| name == "payments")
+            .map(|(_, state)| state.clone())
+            .filter(|state| matches!(state, PolicyState::Kept(_)))
+    });
+    assert!(
+        format!("{state:?}").contains("signed deprecation"),
+        "{state:?}"
+    );
+    assert_eq!(guard.policies().len(), 2);
+}
+
+#[test]
+fn the_program_validates_and_says_so_with_its_exit_code() {
+    let folder = folder("program");
+    write(&folder, "pay.yaml", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kmipkit-agility-server"))
+            .args(arguments)
+            .arg("--folder")
+            .arg(&folder)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["validate"]).status.success());
+    write(&folder, "bad.yaml", &policy("bad", 1, "ECD"));
+    let failed = run(&["validate"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&failed.stdout).contains("bad.yaml:"));
+    std::fs::remove_file(folder.join("bad.yaml")).unwrap();
+    assert!(run(&["deprecate", "payments"]).status.success());
+    assert!(run(&["restore", "payments"]).status.success());
+    assert_eq!(run(&["restore", "payments"]).status.code(), Some(2));
+    assert_eq!(
+        run(&["status"]).status.code(),
+        Some(2),
+        "no status.json yet"
+    );
+}

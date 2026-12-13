@@ -36,6 +36,7 @@ use kmipkit::ttlv::{self, Limits};
 use kmipkit::{Client, Error, Secret, Version};
 
 use crate::LOG_TARGET;
+use crate::admin;
 use crate::clients::Clients;
 use crate::policy::Policy;
 use crate::signature::TrustedKey;
@@ -78,6 +79,14 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// otherwise ([`CentralBuilder::clients`]).
 pub const CLIENTS_FILE: &str = "clients.yaml";
 
+/// The server's own folder, in the folder of the policies, unless told
+/// otherwise ([`CentralBuilder::state`]).
+pub const STATE_FOLDER: &str = ".state";
+
+/// The file of what the server knows now, in its state folder, rewritten
+/// within a second of each change ([`CentralServer::status`]).
+pub const STATUS_FILE: &str = "status.json";
+
 /// How many connections [`CentralServer`] keeps open at once, unless told
 /// otherwise ([`CentralBuilder::max_connections`]): two for each program
 /// that listens. Past it, new connections wait to be accepted.
@@ -97,6 +106,8 @@ const OPERATIONS: [Operation; 6] = [
 #[derive(Clone)]
 struct Published {
     name: String,
+    serial: u64,
+    deprecated: bool,
     /// Its *Unique Identifier*: the name and the start of its SHA-256, so
     /// that each version is an object of its own.
     id: String,
@@ -139,6 +150,10 @@ pub enum Answer {
     Refused(String),
     /// It could not be sent, or the answer read: the connection ended.
     Failed(String),
+    /// The store was told the policy is no longer given, and keeps it:
+    /// with signatures, only a signed deprecation takes a policy away. Why,
+    /// in its words.
+    Kept(String),
 }
 
 /// The last version of a policy sent to a store, and its answer.
@@ -189,6 +204,10 @@ struct Entry {
     /// The Common Name of its certificate.
     cn: Option<String>,
     orders: Option<Sender<Order>>,
+    /// It listened, once.
+    listened: bool,
+    /// When it connected, or, once it ended, when it ended.
+    since: i64,
 }
 
 /// The TLS handshakes under way: in all, and from each address.
@@ -201,6 +220,12 @@ struct Handshaking {
 struct State {
     folder: PathBuf,
     clients_path: PathBuf,
+    /// The server's own folder: the history, the journal, the status.
+    state: PathBuf,
+    /// The last version published of each policy, as the journal says.
+    journal: Mutex<admin::Published>,
+    /// What is wrong now, by file or policy, as it was logged.
+    problems: Mutex<BTreeMap<String, String>>,
     /// The assignments in force: the last valid `clients.yaml`.
     clients: Mutex<Arc<Clients>>,
     handshaking: Mutex<Handshaking>,
@@ -295,7 +320,7 @@ impl State {
                 unknown.join(", ")
             ));
         }
-        lock(&self.rejected).remove(CLIENTS_KEY);
+        self.mended(CLIENTS_KEY);
         let mut current = lock(&self.clients);
         if **current == clients {
             return Ok(None);
@@ -330,9 +355,17 @@ impl State {
     fn left_out(&self, name: &str, why: String, line: impl FnOnce() -> String) {
         let mut rejected = lock(&self.rejected);
         if rejected.get(name) != Some(&why) {
-            log::warn!(target: LOG_TARGET, "{}", line());
+            let line = line();
+            log::warn!(target: LOG_TARGET, "{line}");
+            lock(&self.problems).insert(name.to_string(), line);
             rejected.insert(name.to_string(), why);
         }
+    }
+
+    /// `name` is right again: no longer among the problems.
+    fn mended(&self, name: &str) {
+        lock(&self.rejected).remove(name);
+        lock(&self.problems).remove(name);
     }
 
     /// Reads the folder and publishes each valid new version. Returns
@@ -443,51 +476,87 @@ impl State {
         }
     }
 
-    /// The policy `name` in the file `path`, if it is a valid new version.
+    /// The policy `name` in the file `path`, if it is a valid new version:
+    /// kept in the history and the journal, then returned.
     fn read_policy(&self, name: &str, path: &Path, bytes: &[u8]) -> Option<Published> {
         let digest = openssl::sha::sha256(bytes);
         if lock(&self.policies)
             .get(name)
             .is_some_and(|published| published.digest == digest)
         {
-            lock(&self.rejected).remove(name);
+            self.mended(name);
             return None;
         }
         if lock(&self.rejected).get(name) == Some(&hex(&digest)) {
             return None;
         }
+        let id = format!("{name}-{}", &hex(&digest)[..16]);
         let checked = if bytes.len() > MAX_BYTES {
             Err(format!("over {MAX_BYTES} bytes"))
         } else {
             std::str::from_utf8(bytes)
                 .map_err(|_| "not UTF-8 text".to_string())
                 .and_then(|text| self.check(name, text))
+                .and_then(|policy| self.later(name, &id, policy))
         };
-        if let Err(why) = checked {
-            let kept = if lock(&self.policies).contains_key(name) {
-                "; the version published stays"
-            } else {
-                ""
-            };
-            log::warn!(target: LOG_TARGET, "policy {name:?}: {}: {why}; not published{kept}", path.display());
-            lock(&self.rejected).insert(name.to_string(), hex(&digest));
-            return None;
-        }
-        lock(&self.rejected).remove(name);
+        let policy = match checked {
+            Ok(policy) => policy,
+            Err(why) => {
+                let kept = if lock(&self.policies).contains_key(name) {
+                    "; the version published stays"
+                } else {
+                    ""
+                };
+                let line = format!(
+                    "policy {name:?}: {}: {why}; not published{kept}",
+                    path.display()
+                );
+                log::warn!(target: LOG_TARGET, "{line}");
+                lock(&self.problems).insert(name.to_string(), line);
+                lock(&self.rejected).insert(name.to_string(), hex(&digest));
+                return None;
+            }
+        };
+        self.mended(name);
         let published = Published {
             name: name.to_string(),
-            id: format!("{name}-{}", &hex(&digest)[..16]),
+            serial: policy.serial(),
+            deprecated: policy.deprecated(),
+            id,
             text: Arc::new(bytes.to_vec()),
             digest,
             changed: now(),
         };
-        log::info!(target: LOG_TARGET, "policy {name:?}: version {} published", published.id);
+        let known = lock(&self.journal)
+            .get(name)
+            .is_some_and(|(_, version)| *version == published.id);
+        if !known {
+            let entry = admin::Entry {
+                time: published.changed,
+                policy: name,
+                version: &published.id,
+                serial: published.serial,
+                deprecated: published.deprecated,
+                file: path,
+                text: bytes,
+            };
+            if let Err(error) = admin::record(&self.state, &entry) {
+                log::error!(target: LOG_TARGET, "policy {name:?}: version {} could not be kept in {}: {error}", published.id, self.state.display());
+            }
+            lock(&self.journal).insert(name.to_string(), (published.serial, published.id.clone()));
+        }
+        let what = if published.deprecated {
+            "deprecated"
+        } else {
+            "in force"
+        };
+        log::info!(target: LOG_TARGET, "policy {name:?}: version {} (serial {}) published, {what}", published.id, published.serial);
         Some(published)
     }
 
     /// Whether `text` is a valid policy named `name`, signed if the server
     /// asks for signatures.
-    fn check(&self, name: &str, text: &str) -> Result<(), String> {
+    fn check(&self, name: &str, text: &str) -> Result<Policy, String> {
         let policy = if self.trusted.is_empty() {
             Policy::from_yaml(text)
         } else {
@@ -497,7 +566,24 @@ impl State {
         if policy.name() != name {
             return Err(format!("the policy is named {:?} inside", policy.name()));
         }
-        Ok(())
+        Ok(policy)
+    }
+
+    /// `policy`, the version `id`, unless its serial is below that of the
+    /// version published last (or, with signatures, the same): an old
+    /// file put back by mistake is not published, across restarts too.
+    fn later(&self, name: &str, id: &str, policy: Policy) -> Result<Policy, String> {
+        if let Some((serial, version)) = lock(&self.journal).get(name)
+            && version != id
+            && (policy.serial() < *serial
+                || (!self.trusted.is_empty() && policy.serial() == *serial))
+        {
+            return Err(format!(
+                "serial {} is not above {serial}, that of the version published last ({version})",
+                policy.serial()
+            ));
+        }
+        Ok(policy)
     }
 
     /// Tells every connection that listens to send the new version of
@@ -533,6 +619,7 @@ impl State {
             entry.report.connected = false;
             entry.report.listening = false;
             entry.orders = None;
+            entry.since = now();
         }
         let ended = clients
             .iter()
@@ -559,6 +646,7 @@ pub struct CentralBuilder {
     ping: Duration,
     trusted: Vec<TrustedKey>,
     clients: Option<PathBuf>,
+    state: Option<PathBuf>,
     handshakes: usize,
     handshakes_per_address: usize,
     handshake_timeout: Duration,
@@ -574,6 +662,7 @@ impl std::fmt::Debug for CentralBuilder {
             .field("ping", &self.ping)
             .field("signed", &!self.trusted.is_empty())
             .field("clients", &self.clients)
+            .field("state", &self.state)
             .field("handshakes", &self.handshakes)
             .field("handshakes_per_address", &self.handshakes_per_address)
             .field("handshake_timeout", &self.handshake_timeout)
@@ -627,6 +716,17 @@ impl CentralBuilder {
         self
     }
 
+    /// The server's own folder, where it keeps every version it published
+    /// (`history/`), a line for each (`journal.jsonl`), and what it knows
+    /// now (`status.json`). [`STATE_FOLDER`] in the folder of the policies
+    /// by default; a folder of policies that cannot be written (a
+    /// Kubernetes ConfigMap) needs another. The server never writes in the
+    /// folder of the policies, and does not start if it cannot write here.
+    pub fn state(mut self, path: impl Into<PathBuf>) -> CentralBuilder {
+        self.state = Some(path.into());
+        self
+    }
+
     /// How many TLS handshakes are made at once ([`DEFAULT_HANDSHAKES`] by
     /// default, at least 1), each on a thread of its own, for at most the
     /// [`handshake_timeout`](CentralBuilder::handshake_timeout). A
@@ -671,7 +771,27 @@ impl CentralBuilder {
         let clients_path = self
             .clients
             .unwrap_or_else(|| self.folder.join(CLIENTS_FILE));
+        let state_path = self.state.unwrap_or_else(|| self.folder.join(STATE_FOLDER));
+        let journal = std::fs::create_dir_all(state_path.join(admin::HISTORY))
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(state_path.join(admin::JOURNAL))
+                    .map_err(|error| error.to_string())
+            })
+            .and_then(|_| admin::read_journal(&state_path))
+            .map_err(|why| {
+                transport::Error::Configuration(format!(
+                    "the state folder {} cannot be used: {why}; give one the server can write (--state)",
+                    state_path.display()
+                ))
+            })?;
         let state = Arc::new(State {
+            state: state_path,
+            journal: Mutex::new(journal),
+            problems: Mutex::new(BTreeMap::new()),
             clients_path,
             clients: Mutex::new(Arc::new(Clients::default())),
             handshaking: Mutex::new(Handshaking::default()),
@@ -733,6 +853,25 @@ impl CentralBuilder {
                 .expect("a thread for the central server")
         };
         threads.push(watching);
+        let writing = {
+            let state = Arc::clone(&state);
+            std::thread::Builder::new()
+                .name("kmipkit-agility-central-status".into())
+                .spawn(move || {
+                    let mut last = String::new();
+                    let mut written = std::time::Instant::now() - Duration::from_secs(1);
+                    while !state.stopped.load(Ordering::SeqCst) {
+                        if written.elapsed() >= Duration::from_secs(1) {
+                            state.write_status(&mut last);
+                            written = std::time::Instant::now();
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    state.write_status(&mut last);
+                })
+                .expect("a thread for the central server")
+        };
+        threads.push(writing);
         log::info!(target: LOG_TARGET, "central server of policies listening on {local}, policies from {}", state.folder.display());
         Ok(CentralServer {
             state,
@@ -795,6 +934,7 @@ impl CentralServer {
             ping: DEFAULT_PING,
             trusted: Vec::new(),
             clients: None,
+            state: None,
             handshakes: DEFAULT_HANDSHAKES,
             handshakes_per_address: DEFAULT_HANDSHAKES_PER_ADDRESS,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
@@ -823,6 +963,12 @@ impl CentralServer {
     /// new version.
     pub fn refresh(&self) -> Vec<String> {
         self.state.publish()
+    }
+
+    /// What it knows now, as its `status.json` says it ([`STATUS_FILE`],
+    /// in its state folder, rewritten within a second of each change).
+    pub fn status(&self) -> Status {
+        self.state.status()
     }
 
     /// What it knows of each connection: those open, and the last
@@ -944,6 +1090,8 @@ fn connected(state: &Arc<State>, connection: Connection) {
         report,
         cn: cn.clone(),
         orders: None,
+        listened: false,
+        since: now(),
     });
     if std::panic::catch_unwind(AssertUnwindSafe(|| {
         serve(state, number, cn.as_deref(), connection);
@@ -1060,6 +1208,7 @@ fn serve(state: &Arc<State>, number: u64, cn: Option<&str>, mut connection: Conn
             .find(|entry| entry.report.number == number)
         {
             entry.report.listening = true;
+            entry.listened = true;
             entry.orders = Some(orders);
         }
     }
@@ -1187,7 +1336,7 @@ fn send(
         Answer::Applied => {
             log::info!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: in force", published.id)
         }
-        Answer::Refused(why) | Answer::Failed(why) => {
+        Answer::Refused(why) | Answer::Failed(why) | Answer::Kept(why) => {
             // The client's words, quoted: they may hold anything.
             log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?} version {}: {why:?}", published.id)
         }
@@ -1224,8 +1373,18 @@ fn withdraw(state: &State, number: u64, client: &mut Client, sent: &mut Sent, na
             true
         }
         Err(Error::Server { message, .. }) => {
-            log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?}: told it is no longer given: {:?}", message.unwrap_or_default());
-            true
+            let why = message.unwrap_or_default();
+            log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?}: told it is no longer given, keeps it: {why:?}");
+            state.update(number, |entry| {
+                let deliveries = &mut entry.report.deliveries;
+                deliveries.retain(|delivery| delivery.policy != name);
+                deliveries.push(Delivery {
+                    policy: name.to_string(),
+                    object: id.clone(),
+                    answer: Answer::Kept(why),
+                });
+            });
+            return true;
         }
         Err(error) => {
             log::info!(target: LOG_TARGET, "connection {number}: policy {name:?}: could not be told it is no longer given: {error}");
@@ -1596,4 +1755,362 @@ fn find(
             ResultReason::ItemNotFound,
             format!("{id} is not a version given here"),
         ))
+}
+
+/// What a central server knows now ([`CentralServer::status`]), as its
+/// `status.json` says it, and as `kmipkit-agility-server status` shows it
+/// (its [`Display`](std::fmt::Display)).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Status {
+    /// Each policy published, by name.
+    pub policies: Vec<PolicyStatus>,
+    /// Each program that listens or listened (among the last
+    /// [`ENDED_KEPT`] connections that ended), and each refused.
+    pub clients: Vec<ClientStatus>,
+    /// What is wrong now: files left out, assignments not put in force, as
+    /// the log said them.
+    pub problems: Vec<String>,
+}
+
+/// A policy published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PolicyStatus {
+    /// Its name.
+    pub name: String,
+    /// The *Unique Identifier* of the version published.
+    pub version: String,
+    /// Its `serial`.
+    pub serial: u64,
+    /// The version published says `deprecated: true`.
+    pub deprecated: bool,
+    /// When this version was published, in seconds since 1970.
+    pub since: i64,
+}
+
+/// A program, as one of its connections shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ClientStatus {
+    /// The connection's number.
+    pub number: u64,
+    /// The subject of its certificate.
+    pub identity: String,
+    /// The Common Name of its certificate.
+    pub cn: Option<String>,
+    /// The line of `clients.yaml` that decides for it, from 1; `None`: no
+    /// line matches, and it is refused.
+    pub line: Option<usize>,
+    /// The connection is open.
+    pub connected: bool,
+    /// Since when it is connected, or, once it ended, since when it is
+    /// gone, in seconds since 1970.
+    pub since: i64,
+    /// Each policy it is given (and each it keeps), and where it stands.
+    pub policies: Vec<(String, PolicyState)>,
+}
+
+/// Where a program stands with a policy it is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PolicyState {
+    /// The version published is in force there.
+    Applied,
+    /// The version published, which says `deprecated: true`, was taken:
+    /// the policy is no longer applied there.
+    Deprecated,
+    /// It refused the version published, and why.
+    Refused(String),
+    /// It is no longer given it, and keeps it (signatures), and why.
+    Kept(String),
+    /// It has not answered for the version published yet.
+    Pending,
+}
+
+impl PolicyState {
+    fn word(&self) -> &'static str {
+        match self {
+            PolicyState::Applied => "applied",
+            PolicyState::Deprecated => "deprecated",
+            PolicyState::Refused(_) => "refused",
+            PolicyState::Kept(_) => "kept",
+            PolicyState::Pending => "pending",
+        }
+    }
+
+    fn why(&self) -> Option<&str> {
+        match self {
+            PolicyState::Refused(why) | PolicyState::Kept(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+impl Status {
+    /// Whether something needs a person: a problem, a version refused, or
+    /// a program refused.
+    pub fn has_trouble(&self) -> bool {
+        !self.problems.is_empty()
+            || self.clients.iter().any(|client| {
+                client.line.is_none()
+                    || client
+                        .policies
+                        .iter()
+                        .any(|(_, state)| matches!(state, PolicyState::Refused(_)))
+            })
+    }
+
+    /// As `status.json` writes it.
+    pub fn to_json(&self) -> String {
+        let policies: Vec<serde_json::Value> = self
+            .policies
+            .iter()
+            .map(|policy| {
+                serde_json::json!({
+                    "name": policy.name,
+                    "version": policy.version,
+                    "serial": policy.serial,
+                    "state": if policy.deprecated { "deprecated" } else { "in force" },
+                    "since": policy.since,
+                })
+            })
+            .collect();
+        let clients: Vec<serde_json::Value> = self
+            .clients
+            .iter()
+            .map(|client| {
+                let given: Vec<serde_json::Value> = client
+                    .policies
+                    .iter()
+                    .map(|(name, state)| {
+                        let mut entry =
+                            serde_json::json!({ "policy": name, "state": state.word() });
+                        if let Some(why) = state.why() {
+                            entry["why"] = why.into();
+                        }
+                        entry
+                    })
+                    .collect();
+                serde_json::json!({
+                    "number": client.number,
+                    "identity": client.identity,
+                    "cn": client.cn,
+                    "line": client.line,
+                    "connected": client.connected,
+                    "since": client.since,
+                    "policies": given,
+                })
+            })
+            .collect();
+        let status = serde_json::json!({
+            "policies": policies,
+            "clients": clients,
+            "problems": self.problems,
+        });
+        serde_json::to_string_pretty(&status).unwrap_or_default() + "\n"
+    }
+
+    /// Reads what [`to_json`](Status::to_json) wrote.
+    pub fn from_json(text: &str) -> Result<Status, String> {
+        let wrong = || "not a status of the central server".to_string();
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|_| wrong())?;
+        let text_of = |value: &serde_json::Value| value.as_str().map(ToString::to_string);
+        let mut status = Status::default();
+        for policy in value["policies"].as_array().ok_or_else(wrong)? {
+            status.policies.push(PolicyStatus {
+                name: text_of(&policy["name"]).ok_or_else(wrong)?,
+                version: text_of(&policy["version"]).ok_or_else(wrong)?,
+                serial: policy["serial"].as_u64().ok_or_else(wrong)?,
+                deprecated: policy["state"] == "deprecated",
+                since: policy["since"].as_i64().ok_or_else(wrong)?,
+            });
+        }
+        for client in value["clients"].as_array().ok_or_else(wrong)? {
+            let mut policies = Vec::new();
+            for given in client["policies"].as_array().ok_or_else(wrong)? {
+                let why = text_of(&given["why"]).unwrap_or_default();
+                let state = match given["state"].as_str().ok_or_else(wrong)? {
+                    "applied" => PolicyState::Applied,
+                    "deprecated" => PolicyState::Deprecated,
+                    "refused" => PolicyState::Refused(why),
+                    "kept" => PolicyState::Kept(why),
+                    _ => PolicyState::Pending,
+                };
+                policies.push((text_of(&given["policy"]).ok_or_else(wrong)?, state));
+            }
+            status.clients.push(ClientStatus {
+                number: client["number"].as_u64().ok_or_else(wrong)?,
+                identity: text_of(&client["identity"]).ok_or_else(wrong)?,
+                cn: text_of(&client["cn"]),
+                line: client["line"]
+                    .as_u64()
+                    .and_then(|line| usize::try_from(line).ok()),
+                connected: client["connected"].as_bool().ok_or_else(wrong)?,
+                since: client["since"].as_i64().ok_or_else(wrong)?,
+                policies,
+            });
+        }
+        for problem in value["problems"].as_array().ok_or_else(wrong)? {
+            status.problems.push(text_of(problem).ok_or_else(wrong)?);
+        }
+        Ok(status)
+    }
+}
+
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ago = |since: i64| {
+            let seconds = (now() - since).max(0);
+            match seconds {
+                0..60 => format!("{seconds} s"),
+                60..3600 => format!("{} min", seconds / 60),
+                3600..86400 => format!("{} h", seconds / 3600),
+                _ => format!("{} days", seconds / 86400),
+            }
+        };
+        writeln!(f, "POLICIES")?;
+        for policy in &self.policies {
+            let state = if policy.deprecated {
+                "deprecated"
+            } else {
+                "in force"
+            };
+            writeln!(
+                f,
+                "  {}  {}  serial {}  {state}  for {}",
+                policy.name,
+                policy.version,
+                policy.serial,
+                ago(policy.since)
+            )?;
+        }
+        writeln!(f, "\nCLIENTS")?;
+        for client in &self.clients {
+            let who = client.cn.clone().unwrap_or_else(|| client.identity.clone());
+            let line = client
+                .line
+                .map_or("no line".to_string(), |line| format!("line {line}"));
+            let connected = if client.connected {
+                format!("connected {}", ago(client.since))
+            } else {
+                format!("gone {}", ago(client.since))
+            };
+            write!(f, "  {who}  {line}  {connected}")?;
+            if client.line.is_none() {
+                write!(f, "  refused")?;
+            }
+            for (name, state) in &client.policies {
+                write!(f, "  {name}: {}", state.word())?;
+                if let Some(why) = state.why() {
+                    write!(f, " ({why})")?;
+                }
+            }
+            writeln!(f)?;
+        }
+        if !self.problems.is_empty() {
+            writeln!(f, "\nPROBLEMS")?;
+            for problem in &self.problems {
+                writeln!(f, "  {problem}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    /// What the server knows now.
+    fn status(&self) -> Status {
+        let policies = lock(&self.policies);
+        let mut published: Vec<PolicyStatus> = policies
+            .values()
+            .map(|published| PolicyStatus {
+                name: published.name.clone(),
+                version: published.id.clone(),
+                serial: published.serial,
+                deprecated: published.deprecated,
+                since: published.changed,
+            })
+            .collect();
+        published.sort_by(|a, b| a.name.cmp(&b.name));
+        let assignments = Arc::clone(&lock(&self.clients));
+        let clients = lock(&self.entries)
+            .iter()
+            .filter(|entry| entry.listened || entry.report.policies.is_none())
+            .map(|entry| {
+                let cn = entry.cn.as_deref();
+                let mut names: Vec<String> = assignments
+                    .policies_of(cn)
+                    .map(<[String]>::to_vec)
+                    .unwrap_or_default();
+                for delivery in &entry.report.deliveries {
+                    if matches!(delivery.answer, Answer::Kept(_))
+                        && !names.contains(&delivery.policy)
+                    {
+                        names.push(delivery.policy.clone());
+                    }
+                }
+                let given = names
+                    .into_iter()
+                    .map(|name| {
+                        let delivery = entry
+                            .report
+                            .deliveries
+                            .iter()
+                            .find(|delivery| delivery.policy == name);
+                        let current = policies.get(&name);
+                        let state = match delivery
+                            .map(|delivery| (&delivery.answer, &delivery.object))
+                        {
+                            Some((Answer::Kept(why), _)) => PolicyState::Kept(why.clone()),
+                            Some((Answer::Refused(why), object))
+                                if current.is_some_and(|current| current.id == *object) =>
+                            {
+                                PolicyState::Refused(why.clone())
+                            }
+                            Some((Answer::Applied, object)) => match current {
+                                Some(current) if current.id == *object && current.deprecated => {
+                                    PolicyState::Deprecated
+                                }
+                                Some(current) if current.id == *object => PolicyState::Applied,
+                                _ => PolicyState::Pending,
+                            },
+                            _ => PolicyState::Pending,
+                        };
+                        (name, state)
+                    })
+                    .collect();
+                ClientStatus {
+                    number: entry.report.number,
+                    identity: entry.report.identity.clone(),
+                    cn: entry.cn.clone(),
+                    line: assignments.line_of(cn),
+                    connected: entry.report.connected,
+                    since: entry.since,
+                    policies: given,
+                }
+            })
+            .collect();
+        drop(policies);
+        Status {
+            policies: published,
+            clients,
+            problems: lock(&self.problems).values().cloned().collect(),
+        }
+    }
+
+    /// Writes `status.json` if what it says changed since `last`.
+    fn write_status(&self, last: &mut String) {
+        let text = self.status().to_json();
+        if text == *last {
+            return;
+        }
+        let path = self.state.join(STATUS_FILE);
+        match admin::write_whole(&path, text.as_bytes()) {
+            Ok(()) => *last = text,
+            Err(error) => {
+                log::error!(target: LOG_TARGET, "{}: {error}", path.display());
+            }
+        }
+    }
 }

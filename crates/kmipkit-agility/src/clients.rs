@@ -80,15 +80,30 @@ impl Clients {
     /// `cn` (`None`: it has none, and only `"*"` matches it); `None` if no
     /// line matches.
     pub(crate) fn policies_of(&self, cn: Option<&str>) -> Option<&[String]> {
+        self.line_of(cn)
+            .map(|line| &self.lines[line - 1].policies[..])
+    }
+
+    /// The line that decides for `cn`, from 1, as [`policies_of`](Clients::policies_of)
+    /// finds it.
+    pub(crate) fn line_of(&self, cn: Option<&str>) -> Option<usize> {
         self.lines
             .iter()
-            .find(|line| {
+            .position(|line| {
                 line.patterns.iter().any(|pattern| match cn {
                     Some(cn) => crate::names::glob(pattern, cn),
                     None => pattern == "*",
                 })
             })
-            .map(|line| &line.policies[..])
+            .map(|index| index + 1)
+    }
+
+    /// Each line's index, from 0, and the policies it gives.
+    pub(crate) fn sets(&self) -> impl Iterator<Item = (usize, &[String])> {
+        self.lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| (index, &line.policies[..]))
     }
 
     /// Every policy named.

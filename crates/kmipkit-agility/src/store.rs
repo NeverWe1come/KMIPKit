@@ -507,6 +507,15 @@ struct Set {
 }
 
 impl Set {
+    /// The policies held that are deprecated.
+    fn deprecated(&self) -> Vec<Arc<Policy>> {
+        self.members
+            .iter()
+            .filter(|member| member.policy.deprecated())
+            .map(|member| Arc::clone(&member.policy))
+            .collect()
+    }
+
     fn held(&self) -> HashMap<String, Vec<String>> {
         let mut held: HashMap<String, Vec<String>> = HashMap::new();
         for member in &self.members {
@@ -733,9 +742,10 @@ impl Shared {
         match combine(&members, self.floor.as_ref()) {
             Ok(combined) => {
                 let combined = Arc::new(combined);
+                let deprecated = set.deprecated();
                 set.guards.retain(Guard::in_use);
                 for guard in &set.guards {
-                    guard.set_set(in_force.clone(), Arc::clone(&combined));
+                    guard.set_set(in_force.clone(), Arc::clone(&combined), deprecated.clone());
                 }
                 set.in_force = in_force;
                 set.combined = Some(combined);
@@ -976,6 +986,16 @@ impl Shared {
     /// A version of the policy `name` the server pushed: applied as a
     /// refresh would. `Ok` if it is in force now, or was already; the
     /// refusal says why not.
+    /// The name of the policy in force whose version is the object `id`.
+    pub(crate) fn holds(&self, id: &str) -> Option<String> {
+        let prefix = format!("{id} ");
+        lock(&self.set)
+            .members
+            .iter()
+            .find(|member| member.fingerprint.starts_with(&prefix))
+            .map(|member| member.name.clone())
+    }
+
     pub(crate) fn pushed(
         &self,
         name: &str,
@@ -1266,7 +1286,7 @@ impl Store {
             let combined = set.combined.clone().unwrap_or_else(|| {
                 Arc::new(combine(&[], self.shared.floor.as_ref()).expect("no recipe to check"))
             });
-            let guard = Guard::with_set(set.in_force.clone(), combined, mode);
+            let guard = Guard::with_set(set.in_force.clone(), combined, set.deprecated(), mode);
             if let (Some(why), WhenUnavailable::Refuse) =
                 (&set.unavailable, self.shared.when_unavailable)
             {
