@@ -3,16 +3,17 @@
 
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
+mod common;
 #[path = "../../kmipkit/tests/fake/mod.rs"]
 mod fake;
 #[path = "../../kmipkit/tests/servers/mod.rs"]
 mod servers;
 
-use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use certificates::Certificates;
+use common::{folder, write};
 use kmipkit::client::Verdict;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
 use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
@@ -24,38 +25,7 @@ use kmipkit_agility::{
 };
 
 fn policy(deny: &str) -> String {
-    format!(
-        "format: 1
-name: payments
-recipes:
-  payments-dek:
-    object_type: Symmetric Key
-    attributes:
-      Cryptographic Algorithm: AES
-      Cryptographic Length: 256
-rules:
-  - rule: no-weak
-    operations: [Create]
-    field: Cryptographic Algorithm
-    deny: [{deny}]
-"
-    )
-}
-
-/// A folder of its own for each test.
-fn folder(test: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("store-{test}"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
-
-/// Writes the policy as a program should: a file of its own, then renamed,
-/// so that a refresh never reads half of it.
-fn write(folder: &Path, name: &str, text: &str) {
-    let temporary = folder.join(format!(".{name}.yaml.new"));
-    std::fs::write(&temporary, text).unwrap();
-    std::fs::rename(temporary, folder.join(format!("{name}.yaml"))).unwrap();
+    common::policy("payments", deny, "AES")
 }
 
 /// A Create of a key of `algorithm`.

@@ -3,51 +3,19 @@
 
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
+mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use certificates::Certificates;
+use common::{folder, policy, write};
 use kmipkit::Client;
 use kmipkit::transport::listener::ListenerConfig;
 use kmipkit_agility::{
     Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store, StoreBuilder,
 };
-
-fn policy(name: &str, deny: &str, algorithm: &str) -> String {
-    format!(
-        "format: 1
-name: {name}
-recipes:
-  {name}-dek:
-    object_type: Symmetric Key
-    attributes:
-      Cryptographic Algorithm: {algorithm}
-      Cryptographic Length: 256
-rules:
-  - rule: no-weak
-    operations: [Create]
-    field: Cryptographic Algorithm
-    deny: [{deny}]
-"
-    )
-}
-
-/// A folder of its own for each test.
-fn folder(test: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("central-{test}"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
-
-/// Writes a policy file whole: a file of its own, then renamed.
-fn write(folder: &Path, name: &str, text: &str) {
-    let temporary = folder.join(format!(".{name}.yaml.new"));
-    std::fs::write(&temporary, text).unwrap();
-    std::fs::rename(temporary, folder.join(format!("{name}.yaml"))).unwrap();
-}
 
 /// Gives every program the policies `names`, unless `clients.yaml` says
 /// otherwise already.

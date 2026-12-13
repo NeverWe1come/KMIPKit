@@ -84,7 +84,7 @@ impl Clients {
             .iter()
             .find(|line| {
                 line.patterns.iter().any(|pattern| match cn {
-                    Some(cn) => matches(pattern, cn),
+                    Some(cn) => crate::names::glob(pattern, cn),
                     None => pattern == "*",
                 })
             })
@@ -98,26 +98,6 @@ impl Clients {
             .flat_map(|line| line.policies.iter().map(String::as_str))
             .collect()
     }
-}
-
-/// Whether `text` is `pattern`, where each `*` is any text, none included.
-fn matches(pattern: &str, text: &str) -> bool {
-    let mut parts = pattern.split('*');
-    let first = parts.next().unwrap_or_default();
-    let Some(mut rest) = text.strip_prefix(first) else {
-        return false;
-    };
-    let parts: Vec<&str> = parts.collect();
-    let Some((last, middle)) = parts.split_last() else {
-        return rest.is_empty();
-    };
-    for part in middle {
-        match rest.find(part) {
-            Some(at) => rest = &rest[at + part.len()..],
-            None => return false,
-        }
-    }
-    rest.len() >= last.len() && rest.ends_with(last)
 }
 
 #[cfg(test)]
@@ -140,7 +120,11 @@ mod tests {
             ("a*b*c", "acb", false),
             ("ab*ba", "aba", false),
         ] {
-            assert_eq!(matches(pattern, text), expected, "{pattern} {text}");
+            assert_eq!(
+                crate::names::glob(pattern, text),
+                expected,
+                "{pattern} {text}"
+            );
         }
     }
 

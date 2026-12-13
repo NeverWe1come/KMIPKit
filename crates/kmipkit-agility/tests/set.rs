@@ -1,8 +1,9 @@
 //! The set of policies a store applies, every one at once (decision 0037):
 //! rules of all, recipes of all, deprecation, and policies taken away.
 
-use std::path::{Path, PathBuf};
+mod common;
 
+use common::{folder, write};
 use kmipkit::Version;
 use kmipkit::client::Verdict;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
@@ -31,19 +32,6 @@ rules:
     deny: [{deny}]
 {more}"
     )
-}
-
-fn folder(test: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("set-{test}"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
-
-fn write(folder: &Path, file: &str, text: &str) {
-    let temporary = folder.join(format!(".{file}.new"));
-    std::fs::write(&temporary, text).unwrap();
-    std::fs::rename(temporary, folder.join(format!("{file}.yaml"))).unwrap();
 }
 
 fn create(algorithm: CryptographicAlgorithm, more: Vec<Ttlv>) -> RequestMessage {

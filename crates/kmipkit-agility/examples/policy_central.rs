@@ -14,39 +14,25 @@
 //! program's certificate (`KMIP_CERT`). The test server's folder has them
 //! all: `server.pem`, `server.key`, `ca.pem`, `client.pem`, `client.key`.
 
+mod central;
 #[path = "../../kmipkit/examples/common/mod.rs"]
 mod common;
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use kmipkit::Error;
 use kmipkit::spec::CryptographicAlgorithm;
 use kmipkit::transport::listener::ListenerConfig;
-use kmipkit::transport::tls::TlsConfig;
-use kmipkit::{Client, Error};
-use kmipkit_agility::{Answer, CentralServer, Change, ChangeKind, Mode, Source, Store};
+use kmipkit_agility::{Answer, CentralServer, Change, ChangeKind};
 
 /// The first version: the sample policy.
 const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
 
 fn main() -> ExitCode {
-    // The central server's folder; a real one is given its own.
-    let folder = std::env::temp_dir().join(common::unique_name("central"));
-    let outcome = run(&folder);
-    let _ = std::fs::remove_dir_all(&folder);
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn variable(name: &str) -> Result<String, String> {
-    common::variable(name).ok_or_else(|| format!("{name} is not set"))
+    central::in_folder("central", run)
 }
 
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -63,8 +49,11 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     //    certificates are signed by, and its folder. It reads the folder
     //    every second; port 0 is any free port.
     let listener = ListenerConfig::new()
-        .identity_files(variable("CENTRAL_CERT")?, variable("CENTRAL_KEY")?)
-        .ca_file(variable("KMIP_CA")?);
+        .identity_files(
+            central::variable("CENTRAL_CERT")?,
+            central::variable("CENTRAL_KEY")?,
+        )
+        .ca_file(central::variable("KMIP_CA")?);
     let server = CentralServer::builder(folder, listener)
         .address("127.0.0.1:0")
         .start()?;
@@ -73,22 +62,9 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
     // 2. The program: a store of the central server, which reads each
     //    policy from it and listens to what it pushes, on a connection of
-    //    its own.
-    let tls = TlsConfig::new()
-        .ca_file(variable("KMIP_CA")?)
-        .identity_files(variable("KMIP_CERT")?, variable("KMIP_KEY")?);
-    let store = Store::builder(Source::central(move || {
-        Client::builder("localhost")
-            .port(port)
-            .tls(tls.clone())
-            .connect()
-    }))
-    .build();
-    let guard = store.guard(Mode::Enforce)?;
-    let (told, changes) = mpsc::channel();
-    store.on_change(move |change| {
-        let _ = told.send(change.clone());
-    });
+    //    its own (central/mod.rs). The store is kept while the program
+    //    runs: dropped, it stops listening.
+    let (_store, guard, changes) = central::listen(port)?;
     // The client of the KMS, which the policy guards.
     let mut client = common::builder().request_hook(guard.hook()).connect()?;
     let name = format!("payments-{}", common::unique_name("dek"));

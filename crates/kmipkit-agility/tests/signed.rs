@@ -1,8 +1,11 @@
 //! Signed policies: what a signing key signs, what a trusted key accepts,
 //! and a store that asks for signatures.
 
-use std::path::{Path, PathBuf};
+mod common;
 
+use std::path::Path;
+
+use common::{folder, write};
 use kmipkit::Version;
 use kmipkit::client::Verdict;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
@@ -168,19 +171,6 @@ fn a_digest_is_named_by_its_openssl_name_only() {
     );
 }
 
-fn folder(test: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("signed-{test}"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
-
-fn write(folder: &Path, text: &str) {
-    let temporary = folder.join(".payments.yaml.new");
-    std::fs::write(&temporary, text).unwrap();
-    std::fs::rename(temporary, folder.join("payments.yaml")).unwrap();
-}
-
 #[test]
 fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
     let (signing, trusted) = keys();
@@ -189,18 +179,18 @@ fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
         .signed_by(trusted)
         .build();
 
-    write(&folder, POLICY);
+    write(&folder, "payments", POLICY);
     let error = store.guard(Mode::Enforce).unwrap_err();
     assert!(matches!(error, StoreError::Invalid(_)), "{error}");
     assert!(error.to_string().contains("is not signed"), "{error}");
 
-    write(&folder, &signing.sign(POLICY).unwrap());
+    write(&folder, "payments", &signing.sign(POLICY).unwrap());
     let guard = store.guard(Mode::Enforce).unwrap();
 
     // Someone changes the file without the key: refused, the signed
     // version stays.
     let tampered = signing.sign(POLICY).unwrap().replace("[DES]", "[RC4]");
-    write(&folder, &tampered);
+    write(&folder, "payments", &tampered);
     let changes = store.refresh();
     assert_eq!(changes[0].kind, ChangeKind::Invalid);
     assert!(
@@ -213,6 +203,7 @@ fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
 
     write(
         &folder,
+        "payments",
         &signing
             .sign(
                 &POLICY
@@ -349,16 +340,16 @@ fn version(signing: &SigningKey, serial: u64, deny: &str) -> String {
 fn an_older_signed_version_cannot_come_back() {
     let (signing, trusted) = keys();
     let folder = folder("rollback");
-    write(&folder, &version(&signing, 1, "[DES]"));
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
     let store = Store::builder(Source::folder(&folder))
         .signed_by(trusted)
         .build();
     let guard = store.guard(Mode::Enforce).unwrap();
-    write(&folder, &version(&signing, 2, "[DES, RC4]"));
+    write(&folder, "payments", &version(&signing, 2, "[DES, RC4]"));
     assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
 
     // Version 1, signed then, comes back: refused, version 2 stays.
-    write(&folder, &version(&signing, 1, "[DES]"));
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
     let changes = store.refresh();
     assert_eq!(changes[0].kind, ChangeKind::Invalid);
     assert!(
@@ -368,9 +359,9 @@ fn an_older_signed_version_cannot_come_back() {
     );
     assert!(refused(&guard, CryptographicAlgorithm::Rc4));
     // Another text under the same serial is refused too.
-    write(&folder, &version(&signing, 2, "[DES]"));
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
     assert_eq!(store.refresh()[0].kind, ChangeKind::Invalid);
-    write(&folder, &version(&signing, 3, "[DES]"));
+    write(&folder, "payments", &version(&signing, 3, "[DES]"));
     assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
     assert!(!refused(&guard, CryptographicAlgorithm::Rc4));
 }
@@ -380,14 +371,14 @@ fn the_same_policy_signed_again_is_not_a_new_version() {
     let (signing, trusted) = keys();
     let (other, other_trusted) = keys();
     let folder = folder("resigned");
-    write(&folder, &signing.sign(POLICY).unwrap());
+    write(&folder, "payments", &signing.sign(POLICY).unwrap());
     let store = Store::builder(Source::folder(&folder))
         .signed_by(trusted)
         .signed_by(other_trusted)
         .build();
     let _guard = store.guard(Mode::Enforce).unwrap();
     // The same text signed by the other key: another file, the same policy.
-    write(&folder, &other.sign(POLICY).unwrap());
+    write(&folder, "payments", &other.sign(POLICY).unwrap());
     assert!(store.refresh().is_empty());
 }
 
@@ -397,6 +388,7 @@ fn a_tampered_signed_policy_is_not_read_the_first_time_either() {
     let folder = folder("first-tampered");
     write(
         &folder,
+        "payments",
         &signing.sign(POLICY).unwrap().replace("[DES]", "[RC4]"),
     );
     let store = Store::builder(Source::folder(&folder))
@@ -421,14 +413,14 @@ fn remembered_serials_keep_an_older_version_out_after_a_restart() {
             .remember_serials(&serials)
             .build()
     };
-    write(&folder, &version(&signing, 2, "[DES]"));
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
     store(&trusted).guard(Mode::Enforce).unwrap();
     let kept = std::fs::read_to_string(&serials).unwrap();
     assert!(kept.contains("\"payments\""), "{kept}");
     assert!(kept.contains("\"serial\": 2"), "{kept}");
 
     // The program starts again, and finds an older version signed then.
-    write(&folder, &version(&signing, 1, "[DES]"));
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
     let error = store(&trusted).guard(Mode::Enforce).unwrap_err();
     assert!(
         error
@@ -437,12 +429,12 @@ fn remembered_serials_keep_an_older_version_out_after_a_restart() {
         "{error}"
     );
     // Another version with the same serial is refused too.
-    write(&folder, &version(&signing, 2, "[DES, RC4]"));
+    write(&folder, "payments", &version(&signing, 2, "[DES, RC4]"));
     store(&trusted).guard(Mode::Enforce).unwrap_err();
     // The version it had, or a later one, is taken.
-    write(&folder, &version(&signing, 2, "[DES]"));
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
     store(&trusted).guard(Mode::Enforce).unwrap();
-    write(&folder, &version(&signing, 3, "[DES]"));
+    write(&folder, "payments", &version(&signing, 3, "[DES]"));
     let running = store(&trusted);
     running.guard(Mode::Enforce).unwrap();
     assert!(
