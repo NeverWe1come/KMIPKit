@@ -36,7 +36,7 @@ from .operations import AsyncOperations, DestroyResponse
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
-    from .client import DetectedProfile, Event, Options, Trace
+    from .client import DetectedProfile, Event, Options, RequestHook, Trace, Verdict
 
 _R = TypeVar("_R", bound=Response)
 
@@ -221,6 +221,34 @@ def _pool_trace(pool: AsyncPool, trace: Trace) -> Trace:
     return forward
 
 
+def _pool_hook(pool: AsyncPool, hook: RequestHook) -> RequestHook:
+    """What C calls for the request hook of `pool`, on the pool's thread: as
+    `_pool_trace`, it marks the thread as the pool's, so that a close from
+    the hook raises instead of waiting for the request the hook is judging,
+    and it refers to the pool only weakly. Once the pool is collected, a
+    request still judged is refused: it is never sent unjudged."""
+    from .client import Refuse
+
+    pool._user_hook = hook
+    reference = weakref.ref(pool)
+    del pool
+
+    def forward(message: Item) -> Verdict:
+        previous = _on_a_pool_thread()
+        _on_pool_thread.active = True
+        try:
+            alive = reference()
+            given = alive._user_hook if alive is not None else None
+            del alive
+            if given is None:
+                return Refuse("the pool is closed")
+            return given(message)
+        finally:
+            _on_pool_thread.active = previous
+
+    return forward
+
+
 class AsyncPool(AsyncOperations):
     """Connections to one server for requests that do not block, as
     coroutines: `await pool.create(...)`, `await pool.send(request)`.
@@ -242,8 +270,14 @@ class AsyncPool(AsyncOperations):
         handle = c_void_p()
         error = c_void_p()
         self._user_trace: Trace | None = None
+        self._user_hook: RequestHook | None = None
         try:
-            c, trace = options_to_c(options, keep, lambda given: _pool_trace(self, given))
+            c, trace = options_to_c(
+                options,
+                keep,
+                lambda given: _pool_trace(self, given),
+                lambda given: _pool_hook(self, given),
+            )
             count = number(size, c_size_t, "size")
             status = _lib().kmip_async_pool_new(byref(c), count, byref(handle), byref(error))
         finally:
