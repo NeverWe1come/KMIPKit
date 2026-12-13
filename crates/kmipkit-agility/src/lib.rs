@@ -355,7 +355,8 @@ impl Guard {
 
     /// What the policy says of `message`, as the hook answers.
     pub fn decide(&self, message: &RequestMessage) -> Verdict {
-        let (policy, mode, listener, unavailable, tag) = {
+        // One read: the mark names the policies the rules were checked by.
+        let (policy, mode, listener, unavailable, tag, members) = {
             let state = self.read();
             (
                 Arc::clone(&state.policy),
@@ -363,6 +364,7 @@ impl Guard {
                 state.listener.clone(),
                 state.unavailable.clone(),
                 state.tag,
+                state.members.clone(),
             )
         };
         if mode == Mode::Off {
@@ -436,7 +438,7 @@ impl Guard {
             .any(|item| engine::makes_object(item.operation.known()));
         if making
             && tag != PolicyTag::Off
-            && let Some(text) = tag::text(&self.read().members, None)
+            && let Some(text) = tag::text(&members, None)
         {
             let mut marked = sent.clone().unwrap_or_else(|| message.clone());
             if tag::mark(&mut marked, tag, &text) {
@@ -508,10 +510,16 @@ impl Guard {
                 )),
             }
         })?;
-        // The mark, unless the recipe's own attributes take its place.
-        let marked = |items: &[Ttlv], mut attributes: Vec<Attribute>| {
+        // The mark, unless the recipe's own attributes take its place, in
+        // any of its lists (one key of a pair would have two otherwise).
+        let lists = [
+            recipe.attributes(),
+            recipe.private_key_attributes(),
+            recipe.public_key_attributes(),
+        ];
+        let marked = |mut attributes: Vec<Attribute>| {
             if let Some((tag, mark)) = &mark
-                && !tag::taken(*tag, items)
+                && !lists.iter().any(|items| tag::taken(*tag, items))
             {
                 attributes.push(mark.clone());
             }
@@ -528,19 +536,13 @@ impl Guard {
         Ok(match recipe.makes() {
             Makes::Object(object_type) => Request::Object(CreateRequest {
                 object_type: object_type.into(),
-                attributes: marked(
-                    recipe.attributes(),
-                    named(recipe.attributes(), name.to_string())?,
-                ),
+                attributes: marked(named(recipe.attributes(), name.to_string())?),
                 protection_storage_masks: None,
             }),
             // Each key its own name, in its own attributes: names are
             // unique, and Create Key Pair keeps them out of the common ones.
             Makes::KeyPair => Request::Pair(CreateKeyPairRequest {
-                common_attributes: Some(marked(
-                    recipe.attributes(),
-                    attributes(recipe.attributes())?,
-                )),
+                common_attributes: Some(marked(attributes(recipe.attributes())?)),
                 private_key_attributes: Some(named(
                     recipe.private_key_attributes(),
                     name.to_string(),

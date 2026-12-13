@@ -81,9 +81,16 @@ every time:
 ```
 
 The version is the first 16 digits of the SHA-256 of the policy's file:
-the central server names its versions and its history the same way. A
-*Locate* with that namespace and that text finds every object made under
-the same versions.
+the central server names a version `<name>-<those digits>` in its history.
+A *Locate* with that namespace and that text finds every object made under
+the same versions the same way: a key made by recipe says the recipe too,
+so its text is not that of an object made through the hook.
+
+- **What it names.** The policies of the set, not the program's local
+  floor. A policy signed again with the same text is not a new version for
+  a store that already has it (the rules are the same), so its guards keep
+  marking the version they took, while a program that starts afterwards
+  marks the new file's digits: the server's history keeps both.
 
 - **When.** In Enforce mode, in every request that makes an object
   (*Create*, *Create Key Pair*, in its common attributes, *Register*,
@@ -92,7 +99,8 @@ the same versions.
   by recipe is marked in any mode: it was made as the recipe says. Never
   in a *Locate*, which it would narrow.
 - **Never over the program's.** A request that has a mark of this
-  namespace already keeps it. Rules do not see the mark: a rule on
+  namespace already, in any of its lists of attributes, keeps it. A
+  *Description* is a mark only if it is exactly the JSON object above. Rules do not see the mark: a rule on
   *Application Specific Information* applies to the program's only.
 - **Elsewhere, or off.** For a server that refuses the attribute, the mark
   can go in a *Vendor Attribute* (`kmipkit`, `agility-policy`), in the
@@ -101,7 +109,7 @@ the same versions.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program that writes its own *Application Specific Information* there, or whose policy adds one with `fill`, gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Where policies are kept: the store

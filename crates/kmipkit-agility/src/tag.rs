@@ -106,9 +106,32 @@ pub(crate) fn is_mark(item: &Ttlv) -> bool {
             text_of(children, Tag::VendorIdentification) == Some(TAG_VENDOR.0)
                 && text_of(children, Tag::AttributeName) == Some(TAG_VENDOR.1)
         }
-        (Some(Tag::Description), Value::TextString(text)) => text.starts_with("{\"policies\":["),
+        (Some(Tag::Description), Value::TextString(text)) => is_mark_text(text),
         _ => false,
     }
+}
+
+/// Whether `text` is a mark: the JSON object [`text`] writes, with its
+/// keys and nothing else. A description that only starts like one is the
+/// program's, and rules see it.
+fn is_mark_text(text: &str) -> bool {
+    use serde_json::Value as Json;
+    let Ok(Json::Object(mark)) = serde_json::from_str::<Json>(text) else {
+        return false;
+    };
+    let policy = |policy: &Json| {
+        policy.as_object().is_some_and(|policy| {
+            policy.len() == 3
+                && policy.get("name").is_some_and(Json::is_string)
+                && policy.get("version").is_some_and(Json::is_string)
+                && policy.get("serial").is_some_and(Json::is_u64)
+        })
+    };
+    mark.get("policies")
+        .and_then(Json::as_array)
+        .is_some_and(|policies| !policies.is_empty() && policies.iter().all(policy))
+        && mark.get("recipe").is_none_or(Json::is_string)
+        && mark.len() == 1 + usize::from(mark.contains_key("recipe"))
 }
 
 /// Whether `attributes` have the place `tag` writes in taken: a mark of
@@ -138,9 +161,20 @@ pub(crate) fn mark(message: &mut RequestMessage, tag: PolicyTag, text: &str) -> 
         if !crate::engine::makes_object(item.operation.known()) {
             continue;
         }
-        if let Some(attributes) = crate::engine::attributes(&mut item.payload)
-            && !taken(tag, attributes)
-        {
+        // Taken in any list of attributes of the item: a key of a pair
+        // with the program's own mark would have two otherwise.
+        let taken_here = item.payload.iter().any(|list| {
+            matches!(
+                list.tag.known(),
+                Some(
+                    Tag::Attributes
+                        | Tag::CommonAttributes
+                        | Tag::PrivateKeyAttributes
+                        | Tag::PublicKeyAttributes
+                )
+            ) && matches!(&list.value, Value::Structure(items) if taken(tag, items))
+        });
+        if !taken_here && let Some(attributes) = crate::engine::attributes(&mut item.payload) {
             attributes.push(added.clone());
             any = true;
         }

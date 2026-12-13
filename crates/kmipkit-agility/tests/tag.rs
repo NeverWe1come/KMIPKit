@@ -208,3 +208,83 @@ fn the_other_places_write_the_same_text() {
         "{sent}"
     );
 }
+
+#[test]
+fn the_hook_writes_the_same_text_in_each_place_and_nothing_when_off() {
+    let guard = Guard::new(
+        Policy::from_yaml(&policy("payments", 2)).unwrap(),
+        Mode::Enforce,
+    );
+    let (mut client, shared) = client(&guard);
+    let sent = |client: &mut Client| {
+        client
+            .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+            .send()
+            .unwrap();
+        format!("{:?}", shared.0.lock().unwrap().received.last().unwrap())
+    };
+    sent(&mut client);
+    let [expected] = <[String; 1]>::try_from(marks(&shared)).unwrap();
+    let written = format!("TextString({expected:?})");
+
+    guard.set_tag(PolicyTag::Description);
+    let description = sent(&mut client);
+    assert!(
+        description.contains(&format!("Description: {written}")),
+        "{description}"
+    );
+
+    guard.set_tag(PolicyTag::VendorAttribute);
+    let vendor = sent(&mut client);
+    assert!(
+        vendor.contains(&written) && vendor.contains("TextString(\"agility-policy\")"),
+        "{vendor}"
+    );
+
+    guard.set_tag(PolicyTag::Off);
+    let off = sent(&mut client);
+    assert!(!off.contains("policies"), "{off}");
+}
+
+#[test]
+fn a_mark_of_the_program_s_on_one_key_of_a_pair_is_not_doubled() {
+    let guard = Guard::new(
+        Policy::from_yaml(&policy("payments", 1)).unwrap(),
+        Mode::Enforce,
+    );
+    let (mut client, shared) = client(&guard);
+    client
+        .create_key_pair(CryptographicAlgorithm::Rsa, 2048)
+        .private_key_attribute(
+            kmipkit::protocol::attributes::Attribute::ApplicationSpecificInformation(
+                kmipkit::protocol::attributes::ApplicationSpecificInformation {
+                    namespace: TAG_NAMESPACE.to_string(),
+                    data: Some("the program's".to_string()),
+                },
+            ),
+        )
+        .send()
+        // The fake server does not make key pairs; what it received is enough.
+        .unwrap_err();
+    assert_eq!(marks(&shared), ["the program's"]);
+}
+
+#[test]
+fn a_description_that_only_looks_like_a_mark_is_the_program_s() {
+    // A rule on Description sees it: it is not a mark.
+    let strict = "format: 1
+name: strict
+rules:
+  - rule: descriptions
+    field: Description
+    deny: ['{\"policies\":[\"mine\"]}']
+";
+    let guard = Guard::new(Policy::from_yaml(strict).unwrap(), Mode::Enforce);
+    let (mut client, _shared) = client(&guard);
+    let refused = client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 256)
+        .description("{\"policies\":[\"mine\"]}")
+        .send()
+        .unwrap_err();
+    assert!(refused.to_string().contains("descriptions"), "{refused}");
+}

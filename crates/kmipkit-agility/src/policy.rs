@@ -268,8 +268,8 @@ impl Policy {
 
     /// Its version: the first 16 hexadecimal digits of the SHA-256 of the
     /// text it was read from, signature included. The central server names
-    /// its versions and its history with the same digits, and a guard's
-    /// mark on each object says them.
+    /// a version `<name>-<these digits>` in its history, and a guard's mark
+    /// on each object says them.
     pub fn version(&self) -> &str {
         &self.version
     }
