@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Java package of crypto-agility: kmipkit-agility over its C library
+  (kmipkit-agility-ffi, kmipkit_agility_c), next to the core's jar
+  (io.github.kmipkit:kmipkit). docs/java/agility.md says how to build and
+  use it.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit-agility</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+
+  <name>KMIPKit agility</name>
+  <description>Crypto-agility for KMIPKit in Java: policies applied to every request, keys made by recipe, policies kept up to date from a folder, a KMS or a central server.</description>
+  <url>https://github.com/NeverWe1come/KMIPKit</url>
+  <inceptionYear>2026</inceptionYear>
+
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>22</maven.compiler.release>
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <!-- The libraries the tests load: those `cargo build -p kmipkit-ffi
+         -p kmipkit-agility-ffi` makes. -->
+    <kmipkit.library>${project.basedir}/../../target/debug/${kmipkit.library.name}</kmipkit.library>
+    <kmipkit.library.name>libkmipkit_c.so</kmipkit.library.name>
+    <kmipkit.agility.library>${project.basedir}/../../target/debug/${kmipkit.agility.library.name}</kmipkit.agility.library>
+    <kmipkit.agility.library.name>libkmipkit_agility_c.so</kmipkit.agility.library.name>
+    <junit.version>6.1.3</junit.version>
+  </properties>
+
+  <dependencies>
+    <!-- The core: the client the guard is the hook of. -->
+    <dependency>
+      <groupId>io.github.kmipkit</groupId>
+      <artifactId>kmipkit</artifactId>
+      <version>0.4.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <!-- Every warning of javac and of its documentation checker is an error. -->
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+            <arg>-Xdoclint:all/protected</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.6.1</version>
+        <configuration>
+          <argLine>-Xmx512m --enable-native-access=ALL-UNNAMED "-Dkmipkit.library.path=${kmipkit.library}" "-Dkmipkit.agility.library.path=${kmipkit.agility.library}"</argLine>
+          <systemPropertyVariables>
+            <kmipkit.repository>${project.basedir}/../..</kmipkit.repository>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Automatic-Module-Name>io.github.kmipkit.agility</Automatic-Module-Name>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>macos</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <kmipkit.library.name>libkmipkit_c.dylib</kmipkit.library.name>
+        <kmipkit.agility.library.name>libkmipkit_agility_c.dylib</kmipkit.agility.library.name>
+      </properties>
+    </profile>
+    <profile>
+      <id>windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <kmipkit.library.name>kmipkit_c.dll</kmipkit.library.name>
+        <kmipkit.agility.library.name>kmipkit_agility_c.dll</kmipkit.agility.library.name>
+      </properties>
+    </profile>
+  </profiles>
+</project>

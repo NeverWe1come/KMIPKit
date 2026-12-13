@@ -1,0 +1,424 @@
+package io.github.kmipkit.agility;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.StructLayout;
+import java.lang.foreign.SymbolLookup;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The C library of kmipkit-agility ({@code kmipkit_agility_c}, header
+ * {@code kmipkit_agility.h}) and its functions.
+ *
+ * <p>Where it is looked for, in order: the file the system property
+ * {@value #PROPERTY} names; the file the environment variable
+ * {@value #VARIABLE} names; by its name ({@code libkmipkit_agility_c.so},
+ * {@code libkmipkit_agility_c.dylib}, {@code kmipkit_agility_c.dll}) where the
+ * system's loader looks for libraries; in the directories of
+ * {@code java.library.path}. A library that cannot be loaded does not fail
+ * the loading of the classes: every call throws an
+ * {@link UnsatisfiedLinkError} that says why.
+ */
+@SuppressWarnings("restricted")
+final class Native {
+    private Native() {}
+
+    /** The system property that names the file of the library. */
+    static final String PROPERTY = "kmipkit.agility.library.path";
+
+    /** The environment variable that names the file of the library. */
+    static final String VARIABLE = "KMIPKIT_AGILITY_LIBRARY";
+
+    /** The name of the library, without what each system adds to it. */
+    static final String NAME = "kmipkit_agility_c";
+
+    private static final Linker LINKER = Linker.nativeLinker();
+
+    private static final SymbolLookup LOOKUP;
+
+    private static final String FAILURE;
+
+    static {
+        SymbolLookup lookup = null;
+        String failure = null;
+        try {
+            lookup = lookup();
+        } catch (UnsatisfiedLinkError | IllegalArgumentException refused) {
+            failure = refused.getMessage();
+        } catch (IllegalCallerException denied) {
+            failure = "native access is denied to kmipkit-agility: start Java with "
+                + "--enable-native-access=ALL-UNNAMED (docs/java/agility.md)";
+        }
+        LOOKUP = lookup;
+        FAILURE = failure;
+    }
+
+    private static SymbolLookup lookup() {
+        String named = System.getProperty(PROPERTY);
+        String from = "the system property " + PROPERTY;
+        if (named == null || named.isBlank()) {
+            named = System.getenv(VARIABLE);
+            from = "the environment variable " + VARIABLE;
+        }
+        if (named != null && !named.isBlank()) {
+            Path path = Path.of(named);
+            if (!Files.isRegularFile(path)) {
+                throw new UnsatisfiedLinkError(from + " names " + path + ", which is not a file");
+            }
+            return SymbolLookup.libraryLookup(path, Arena.global());
+        }
+        try {
+            return SymbolLookup.libraryLookup(System.mapLibraryName(NAME), Arena.global());
+        } catch (IllegalArgumentException notFound) {
+            try {
+                System.loadLibrary(NAME);
+                return SymbolLookup.loaderLookup();
+            } catch (UnsatisfiedLinkError alsoNotFound) {
+                throw new UnsatisfiedLinkError("cannot find the kmipkit-agility library ("
+                    + System.mapLibraryName(NAME) + "): name its file with -D" + PROPERTY
+                    + "=<path> or the environment variable " + VARIABLE
+                    + ", or put it where the system finds libraries (docs/java/agility.md)");
+            }
+        }
+    }
+
+    private static MethodHandle function(String name, FunctionDescriptor descriptor) {
+        if (LOOKUP == null) {
+            return failing(descriptor, FAILURE);
+        }
+        return LOOKUP.find(name)
+            .map(address -> LINKER.downcallHandle(address, descriptor))
+            .orElseGet(() -> failing(descriptor, "the kmipkit-agility library has no function " + name));
+    }
+
+    private static MethodHandle failing(FunctionDescriptor descriptor, String why) {
+        MethodType type = descriptor.toMethodType();
+        MethodHandle thrower = MethodHandles.throwException(type.returnType(), UnsatisfiedLinkError.class);
+        thrower = MethodHandles.insertArguments(thrower, 0, new UnsatisfiedLinkError(why));
+        return MethodHandles.dropArguments(thrower, 0, type.parameterList());
+    }
+
+    /** An upcall stub that lives as long as the program; NULL when the library cannot be used. */
+    static MemorySegment upcall(MethodHandle target, FunctionDescriptor descriptor) {
+        if (LOOKUP == null) {
+            return MemorySegment.NULL;
+        }
+        return LINKER.upcallStub(target, descriptor, Arena.global());
+    }
+
+    // ---- the layouts of the structures (a 64-bit system: size_t is a long)
+
+    static final StructLayout FINDING = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("policy"), ADDRESS.withName("rule"),
+        JAVA_INT.withName("kind"), JAVA_INT.withName("operation"), ADDRESS.withName("message"),
+        JAVA_BOOLEAN.withName("enforced"), MemoryLayout.paddingLayout(7));
+
+    static final StructLayout DECISION = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), JAVA_INT.withName("verdict"), MemoryLayout.paddingLayout(4),
+        ADDRESS.withName("reason"), ADDRESS.withName("message"), JAVA_LONG.withName("message_len"));
+
+    static final StructLayout KEY_REQUEST = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), JAVA_INT.withName("kind"), JAVA_INT.withName("object_type"),
+        ADDRESS.withName("attributes"), JAVA_LONG.withName("attributes_len"),
+        ADDRESS.withName("private_key_attributes"), JAVA_LONG.withName("private_key_attributes_len"),
+        ADDRESS.withName("public_key_attributes"), JAVA_LONG.withName("public_key_attributes_len"));
+
+    static final StructLayout CONNECTION = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("host"), JAVA_SHORT.withName("port"),
+        MemoryLayout.paddingLayout(6), ADDRESS.withName("ca_file"),
+        ADDRESS.withName("certificate_file"), ADDRESS.withName("key_file"),
+        JAVA_INT.withName("version"), MemoryLayout.paddingLayout(4),
+        ADDRESS.withName("profile_product"), ADDRESS.withName("profile_version"),
+        JAVA_LONG.withName("timeout_ms"));
+
+    static final StructLayout STORE_OPTIONS = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), JAVA_LONG.withName("every_ms"), ADDRESS.withName("floor"),
+        ADDRESS.withName("signed_by"), JAVA_LONG.withName("signed_by_count"),
+        JAVA_LONG.withName("reconnect_shortest_ms"), JAVA_LONG.withName("reconnect_longest_ms"),
+        ADDRESS.withName("remember_serials"), JAVA_INT.withName("when_unavailable"),
+        MemoryLayout.paddingLayout(4));
+
+    static final StructLayout CHANGE = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("policy"), JAVA_INT.withName("kind"),
+        MemoryLayout.paddingLayout(4), ADDRESS.withName("message"));
+
+    static final StructLayout CENTRAL_OPTIONS = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("folder"), ADDRESS.withName("certificate_file"),
+        ADDRESS.withName("key_file"), ADDRESS.withName("ca_file"), ADDRESS.withName("address"),
+        JAVA_LONG.withName("every_ms"), JAVA_LONG.withName("ping_ms"),
+        ADDRESS.withName("signed_by"), JAVA_LONG.withName("signed_by_count"),
+        ADDRESS.withName("clients_file"), ADDRESS.withName("state_folder"),
+        JAVA_LONG.withName("handshakes"), JAVA_LONG.withName("handshakes_per_address"),
+        JAVA_LONG.withName("handshake_timeout_ms"), JAVA_LONG.withName("max_connections"));
+
+    /** The offset of the field {@code name} of {@code layout}. */
+    static long offset(StructLayout layout, String name) {
+        return layout.byteOffset(MemoryLayout.PathElement.groupElement(name));
+    }
+
+    // ---- helpers
+
+    /** The text at {@code pointer} (UTF-8, ended by a zero), or null for NULL. */
+    static String text(MemorySegment pointer) {
+        if (pointer.equals(MemorySegment.NULL)) {
+            return null;
+        }
+        return pointer.reinterpret(Long.MAX_VALUE).getString(0, StandardCharsets.UTF_8);
+    }
+
+    /** The text this library gave at {@code pointer}, which is then freed. */
+    static String owned(MemorySegment pointer) {
+        try {
+            return text(pointer);
+        } finally {
+            string_free(pointer);
+        }
+    }
+
+    /** {@code length} bytes at {@code pointer}; empty for NULL. */
+    static byte[] bytes(MemorySegment pointer, long length) {
+        if (pointer.equals(MemorySegment.NULL) || length == 0) {
+            return new byte[0];
+        }
+        return pointer.reinterpret(length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
+    }
+
+    /** A C text of {@code text} in {@code arena}; NULL for null. */
+    static MemorySegment c(Arena arena, String text) {
+        return text == null ? MemorySegment.NULL : arena.allocateFrom(text, StandardCharsets.UTF_8);
+    }
+
+    /** A C text of a path; NULL for null. */
+    static MemorySegment c(Arena arena, Path path) {
+        return path == null ? MemorySegment.NULL : c(arena, path.toString());
+    }
+
+    /** An array of the native pointers of {@code keys}, in {@code arena}. */
+    static MemorySegment pointers(Arena arena, List<? extends Handle> keys) {
+        if (keys.isEmpty()) {
+            return MemorySegment.NULL;
+        }
+        MemorySegment array = arena.allocate(ADDRESS, keys.size());
+        for (int index = 0; index < keys.size(); index++) {
+            array.setAtIndex(ADDRESS, index, keys.get(index).pointer());
+        }
+        return array;
+    }
+
+    /** The texts of a kmip_agility_strings, which is then freed. */
+    static List<String> strings(MemorySegment strings) {
+        try {
+            long count = strings_count(strings);
+            List<String> texts = new ArrayList<>();
+            for (long index = 0; index < count; index++) {
+                texts.add(text(strings_at(strings, index)));
+            }
+            return List.copyOf(texts);
+        } finally {
+            strings_free(strings);
+        }
+    }
+
+    /**
+     * Calls {@code call} with an out-parameter for the error, and throws an
+     * {@link AgilityException} if the status it returns is not 0.
+     */
+    static void check(Arena arena, Call call) {
+        MemorySegment error = arena.allocate(ADDRESS);
+        error.set(ADDRESS, 0, MemorySegment.NULL);
+        int status;
+        try {
+            status = call.invoke(error);
+        } catch (RuntimeException | Error passed) {
+            throw passed;
+        } catch (Throwable failure) {
+            throw new IllegalStateException(failure);
+        }
+        if (status != 0) {
+            throw AgilityException.from(status, error.get(ADDRESS, 0));
+        }
+    }
+
+    /** A call of the library that takes an error out-parameter. */
+    @FunctionalInterface
+    interface Call {
+        int invoke(MemorySegment error) throws Throwable;
+    }
+
+    /** What has a native pointer. */
+    interface Handle {
+        MemorySegment pointer();
+    }
+
+    /** Calls a handle that returns nothing, as an unchecked call. */
+    static void run(MethodHandle handle, Object... arguments) {
+        try {
+            handle.invokeWithArguments(arguments);
+        } catch (RuntimeException | Error passed) {
+            throw passed;
+        } catch (Throwable failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    static Object get(MethodHandle handle, Object... arguments) {
+        try {
+            return handle.invokeWithArguments(arguments);
+        } catch (RuntimeException | Error passed) {
+            throw passed;
+        } catch (Throwable failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    // ---- the functions
+
+    private static FunctionDescriptor of(java.lang.foreign.MemoryLayout result, java.lang.foreign.MemoryLayout... arguments) {
+        return FunctionDescriptor.of(result, arguments);
+    }
+
+    private static FunctionDescriptor ofVoid(java.lang.foreign.MemoryLayout... arguments) {
+        return FunctionDescriptor.ofVoid(arguments);
+    }
+
+    static final MethodHandle ERROR_STATUS = function("kmip_agility_error_status", of(JAVA_INT, ADDRESS));
+    static final MethodHandle ERROR_MESSAGE = function("kmip_agility_error_message", of(ADDRESS, ADDRESS));
+    static final MethodHandle ERROR_LINE = function("kmip_agility_error_line", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle ERROR_COLUMN = function("kmip_agility_error_column", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle ERROR_KEY = function("kmip_agility_error_key", of(ADDRESS, ADDRESS));
+    static final MethodHandle ERROR_FREE = function("kmip_agility_error_free", ofVoid(ADDRESS));
+    private static final MethodHandle STRING_FREE = function("kmip_agility_string_free", ofVoid(ADDRESS));
+
+    static void string_free(MemorySegment text) {
+        run(STRING_FREE, text);
+    }
+
+    static final MethodHandle POLICY_FROM_YAML =
+        function("kmip_agility_policy_from_yaml", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_FROM_FILE =
+        function("kmip_agility_policy_from_file", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_FROM_SIGNED_YAML = function(
+        "kmip_agility_policy_from_signed_yaml", of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_CLONE = function("kmip_agility_policy_clone", of(ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_NAME = function("kmip_agility_policy_name", of(ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_VERSION = function("kmip_agility_policy_version", of(ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_SERIAL = function("kmip_agility_policy_serial", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle POLICY_DEPRECATED =
+        function("kmip_agility_policy_deprecated", of(JAVA_BOOLEAN, ADDRESS));
+    static final MethodHandle POLICY_RECIPE_COUNT =
+        function("kmip_agility_policy_recipe_count", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle POLICY_RECIPE_NAME =
+        function("kmip_agility_policy_recipe_name", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle POLICY_FREE = function("kmip_agility_policy_free", ofVoid(ADDRESS));
+
+    static final MethodHandle SIGNING_KEY_FROM_PEM =
+        function("kmip_agility_signing_key_from_pem", of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle SIGNING_KEY_SIGN =
+        function("kmip_agility_signing_key_sign", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle SIGNING_KEY_FREE = function("kmip_agility_signing_key_free", ofVoid(ADDRESS));
+    static final MethodHandle TRUSTED_KEY_FROM_PEM =
+        function("kmip_agility_trusted_key_from_pem", of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle TRUSTED_KEY_FREE = function("kmip_agility_trusted_key_free", ofVoid(ADDRESS));
+
+    static final MethodHandle GUARD_NEW =
+        function("kmip_agility_guard_new", of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+    static final MethodHandle GUARD_FREE = function("kmip_agility_guard_free", ofVoid(ADDRESS));
+    static final MethodHandle GUARD_SET_POLICY =
+        function("kmip_agility_guard_set_policy", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle GUARD_SET_MODE =
+        function("kmip_agility_guard_set_mode", of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
+    static final MethodHandle GUARD_MODE = function("kmip_agility_guard_mode", of(JAVA_INT, ADDRESS));
+    static final MethodHandle GUARD_SET_TAG =
+        function("kmip_agility_guard_set_tag", of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
+    static final MethodHandle GUARD_TAG = function("kmip_agility_guard_tag", of(JAVA_INT, ADDRESS));
+    static final MethodHandle GUARD_POLICY_COUNT =
+        function("kmip_agility_guard_policy_count", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle GUARD_POLICY =
+        function("kmip_agility_guard_policy", of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle GUARD_ON_FINDING =
+        function("kmip_agility_guard_on_finding", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle GUARD_DECIDE =
+        function("kmip_agility_guard_decide", of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle DECISION_FREE = function("kmip_agility_decision_free", ofVoid(ADDRESS));
+    static final MethodHandle GUARD_KEY_REQUEST = function(
+        "kmip_agility_guard_key_request", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+    static final MethodHandle KEY_REQUEST_FREE = function("kmip_agility_key_request_free", ofVoid(ADDRESS));
+
+    static final MethodHandle SOURCE_FOLDER =
+        function("kmip_agility_source_folder", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle SOURCE_KMIP =
+        function("kmip_agility_source_kmip", of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle SOURCE_CENTRAL =
+        function("kmip_agility_source_central", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle SOURCE_FREE = function("kmip_agility_source_free", ofVoid(ADDRESS));
+    static final MethodHandle STORE_NEW =
+        function("kmip_agility_store_new", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle STORE_FREE = function("kmip_agility_store_free", ofVoid(ADDRESS));
+    static final MethodHandle STORE_GUARD =
+        function("kmip_agility_store_guard", of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+    static final MethodHandle STORE_POLICIES =
+        function("kmip_agility_store_policies", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle STORED_COUNT = function("kmip_agility_stored_count", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle STORED_POLICY =
+        function("kmip_agility_stored_policy", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle STORED_FINGERPRINT =
+        function("kmip_agility_stored_fingerprint", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle STORED_FREE = function("kmip_agility_stored_free", ofVoid(ADDRESS));
+    static final MethodHandle STORE_REFRESH =
+        function("kmip_agility_store_refresh", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CHANGES_COUNT = function("kmip_agility_changes_count", of(JAVA_LONG, ADDRESS));
+    static final MethodHandle CHANGES_AT = function("kmip_agility_changes_at", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle CHANGES_FREE = function("kmip_agility_changes_free", ofVoid(ADDRESS));
+    static final MethodHandle STORE_ON_CHANGE =
+        function("kmip_agility_store_on_change", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    private static final MethodHandle STRINGS_COUNT =
+        function("kmip_agility_strings_count", of(JAVA_LONG, ADDRESS));
+    private static final MethodHandle STRINGS_AT =
+        function("kmip_agility_strings_at", of(ADDRESS, ADDRESS, JAVA_LONG));
+    private static final MethodHandle STRINGS_FREE = function("kmip_agility_strings_free", ofVoid(ADDRESS));
+
+    private static long strings_count(MemorySegment strings) {
+        return (long) get(STRINGS_COUNT, strings);
+    }
+
+    private static MemorySegment strings_at(MemorySegment strings, long index) {
+        return (MemorySegment) get(STRINGS_AT, strings, index);
+    }
+
+    private static void strings_free(MemorySegment strings) {
+        run(STRINGS_FREE, strings);
+    }
+
+    static final MethodHandle VALIDATE = function(
+        "kmip_agility_validate", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle DEPRECATE =
+        function("kmip_agility_deprecate", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle RESTORE =
+        function("kmip_agility_restore", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_START =
+        function("kmip_agility_central_start", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_ADDRESS = function("kmip_agility_central_address", of(ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_PORT = function("kmip_agility_central_port", of(JAVA_SHORT, ADDRESS));
+    static final MethodHandle CENTRAL_REFRESH =
+        function("kmip_agility_central_refresh", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_STATUS =
+        function("kmip_agility_central_status", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_FREE = function("kmip_agility_central_free", ofVoid(ADDRESS));
+}

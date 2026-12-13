@@ -167,6 +167,11 @@ bool kmip_agility_policy_deprecated(const kmip_agility_policy *policy);
 size_t kmip_agility_policy_recipe_count(const kmip_agility_policy *policy);
 /** The name of its recipe `index`; null past the last. */
 const char *kmip_agility_policy_recipe_name(const kmip_agility_policy *policy, size_t index);
+/**
+ * A copy of `policy`, for the caller to free; null for null. For a policy
+ * that is lent, as kmip_agility_stored_policy lends it, to keep it longer.
+ */
+kmip_agility_policy *kmip_agility_policy_clone(const kmip_agility_policy *policy);
 /** Frees a policy. Null is accepted. */
 void kmip_agility_policy_free(kmip_agility_policy *policy);
 

@@ -389,6 +389,19 @@ pub unsafe extern "C" fn kmip_agility_policy_recipe_name(
         .map_or(ptr::null(), |name| name.as_ptr())
 }
 
+/// A copy of `policy`, for the caller to free; null for null. A policy is
+/// not changed once read: the copy shares it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_policy_clone(
+    policy: *const kmip_agility_policy,
+) -> *mut kmip_agility_policy {
+    // SAFETY: null or a policy of this library.
+    match unsafe { policy.as_ref() } {
+        Some(policy) => kmip_agility_policy::of(Arc::clone(&policy.policy)),
+        None => ptr::null_mut(),
+    }
+}
+
 /// Frees a policy. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_agility_policy_free(policy: *mut kmip_agility_policy) {

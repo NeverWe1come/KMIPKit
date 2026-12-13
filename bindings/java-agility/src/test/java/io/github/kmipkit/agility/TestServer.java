@@ -1,0 +1,90 @@
+package io.github.kmipkit.agility;
+
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import io.github.kmipkit.ClientOptions;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+
+/**
+ * The fake server of the Rust tests (crates/kmipkit-test-server), started
+ * once for all the tests: KMIP 2.1 over TLS on the loopback interface, and
+ * the certificates in its folder. The program is the one the environment
+ * variable {@code KMIPKIT_TEST_SERVER} names, or else the one cargo builds;
+ * the tests that need it are skipped when neither is there.
+ */
+final class TestServer {
+    private static TestServer started;
+    private static String unavailable;
+
+    final int port;
+    final Path directory;
+
+    private TestServer(int port, Path directory) {
+        this.port = port;
+        this.directory = directory;
+    }
+
+    static synchronized TestServer get() {
+        if (started == null && unavailable == null) {
+            try {
+                started = start();
+            } catch (IOException | InterruptedException | RuntimeException failure) {
+                unavailable = failure.getMessage();
+            }
+        }
+        assumeTrue(started != null, () -> "no test server: " + unavailable);
+        return started;
+    }
+
+    static Path repository() {
+        return Path.of(System.getProperty("kmipkit.repository", "../..")).toAbsolutePath().normalize();
+    }
+
+    private static TestServer start() throws IOException, InterruptedException {
+        String given = System.getenv("KMIPKIT_TEST_SERVER");
+        Path program;
+        if (given != null && !given.isEmpty()) {
+            program = Path.of(given);
+        } else {
+            Process cargo = new ProcessBuilder("cargo", "build", "--quiet", "--locked", "-p", "kmipkit-test-server")
+                .directory(repository().toFile()).redirectErrorStream(true).start();
+            String output = new String(cargo.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (cargo.waitFor() != 0) {
+                throw new IllegalStateException("the test server does not build:\n" + output);
+            }
+            program = repository().resolve("target/debug").resolve(
+                "kmipkit-test-server" + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : ""));
+        }
+        Path directory = Files.createTempDirectory("kmipkit-agility-java-test");
+        Process process = new ProcessBuilder(program.toString(), directory.toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        BufferedReader out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+        String ready = out.readLine();
+        if (ready == null || !ready.startsWith("ready ")) {
+            throw new IOException("the test server did not start: " + ready);
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
+        return new TestServer(Integer.parseInt(ready.split(" ")[1]), directory);
+    }
+
+    Path file(String name) {
+        return directory.resolve(name);
+    }
+
+    /** Options for the TLS server, with the client's certificate. */
+    ClientOptions options() {
+        return new ClientOptions()
+            .host("localhost")
+            .port(port)
+            .caFile(file("ca.pem"))
+            .certificateFile(file("client.pem"))
+            .keyFile(file("client.key"))
+            .timeout(Duration.ofSeconds(10));
+    }
+}

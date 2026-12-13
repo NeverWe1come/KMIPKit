@@ -1,0 +1,105 @@
+package io.github.kmipkit.agility;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The examples (bindings/java-agility/examples) compile with every warning
+ * an error, and run against the fake server, each in a Java of its own as a
+ * reader would run it, printing what the C examples print.
+ */
+class ExamplesTest {
+    private static Path classes;
+
+    @BeforeAll
+    static void compile() throws IOException {
+        Path examples = TestServer.repository().resolve("bindings/java-agility/examples");
+        List<String> arguments = new ArrayList<>(List.of("-Xlint:all", "-Werror", "-proc:none",
+            "-cp", System.getProperty("java.class.path")));
+        classes = Files.createTempDirectory("kmipkit-agility-examples");
+        arguments.addAll(List.of("-d", classes.toString()));
+        try (Stream<Path> files = Files.list(examples)) {
+            files.filter(path -> path.toString().endsWith(".java")).sorted()
+                .forEach(path -> arguments.add(path.toString()));
+        }
+        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+        assertEquals(0, javac.run(null, null, null, arguments.toArray(String[]::new)));
+    }
+
+    /** Runs the example {@code name} from the root of the repository: what it printed. */
+    static List<String> run(String name, String... arguments) throws Exception {
+        TestServer server = TestServer.get();
+        List<String> command = new ArrayList<>(List.of(
+            ProcessHandle.current().info().command().orElse("java"),
+            "--enable-native-access=ALL-UNNAMED",
+            "-Dkmipkit.library.path=" + System.getProperty("kmipkit.library.path"),
+            "-Dkmipkit.agility.library.path=" + System.getProperty("kmipkit.agility.library.path"),
+            "-cp", classes + java.io.File.pathSeparator + System.getProperty("java.class.path"),
+            name));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(TestServer.repository().toFile());
+        builder.environment().put("KMIP_HOST", "localhost");
+        builder.environment().put("KMIP_PORT", Integer.toString(server.port));
+        builder.environment().put("KMIP_CA", server.file("ca.pem").toString());
+        builder.environment().put("KMIP_CERT", server.file("client.pem").toString());
+        builder.environment().put("KMIP_KEY", server.file("client.key").toString());
+        builder.environment().put("CENTRAL_CERT", server.file("server.pem").toString());
+        builder.environment().put("CENTRAL_KEY", server.file("server.key").toString());
+        builder.environment().remove("KMIP_PROFILE");
+        builder.environment().remove("KMIP_TRACE");
+        Process process = builder.start();
+        String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String errors = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), name + ":\n" + printed + errors);
+        return printed.lines().toList();
+    }
+
+    @Test
+    void thePolicy() throws Exception {
+        List<String> lines = run("PolicyExample");
+        assertEquals(2, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("made ") && lines.get(0).endsWith(" as the recipe payments-dek says"));
+        assertTrue(lines.get(1).startsWith("refused, as the policy says: ") && lines.get(1).contains("no-des"));
+    }
+
+    @Test
+    void theStore() throws Exception {
+        List<String> lines = run("StoreExample");
+        assertEquals(6, lines.size(), lines.toString());
+        String applied = "the store put a new version of payments in force";
+        assertEquals(applied, lines.get(0));
+        assertTrue(lines.get(1).startsWith("made "), lines.toString());
+        assertEquals(applied, lines.get(2));
+        assertTrue(lines.get(3).startsWith("refused, as the new version says: ") && lines.get(3).contains("ChaCha20"));
+        assertTrue(lines.get(4).startsWith("the store says of payments: "), lines.toString());
+        assertTrue(lines.get(5).startsWith("made "), lines.toString());
+    }
+
+    @Test
+    void theCentralServer(@TempDir Path folder) throws Exception {
+        Files.copy(TestServer.repository().resolve("docs/agility/samples/payments.yaml"),
+            folder.resolve("payments.yaml"));
+        Files.writeString(folder.resolve("clients.yaml"),
+            "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n");
+        List<String> lines = run("CentralExample", folder.toString());
+        assertTrue(lines.get(0).startsWith("the central server listens on 127.0.0.1:"), lines.toString());
+        assertTrue(lines.get(1).startsWith("made ") && lines.get(1).endsWith(" as the recipe says"));
+        assertEquals("the server pushed 1 new version(s)", lines.get(2));
+        assertTrue(lines.get(3).startsWith("refused, as the new version says: ") && lines.get(3).contains("ChaCha20"));
+        assertEquals("what the server knows:", lines.get(4));
+        assertTrue(String.join("\n", lines).contains("\"payments\""), lines.toString());
+    }
+}

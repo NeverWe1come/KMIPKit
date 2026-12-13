@@ -1,0 +1,30 @@
+# kmipkit-agility for Java
+
+[Crypto-agility](../../docs/agility.md) in Java: policies kept outside the
+program, applied to every request a client sends, keys made as their
+recipes say, and policies kept up to date from a folder, a KMS or a
+[central server](../../docs/agility/central-server.md). Maven coordinates
+`io.github.kmipkit:kmipkit-agility`, package `io.github.kmipkit.agility`.
+
+It is a package of its own, next to the core's jar
+([`bindings/java`](../java/README.md)), which a program that does not use
+crypto-agility does not need. It runs on the C library of crypto-agility,
+`kmipkit_agility_c` ([`crates/kmipkit-agility-ffi`](../../crates/kmipkit-agility-ffi/README.md)),
+as the core's jar runs on `kmipkit_c`.
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+mvn -q -f bindings/java/pom.xml install -DskipTests
+mvn -f bindings/java-agility/pom.xml install
+```
+
+The guide: [Crypto-agility in Java](../../docs/java/agility.md). The
+examples: [`examples/PolicyExample.java`](examples/PolicyExample.java) (a
+policy, keys by recipe), [`examples/StoreExample.java`](examples/StoreExample.java)
+(a store of a folder, changed while the program runs) and
+[`examples/CentralExample.java`](examples/CentralExample.java) (a central
+server, and a program that listens to it). The tests run the package and
+the examples against the fake server of the core's tests, and check that
+the guide shows what the package has. Changes: [CHANGELOG.md](CHANGELOG.md).
+
+Not released yet: it comes from the repository.

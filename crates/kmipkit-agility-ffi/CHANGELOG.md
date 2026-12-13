@@ -12,6 +12,8 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- `kmip_agility_policy_clone`: a copy of a policy, to keep one that is lent
+  (`kmip_agility_stored_policy`) longer than its list.
 - Once `kmip_agility_guard_on_finding` or `kmip_agility_store_on_change`
   returns, or the guard or store is freed, the old listener is called no
   more, on any thread (the connection to a central server included): its

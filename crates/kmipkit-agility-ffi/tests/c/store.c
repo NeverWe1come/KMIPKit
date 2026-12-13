@@ -103,7 +103,12 @@ static void folder(void)
     CHECK(strcmp(kmip_agility_policy_name(kmip_agility_stored_policy(stored, 0)), "payments") == 0);
     CHECK(strlen(kmip_agility_stored_fingerprint(stored, 0)) == 64);
     CHECK(kmip_agility_stored_policy(stored, 1) == NULL);
+    /* A copy outlives the list. */
+    kmip_agility_policy *kept = kmip_agility_policy_clone(kmip_agility_stored_policy(stored, 0));
     kmip_agility_stored_free(stored);
+    CHECK(kept != NULL && strcmp(kmip_agility_policy_name(kept), "payments") == 0);
+    kmip_agility_policy_free(kept);
+    CHECK(kmip_agility_policy_clone(NULL) == NULL);
 
     uint32_t kind = 0;
     CHECK(refresh(store, &kind) == 0);

@@ -1,0 +1,145 @@
+package io.github.kmipkit.agility;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A policy, read and checked (docs/agility/policy-format.md): what may be
+ * sent, and how each key of a recipe is made. A policy does not change once
+ * read; its name, version, serial and recipes are read once.
+ */
+public final class Policy extends Owned {
+    private final String name;
+    private final String version;
+    private final long serial;
+    private final boolean deprecated;
+    private final List<String> recipes;
+
+    Policy(MemorySegment pointer) {
+        super(pointer, Native.POLICY_FREE);
+        this.name = Native.text((MemorySegment) Native.get(Native.POLICY_NAME, pointer));
+        this.version = Native.text((MemorySegment) Native.get(Native.POLICY_VERSION, pointer));
+        this.serial = (long) Native.get(Native.POLICY_SERIAL, pointer);
+        this.deprecated = (boolean) Native.get(Native.POLICY_DEPRECATED, pointer);
+        long count = (long) Native.get(Native.POLICY_RECIPE_COUNT, pointer);
+        List<String> names = new ArrayList<>();
+        for (long index = 0; index < count; index++) {
+            names.add(Native.text((MemorySegment) Native.get(Native.POLICY_RECIPE_NAME, pointer, index)));
+        }
+        this.recipes = List.copyOf(names);
+    }
+
+    /**
+     * Reads and checks the policy in {@code text}.
+     *
+     * @param text the policy, YAML
+     * @return the policy
+     * @throws AgilityException {@link AgilityException#INVALID_POLICY}, with
+     *     the line, column and key of the problem
+     */
+    public static Policy fromYaml(String text) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.POLICY_FROM_YAML.invokeExact(
+                Native.c(arena, text), out, error));
+            return new Policy(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Reads and checks the policy in the file {@code path}.
+     *
+     * @param path the file
+     * @return the policy
+     * @throws AgilityException {@link AgilityException#IO} or
+     *     {@link AgilityException#INVALID_POLICY}
+     */
+    public static Policy fromFile(Path path) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.POLICY_FROM_FILE.invokeExact(
+                Native.c(arena, path), out, error));
+            return new Policy(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Reads and checks the policy in {@code text}, which must be signed by one
+     * of {@code keys} (docs/rust/agility.md#signed-policies).
+     *
+     * @param text the policy, its signature as its last line
+     * @param keys the keys it may be signed by
+     * @return the policy
+     * @throws AgilityException {@link AgilityException#SIGNATURE} or
+     *     {@link AgilityException#INVALID_POLICY}
+     */
+    public static Policy fromSignedYaml(String text, List<TrustedKey> keys) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.POLICY_FROM_SIGNED_YAML.invokeExact(
+                Native.c(arena, text), Native.pointers(arena, keys), (long) keys.size(), out, error));
+            return new Policy(out.get(ADDRESS, 0));
+        }
+    }
+
+    /** A copy of the lent policy at {@code pointer}. */
+    static Policy copy(MemorySegment lent) {
+        return new Policy((MemorySegment) Native.get(Native.POLICY_CLONE, lent));
+    }
+
+    /**
+     * Its {@code name}: what the policy is known by.
+     *
+     * @return the name
+     */
+    public String name() {
+        return name;
+    }
+
+    /**
+     * Its version: the first 16 hexadecimal digits of the SHA-256 of the text
+     * it was read from, signature included.
+     *
+     * @return the version
+     */
+    public String version() {
+        return version;
+    }
+
+    /**
+     * Its {@code serial}.
+     *
+     * @return the serial
+     */
+    public long serial() {
+        return serial;
+    }
+
+    /**
+     * Whether it says {@code deprecated: true}: it is then no longer applied.
+     *
+     * @return whether it is deprecated
+     */
+    public boolean deprecated() {
+        return deprecated;
+    }
+
+    /**
+     * The names of its recipes.
+     *
+     * @return the names, which cannot be changed
+     */
+    public List<String> recipes() {
+        return recipes;
+    }
+
+    @Override
+    public String toString() {
+        return "Policy[" + name + " " + version + ", serial " + serial + (deprecated ? ", deprecated]" : "]");
+    }
+}
