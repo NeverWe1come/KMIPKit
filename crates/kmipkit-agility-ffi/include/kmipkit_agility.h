@@ -43,9 +43,9 @@ extern "C" {
 /** A file could not be read. */
 #define KMIP_AGILITY_STATUS_IO 121u
 /**
- * A key could not be read or a signature made, or a signed policy has no
- * signature of a trusted key. A signature that does not match its text is
- * KMIP_AGILITY_STATUS_INVALID_POLICY.
+ * A key could not be read, or a signature made. A signed policy whose
+ * signature is missing, of a key not trusted, or does not match its text
+ * is KMIP_AGILITY_STATUS_INVALID_POLICY.
  */
 #define KMIP_AGILITY_STATUS_SIGNATURE 122u
 /** A store's source could not give its policies the first time. */
