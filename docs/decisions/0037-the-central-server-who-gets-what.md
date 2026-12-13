@@ -90,10 +90,13 @@ version of the policy with `deprecated: true` and a higher `serial`, so it
 is signed like any version, and an older one cannot undo it. A program
 stops applying a deprecated policy. The executable gains the commands
 `validate` (for CI, errors as a compiler gives them), `deprecate`,
-`restore` and `status`. The server never writes into the folder of
-policies; in a state folder of its own it keeps every version published, a
-journal, and `status.json`, which `status` shows. A file removed, or a
-folder empty by mistake, takes no policy from anyone.
+`restore` and `status`. The server writes nothing but its state folder
+(`.state` in the folder of policies, or another one given, as a folder that
+cannot be written in, such as a ConfigMap, needs): it keeps every version
+published, a journal, and `status.json`, which `status` shows. A file
+removed, a folder empty by mistake, or a file wrong at a restart takes no
+policy from anyone: the version published last is published again from the
+history.
 
 **5. Signatures accept any key OpenSSL verifies with.** The digest, for the
 keys that need one, is written in the signature line (`sha256:` before the

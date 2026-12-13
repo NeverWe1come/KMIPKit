@@ -246,12 +246,15 @@ fn the_server_keeps_each_version_and_refuses_an_older_serial_across_restarts() {
     );
     drop(first);
 
-    // After a restart too: the journal remembers.
+    // After a restart too: the journal remembers, and the version published
+    // last is published again from the history, not taken away.
     let again = server(&certificates, &folder)
         .state(&state)
         .start()
         .unwrap();
-    assert!(again.policies().is_empty());
+    let published = again.status().policies;
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0].serial, 4);
     write(&folder, "pay.yaml", &policy("payments", 5, "DES"));
     assert_eq!(again.refresh(), ["payments"]);
     // validate with the state says the same of a serial going down.
@@ -260,6 +263,33 @@ fn the_server_keeps_each_version_and_refuses_an_older_serial_across_restarts() {
     assert!(
         mistakes.iter().any(|line| line.contains("not above 5")),
         "{mistakes:?}"
+    );
+}
+
+#[test]
+fn a_journal_line_cut_short_is_taken_away_and_a_mended_file_leaves_the_problems() {
+    let certificates = Certificates::new();
+    let folder = folder("torn");
+    let state = folder.join(".state");
+    write(&folder, "pay.yaml", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    drop(server(&certificates, &folder).start().unwrap());
+    let journal = state.join("journal.jsonl");
+    let whole = std::fs::read_to_string(&journal).unwrap();
+    std::fs::write(&journal, format!("{whole}{{\"time\":1,\"pol")).unwrap();
+    let server = server(&certificates, &folder).start().unwrap();
+    assert_eq!(std::fs::read_to_string(&journal).unwrap(), whole);
+
+    // A file that says no name is a problem until it is mended.
+    write(&folder, "broken.yaml", "format: 1\n");
+    server.refresh();
+    assert_eq!(server.status().problems.len(), 1);
+    write(&folder, "broken.yaml", &policy("other", 1, "RC4"));
+    server.refresh();
+    assert!(
+        server.status().problems.is_empty(),
+        "{:?}",
+        server.status().problems
     );
 }
 
@@ -389,6 +419,67 @@ fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
         "{state:?}"
     );
     assert_eq!(guard.policies().len(), 2);
+}
+
+#[test]
+fn a_store_that_refused_the_last_version_still_says_it_keeps_the_policy() {
+    let certificates = Certificates::new();
+    let folder = folder("kept-older");
+    let (signing, trusted) = keys();
+    write(
+        &folder,
+        "pay.yaml",
+        &signing.sign(&policy("payments", 1, "DES")).unwrap(),
+    );
+    everyone(&folder, "payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    let store = store(&certificates, &server).signed_by(trusted).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    eventually("listening", || {
+        server
+            .clients()
+            .iter()
+            .any(|client| client.listening)
+            .then_some(())
+    });
+    // A version without a signature: the store refuses it, keeps the first.
+    write(&folder, "pay.yaml", &policy("payments", 2, "DES"));
+    server.refresh();
+    eventually("refused", || {
+        let status = server.status();
+        status
+            .clients
+            .first()?
+            .policies
+            .iter()
+            .find_map(|(_, state)| matches!(state, PolicyState::Refused(_)).then_some(()))
+    });
+    // No longer given: the Notify names the version refused, and the store
+    // says it keeps the policy all the same.
+    write(
+        &folder,
+        "base.yaml",
+        &signing.sign(&policy("base", 1, "RC4")).unwrap(),
+    );
+    everyone(&folder, "base");
+    server.refresh();
+    eventually("kept", || {
+        let status = server.status();
+        status
+            .clients
+            .first()?
+            .policies
+            .iter()
+            .find_map(|(name, state)| {
+                (name == "payments" && matches!(state, PolicyState::Kept(_))).then_some(())
+            })
+    });
+    assert!(
+        guard
+            .policies()
+            .iter()
+            .any(|policy| policy.name() == "payments")
+    );
 }
 
 #[test]

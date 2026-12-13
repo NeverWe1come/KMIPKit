@@ -983,19 +983,28 @@ impl Shared {
         Ok(changes)
     }
 
+    /// Whether the store still applies the policy of the central server's
+    /// object `id` (`<name>-<digest>`), in whichever version, after it
+    /// was told it is no longer given: why, if it does.
+    pub(crate) fn keeps(&self, id: &str) -> Option<String> {
+        let name = id.rsplit_once('-').map_or(id, |(name, _)| name);
+        let set = lock(&self.set);
+        set.members.iter().find(|member| member.name == name)?;
+        match &set.unavailable {
+            Some(why) => Some(format!(
+                "the policy {name:?} is kept: the policies cannot be had ({why}); those in force stay"
+            )),
+            None if !self.trusted.is_empty() => Some(format!(
+                "the policy {name:?} is kept: with signatures, only a signed deprecation takes a policy away"
+            )),
+            // Still given: nothing to keep.
+            None => None,
+        }
+    }
+
     /// A version of the policy `name` the server pushed: applied as a
     /// refresh would. `Ok` if it is in force now, or was already; the
     /// refusal says why not.
-    /// The name of the policy in force whose version is the object `id`.
-    pub(crate) fn holds(&self, id: &str) -> Option<String> {
-        let prefix = format!("{id} ");
-        lock(&self.set)
-            .members
-            .iter()
-            .find(|member| member.fingerprint.starts_with(&prefix))
-            .map(|member| member.name.clone())
-    }
-
     pub(crate) fn pushed(
         &self,
         name: &str,

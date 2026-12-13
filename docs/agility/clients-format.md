@@ -67,6 +67,11 @@ The server reads it again every `--every`, with the policies:
   ([the policy format](policy-format.md#signed-policies)).
 - **A program that only reads** gets the new assignments at its next
   read.
+- **A program whose line is gone** is refused from then on, like one that
+  never had one: its store can no longer read its policies, so it treats
+  them as unavailable (`KeepLast` keeps those in force, `Refuse` refuses
+  every request) and says so to the server, which shows them `kept`. To
+  take policies away from a program, give it a line with fewer.
 
 ## Mistakes
 

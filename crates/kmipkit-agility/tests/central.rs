@@ -392,10 +392,26 @@ fn a_file_removed_while_assigned_takes_nothing_away() {
     assert_eq!(server.policies().len(), 2);
     assert!(store.refresh().is_empty());
     assert!(guard_refuses_rc4(&guard));
-    // Assignments that name a policy no file says are not put in force.
-    everyone(&folder, &["billing", "orders", "payments"]);
+    // Assignments that name a policy no file says are not put in force:
+    // had these been, payments would be taken from the program.
+    everyone(&folder, &["billing", "orders"]);
     server.refresh();
     assert_eq!(server.policies().len(), 2);
+    let problems = server.status().problems;
+    assert!(
+        problems.iter().any(|problem| problem.contains("orders")),
+        "{problems:?}"
+    );
+    assert!(store.refresh().is_empty());
+    assert_eq!(guard.policies().len(), 2);
+    let given = server
+        .clients()
+        .into_iter()
+        .find_map(|client| client.policies);
+    assert_eq!(
+        given,
+        Some(vec!["billing".to_string(), "payments".to_string()])
+    );
 }
 
 #[test]
@@ -445,13 +461,20 @@ fn handshakes_have_a_deadline_and_a_cap_per_address() {
         "{:?}",
         started.elapsed()
     );
-    // The silent one: closed at the deadline.
+    // The silent one: closed at the deadline (1.5 s from its connection),
+    // not left to the read's own 5 s.
     let mut silent = silent;
     silent
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let read = silent.read(&mut [0u8; 1]);
-    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    let waited = started.elapsed();
+    assert!(
+        matches!(&read, Ok(0))
+            || matches!(&read, Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset),
+        "{read:?}"
+    );
+    assert!(waited < Duration::from_secs(3), "{waited:?}");
     // Then a program connects.
     let store = store(&certificates, &server).build();
     store.guard(kmipkit_agility::Mode::Enforce).unwrap();

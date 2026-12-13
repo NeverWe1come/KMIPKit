@@ -295,12 +295,13 @@ fn the_first_fill_of_a_field_by_policy_name_wins() {
             "  - rule: group\n    operations: [Create]\n    field: Object Group\n    fill: {group}\n"
         )
     };
+    // The files in the other order than the names: the names decide.
     write(
         &folder,
-        "z",
+        "a",
         &policy("50-payments", 1, "DES", &fill("payments")),
     );
-    write(&folder, "y", &policy("00-base", 1, "RC4", &fill("base")));
+    write(&folder, "b", &policy("00-base", 1, "RC4", &fill("base")));
     let store = Store::builder(Source::folder(&folder)).build();
     let guard = store.guard(Mode::Enforce).unwrap();
     let Verdict::Fill(filled) = guard.decide(&create(CryptographicAlgorithm::Aes, Vec::new()))

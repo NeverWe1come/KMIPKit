@@ -172,16 +172,10 @@ impl Handler for Channel {
     fn on_notify(&mut self, notify: NotifyRequest) -> Result<(), Refusal> {
         let shared = self.store()?;
         shared.refresh();
-        // A version it still applies after reading its set again: kept, as
-        // a store with signatures keeps what no signed deprecation took.
-        let id = notify.unique_identifier.to_string();
-        match shared.holds(&id) {
-            Some(name) => Err(Refusal::new(
-                ResultReason::PermissionDenied,
-                format!(
-                    "the policy {name:?} is kept: with signatures, only a signed deprecation takes a policy away"
-                ),
-            )),
+        // A policy it still applies after reading its set again: kept, and
+        // the server is told why.
+        match shared.keeps(&notify.unique_identifier.to_string()) {
+            Some(why) => Err(Refusal::new(ResultReason::PermissionDenied, why)),
             None => Ok(()),
         }
     }

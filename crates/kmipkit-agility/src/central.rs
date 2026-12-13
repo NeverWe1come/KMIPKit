@@ -384,6 +384,9 @@ impl State {
             file.path != self.clients_path
                 && (assignments.is_none() || std::fs::canonicalize(&file.path).ok() != assignments)
         });
+        // What a file without a name had is said again if it still has it.
+        lock(&self.rejected).retain(|key, _| !key.starts_with('\0'));
+        lock(&self.problems).retain(|key, _| !key.starts_with('\0'));
         let mut named: BTreeMap<&str, Vec<&crate::folder::File>> = BTreeMap::new();
         for file in &files {
             match &file.name {
@@ -436,6 +439,24 @@ impl State {
                 .map(ToString::to_string)
                 .collect()
         };
+        // Nor does a restart while a file cannot be published (wrong, older,
+        // two of one name, gone): the version published last, from the
+        // history, is published again.
+        let missing: Vec<(String, u64, String)> = {
+            let policies = lock(&self.policies);
+            lock(&self.journal)
+                .iter()
+                .filter(|(name, _)| {
+                    !policies.contains_key(*name) && (seen.contains(*name) || named.contains(*name))
+                })
+                .map(|(name, (serial, id))| (name.clone(), *serial, id.clone()))
+                .collect()
+        };
+        for (name, serial, id) in missing {
+            if let Some(published) = self.kept_in_history(&name, serial, &id) {
+                lock(&self.policies).insert(name, published);
+            }
+        }
         let gone: Vec<Published> = {
             let mut policies = lock(&self.policies);
             let gone = policies
@@ -453,6 +474,41 @@ impl State {
             self.retire(Some(published));
         }
         (changed, seen)
+    }
+
+    /// The version `id` of `name`, as the history keeps it, if it is
+    /// still valid.
+    fn kept_in_history(&self, name: &str, serial: u64, id: &str) -> Option<Published> {
+        let path = admin::kept(&self.state, name, serial, id);
+        let read = std::fs::read(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                let digest = openssl::sha::sha256(&bytes);
+                if format!("{name}-{}", &hex(&digest)[..16]) != id {
+                    return Err("it is not the version the journal says".into());
+                }
+                let text = std::str::from_utf8(&bytes).map_err(|_| "not UTF-8 text".to_string())?;
+                let policy = self.check(name, text)?;
+                Ok((bytes, digest, policy))
+            });
+        match read {
+            Ok((bytes, digest, policy)) => {
+                log::warn!(target: LOG_TARGET, "policy {name:?}: no file can be published; version {id} (serial {serial}), the last published, is published again from {}", path.display());
+                Some(Published {
+                    name: name.to_string(),
+                    serial,
+                    deprecated: policy.deprecated(),
+                    id: id.to_string(),
+                    text: Arc::new(bytes),
+                    digest,
+                    changed: now(),
+                })
+            }
+            Err(why) => {
+                log::error!(target: LOG_TARGET, "policy {name:?}: version {id}, the last published, cannot be published again from {}: {why}", path.display());
+                None
+            }
+        }
     }
 
     /// Keeps `replaced` answerable for a while.

@@ -121,8 +121,9 @@ PROBLEMS
 A program stands, with each policy: `applied` (the version published is
 in force there), `deprecated` (the deprecated version was taken: it no
 longer applies the policy), `refused` (and why), `kept` (no longer given
-to it, and kept: with signatures, only a signed deprecation takes a
-policy away), or `pending` (no answer for the version published yet).
+to it, and kept, and why: with signatures, only a signed deprecation
+takes a policy away; or its line is gone and it can no longer read its
+policies), or `pending` (no answer for the version published yet).
 
 In a Rust program, the same server is `CentralServer`
 ([in Rust](../rust/agility.md#a-central-server)), which also gives what it
@@ -164,6 +165,12 @@ for a store of a folder:
   of the version published last (with `--trusted`, also the same) is not
   published: an old file put back by mistake. The server remembers the
   last across restarts, from its journal.
+- **A restart takes nothing away either**: if, when it starts, the file of
+  a policy is wrong, older, gone while the assignments name it, or one of
+  two with its name, the version published last is published again from
+  the history, and the log says so. A journal whose last line was cut
+  short (the server stopped while writing it) loses that line, with a
+  warning.
 - **Raise `serial`** with every version if the programs ask for signed
   policies: they refuse a version that is not later than theirs.
 
@@ -172,9 +179,10 @@ folder decides, and nobody else.
 
 ## What the server keeps
 
-The server never writes in the folder of the policies (it can be read
-only, as a Kubernetes ConfigMap is). It writes in its state folder,
-`--state`, `.state` in the folder of the policies by default:
+The server writes nothing but its state folder: `--state`, `.state` in
+the folder of the policies by default. If that folder cannot be written in
+(a Kubernetes ConfigMap is read only), give it another one with `--state`:
+it does not start without one it can write in.
 
 ```text
 policies/

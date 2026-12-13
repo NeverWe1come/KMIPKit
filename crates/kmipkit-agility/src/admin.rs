@@ -22,14 +22,24 @@ pub(crate) const HISTORY: &str = "history";
 /// serial and its *Unique Identifier*.
 pub(crate) type Published = HashMap<String, (u64, String)>;
 
-/// Reads the journal in `state`: none if there is no journal yet.
+/// Reads the journal in `state`: none if there is no journal yet. A last
+/// line without its end is a line cut short (the server stopped while
+/// writing it): it is cut off, with a warning, and its version is
+/// recorded again when it is published again.
 pub(crate) fn read_journal(state: &Path) -> Result<Published, String> {
     let path = state.join(JOURNAL);
-    let text = match std::fs::read_to_string(&path) {
+    let mut text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
+    if !text.is_empty() && !text.ends_with('\n') {
+        let whole = text.rfind('\n').map_or(0, |end| end + 1);
+        log::warn!(target: crate::LOG_TARGET, "{}: its last line was cut short; it is taken away", path.display());
+        text.truncate(whole);
+        write_whole(&path, text.as_bytes())
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
     let mut last = HashMap::new();
     for (index, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
@@ -66,14 +76,11 @@ pub(crate) struct Entry<'a> {
 /// Keeps `entry` in the state folder: the version in `history`, then its
 /// line in the journal.
 pub(crate) fn record(state: &Path, entry: &Entry<'_>) -> std::io::Result<()> {
-    let folder = state.join(HISTORY).join(file_name(entry.policy));
-    std::fs::create_dir_all(&folder)?;
-    let digest = entry
-        .version
-        .rsplit_once('-')
-        .map_or(entry.version, |(_, digest)| digest);
-    let kept = folder.join(format!("{:04}-{digest}.yaml", entry.serial));
-    write_whole(&kept, entry.text)?;
+    std::fs::create_dir_all(state.join(HISTORY).join(file_name(entry.policy)))?;
+    write_whole(
+        &kept(state, entry.policy, entry.serial, entry.version),
+        entry.text,
+    )?;
     let line = serde_json::json!({
         "time": entry.time,
         "policy": entry.policy,
@@ -87,6 +94,18 @@ pub(crate) fn record(state: &Path, entry: &Entry<'_>) -> std::io::Result<()> {
         .append(true)
         .open(state.join(JOURNAL))?;
     writeln!(journal, "{line}")
+}
+
+/// Where the history keeps the version `version` (its *Unique
+/// Identifier*), of serial `serial`, of the policy `policy`.
+pub(crate) fn kept(state: &Path, policy: &str, serial: u64, version: &str) -> PathBuf {
+    let digest = version
+        .rsplit_once('-')
+        .map_or(version, |(_, digest)| digest);
+    state
+        .join(HISTORY)
+        .join(file_name(policy))
+        .join(format!("{serial:04}-{digest}.yaml"))
 }
 
 /// A policy's name as a file name: what is not a letter, a digit, `-` or
