@@ -161,6 +161,11 @@ pub enum FindingKind {
     /// refuse every request until it can ([`WhenUnavailable::Refuse`]).
     /// The finding's `rule` is empty.
     Unavailable,
+    /// The object was not marked with its policies ([`Guard::set_tag`]):
+    /// the program wrote the attribute the mark goes in itself, and the
+    /// hook may only add fields the program did not write. The request is
+    /// sent all the same. The finding's `rule` is empty.
+    NotMarked,
 }
 
 /// What is added to the name a program gives [`Guard::create_key`] to name
@@ -220,14 +225,12 @@ impl std::fmt::Debug for Guard {
 
 impl Guard {
     /// A guard that applies `policy` as `mode` says. The mode is not
-    /// defaulted: a program that adds the layer says what it is for.
+    /// defaulted: a program that adds the layer says what it is for. A
+    /// policy that says `deprecated: true` is not applied, as a [`Store`]
+    /// does not apply one: the guard has no policy in force.
     pub fn new(policy: Policy, mode: Mode) -> Guard {
-        Guard::with_shared_policy(Arc::new(policy), mode)
-    }
-
-    /// A guard of a policy shared with others, as a [`Store`] makes.
-    pub(crate) fn with_shared_policy(policy: Arc<Policy>, mode: Mode) -> Guard {
-        Guard::with_set(vec![Arc::clone(&policy)], policy, Vec::new(), mode)
+        let (members, combined, deprecated) = alone(policy);
+        Guard::with_set(members, combined, deprecated, mode)
     }
 
     /// A guard of the set `members`, whose policies as one are `combined`.
@@ -285,12 +288,13 @@ impl Guard {
         self.read().members.clone()
     }
 
-    /// Puts `policy` in force, alone, for the requests sent from now on. A
-    /// guard of a [`Store`] gets its policies from the store, which sets
-    /// them again at its next change.
+    /// Puts `policy` in force, alone, for the requests sent from now on
+    /// (none, if it is deprecated, as for [`Guard::new`]). A guard of a
+    /// [`Store`] gets its policies from the store, which sets them again at
+    /// its next change.
     pub fn set_policy(&self, policy: Policy) {
-        let policy = Arc::new(policy);
-        self.set_set(vec![Arc::clone(&policy)], policy, Vec::new());
+        let (members, combined, deprecated) = alone(policy);
+        self.set_set(members, combined, deprecated);
     }
 
     /// Puts a set shared with other guards in force.
@@ -329,7 +333,10 @@ impl Guard {
     /// namespace [`TAG_NAMESPACE`]. The hook writes it in [`Mode::Enforce`]
     /// only (in warn mode the policies were not applied), in each request
     /// that makes an object and has attributes, unless the request has one
-    /// already; [`create_key`](Guard::create_key) writes it in any mode.
+    /// already, or the program wrote the attribute it goes in itself (then
+    /// the request is sent unmarked, and a [`FindingKind::NotMarked`] says
+    /// so: the hook may not add a second of a field the program wrote);
+    /// [`create_key`](Guard::create_key) writes it in any mode.
     /// Never in a *Locate*. `PolicyTag::Off`: no mark. For a server that
     /// refuses the attribute, the creation fails with its error: nothing
     /// is retried without the mark.
@@ -371,22 +378,28 @@ impl Guard {
             return Verdict::Send;
         }
         let enforce = mode == Mode::Enforce;
-        if let Some(why) = unavailable {
+        // A finding of the guard's own, not of a rule.
+        let operation = message
+            .batch_items
+            .first()
+            .and_then(|item| item.operation.known());
+        let own = |kind, text: String| {
             let finding = Finding {
                 policy: policy.name().to_string(),
                 rule: String::new(),
-                kind: FindingKind::Unavailable,
-                operation: message
-                    .batch_items
-                    .first()
-                    .and_then(|item| item.operation.known()),
-                message: format!("the policies cannot be had: {why}"),
+                kind,
+                operation,
+                message: text,
                 enforced: enforce,
             };
-            log_finding(&finding);
-            if let Some(listener) = &listener {
-                listener(&finding);
-            }
+            report(&finding, listener.as_ref());
+            finding
+        };
+        if let Some(why) = unavailable {
+            let finding = own(
+                FindingKind::Unavailable,
+                format!("the policies cannot be had: {why}"),
+            );
             return if enforce {
                 Verdict::Refuse(format!("policies {:?}: {}", policy.name(), finding.message))
             } else {
@@ -405,10 +418,7 @@ impl Guard {
                 message: found.message.clone(),
                 enforced,
             };
-            log_finding(&finding);
-            if let Some(listener) = &listener {
-                listener(&finding);
-            }
+            report(&finding, listener.as_ref());
         };
         for found in &outcome.found {
             match found.what {
@@ -441,9 +451,18 @@ impl Guard {
             && let Some(text) = tag::text(&members, None)
         {
             let mut marked = sent.clone().unwrap_or_else(|| message.clone());
-            if tag::mark(&mut marked, tag, &text) {
+            let (added, own_attribute) = tag::mark(&mut marked, tag, &text);
+            if added {
                 log::debug!(target: LOG_TARGET, "marked {tag:?}: {text}");
                 sent = Some(marked);
+            }
+            if let Some(attribute) = own_attribute {
+                own(
+                    FindingKind::NotMarked,
+                    format!(
+                        "not marked with its policies: the program wrote its own {attribute}, which the hook may not add another of"
+                    ),
+                );
             }
         }
         match sent {
@@ -566,6 +585,18 @@ impl Guard {
     }
 }
 
+/// `policy` as the set of a guard: in force, or, if deprecated, kept
+/// only to say so when one of its recipes is asked for.
+fn alone(policy: Policy) -> (Vec<Arc<Policy>>, Arc<Policy>, Vec<Arc<Policy>>) {
+    let policy = Arc::new(policy);
+    if policy.deprecated() {
+        let none = policy::combine(&[], None).expect("no recipe to check");
+        (Vec::new(), Arc::new(none), vec![policy])
+    } else {
+        (vec![Arc::clone(&policy)], policy, Vec::new())
+    }
+}
+
 /// The request a recipe makes ([`Guard::key_request`]).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -600,6 +631,14 @@ fn attribute(item: &Ttlv, version: Version) -> Result<Attribute, Error> {
     Attribute::decode(item, version).map_err(Error::InvalidRequest)
 }
 
+/// Logs `finding`, and tells `listener`.
+fn report(finding: &Finding, listener: Option<&Listener>) {
+    log_finding(finding);
+    if let Some(listener) = listener {
+        listener(finding);
+    }
+}
+
 fn log_finding(finding: &Finding) {
     let applied = if finding.enforced {
         ""
@@ -615,7 +654,10 @@ fn log_finding(finding: &Finding) {
         )
     };
     match finding.kind {
-        FindingKind::Refused | FindingKind::Warned | FindingKind::Unavailable => {
+        FindingKind::Refused
+        | FindingKind::Warned
+        | FindingKind::Unavailable
+        | FindingKind::NotMarked => {
             log::warn!(target: LOG_TARGET, "{line}")
         }
         FindingKind::Filled => log::info!(target: LOG_TARGET, "{line}"),

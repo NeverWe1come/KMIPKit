@@ -353,6 +353,29 @@ fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
         "{state:?}"
     );
     assert_eq!(guard.policies().len(), 2);
+
+    // A deprecated policy is not applied: withdrawn, it is not kept.
+    deprecate(&folder, "base", Some(&signing)).unwrap();
+    server.refresh();
+    eventually("deprecated", || (guard.policies().len() == 1).then_some(()));
+    everyone(&folder, "");
+    server.refresh();
+    let base = eventually("withdrawn", || {
+        let answer = server
+            .clients()
+            .into_iter()
+            .find(|client| client.listening)?
+            .deliveries
+            .iter()
+            .find(|delivery| delivery.policy == "base")
+            .map(|delivery| delivery.answer.clone());
+        match answer {
+            Some(kmipkit_agility::Answer::Kept(why)) => Some(Some(why)),
+            Some(_) => None,
+            None => Some(None),
+        }
+    });
+    assert_eq!(base, None);
 }
 
 #[test]
@@ -443,4 +466,117 @@ fn the_program_validates_and_says_so_with_its_exit_code() {
         Some(2),
         "no status.json yet"
     );
+}
+
+#[test]
+fn a_restart_while_a_file_assigned_is_gone_or_wrong_publishes_it_from_the_history() {
+    let certificates = Certificates::new();
+    let folder = folder("restart-gone");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    write(&folder, "bill", &policy("billing", 1, "RC4"));
+    everyone(&folder, "payments, billing");
+    drop(server(&certificates, &folder).start().unwrap());
+
+    std::fs::remove_file(folder.join("bill.yaml")).unwrap();
+    let again = server(&certificates, &folder).start().unwrap();
+    assert_eq!(again.status().policies.len(), 2);
+    drop(again);
+    write(&folder, "bill", ":::");
+    let again = server(&certificates, &folder).start().unwrap();
+    assert_eq!(again.status().policies.len(), 2);
+}
+
+#[test]
+fn validate_writes_nothing() {
+    let certificates = Certificates::new();
+    let folder = folder("validate-reads");
+    let state = folder.join(".state");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    drop(server(&certificates, &folder).start().unwrap());
+    // As the server leaves it while it writes a line.
+    let journal = state.join("journal.jsonl");
+    let writing = format!(
+        "{}{{\"time\":1,\"pol",
+        std::fs::read_to_string(&journal).unwrap()
+    );
+    std::fs::write(&journal, &writing).unwrap();
+    assert!(validate(&folder, None, &[], Some(&state)).is_empty());
+    assert_eq!(std::fs::read_to_string(&journal).unwrap(), writing);
+}
+
+#[test]
+fn a_journal_version_that_is_not_the_server_s_is_refused() {
+    let certificates = Certificates::new();
+    let folder = folder("journal-version");
+    let state = folder.join(".state");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    std::fs::create_dir_all(&state).unwrap();
+    // Its digits name a file of the history: no path may be made of them.
+    std::fs::write(
+        state.join("journal.jsonl"),
+        "{\"time\":1,\"policy\":\"payments\",\"version\":\"payments-../../x\",\"serial\":1}\n",
+    )
+    .unwrap();
+    let error = server(&certificates, &folder).start().unwrap_err();
+    assert!(
+        error.to_string().contains("not one the server names"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_largest_serial_cannot_be_raised() {
+    let folder = folder("largest-serial");
+    write(&folder, "pay", &policy("payments", u64::MAX, "DES"));
+    let error = deprecate(&folder, "payments", None).unwrap_err();
+    assert!(error.contains("the largest there is"), "{error}");
+}
+
+/// The lines logged at warn, by any test of this binary.
+static WARNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct Warned;
+
+impl log::Log for Warned {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            WARNED.lock().unwrap().push(record.args().to_string());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+#[test]
+fn a_problem_that_stays_is_logged_once() {
+    log::set_logger(&Warned).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+    let certificates = Certificates::new();
+    let folder = folder("logged-once");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    write(&folder, "broken", "format: 1\n");
+    write(&folder, "clients", "format: 1\nclients: x\n");
+    for _ in 0..3 {
+        server.refresh();
+        assert_eq!(server.status().problems.len(), 2);
+    }
+    let lines = |file: &str| {
+        let path = folder.join(file).display().to_string();
+        WARNED
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains(&path))
+            .count()
+    };
+    assert_eq!(lines("broken.yaml"), 1);
+    assert_eq!(lines("clients.yaml"), 1);
 }
