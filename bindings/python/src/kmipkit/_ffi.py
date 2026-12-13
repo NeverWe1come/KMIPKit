@@ -1947,6 +1947,7 @@ class kmip_listener_options(Structure):
         ("key_passphrase", c_char_p),
         ("accept_timeout_ms", c_int64),
         ("naming", POINTER(kmip_naming)),
+        ("handshake_timeout_ms", c_int64),
     ]
 
 kmip_probe_progress = CFUNCTYPE(None, c_void_p, c_uint64, c_char_p)

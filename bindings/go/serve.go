@@ -211,6 +211,12 @@ type ListenerOptions struct {
 	// serves accepts again. 0, the default: 5 minutes; negative: for as
 	// long as it takes. Close interrupts the wait either way.
 	AcceptTimeout time.Duration
+	// HandshakeTimeout is how long the whole TLS handshake with a server
+	// that connected may take, however its reads and writes are spread:
+	// past it, the handshake fails and the connection is closed. 0, the
+	// default: Timeout; negative: no bound beyond Timeout for each read and
+	// write.
+	HandshakeTimeout time.Duration
 	// MaxMessageSize is the largest message accepted. 0: the default;
 	// negative is refused.
 	MaxMessageSize int
@@ -278,6 +284,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.https_path = a.cTextOrNil(options.HTTPSPath)
 	c.timeout_ms = milliseconds(options.Timeout)
 	c.accept_timeout_ms = milliseconds(options.AcceptTimeout)
+	c.handshake_timeout_ms = milliseconds(options.HandshakeTimeout)
 	c.max_message_size = a.count("ListenerOptions.MaxMessageSize", options.MaxMessageSize)
 	c.max_depth = a.count("ListenerOptions.MaxDepth", options.MaxDepth)
 	c.naming = a.naming(options.Naming)
