@@ -1,0 +1,168 @@
+# Vendor extensions
+
+Part of the [C# guide](../csharp.md). KMIP allows vendors to define custom tags
+and enumeration values. Programs using only standard KMIP need nothing on this
+page. [vendors.md](../vendors.md) explains the cross-language rules and
+[what is included](../vendors.md#what-is-included) (currently Cosmian KMS).
+
+| In C# | What it is |
+|---|---|
+| `KmipKit.Vendors.Cosmian` | Cosmian KMS tags and enumeration values as `uint` constants, plus `Cosmian.Product` (`"Cosmian KMS"`). Generated from `vendors/`. |
+| `Vendor.Of(Cosmian.Product)`, `Vendor.Of(Cosmian.Product, 5, 30, 0)` | Declares that the server is this product (unversioned or at `major.minor.patch`). |
+| `ClientOptions.WithVendor(vendor)`, `client.AddVendor(vendor)` | Registers the vendor product on a connection so version checks and JSON/XML vendor names apply. |
+| `KmipKit.Vendors.CosmianCertificateAttributes` | Typed builder for Cosmian KMS's *Certificate Attributes* structure ([below](#cosmian-kms-certificate-attributes)). |
+| `Attributes.AddItem(item)` | Adds a vendor attribute alongside standard attributes. |
+| `GetAttributes(id).WithAttribute(reference)`, `DeleteAttribute(id, reference)` | Queries or deletes a vendor attribute by *Attribute Reference* ([below](#vendor-attributes-by-vendor-and-name)). |
+| `Call.WithExtension(item)` | Appends a vendor field to a request payload (or `.WithExtensionField(item)` on a shortcut). |
+| `response.Extensions` | Vendor extension items returned in a response. |
+| `Kmip.VendorProduct`, `Kmip.VendorProducts`, `Kmip.VendorTag`, `Kmip.VendorValue` | Runtime vendor registry lookups. |
+| `Naming` | JSON/XML encoding/decoding with vendor names for standalone `Item`s or `ListenerOptions`. |
+
+## Sending
+
+Because KMIP constants are `uint`, vendor constants pass directly into standard
+API calls:
+
+```csharp
+using KmipKit.Vendors;
+
+// A vendor value in a standard KMIP enumeration.
+var covercrypt = new Attributes()
+    .AddEnumeration(Tag.CryptographicAlgorithm, Cosmian.CryptographicAlgorithmCovercrypt);
+
+// A vendor-tagged attribute structure.
+Item subject = new CosmianCertificateAttributes()
+    .WithSubjectCn("service.example.com")
+    .ToItem();
+var request = new CertifyRequest()
+    .WithUniqueIdentifier(publicKey)
+    .WithAttributes(new Attributes().AddItem(subject));
+```
+
+Constant names follow a consistent prefix: tags begin with `Tag...`
+(`Cosmian.TagCertificateAttributes`) and enumeration additions begin with the
+standard enumeration name (`Cosmian.CryptographicAlgorithmCovercrypt`,
+`Cosmian.RecommendedCurveCurveEd25519`).
+[`Certificate.cs`](../../bindings/csharp/examples/Certificate.cs) shows sending
+a vendor attribute when `KMIP_PROFILE="Cosmian KMS 5.30.0"`.
+
+## Vendor attributes by vendor and name
+
+KMIP supports two styles of vendor attribute:
+
+1. **Vendor-tagged attributes** (such as `Cosmian.TagCertificateAttributes`),
+   referenced by tag just like standard attributes:
+   `client.GetAttributes(key).WithAttribute(Cosmian.TagCertificateAttributes)`.
+2. **Named *Vendor Attributes***, encoded as an *Attribute* structure carrying
+   *Vendor Identification*, *Attribute Name*, and *Attribute Value*, and
+   referenced via an *Attribute Reference* `Item`:
+
+```csharp
+// Add the vendor attribute.
+Item tier = Item.Structure(Tag.Attribute,
+    Item.Text(Tag.VendorIdentification, "example"),
+    Item.Text(Tag.AttributeName, "tier"),
+    Item.Text(Tag.AttributeValue, "gold"));
+client.AddAttribute(key, tier).Send();
+
+// Read and delete it by its Attribute Reference.
+Item tierReference = Item.Structure(Tag.AttributeReference,
+    Item.Text(Tag.VendorIdentification, "example"),
+    Item.Text(Tag.AttributeName, "tier"));
+Attributes read = client.GetAttributes(key).WithAttribute(tierReference).Send().Attributes!;
+client.DeleteAttribute(key, tierReference).Send();
+```
+
+The request form accepts the same `Item` in
+`GetAttributesRequest.WithAttributeReferences(...)` and
+`DeleteAttributeRequest.WithAttributeReference(...)`.
+
+## Cosmian KMS: Certificate Attributes
+
+Standard KMIP passes certificate subject and issuer fields as individual
+attributes (`Tag.CertificateSubjectCn`, `Tag.CertificateSubjectO`...). Cosmian
+KMS 5.30.0 expects its own *Certificate Attributes* structure
+(`Cosmian.TagCertificateAttributes`, `0x540001`) containing all 24 subject and
+issuer fields ([interop.md](../interop.md#cosmian-kms-5300)).
+`CosmianCertificateAttributes` provides get/set properties and `With...`
+methods for all 24 fields (`SubjectCn`..`SubjectDnQualifier`,
+`IssuerCn`..`IssuerDnQualifier`) and `.ToItem()`:
+
+```csharp
+using KmipKit.Vendors;
+
+Item subject = new CosmianCertificateAttributes()
+    .WithSubjectCn("backup-signer")
+    .WithSubjectO("Example")
+    .WithSubjectC("ES")
+    .ToItem();
+
+string issued = client.Certify(publicKey)
+    .WithAttribute(subject)
+    .Send().UniqueIdentifier!.Text!;
+```
+
+Against a standard KMIP server, send standard `Tag.CertificateSubject*`
+attributes instead ([keys](keys.md#certificates)).
+
+## Declaring the server's product
+
+Tell the connection which vendor product it speaks via `ClientOptions.WithVendor`
+(or `WithProfile`, which registers the profile's vendor automatically), or later
+with `client.AddVendor`:
+
+```csharp
+static Client ToCosmian(ClientOptions options) =>
+    Client.Connect(options.WithVendor(Vendor.Of(Cosmian.Product, 5, 30, 0)));
+```
+
+`Vendor.Of("cosmian")` is accepted as well (resolved via `Kmip.VendorProduct`).
+Unknown product names fail with `KmipLibraryException` (`ErrorKind.InvalidArgument`).
+
+## Receiving
+
+Vendor attributes arrive inside `Attributes` alongside standard attributes, and
+vendor payload fields arrive in `response.Extensions`:
+
+```csharp
+Attributes read = client.GetAttributes(key).Send().Attributes!;
+Item? fromVendor = read.First(Cosmian.TagCertificateAttributes);
+if (fromVendor is not null)
+{
+    Console.WriteLine(fromVendor.Describe());
+}
+```
+
+## Names at run time
+
+```csharp
+Console.WriteLine(string.Join(", ", Kmip.VendorProducts()));                       // Cosmian KMS
+string? canonical = Kmip.VendorProduct("cosmian");                                 // "Cosmian KMS"
+uint tag = Kmip.VendorTag(Cosmian.Product, "CertificateAttributes");               // 0x540001
+uint value = Kmip.VendorValue(Cosmian.Product, Tag.RecommendedCurve, "CURVEED25519"); // 0x80000001
+```
+
+Wire names match what the vendor writes in JSON and XML
+([the tables](../vendors.md#the-tables)). Unknown names return `0` (or `null`
+for `VendorProduct`).
+
+## JSON and XML
+
+By default, vendor items are written in hexadecimal in JSON and XML
+([vendors.md](../vendors.md#json-and-xml)). Enable vendor wire names on a
+connection with `ClientOptions.WithExtensionNames(ExtensionNames.ByName)` (or on
+a `Call`/`Batch`), or on standalone `Item.Encode`/`Item.Decode` with `Naming`:
+
+```csharp
+Item item = new CosmianCertificateAttributes().WithSubjectCn("a name").ToItem();
+var naming = new Naming().WithVendor(Cosmian.Product).WithVendorNames();
+byte[] json = item.Encode(Encoding.Json, naming);
+Item back = Item.Decode(Encoding.Json, json, naming);
+```
+
+## Limits
+
+All limits in [vendors.md](../vendors.md#limits) apply. In C#, vendor constants
+are `uint` values, so the compiler does not prevent passing one vendor's
+constant to a connection targeting another vendor; the runtime validates active
+vendors before sending.

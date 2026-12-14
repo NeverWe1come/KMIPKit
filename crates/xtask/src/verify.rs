@@ -25,7 +25,7 @@ usage: cargo xtask verify [--languages LIST] [--build-only] [--output DIR] OPTIO
 Builds the verification programs, runs them one after another against a KMIP
 server, and compares what they say.
 
-  --languages LIST  which, separated by commas: rust, c, java, python, go. Default: all
+  --languages LIST  which, separated by commas: rust, c, java, csharp, python, go. Default: all
   --build-only      build them, and run nothing
   --output DIR      where the reports go, each in a directory with the name of its
                     language, next to comparison.md. Default: target/verify
@@ -52,15 +52,17 @@ enum Language {
     Rust,
     C,
     Java,
+    CSharp,
     Python,
     Go,
 }
 
 impl Language {
-    const ALL: [Language; 5] = [
+    const ALL: [Language; 6] = [
         Language::Rust,
         Language::C,
         Language::Java,
+        Language::CSharp,
         Language::Python,
         Language::Go,
     ];
@@ -70,6 +72,7 @@ impl Language {
             Language::Rust => "rust",
             Language::C => "c",
             Language::Java => "java",
+            Language::CSharp => "csharp",
             Language::Python => "python",
             Language::Go => "go",
         }
@@ -191,7 +194,9 @@ fn asked(arguments: &[String]) -> Result<Asked, String> {
                         .into_iter()
                         .find(|language| language.key() == key)
                         .ok_or_else(|| {
-                            format!("--languages {key}: it is one of rust, c, java, python, go")
+                            format!(
+                                "--languages {key}: it is one of rust, c, java, csharp, python, go"
+                            )
                         })?;
                     if !asked.languages.contains(&language) {
                         asked.languages.push(language);
@@ -306,6 +311,20 @@ impl Tools<'_> {
                     .arg("--enable-native-access=ALL-UNNAMED")
                     .arg("-jar")
                     .arg(project.join("target/kmipkit-verify.jar"));
+                Ok(command)
+            }
+            Language::CSharp => {
+                let dotnet = tool("DOTNET", "dotnet");
+                let csproj = project.join("KmipKit.Verify/KmipKit.Verify.csproj");
+                build(
+                    Command::new(&dotnet)
+                        .args(["build", "-nologo"])
+                        .arg(&csproj),
+                )?;
+                let mut command = Command::new(&dotnet);
+                command
+                    .arg(project.join("KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll"))
+                    .env("KMIPKIT_LIBRARY", self.library_file());
                 Ok(command)
             }
             Language::Python => {

@@ -1,0 +1,218 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+
+namespace KmipKit;
+
+/// <summary>
+/// Answer of a client to a single server-to-client message returned by <see cref="Kmip.Respond"/>.
+/// </summary>
+public sealed class Reply : IEquatable<Reply>
+{
+    private readonly byte[] _bytes;
+
+    /// <summary>Creates a reply from TTLV bytes and the resulting <see cref="Spec.EndpointRole"/>.</summary>
+    public Reply(byte[] bytes, uint role)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        _bytes = (byte[])bytes.Clone();
+        Role = role;
+    }
+
+    /// <summary>A copy of the TTLV response message.</summary>
+    public byte[] Bytes => (byte[])_bytes.Clone();
+
+    /// <summary>The endpoint role after answering (<see cref="Spec.EndpointRole"/>).</summary>
+    public uint Role { get; }
+
+    /// <inheritdoc />
+    public bool Equals(Reply? other) =>
+        other is not null && Role == other.Role && Show.Same(_bytes, other._bytes);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Reply other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Show.Hash(Role, _bytes);
+
+    /// <inheritdoc />
+    public override string ToString() => $"Reply[Bytes=<{_bytes.Length} bytes>, Role=0x{Role:X8}]";
+}
+
+/// <summary>
+/// Static entry points for library loading, logging, KMIP specification metadata,
+/// vendor registries, key extraction, and stateless server-to-client replies.
+/// </summary>
+public static class Kmip
+{
+    /// <summary>Explicitly loads <c>kmipkit_c</c> from <paramref name="path"/> (or default search order when null).</summary>
+    public static void LoadLibrary(string? path = null) => Library.Load(path);
+
+    /// <summary>Version of the loaded native <c>kmipkit_c</c> library (e.g., <c>"0.4.0"</c>).</summary>
+    public static string LibraryVersion
+    {
+        get
+        {
+            Library.EnsureLoaded();
+            return NativeRead.Text(Native.kmip_library_version()) ?? string.Empty;
+        }
+    }
+
+    /// <summary>Binary interface version of the loaded native library (must match <see cref="Abi.AbiVersion"/>).</summary>
+    public static uint AbiVersion
+    {
+        get
+        {
+            Library.EnsureLoaded();
+            return Native.kmip_abi_version();
+        }
+    }
+
+    /// <summary>Whether the loaded native library was built with asynchronous pool support.</summary>
+    public static bool HasAsync => Library.HasAsync;
+
+    /// <summary>Whether the loaded native library was built with server probe support.</summary>
+    public static bool HasProbe => Library.HasProbe;
+
+    /// <summary>Enables native library logging at <paramref name="level"/> and forwards lines to <paramref name="sink"/>.</summary>
+    public static void EnableLogging(LogLevel level, LogSink? sink = null) => Logs.Enable(level, sink);
+
+    /// <summary>Disables native library logging.</summary>
+    public static void DisableLogging() => Logs.Disable();
+
+    /// <summary>The current native library log level.</summary>
+    public static LogLevel LoggingLevel => Logs.CurrentLevel();
+
+    /// <summary>Name of a C ABI status code (e.g., <c>"KMIP_STATUS_SERVER_ERROR"</c>).</summary>
+    public static string? StatusName(uint status)
+    {
+        Library.EnsureLoaded();
+        return NativeRead.Text(Native.kmip_status_name(status));
+    }
+
+    /// <summary>Specification name of a KMIP tag (e.g., <c>"Unique Identifier"</c>), or null.</summary>
+    public static string? TagName(uint tag)
+    {
+        Library.EnsureLoaded();
+        return NativeRead.Text(Native.kmip_tag_name(tag));
+    }
+
+    /// <summary>Specification name of an enumeration value or mask bit for <paramref name="tag"/>, or null.</summary>
+    public static string? ValueName(uint tag, uint value)
+    {
+        Library.EnsureLoaded();
+        return NativeRead.Text(Native.kmip_value_name(tag, value));
+    }
+
+    /// <summary>Describes the bits of a mask joined by <c>" | "</c>, or null if <paramref name="tag"/> is not a mask.</summary>
+    public static string? MaskDescribe(uint tag, uint bits)
+    {
+        Library.EnsureLoaded();
+        return NativeRead.OwnedText(Native.kmip_mask_describe(tag, bits));
+    }
+
+    /// <summary>Whether <paramref name="tag"/> is defined in KMIP <paramref name="version"/>.</summary>
+    public static bool TagInVersion(uint tag, KmipVersion version)
+    {
+        Library.EnsureLoaded();
+        return Native.kmip_tag_in_version(tag, (uint)version);
+    }
+
+    /// <summary>Canonical product name of a known vendor (e.g., <c>"Cosmian KMS"</c> for <c>"cosmian"</c>), or null.</summary>
+    public static string? VendorProduct(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Library.EnsureLoaded();
+        using var arena = new MarshalArena();
+        return NativeRead.Text(Native.kmip_vendor_product(arena.WriteText(name, nameof(name))));
+    }
+
+    /// <summary>All products whose vendor extension tables are built into the library.</summary>
+    public static IReadOnlyList<string> VendorProducts()
+    {
+        Library.EnsureLoaded();
+        nuint count = Native.kmip_vendor_product_count();
+        var list = new List<string>(checked((int)count));
+        for (nuint i = 0; i < count; i++)
+        {
+            string? name = NativeRead.Text(Native.kmip_vendor_product_at(i));
+            if (name is not null) list.Add(name);
+        }
+        return list.AsReadOnly();
+    }
+
+    /// <summary>Numeric tag of a vendor extension by product and wire name, or 0 if unknown.</summary>
+    public static uint VendorTag(string product, string name)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(name);
+        Library.EnsureLoaded();
+        using var arena = new MarshalArena();
+        return Native.kmip_vendor_tag(arena.WriteText(product, nameof(product)), arena.WriteText(name, nameof(name)));
+    }
+
+    /// <summary>Numeric enumeration value added by a vendor to <paramref name="tag"/>, or 0 if unknown.</summary>
+    public static uint VendorValue(string product, uint tag, string name)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(name);
+        Library.EnsureLoaded();
+        using var arena = new MarshalArena();
+        return Native.kmip_vendor_value(arena.WriteText(product, nameof(product)), tag, arena.WriteText(name, nameof(name)));
+    }
+
+    /// <summary>Extracts raw key/secret bytes from an unwrapped KMIP managed object returned in <paramref name="version"/>.</summary>
+    public static unsafe byte[] ObjectKeyBytes(Item managedObject, KmipVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(managedObject);
+        Library.EnsureLoaded();
+        nint itemPtr = managedObject.ToNative();
+        try
+        {
+            using var arena = new MarshalArena();
+            KmipBuffer* buffer = arena.AllocBuffer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_object_key_bytes(itemPtr, (uint)version, (nint)buffer, errPtr);
+            try
+            {
+                KmipException.Check(status, errPtr);
+                return NativeRead.Buffer(buffer) ?? Array.Empty<byte>();
+            }
+            finally
+            {
+                NativeRead.WipeBuffer(buffer);
+                Native.kmip_buffer_free((nint)buffer);
+            }
+        }
+        finally
+        {
+            Native.kmip_item_free(itemPtr);
+        }
+    }
+
+    /// <summary>Answers a single raw TTLV server-to-client request message using <paramref name="handler"/>.</summary>
+    public static unsafe Reply Respond(Handler handler, byte[] request)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(request);
+        Library.EnsureLoaded();
+        return handler.WithNative((arena, handlerPtr) =>
+        {
+            var rawReq = arena.WriteBytes(request);
+            KmipBuffer* replyBuf = arena.AllocBuffer();
+            nint rolePtr = arena.Alloc((nuint)sizeof(uint));
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_respond(handlerPtr, rawReq, (nint)replyBuf, rolePtr, errPtr);
+            try
+            {
+                KmipException.Check(status, errPtr);
+                return new Reply(NativeRead.Buffer(replyBuf) ?? Array.Empty<byte>(), *(uint*)rolePtr);
+            }
+            finally
+            {
+                Native.kmip_buffer_free((nint)replyBuf);
+            }
+        });
+    }
+}

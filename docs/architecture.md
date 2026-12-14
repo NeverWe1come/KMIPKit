@@ -14,6 +14,7 @@ flowchart TD
         R["Rust"]
         C["C, C++"]
         J["Java<br/>bindings/java (FFM)"]
+        CS["C#<br/>bindings/csharp (LibraryImport)"]
         P["Python<br/>bindings/python (ctypes)"]
         G["Go<br/>bindings/go (cgo)"]
     end
@@ -25,6 +26,7 @@ flowchart TD
     R --> K
     C --> F
     J --> F
+    CS --> F
     P --> F
     G --> F
     F --> K
@@ -32,6 +34,7 @@ flowchart TD
     X -. generates .-> K
     X -. generates .-> F
     X -. generates .-> J
+    X -. generates .-> CS
     X -. generates .-> P
     X -. generates .-> G
 ```
@@ -40,7 +43,7 @@ Three consequences, which the rest of the repository relies on:
 
 - **A behaviour exists once.** How a message is encoded, when a request
   is sent again, what an error means: decided in `kmipkit`, the same in
-  five languages ([decision 0019](decisions/0019-the-c-abi.md),
+  six languages ([decision 0019](decisions/0019-the-c-abi.md),
   [0020](decisions/0020-the-bindings.md)).
 - **A protocol number is written once**, in the tables of `spec/`, copied
   from the OASIS documents. Every constant in every language is generated

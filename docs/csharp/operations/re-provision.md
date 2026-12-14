@@ -1,0 +1,102 @@
+# Re-Provision (C#)
+
+<!-- generated: about -->
+
+Part of the [C# guide](../../csharp.md): [every operation](../operations.md).
+
+The client asks, over a connection made with its current certificate, for
+the one it will use from now on. It sends a certificate request to be
+signed, or a certificate it already has, or nothing: then the server
+makes the key too, and its private key is read with *Get*.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.ReProvision` |
+| Request | `ReProvisionRequest` |
+| Response | `ReProvisionResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Asks for the certificate this client will use from now on. The program makes
+a new key and a certificate request (PKCS#10) with other tools, and sends
+the request.
+
+```csharp
+byte[] pkcs10 = File.ReadAllBytes("client-2027.csr.der");
+ReProvisionResponse provisioned = client.ReProvision(new ReProvisionRequest()
+    .WithCertificateRequest(Item.Structure(Tag.CertificateRequest,
+        Item.Enumeration(Tag.CertificateRequestType, CertificateRequestType.Pkcs10),
+        Item.Bytes(Tag.CertificateRequestValue, pkcs10))));
+Console.WriteLine($"new certificate {provisioned.UniqueIdentifier!.Text}");
+```
+
+KMIP says that the old certificate stops being valid. Read the new one, with
+[Get](get.md), before closing this connection.
+
+## Advanced example
+
+Changes the certificate of the program without stopping it. The new one is
+read and stored over the connection that is open. That connection is closed
+only when a new one, with the new certificate, has answered.
+
+```csharp
+static Client RenewCertificate(Client current, ClientOptions options,
+    byte[] pkcs10, string newKey, string newCertificate)
+{
+    Id issued = current.ReProvision(new ReProvisionRequest()
+        .WithCertificateRequest(Item.Structure(Tag.CertificateRequest,
+            Item.Enumeration(Tag.CertificateRequestType, CertificateRequestType.Pkcs10),
+            Item.Bytes(Tag.CertificateRequestValue, pkcs10)))).UniqueIdentifier!;
+    byte[] der = current.Get(issued).Send().Object!.Child(Tag.CertificateValue)!.BytesValue!;
+
+    // The options take PEM: the same bytes encoded between PEM header and footer lines.
+    string pem = PemEncoding.WriteString("CERTIFICATE", der);
+    File.WriteAllText(newCertificate, pem + "\n");
+
+    Client renewed = Client.Connect(options.WithCertificateFile(newCertificate).WithKeyFile(newKey));
+    try
+    {
+        renewed.DiscoverVersions(new DiscoverVersionsRequest());   // the server accepts it
+    }
+    catch (KmipException)
+    {
+        renewed.Dispose();
+        throw;                                      // current is still open
+    }
+    current.Dispose();
+    return renewed;
+}
+```
+
+`options` are those of the current connection: the server and its authority
+are the same.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `CertificateRequest` | `Item?` | *Certificate Request* for the server to sign. An item with tag `CertificateRequest`. |
+| `Certificate` | `Item?` | *Certificate* to replace the current one with. An item with tag `Certificate`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `UniqueIdentifier` | `Id?` | *Unique Identifier* of the certificate or private key. |
+
+## What can go wrong
+
+- **The old certificate stops working**: the new one, with its key, has to be stored before closing the connection.
+- **It is too late**: servers refuse it when the current certificate has expired or was revoked.
+- **Few servers have it.**
+
+## Related
+
+[Certify](certify.md), [Get](get.md).
+
+<!-- /generated -->

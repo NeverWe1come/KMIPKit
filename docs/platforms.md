@@ -33,10 +33,11 @@ Homebrew's. On Windows the build is told where OpenSSL is with
 | Rust | 1.94 or later | Nothing. The asynchronous client is the feature `tokio`. | [rust.md](rust.md) |
 | C, C++ | C11; the header is also checked as C++11 and C++17 | `make` or CMake for the examples | [c-abi.md](c-abi.md) |
 | Java | 22 or later | Maven to build. No JNI: the Foreign Function & Memory API. | [java.md](java.md) |
+| C# (.NET) | .NET 8 (LTS) or later | .NET 8 SDK to build. Source-generated `[LibraryImport]` P/Invoke; NativeAOT compatible. | [csharp.md](csharp.md) |
 | Python | 3.10 or later | Nothing: `ctypes`. | [python.md](python.md) |
 | Go | 1.24 or later | cgo, so a C compiler; on Windows, a MinGW-w64 GCC. | [go.md](go.md) |
 
-C, Java, Python and Go load the native library `kmipkit_c`
+C, Java, C#, Python and Go load the native library `kmipkit_c`
 (`libkmipkit_c.so`, `libkmipkit_c.dylib`, `kmipkit_c.dll`), built with
 `cargo build -p kmipkit-ffi`. No binding has a dependency outside its
 language's standard library
@@ -74,6 +75,7 @@ and Windows on x86-64.
 | The C library without its asynchronous pool and the probe: its tests, the C program included, and a program built against it | yes | | | `ci.yml` |
 | The C library installed with `make install` and found with pkg-config | yes | yes | | `ci.yml` |
 | Java 22 and Java 25 | yes | yes | yes | `java.yml` |
+| C# (.NET 8) | yes | yes | yes | `csharp.yml` |
 | Python 3.10 and Python 3.15 | yes | yes | yes | `python.yml` |
 | Go 1.24 and the current stable Go | yes, also with the race detector | yes | yes, with MinGW-w64 | `go.yml` |
 | The fuzzers | yes | | | `fuzz.yml` |
@@ -81,7 +83,7 @@ and Windows on x86-64.
 Each runner brings its own OpenSSL, so three versions are covered without
 choosing them: 3.0 on Linux, a 3.x on Windows and, on macOS, the newest
 Homebrew has. The workflows run every week too, so that a new Rust, OpenSSL,
-JDK, Python or Go that breaks something is seen without a commit.
+JDK, .NET SDK, Python or Go that breaks something is seen without a commit.
 
 ## What is not tested
 

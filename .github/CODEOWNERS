@@ -25,6 +25,11 @@
 /docs/java.md                       @NeverWe1come
 /docs/java/                         @NeverWe1come
 
+# C#.
+/bindings/csharp/                   @NeverWe1come
+/docs/csharp.md                     @NeverWe1come
+/docs/csharp/                       @NeverWe1come
+
 # Python.
 /bindings/python/                   @NeverWe1come
 /docs/python.md                     @NeverWe1come

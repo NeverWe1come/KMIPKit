@@ -1,0 +1,237 @@
+# Exceptions
+
+Part of the [C# guide](../csharp.md). Every KMIP or transport failure thrown by
+the library is a `KmipException` — always either `KmipServerException` or
+`KmipLibraryException`.
+
+## The server's or the library's
+
+```csharp
+try
+{
+    client.Get(new GetRequest().WithUniqueIdentifier(key));
+}
+catch (KmipServerException refused)
+{
+    // The server answered in KMIP and refused: ResultReason says why.
+    Console.Error.WriteLine(refused.Message);
+}
+catch (KmipLibraryException failed)
+{
+    // No KMIP answer to act on: Kind says what failed.
+    Console.Error.WriteLine(failed.Message);
+}
+```
+
+- **`KmipServerException`** (`Origin == Origin.Server`): the server returned a
+  valid KMIP answer that was not a success — refused/failed (`ErrorKind.Server`),
+  deferred asynchronously (`ErrorKind.Pending`), or skipped in a batch
+  (`ErrorKind.NotPerformed`). `Message` starts with `KMIP server: `.
+- **`KmipLibraryException`** (`Origin == Origin.Library`): there is no valid
+  KMIP answer to act on — configuration, connection, TLS, timeout, invalid
+  request/response, pool timeout, HTTP error, listener closed, invalid argument,
+  or internal error. `Message` starts with `KMIPKit: `.
+
+`catch (KmipException error)` catches both, and `error.Origin` exposes
+`Origin.Server` or `Origin.Library` directly
+([where an error comes from](../diagnostics.md#where-an-error-comes-from)).
+
+## Three questions, three properties
+
+```csharp
+try
+{
+    client.Get(new GetRequest().WithUniqueIdentifier(key));
+}
+catch (KmipException error)
+{
+    Console.Error.WriteLine($"error: {error.Message}");     // what happened
+    if (error.Hint is not null)                             // actionable advice
+    {
+        Console.Error.WriteLine($"hint: {error.Hint}");
+    }
+    switch (error.Kind)                                     // programmatic branching
+    {
+        case ErrorKind.Connection:
+        case ErrorKind.Timeout:
+            Console.Error.WriteLine("the server may be down: try later");
+            break;
+        case ErrorKind.Server:
+            Console.Error.WriteLine("the server said no: inspect ResultReason");
+            break;
+        default:
+            throw;
+    }
+}
+```
+
+`ErrorKind` is the stable contract: every member's numeric value
+(`error.Kind.Number()`, matching C `kmip_status`) never changes
+([error kinds](../diagnostics.md#error-kinds)).
+
+| Property / method | Gives |
+|---|---|
+| `Kind` | The `ErrorKind` enum value. |
+| `Origin` | `Origin.Server` or `Origin.Library`. |
+| `Message` | Human-readable summary starting with `KMIP server: ` or `KMIPKit: `. |
+| `Hint` | Actionable suggestion (with C# type/member names), or `null`. |
+| `Detail` | Technical detail (OpenSSL/OS error or parse location), or `null`. Never contains secrets. |
+| `ResultStatus`, `ResultReason`, `ResultMessage` | KMIP refusal fields for `ErrorKind.Server` (`0`, `0`, `null` otherwise). |
+| `CorrelationValue` | `byte[]` copy of *Asynchronous Correlation Value* for `ErrorKind.Pending`; empty otherwise. |
+| `NothingWasSent` | `true` when it is certain the request never reached the server. |
+| `IsConnectionFailure` | `true` for transport/connection failures. |
+| `IsNotInVersion` | `true` when a feature is absent from the negotiated KMIP version. |
+| `UnreadAnswer` | `UnreadAnswer?` for `ErrorKind.InvalidResponse` when `KeepUnreadAnswer` was enabled; `null` otherwise. |
+| `KmipException.From(Exception?)` | Unwraps a single-inner `AggregateException` to extract a `KmipException?`. |
+| `ToString()` | `KmipServerException[Server]: ...` or `KmipLibraryException[Tls]: ...`. |
+
+## The answer that could not be read
+
+When an answer arrives whole but cannot be decoded as KMIP, the call throws
+`KmipLibraryException` (`ErrorKind.InvalidResponse`). If `KeepUnreadAnswer` was
+enabled on `ClientOptions`, `Call`, `Batch`, or `Settings`
+([settings](settings.md#an-answer-that-cannot-be-read)), `error.UnreadAnswer`
+holds the retained prefix:
+
+```csharp
+static void ShowUnread(Client client, QueryRequest request)
+{
+    try
+    {
+        client.Send(request, new Call().WithKeepUnreadAnswer(4096));
+    }
+    catch (KmipException error) when (error.UnreadAnswer is not null)
+    {
+        Console.Error.WriteLine(error.UnreadAnswer);          // sizes & encoding only
+        Console.Error.WriteLine(error.UnreadAnswer.Text());   // diagnosing only
+        error.UnreadAnswer.Erase();                           // zero internal byte buffers
+    }
+}
+```
+
+| `UnreadAnswer` | Gives |
+|---|---|
+| `Encoding` | The `Encoding` in which the answer arrived. |
+| `Bytes()` | A fresh `byte[]` copy of the kept bytes. |
+| `TotalLength` | Full byte length of the server response (`ulong`). |
+| `Truncated` | `true` when `TotalLength` exceeds the kept prefix length. |
+| `Text()` | JSON/XML as UTF-8 text (invalid sequences replaced) or TTLV in uppercase hex, with a truncation notice if truncated. |
+| `Erase()` | Overwrites both internal byte buffers with zeros via `CryptographicOperations.ZeroMemory`. |
+| `ToString()` | Safe summary: `UnreadAnswer{Encoding=Json, Kept=93, TotalLength=93}`. |
+| `UnreadAnswer.Max` | Maximum retained bytes: 1 MiB (`1048576`). |
+
+Never log `Bytes()` or `Text()` in production: an unreadable response can
+contain keys or passwords. Call `Erase()` once done, bearing in mind that any
+managed `string` returned by `Text()` remains on the GC heap until collected
+([secrets](safety.md#secrets)).
+
+## Was anything sent?
+
+After a failed mutating call (*Create*, *Destroy*), check `NothingWasSent` to
+know whether retrying could duplicate work:
+
+```csharp
+static Id CreateOnce(Client client, CreateRequest request, string name)
+{
+    try
+    {
+        return client.Create(request).UniqueIdentifier!;
+    }
+    catch (KmipException error)
+    {
+        if (error.NothingWasSent)
+        {
+            throw; // never left the client: safe to retry without checking
+        }
+        if (error.IsConnectionFailure)
+        {
+            // Connection dropped mid-flight: check whether the key was created.
+            var found = client.Locate().WithName(name).Send().UniqueIdentifiers;
+            if (found.Count > 0)
+            {
+                return found[0];
+            }
+        }
+        throw;
+    }
+}
+```
+
+## What the server said
+
+For `KmipServerException` (`ErrorKind.Server`), branch on `ResultReason`
+(`KmipKit.Spec.ResultReason`) rather than parsing `ResultMessage`:
+
+```csharp
+static byte[]? FindKey(Client client, string key)
+{
+    try
+    {
+        return client.KeyBytes(client.Get(key).Send().Object!);
+    }
+    catch (KmipServerException error) when (error.ResultReason == ResultReason.ItemNotFound)
+    {
+        return null;
+    }
+}
+```
+
+`Kmip.ValueName(Tag.ResultReason, error.ResultReason)` converts the numeric code
+to its specification name.
+
+## Every kind
+
+| `ErrorKind` | Number | Meaning | Sent? |
+|---|---|---|---|
+| `Configuration` | 1 | Invalid local setting (unreadable file, bad PEM, refused cipher list, invalid host). | No. |
+| `Connection` | 2 | Connection could not be opened or dropped mid-call. | Perhaps. |
+| `Timeout` | 3 | Read/write, handshake, exchange, or `Listener.Accept()` timed out. | Perhaps (`NothingWasSent` clarifies). |
+| `Tls` | 4 | TLS handshake failed (untrusted cert, hostname mismatch, no common TLS version/cipher). | No. |
+| `InvalidRequest` | 5 | Feature absent in negotiated KMIP version, message too large, XML control char, or unsupported vendor feature. | No. |
+| `InvalidResponse` | 6 | Response is not valid KMIP, has malformed attributes, or names another object than requested ([settings](settings.md#server-compatibility)). | Yes. |
+| `Server` | 7 | Server understood the request and refused or failed it. | Yes. |
+| `Pending` | 8 | Server deferred execution asynchronously (`CorrelationValue`). Not a failure. | Yes. |
+| `NotPerformed` | 9 | Batch item skipped after an earlier batch item failed. | Yes (not performed). |
+| `PoolTimeout` | 10 | All pool connections remained busy past `ClientOptions.PoolWait`. | No. |
+| `NoCommonVersion` | 11 | Server supports none of the client's allowed KMIP versions. | *Discover Versions* only. |
+| `Http` | 12 | HTTPS returned non-200 status or invalid HTTP. | Perhaps. |
+| `ListenerClosed` | 13 | `Listener.Accept()` ended because `Listener.Dispose()` was called. Not a failure. | No. |
+| `InvalidArgument` | 100 | Missing required field, NUL byte in C string, unknown profile/version, invalid profile YAML. | No. |
+| `Internal` | 101 | Library panic caught at C boundary (a bug to report) or OS thread spawn failure. | Unknown (`NothingWasSent` clarifies). |
+
+## Exceptions that are not `KmipException`
+
+| Exception | When |
+|---|---|
+| `ObjectDisposedException` | Using a disposed `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`, or `Connection` (except `Listener.Accept()`, which throws `KmipLibraryException` with `ErrorKind.ListenerClosed`). |
+| `InvalidOperationException` | Re-entering or disposing an object from inside its own callback; calling `AsyncPool.Dispose()` on the pool's native thread; calling `Batch.Send()` on an `AsyncPool` batch or `SendAsync()` on a `Client` batch; ABI mismatch when loading `kmipkit_c`; calling `Kmip.LoadLibrary(path)` after already loaded. |
+| `ArgumentNullException` | Passing `null` for a required argument. |
+| `ArgumentOutOfRangeException` | `TimeSpan.Zero` for timeouts, negative `KeepUnreadAnswer`, port outside `0..65535`, negative pool size, or zero `KmipRefusal` reason. |
+| `ArgumentException` | Passing a non-text `Id` to `Retire`, or passing a `Receipt` from another batch to `BatchResults.Get`. |
+| `NotSupportedException` | Using `AsyncPool` or `Probe` when `kmipkit_c` was compiled without the `async` or `probe` feature. |
+| `DllNotFoundException` | `kmipkit_c` could not be found or loaded ([troubleshooting](troubleshooting.md#dllnotfoundexception-the-library-is-not-found)). |
+
+`KmipRefusal` is thrown by your own `Handler` callbacks to refuse a server
+request ([answering the server](server-requests.md#what-a-handlers-function-does)).
+
+## Hints, and the names in them
+
+`error.Hint` provides actionable human-readable guidance. The C# binding
+translates C ABI symbols in error messages, hints, and logs into C# names
+(`ClientOptions.CaFile`, `Client.Locate`, `KmipException`) using the embedded
+`c-names.txt` table generated by `cargo xtask csharp`. Hints are meant for
+humans and may change wording between releases: print them, do not parse them.
+
+## What is not an exception
+
+- Failed signature or MAC verification (`ValidityIndicator == ValidityIndicator.Invalid`).
+- *Locate* matching zero objects (`UniqueIdentifiers.Count == 0`).
+- Individual failing items in a batch (`Batch.Send()` succeeds; `BatchResults.Get(receipt)` throws).
+- Exceptions thrown inside a trace callback (caught and ignored so requests proceed).
+
+## In a log
+
+`Message`, `Hint`, `Detail`, and `ToString()` never include keys, plaintexts,
+passwords, or `UnreadAnswer` contents; they may include server *Result Message*
+text, object identifiers, hostnames, and certificate file paths
+([secrets](safety.md#secrets)).

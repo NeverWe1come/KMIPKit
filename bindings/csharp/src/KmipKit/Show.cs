@@ -1,0 +1,189 @@
+#nullable enable
+
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+
+namespace KmipKit;
+
+/// <summary>
+/// Formatting and value-equality helpers for responses, requests and structures.
+/// Byte arrays are never printed (they may hold keys or plaintext): only their length.
+/// </summary>
+internal static class Show
+{
+    internal static IReadOnlyList<T>? Copy<T>(IReadOnlyList<T>? list)
+    {
+        if (list is null)
+        {
+            return null;
+        }
+        if (list.Count == 0)
+        {
+            return Array.Empty<T>();
+        }
+        var arr = new T[list.Count];
+        for (int i = 0; i < list.Count; i++)
+        {
+            arr[i] = list[i];
+        }
+        return arr;
+    }
+
+    internal static IReadOnlyList<T> List<T>(IReadOnlyList<T>? list) =>
+        Copy(list) ?? Array.Empty<T>();
+
+    internal static bool Same(object? a, object? b)
+    {
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+        if (a is null || b is null)
+        {
+            return false;
+        }
+        if (a is byte[] ba && b is byte[] bb)
+        {
+            return ba.AsSpan().SequenceEqual(bb);
+        }
+        if (a is IList la && b is IList lb)
+        {
+            if (la.Count != lb.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < la.Count; i++)
+            {
+                if (!Same(la[i], lb[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return a.Equals(b);
+    }
+
+    internal static int Hash(params object?[] values)
+    {
+        var hash = new HashCode();
+        foreach (var v in values)
+        {
+            AddHash(ref hash, v);
+        }
+        return hash.ToHashCode();
+    }
+
+    private static void AddHash(ref HashCode hash, object? value)
+    {
+        if (value is null)
+        {
+            hash.Add(0);
+            return;
+        }
+        if (value is byte[] bytes)
+        {
+            hash.AddBytes(bytes);
+            return;
+        }
+        if (value is IList list)
+        {
+            hash.Add(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                AddHash(ref hash, list[i]);
+            }
+            return;
+        }
+        hash.Add(value);
+    }
+
+    internal static string Structure(string name, params object?[] pairs)
+    {
+        var sb = new StringBuilder(name);
+        sb.Append('{');
+        bool any = false;
+        for (int i = 0; i + 1 < pairs.Length; i += 2)
+        {
+            var value = pairs[i + 1];
+            if (value is null)
+            {
+                continue;
+            }
+            if (any)
+            {
+                sb.Append(", ");
+            }
+            any = true;
+            sb.Append(pairs[i]);
+            sb.Append('=');
+            AppendValue(sb, value);
+        }
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    private static void AppendValue(StringBuilder sb, object value)
+    {
+        switch (value)
+        {
+            case byte[] bytes:
+                sb.Append('<').Append(bytes.Length).Append(" bytes>");
+                break;
+            case string s:
+                sb.Append('"').Append(EscapeControl(s)).Append('"');
+                break;
+            case IList list:
+                sb.Append('[');
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(", ");
+                    }
+                    var elem = list[i];
+                    if (elem is null)
+                    {
+                        sb.Append("null");
+                    }
+                    else
+                    {
+                        AppendValue(sb, elem);
+                    }
+                }
+                sb.Append(']');
+                break;
+            default:
+                sb.Append(value);
+                break;
+        }
+    }
+
+    internal static string EscapeControl(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20 || c == 0x7F)
+                    {
+                        sb.Append("\\u{").Append(((int)c).ToString("x")).Append('}');
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
+}

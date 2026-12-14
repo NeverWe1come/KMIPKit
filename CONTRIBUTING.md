@@ -60,6 +60,7 @@ real KMIP server ([testing](docs/testing.md)).
 | Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
 | C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
 | Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
+| C# | `dotnet build bindings/csharp/KmipKit.sln` | `dotnet test bindings/csharp/KmipKit.sln` | [C# internals](docs/csharp/internals.md) |
 | Python | `cd bindings/python && uv venv && uv pip install --require-hashes -r requirements-dev.txt && uv pip install --build-constraints requirements-build.txt -e .` (pytest, ruff, mypy and the build backend at the versions CI uses, checked against their hashes) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
 | Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |
 
@@ -259,6 +260,7 @@ GitHub release, then publishes to the registries
    setting, a KMIP version), PATCH for a fix; while it is 0.x, a MINOR may
    break. The version is in `crates/kmipkit/Cargo.toml`,
    `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
+   `bindings/csharp/src/KmipKit/KmipKit.csproj`,
    `bindings/python/pyproject.toml` with `__version__` in
    `src/kmipkit/__init__.py`, `bindings/go/version.go`, or
    `crates/kmipkit-probe/Cargo.toml`. A new version of

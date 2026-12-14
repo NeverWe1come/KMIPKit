@@ -1,0 +1,280 @@
+# Shortcuts: the Rust calls in C#
+
+Part of the [C# guide](../csharp.md). The Rust client starts a request with a
+method taking what the operation always needs, and adds optional fields with
+chained methods. `Client` and `AsyncPool` expose the same 24 shortcuts in C#
+PascalCase ([decision 0028](../decisions/0028-shortcuts-in-every-binding.md)):
+
+```csharp
+CreateResponse created = client
+    .CreateAesKey(256)                  // Create, Symmetric Key, AES, 256 bits
+    .WithName("backups")                // + Name
+    .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+    .Send();
+Console.WriteLine($"created {created.UniqueIdentifier}");
+```
+
+That builds the exact same `CreateRequest` as the request form:
+
+```csharp
+CreateResponse created = client.Create(new CreateRequest()
+    .WithObjectType(ObjectType.SymmetricKey)
+    .WithAttributes(new Attributes()
+        .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+        .AddInteger(Tag.CryptographicLength, 256)
+        .AddName("backups")
+        .AddUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)));
+Console.WriteLine($"created {created.UniqueIdentifier}");
+```
+
+What is sent on the wire is identical, byte for byte. What each shortcut fills
+in besides its arguments is the same in every language and is listed in
+[shortcuts.md](../shortcuts.md#what-the-shortcuts-fill).
+
+The [request form](requests.md) remains available for every operation and field
+no shortcut covers ([below](#a-field-no-shortcut-covers)).
+
+## How a shortcut is shaped
+
+- **A start** is a method on `Client` (from `IShortcuts`) and on `AsyncPool`
+  (from `IAsyncShortcuts`), overloaded alongside the request-form method on
+  `Client` (`client.Get(key)` next to `client.Get(new GetRequest()...)`). A
+  `Pool` lends `Client` instances, which inherit all shortcuts.
+- **It returns a fluent builder**: `CreateCall<TResult>`, `GetCall<TResult>`...
+  (one class per operation with specialized refinements; `OperationCall<TRequest, TResult>`
+  for the rest). Its `With...` methods mutate the underlying request and return
+  the builder so they chain. Nothing is sent until `.Send()`.
+- **What `Send()` returns** is `TResult`: the response directly from `Client`
+  (`CreateCall<CreateResponse>`), or `Task<TResponse>` from `AsyncPool`
+  (`CreateCall<Task<CreateResponse>>`).
+- **Arguments** match the request form: identifiers accept `string` or `Id`;
+  data is `byte[]`; algorithms, masks and tags are `uint` constants from
+  `KmipKit.Spec`; structures are `Item` (or `CryptographicParameters` for
+  `WithParameters`).
+- A shortcut can be sent more than once, or modified between sends. Like a
+  request, it is meant for one thread at a time.
+
+## Starting calls
+
+All 24 starts from [the Rust shortcuts](../rust/shortcuts.md#starting-calls),
+taking Rust's arguments in Rust's order. Passing `null` throws
+`ArgumentNullException` before anything is sent.
+
+| Rust | C# | Returns from `Client` |
+|---|---|---|
+| `create(object_type)` | `client.Create(objectType)` | `CreateCall<CreateResponse>` |
+| `create_symmetric_key(algorithm, length)` | `client.CreateSymmetricKey(algorithm, length)` | `CreateCall<CreateResponse>` |
+| `create_aes_key(length)` | `client.CreateAesKey(length)` | `CreateCall<CreateResponse>` |
+| `create_key_pair(algorithm, length)` | `client.CreateKeyPair(algorithm, length)` | `CreateKeyPairCall<CreateKeyPairResponse>` |
+| `register(object)` | `client.Register(managedObject)` (an `Item`, e.g. `Structures.SymmetricKey(...)`) | `RegisterCall<RegisterResponse>` |
+| `locate()` | `client.Locate()` | `LocateCall<LocateResponse>` |
+| `get(id)` | `client.Get(id)` (`string` or `Id`) | `GetCall<GetResponse>` |
+| `get_attributes(id)` | `client.GetAttributes(id)` | `GetAttributesCall<GetAttributesResponse>` |
+| `activate(id)` | `client.Activate(id)` | `OperationCall<ActivateRequest, ActivateResponse>` |
+| `revoke(id, reason)` | `client.Revoke(id, reason)` (`Structures.RevocationReason(...)`) | `RevokeCall<RevokeResponse>` |
+| `destroy(id)` | `client.Destroy(id)` | `OperationCall<DestroyRequest, DestroyResponse>` |
+| `add_attribute(id, attribute)` | `client.AddAttribute(id, attribute)` | `OperationCall<AddAttributeRequest, AddAttributeResponse>` |
+| `set_attribute(id, attribute)` | `client.SetAttribute(id, attribute)` | `OperationCall<SetAttributeRequest, SetAttributeResponse>` |
+| `modify_attribute(id, attribute)` | `client.ModifyAttribute(id, attribute)` | `ModifyAttributeCall<ModifyAttributeResponse>` |
+| `delete_attribute(id, tag)` | `client.DeleteAttribute(id, attributeTag)` or `client.DeleteAttribute(id, attributeReference)` | `OperationCall<DeleteAttributeRequest, DeleteAttributeResponse>` |
+| `re_key(id)` | `client.ReKey(id)` | `ReKeyCall<ReKeyResponse>` |
+| `re_key_key_pair(private_key_id)` | `client.ReKeyKeyPair(privateKeyId)` | `OperationCall<ReKeyKeyPairRequest, ReKeyKeyPairResponse>` |
+| `certify(id)` | `client.Certify(id)` | `CertifyCall<CertifyResponse>` |
+| `encrypt(id, data)` | `client.Encrypt(id, data)` | `EncryptCall<EncryptResponse>` |
+| `decrypt(id, data)` | `client.Decrypt(id, data)` | `DecryptCall<DecryptResponse>` |
+| `sign(id, data)` | `client.Sign(id, data)` | `SignCall<SignResponse>` |
+| `signature_verify(id, data, signature)` | `client.SignatureVerify(id, data, signature)` | `SignatureVerifyCall<SignatureVerifyResponse>` |
+| `mac(id, data)` | `client.Mac(id, data)` | `MacCall<MacResponse>` |
+| `mac_verify(id, data, mac)` | `client.MacVerify(id, data, mac)` | `MacVerifyCall<MacVerifyResponse>` |
+
+`Register` infers *Object Type* from the managed object item and refuses
+non-managed-object items with `KmipLibraryException` (`ErrorKind.InvalidArgument`)
+before sending. `DeleteAttribute` and `GetAttributesCall.WithAttribute` accept
+either form:
+
+- **a tag** (`uint` from `KmipKit.Spec.Tag` or a vendor tag like
+  `Cosmian.TagCertificateAttributes`), converted into an *Attribute Reference*;
+- **an *Attribute Reference* `Item`**, sent as given — used for vendor
+  attributes named by vendor identification and attribute name
+  ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
+
+```csharp
+Item tier = Item.Structure(Tag.AttributeReference,
+    Item.Text(Tag.VendorIdentification, "example"),
+    Item.Text(Tag.AttributeName, "tier"));
+GetAttributesResponse read = client.GetAttributes(key)
+    .WithAttribute(Tag.State)
+    .WithAttribute(tier)
+    .Send();
+client.DeleteAttribute(key, tier).Send();
+```
+
+Operations without shortcuts (*Query*, *Export*, *Import*, *Derive Key*...) use
+the request form (`client.Query(new QueryRequest()...)`), listed in
+[operations](operations.md).
+
+## The refinements
+
+| Rust | C# | On |
+|---|---|---|
+| `.name(text)` | `.WithName(text)` (*Uninterpreted Text String* *Name*) | `CreateCall`, `CreateKeyPairCall` (common attributes), `RegisterCall`, `LocateCall`, `ReKeyCall`, `CertifyCall` |
+| `.attribute(attribute)` | `.WithAttribute(item)` | the same |
+| `.usage(mask)` | `.WithUsage(mask)` | `CreateCall`, `RegisterCall` |
+| `.usage(private, public)` | `.WithUsage(privateMask, publicMask)` | `CreateKeyPairCall` |
+| `.private_key_attribute(a)`, `.public_key_attribute(a)` | `.WithPrivateKeyAttribute(item)`, `.WithPublicKeyAttribute(item)` | `CreateKeyPairCall` |
+| `.maximum_items(n)`, `.offset_items(n)` | `.WithMaximumItems(n)`, `.WithOffsetItems(n)` | `LocateCall` |
+| `.key_format(format)` | `.WithKeyFormat(format)` | `GetCall` |
+| `.key_wrap_type(type)` | `.WithKeyWrapType(type)` | `GetCall` |
+| `.key_compression(type)` | `.WithKeyCompression(type)` | `GetCall` |
+| `.wrapped_with(specification)` | `.WithWrappedWith(item)` | `GetCall` |
+| `.attribute(tag)` | `.WithAttribute(attributeTag)` or `.WithAttribute(referenceItem)` | `GetAttributesCall` |
+| `.compromised_at(seconds)` | `.WithCompromisedAt(long)` or `.WithCompromisedAt(DateTimeOffset)` | `RevokeCall` |
+| `.replacing(current)` | `.WithReplacing(item)` | `ModifyAttributeCall` |
+| `.parameters(parameters)` | `.WithParameters(item)` or `.WithParameters(CryptographicParameters)` | the six cryptographic calls |
+| `.iv(bytes)` | `.WithIv(bytes)` | `EncryptCall`, `DecryptCall` |
+| `.additional_data(bytes)` | `.WithAdditionalData(bytes)` | `EncryptCall`, `DecryptCall` |
+| `.tag(bytes)` | `.WithTag(bytes)` | `DecryptCall` |
+| `.first_part()`, `.next_part(value)`, `.last_part()` | `.FirstPart()`, `.NextPart(correlationValue)`, `.LastPart()` | the six cryptographic calls |
+
+Refined attributes are appended after those filled by the starting call, in the
+order called.
+
+## What every shortcut has
+
+Inherited from `Shortcut<TRequest, TResult, TSelf>`:
+
+| Rust | C# | Does |
+|---|---|---|
+| `.send()` | `.Send()` | Sends the request with its `Call` and returns the response (or `Task<TResponse>` on `AsyncPool`). |
+| `.request()`, `.into_request()` | `.Request` | The underlying request object, to pass to a [batch](#in-a-batch), send later, or inspect. |
+| `.with(change)` | `.With(req => ...)` | Mutates any field of `.Request` ([below](#a-field-no-shortcut-covers)). |
+| per-call settings | `.WithCall(call)` | Sets the [`Call`](requests.md#more-than-the-fields-a-call) for this send. |
+| `.asynchronous(indicator)` | `.WithAsynchronous(indicator)` | Sets *Asynchronous Indicator* on the shortcut's `Call`. |
+| `.extension_field(item)` | `.WithExtensionField(item)` | Appends a vendor extension field on the shortcut's `Call`. |
+| `.validate()` | `.Validate()` | Validates the request locally without sending it. |
+| `.preview()` | `.Preview()` | Returns the redacted preview text without sending it. |
+
+## Without waiting: an AsyncPool
+
+The same starts on `AsyncPool` return the same builder types, with `Send()`
+returning `Task<TResponse>`:
+
+```csharp
+static async Task<DestroyResponse> MakeAndDestroyAsync(AsyncPool pool)
+{
+    CreateResponse created = await pool.CreateAesKey(256)
+        .WithName("backups")
+        .Send();
+    return await pool.Destroy(created.UniqueIdentifier!).Send();
+}
+```
+
+Failures fault the returned `Task` with `KmipException` (`await` unwraps it
+directly; `.Wait()`/`.Result` wraps it in `AggregateException`, which
+`KmipException.From(ex)` unwraps). `.Validate()` and `.Preview()` validate and
+preview against the pool's negotiated version and settings
+([concurrency](concurrency.md#without-blocking-the-asynchronous-pool)).
+
+## In a batch
+
+`Batch.Add` accepts any `Request<TResponse>`; pass `.Request` from a shortcut:
+
+```csharp
+using var batch = client.Batch();
+Receipt<CreateResponse> created = batch.Add(
+    client.CreateAesKey(256).WithName("backups").Request);
+Receipt<ActivateResponse> activated = batch.Add(
+    client.Activate(Id.Placeholder()).Request);
+BatchResults results = batch.Send();
+results.Get(activated);
+Console.WriteLine($"created and activated {results.Get(created).UniqueIdentifier}");
+```
+
+Per-call options set via `.WithCall(...)`, `.WithAsynchronous(...)`, or
+`.WithExtensionField(...)` are not part of `.Request`; configure batch-level
+settings on the `Batch` itself ([batches](batches.md)).
+
+## Checking and previewing
+
+```csharp
+var call = client.CreateAesKey(256).WithName("backups");
+call.Validate();                    // can it be sent on this connection?
+Console.WriteLine(call.Preview());  // the message, without secrets
+CreateResponse created = call.Send();
+```
+
+These forward to `client.ValidateRequest(call.Request, ...)` and
+`client.PreviewRequest(call.Request, ...)` ([diagnostics](diagnostics.md)).
+
+## What a request is sent with
+
+`.WithCall(call)` attaches a [`Call`](requests.md#more-than-the-fields-a-call)
+to override connection or profile settings for that single request.
+`.WithAsynchronous(indicator)` and `.WithExtensionField(item)` mutate that
+`Call`, creating one if none was attached:
+
+```csharp
+GetResponse got = client.Get(key)
+    .WithKeyFormat(KeyFormatType.Raw)
+    .WithCall(new Call().WithUnreadableAttributes(UnreadableAttributes.Keep))
+    .Send();
+Console.WriteLine($"{got.UnreadAttributes.Count} attributes kept unread");
+```
+
+`.WithCall(null)` clears any previously attached `Call`.
+
+## A field no shortcut covers
+
+Three options, from shortest to most general:
+
+- **Any object attribute**: `.WithAttribute(item)`.
+- **Any field on the request**: `.With(req => req.WithStorageStatusMask(...))`.
+- **An operation without a shortcut**: use the request form directly.
+
+```csharp
+CreateResponse created = client.CreateAesKey(256)
+    .WithName("backups")
+    .WithAttribute(Item.Bool(Tag.Sensitive, true))
+    .WithAttribute(Item.Text(Tag.ObjectGroup, "finance"))
+    .Send();
+
+LocateResponse archived = client.Locate()
+    .WithName("backups")
+    .With(req => req.WithStorageStatusMask(StorageStatusMask.ArchivalStorage))
+    .Send();
+
+QueryResponse answer = client.Query(new QueryRequest()
+    .WithQueryFunctions([QueryFunction.QueryOperations]));
+```
+
+## The classes
+
+| Type | Role |
+|---|---|
+| `IShortcuts`, `IAsyncShortcuts` | Interfaces implemented by `Client` and `AsyncPool` declaring all 24 starts. |
+| `Shortcut<TRequest, TResult, TSelf>` | Common base: `Send`, `Request`, `With`, `WithCall`, `WithAsynchronous`, `WithExtensionField`, `Validate`, `Preview`. |
+| `AttributesCall<TRequest, TResult, TSelf>` | Adds `WithName` and `WithAttribute`. |
+| `CryptographicCall<TRequest, TResult, TSelf>` | Adds `WithParameters`, `FirstPart`, `NextPart`, `LastPart`. |
+| `CreateCall<T>`, `CreateKeyPairCall<T>`, `RegisterCall<T>`, `LocateCall<T>`, `GetCall<T>`, `GetAttributesCall<T>`, `RevokeCall<T>`, `ModifyAttributeCall<T>`, `ReKeyCall<T>`, `CertifyCall<T>`, `EncryptCall<T>`, `DecryptCall<T>`, `SignCall<T>`, `SignatureVerifyCall<T>`, `MacCall<T>`, `MacVerifyCall<T>` | Operation-specific shortcut builders. |
+| `OperationCall<TRequest, TResult>` | Shortcut builder for operations with no extra refinements: *Activate*, *Destroy*, *Add Attribute*, *Set Attribute*, *Delete Attribute*, *Re-key Key Pair*. |
+
+## Retiring an object
+
+`client.Retire(id, reason)` is Rust's `client.retire`: not a single KMIP
+operation, but a `RetireCall<DestroyResponse>` that sends up to three separate
+messages (*Get Attributes* for *State*, *Revoke* — or *Deactivate* in KMIP 3.0
+for non-compromise reasons — if Active, then *Destroy*) and returns the
+`DestroyResponse`. `.WithState(State.Deactivated)` skips *Get Attributes* when
+the state is already known.
+
+`AsyncPool.Retire(id, reason)` returns `RetireCall<Task<DestroyResponse>>` and
+runs the sequence asynchronously on one pooled connection. Because retire is
+multi-message, it has no `.Request` for a batch
+([where retire is](../shortcuts.md#where-retire-is)).
+
+## Where they are tested
+
+`ShortcutsTest` in `bindings/csharp/tests/KmipKit.Tests/ShortcutsTest.cs` checks
+every shortcut start and refinement on both `Client` and `AsyncPool` against the
+echo server and test server of `kmipkit-test-server`, verifying wire parity with
+the request form, batches, previews, and retire flows.

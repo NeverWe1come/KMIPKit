@@ -28,6 +28,9 @@
 //! - `java [--check]`: generates the generated part of the Java binding
 //!   (`Native`, the layouts, constants, requests and responses) from the C
 //!   ABI (see `docs/java.md`).
+//! - `csharp [--check]`: generates the generated part of the C# binding
+//!   (`Native`, structs, constants, requests and responses) from the C ABI
+//!   (see `docs/csharp.md`).
 //! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
 //!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
@@ -59,6 +62,7 @@ mod ascii;
 mod branches;
 mod changelog;
 mod codegen;
+mod csharp;
 mod csv;
 mod doc_examples;
 mod docx;
@@ -119,6 +123,10 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
+        Some("csharp") => report(csharp::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("python") => report(python::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
@@ -162,6 +170,7 @@ fn print_help() {
          ffi --since <abi.txt>    fail if the C ABI breaks that of an earlier library without a new KMIP_ABI_VERSION\n  \
          go [--check]             generate the typed layer of the Go binding (--check: fail if out of date)\n  \
          java [--check]           generate the generated part of the Java binding (--check: fail if out of date)\n  \
+         csharp [--check]         generate the generated part of the C# binding (--check: fail if out of date)\n  \
          python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          operation-pages [--check]\n                           \

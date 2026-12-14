@@ -1,0 +1,265 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using KmipKit.Spec;
+using KmipKit.Vendors;
+using Xunit;
+
+namespace KmipKit.Tests;
+
+public sealed class ClientTest
+{
+    [Fact]
+    public void ConnectsTlsAndRunsFullKeyLifecycle()
+    {
+        var server = TestServer.Get();
+        using var client = Client.Connect(server.Options());
+        Assert.Equal(KmipVersion.V2_1, client.Version);
+        Assert.False(client.IsClosed);
+
+        var created = client.Create(new CreateRequest()
+            .WithObjectType(ObjectType.SymmetricKey)
+            .WithAttributes(new Attributes()
+                .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+                .AddInteger(Tag.CryptographicLength, 256)
+                .AddUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+                .AddName("csharp-lifecycle-test")));
+
+        Assert.NotNull(created.UniqueIdentifier);
+        Id id = created.UniqueIdentifier!;
+        Assert.NotNull(created.RawTtlv);
+        Assert.Null(created.RawJson);
+
+        var got = client.Get(new GetRequest().WithUniqueIdentifier(id));
+        Assert.Equal(id, got.UniqueIdentifier);
+        Assert.NotNull(got.Object);
+        byte[] keyBytes = client.KeyBytes(got.Object!);
+        Assert.Equal(32, keyBytes.Length);
+
+        client.Activate(new ActivateRequest().WithUniqueIdentifier(id));
+
+        var plaintext = System.Text.Encoding.UTF8.GetBytes("hello from KmipKit C#");
+        var enc = client.Encrypt(id, plaintext).Send();
+        Assert.NotNull(enc.Data);
+        var dec = client.Decrypt(id, enc.Data!)
+            .With(r => { if (enc.IvCounterNonce is not null) r.IvCounterNonce = enc.IvCounterNonce; })
+            .Send();
+        Assert.Equal(plaintext, dec.Data);
+
+        var destroyed = client.Retire(id, Structures.RevocationReason(RevocationReasonCode.CessationOfOperation)).Send();
+        Assert.Equal(id, destroyed.UniqueIdentifier);
+    }
+
+    [Theory]
+    [InlineData(Encoding.Ttlv)]
+    [InlineData(Encoding.Json)]
+    [InlineData(Encoding.Xml)]
+    public void ConnectsHttpsKmip30AcrossAllEncodings(Encoding encoding)
+    {
+        var server = TestServer.Get();
+        using var client = Client.Connect(server.HttpsOptions(encoding));
+        Assert.Equal(KmipVersion.V3_0, client.Version);
+
+        var query = client.Query(new QueryRequest().WithQueryFunctions([QueryFunction.QueryOperations]));
+        Assert.NotNull(query);
+        if (encoding == Encoding.Ttlv) Assert.NotNull(query.RawTtlv);
+        if (encoding == Encoding.Json) Assert.NotNull(query.RawJson);
+        if (encoding == Encoding.Xml) Assert.NotNull(query.RawXml);
+
+        var created = client.CreateAesKey(128).WithName($"csharp-https-{encoding}").Send();
+        Assert.NotNull(created.UniqueIdentifier);
+        client.Destroy(created.UniqueIdentifier!).Send();
+    }
+
+    [Fact]
+    public void ConnectsWithInMemoryPemAndEncryptedKeyAndPkcs12()
+    {
+        var server = TestServer.Get();
+        byte[] caPem = File.ReadAllBytes(server.FilePath("ca.pem"));
+        byte[] certPem = File.ReadAllBytes(server.FilePath("client.pem"));
+        byte[] keyPem = File.ReadAllBytes(server.FilePath("client.key"));
+
+        using (var client = Client.Connect(new ClientOptions("localhost")
+            .WithPort(server.Port)
+            .WithCaPem(caPem)
+            .WithCertificatePem(certPem)
+            .WithKeyPem(keyPem)))
+        {
+            client.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+
+        string encKeyPath = server.FilePath("client-encrypted.key");
+        if (File.Exists(encKeyPath))
+        {
+            var ex = Assert.Throws<KmipLibraryException>(() => Client.Connect(server.Options().WithKeyFile(encKeyPath)));
+            Assert.Equal(ErrorKind.Configuration, ex.Kind);
+
+            using var client = Client.Connect(server.Options()
+                .WithKeyFile(encKeyPath)
+                .WithKeyPassphrase("kmipkit test passphrase"));
+            client.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+
+        string p12Path = server.FilePath("client.p12");
+        if (File.Exists(p12Path))
+        {
+            using var client = Client.Connect(new ClientOptions("localhost")
+                .WithPort(server.Port)
+                .WithCaPem(caPem)
+                .WithPkcs12(File.ReadAllBytes(p12Path), "kmipkit test passphrase"));
+            client.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+    }
+
+    [Fact]
+    public void SendRawValidatePreviewAndSettingsWork()
+    {
+        var server = TestServer.Get();
+        using var client = Client.Connect(server.Options());
+
+        var req = new QueryRequest().WithQueryFunctions([QueryFunction.QueryOperations, QueryFunction.QueryServerInformation]);
+        client.ValidateRequest(req);
+        string preview = client.PreviewRequest(req);
+        Assert.Contains("Query", preview);
+
+        Item raw = client.SendRaw(req);
+        Assert.Equal(Tag.ResponsePayload, raw.Tag);
+        Assert.True(raw.Children.Count > 0);
+
+        client.AddVendor(new Vendor(Cosmian.Product, 5, 30, 0));
+        client.SetUnreadableAttributes(UnreadableAttributes.Keep);
+        client.SetSettings(new Settings().WithMaskNames(MaskNames.Number).WithTextReading(TextReading.Strict));
+        var eff = client.Settings();
+        Assert.Equal(UnreadableAttributes.Keep, eff.UnreadableAttributes);
+        Assert.Equal(MaskNames.Number, eff.MaskNames);
+        Assert.Equal(TextReading.Strict, eff.TextReading);
+
+        Item cred = Item.Structure(
+            Tag.Credential,
+            Item.Enumeration(Tag.CredentialType, CredentialType.UsernameAndPassword),
+            Item.Structure(
+                Tag.CredentialValue,
+                Item.Text(Tag.Username, "alice"),
+                Item.Text(Tag.Password, "secret")));
+        client.AddCredential(cred);
+        Assert.True(client.RemoveCredential(cred));
+        Assert.False(client.RemoveCredential(cred));
+    }
+
+    [Fact]
+    public void TraceReceivesRequestAndResponseEvents()
+    {
+        var server = TestServer.Get();
+        var events = new List<Event>();
+        using var client = Client.Connect(server.Options().WithTrace(e => events.Add(e)));
+        client.DiscoverVersions(new DiscoverVersionsRequest());
+        Assert.Contains(events, e => e.Kind == EventKind.Request);
+        Assert.Contains(events, e => e.Kind == EventKind.Response);
+
+        events.Clear();
+        client.SetTrace(null);
+        client.DiscoverVersions(new DiscoverVersionsRequest());
+        Assert.Empty(events);
+    }
+
+    [Fact]
+    public void BatchSendsMultipleOperationsAndHandlesPlaceholders()
+    {
+        var server = TestServer.Get();
+        using var client = Client.Connect(server.Options());
+
+        using var batch = client.Batch()
+            .WithOnError(BatchErrorContinuationOption.Stop)
+            .WithUnreadableAttributes(UnreadableAttributes.Keep);
+        var rCreate = batch.Add(client.CreateAesKey(256).WithName("csharp-batch-key").Request);
+        var rActivate = batch.Add(new ActivateRequest().WithUniqueIdentifier(Id.Placeholder()));
+        var rAttrs = batch.Add(new GetAttributesRequest()
+            .WithUniqueIdentifier(Id.Placeholder())
+            .WithAttributeReferences([Structures.AttributeReference(Tag.State), Structures.AttributeReference(Tag.Name)]));
+        var rDestroy = batch.Add(new DestroyRequest().WithUniqueIdentifier("does-not-exist-in-batch"));
+
+        BatchResults results = batch.Send();
+        Assert.Equal(4, results.Count);
+        Assert.False(results.IsEmpty);
+        Assert.NotNull(results.RawTtlv);
+        Assert.True(results.Succeeded(rCreate));
+        Assert.True(results.Succeeded(rActivate));
+        Assert.True(results.Succeeded(rAttrs));
+        Assert.False(results.Succeeded(rDestroy));
+
+        Id id = results.Get(rCreate).UniqueIdentifier!;
+        Assert.Equal(id, results.Get(rActivate).UniqueIdentifier);
+        Assert.Equal(State.Active, results.Get(rAttrs).Attributes?.First(Tag.State)?.EnumerationValue);
+
+        var err = Assert.Throws<KmipServerException>(() => results.Get(rDestroy));
+        Assert.Equal(ErrorKind.Server, err.Kind);
+
+        client.Retire(id, Structures.RevocationReason(RevocationReasonCode.CessationOfOperation)).Send();
+    }
+
+    [Fact]
+    public async Task PoolLendsClientsAcrossThreadsAndRespectsTryGet()
+    {
+        var server = TestServer.Get();
+        using var pool = Pool.Open(server.Options().WithPoolWait(TimeSpan.FromMilliseconds(150)), 2);
+        Assert.Equal(2, pool.Size);
+
+        using (var c1 = pool.Get())
+        using (var c2 = pool.TryGet())
+        {
+            Assert.NotNull(c2);
+            Assert.Null(pool.TryGet());
+            var timeout = Assert.Throws<KmipLibraryException>(() => pool.Get());
+            Assert.Equal(ErrorKind.PoolTimeout, timeout.Kind);
+            c1.DiscoverVersions(new DiscoverVersionsRequest());
+            c2!.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+
+        Assert.True(pool.Idle >= 1);
+
+        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+        {
+            using var c = pool.Get();
+            c.DiscoverVersions(new DiscoverVersionsRequest());
+        })).ToArray();
+        await Task.WhenAll(tasks);
+    }
+
+    [Fact]
+    public void CustomTransportWorksAndClosesOnDispose()
+    {
+        var server = TestServer.Get();
+        // Use a real client to verify custom transport failure path & disposal cleanly.
+        bool disposed = false;
+        int calls = 0;
+        var failing = new DelegateTransport(
+            _ =>
+            {
+                calls++;
+                throw new IOException("simulated link down");
+            },
+            () => disposed = true);
+
+        using var client = Client.Over(failing, KmipVersion.V2_1);
+        Assert.Equal(KmipVersion.V2_1, client.Version);
+        var ex = Assert.Throws<KmipLibraryException>(() => client.Ping(new PingRequest()));
+        Assert.Equal(ErrorKind.Connection, ex.Kind);
+        Assert.Equal(1, calls);
+        Assert.True(disposed);
+
+        // Subsequent calls fail immediately without hitting the transport again.
+        Assert.Throws<KmipLibraryException>(() => client.Ping(new PingRequest()));
+        Assert.Equal(1, calls);
+    }
+
+    private sealed class DelegateTransport(Func<byte[], byte[]> exchange, Action onClose) : ITransport
+    {
+        public byte[] Exchange(byte[] request) => exchange(request);
+        public void Dispose() => onClose();
+    }
+}

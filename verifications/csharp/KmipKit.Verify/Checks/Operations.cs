@@ -1,0 +1,1940 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using KmipKit;
+using KmipKit.Spec;
+using KmipAttributes = KmipKit.Attributes;
+
+namespace KmipKit.Verify.Checks;
+
+/// <summary>
+/// One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
+/// server says it does not support included. Those KMIP 3.0 adds are in
+/// <see cref="Versions"/>.
+/// </summary>
+public static class Operations
+{
+    private const Area Op = Area.Operation;
+
+    public static void Run(Session s)
+    {
+        Discovery(s);
+        LifeCycle(s);
+        Storing(s);
+        AttributeOperations(s);
+        Cryptography(s);
+        KeyDerivationAndRotation(s);
+        Certificates(s);
+        SplitKeys(s);
+        Sessions(s);
+        Unsupported(s);
+    }
+
+    // ---- What the checks of this file share
+
+    private static string Quoted(IReadOnlyList<string> list)
+    {
+        var parts = new List<string>(list.Count);
+        foreach (string text in list)
+        {
+            parts.Add($"\"{text}\"");
+        }
+        return "[" + string.Join(", ", parts) + "]";
+    }
+
+    private static string IdsLine(IReadOnlyList<Id> ids)
+    {
+        var parts = new List<string>(ids.Count);
+        foreach (Id id in ids)
+        {
+            parts.Add($"Id(\"{id.Text ?? string.Empty}\")");
+        }
+        return "[" + string.Join(", ", parts) + "]";
+    }
+
+    internal static IReadOnlyList<T> ListOf<T>(IReadOnlyList<T>? list) => list ?? Array.Empty<T>();
+
+    private static bool OnlyId(IReadOnlyList<Id> ids, string id) =>
+        ids.Count == 1 && ids[0].Text == id;
+
+    private static string MaybeLine(Item? item) =>
+        item is null ? "None" : $"Some({Kit.ItemLine(item)})";
+
+    internal static string MaybeEnum(uint tag, uint value) =>
+        value == 0 ? "None" : $"Some({Kit.EnumName(tag, value)})";
+
+    private static bool OnlyItem(IReadOnlyList<Item> items, Item item) =>
+        items.Count == 1 && Kit.ItemEqual(items[0], item);
+
+    private static string Hex(byte[]? bytes) => bytes is null ? string.Empty : Kit.Hex(bytes);
+
+    private static int Length(byte[]? bytes) => bytes?.Length ?? 0;
+
+    internal static string Refusal(Fail f)
+    {
+        if (!f.WasRefused)
+        {
+            throw f;
+        }
+        return f.RefusalReason;
+    }
+
+    internal static Item Gcm() => Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Gcm, 0);
+
+    internal static string CreateAes(Session s, int bits, string? name, Item? extra)
+    {
+        KmipAttributes attributes = new KmipAttributes()
+            .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+            .AddInteger(Tag.CryptographicLength, bits);
+        if (name is not null)
+        {
+            attributes.AddName(name);
+        }
+        attributes.AddMask(Tag.CryptographicUsageMask, Kit.CipherUsage);
+        if (extra is not null)
+        {
+            attributes.AddItem(extra);
+        }
+        Id? id = s.Go("Create", new CreateRequest().WithObjectType(ObjectType.SymmetricKey).WithAttributes(attributes))
+            .UniqueIdentifier;
+        s.Track(id);
+        return Kit.TextOf(id)!;
+    }
+
+    internal static QueryResponse Query(Session s, string step, params uint[] functions) =>
+        s.Go(step, new QueryRequest().WithQueryFunctions(functions));
+
+    // ---- Discover Versions, Query, Ping, Log
+
+    private static int IntegerOf(Item? parent, uint tag) => parent?.Child(tag)?.IntegerValue ?? 0;
+
+    private static string ProtocolVersionLabel(Item version) =>
+        $"{IntegerOf(version, Tag.ProtocolVersionMajor)}.{IntegerOf(version, Tag.ProtocolVersionMinor)}";
+
+    private static void DiscoverWithoutList(Session s)
+    {
+        DiscoverVersionsResponse answer = s.Go("Discover Versions", new DiscoverVersionsRequest());
+        string version = s.Version.Label();
+        var listed = new List<string>();
+        foreach (Item item in ListOf(answer.ProtocolVersions))
+        {
+            listed.Add(ProtocolVersionLabel(item));
+        }
+        s.Note("versions: " + string.Join(", ", listed));
+        Session.Ensure(listed.Contains(version), () => $"{version} is not among {Quoted(listed)}");
+    }
+
+    private static string VersionPair(int major, int minor) => $"({major}, {minor})";
+
+    private static List<string> VersionPairs(DiscoverVersionsResponse answer)
+    {
+        var pairs = new List<string>();
+        foreach (Item version in ListOf(answer.ProtocolVersions))
+        {
+            pairs.Add(VersionPair(IntegerOf(version, Tag.ProtocolVersionMajor),
+                IntegerOf(version, Tag.ProtocolVersionMinor)));
+        }
+        return pairs;
+    }
+
+    private static int VersionMajor(KmipVersion v) => (int)(((uint)v >> 8) & 0xFF);
+    private static int VersionMinor(KmipVersion v) => (int)((uint)v & 0xFF);
+
+    private static void DiscoverWithList(Session s)
+    {
+        KmipVersion[] all = KmipVersionExtensions.All;
+        var versions = new List<Item>(all.Length);
+        for (int i = all.Length - 1; i >= 0; i--)
+        {
+            versions.Add(Item.Structure(Tag.ProtocolVersion,
+                Item.Integer(Tag.ProtocolVersionMajor, VersionMajor(all[i])),
+                Item.Integer(Tag.ProtocolVersionMinor, VersionMinor(all[i]))));
+        }
+        DiscoverVersionsResponse answer =
+            s.Go("Discover Versions", new DiscoverVersionsRequest().WithProtocolVersions(versions));
+        List<string> listed = VersionPairs(answer);
+        List<string> shared = VersionPairs(s.Go("Discover Versions", new DiscoverVersionsRequest()));
+        shared.RemoveAll(pair => !all.Any(v => VersionPair(VersionMajor(v), VersionMinor(v)) == pair));
+        Session.Ensure(listed.Count > 0 && listed.SequenceEqual(shared),
+            () => $"the server answered [{string.Join(", ", listed)}], expected the versions shared: [{string.Join(", ", shared)}]");
+    }
+
+    private static void QueryMain(Session s)
+    {
+        QueryResponse answer = Query(s, "Query", QueryFunction.QueryOperations, QueryFunction.QueryObjects,
+            QueryFunction.QueryServerInformation);
+        var names = new List<string>();
+        foreach (uint operation in ListOf(answer.Operations))
+        {
+            names.Add(Kit.EnumName(Tag.Operation, operation));
+        }
+        s.Note("operations: " + string.Join(", ", names));
+        names.Clear();
+        foreach (uint type in ListOf(answer.ObjectTypes))
+        {
+            names.Add(Kit.EnumName(Tag.ObjectType, type));
+        }
+        s.Note("object types: " + string.Join(", ", names));
+        if (answer.VendorIdentification is not null)
+        {
+            s.Note($"vendor: Some(\"{answer.VendorIdentification}\")");
+        }
+        else
+        {
+            s.Note("vendor: None");
+        }
+        Session.Ensure(ListOf(answer.Operations).Count > 0, "no operations");
+        Session.Ensure(ListOf(answer.ObjectTypes).Count > 0, "no object types");
+        Session.Ensure(answer.ServerInformation is not null, "no Server Information");
+    }
+
+    private sealed record QueryAsked(uint Function, string Label, string? BaseObject);
+
+    private static readonly IReadOnlyList<QueryAsked> OtherQueries = [
+        new QueryAsked(QueryFunction.QueryApplicationNamespaces, "Query Application Namespaces", null),
+        new QueryAsked(QueryFunction.QueryExtensionList, "Query Extension List", "Extension Information"),
+        new QueryAsked(QueryFunction.QueryExtensionMap, "Query Extension Map", "Extension Information"),
+        new QueryAsked(QueryFunction.QueryAttestationTypes, "Query Attestation Types", null),
+        new QueryAsked(QueryFunction.QueryRNGs, "Query RNGs", "RNG Parameters"),
+        new QueryAsked(QueryFunction.QueryValidations, "Query Validations", "Validation Information"),
+        new QueryAsked(QueryFunction.QueryProfiles, "Query Profiles", "Profile Information"),
+        new QueryAsked(QueryFunction.QueryCapabilities, "Query Capabilities", "Capability Information"),
+        new QueryAsked(QueryFunction.QueryClientRegistrationMethods, "Query Client Registration Methods", null),
+        new QueryAsked(QueryFunction.QueryDefaultsInformation, "Query Defaults Information", null),
+        new QueryAsked(QueryFunction.QueryStorageProtectionMasks, "Query Storage Protection Masks", null),
+    ];
+
+    private static void QueryBaseObject(Session s, QueryAsked asked)
+    {
+        QueryResponse answer = Query(s, "Query", asked.Function);
+        IReadOnlyList<Item>? carried = asked.Function switch
+        {
+            QueryFunction.QueryExtensionList or QueryFunction.QueryExtensionMap => answer.ExtensionInformation,
+            QueryFunction.QueryRNGs => answer.RngParameters,
+            QueryFunction.QueryValidations => answer.ValidationInformation,
+            QueryFunction.QueryProfiles => answer.ProfileInformation,
+            _ => answer.CapabilityInformation,
+        };
+        Session.Ensure(ListOf(carried).Count > 0, $"the response has no {asked.BaseObject}");
+    }
+
+    private static void Discovery(Session s)
+    {
+        s.Check(Op, "Discover Versions", "without a list", "Discover Versions with no Protocol Version",
+            DiscoverWithoutList);
+        s.Check(Op, "Discover Versions", "with the client's list",
+            "Discover Versions with Protocol Version 3.0, 2.1, 2.0", DiscoverWithList);
+
+        s.Check(Op, "Query", "operations, objects, server information",
+            "Query with Query Operations, Query Objects, Query Server Information", QueryMain);
+        s.Also(Area.BaseObject, "Server Information");
+
+        foreach (QueryAsked asked in OtherQueries)
+        {
+            QueryAsked q = asked;
+            string sent = "Query with " + q.Label;
+            s.Check(Op, "Query", q.Label, sent, x => Query(x, "Query", q.Function));
+            if (q.BaseObject is not null)
+            {
+                s.Check(Area.BaseObject, q.BaseObject, "returned by " + q.Label, sent,
+                    x => QueryBaseObject(x, q));
+            }
+        }
+
+        s.Check(Op, "Ping", "plain", "Ping", x => x.Go("Ping", new PingRequest()));
+        s.Check(Op, "Log", "a message", "Log with a Log Message",
+            x => x.Go("Log", new LogRequest().WithLogMessage("kmipkit-interop: a line for the server's log")));
+    }
+
+    // ---- Create, Activate, Revoke, Destroy, Locate, Check
+
+    private static void CreateAes256(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        byte[] key = Kit.GetBytes(s, id);
+        Session.Ensure(key.Length == 32, () => $"the key has {key.Length} bytes");
+        Kit.ExpectState(s, id, State.PreActive);
+    }
+
+    private static void GetRevoked(Session s, uint reason, uint state)
+    {
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        Kit.Revoke(s, id, reason);
+        Kit.ExpectState(s, id, state);
+        byte[] key = Kit.GetBytes(s, id);
+        Session.Ensure(key.Length == 32, () => $"the key has {key.Length} bytes");
+    }
+
+    private static void ActivatePreActive(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        Kit.Activate(s, id);
+        Kit.ExpectState(s, id, State.Active);
+    }
+
+    private static void RevokeCessation(Session s)
+    {
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        Kit.Revoke(s, id, RevocationReasonCode.CessationOfOperation);
+        Kit.ExpectState(s, id, State.Deactivated);
+    }
+
+    private static void RevokeCompromiseDate(Session s)
+    {
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        Item reason = Item.Structure(Tag.RevocationReason,
+            Item.Enumeration(Tag.RevocationReasonCode, RevocationReasonCode.KeyCompromise));
+        s.Go("Revoke", new RevokeRequest().WithUniqueIdentifier(id).WithRevocationReason(reason)
+            .WithCompromiseOccurrenceDate(1700000000L));
+        Kit.ExpectState(s, id, State.Compromised);
+    }
+
+    private static void Destroy(Session s, string id) =>
+        s.Go("Destroy", new DestroyRequest().WithUniqueIdentifier(id));
+
+    private static void DestroyPreActive(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        Destroy(s, id);
+        bool got;
+        try
+        {
+            Kit.Get(s, id);
+            got = true;
+        }
+        catch (Fail f)
+        {
+            s.Note("Get after Destroy: " + Refusal(f));
+            got = false;
+        }
+        if (got)
+        {
+            throw Fail.Wrong("Get returns the key after Destroy");
+        }
+        uint state;
+        try
+        {
+            state = Kit.GetState(s, id);
+        }
+        catch (Fail f)
+        {
+            s.Note("Get Attributes after Destroy: " + Refusal(f));
+            return;
+        }
+        Session.Ensure(state == State.Destroyed,
+            () => $"the State after Destroy is {Kit.EnumName(Tag.State, state)}");
+    }
+
+    private static void DestroyActive(Session s)
+    {
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        try
+        {
+            Destroy(s, id);
+        }
+        catch (Fail f)
+        {
+            s.Note("refused with " + Refusal(f));
+            return;
+        }
+        throw Fail.Wrong("an Active key was destroyed");
+    }
+
+    private static IReadOnlyList<Id> Locate(Session s, KmipAttributes attributes, int? maximumItems, int? offsetItems,
+        int?[]? locatedItems)
+    {
+        LocateResponse found = s.Go("Locate", new LocateRequest()
+            .WithMaximumItems(maximumItems)
+            .WithOffsetItems(offsetItems)
+            .WithAttributes(attributes));
+        if (locatedItems is not null)
+        {
+            locatedItems[0] = found.LocatedItems;
+        }
+        return ListOf(found.UniqueIdentifiers);
+    }
+
+    internal static IReadOnlyList<Id> Locate(Session s, KmipAttributes attributes) =>
+        Locate(s, attributes, null, null, null);
+
+    private static KmipAttributes Named(string name) => new KmipAttributes().AddName(name);
+
+    private static void LocateByName(Session s)
+    {
+        string name = s.Name();
+        string id = CreateAes(s, 128, name, null);
+        IReadOnlyList<Id> found = Locate(s, Named(name));
+        Session.Ensure(OnlyId(found, id), () => $"Locate found {IdsLine(found)}, expected [{id}]");
+    }
+
+    private static void LocateBySeveral(Session s)
+    {
+        string name = s.Name();
+        string id = CreateAes(s, 192, name, null);
+        KmipAttributes all = Named(name).AddEnumeration(Tag.ObjectType, ObjectType.SymmetricKey)
+            .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+            .AddInteger(Tag.CryptographicLength, 192);
+        IReadOnlyList<Id> found = Locate(s, all);
+        Session.Ensure(OnlyId(found, id), () => $"Locate found {IdsLine(found)}, expected [{id}]");
+        IReadOnlyList<Id> none = Locate(s, Named(name).AddInteger(Tag.CryptographicLength, 256));
+        Session.Ensure(none.Count == 0, () => $"Locate with another Cryptographic Length still found {IdsLine(none)}");
+    }
+
+    private static Item PagingMark(string ns) =>
+        Item.Structure(Tag.ApplicationSpecificInformation, Item.Text(Tag.ApplicationNamespace, ns),
+            Item.Text(Tag.ApplicationData, "paging"));
+
+    private static void LocatePages(Session s)
+    {
+        string ns = s.Name();
+        for (int i = 0; i < 3; i++)
+        {
+            CreateAes(s, 128, null, PagingMark(ns));
+        }
+        KmipAttributes byGroup = new KmipAttributes().AddItem(PagingMark(ns));
+        IReadOnlyList<Id> all = Locate(s, byGroup);
+        Session.Ensure(all.Count == 3, () => $"Locate (the attribute) found {all.Count} of 3");
+        int?[] located = new int?[1];
+        IReadOnlyList<Id> first = Locate(s, byGroup, 2, null, located);
+        Session.Ensure(first.Count == 2, () => $"Maximum Items 2 returned {first.Count}");
+        s.Note(located[0] is not null ? $"Located Items: Some({located[0]})" : "Located Items: None");
+        IReadOnlyList<Id> rest = Locate(s, byGroup, 2, 2, null);
+        Session.Ensure(rest.Count == 1, () => $"Offset Items 2 returned {rest.Count}");
+        bool repeated = false;
+        foreach (Id one in first)
+        {
+            string? last = rest[0].Text;
+            repeated = repeated || (one.Text is not null && last is not null && one.Text == last);
+        }
+        Session.Ensure(!repeated, "Offset Items returned an identifier of the first page");
+    }
+
+    private static void LocateServerLimit(Session s)
+    {
+        int?[] locatedItems = new int?[1];
+        IReadOnlyList<Id> all = Locate(s, new KmipAttributes(), null, null, locatedItems);
+        int returned = all.Count;
+        if (locatedItems[0] is not int locatedRaw)
+        {
+            s.Note($"{returned} identifiers, without Located Items: a limit of the server cannot be seen");
+            return;
+        }
+        int located = Math.Max(locatedRaw, 0);
+        Session.Ensure(located >= returned,
+            () => $"Located Items is {located}, and {returned} identifiers came back");
+        if (located == returned)
+        {
+            s.Note("every object came back: " + returned);
+            return;
+        }
+        s.Note($"without Maximum Items the server returns {returned} of {located} (Located Items)");
+        IReadOnlyList<Id> next = Locate(s, new KmipAttributes(), null, returned, null);
+        Session.Ensure(next.Count > 0, () => $"Offset Items {returned} returned nothing, of {located}");
+        var first = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Id id in all)
+        {
+            if (id.Text is not null)
+            {
+                first.Add(id.Text);
+            }
+        }
+        bool repeated = false;
+        foreach (Id id in next)
+        {
+            repeated = repeated || (id.Text is not null && first.Contains(id.Text));
+        }
+        Session.Ensure(!repeated, "Offset Items returned identifiers of the first answer");
+    }
+
+    private static void LocateByState(Session s)
+    {
+        string name = s.Name();
+        string id = CreateAes(s, 128, name, null);
+        Kit.Activate(s, id);
+        IReadOnlyList<Id> active = Locate(s, Named(name).AddEnumeration(Tag.State, State.Active));
+        Session.Ensure(OnlyId(active, id), () => $"Locate (Active) found {IdsLine(active)}");
+        IReadOnlyList<Id> pre = Locate(s, Named(name).AddEnumeration(Tag.State, State.PreActive));
+        Session.Ensure(pre.Count == 0, () => $"Locate (Pre-Active) found {IdsLine(pre)}");
+    }
+
+    private static void CheckUsageMask(Session s)
+    {
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        CheckResponse allowed = s.Go("Check",
+            new CheckRequest().WithUniqueIdentifier(id).WithCryptographicUsageMask(CryptographicUsageMask.Encrypt));
+        string? answered = Kit.TextOf(allowed.UniqueIdentifier);
+        Session.Ensure(id == answered, () => $"Check answered for {answered ?? string.Empty}");
+        CheckResponse answer;
+        try
+        {
+            answer = s.Go("Check",
+                new CheckRequest().WithUniqueIdentifier(id).WithCryptographicUsageMask(CryptographicUsageMask.Sign));
+        }
+        catch (Fail f)
+        {
+            s.Note("Check (Sign) refused with " + Refusal(f));
+            return;
+        }
+        uint? mask = answer.CryptographicUsageMask;
+        if (mask is not null)
+        {
+            string? bits = Kmip.MaskDescribe(Tag.CryptographicUsageMask, mask.Value);
+            s.Note($"Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask Some({bits ?? string.Empty})");
+        }
+        else
+        {
+            s.Note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
+        }
+        Session.Ensure(mask is not null, "Check (Sign) passed on a key that cannot sign, returning no mask");
+    }
+
+    private static void LifeCycle(Session s)
+    {
+        s.Check(Op, "Create", "AES-256 symmetric key",
+            "Create (Symmetric Key, AES, 256, Encrypt|Decrypt, Name); Get; Get Attributes (State)",
+            CreateAes256);
+
+        s.Check(Op, "Get", "a Deactivated key", "Create; Activate; Revoke (Cessation of Operation); Get",
+            x => GetRevoked(x, RevocationReasonCode.CessationOfOperation, State.Deactivated));
+        s.Check(Op, "Get", "a Compromised key", "Create; Activate; Revoke (Key Compromise); Get",
+            x => GetRevoked(x, RevocationReasonCode.KeyCompromise, State.Compromised));
+
+        s.Check(Op, "Activate", "a Pre-Active key", "Create; Activate; Get Attributes (State)",
+            ActivatePreActive);
+
+        s.Check(Op, "Revoke", "Cessation of Operation",
+            "Create; Activate; Revoke (Cessation of Operation); Get Attributes (State)", RevokeCessation);
+        s.Check(Op, "Revoke", "Key Compromise with a Compromise Occurrence Date",
+            "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (State)",
+            RevokeCompromiseDate);
+
+        s.Check(Op, "Destroy", "a Pre-Active key", "Create; Destroy; Get (must fail); Get Attributes (State)",
+            DestroyPreActive);
+        s.Check(Op, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
+            DestroyActive);
+
+        s.Check(Op, "Locate", "by Name", "Create with a Name; Locate (Name)", LocateByName);
+        s.Check(Op, "Locate", "by several attributes",
+            "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+            LocateBySeveral);
+        s.Check(Op, "Locate", "Maximum Items and Offset Items",
+            "Create three keys with one Application Specific Information; Locate (the attribute) with Maximum "
+                + "Items 2, then Offset Items 2",
+            LocatePages);
+        s.Check(Op, "Locate", "without Maximum Items: the server's own limit, and Offset Items past it",
+            "Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate again with Offset"
+                + " Items",
+            LocateServerLimit);
+        s.Check(Op, "Locate", "by State", "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
+            LocateByState);
+
+        s.Check(Op, "Check", "Cryptographic Usage Mask",
+            "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask)",
+            CheckUsageMask);
+    }
+
+    // ---- Register, Get, Export, Import
+
+    private static void RegisterAes256(Session s)
+    {
+        byte[] material = Kit.Bytes(1, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        byte[] got = Kit.GetBytes(s, id);
+        Session.Ensure(got.AsSpan().SequenceEqual(material), "Get returned other key material");
+    }
+
+    private static void ExportSymmetric(Session s, bool tolerant)
+    {
+        byte[] material = Kit.Bytes(2, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        ExportRequest request = new ExportRequest().WithUniqueIdentifier(id);
+        Item? obj;
+        IReadOnlyList<Item> attributes;
+        if (tolerant)
+        {
+            Kit.Exported exported = Kit.Export(s, request);
+            obj = exported.Object;
+            attributes = exported.Attributes;
+        }
+        else
+        {
+            ExportResponse answer = s.Go("Export", request);
+            obj = answer.Object;
+            attributes = answer.Attributes?.Items ?? Array.Empty<Item>();
+        }
+        byte[]? key = Kit.KeyBytes(s, obj);
+        Session.Ensure(key is not null && key.AsSpan().SequenceEqual(material),
+            () => $"Export returned {Kit.Describe(obj)}");
+        uint[] expected = [Tag.State, Tag.CryptographicAlgorithm, Tag.CryptographicLength,
+            Tag.CryptographicUsageMask, Tag.Name];
+        var missing = new List<string>();
+        foreach (uint tag in expected)
+        {
+            if (Kit.ItemsGet(attributes, tag) is null)
+            {
+                missing.Add(Kit.TagLabel(tag));
+            }
+        }
+        Session.Ensure(missing.Count == 0, () => $"the exported attributes lack {string.Join(", ", missing)}");
+    }
+
+    private static string? ImportObject(Session s, string step, string id, Item obj, KmipAttributes attributes,
+        bool? replaceExisting) =>
+        Kit.TextOf(s.Go(step, new ImportRequest().WithUniqueIdentifier(id).WithObjectType(Kit.ObjectTypeOf(obj))
+            .WithReplaceExisting(replaceExisting).WithAttributes(attributes).WithObject(obj)).UniqueIdentifier);
+
+    private static void ImportExported(Session s)
+    {
+        byte[] material = Kit.Bytes(3, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        Kit.Exported exported = Kit.Export(s, new ExportRequest().WithUniqueIdentifier(id));
+        string newId = s.Name();
+        var attributes = new KmipAttributes();
+        foreach (Item attribute in exported.Attributes)
+        {
+            if (attribute.Tag is Tag.CryptographicAlgorithm or Tag.CryptographicLength or Tag.CryptographicUsageMask
+                or Tag.State or Tag.ActivationDate)
+            {
+                attributes.AddItem(attribute);
+            }
+        }
+        string? stored = ImportObject(s, "Import", newId, exported.Object, attributes, null);
+        s.Track(stored);
+        Session.Ensure(stored is not null && stored == newId,
+            () => $"Import stored the object as {stored ?? string.Empty} instead of {newId}");
+        byte[] got = Kit.GetBytes(s, stored!);
+        Session.Ensure(got.AsSpan().SequenceEqual(material), "Get returned other key material");
+        Kit.ExpectState(s, stored!, State.Active);
+    }
+
+    private static Item SeededKey(int seed) =>
+        Kit.SymmetricKey(Kit.Bytes(seed, 32), CryptographicAlgorithm.Aes, 256);
+
+    private static KmipAttributes Aes256Attributes() =>
+        Kit.KeyAttributes(CryptographicAlgorithm.Aes, 256, Kit.CipherUsage);
+
+    private static void ImportReplaceExisting(Session s)
+    {
+        string newId = s.Name();
+        string first = ImportObject(s, "Import", newId, SeededKey(4), Aes256Attributes(), null)!;
+        s.Track(first);
+        try
+        {
+            ImportObject(s, "Import again without Replace Existing", newId, SeededKey(5), Aes256Attributes(), null);
+        }
+        catch (Fail f)
+        {
+            s.Note("a second Import without Replace Existing: " + Refusal(f));
+            ImportObject(s, "Import with Replace Existing", newId, SeededKey(5), Aes256Attributes(), true);
+            byte[] got = Kit.GetBytes(s, first);
+            Session.Ensure(got.AsSpan().SequenceEqual(Kit.Bytes(5, 32)), "Get returned the material of the first Import");
+            return;
+        }
+        throw Fail.Wrong("Import over an existing identifier without Replace Existing succeeded");
+    }
+
+    private static void Storing(Session s)
+    {
+        s.Check(Op, "Register", "AES-256 symmetric key", "Register (Symmetric Key, Raw key block); Get",
+            RegisterAes256);
+        s.Also(Op, "Get");
+        s.Also(Area.BaseObject, "Key Block");
+        s.Also(Area.BaseObject, "Key Value");
+
+        s.Check(Op, "Export", "a symmetric key with its attributes, as the library reads it",
+            "Register (AES-256); Activate; Export", x => ExportSymmetric(x, false));
+        s.Check(Op, "Export",
+            "a symmetric key with its attributes, accepting a Text String as Short Unique Identifier",
+            "Register (AES-256); Activate; Export", x => ExportSymmetric(x, true));
+
+        s.Check(Op, "Import", "what Export returned, under a new identifier",
+            "Register; Export (read accepting a Text String as Short Unique Identifier); Import (new Unique "
+                + "Identifier, the exported object and attributes); Get; Get Attributes",
+            ImportExported);
+        s.Check(Op, "Import", "Replace Existing",
+            "Import (new identifier); Import again with Replace Existing and other material; Get",
+            ImportReplaceExisting);
+    }
+
+    // ---- Attribute operations
+
+    private static void GetNamedAttributes(Session s)
+    {
+        string name = s.Name();
+        string id = CreateAes(s, 256, name, null);
+        uint[] wanted = [Tag.State, Tag.CryptographicAlgorithm, Tag.CryptographicLength, Tag.CryptographicUsageMask,
+            Tag.Name, Tag.ObjectType];
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, wanted);
+        Item[] expected = [
+            Item.Enumeration(Tag.State, State.PreActive),
+            Item.Enumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes),
+            Item.Integer(Tag.CryptographicLength, 256),
+            Item.Mask(Tag.CryptographicUsageMask, Kit.CipherUsage),
+            Kit.MakeName(name),
+            Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey),
+        ];
+        foreach (Item item in expected)
+        {
+            Item cur = item;
+            Session.Ensure(Kit.ItemsContain(found, cur),
+                () => $"{Kit.ItemLine(cur)} is not among {Kit.ItemsLine(found)}");
+        }
+        Session.Ensure(found.Count == wanted.Length,
+            () => $"asked for {wanted.Length} attributes, received {found.Count}: {Kit.ItemsLine(found)}");
+    }
+
+    private static void GetAllAttributes(Session s, bool tolerant)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        IReadOnlyList<Item> found = tolerant ? Kit.AllAttributes(s, id) : Kit.GetAttributes(s, id);
+        var names = new List<string>();
+        var others = new List<string>();
+        foreach (Item item in found)
+        {
+            names.Add(Kit.TagLabel(item.Tag));
+            if (Kmip.TagName(item.Tag) is null)
+            {
+                others.Add(Kit.TagLabel(item.Tag));
+            }
+        }
+        s.Note("attributes: " + string.Join(", ", names));
+        if (others.Count > 0)
+        {
+            s.Note("not KMIP attributes: " + string.Join(", ", others));
+        }
+        Session.Ensure(Kit.ItemsGet(found, Tag.State) is not null, () => $"no State among {Quoted(names)}");
+    }
+
+    private static void GetAttributeList(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        GetAttributeListResponse list = s.Go("Get Attribute List", new GetAttributeListRequest().WithUniqueIdentifier(id));
+        IReadOnlyList<Item> references = ListOf(list.AttributeReferences);
+        var names = new List<string>();
+        foreach (Item reference in references)
+        {
+            uint? tag = reference.EnumerationValue;
+            if (tag is not null)
+            {
+                names.Add(Kit.TagLabel(tag.Value));
+            }
+            else
+            {
+                string vendor = Kit.ChildText(reference, Tag.VendorIdentification) ?? string.Empty;
+                string attribute = Kit.ChildText(reference, Tag.AttributeName) ?? string.Empty;
+                names.Add($"{vendor}:{attribute}");
+            }
+        }
+        s.Note("attributes: " + string.Join(", ", names));
+        foreach (uint expected in new[] { Tag.State, Tag.CryptographicAlgorithm, Tag.Name })
+        {
+            uint exp = expected;
+            bool listed = false;
+            foreach (Item reference in references)
+            {
+                listed = listed || reference.EnumerationValue == exp;
+            }
+            Session.Ensure(listed, () => $"{Kit.TagLabel(exp)} is not in the list {Quoted(names)}");
+        }
+    }
+
+    private static void AddAttribute(Session s, string id, Item attribute) =>
+        s.Go("Add Attribute", new AddAttributeRequest().WithUniqueIdentifier(id).WithNewAttribute(attribute));
+
+    private static void SetAttribute(Session s, string id, Item attribute) =>
+        s.Go("Set Attribute", new SetAttributeRequest().WithUniqueIdentifier(id).WithNewAttribute(attribute));
+
+    private static void ModifyAttribute(Session s, string id, Item? current, Item newValue) =>
+        s.Go("Modify Attribute",
+            new ModifyAttributeRequest().WithUniqueIdentifier(id).WithCurrentAttribute(current).WithNewAttribute(newValue));
+
+    private static void DeleteAttribute(Session s, string id, Item? current, Item? reference) =>
+        s.Go("Delete Attribute",
+            new DeleteAttributeRequest().WithUniqueIdentifier(id).WithCurrentAttribute(current).WithAttributeReference(reference));
+
+    private static void AddSingleValued(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        Item comment = Item.Text(Tag.Comment, "added by kmipkit");
+        AddAttribute(s, id, comment);
+        Item? found = Kit.GetAttribute(s, id, Tag.Comment);
+        Session.Ensure(comment.Equals(found), () => $"Get Attributes returned {MaybeLine(found)}");
+    }
+
+    private static void AddMultiValued(Session s)
+    {
+        string first = s.Name();
+        string id = CreateAes(s, 256, first, null);
+        string second = s.Name();
+        AddAttribute(s, id, Kit.MakeName(second));
+        IReadOnlyList<Item> names = Kit.GetAttributes(s, id, Tag.Name);
+        foreach (string name in new[] { first, second })
+        {
+            string n = name;
+            Session.Ensure(Kit.ItemsContain(names, Kit.MakeName(n)),
+                () => $"the Name {n} is not among {Kit.ItemsLine(names)}");
+        }
+    }
+
+    private static void SetAttributeTwice(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        SetAttribute(s, id, Item.Text(Tag.Description, "first"));
+        Item second = Item.Text(Tag.Description, "second");
+        SetAttribute(s, id, second);
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Description);
+        Session.Ensure(OnlyItem(found, second), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+    }
+
+    private static void ModifySingleValued(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        AddAttribute(s, id, Item.Text(Tag.Comment, "before"));
+        Item after = Item.Text(Tag.Comment, "after");
+        ModifyAttribute(s, id, null, after);
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Comment);
+        Session.Ensure(OnlyItem(found, after), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+    }
+
+    private static void ModifyMultiValued(Session s)
+    {
+        string first = s.Name();
+        string id = CreateAes(s, 256, first, null);
+        Item second = Kit.MakeName(s.Name());
+        ModifyAttribute(s, id, Kit.MakeName(first), second);
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Name);
+        Session.Ensure(OnlyItem(found, second), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+    }
+
+    private static void DeleteByReference(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        AddAttribute(s, id, Item.Text(Tag.Comment, "to delete"));
+        DeleteAttribute(s, id, null, Kit.MakeReference(Tag.Comment));
+        Item? found = Kit.GetAttribute(s, id, Tag.Comment);
+        Session.Ensure(found is null, () => $"the Comment is still there: {MaybeLine(found)}");
+    }
+
+    private static void DeleteByCurrent(Session s)
+    {
+        string first = s.Name();
+        string id = CreateAes(s, 256, first, null);
+        Item second = Kit.MakeName(s.Name());
+        AddAttribute(s, id, second);
+        DeleteAttribute(s, id, second, null);
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Name);
+        Session.Ensure(OnlyItem(found, Kit.MakeName(first)), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+    }
+
+    private static void AdjustInterval(Session s)
+    {
+        string id = CreateAes(s, 256, null, Item.Interval(Tag.ProtectionPeriod, 100));
+        s.Go("Adjust Attribute", new AdjustAttributeRequest().WithUniqueIdentifier(id)
+            .WithAttributeReference(Kit.MakeReference(Tag.ProtectionPeriod))
+            .WithAdjustmentType(AdjustmentType.Increment)
+            .WithAdjustmentValue(Item.Interval(Tag.AdjustmentValue, 5)));
+        Item? found = Kit.GetAttribute(s, id, Tag.ProtectionPeriod);
+        Item expected = Item.Interval(Tag.ProtectionPeriod, 105);
+        Session.Ensure(expected.Equals(found), () => $"Get Attributes returned {MaybeLine(found)}");
+    }
+
+    private static void AttributeOperations(Session s)
+    {
+        s.Check(Op, "Get Attributes", "named attributes",
+            "Create; Get Attributes (State, Cryptographic Algorithm, Cryptographic Length, Cryptographic Usage Mask, "
+                + "Name, Object Type)",
+            GetNamedAttributes);
+        s.Check(Op, "Get Attributes", "all attributes, as the library reads them",
+            "Create; Get Attributes with no Attribute Reference", x => GetAllAttributes(x, false));
+        s.Check(Op, "Get Attributes", "all attributes, accepting a Text String as Short Unique Identifier",
+            "Create; Get Attributes with no Attribute Reference", x => GetAllAttributes(x, true));
+
+        s.Check(Op, "Get Attribute List", "a symmetric key", "Create; Get Attribute List", GetAttributeList);
+
+        s.Check(Op, "Add Attribute", "a single-valued attribute not yet set",
+            "Create; Add Attribute (Comment); Get Attributes (Comment)", AddSingleValued);
+        s.Check(Op, "Add Attribute", "another instance of a multi-valued attribute",
+            "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", AddMultiValued);
+
+        s.Check(Op, "Set Attribute", "replace the value of an attribute",
+            "Create; Set Attribute (Description) twice; Get Attributes (Description)", SetAttributeTwice);
+
+        s.Check(Op, "Modify Attribute", "a single-valued attribute",
+            "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get Attributes",
+            ModifySingleValued);
+        s.Check(Op, "Modify Attribute", "one instance of a multi-valued attribute",
+            "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get "
+                + "Attributes",
+            ModifyMultiValued);
+
+        s.Check(Op, "Delete Attribute", "by Attribute Reference",
+            "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes",
+            DeleteByReference);
+        s.Check(Op, "Delete Attribute", "by Current Attribute",
+            "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+            DeleteByCurrent);
+
+        s.Check(Op, "Adjust Attribute", "increment an Interval",
+            "Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); Get Attributes",
+            AdjustInterval);
+    }
+
+    // ---- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG
+
+    private static void EncryptGcm(Session s)
+    {
+        byte[] material = Kit.Bytes(6, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        byte[] plaintext = Kit.Text("interoperability with Cosmian KMS");
+        Item parameters = new Kit.Parameters().Mode(BlockCipherMode.Gcm)
+            .Algorithm(CryptographicAlgorithm.Aes).RandomIv(true).ToItem();
+        EncryptResponse encrypted = s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id)
+            .WithCryptographicParameters(parameters).WithData(OperationData.Of(plaintext)));
+        if (encrypted.Data is null)
+        {
+            throw Fail.Wrong("no Data");
+        }
+        if (encrypted.IvCounterNonce is null)
+        {
+            throw Fail.Wrong("no IV/Counter/Nonce in the response");
+        }
+        if (encrypted.AuthenticatedEncryptionTag is null)
+        {
+            throw Fail.Wrong("no Authenticated Encryption Tag in the response");
+        }
+        bool same;
+        try
+        {
+            byte[] opened = Local.Open(Local.AesGcmFor(material), material, encrypted.IvCounterNonce, Array.Empty<byte>(),
+                encrypted.Data, encrypted.AuthenticatedEncryptionTag);
+            same = opened.AsSpan().SequenceEqual(plaintext);
+        }
+        catch (Fail)
+        {
+            same = false;
+        }
+        Session.Ensure(same, "OpenSSL cannot decrypt what the server encrypted");
+    }
+
+    private static void DecryptGcm(Session s)
+    {
+        byte[] material = Kit.Bytes(7, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        byte[] plaintext = Kit.Text("interoperability with Cosmian KMS");
+        byte[] iv = Kit.Bytes(8, 12);
+        Local.Sealed sealedData = Local.Seal(Local.AesGcmFor(material), material, iv, Array.Empty<byte>(), plaintext);
+        DecryptResponse decrypted = s.Go("Decrypt", new DecryptRequest().WithUniqueIdentifier(id)
+            .WithCryptographicParameters(Gcm()).WithData(OperationData.Of(sealedData.Ciphertext))
+            .WithIvCounterNonce(iv).WithAuthenticatedEncryptionTag(sealedData.Tag));
+        Session.Ensure(decrypted.Data is not null && decrypted.Data.AsSpan().SequenceEqual(plaintext),
+            "Decrypt returned other data");
+    }
+
+    private static Item PssSha256() =>
+        Kit.Padded(CryptographicAlgorithm.Rsa, PaddingMethod.Pss, HashingAlgorithm.Sha256);
+
+    private static void SignPss(Session s)
+    {
+        Kit.Pair pair = Kit.KeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, CryptographicUsageMask.Sign,
+            CryptographicUsageMask.Verify);
+        byte[] data = Kit.Text("signed by the server");
+        SignResponse signed = s.Go("Sign", new SignRequest().WithUniqueIdentifier(pair.PrivateId)
+            .WithCryptographicParameters(PssSha256()).WithData(OperationData.Of(data)));
+        if (signed.SignatureData is null)
+        {
+            throw Fail.Wrong("no Signature Data");
+        }
+        Item block = Kit.GetBlock(s, pair.PublicId, KeyFormatType.Pkcs8);
+        byte[] spki = Kit.BlockBytes(block);
+        Local.LocalPublicKey key = Local.PublicKeyFromDer(spki);
+        bool valid = Local.Verify(key, HashingAlgorithm.Sha256, Local.RsaScheme.Pss, data, signed.SignatureData);
+        Session.Ensure(valid, "OpenSSL does not accept the server's signature");
+    }
+
+    private static void ExpectInvalid(Session s, string what, Func<uint> verify)
+    {
+        uint indicator;
+        try
+        {
+            indicator = verify();
+        }
+        catch (Fail f)
+        {
+            s.Note($"{what}: refused with {Refusal(f)} instead of answering Invalid");
+            return;
+        }
+        Session.Ensure(indicator == ValidityIndicator.Invalid,
+            () => $"{what} gives {MaybeEnum(Tag.ValidityIndicator, indicator)}, expected Invalid");
+    }
+
+    private static void SignatureVerifyPss(Session s)
+    {
+        Local.LocalKeyPair key = Local.Rsa();
+        byte[] spki = Local.PublicKeyToDer(key.Public);
+        Item obj = Kit.MakeKey(Tag.PublicKey,
+            Kit.MakeKeyBlock(KeyFormatType.X509, spki, CryptographicAlgorithm.Rsa, 2048));
+        string publicId = Kit.Register(s, obj,
+            Kit.KeyAttributes(CryptographicAlgorithm.Rsa, 2048, CryptographicUsageMask.Verify));
+        Kit.Activate(s, publicId);
+        byte[] data = Kit.Text("signed by the client");
+        byte[] signature = Local.Sign(key.Private, HashingAlgorithm.Sha256, Local.RsaScheme.Pss, data);
+        SignatureVerifyResponse verified = s.Go("Signature Verify", new SignatureVerifyRequest()
+            .WithUniqueIdentifier(publicId).WithCryptographicParameters(PssSha256()).WithData(OperationData.Of(data))
+            .WithSignatureData(signature));
+        Session.Ensure(verified.ValidityIndicator == ValidityIndicator.Valid,
+            () => $"a valid signature gives {MaybeEnum(Tag.ValidityIndicator, verified.ValidityIndicator)}");
+        ExpectInvalid(s, "Signature Verify of altered data", () => s.Go("Signature Verify of altered data",
+            new SignatureVerifyRequest().WithUniqueIdentifier(publicId).WithCryptographicParameters(PssSha256())
+                .WithData(OperationData.Of(Kit.Text("signed by someone else"))).WithSignatureData(signature))
+            .ValidityIndicator);
+    }
+
+    private static Item HmacSha256() => Kit.Padded(CryptographicAlgorithm.HmacSha256, 0, 0);
+
+    private static void MacHmac(Session s)
+    {
+        byte[] material = Kit.Bytes(9, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.HmacSha256, material, Kit.MacUsage);
+        byte[] data = Kit.Text("authenticated by the server");
+        MacResponse mac = s.Go("MAC", new MacRequest().WithUniqueIdentifier(id).WithCryptographicParameters(HmacSha256())
+            .WithData(OperationData.Of(data)));
+        byte[] expected = Local.Hmac(HashingAlgorithm.Sha256, material, data)!;
+        Session.Ensure(mac.MacData is not null && mac.MacData.AsSpan().SequenceEqual(expected),
+            () => $"MAC Data is {Hex(mac.MacData)}, OpenSSL computes {Hex(expected)}");
+    }
+
+    private static void MacVerifyHmac(Session s)
+    {
+        byte[] material = Kit.Bytes(10, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.HmacSha256, material, Kit.MacUsage);
+        byte[] data = Kit.Text("authenticated by the client");
+        byte[]? mac = Local.Hmac(HashingAlgorithm.Sha256, material, data);
+        if (mac is null)
+        {
+            throw Fail.Wrong("the local computation failed: HMAC-SHA256");
+        }
+        MacVerifyResponse verified = s.Go("MAC Verify", new MacVerifyRequest().WithUniqueIdentifier(id)
+            .WithCryptographicParameters(HmacSha256()).WithData(data).WithMacData(mac));
+        Session.Ensure(verified.ValidityIndicator == ValidityIndicator.Valid,
+            () => $"a valid MAC gives {MaybeEnum(Tag.ValidityIndicator, verified.ValidityIndicator)}");
+        ExpectInvalid(s, "MAC Verify of altered data", () => s.Go("MAC Verify of altered data",
+            new MacVerifyRequest().WithUniqueIdentifier(id).WithCryptographicParameters(HmacSha256())
+                .WithData(Kit.Text("something else")).WithMacData(mac)).ValidityIndicator);
+    }
+
+    private static void HashSha256(Session s)
+    {
+        byte[] data = Kit.Text("abc");
+        HashResponse hashed = s.Go("Hash", new HashRequest()
+            .WithCryptographicParameters(new Kit.Parameters().Hash(HashingAlgorithm.Sha256).ToItem())
+            .WithData(OperationData.Of(data)));
+        byte[]? expected = Local.Hashed(HashingAlgorithm.Sha256, data);
+        if (expected is null)
+        {
+            throw Fail.Wrong("the local computation failed: SHA-256");
+        }
+        Session.Ensure(hashed.Data is not null && hashed.Data.AsSpan().SequenceEqual(expected),
+            "the digest is not SHA-256 of the data");
+    }
+
+    private static void RngRetrieveTwice(Session s)
+    {
+        RngRetrieveRequest request = new RngRetrieveRequest().WithDataLength(32);
+        RngRetrieveResponse first = s.Go("RNG Retrieve", request);
+        RngRetrieveResponse second = s.Go("RNG Retrieve", request);
+        Session.Ensure(Length(first.Data) == 32 && Length(second.Data) == 32,
+            () => $"the server returned {Length(first.Data)} and {Length(second.Data)} bytes");
+        Session.Ensure(!first.Data!.AsSpan().SequenceEqual(second.Data!), "two requests returned the same bytes");
+    }
+
+    private static void RngSeed32(Session s)
+    {
+        RngSeedResponse seeded = s.Go("RNG Seed", new RngSeedRequest().WithData(Kit.Bytes(11, 32)));
+        int used = seeded.DataLength;
+        s.Note("Data Length in the response: " + used);
+        Session.Ensure(used >= 0 && used <= 32, () => $"the server says it used {used} of 32 bytes");
+    }
+
+    private static void Cryptography(Session s)
+    {
+        s.Check(Op, "Encrypt", "AES-256-GCM, IV from the server",
+            "Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL",
+            EncryptGcm);
+        s.Also(Area.BaseObject, "Data");
+        s.Also(Area.BaseObject, "Authenticated Encryption Tag");
+        s.Check(Op, "Decrypt", "AES-256-GCM, encrypted here",
+            "Register; Activate; encrypt here with OpenSSL; Decrypt (AES, GCM, IV, tag)", DecryptGcm);
+
+        s.Check(Op, "Sign", "RSA-2048, RSASSA-PSS with SHA-256",
+            "Create Key Pair (RSA 2048); Activate; Sign (RSA, PSS, SHA-256); Get the public key; verify here with "
+                + "OpenSSL",
+            SignPss);
+        s.Also(Area.BaseObject, "Signature Data");
+        s.Check(Op, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
+            "Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature Verify (valid, then "
+                + "altered data)",
+            SignatureVerifyPss);
+
+        s.Check(Op, "MAC", "HMAC-SHA256", "Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL",
+            MacHmac);
+        s.Also(Area.BaseObject, "MAC Data");
+        s.Check(Op, "MAC Verify", "HMAC-SHA256, computed here",
+            "Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data)", MacVerifyHmac);
+
+        s.Check(Op, "Hash", "SHA-256", "Hash (SHA-256); compare with OpenSSL", HashSha256);
+
+        s.Check(Op, "RNG Retrieve", "32 bytes", "RNG Retrieve (Data Length 32), twice", RngRetrieveTwice);
+        s.Also(Area.BaseObject, "Data Length");
+        s.Check(Op, "RNG Seed", "32 bytes", "RNG Seed (Data: 32 bytes)", RngSeed32);
+    }
+
+    // ---- Derive Key, Re-key, Re-key Key Pair, Create Key Pair
+
+    private static void CreateKeyPairRsa(Session s)
+    {
+        Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, CryptographicUsageMask.Sign,
+            CryptographicUsageMask.Verify);
+        Item? privateObject = Kit.Get(s, pair.PrivateId);
+        Session.Ensure(Kit.ObjectTypeOf(privateObject) == ObjectType.PrivateKey,
+            () => $"the private key is a {Kit.Describe(privateObject)}");
+        Item? publicObject = Kit.Get(s, pair.PublicId);
+        Session.Ensure(Kit.ObjectTypeOf(publicObject) == ObjectType.PublicKey,
+            () => $"the public key is a {Kit.Describe(publicObject)}");
+        ExpectLink(s, pair.PrivateId, LinkType.PublicKeyLink, pair.PublicId);
+        ExpectLink(s, pair.PublicId, LinkType.PrivateKeyLink, pair.PrivateId);
+    }
+
+    private static void DeriveKeyPbkdf2(Session s)
+    {
+        byte[] password = Kit.Text("correct horse battery staple");
+        string baseId = RegisterPassword(s, password);
+        byte[] salt = Kit.Bytes(12, 16);
+        Item parameters = Item.Structure(Tag.DerivationParameters,
+            new Kit.Parameters().Hash(HashingAlgorithm.Sha256).ToItem(),
+            Item.Bytes(Tag.Salt, salt),
+            Item.Integer(Tag.IterationCount, 1000));
+        Id? derived = s.Go("Derive Key", new DeriveKeyRequest().WithObjectType(ObjectType.SymmetricKey)
+            .WithUniqueIdentifiers([Id.Of(baseId)]).WithDerivationMethod(DerivationMethod.Pbkdf2)
+            .WithDerivationParameters(parameters).WithAttributes(Aes256Attributes())).UniqueIdentifier;
+        s.Track(derived);
+        byte[] key = Kit.GetBytes(s, Kit.TextOf(derived)!);
+        byte[]? expected = Local.Pbkdf2(HashingAlgorithm.Sha256, password, salt, 1000, 32);
+        Session.Ensure(expected is not null && key.AsSpan().SequenceEqual(expected),
+            "the derived key is not PBKDF2-HMAC-SHA256 of the password");
+    }
+
+    private static string ReKey(Session s, string old, uint? offset)
+    {
+        Id? id = s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(old).WithOffset(offset)).UniqueIdentifier;
+        s.Track(id);
+        return Kit.TextOf(id)!;
+    }
+
+    private static void ReKeyActive(Session s)
+    {
+        string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        string newId = ReKey(s, old, null);
+        Session.Ensure(newId != old, "Re-key returned the same Unique Identifier");
+        GetResponse got = s.Go("Get the new key", new GetRequest().WithUniqueIdentifier(newId));
+        byte[]? newKey = Kit.KeyBytes(s, got.Object);
+        Kit.Exported exported = Kit.Export(s, new ExportRequest().WithUniqueIdentifier(old));
+        byte[]? oldKey = Kit.KeyBytes(s, exported.Object);
+        uint state = Kit.GetState(s, old);
+        s.Note("State of the old key: " + Kit.EnumName(Tag.State, state));
+        bool different = Length(newKey) != Length(oldKey)
+            || (Length(newKey) > 0 && !newKey!.AsSpan().SequenceEqual(oldKey!));
+        Session.Ensure(Length(newKey) == 32 && different, "the new key is not a different 256-bit key");
+        ExpectLink(s, newId, LinkType.ReplacedObjectLink, old);
+        ExpectLink(s, old, LinkType.ReplacementObjectLink, newId);
+    }
+
+    private static void ReKeyWithOffset(Session s)
+    {
+        string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        string newId = ReKey(s, old, 3600u);
+        Session.Ensure(newId != old, "Re-key returned the same Unique Identifier");
+        uint state = Kit.GetState(s, newId);
+        string stateName = Kit.EnumName(Tag.State, state);
+        s.Note("State of the new key: " + stateName);
+        Session.Ensure(state == State.PreActive,
+            () => $"the new key is {stateName}; with an Offset in the future it must be Pre-Active");
+    }
+
+    private static void ReKeyKeyPairRsa(Session s)
+    {
+        Kit.Pair pair = Kit.KeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, CryptographicUsageMask.Sign,
+            CryptographicUsageMask.Verify);
+        ReKeyKeyPairResponse answer = s.Go("Re-key Key Pair",
+            new ReKeyKeyPairRequest().WithPrivateKeyUniqueIdentifier(pair.PrivateId));
+        string newPrivate = Kit.TextOf(answer.PrivateKeyUniqueIdentifier)!;
+        string newPublic = Kit.TextOf(answer.PublicKeyUniqueIdentifier)!;
+        s.Track(newPublic);
+        s.Track(newPrivate);
+        Session.Ensure(pair.PrivateId != newPrivate, "Re-key Key Pair returned the same private key");
+        ExpectLink(s, newPrivate, LinkType.PublicKeyLink, newPublic);
+        ExpectLink(s, newPrivate, LinkType.ReplacedObjectLink, pair.PrivateId);
+        ExpectLink(s, pair.PrivateId, LinkType.ReplacementObjectLink, newPrivate);
+    }
+
+    private static void KeyDerivationAndRotation(Session s)
+    {
+        s.Check(Op, "Create Key Pair", "RSA-2048",
+            "Create Key Pair (RSA, 2048, Sign / Verify); Get both; Get Attributes (Link)", CreateKeyPairRsa);
+
+        s.Check(Op, "Derive Key", "PBKDF2 with HMAC-SHA256",
+            "Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, salt, 1000 "
+                + "iterations, AES-256); Get; compare with OpenSSL",
+            DeriveKeyPbkdf2);
+
+        s.Check(Op, "Re-key", "an Active AES key",
+            "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both",
+            ReKeyActive);
+        s.Check(Op, "Re-key", "with an Offset",
+            "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+            ReKeyWithOffset);
+
+        s.Check(Op, "Re-key Key Pair", "an Active RSA-2048 pair",
+            "Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old private keys",
+            ReKeyKeyPairRsa);
+    }
+
+    public static string RegisterPassword(Session s, byte[] password)
+    {
+        Item secret = Item.Structure(Tag.SecretData, Item.Enumeration(Tag.SecretDataType, SecretDataType.Password),
+            Kit.MakeKeyBlock(KeyFormatType.Raw, password, 0, password.Length * 8));
+        string id = Kit.Register(s, secret,
+            new KmipAttributes().AddMask(Tag.CryptographicUsageMask, CryptographicUsageMask.DeriveKey));
+        Kit.Activate(s, id);
+        return id;
+    }
+
+    public static void ExpectLink(Session s, string from, uint linkType, string to)
+    {
+        IReadOnlyList<Item> links = Kit.GetAttributes(s, from, Kit.LinkTag(s, linkType));
+        Item wanted = Kit.MakeLinkAttribute(s, linkType, to);
+        Session.Ensure(Kit.ItemsContain(links, wanted),
+            () => $"{from} has no {Kit.EnumName(Tag.LinkType, linkType)} to {to}; its links: {Kit.ItemsLine(links)}");
+    }
+
+    // ---- Certify, Re-certify, Validate
+
+    public sealed record Certified(string Certificate, string PrivateId, string PublicId);
+
+    private static void AddSubjectAttributes(KmipAttributes attributes, string commonName) =>
+        attributes.AddText(Tag.CertificateSubjectCn, commonName)
+            .AddText(Tag.CertificateSubjectO, "KMIPKit interoperability")
+            .AddText(Tag.CertificateSubjectC, "ES");
+
+    private static Item? CosmianSubject(string commonName)
+    {
+        uint tag = Kmip.VendorTag("Cosmian KMS", "CertificateAttributes");
+        if (tag == 0)
+        {
+            return null;
+        }
+        var fields = new List<Item>
+        {
+            Item.Text(Tag.CertificateSubjectCn, commonName),
+            Item.Text(Tag.CertificateSubjectO, "KMIPKit interoperability"),
+            Item.Text(Tag.CertificateSubjectOu, string.Empty),
+            Item.Text(Tag.CertificateSubjectEmail, string.Empty),
+            Item.Text(Tag.CertificateSubjectC, "ES"),
+        };
+        uint[] empty = [
+            Tag.CertificateSubjectSt, Tag.CertificateSubjectL, Tag.CertificateSubjectUid,
+            Tag.CertificateSubjectSerialNumber, Tag.CertificateSubjectTitle, Tag.CertificateSubjectDc,
+            Tag.CertificateSubjectDnQualifier, Tag.CertificateIssuerCn, Tag.CertificateIssuerO,
+            Tag.CertificateIssuerOu, Tag.CertificateIssuerEmail, Tag.CertificateIssuerC,
+            Tag.CertificateIssuerSt, Tag.CertificateIssuerL, Tag.CertificateIssuerUid,
+            Tag.CertificateIssuerSerialNumber, Tag.CertificateIssuerTitle, Tag.CertificateIssuerDc,
+            Tag.CertificateIssuerDnQualifier,
+        ];
+        foreach (uint field in empty)
+        {
+            fields.Add(Item.Text(field, string.Empty));
+        }
+        return Item.Structure(tag, fields);
+    }
+
+    private static Kit.Pair CertifyingPair(Session s) =>
+        Kit.KeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0,
+            CryptographicUsageMask.Sign | CryptographicUsageMask.CertificateSign, CryptographicUsageMask.Verify);
+
+    private static string Certify(Session s, string step, string? publicId, uint certificateRequestType,
+        byte[]? certificateRequest, KmipAttributes? attributes)
+    {
+        CertifyRequest request = new CertifyRequest()
+            .WithCertificateRequestType(certificateRequestType)
+            .WithCertificateRequestValue(certificateRequest)
+            .WithAttributes(attributes);
+        if (publicId is not null)
+        {
+            request.WithUniqueIdentifier(publicId);
+        }
+        Id? certificate = Certifying(s, () => s.Go(step, request).UniqueIdentifier);
+        s.Track(certificate);
+        return Kit.TextOf(certificate)!;
+    }
+
+    private const string CertifyNeeds = "Certify and Re-certify sign with a certificate authority of the "
+        + "server: a refusal can mean it has none, or this user may not use it";
+
+    private static T Certifying<T>(Session s, Func<T> step)
+    {
+        try
+        {
+            return step();
+        }
+        catch (Fail f)
+        {
+            string reason = f.RefusalReason;
+            if (reason == "Permission Denied" || reason.EndsWith("Not Supported", StringComparison.Ordinal))
+            {
+                s.Note(CertifyNeeds);
+            }
+            throw;
+        }
+    }
+
+    public static Certified SelfSigned(Session s, string commonName)
+    {
+        Kit.Pair pair = CertifyingPair(s);
+        KmipAttributes attributes = new KmipAttributes().AddEnumeration(Tag.CertificateType, CertificateType.X509);
+        if (s.ServerIs("cosmian"))
+        {
+            Item? subject = CosmianSubject(commonName);
+            if (subject is null)
+            {
+                throw Fail.Wrong("the library has no tag for Cosmian's Certificate Attributes");
+            }
+            attributes.AddItem(subject);
+        }
+        else
+        {
+            AddSubjectAttributes(attributes, commonName);
+        }
+        string certificate = Certify(s, "Certify", pair.PublicId, 0, null, attributes);
+        return new Certified(certificate, pair.PrivateId, pair.PublicId);
+    }
+
+    public static string Issued(Session s, string commonName)
+    {
+        try
+        {
+            return SelfSigned(s, commonName).Certificate;
+        }
+        catch (Fail f)
+        {
+            if (!f.WasRefused)
+            {
+                throw;
+            }
+        }
+        string certificate = CertifyRequest(s, commonName);
+        s.Note("the server did not certify a public key from attributes: the certificate "
+            + "is of a PKCS#10 request, signed by an authority of the server");
+        return certificate;
+    }
+
+    private static string CertifyRequest(Session s, string commonName)
+    {
+        byte[] request = Local.CertificateRequest(Local.Rsa(), commonName);
+        return Certify(s, "Certify a certificate request", null, CertificateRequestType.Pkcs10, request, null);
+    }
+
+    private static Local.X509? GetCertificate(Session s, string id, Item?[] obj)
+    {
+        obj[0] = Kit.Get(s, id);
+        if (obj[0] is null || obj[0]!.Tag != Tag.Certificate)
+        {
+            return null;
+        }
+        byte[]? der = Kit.ChildBytes(obj[0], Tag.CertificateValue);
+        if (der is null)
+        {
+            throw Fail.Wrong("the local computation failed: no Certificate Value");
+        }
+        return Local.X509FromDer(der);
+    }
+
+    private static void ExpectCertificate(Session s, string id, string commonName)
+    {
+        Item?[] obj = new Item?[1];
+        Local.X509? parsed = GetCertificate(s, id, obj);
+        if (parsed is null)
+        {
+            throw Fail.Wrong($"Get returned a {Kit.Describe(obj[0])}");
+        }
+        string subject = Local.Subject(parsed);
+        s.Note("subject: " + subject);
+        Session.Ensure(subject.Contains(commonName, StringComparison.Ordinal),
+            () => $"the subject {subject} does not have the common name {commonName}");
+    }
+
+    private static void CertifyKmipSubject(Session s)
+    {
+        Kit.Pair pair = CertifyingPair(s);
+        string commonName = s.Name();
+        KmipAttributes attributes = new KmipAttributes().AddEnumeration(Tag.CertificateType, CertificateType.X509);
+        AddSubjectAttributes(attributes, commonName);
+        string certificate = Certify(s, "Certify", pair.PublicId, 0, null, attributes);
+        ExpectCertificate(s, certificate, commonName);
+        ExpectLink(s, certificate, LinkType.PublicKeyLink, pair.PublicId);
+        ExpectLink(s, pair.PublicId, LinkType.CertificateLink, certificate);
+    }
+
+    private static void CertifyCosmianSubject(Session s)
+    {
+        string commonName = s.Name();
+        Certified made = SelfSigned(s, commonName);
+        ExpectCertificate(s, made.Certificate, commonName);
+        ExpectLink(s, made.Certificate, LinkType.PublicKeyLink, made.PublicId);
+        ExpectLink(s, made.PublicId, LinkType.CertificateLink, made.Certificate);
+    }
+
+    private static void CertifyPkcs10(Session s)
+    {
+        string issuerName = s.Name();
+        Certified issuer = SelfSigned(s, issuerName);
+        string commonName = s.Name();
+        byte[] request = Local.CertificateRequest(Local.Rsa(), commonName);
+        KmipAttributes attributes = new KmipAttributes().AddItem(Kit.MakeLinkAttribute(s, LinkType.PrivateKeyLink, issuer.PrivateId));
+        string certificate = Certify(s, "Certify a certificate request", null, CertificateRequestType.Pkcs10, request,
+            attributes);
+        ExpectCertificate(s, certificate, commonName);
+        Local.X509? issued = GetCertificate(s, certificate, new Item?[1]);
+        Local.X509? issuerCertificate = GetCertificate(s, issuer.Certificate, new Item?[1]);
+        if (issued is null || issuerCertificate is null)
+        {
+            throw Fail.Wrong("Get did not return certificates");
+        }
+        Session.Ensure(Local.VerifyCertificateSignature(issued, issuerCertificate),
+            "the certificate is not signed by the issuer");
+    }
+
+    private static void CertifyRequestAlone(Session s)
+    {
+        string commonName = s.Name();
+        string certificate = CertifyRequest(s, commonName);
+        ExpectCertificate(s, certificate, commonName);
+        Local.X509? issued = GetCertificate(s, certificate, new Item?[1]);
+        if (issued is null)
+        {
+            throw Fail.Wrong("Get did not return a certificate");
+        }
+        s.Note("issuer: " + Local.Issuer(issued));
+        bool same = Local.PublicKeyToDer(issued.PublicKey).AsSpan()
+            .SequenceEqual(Local.PublicKeyToDer(Local.Rsa().Public));
+        Session.Ensure(same, "the certificate does not have the public key of the request");
+    }
+
+    private static Id? ReCertify(Session s, string certificate, string commonName)
+    {
+        try
+        {
+            return s.Go("Re-certify", new ReCertifyRequest().WithUniqueIdentifier(certificate)).UniqueIdentifier;
+        }
+        catch (Fail refusal)
+        {
+            if (!refusal.WasRefused)
+            {
+                throw;
+            }
+            byte[] request = Local.CertificateRequest(Local.Rsa(), commonName);
+            Id? renewed;
+            try
+            {
+                renewed = s.Go("Re-certify with a certificate request",
+                    new ReCertifyRequest().WithUniqueIdentifier(certificate)
+                        .WithCertificateRequestType(CertificateRequestType.Pkcs10)
+                        .WithCertificateRequestValue(request)).UniqueIdentifier;
+            }
+            catch (Fail)
+            {
+                throw refusal;
+            }
+            s.Note("the server renews the certificate with its request sent again");
+            return renewed;
+        }
+    }
+
+    private static void ReCertifyIssued(Session s)
+    {
+        string commonName = s.Name();
+        string certificate = Issued(s, commonName);
+        try
+        {
+            Kit.Activate(s, certificate);
+        }
+        catch (Fail)
+        {
+            // Forgiven.
+        }
+        Id? id = Certifying(s, () => ReCertify(s, certificate, commonName));
+        s.Track(id);
+        string renewed = Kit.TextOf(id)!;
+        Session.Ensure(certificate != renewed, "Re-certify returned the same Unique Identifier");
+        ExpectCertificate(s, renewed, commonName);
+        ExpectLink(s, renewed, LinkType.ReplacedObjectLink, certificate);
+        ExpectLink(s, certificate, LinkType.ReplacementObjectLink, renewed);
+    }
+
+    private static void Validate(Session s, ValidateRequest request, string what)
+    {
+        ValidateResponse answer = s.Go("Validate", request);
+        string indicator = Kit.EnumName(Tag.ValidityIndicator, answer.ValidityIndicator);
+        s.Note("Validity Indicator: " + indicator);
+        Session.Ensure(answer.ValidityIndicator == ValidityIndicator.Valid, () => $"{what} is {indicator}");
+    }
+
+    private static uint ValidateValue(Session s, string step, byte[] der)
+    {
+        Item certificate = Item.Structure(Tag.Certificate,
+            Item.Enumeration(Tag.CertificateType, CertificateType.X509),
+            Item.Bytes(Tag.CertificateValue, der));
+        ValidateResponse answer = s.Go(step, new ValidateRequest().WithCertificates([certificate]));
+        s.Note("Validity Indicator: " + Kit.EnumName(Tag.ValidityIndicator, answer.ValidityIndicator));
+        return answer.ValidityIndicator;
+    }
+
+    private static void ValidateInRequest(Session s)
+    {
+        byte[] der = Local.Certificate(Local.EcPair(Ec.Curve.P256), "kmipkit-interop-validate");
+        if (ValidateValue(s, "Validate", der) == ValidityIndicator.Valid)
+        {
+            return;
+        }
+        s.Note("the server does not hold valid a self-signed certificate it does not know, "
+            + "which KMIP leaves to its policy: the certificate sent is one the server "
+            + "issued, read with Get");
+        string certificate = Issued(s, s.Name());
+        Item? read = Kit.Get(s, certificate);
+        byte[]? value = read is not null && read.Tag == Tag.Certificate
+            ? Kit.ChildBytes(read, Tag.CertificateValue) : null;
+        if (value is null)
+        {
+            throw Fail.Wrong("Get does not return a Certificate");
+        }
+        uint indicator = ValidateValue(s, "Validate a certificate the server issued", value);
+        Session.Ensure(indicator == ValidityIndicator.Valid,
+            () => $"a certificate the server issued, sent in the request, is {Kit.EnumName(Tag.ValidityIndicator, indicator)}");
+    }
+
+    private static void ValidateOnServer(Session s)
+    {
+        string certificate = Issued(s, s.Name());
+        Validate(s, new ValidateRequest().WithUniqueIdentifiers([Id.Of(certificate)]),
+            "a certificate the server issued");
+    }
+
+    private static void Certificates(Session s)
+    {
+        s.Check(Op, "Certify", "a public key, subject as KMIP attributes",
+            "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); "
+                + "Get; parse the certificate",
+            CertifyKmipSubject);
+        if (s.ServerIs("cosmian"))
+        {
+            s.Check(Op, "Certify", "a public key, subject in Cosmian's Certificate Attributes structure",
+                "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension "
+                    + "tag); Get; parse the certificate",
+                CertifyCosmianSubject);
+        }
+        s.Check(Op, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
+            "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link "
+                + "to the issuer's private key); Get; verify the signature with the issuer's certificate",
+            CertifyPkcs10);
+
+        s.Check(Op, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
+            "Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject "
+                + "and the public key are those of the request",
+            CertifyRequestAlone);
+
+        s.Check(Op, "Re-certify", "a certificate the server issued",
+            "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get "
+                + "Attributes (Link)",
+            ReCertifyIssued);
+
+        s.Check(Op, "Validate", "a certificate in the request", "Validate (Certificate: self-signed, made here)",
+            ValidateInRequest);
+        s.Check(Op, "Validate", "a certificate on the server", "Certify; Validate (Unique Identifier)",
+            ValidateOnServer);
+    }
+
+    // ---- Create Split Key, Join Split Key
+
+    private sealed record SplitMethod(uint Method, string Label, int Parts, int Threshold);
+
+    private static readonly IReadOnlyList<SplitMethod> SplitMethods = [
+        new SplitMethod(SplitKeyMethod.Xor, "XOR", 3, 3),
+        new SplitMethod(SplitKeyMethod.PolynomialSharingGf2_8, "Polynomial Sharing GF(2^8)", 5, 3),
+        new SplitMethod(SplitKeyMethod.PolynomialSharingGf2_16, "Polynomial Sharing GF(2^16)", 5, 3),
+        new SplitMethod(SplitKeyMethod.PolynomialSharingPrimeField, "Polynomial Sharing Prime Field", 5, 3),
+    ];
+
+    private static IReadOnlyList<Id> CreateSplitKey(Session s, SplitMethod how, string? of)
+    {
+        KmipAttributes attributes = Aes256Attributes();
+        CreateSplitKeyRequest request = new CreateSplitKeyRequest().WithObjectType(ObjectType.SplitKey)
+            .WithSplitKeyParts(how.Parts).WithSplitKeyThreshold(how.Threshold).WithSplitKeyMethod(how.Method)
+            .WithAttributes(attributes);
+        if (of is not null)
+        {
+            request.WithUniqueIdentifier(of);
+        }
+        IReadOnlyList<Id> ids = ListOf(s.Go("Create Split Key", request).UniqueIdentifiers);
+        foreach (Id id in ids)
+        {
+            s.Track(id);
+        }
+        return ids;
+    }
+
+    private static void CreateSplitKeyNew(Session s, SplitMethod how, bool existing)
+    {
+        string? of = existing ? Kit.CreateAes(s, 256, Kit.CipherUsage) : null;
+        IReadOnlyList<Id> ids = CreateSplitKey(s, how, of);
+        Session.Ensure(ids.Count == how.Parts,
+            () => $"the server returned {ids.Count} identifiers for {how.Parts} parts");
+        Item splitKey = Item.Enumeration(Tag.ObjectType, ObjectType.SplitKey);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            Item? found = Kit.GetAttribute(s, ids[i].Text!, Tag.ObjectType);
+            int part = i + 1;
+            Session.Ensure(splitKey.Equals(found), () => $"the Object Type of part {part} is {MaybeLine(found)}");
+        }
+    }
+
+    private static void GetSplitKeyParts(Session s, SplitMethod how)
+    {
+        string original = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        IReadOnlyList<Id> ids = CreateSplitKey(s, how, original);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            Item? obj = Kit.Get(s, ids[i].Text!);
+            int part = i + 1;
+            if (obj is null || obj.Tag != Tag.SplitKey)
+            {
+                throw Fail.Wrong($"part {part} is a {Kit.Describe(obj)}");
+            }
+            int parts = IntegerOf(obj, Tag.SplitKeyParts);
+            int threshold = IntegerOf(obj, Tag.SplitKeyThreshold);
+            Session.Ensure(parts == how.Parts && threshold == how.Threshold,
+                () => $"part {part} says {parts} parts, threshold {threshold}");
+        }
+    }
+
+    private static void JoinSplitKey(Session s, SplitMethod how)
+    {
+        byte[] material = Kit.Bytes(13, 32);
+        string original = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.CipherUsage);
+        IReadOnlyList<Id> ids = CreateSplitKey(s, how, original);
+        int count = Math.Min(how.Threshold, ids.Count);
+        var chosen = new List<Id>(count);
+        for (int i = 0; i < count; i++)
+        {
+            chosen.Add(ids[ids.Count - 1 - i]);
+        }
+        Id? joined = s.Go("Join Split Key", new JoinSplitKeyRequest().WithObjectType(ObjectType.SymmetricKey)
+            .WithUniqueIdentifiers(chosen).WithAttributes(Aes256Attributes())).UniqueIdentifier;
+        s.Track(joined);
+        byte[] key = Kit.GetBytes(s, Kit.TextOf(joined)!);
+        Session.Ensure(key.AsSpan().SequenceEqual(material), "the joined key is not the key that was split");
+    }
+
+    private static void SplitKeys(Session s)
+    {
+        foreach (SplitMethod how in SplitMethods)
+        {
+            SplitMethod m = how;
+            s.Check(Op, "Create Split Key", "a new key, " + m.Label,
+                $"Create Split Key ({m.Parts} parts, threshold {m.Threshold}, {m.Label}, AES-256); Get Attributes (Object Type) of each part",
+                x => CreateSplitKeyNew(x, m, false));
+            if (m.Method == SplitKeyMethod.Xor)
+            {
+                s.Check(Op, "Create Split Key", "an existing key, XOR",
+                    "Create (AES-256); Create Split Key (Unique Identifier, 3 parts, threshold 3, XOR); "
+                        + "Get Attributes of each part (Object Type)",
+                    x => CreateSplitKeyNew(x, m, true));
+                s.Check(Area.ObjectType, "Split Key", "Get a part that Create Split Key made",
+                    "Create (AES-256); Create Split Key (of that key, 3 parts, XOR); Get each part",
+                    x => GetSplitKeyParts(x, m));
+            }
+            s.Check(Op, "Join Split Key", "the threshold of the parts of an existing key, " + m.Label,
+                $"Register (AES-256); Create Split Key (of that key, {m.Parts} parts, threshold {m.Threshold}, {m.Label}); Join Split Key ({m.Threshold} parts); Get; compare",
+                x => JoinSplitKey(x, m));
+        }
+    }
+
+    // ---- Login, Logout, constraints, defaults
+
+    private static Item TicketCredential(Item ticket) =>
+        Item.Structure(Tag.Credential, Item.Enumeration(Tag.CredentialType, CredentialType.Ticket),
+            Item.Structure(Tag.CredentialValue, ticket));
+
+    private static void QueryWithTicket(Session s) =>
+        Query(s, "Query with the ticket", QueryFunction.QueryServerInformation);
+
+    private static void Logout(Session s, Item? ticket) =>
+        s.Go("Logout", new LogoutRequest().WithTicket(ticket));
+
+    private static void LoginTicket(Session s)
+    {
+        Item? ticket = s.Go("Login", new LoginRequest().WithLeaseTime(Item.Interval(Tag.LeaseTime, 60)).WithRequestCount(5))
+            .Ticket;
+        s.Note($"ticket of {Length(Kit.ChildBytes(ticket, Tag.TicketValue))} bytes");
+        s.WithCredential(TicketCredential(ticket!));
+        Fail? queried = null;
+        try
+        {
+            QueryWithTicket(s);
+        }
+        catch (Fail f)
+        {
+            queried = f;
+        }
+        s.Reconnect();
+        try
+        {
+            Logout(s, ticket);
+        }
+        catch (Fail)
+        {
+            if (queried is null)
+            {
+                return;
+            }
+        }
+        if (queried is not null)
+        {
+            throw queried;
+        }
+    }
+
+    private static void LogoutTicket(Session s)
+    {
+        Item? ticket = s.Go("Login", new LoginRequest()).Ticket;
+        Logout(s, ticket);
+        s.WithCredential(TicketCredential(ticket!));
+        bool worked;
+        string? reason = null;
+        try
+        {
+            QueryWithTicket(s);
+            worked = true;
+        }
+        catch (Fail f)
+        {
+            worked = false;
+            s.Reconnect();
+            reason = Refusal(f);
+        }
+        s.Reconnect();
+        if (worked)
+        {
+            throw Fail.Wrong("the ticket still works after Logout");
+        }
+        s.Note("after Logout the ticket is refused with " + reason);
+    }
+
+    private static void DelegatedLogin(Session s)
+    {
+        Item rights = Item.Structure(Tag.Rights, Item.Structure(Tag.Right,
+            Item.Structure(Tag.Operations, Item.Enumeration(Tag.Operation, Operation.Get))));
+        s.Go("Delegated Login", new DelegatedLoginRequest().WithRights(rights));
+    }
+
+    private static void SetConstraints(Session s, string step, Item? constraints) =>
+        s.Go(step, new SetConstraintsRequest().WithConstraints(constraints));
+
+    private static Item? GetConstraints(Session s) =>
+        s.Go("Get Constraints", new GetConstraintsRequest()).Constraints;
+
+    private static bool NoConstraints(Item? constraints) =>
+        constraints is null || constraints.Count == 0;
+
+    private static void SetConstraintsAndClear(Session s)
+    {
+        uint[] objectTypes = [
+            ObjectType.Certificate, ObjectType.SymmetricKey, ObjectType.PublicKey,
+            ObjectType.PrivateKey, ObjectType.SplitKey, ObjectType.SecretData, ObjectType.OpaqueObject,
+            ObjectType.PgpKey, ObjectType.CertificateRequest,
+        ];
+        var types = new List<Item>(objectTypes.Length);
+        foreach (uint type in objectTypes)
+        {
+            types.Add(Item.Enumeration(Tag.ObjectType, type));
+        }
+        Item constraints = Item.Structure(Tag.Constraints,
+            Item.Structure(Tag.Constraint, Item.Structure(Tag.ObjectTypes, types)));
+
+        SetConstraints(s, "Set Constraints", constraints);
+        Item? set = null;
+        Fail? first = null;
+        try
+        {
+            set = GetConstraints(s);
+        }
+        catch (Fail f)
+        {
+            first = f;
+        }
+        try
+        {
+            SetConstraints(s, "Set Constraints (none)", null);
+        }
+        catch (Fail f)
+        {
+            first ??= f;
+        }
+        if (first is not null)
+        {
+            throw first;
+        }
+        Item? got = set;
+        Session.Ensure(constraints.Equals(got), () => $"Get Constraints returned {MaybeLine(got)}");
+        Item? none = GetConstraints(s);
+        Session.Ensure(NoConstraints(none), () => $"after clearing, Get Constraints returned {MaybeLine(none)}");
+    }
+
+    private static void GetNoConstraints(Session s)
+    {
+        Item? none = GetConstraints(s);
+        Session.Ensure(NoConstraints(none), () => $"Get Constraints returned {MaybeLine(none)}");
+    }
+
+    private static void SetDefaultLength(Session s)
+    {
+        Item defaults = Item.Structure(Tag.DefaultsInformation, Item.Structure(Tag.ObjectDefaults,
+            Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey),
+            Item.Structure(Tag.Attributes, Item.Integer(Tag.CryptographicLength, 256))));
+        s.Go("Set Defaults", new SetDefaultsRequest().WithDefaultsInformation(defaults));
+        try
+        {
+            s.Go("Set Defaults (none)", new SetDefaultsRequest());
+        }
+        catch (Fail)
+        {
+            // Forgiven.
+        }
+    }
+
+    private static void Sessions(Session s)
+    {
+        s.Check(Op, "Login", "a ticket that authenticates later requests",
+            "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential", LoginTicket);
+        s.Also(Area.BaseObject, "Credential");
+        s.Check(Op, "Logout", "the ticket stops working",
+            "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", LogoutTicket);
+        s.Check(Op, "Delegated Login", "rights over one operation", "Delegated Login (Rights: Operations [Get])",
+            DelegatedLogin);
+
+        s.Check(Op, "Set Constraints", "a constraint every object of this suite satisfies, then none",
+            "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
+            SetConstraintsAndClear);
+        s.Check(Op, "Get Constraints", "with no constraints set", "Get Constraints", GetNoConstraints);
+
+        s.Check(Op, "Set Defaults", "a default Cryptographic Length for symmetric keys",
+            "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults (none)",
+            SetDefaultLength);
+    }
+
+    // ---- Operations the server is expected to refuse
+
+    private static void GetUsageAllocation(Session s)
+    {
+        Item limits = Item.Structure(Tag.UsageLimits, Item.LongInteger(Tag.UsageLimitsTotal, 1000),
+            Item.Enumeration(Tag.UsageLimitsUnit, UsageLimitsUnit.Object));
+        string id = CreateAes(s, 256, null, limits);
+        Kit.Activate(s, id);
+        s.Go("Get Usage Allocation", new GetUsageAllocationRequest().WithUniqueIdentifier(id).WithUsageLimitsCount(10));
+    }
+
+    private static void SetEndpointRole(Session s)
+    {
+        try
+        {
+            s.Go("Set Endpoint Role", new SetEndpointRoleRequest().WithEndpointRole(EndpointRole.Server));
+        }
+        finally
+        {
+            s.Reconnect();
+        }
+    }
+
+    private static void ReProvision(Session s)
+    {
+        byte[] der = Local.CertificateRequest(Local.Rsa(), "kmipkit-interop-client");
+        Item certificateRequest = Item.Structure(Tag.CertificateRequest,
+            Item.Enumeration(Tag.CertificateRequestType, CertificateRequestType.Pkcs10),
+            Item.Bytes(Tag.CertificateRequestValue, der));
+        s.Go("Re-Provision", new ReProvisionRequest().WithCertificateRequest(certificateRequest));
+    }
+
+    private static void UnknownValue(Session s, Action asking)
+    {
+        try
+        {
+            asking();
+        }
+        catch (Fail f)
+        {
+            if (f.RefusalReason != "Invalid Asynchronous Correlation Value")
+            {
+                throw;
+            }
+            s.Note("the server says the value is not one of its own, as KMIP has it say");
+        }
+    }
+
+    private static void Unsupported(Session s)
+    {
+        s.Check(Op, "Archive", "an Active key", "Create; Archive",
+            x => x.Go("Archive", new ArchiveRequest().WithUniqueIdentifier(Kit.CreateAes(x, 256, Kit.CipherUsage))));
+        s.Check(Op, "Recover", "a key", "Create; Archive; Recover; Get", x =>
+        {
+            string id = Kit.CreateAes(x, 256, Kit.CipherUsage);
+            x.Go("Archive", new ArchiveRequest().WithUniqueIdentifier(id));
+            x.Go("Recover", new RecoverRequest().WithUniqueIdentifier(id));
+            Kit.Get(x, id);
+        });
+        s.Check(Op, "Obtain Lease", "a key", "Create; Obtain Lease", x => x.Go("Obtain Lease",
+            new ObtainLeaseRequest().WithUniqueIdentifier(Kit.CreateAes(x, 256, Kit.CipherUsage))));
+        s.Check(Op, "Get Usage Allocation", "a key with Usage Limits",
+            "Create (Usage Limits: 1000 objects); Activate; Get Usage Allocation (10)", GetUsageAllocation);
+        s.Check(Op, "Cancel", "an unknown Asynchronous Correlation Value",
+            "Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x => UnknownValue(x,
+                () => x.Go("Cancel", new CancelRequest().WithAsynchronousCorrelationValue(Kit.Bytes(14, 8)))));
+        s.Check(Op, "Poll", "an unknown Asynchronous Correlation Value",
+            "Poll (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x => UnknownValue(x,
+                () => x.Go("Poll", new PollRequest().WithAsynchronousCorrelationValue(Kit.Bytes(14, 8)))));
+        s.Check(Op, "Process", "an unknown Asynchronous Correlation Value",
+            "Process (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one "
+                + "of its own",
+            x => UnknownValue(x,
+                () => x.Go("Process", new ProcessRequest().WithAsynchronousCorrelationValue(Kit.Bytes(14, 8)))));
+        s.Check(Op, "Query Asynchronous Requests", "all requests", "Query Asynchronous Requests with no filter",
+            x => x.Go("Query Asynchronous Requests", new QueryAsynchronousRequestsRequest()));
+        s.Check(Op, "Notify", "sent by the client", "Notify (Unique Identifier, Attributes: State) as a client request",
+            x => x.Go("Notify", new NotifyRequest().WithUniqueIdentifier("kmipkit-interop-notify")
+                .WithAttributes(new KmipAttributes().AddEnumeration(Tag.State, State.Active))));
+        s.Check(Op, "Put", "sent by the client",
+            "Put (Unique Identifier, Put Function New, a Symmetric Key) as a client request",
+            x => x.Go("Put", new PutRequest().WithUniqueIdentifier("kmipkit-interop-put").WithPutFunction(PutFunction.New)
+                .WithObject(Kit.SymmetricKey(Kit.Bytes(15, 16), CryptographicAlgorithm.Aes, 128))));
+        s.Check(Op, "Set Endpoint Role", "the client asks to be the server", "Set Endpoint Role (Server)",
+            SetEndpointRole);
+        s.Check(Op, "PKCS#11", "C_Initialize", "PKCS#11 (Function 1, C_Initialize)",
+            x => x.Go("PKCS#11", new Pkcs11Request().WithFunction(Pkcs11Function.CInitialize).WithInputParameters([1])));
+        s.Check(Op, "Interop", "Begin", "Interop (Begin, an identifier)", x => x.Go("Interop",
+            new InteropRequest().WithInteropFunction(InteropFunction.Begin).WithInteropIdentifier("kmipkit-interop")));
+        s.Check(Op, "Re-Provision", "with a certificate request", "Re-Provision (Certificate Request: PKCS#10)",
+            ReProvision);
+    }
+}

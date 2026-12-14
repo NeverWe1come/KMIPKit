@@ -1,0 +1,237 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace KmipKit;
+
+/// <summary>
+/// Locates and loads the native library (<c>kmipkit_c</c>) once for the process,
+/// verifies its ABI version, and checks optional features (<c>async</c>, <c>probe</c>).
+/// </summary>
+internal static class Library
+{
+    internal const string EnvironmentVariable = "KMIPKIT_LIBRARY";
+
+    private static readonly object Sync = new();
+    private static bool _resolverRegistered;
+    private static nint _handle;
+    private static bool _hasAsync;
+    private static bool _hasProbe;
+    private static string? _explicitPath;
+    private static bool _checkAbi = true;
+
+    static Library()
+    {
+        EnsureResolver();
+    }
+
+    internal static void EnsureResolver()
+    {
+        lock (Sync)
+        {
+            if (_resolverRegistered)
+            {
+                return;
+            }
+            NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, Resolve);
+            _resolverRegistered = true;
+        }
+    }
+
+    internal static void Load(string? path = null, bool checkAbi = true)
+    {
+        EnsureResolver();
+        lock (Sync)
+        {
+            if (_handle != 0)
+            {
+                if (path is null)
+                {
+                    return;
+                }
+                throw new InvalidOperationException("the KMIPKit library is already loaded");
+            }
+            _explicitPath = path;
+            _checkAbi = checkAbi;
+            _ = LoadLocked();
+        }
+    }
+
+    internal static bool HasAsync
+    {
+        get
+        {
+            EnsureLoaded();
+            return _hasAsync;
+        }
+    }
+
+    internal static bool HasProbe
+    {
+        get
+        {
+            EnsureLoaded();
+            return _hasProbe;
+        }
+    }
+
+    internal static void RequireAsync()
+    {
+        if (!HasAsync)
+        {
+            throw new NotSupportedException(
+                "the KMIPKit library was built without its asynchronous pool (feature async)");
+        }
+    }
+
+    internal static void RequireProbe()
+    {
+        if (!HasProbe)
+        {
+            throw new NotSupportedException(
+                "the KMIPKit library was built without the profile probe (feature probe)");
+        }
+    }
+
+    internal static void EnsureLoaded()
+    {
+        if (_handle != 0)
+        {
+            return;
+        }
+        EnsureResolver();
+        lock (Sync)
+        {
+            if (_handle == 0)
+            {
+                _ = LoadLocked();
+            }
+        }
+    }
+
+    private static nint Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (libraryName != Native.LibraryName)
+        {
+            return 0;
+        }
+        lock (Sync)
+        {
+            if (_handle != 0)
+            {
+                return _handle;
+            }
+            return LoadLocked();
+        }
+    }
+
+    private static nint LoadLocked()
+    {
+        var problems = new List<string>();
+        foreach (var candidate in Candidates(_explicitPath))
+        {
+            if (NativeLibrary.TryLoad(candidate, out var loaded))
+            {
+                VerifyAndAccept(loaded, candidate);
+                return loaded;
+            }
+            problems.Add(candidate);
+        }
+        if (_explicitPath is null && NativeLibrary.TryLoad(Native.LibraryName, typeof(Native).Assembly, null, out var sys))
+        {
+            VerifyAndAccept(sys, Native.LibraryName);
+            return sys;
+        }
+        throw new DllNotFoundException(
+            "the KMIPKit C library (kmipkit_c) cannot be loaded; build it with "
+            + "`cargo build -p kmipkit-ffi` and set " + EnvironmentVariable
+            + " or call Kmip.LoadLibrary(path). Tried: " + string.Join("; ", problems));
+    }
+
+    private static unsafe void VerifyAndAccept(nint loaded, string source)
+    {
+        if (_checkAbi && NativeLibrary.TryGetExport(loaded, "kmip_abi_version", out var abiSym))
+        {
+            var abiFn = (delegate* unmanaged[Cdecl]<uint>)abiSym;
+            uint found = abiFn();
+            if (found != Abi.AbiVersion)
+            {
+                NativeLibrary.Free(loaded);
+                throw new InvalidOperationException(
+                    $"{source}: KMIPKit C library has ABI version {found}, "
+                    + $"but this C# binding was generated for ABI version {Abi.AbiVersion}");
+            }
+        }
+        _hasAsync = NativeLibrary.TryGetExport(loaded, "kmip_async_pool_new", out _);
+        _hasProbe = NativeLibrary.TryGetExport(loaded, "kmip_probe_run", out _);
+        _handle = loaded;
+        Logs.ApplyEnvironmentDefault(loaded);
+    }
+
+    private static IEnumerable<string> Candidates(string? explicitPath)
+    {
+        if (!string.IsNullOrEmpty(explicitPath))
+        {
+            yield return explicitPath;
+            yield break;
+        }
+        var fromEnv = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        if (!string.IsNullOrEmpty(fromEnv))
+        {
+            yield return fromEnv;
+            yield break;
+        }
+        string file = NativeFileName();
+        string baseDir = AppContext.BaseDirectory;
+        yield return Path.Combine(baseDir, file);
+        string rid = RuntimeRid();
+        yield return Path.Combine(baseDir, "runtimes", rid, "native", file);
+
+        // Search upward for a Cargo workspace target/ directory during development.
+        var dir = new DirectoryInfo(baseDir);
+        for (int i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
+        {
+            string rel = Path.Combine(dir.FullName, "target", "release", file);
+            if (File.Exists(rel))
+            {
+                yield return rel;
+            }
+            string dbg = Path.Combine(dir.FullName, "target", "debug", file);
+            if (File.Exists(dbg))
+            {
+                yield return dbg;
+            }
+        }
+    }
+
+    internal static string NativeFileName()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return "kmipkit_c.dll";
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            return "libkmipkit_c.dylib";
+        }
+        return "libkmipkit_c.so";
+    }
+
+    private static string RuntimeRid()
+    {
+        string os = OperatingSystem.IsWindows() ? "win"
+            : OperatingSystem.IsMacOS() ? "osx"
+            : "linux";
+        string arch = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => "arm64",
+            Architecture.X64 => "x64",
+            _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+        };
+        return $"{os}-{arch}";
+    }
+}

@@ -1,0 +1,688 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace KmipKit;
+
+/// <summary>
+/// A KMIP Unique Identifier: server-assigned text, batch ID Placeholder, batch index,
+/// or KMIP 3.0 Reference / Name reference.
+/// </summary>
+public sealed class Id : IEquatable<Id>
+{
+    private Id(IdKind kind, string? text, int number)
+    {
+        Kind = kind;
+        Text = text;
+        Number = number;
+    }
+
+    /// <summary>The form of this identifier.</summary>
+    public IdKind Kind { get; }
+
+    /// <summary>The text value for <see cref="IdKind.Text"/>, <see cref="IdKind.Reference"/>, or <see cref="IdKind.Name"/>.</summary>
+    public string? Text { get; }
+
+    /// <summary>The numeric value for <see cref="IdKind.Placeholder"/> or <see cref="IdKind.Index"/>.</summary>
+    public int Number { get; }
+
+    /// <summary>A server-assigned text identifier.</summary>
+    public static Id Of(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return new Id(IdKind.Text, text, 0);
+    }
+
+    /// <summary>An ID Placeholder enumeration value (default: <see cref="Spec.UniqueIdentifier.IdPlaceholder"/>).</summary>
+    public static Id Placeholder(uint enumeration = Spec.UniqueIdentifier.IdPlaceholder) =>
+        new(IdKind.Placeholder, null, unchecked((int)enumeration));
+
+    /// <summary>An index referencing an earlier item in a KMIP 3.0 batch.</summary>
+    public static Id Index(int index) => new(IdKind.Index, null, index);
+
+    /// <summary>A KMIP 3.0 Reference identifier.</summary>
+    public static Id Reference(string reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        return new Id(IdKind.Reference, reference, 0);
+    }
+
+    /// <summary>A KMIP 3.0 Name identifier.</summary>
+    public static Id Name(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return new Id(IdKind.Name, name, 0);
+    }
+
+    /// <summary>Implicit conversion from a string identifier to <see cref="Id"/>.</summary>
+    public static implicit operator Id?(string? text) => text is null ? null : Of(text);
+
+    internal static string RequireServerText(Id? id, string method)
+    {
+        if (id is null || id.Kind != IdKind.Text || string.IsNullOrEmpty(id.Text))
+        {
+            throw new ArgumentException($"{method} requires a server-assigned text Id", nameof(id));
+        }
+        return id.Text;
+    }
+
+    /// <inheritdoc />
+    public bool Equals(Id? other) =>
+        other is not null && Kind == other.Kind && Text == other.Text && Number == other.Number;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Id other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Kind, Text, Number);
+
+    /// <inheritdoc />
+    public override string ToString() => Kind switch
+    {
+        IdKind.Text => Text ?? string.Empty,
+        IdKind.Placeholder => $"Id.Placeholder(0x{(uint)Number:X8})",
+        IdKind.Index => $"Id.Index({Number})",
+        IdKind.Reference => $"Id.Reference({Text})",
+        IdKind.Name => $"Id.Name({Text})",
+        _ => $"Id({Kind})",
+    };
+}
+
+/// <summary>
+/// Data passed to a cryptographic operation: raw bytes, or a KMIP 3.0 reference / batch index / name.
+/// </summary>
+public sealed class OperationData : IEquatable<OperationData>
+{
+    private readonly byte[]? _bytes;
+
+    private OperationData(DataKind kind, byte[]? bytes, int number)
+    {
+        Kind = kind;
+        _bytes = bytes;
+        Number = number;
+    }
+
+    /// <summary>The form of this data.</summary>
+    public DataKind Kind { get; }
+
+    /// <summary>The underlying bytes (a copy).</summary>
+    public byte[]? Bytes => _bytes is null ? null : (byte[])_bytes.Clone();
+
+    /// <summary>The batch index when <see cref="Kind"/> is <see cref="DataKind.Index"/>.</summary>
+    public int Number { get; }
+
+    /// <summary>Raw bytes.</summary>
+    public static OperationData Of(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        return new OperationData(DataKind.Bytes, (byte[])bytes.Clone(), 0);
+    }
+
+    /// <summary>The output of an earlier operation in the batch (<see cref="Spec.Data"/>).</summary>
+    public static OperationData OutputOf(uint enumeration) =>
+        new(DataKind.OutputOf, null, unchecked((int)enumeration));
+
+    /// <summary>The nth data item in a batch.</summary>
+    public static OperationData Index(int index) => new(DataKind.Index, null, index);
+
+    /// <summary>Implicit conversion from raw bytes.</summary>
+    public static implicit operator OperationData?(byte[]? bytes) => bytes is null ? null : Of(bytes);
+
+    /// <inheritdoc />
+    public bool Equals(OperationData? other) =>
+        other is not null && Kind == other.Kind && Number == other.Number && Show.Same(_bytes, other._bytes);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is OperationData other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Show.Hash(Kind, Number, _bytes);
+
+    /// <inheritdoc />
+    public override string ToString() => Kind switch
+    {
+        DataKind.Bytes => $"OperationData(<{_bytes?.Length ?? 0} bytes>)",
+        DataKind.Index => $"OperationData.Index({Number})",
+        _ => $"OperationData.{Kind}(<{_bytes?.Length ?? 0} bytes>)",
+    };
+}
+
+/// <summary>A KMIP protocol version pair (major.minor).</summary>
+public readonly record struct ProtocolVersion(int Major, int Minor)
+{
+    /// <inheritdoc />
+    public override string ToString() => $"{Major}.{Minor}";
+}
+
+/// <summary>Identifies a server product and optional version for vendor extensions.</summary>
+public sealed class Vendor : IEquatable<Vendor>
+{
+    public string Product { get; }
+    public bool Versioned { get; }
+    public ushort Major { get; }
+    public ushort Minor { get; }
+    public ushort Patch { get; }
+
+    public Vendor(string product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        Product = product;
+    }
+
+    public Vendor(string product, ushort major, ushort minor, ushort patch)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        Product = product;
+        Versioned = true;
+        Major = major;
+        Minor = minor;
+        Patch = patch;
+    }
+
+    public static Vendor Of(string product) => new(product);
+    public static Vendor Of(string product, ushort major, ushort minor, ushort patch) =>
+        new(product, major, minor, patch);
+
+    public bool Equals(Vendor? other) =>
+        other is not null && Product == other.Product && Versioned == other.Versioned
+        && Major == other.Major && Minor == other.Minor && Patch == other.Patch;
+
+    public override bool Equals(object? obj) => obj is Vendor other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine(Product, Versioned, Major, Minor, Patch);
+    public override string ToString() => Versioned ? $"{Product} {Major}.{Minor}.{Patch}" : Product;
+}
+
+/// <summary>A trace event emitted by a client or pool.</summary>
+public sealed record Event(
+    EventKind Kind,
+    string? Text,
+    string? Message,
+    ulong ElapsedUs,
+    string? Host,
+    ushort Port,
+    uint Attempt,
+    uint Attempts,
+    string? Error,
+    string? Hint);
+
+/// <summary>Retry policy for lost connections or initial connection attempts.</summary>
+public sealed class Retry
+{
+    private readonly List<uint> _also = new();
+
+    private Retry(uint attempts)
+    {
+        Attempts = attempts;
+    }
+
+    /// <summary>Number of retry attempts.</summary>
+    public uint Attempts { get; }
+
+    /// <summary>Initial delay before the first retry, in milliseconds.</summary>
+    public ulong DelayMs { get; private set; }
+
+    /// <summary>Exponential backoff multiplier (0 uses library default).</summary>
+    public uint Backoff { get; private set; }
+
+    /// <summary>Maximum delay between retries, in milliseconds (0 uses library default).</summary>
+    public ulong MaxDelayMs { get; private set; }
+
+    /// <summary>Additional operations allowed to be retried beyond read-only operations.</summary>
+    public IReadOnlyList<uint>? Also => _also.Count == 0 ? null : _also;
+
+    /// <summary>Never retry.</summary>
+    public static Retry Never() => new(0);
+
+    /// <summary>Retry up to <paramref name="attempts"/> times.</summary>
+    public static Retry Times(uint attempts) => new(attempts);
+
+    /// <summary>Retry up to <paramref name="attempts"/> times starting with <paramref name="delay"/>.</summary>
+    public static Retry Of(uint attempts, TimeSpan delay) => new Retry(attempts).Delay(delay);
+
+    /// <summary>Sets the initial wait before the first retry.</summary>
+    public Retry Delay(TimeSpan delay)
+    {
+        DelayMs = checked((ulong)Math.Max(0, (long)delay.TotalMilliseconds));
+        return this;
+    }
+
+    /// <summary>Sets the backoff multiplier.</summary>
+    public Retry WithBackoff(uint multiplier)
+    {
+        Backoff = multiplier;
+        return this;
+    }
+
+    /// <summary>Caps the wait between retries.</summary>
+    public Retry MaxDelay(TimeSpan maxDelay)
+    {
+        MaxDelayMs = checked((ulong)Math.Max(0, (long)maxDelay.TotalMilliseconds));
+        return this;
+    }
+
+    /// <summary>Allows retrying the given operations (<see cref="Spec.Operation"/>).</summary>
+    public Retry WithAlso(params uint[] operations)
+    {
+        _also.AddRange(operations);
+        return this;
+    }
+}
+
+/// <summary>Wire compatibility and decoding settings for a connection or profile.</summary>
+public sealed class Settings
+{
+    public TagNames? TagNames { get; set; }
+    public EnumerationNames? EnumerationNames { get; set; }
+    public MaskNames? MaskNames { get; set; }
+    public ExtensionNames? ExtensionNames { get; set; }
+    public JsonNumbers? JsonNumbers { get; set; }
+    public JsonDateTimes? JsonDateTimes { get; set; }
+    public StructureTypes? StructureTypes { get; set; }
+    public XmlNamespace? XmlNamespace { get; set; }
+    public TextReading? TextReading { get; set; }
+    public UnreadableAttributes? UnreadableAttributes { get; set; }
+    public IdentifierCheck? IdentifierCheck { get; set; }
+
+    private int? _keepUnreadAnswer;
+    private bool _keepUnreadAnswerDisabled;
+
+    /// <summary>Maximum bytes kept for an unread server answer, or null if not set.</summary>
+    public int? KeepUnreadAnswer => _keepUnreadAnswer;
+
+    internal long KeepUnreadAnswerValue =>
+        _keepUnreadAnswerDisabled ? -1 : (_keepUnreadAnswer ?? 0);
+
+    /// <summary>Fluent setter for <see cref="TagNames"/>.</summary>
+    public Settings WithTagNames(TagNames v) { TagNames = v; return this; }
+    /// <summary>Fluent setter for <see cref="EnumerationNames"/>.</summary>
+    public Settings WithEnumerationNames(EnumerationNames v) { EnumerationNames = v; return this; }
+    /// <summary>Fluent setter for <see cref="MaskNames"/>.</summary>
+    public Settings WithMaskNames(MaskNames v) { MaskNames = v; return this; }
+    /// <summary>Fluent setter for <see cref="ExtensionNames"/>.</summary>
+    public Settings WithExtensionNames(ExtensionNames v) { ExtensionNames = v; return this; }
+    /// <summary>Fluent setter for <see cref="JsonNumbers"/>.</summary>
+    public Settings WithJsonNumbers(JsonNumbers v) { JsonNumbers = v; return this; }
+    /// <summary>Fluent setter for <see cref="JsonDateTimes"/>.</summary>
+    public Settings WithJsonDateTimes(JsonDateTimes v) { JsonDateTimes = v; return this; }
+    /// <summary>Fluent setter for <see cref="StructureTypes"/>.</summary>
+    public Settings WithStructureTypes(StructureTypes v) { StructureTypes = v; return this; }
+    /// <summary>Fluent setter for <see cref="XmlNamespace"/>.</summary>
+    public Settings WithXmlNamespace(XmlNamespace v) { XmlNamespace = v; return this; }
+    /// <summary>Fluent setter for <see cref="TextReading"/>.</summary>
+    public Settings WithTextReading(TextReading v) { TextReading = v; return this; }
+    /// <summary>Fluent setter for <see cref="UnreadableAttributes"/>.</summary>
+    public Settings WithUnreadableAttributes(UnreadableAttributes v) { UnreadableAttributes = v; return this; }
+    /// <summary>Fluent setter for <see cref="IdentifierCheck"/>.</summary>
+    public Settings WithIdentifierCheck(IdentifierCheck v) { IdentifierCheck = v; return this; }
+
+    /// <summary>Keeps up to <paramref name="bytes"/> of an unreadable answer; 0 disables keeping it.</summary>
+    public Settings WithKeepUnreadAnswer(int? bytes)
+    {
+        if (bytes is null)
+        {
+            _keepUnreadAnswer = null;
+            _keepUnreadAnswerDisabled = false;
+        }
+        else if (bytes.Value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bytes), "KeepUnreadAnswer cannot be negative");
+        }
+        else if (bytes.Value == 0)
+        {
+            _keepUnreadAnswer = 0;
+            _keepUnreadAnswerDisabled = true;
+        }
+        else
+        {
+            _keepUnreadAnswer = bytes.Value;
+            _keepUnreadAnswerDisabled = false;
+        }
+        return this;
+    }
+
+    /// <summary>Returns a new <see cref="Settings"/> taking fields from this instance, falling back to <paramref name="fallback"/>.</summary>
+    public Settings Or(Settings fallback)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        var merged = new Settings
+        {
+            TagNames = TagNames ?? fallback.TagNames,
+            EnumerationNames = EnumerationNames ?? fallback.EnumerationNames,
+            MaskNames = MaskNames ?? fallback.MaskNames,
+            ExtensionNames = ExtensionNames ?? fallback.ExtensionNames,
+            JsonNumbers = JsonNumbers ?? fallback.JsonNumbers,
+            JsonDateTimes = JsonDateTimes ?? fallback.JsonDateTimes,
+            StructureTypes = StructureTypes ?? fallback.StructureTypes,
+            XmlNamespace = XmlNamespace ?? fallback.XmlNamespace,
+            TextReading = TextReading ?? fallback.TextReading,
+            UnreadableAttributes = UnreadableAttributes ?? fallback.UnreadableAttributes,
+            IdentifierCheck = IdentifierCheck ?? fallback.IdentifierCheck,
+        };
+        if (_keepUnreadAnswerDisabled) merged.WithKeepUnreadAnswer(0);
+        else if (_keepUnreadAnswer.HasValue) merged.WithKeepUnreadAnswer(_keepUnreadAnswer);
+        else if (fallback._keepUnreadAnswerDisabled) merged.WithKeepUnreadAnswer(0);
+        else if (fallback._keepUnreadAnswer.HasValue) merged.WithKeepUnreadAnswer(fallback._keepUnreadAnswer);
+        return merged;
+    }
+
+    internal static Settings FromNative(KmipSettings s)
+    {
+        var r = new Settings
+        {
+            TagNames = s.TagNames == 0 ? null : (TagNames)s.TagNames,
+            EnumerationNames = s.EnumerationNames == 0 ? null : (EnumerationNames)s.EnumerationNames,
+            MaskNames = s.MaskNames == 0 ? null : (MaskNames)s.MaskNames,
+            ExtensionNames = s.ExtensionNames == 0 ? null : (ExtensionNames)s.ExtensionNames,
+            JsonNumbers = s.JsonNumbers == 0 ? null : (JsonNumbers)s.JsonNumbers,
+            JsonDateTimes = s.JsonDateTimes == 0 ? null : (JsonDateTimes)s.JsonDateTimes,
+            StructureTypes = s.StructureTypes == 0 ? null : (StructureTypes)s.StructureTypes,
+            XmlNamespace = s.XmlNamespace == 0 ? null : (XmlNamespace)s.XmlNamespace,
+            TextReading = s.TextReading == 0 ? null : (TextReading)s.TextReading,
+            UnreadableAttributes = s.UnreadableAttributes == 0 ? null : (UnreadableAttributes)s.UnreadableAttributes,
+            IdentifierCheck = s.IdentifierCheck == 0 ? null : (IdentifierCheck)s.IdentifierCheck,
+        };
+        if (s.KeepUnreadAnswer < 0)
+        {
+            r.WithKeepUnreadAnswer(0);
+        }
+        else if (s.KeepUnreadAnswer > 0)
+        {
+            r.WithKeepUnreadAnswer(checked((int)s.KeepUnreadAnswer));
+        }
+        return r;
+    }
+}
+
+/// <summary>JSON/XML formatting and vendor naming options for standalone encoding/decoding or listeners.</summary>
+public sealed class Naming
+{
+    private readonly List<string> _vendors = new();
+
+    public IReadOnlyList<string> Vendors => _vendors;
+    public bool VendorNames { get; set; }
+    public bool HexadecimalEnumerations { get; set; }
+    public bool HexadecimalTags { get; set; }
+    public bool MaskNumbers { get; set; }
+    public bool HexadecimalNumbers { get; set; }
+    public bool HexadecimalDateTimes { get; set; }
+    public bool StructureTypes { get; set; }
+    public bool XmlNamespace { get; set; }
+    public bool StrictReading { get; set; }
+
+    public Naming WithVendor(string product) { _vendors.Add(product); return this; }
+    public Naming WithVendorNames(bool v = true) { VendorNames = v; return this; }
+    public Naming WithHexadecimalEnumerations(bool v = true) { HexadecimalEnumerations = v; return this; }
+    public Naming WithHexadecimalTags(bool v = true) { HexadecimalTags = v; return this; }
+    public Naming WithMaskNumbers(bool v = true) { MaskNumbers = v; return this; }
+    public Naming WithHexadecimalNumbers(bool v = true) { HexadecimalNumbers = v; return this; }
+    public Naming WithHexadecimalDateTimes(bool v = true) { HexadecimalDateTimes = v; return this; }
+    public Naming WithStructureTypes(bool v = true) { StructureTypes = v; return this; }
+    public Naming WithXmlNamespace(bool v = true) { XmlNamespace = v; return this; }
+    public Naming WithStrictReading(bool v = true) { StrictReading = v; return this; }
+}
+
+/// <summary>Per-call overrides for a single KMIP request or batch.</summary>
+public sealed class Call
+{
+    private readonly List<Item> _extensions = new();
+    private int? _keepUnreadAnswer;
+    private bool _keepUnreadAnswerDisabled;
+    private long _exchangeTimeoutMs;
+
+    public uint? Asynchronous { get; set; }
+    public IReadOnlyList<Item>? Extensions => _extensions.Count == 0 ? null : _extensions;
+    public bool ValuesAsGiven { get; set; }
+    public TagNames? TagNames { get; set; }
+    public EnumerationNames? EnumerationNames { get; set; }
+    public MaskNames? MaskNames { get; set; }
+    public ExtensionNames? ExtensionNames { get; set; }
+    public JsonNumbers? JsonNumbers { get; set; }
+    public JsonDateTimes? JsonDateTimes { get; set; }
+    public StructureTypes? StructureTypes { get; set; }
+    public XmlNamespace? XmlNamespace { get; set; }
+    public TextReading? TextReading { get; set; }
+    public UnreadableAttributes? UnreadableAttributes { get; set; }
+    public IdentifierCheck? IdentifierCheck { get; set; }
+
+    internal long KeepUnreadAnswerValue =>
+        _keepUnreadAnswerDisabled ? -1 : (_keepUnreadAnswer ?? 0);
+
+    internal long ExchangeTimeoutMs => _exchangeTimeoutMs;
+
+    public Call WithAsynchronous(uint indicator) { Asynchronous = indicator; return this; }
+    public Call WithExtension(Item item) { ArgumentNullException.ThrowIfNull(item); _extensions.Add(item); return this; }
+    public Call WithValuesAsGiven(bool v = true) { ValuesAsGiven = v; return this; }
+    public Call WithTagNames(TagNames v) { TagNames = v; return this; }
+    public Call WithEnumerationNames(EnumerationNames v) { EnumerationNames = v; return this; }
+    public Call WithMaskNames(MaskNames v) { MaskNames = v; return this; }
+    public Call WithExtensionNames(ExtensionNames v) { ExtensionNames = v; return this; }
+    public Call WithJsonNumbers(JsonNumbers v) { JsonNumbers = v; return this; }
+    public Call WithJsonDateTimes(JsonDateTimes v) { JsonDateTimes = v; return this; }
+    public Call WithStructureTypes(StructureTypes v) { StructureTypes = v; return this; }
+    public Call WithXmlNamespace(XmlNamespace v) { XmlNamespace = v; return this; }
+    public Call WithTextReading(TextReading v) { TextReading = v; return this; }
+    public Call WithUnreadableAttributes(UnreadableAttributes v) { UnreadableAttributes = v; return this; }
+    public Call WithIdentifierCheck(IdentifierCheck v) { IdentifierCheck = v; return this; }
+
+    public Call WithKeepUnreadAnswer(int? bytes)
+    {
+        if (bytes is null)
+        {
+            _keepUnreadAnswer = null;
+            _keepUnreadAnswerDisabled = false;
+        }
+        else if (bytes.Value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bytes), "KeepUnreadAnswer cannot be negative");
+        }
+        else if (bytes.Value == 0)
+        {
+            _keepUnreadAnswer = 0;
+            _keepUnreadAnswerDisabled = true;
+        }
+        else
+        {
+            _keepUnreadAnswer = bytes.Value;
+            _keepUnreadAnswerDisabled = false;
+        }
+        return this;
+    }
+
+    /// <summary>Overrides the total exchange timeout for this call; negative disables the bound, null uses the connection default.</summary>
+    public Call WithExchangeTimeout(TimeSpan? timeout)
+    {
+        ClientOptions.NotZero(timeout, nameof(timeout));
+        _exchangeTimeoutMs = ClientOptions.ToMillis(timeout);
+        return this;
+    }
+
+    /// <summary>Applies all fields from <paramref name="settings"/>.</summary>
+    public Call WithSettings(Settings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.TagNames.HasValue) TagNames = settings.TagNames;
+        if (settings.EnumerationNames.HasValue) EnumerationNames = settings.EnumerationNames;
+        if (settings.MaskNames.HasValue) MaskNames = settings.MaskNames;
+        if (settings.ExtensionNames.HasValue) ExtensionNames = settings.ExtensionNames;
+        if (settings.JsonNumbers.HasValue) JsonNumbers = settings.JsonNumbers;
+        if (settings.JsonDateTimes.HasValue) JsonDateTimes = settings.JsonDateTimes;
+        if (settings.StructureTypes.HasValue) StructureTypes = settings.StructureTypes;
+        if (settings.XmlNamespace.HasValue) XmlNamespace = settings.XmlNamespace;
+        if (settings.TextReading.HasValue) TextReading = settings.TextReading;
+        if (settings.UnreadableAttributes.HasValue) UnreadableAttributes = settings.UnreadableAttributes;
+        if (settings.IdentifierCheck.HasValue) IdentifierCheck = settings.IdentifierCheck;
+        if (settings.KeepUnreadAnswerValue < 0) WithKeepUnreadAnswer(0);
+        else if (settings.KeepUnreadAnswerValue > 0) WithKeepUnreadAnswer((int)settings.KeepUnreadAnswerValue);
+        return this;
+    }
+}
+
+/// <summary>Base type of all KMIP operation requests.</summary>
+public abstract class Request
+{
+    /// <summary>The KMIP Operation code (<see cref="Spec.Operation"/>).</summary>
+    public abstract uint Operation { get; }
+
+    internal abstract nint Write(MarshalArena arena);
+}
+
+/// <summary>Base type of a KMIP operation request expecting <typeparamref name="TResponse"/>.</summary>
+public abstract class Request<TResponse> : Request where TResponse : Response
+{
+    internal abstract nuint ResponseSize { get; }
+    internal abstract TResponse ReadResponse(nint pointer);
+}
+
+/// <summary>Base type of all KMIP operation responses.</summary>
+public abstract class Response
+{
+    private readonly byte[]? _rawTtlv;
+    private readonly byte[]? _rawJson;
+    private readonly byte[]? _rawXml;
+
+    protected Response(
+        byte[]? rawTtlv,
+        byte[]? rawJson,
+        byte[]? rawXml,
+        IReadOnlyList<Item>? extensions,
+        IReadOnlyList<Item>? unreadAttributes)
+    {
+        _rawTtlv = rawTtlv;
+        _rawJson = rawJson;
+        _rawXml = rawXml;
+        Extensions = Show.List(extensions);
+        UnreadAttributes = Show.List(unreadAttributes);
+    }
+
+    /// <summary>The raw response message in TTLV, or null if another encoding was used.</summary>
+    public byte[]? RawTtlv => _rawTtlv is null ? null : (byte[])_rawTtlv.Clone();
+
+    /// <summary>The raw response message in JSON, or null.</summary>
+    public byte[]? RawJson => _rawJson is null ? null : (byte[])_rawJson.Clone();
+
+    /// <summary>The raw response message in XML, or null.</summary>
+    public byte[]? RawXml => _rawXml is null ? null : (byte[])_rawXml.Clone();
+
+    /// <summary>Vendor extension items returned alongside standard fields.</summary>
+    public IReadOnlyList<Item> Extensions { get; }
+
+    /// <summary>Attributes that could not be decoded when <see cref="UnreadableAttributes.Keep"/> is active.</summary>
+    public IReadOnlyList<Item> UnreadAttributes { get; }
+}
+
+/// <summary>
+/// Custom transport for <see cref="Client.Over(ITransport, KmipVersion?)"/>:
+/// carries TTLV request messages and returns TTLV response messages.
+/// </summary>
+public interface ITransport : IDisposable
+{
+    /// <summary>Sends one TTLV request message and returns the complete TTLV response message.</summary>
+    byte[] Exchange(byte[] request);
+
+    /// <summary>Closes the transport. Default implementation does nothing.</summary>
+    void IDisposable.Dispose() { }
+}
+
+/// <summary>Builder for a KMIP Cryptographic Parameters structure.</summary>
+public sealed class CryptographicParameters
+{
+    public uint BlockCipherMode { get; set; }
+    public uint PaddingMethod { get; set; }
+    public uint HashingAlgorithm { get; set; }
+    public uint KeyRoleType { get; set; }
+    public uint DigitalSignatureAlgorithm { get; set; }
+    public uint CryptographicAlgorithm { get; set; }
+    public bool? RandomIv { get; set; }
+    public int? IvLength { get; set; }
+    public int? TagLength { get; set; }
+    public int? FixedFieldLength { get; set; }
+    public int? InvocationFieldLength { get; set; }
+    public int? CounterLength { get; set; }
+    public int? InitialCounterValue { get; set; }
+    public int? SaltLength { get; set; }
+    public uint MaskGenerator { get; set; }
+    public uint MaskGeneratorHashingAlgorithm { get; set; }
+    public byte[]? PSource { get; set; }
+    public int? TrailerField { get; set; }
+    public uint KemAlgorithm { get; set; }
+    public bool? Deterministic { get; set; }
+    public byte[]? ContextString { get; set; }
+    public byte[]? InputKeyMaterial { get; set; }
+    public bool? Internal { get; set; }
+    public bool? ExternalMu { get; set; }
+    public byte[]? Random { get; set; }
+
+    public CryptographicParameters WithBlockCipherMode(uint v) { BlockCipherMode = v; return this; }
+    public CryptographicParameters WithPaddingMethod(uint v) { PaddingMethod = v; return this; }
+    public CryptographicParameters WithHashingAlgorithm(uint v) { HashingAlgorithm = v; return this; }
+    public CryptographicParameters WithKeyRoleType(uint v) { KeyRoleType = v; return this; }
+    public CryptographicParameters WithDigitalSignatureAlgorithm(uint v) { DigitalSignatureAlgorithm = v; return this; }
+    public CryptographicParameters WithCryptographicAlgorithm(uint v) { CryptographicAlgorithm = v; return this; }
+    public CryptographicParameters WithRandomIv(bool v) { RandomIv = v; return this; }
+    public CryptographicParameters WithIvLength(int v) { IvLength = v; return this; }
+    public CryptographicParameters WithTagLength(int v) { TagLength = v; return this; }
+    public CryptographicParameters WithFixedFieldLength(int v) { FixedFieldLength = v; return this; }
+    public CryptographicParameters WithInvocationFieldLength(int v) { InvocationFieldLength = v; return this; }
+    public CryptographicParameters WithCounterLength(int v) { CounterLength = v; return this; }
+    public CryptographicParameters WithInitialCounterValue(int v) { InitialCounterValue = v; return this; }
+    public CryptographicParameters WithSaltLength(int v) { SaltLength = v; return this; }
+    public CryptographicParameters WithMaskGenerator(uint v) { MaskGenerator = v; return this; }
+    public CryptographicParameters WithMaskGeneratorHashingAlgorithm(uint v) { MaskGeneratorHashingAlgorithm = v; return this; }
+    public CryptographicParameters WithPSource(byte[] v) { PSource = (byte[])v.Clone(); return this; }
+    public CryptographicParameters WithTrailerField(int v) { TrailerField = v; return this; }
+    public CryptographicParameters WithKemAlgorithm(uint v) { KemAlgorithm = v; return this; }
+    public CryptographicParameters WithDeterministic(bool v) { Deterministic = v; return this; }
+    public CryptographicParameters WithContextString(byte[] v) { ContextString = (byte[])v.Clone(); return this; }
+    public CryptographicParameters WithInputKeyMaterial(byte[] v) { InputKeyMaterial = (byte[])v.Clone(); return this; }
+    public CryptographicParameters WithInternal(bool v) { Internal = v; return this; }
+    public CryptographicParameters WithExternalMu(bool v) { ExternalMu = v; return this; }
+    public CryptographicParameters WithRandom(byte[] v) { Random = (byte[])v.Clone(); return this; }
+
+    /// <summary>Builds the corresponding KMIP <see cref="Item"/>.</summary>
+    public unsafe Item ToItem()
+    {
+        using var arena = new MarshalArena();
+        var c = (KmipCryptographicParameters*)arena.Alloc((nuint)sizeof(KmipCryptographicParameters));
+        c->Size = (nuint)sizeof(KmipCryptographicParameters);
+        c->BlockCipherMode = BlockCipherMode;
+        c->PaddingMethod = PaddingMethod;
+        c->HashingAlgorithm = HashingAlgorithm;
+        c->KeyRoleType = KeyRoleType;
+        c->DigitalSignatureAlgorithm = DigitalSignatureAlgorithm;
+        c->CryptographicAlgorithm = CryptographicAlgorithm;
+        c->RandomIv = arena.WriteOptionalBool(RandomIv);
+        c->IvLength = arena.WriteOptionalInt(IvLength);
+        c->TagLength = arena.WriteOptionalInt(TagLength);
+        c->FixedFieldLength = arena.WriteOptionalInt(FixedFieldLength);
+        c->InvocationFieldLength = arena.WriteOptionalInt(InvocationFieldLength);
+        c->CounterLength = arena.WriteOptionalInt(CounterLength);
+        c->InitialCounterValue = arena.WriteOptionalInt(InitialCounterValue);
+        c->SaltLength = arena.WriteOptionalInt(SaltLength);
+        c->MaskGenerator = MaskGenerator;
+        c->MaskGeneratorHashingAlgorithm = MaskGeneratorHashingAlgorithm;
+        c->PSource = arena.WriteBytes(PSource);
+        c->TrailerField = arena.WriteOptionalInt(TrailerField);
+        c->KemAlgorithm = KemAlgorithm;
+        c->Deterministic = arena.WriteOptionalBool(Deterministic);
+        c->ContextString = arena.WriteBytes(ContextString);
+        c->InputKeyMaterial = arena.WriteBytes(InputKeyMaterial);
+        c->Internal = arena.WriteOptionalBool(Internal);
+        c->ExternalMu = arena.WriteOptionalBool(ExternalMu);
+        c->Random = arena.WriteBytes(Random);
+        nint ptr = Native.kmip_item_cryptographic_parameters((nint)c);
+        if (ptr == 0)
+        {
+            throw KmipException.OfBinding(ErrorKind.InvalidArgument, "invalid CryptographicParameters");
+        }
+        try
+        {
+            return Item.FromNative(ptr);
+        }
+        finally
+        {
+            Native.kmip_item_free(ptr);
+        }
+    }
+}

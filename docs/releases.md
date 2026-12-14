@@ -25,6 +25,7 @@ library handles the versions *of KMIP* is another page:
 | `rust` | The crate `kmipkit` | [`crates/kmipkit/Cargo.toml`](../crates/kmipkit/Cargo.toml) | `rust-vX.Y.Z` | [CHANGELOG](../crates/kmipkit/CHANGELOG.md) |
 | `c` | The C library `kmipkit_c`: crate `kmipkit-ffi`, its headers, prebuilt libraries | [`crates/kmipkit-ffi/Cargo.toml`](../crates/kmipkit-ffi/Cargo.toml) | `c-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-ffi/CHANGELOG.md) |
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
+| `csharp` | The NuGet package `KmipKit` | [`bindings/csharp/src/KmipKit/KmipKit.csproj`](../bindings/csharp/src/KmipKit/KmipKit.csproj) | `csharp-vX.Y.Z` | [CHANGELOG](../bindings/csharp/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
 | `go` | The module `github.com/NeverWe1come/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
 | `probe` | The [profile probe](probe.md): the crate and the program `kmipkit-probe` | [`crates/kmipkit-probe/Cargo.toml`](../crates/kmipkit-probe/Cargo.toml) | `probe-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-probe/CHANGELOG.md) |
@@ -105,13 +106,14 @@ What holds it:
 | Binding | Knows | A library of another ABI | Turn the check off |
 |---|---|---|---|
 | Java | `Abi.ABI_VERSION` | `UnsatisfiedLinkError` on every use, naming the file and both numbers | `-Dkmipkit.library.checkAbi=false` |
+| C# | `Abi.AbiVersion` | `InvalidOperationException` when loading `kmipkit_c`, naming the file and both numbers | None: match the `kmipkit_c` ABI to the package |
 | Python | `kmipkit._ffi.KMIP_ABI_VERSION` | `OSError` from `load_library()` (or the first use), naming the file and both numbers | `load_library(check_abi=False)` |
 | Go | `kmipkit.ABI` (the header it was compiled with) | The program stops when it starts (a panic in the package's `init`), naming the file and both numbers | None: build the program against the library's headers |
 
 Each still gives the library's version for information:
-`Kmip.libraryVersion()`, `kmipkit.library_version()`,
+`Kmip.libraryVersion()`, `Kmip.LibraryVersion`, `kmipkit.library_version()`,
 `kmipkit.LibraryVersion()`; and the ABI it loaded: `Kmip.abiVersion()`,
-`kmipkit.abi_version()`, `kmipkit.ABIVersion()`. The settings are in
+`Kmip.AbiVersion`, `kmipkit.abi_version()`, `kmipkit.ABIVersion()`. The settings are in
 [configuration](configuration.md#loading-the-library-bindings).
 
 To change the ABI: give `KMIP_ABI_VERSION` the next number in
@@ -136,8 +138,8 @@ binding is a PATCH of Java alone. Three cases need a second package:
   have it. A release of the Rust crate raises the `kmipkit` the probe asks
   for (the check above), and the next release of `probe` takes it along.
 
-The jar and the Go module carry no native code: a fix of the library
-alone reaches their users through the C release.
+The jar, the NuGet package and the Go module carry no native code: a fix of
+the library alone reaches their users through the C release.
 
 ## What a release contains
 
@@ -161,6 +163,7 @@ SHA-256.
 | `rust` | `kmipkit-X.Y.Z.crate` (what `cargo package` makes, and what crates.io serves: [crates.io](#cratesio)); `kmipkit-X.Y.Z.cdx.json`, the SBOM (CycloneDX). |
 | `c` | One archive per platform, `kmipkit_c-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows): `include/` (the three headers), the shared and the static library, `lib/pkgconfig/kmipkit.pc` (it finds the rest from where it is: unpack anywhere), `LICENSE`, `CHANGELOG.md`, a `README.txt`. Two SBOMs: `kmipkit_c-X.Y.Z-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 | `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
+| `csharp` | `KmipKit.X.Y.Z.nupkg`: the NuGet package published to [NuGet](#nuget), containing `KmipKit.dll`, `KmipKit.xml`, README and licence. No native library inside: it needs the C library. |
 | `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 | `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
@@ -385,6 +388,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | crates.io's trusted publishing: no secret ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
+| `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | `NUGET_API_KEY` secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
 | `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
@@ -399,10 +403,11 @@ anywhere (cargo takes no `.crate` file from a URL).
 
 ```mermaid
 flowchart LR
-  build["build: rust, c, java, python, probe"] --> publish["publish: tags, GitHub releases"]
+  build["build: rust, c, java, csharp, python, probe"] --> publish["publish: tags, GitHub releases"]
   publish -->|rust or probe released| crates["crates-io"]
   publish -->|python released| pypi["pypi"]
   publish -->|java released| maven["maven-central"]
+  publish -->|csharp released| nuget["nuget"]
   publish -->|go released| proxy["go-proxy"]
 ```
 
@@ -441,6 +446,7 @@ of that environment, after its approval.
 | `crates-io` | None ([crates.io](#cratesio)) |
 | `pypi` | None ([PyPI](#pypi)) |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
+| `nuget` | `NUGET_API_KEY` ([NuGet](#nuget)) |
 
 Each has the same protection: *Settings > Environments > (the
 environment)*, *Required reviewers*: the maintainer; *Deployment branches
@@ -649,6 +655,30 @@ domain of its own, the group id and the Java package
 announced in its changelog; a relocation pom is published under the old
 coordinates, so that Maven and Gradle point their users at the new ones
 ([Java stability](java/stability.md#the-maven-coordinates)).
+
+### NuGet
+
+Package ID: **`KmipKit`** (`bindings/csharp/src/KmipKit/KmipKit.csproj`), tagged
+`csharp-vX.Y.Z`. The `.nupkg` carries `KmipKit.dll` (targeting `net8.0`,
+`IsAotCompatible=true`), XML documentation (`KmipKit.xml`), README and licence,
+and no native library: `kmipkit_c` comes from a C release archive or a build
+([C# install](csharp/install.md)).
+
+The `csharp` job packs the package deterministically with
+`dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -p:ContinuousIntegrationBuild=true`
+and attaches `KmipKit.X.Y.Z.nupkg` to the GitHub release. After approval in the
+`nuget` environment, the `nuget` job runs:
+
+```sh
+dotnet nuget push "dist/KmipKit.$VERSION.nupkg" \
+  --source https://api.nuget.org/v3/index.json \
+  --api-key "$NUGET_API_KEY" \
+  --skip-duplicate
+```
+
+`--skip-duplicate` makes re-running the job idempotent. Configure the `nuget`
+GitHub environment with the secret `NUGET_API_KEY` (an API key scoped to push
+`KmipKit` on nuget.org) before the first release.
 
 ### Go
 

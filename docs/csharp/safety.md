@@ -1,0 +1,145 @@
+# What is safe: closing, callbacks, native code, secrets
+
+Part of the [C# guide](../csharp.md). The binding calls native Rust and OpenSSL
+code inside the .NET process. This page explains handle lifetimes, callback
+re-entry protection, NativeAOT safety, native failure modes, and how secrets are
+handled in memory and logs. Concurrency and pooling are in
+[threads, pools and tasks](concurrency.md).
+
+## Native code in .NET
+
+Every call that talks to a server crosses into `kmipkit_c` via .NET 8
+source-generated `[LibraryImport("kmipkit_c")]` P/Invoke and
+`[UnmanagedCallersOnly]` function pointers. There is no custom C glue layer: the
+native side is KMIPKit's Rust library and the OpenSSL it links to.
+
+| Aspect | Pure managed .NET | `KmipKit` |
+|---|---|---|
+| TLS | `SslStream`, `X509Store` | OpenSSL, PEM / PKCS#12 ([connecting](connecting.md#openssl-not-nets-tls)). |
+| Blocking I/O | `CancellationToken` interrupts sockets | Native blocking calls are bounded by `Timeout` and `ExchangeTimeout`; use `AsyncPool` for non-blocking `Task<T>` ([concurrency](concurrency.md)). |
+| Native memory | GC heap only | Temporary per-call arenas wiped and freed immediately; connection handles freed by `Dispose()` ([below](#closing)). |
+| NativeAOT | Full AOT | `IsAotCompatible=true`, zero reflection marshalling ([NativeAOT safety](#nativeaot-safety)). |
+| Uncaught native fault | Managed exception | Rust panics are caught at the C ABI boundary (`ErrorKind.Internal`); an actual memory fault (e.g. inside OpenSSL) terminates the process. |
+
+## Closing
+
+Six types own native handles and implement `IDisposable` (`AsyncPool` also
+implements `IAsyncDisposable`). Always wrap them in `using` or `await using`:
+
+| `Dispose()` of | Does | Waits for |
+|---|---|---|
+| `Client` | Sends TLS `close_notify`, closes socket, frees handle, unregisters trace callback. | Any active call on another thread. |
+| `Client` borrowed from `Pool` | Returns the connection to the pool (connection stays open). | Any active call on another thread. |
+| `Pool` | Frees the pool once all lent clients are returned. | Every lent `Client` to be disposed. |
+| `AsyncPool` (`Dispose` / `DisposeAsync`) | Stops accepting new requests, closes connections, stops native worker thread. | Every in-flight request and batch. |
+| `Batch` | Frees native batch handle and releases its hold on its parent `Client`/`AsyncPool`. | Any active call on the batch. |
+| `Listener` | Signals `kmip_listener_close` so waiting `Accept()` throws `ErrorKind.ListenerClosed` promptly, then frees listener. | Any in-progress `Accept()` and accepted `Connection`s. |
+| `Connection` | Closes accepted inbound connection and releases hold on parent `Listener`. | Any active `Serve(...)`. |
+
+How `HandleLock` guards every handle:
+
+- **Disposing twice is a no-op.**
+- **Use-after-dispose is impossible in native code:** once `Dispose()` starts,
+  `HandleLock` rejects new calls with `ObjectDisposedException` before touching
+  native code (for `Listener.Accept()`, it throws `KmipLibraryException` with
+  `ErrorKind.ListenerClosed`).
+- **Parent-child lifetime tracking:** a `Pool` cannot free its native handle
+  while a lent `Client` is still open; a `Client` or `AsyncPool` cannot free
+  while a `Batch` is open; a `Listener` cannot free while an accepted
+  `Connection` is open.
+- **Finalizer safety net:** all six types define finalizers calling
+  `HandleLock.TryTakeForFinalizer()` so leaked handles are still freed by GC
+  (`AsyncPool`'s finalizer queues native teardown onto the `ThreadPool` so it
+  never blocks the GC finalizer thread). Always dispose explicitly rather than
+  relying on finalizers.
+
+Requests, responses, `Item`, `Attributes`, `Profile`, `DetectedProfile`, and
+`ProbeResult` hold **no** native handles and do not need disposal.
+
+## Functions the library calls
+
+Native code invokes managed callbacks through static `[UnmanagedCallersOnly]`
+trampolines in `Upcalls`:
+
+| Callback | Invoked during |
+|---|---|
+| `Action<Event>` trace callback | Any call on `Client`, `Pool`, or `AsyncPool`. |
+| `ITransport.Exchange` / `Dispose` | Calls on `Client.Over(...)`. |
+| `Handler` (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | `Client.Serve`, `Connection.Serve`, `Kmip.Respond`. |
+| `ProbeOptions.Progress` | `Probe.Run` / `Probe.Cleanup`. |
+| `LogSink` | Any native log line when `Kmip.EnableLogging` is active. |
+
+Safety guarantees on every upcall:
+
+- **Re-entry prevention:** `HandleLock` tracks the managed thread ID of active
+  calls. Re-entering or calling `Dispose()` on the same `Client`, `Batch`, or
+  `Connection` from inside its own callback throws `InvalidOperationException`
+  instead of deadlocking or corrupting memory. Similarly, calling
+  `AsyncPool.Dispose()` on the pool's native worker thread throws
+  `InvalidOperationException`.
+- **No managed exception crosses into C:** every `[UnmanagedCallersOnly]`
+  trampoline runs inside `Upcalls.Guarded(...)`. Trace, progress, and log
+  exceptions are swallowed; `ITransport.Exchange` exceptions fail the call with
+  `KmipLibraryException`; `Handler` exceptions either translate `KmipRefusal` to
+  the chosen KMIP `ResultReason` or redact unexpected exceptions to
+  `ResultReason.GeneralFailure` with `"the client failed to handle the request"`.
+- **No GC pointers passed to C:** `Upcalls` maps a monotonic integer ID to the
+  managed target in a `ConcurrentDictionary<nint, object>`. Native code never
+  holds raw pointers into the .NET GC heap.
+
+## NativeAOT safety
+
+`KmipKit` is built with `<IsAotCompatible>true</IsAotCompatible>` and
+`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`:
+
+- All P/Invoke imports use `[LibraryImport("kmipkit_c")]` (compile-time source
+  generation, zero runtime marshalling stubs).
+- All native callbacks use `[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]`
+  static function pointers (`delegate* unmanaged[Cdecl]<...>`).
+- No runtime reflection or dynamic code generation is used anywhere in the
+  library (not even for `ToString()`, `Equals()`, or `CNames` translation).
+
+## When native code fails
+
+1. **Normal errors** return a C status code and native error object, converted
+   to `KmipServerException` or `KmipLibraryException` ([errors](errors.md)).
+2. **Rust panics** are caught at every `extern "C"` boundary in `kmipkit_c`:
+   status-returning calls throw `KmipLibraryException` (`ErrorKind.Internal`)
+   and the process remains alive.
+3. **Native memory faults** (e.g. a bug in OpenSSL or a mismatched native binary
+   bypassing ABI checks) terminate the .NET process with a fatal signal
+   (`SIGSEGV` / `0xC0000005`). Always match `kmipkit_c`'s ABI to `Abi.AbiVersion`.
+
+## Secrets
+
+The library-wide secret-erasure design is in [secrets.md](../secrets.md). Here
+is what happens on the .NET side:
+
+**In memory.**
+
+| Location | Behavior |
+|---|---|
+| `kmipkit_c` native buffers | Zeroed with `zeroize` before freeing ([secrets.md](../secrets.md#what-is-erased-and-when)). |
+| Temporary native memory allocated per call (`MarshalArena`) | Every native block (`NativeMemory.AllocZeroed`) — including UTF-8 strings, byte arrays, passwords, and request structs — is overwritten with `CryptographicOperations.ZeroMemory` in `MarshalArena.Dispose()` before calling `NativeMemory.Free`. |
+| Temporary native buffers from `ObjectKeyBytes` and `Item.Encode` | Wiped via `NativeRead.WipeBuffer` before calling `kmip_buffer_free`. |
+| Request `byte[]` passed to `ITransport.Exchange` | Wiped with `CryptographicOperations.ZeroMemory` in a `finally` block as soon as `Exchange` returns or throws. |
+| `UnreadAnswer` | Internal `_bytes` and `_textBytes` arrays are wiped with `CryptographicOperations.ZeroMemory` when you call `error.UnreadAnswer.Erase()`. |
+| Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done; note that `Response` and `Item` keep their own copies until garbage collected. |
+| Managed `string` values (`Password`, `KeyPassphrase`, `Pkcs12Password`, `UnreadAnswer.Text()`) | Immutable in .NET and cannot be erased until collected. |
+
+To avoid keeping key bytes on the managed heap at all, perform cryptographic
+operations on the server ([cryptography](cryptography.md)) rather than calling
+*Get*.
+
+**In logs and `ToString()`.**
+
+- `ClientOptions.ToString()` and `ListenerOptions.ToString()` redact `KeyPem`,
+  `Pkcs12`, `KeyPassphrase`, and `Password` as `<set>`.
+- Request and response `ToString()` methods show `<N bytes>` in place of byte
+  arrays.
+- `Item.ToString()` and `Item.Describe()` hide byte strings and passwords.
+- `UnreadAnswer.ToString()` prints only encoding and sizes, never content.
+- Traces, `PreviewRequest`, and native logs (`Kmip.EnableLogging` / `KMIPKIT_LOG`)
+  never emit keys, passwords, plaintexts, or ciphertexts.
+- **Never log** `Response.RawTtlv`/`RawJson`/`RawXml`, `Item.Encode(...)`,
+  `UnreadAnswer.Bytes()`/`Text()`, or raw `byte[]` buffers.

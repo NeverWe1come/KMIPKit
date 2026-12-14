@@ -1,0 +1,167 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using KmipKit.Spec;
+using KmipKit.Vendors;
+using Xunit;
+
+namespace KmipKit.Tests;
+
+public sealed class ItemsStructuresSafetyTest
+{
+    [Fact]
+    public void MetadataNamesAndItemsRoundTrip()
+    {
+        TestServer.EnsureLibraryLoaded();
+        Assert.Equal(Abi.AbiVersion, Kmip.AbiVersion);
+        Assert.False(string.IsNullOrEmpty(Kmip.LibraryVersion));
+
+        Assert.Equal("Unique Identifier", Kmip.TagName(Tag.UniqueIdentifier));
+        Assert.Equal("Symmetric Key", Kmip.ValueName(Tag.ObjectType, ObjectType.SymmetricKey));
+        Assert.Contains("Encrypt", Kmip.MaskDescribe(Tag.CryptographicUsageMask, CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt) ?? "");
+        Assert.True(Kmip.TagInVersion(Tag.UniqueIdentifier, KmipVersion.V2_1));
+        Assert.Equal("Cosmian KMS", Kmip.VendorProduct("cosmian"));
+        Assert.Contains("Cosmian KMS", Kmip.VendorProducts());
+        Assert.Equal(Cosmian.TagCertificateAttributes, Kmip.VendorTag("Cosmian KMS", "CertificateAttributes"));
+        Assert.NotNull(Kmip.StatusName((uint)ErrorKind.Server));
+
+        Item structure = Item.Structure(
+            Tag.Attribute,
+            Item.Text(Tag.VendorIdentification, "acme"),
+            Item.Integer(Tag.CryptographicLength, 256),
+            Item.LongInteger(Tag.LeaseTime, 3600L),
+            Item.Enumeration(Tag.State, State.Active),
+            Item.Bool(Tag.Sensitive, true),
+            Item.Bytes(Tag.Data, [1, 2, 3, 4]),
+            Item.DateTime(Tag.InitialDate, 1_700_000_000L),
+            Item.Interval(Tag.Fresh, 60u));
+
+        foreach (var enc in new[] { Encoding.Ttlv, Encoding.Json, Encoding.Xml })
+        {
+            byte[] wire = structure.Encode(enc);
+            Item decoded = Item.Decode(enc, wire);
+            Assert.Equal(Tag.Attribute, decoded.Tag);
+            Assert.Equal(structure.Children.Count, decoded.Children.Count);
+            Assert.Equal("acme", decoded.Child(Tag.VendorIdentification)?.TextValue);
+            Assert.Equal(256, decoded.Child(Tag.CryptographicLength)?.IntegerValue);
+            Assert.Equal(true, decoded.Child(Tag.Sensitive)?.BooleanValue);
+        }
+
+        // Link helpers across KMIP 2.1 and 3.0
+        Item link21 = Item.Link(LinkType.PublicKeyLink, "pub-1", KmipVersion.V2_1);
+        var parsed21 = link21.AsLink();
+        Assert.NotNull(parsed21);
+        Assert.Equal(LinkType.PublicKeyLink, parsed21!.Value.LinkType);
+        Assert.Equal("pub-1", parsed21.Value.LinkedObject);
+
+        Item link30 = Item.Link(LinkType.PublicKeyLink, "pub-1", KmipVersion.V3_0);
+        var parsed30 = link30.AsLink();
+        Assert.NotNull(parsed30);
+        Assert.Equal(LinkType.PublicKeyLink, parsed30!.Value.LinkType);
+        Assert.Equal("pub-1", parsed30.Value.LinkedObject);
+    }
+
+    [Fact]
+    public void StructuresAndCosmianAttributesBuildValidItems()
+    {
+        TestServer.EnsureLibraryLoaded();
+        Assert.Equal(Tag.Name, Structures.Name("k1").Tag);
+        Assert.Equal(Tag.RevocationReason, Structures.RevocationReason(RevocationReasonCode.KeyCompromise, "leaked").Tag);
+        Assert.Equal(Tag.AttributeReference, Structures.AttributeReference(Tag.State).Tag);
+        Assert.Equal(Tag.CryptographicDomainParameters, Structures.CryptographicDomainParameters(RecommendedCurve.P256).Tag);
+
+        byte[] material = new byte[32];
+        Item kb = Structures.KeyBlock(KeyFormatType.Raw, material, CryptographicAlgorithm.Aes, 256);
+        Assert.Equal(Tag.KeyBlock, kb.Tag);
+        Assert.Equal(Tag.SymmetricKey, Structures.SymmetricKey(kb).Tag);
+        Assert.Equal(Tag.PrivateKey, Structures.PrivateKey(kb).Tag);
+        Assert.Equal(Tag.PublicKey, Structures.PublicKey(kb).Tag);
+        Assert.Equal(Tag.SecretData, Structures.SecretData(SecretDataType.Password, kb).Tag);
+        Assert.Equal(Tag.Certificate, Structures.Certificate(CertificateType.X509, [0x30, 0x00]).Tag);
+
+        Item cp = new CryptographicParameters()
+            .WithBlockCipherMode(BlockCipherMode.Gcm)
+            .WithTagLength(16)
+            .WithIvLength(12)
+            .ToItem();
+        Assert.Equal(Tag.CryptographicParameters, cp.Tag);
+
+        Item cosmianCert = new CosmianCertificateAttributes()
+            .WithSubjectCn("app.example.com")
+            .WithSubjectO("Example Corp")
+            .WithIssuerCn("Example CA")
+            .ToItem();
+        Assert.Equal(Cosmian.TagCertificateAttributes, cosmianCert.Tag);
+    }
+
+    [Fact]
+    public void SafetyValidationSecretsRedactionReentryAndCNamesWork()
+    {
+        var server = TestServer.Get();
+
+        // Zero timeout & negative KeepUnreadAnswer rejected
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ClientOptions().WithTimeout(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ClientOptions().WithConnectTimeout(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ClientOptions().WithExchangeTimeout(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ClientOptions().WithKeepUnreadAnswer(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Settings().WithKeepUnreadAnswer(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Call().WithKeepUnreadAnswer(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Call().WithExchangeTimeout(TimeSpan.Zero));
+
+        // NUL byte rejected before crossing FFI
+        var nulEx = Assert.Throws<KmipLibraryException>(() =>
+            Client.Connect(new ClientOptions("bad\0host")));
+        Assert.Equal(ErrorKind.InvalidArgument, nulEx.Kind);
+
+        // Secrets are redacted in ToString()
+        var opts = new ClientOptions("kms.example.com")
+            .WithCredential("alice", "super-secret-password")
+            .WithKeyPem("PRIVATE-KEY-SECRET"u8.ToArray())
+            .WithKeyPassphrase("my-passphrase")
+            .WithPkcs12([1, 2, 3], "p12-pass");
+        string optsStr = opts.ToString();
+        Assert.DoesNotContain("super-secret-password", optsStr);
+        Assert.DoesNotContain("PRIVATE-KEY-SECRET", optsStr);
+        Assert.DoesNotContain("my-passphrase", optsStr);
+        Assert.DoesNotContain("p12-pass", optsStr);
+
+        Item secretItem = Item.Bytes(Tag.KeyMaterial, "RAW-KEY-BYTES"u8.ToArray());
+        Assert.DoesNotContain("RAW-KEY-BYTES", secretItem.ToString());
+
+        // CNames translates C identifiers to C# identifiers
+        Assert.Contains("ClientOptions.Host", CNames.Translate("set kmip_options.host") ?? "");
+        Assert.Contains("ErrorKind.Server", CNames.Translate("KMIP_STATUS_SERVER") ?? "");
+
+        // Re-entry from inside Trace callback is rejected cleanly without deadlocking or crashing
+        InvalidOperationException? reentryError = null;
+        Client? clientRef = null;
+        using (var client = Client.Connect(server.Options().WithTrace(_ =>
+        {
+            if (clientRef is not null && reentryError is null)
+            {
+                try
+                {
+                    clientRef.Dispose();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    reentryError = ex;
+                }
+            }
+        })))
+        {
+            clientRef = client;
+            client.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+        Assert.NotNull(reentryError);
+
+        // Closed client throws ObjectDisposedException
+        var closed = Client.Connect(server.Options());
+        closed.Dispose();
+        closed.Dispose(); // idempotent
+        Assert.True(closed.IsClosed);
+        Assert.Throws<ObjectDisposedException>(() => closed.DiscoverVersions(new DiscoverVersionsRequest()));
+    }
+}
