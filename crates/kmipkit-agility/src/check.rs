@@ -327,29 +327,46 @@ fn text_of(value: &Json) -> Option<String> {
     value.as_str().map(ToString::to_string)
 }
 
-impl KmsCheck {
-    fn to_json(&self) -> Json {
-        let report = match &self.result {
-            Ok(report) => report,
-            Err(why) => return json!({ "name": self.name, "error": why }),
-        };
-        let recipes: Vec<Json> = report
+impl KmsReport {
+    /// As JSON: what the C library gives its callers, and, with the name of
+    /// the connection, what a program answers to a central server. Its
+    /// format is in `kmipkit_agility.h`: a key may be added, not changed.
+    pub fn to_json(&self) -> String {
+        self.to_value().to_string()
+    }
+
+    fn to_value(&self) -> Json {
+        let recipes: Vec<Json> = self
             .recipes
             .iter()
             .map(|recipe| {
                 json!({ "recipe": recipe.recipe, "can": recipe.can.word(), "why": recipe.why })
             })
             .collect();
+        let measured = self
+            .measured
+            .as_ref()
+            .map(|on| json!({ "product": on.product, "version": on.version }));
         json!({
-            "name": self.name,
-            "vendor": report.vendor_identification,
-            "server": report.server_name,
-            "product": report.product_name,
-            "server_version": report.server_version,
-            "kmip": report.version.to_string(),
-            "measured": report.measured.as_ref().map(|on| json!([on.product, on.version])),
+            "vendor": self.vendor_identification,
+            "server": self.server_name,
+            "product": self.product_name,
+            "server_version": self.server_version,
+            "kmip": self.version.to_string(),
+            "measured": measured,
             "recipes": recipes,
         })
+    }
+}
+
+impl KmsCheck {
+    fn to_json(&self) -> Json {
+        let mut value = match &self.result {
+            Ok(report) => report.to_value(),
+            Err(why) => json!({ "error": why }),
+        };
+        value["name"] = self.name.as_str().into();
+        value
     }
 
     fn from_json(value: &Json) -> Option<KmsCheck> {
@@ -381,8 +398,8 @@ impl KmsCheck {
                 version: Version::ALL
                     .into_iter()
                     .find(|version| value["kmip"] == version.to_string())?,
-                measured: text_of(&measured[0])
-                    .zip(text_of(&measured[1]))
+                measured: text_of(&measured["product"])
+                    .zip(text_of(&measured["version"]))
                     .map(|(product, version)| MeasuredOn { product, version }),
                 recipes: recipes.collect::<Option<_>>()?,
             }),

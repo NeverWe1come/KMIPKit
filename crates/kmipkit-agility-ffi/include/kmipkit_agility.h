@@ -54,7 +54,11 @@ extern "C" {
 #define KMIP_AGILITY_STATUS_SIGNATURE 122u
 /** A store's source could not give its policies the first time. */
 #define KMIP_AGILITY_STATUS_UNAVAILABLE 123u
-/** kmip_agility_deprecate or kmip_agility_restore could not write the new version. */
+/**
+ * kmip_agility_deprecate or kmip_agility_restore could not write the new
+ * version; or kmip_agility_check_with_server has no answers: the policy is
+ * not valid, or no server answered.
+ */
 #define KMIP_AGILITY_STATUS_FAILED 124u
 
 /* ---- constants ---- */
@@ -784,6 +788,83 @@ const char *kmip_agility_stored_fingerprint(const kmip_agility_stored *stored, s
 /** Frees the list. Null is accepted. */
 void kmip_agility_stored_free(kmip_agility_stored *stored);
 
+/* ---- what a KMS can do ---- */
+
+/*
+ * Whether a KMS can make the keys of the recipes of a policy, before it is
+ * published (docs/agility.md, "Can the KMS do it"). Only a Query is sent to
+ * the KMS, nothing is made on it, and the policy is not applied.
+ *
+ * The answers are JSON (UTF-8), for the caller to free with
+ * kmip_agility_string_free. A later version of the library may add a key,
+ * or a value of "can" or of "state": ignore a key you do not know, and take
+ * such a value as one you do not know. The order of the keys says nothing.
+ *
+ * A report on one KMS is an object:
+ *
+ *     "vendor", "server",     what the server says it is: its Vendor
+ *     "product",              Identification, Server Name, Product Name and
+ *     "server_version"        Server Version; each a text, or null
+ *     "kmip"                  the KMIP version of the connection: "2.1"
+ *     "measured"              the verification it was compared with,
+ *                             {"product": text, "version": text}, or null
+ *     "recipes"               an array, in the order of the policy, of
+ *                             {"recipe": its name,
+ *                              "can": "yes", "no" or "unknown",
+ *                              "why": text}
+ *
+ * The answers of the programs of a central server are an array, in the
+ * order of the Common Names, of objects:
+ *
+ *     "cn"                    the Common Name of the program's certificate
+ *     "connection"            the number of its connection, from 1, as in
+ *                             the status; null if it is not connected
+ *     "trouble"               true if it did not answer, or one of its KMSs
+ *                             could not be asked or answers "no" for a recipe
+ *     "outcome"               an object: its "state", and what goes with it
+ *
+ * The "state" of an outcome:
+ *
+ *     "checked"               "connections" is an array, one for each
+ *                             connection the program registered: a report
+ *                             with its "name", or {"name": text,
+ *                             "error": why that KMS could not be asked}
+ *     "no connections"        the program registered none
+ *     "invalid"               the program cannot read the policy: "why"
+ *     "unsupported"           the program does not know how to check
+ *     "not connected"         the program does not listen now
+ *     "no answer"             it did not answer in time
+ *     "failed"                it refused, or its answer cannot be read: "why"
+ */
+
+/**
+ * Whether the KMS of `connection` can make the key of each recipe of
+ * `policy`: `json` receives a report (above). It connects, asks and closes
+ * the connection. Fails with the KMIP_STATUS_* of the connection or of the
+ * Query.
+ */
+kmip_status kmip_agility_policy_check(
+    const kmip_agility_policy *policy,
+    const kmip_agility_connection *connection,
+    char **json,
+    kmip_agility_error **error);
+
+/**
+ * Lets a central server check the KMS of `connection` (copied now), under
+ * `name`: the store opens the connection for each check, on a thread of
+ * its own, and the server is told `name`, what the KMS says it is and what
+ * it can do. The same name again replaces it. Only a store of
+ * kmip_agility_source_central is ever asked; one that registers none
+ * answers that it has none.
+ */
+kmip_status kmip_agility_store_check_with(
+    const kmip_agility_store *store,
+    const char *name,
+    const kmip_agility_connection *connection,
+    kmip_agility_error **error);
+
+/* ---- the changes of a store ---- */
+
 /** A new version was read, checked whole and put in force. */
 #define KMIP_AGILITY_CHANGE_APPLIED 1u
 /** A new version is invalid, or below the floor: the previous one stays. */
@@ -982,6 +1063,39 @@ kmip_status kmip_agility_central_refresh(
  */
 kmip_status kmip_agility_central_status(
     const kmip_agility_central *central,
+    char **json,
+    kmip_agility_error **error);
+
+/**
+ * Asks the programs that listen, and whose Common Name matches `cn` (where
+ * `*` stands for any text), whether the KMSs they registered
+ * (kmip_agility_store_check_with) can make the keys of `policy`: the text of
+ * a policy, which need not be published nor signed. It waits for the
+ * answers at most `wait_ms` milliseconds, an hour at most; 0 does not wait.
+ * `json` receives the answers (above, "what a KMS can do"). Fails with
+ * KMIP_AGILITY_STATUS_INVALID_POLICY, and where, if the policy is not valid.
+ */
+kmip_status kmip_agility_central_check(
+    const kmip_agility_central *central,
+    const char *policy,
+    const char *cn,
+    uint64_t wait_ms,
+    char **json,
+    kmip_agility_error **error);
+
+/**
+ * Has the central server that runs, in this process or another, with the
+ * state folder `state_folder` do what kmip_agility_central_check does, as
+ * the command `kmipkit-agility-server check`: the question is left in that
+ * folder, where the caller must be able to write. Fails with
+ * KMIP_AGILITY_STATUS_FAILED, and why, if the policy is not valid or no
+ * server answers.
+ */
+kmip_status kmip_agility_check_with_server(
+    const char *state_folder,
+    const char *policy,
+    const char *cn,
+    uint64_t wait_ms,
     char **json,
     kmip_agility_error **error);
 

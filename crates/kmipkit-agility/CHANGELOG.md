@@ -21,7 +21,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   the programs that listen about the KMSs they registered with
   `Store::check_with`; and `kmipkit-agility-server check`, or
   `check_with_server`, asks a server that runs, through its state folder.
-  Example `policy_check`.
+  `KmsReport::to_json` and `CheckAnswer::to_json` give what the C library
+  gives. Example `policy_check`.
 - `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
   with the mark, to send it another way (a batch, a pool, another
   language's library).

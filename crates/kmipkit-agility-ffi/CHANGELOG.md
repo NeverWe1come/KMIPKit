@@ -12,6 +12,13 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published (decision 0038): `kmip_agility_policy_check` checks the KMS of a
+  `kmip_agility_connection`; `kmip_agility_central_check` asks the programs
+  that listen about the KMSs they registered with
+  `kmip_agility_store_check_with`, and `kmip_agility_check_with_server` asks
+  a server that runs, through its state folder. The answers are JSON, its
+  format in the header. The example `policy_check.c`.
 - `kmip_agility_policy_clone`: a copy of a policy, to keep one that is lent
   (`kmip_agility_stored_policy`) longer than its list. Like every function,
   it lets no panic through.

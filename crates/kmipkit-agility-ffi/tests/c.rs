@@ -320,13 +320,11 @@ fn the_example_of_a_store_runs() {
     assert!(made(lines[5]), "{printed}");
 }
 
-/// `examples/central.c`: a central server and a store of the same program,
-/// a key by recipe, a new version pushed and in force. Without the leak
-/// checker: the server does not wait for the threads of its connections,
-/// which may still hold what they read when the example ends.
-#[test]
-fn the_example_of_a_central_server_runs() {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-example-central-folder");
+/// The folder of a central server for the example `name`: the sample
+/// policy, given to every program.
+fn central_folder(name: &str) -> PathBuf {
+    let folder =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-example-{name}-folder"));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -340,7 +338,38 @@ fn the_example_of_a_central_server_runs() {
         "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
     )
     .unwrap();
-    let printed = run_example_with("central", &[&folder], false);
+    folder
+}
+
+/// `examples/policy_check.c`: the program's own KMS, then the central server
+/// asking about two connections. The fake server does not say what it is:
+/// no recipe is a *yes*.
+#[test]
+fn the_example_of_a_check_runs() {
+    let folder = central_folder("policy_check");
+    let printed = run_example_with("policy_check", &[&folder], false);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 3, "{printed}");
+    assert!(
+        lines[0].starts_with("this program's KMS: {")
+            && lines[0].contains(r#""can":"no""#)
+            && lines[0].contains(r#""can":"unknown""#),
+        "{printed}"
+    );
+    assert!(
+        lines[1].contains(r#""name":"main""#) && lines[1].contains(r#""name":"backup""#),
+        "{printed}"
+    );
+    assert_eq!(lines[2], "trouble: yes");
+}
+
+/// `examples/central.c`: a central server and a store of the same program,
+/// a key by recipe, a new version pushed and in force. Without the leak
+/// checker: the server does not wait for the threads of its connections,
+/// which may still hold what they read when the example ends.
+#[test]
+fn the_example_of_a_central_server_runs() {
+    let printed = run_example_with("central", &[&central_folder("central")], false);
     let lines: Vec<&str> = printed.lines().collect();
     assert!(
         lines[0].starts_with("the central server listens on 127.0.0.1:"),
@@ -457,11 +486,21 @@ fn the_store() {
 }
 
 /// The central server from C (`tests/c/central.c`), with a store of the
-/// same program connected to it.
+/// same program connected to it, and a KMS that says it is a product the
+/// verification measured.
 #[test]
 fn the_central_server() {
+    use kmipkit::protocol::operations::ServerInformation;
+
     let library = library_dir();
     let certificates = Certificates::new();
+    let kms = servers::serve(&certificates, 0);
+    kms.state.lock().unwrap().server_information = Some(ServerInformation {
+        server_name: Some("Cosmian KMS".into()),
+        server_version: Some("5.30.0".into()),
+        ..ServerInformation::default()
+    });
+    kms.state.lock().unwrap().vendor_identification = Some("cosmian".into());
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-central");
     let folder = directory.join("policies");
     let _ = fs::remove_dir_all(&folder);
@@ -480,6 +519,7 @@ fn the_central_server() {
     );
     let output = Command::new(&program)
         .env("KMIP_TEST_FOLDER", &folder)
+        .env("KMIP_TEST_PORT", kms.port.to_string())
         .env(
             "KMIP_TEST_CA",
             write("ca.pem", certificates.authority.certificate_pem()),

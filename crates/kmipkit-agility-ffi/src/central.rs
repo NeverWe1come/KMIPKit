@@ -8,7 +8,7 @@ use std::ptr;
 use std::time::Duration;
 
 use kmipkit::transport::listener::ListenerConfig;
-use kmipkit_agility::{CentralServer, SigningKey};
+use kmipkit_agility::{CentralServer, CheckAnswer, SigningKey};
 
 use crate::store::optional;
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
     kmip_agility_trusted_key, kmip_status, required, sized, str_at, text, trusted,
 };
 
-/// What `kmip_agility_validate`, `_deprecate` and `_restore` could not do.
+/// What `_deprecate`, `_restore` and `_check_with_server` could not do.
 const FAILED: kmip_status = 124;
 
 /// A list of texts (`kmip_agility_strings`).
@@ -174,6 +174,43 @@ pub unsafe extern "C" fn kmip_agility_restore(
             error,
         )
     }
+}
+
+/// `answers` as a JSON array in `json`, checked not null by the caller of
+/// this function.
+fn give_answers(answers: &[CheckAnswer], json: *mut *mut c_char) {
+    let answers: Vec<String> = answers.iter().map(CheckAnswer::to_json).collect();
+    // SAFETY: not null, as said above.
+    unsafe { *json = text(format!("[{}]", answers.join(","))).into_raw() };
+}
+
+/// Has the central server that runs with the state folder `state_folder`
+/// check `policy` with the programs `cn`: `json` receives their answers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_check_with_server(
+    state_folder: *const c_char,
+    policy: *const c_char,
+    cn: *const c_char,
+    wait_ms: u64,
+    json: *mut *mut c_char,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        required(json, "json")?;
+        // SAFETY: the header's contract for each text.
+        let (state, policy, cn) = unsafe {
+            (
+                str_at(state_folder, "state_folder")?,
+                str_at(policy, "policy")?,
+                str_at(cn, "cn")?,
+            )
+        };
+        let wait = Duration::from_millis(wait_ms);
+        let answers = kmipkit_agility::check_with_server(state, policy, cn, wait)
+            .map_err(|why| Failure::new(FAILED, why))?;
+        give_answers(&answers, json);
+        Ok(())
+    })
 }
 
 // ---- the server ----
@@ -354,6 +391,33 @@ pub unsafe extern "C" fn kmip_agility_central_status(
         let status = unsafe { central_at(central) }?.server.status().to_json();
         // SAFETY: checked not null.
         unsafe { *json = text(status).into_raw() };
+        Ok(())
+    })
+}
+
+/// Asks the programs `cn` that listen whether their KMSs can make the keys
+/// of `policy`: `json` receives their answers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_central_check(
+    central: *const kmip_agility_central,
+    policy: *const c_char,
+    cn: *const c_char,
+    wait_ms: u64,
+    json: *mut *mut c_char,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        required(json, "json")?;
+        // SAFETY: the header's contract for each argument.
+        let (central, policy, cn) = unsafe {
+            (
+                central_at(central)?,
+                str_at(policy, "policy")?,
+                str_at(cn, "cn")?,
+            )
+        };
+        let wait = Duration::from_millis(wait_ms);
+        give_answers(&central.server.check(policy, cn, wait)?, json);
         Ok(())
     })
 }

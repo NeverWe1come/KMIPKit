@@ -75,8 +75,21 @@ impl CheckAnswer {
         }
     }
 
-    fn to_json(&self) -> Json {
-        json!({ "cn": self.cn, "connection": self.connection, "outcome": self.outcome.to_json() })
+    /// As JSON: what the C library gives its callers, with
+    /// [`has_trouble`](CheckAnswer::has_trouble) as `trouble`, and what the
+    /// central server answers the command `check`. Its format is in
+    /// `kmipkit_agility.h`: a key may be added, not changed.
+    pub fn to_json(&self) -> String {
+        self.to_value().to_string()
+    }
+
+    fn to_value(&self) -> Json {
+        json!({
+            "cn": self.cn,
+            "connection": self.connection,
+            "outcome": self.outcome.to_json(),
+            "trouble": self.has_trouble(),
+        })
     }
 
     fn from_json(value: &Json) -> Option<CheckAnswer> {
@@ -503,7 +516,7 @@ pub(super) fn take(state: &Arc<State>, seen: &mut HashSet<PathBuf>) {
             .spawn(move || {
                 let answers = match state.check_programs(&policy, &cn, wait) {
                     Ok(answers) => {
-                        json!({ "answers": answers.iter().map(CheckAnswer::to_json).collect::<Vec<_>>() })
+                        json!({ "answers": answers.iter().map(CheckAnswer::to_value).collect::<Vec<_>>() })
                     }
                     Err(error) => json!({ "invalid": error.to_string() }),
                 };
@@ -566,5 +579,57 @@ mod tests {
         };
         assert!(answer(CheckOutcome::Checked(vec![unreachable])).has_trouble());
         assert!(!answer(CheckOutcome::NoConnections).has_trouble());
+    }
+
+    /// The format `kmipkit_agility.h` promises, and the bindings read.
+    #[test]
+    fn the_json_of_an_answer() {
+        let report = check::KmsReport {
+            vendor_identification: Some("cosmian".into()),
+            server_name: None,
+            product_name: None,
+            server_version: Some("5.30.0".into()),
+            version: Version::V2_1,
+            measured: Some(check::MeasuredOn {
+                product: "Cosmian KMS".into(),
+                version: "5.30.0".into(),
+            }),
+            recipes: vec![check::RecipeCheck {
+                recipe: "dek".into(),
+                can: Capability::No,
+                why: "because".into(),
+            }],
+        };
+        let mut expected = json!({
+            "vendor": "cosmian", "server": null, "product": null, "server_version": "5.30.0",
+            "kmip": "2.1", "measured": {"product": "Cosmian KMS", "version": "5.30.0"},
+            "recipes": [{"recipe": "dek", "can": "no", "why": "because"}],
+        });
+        let read = |text: String| serde_json::from_str::<Json>(&text).unwrap();
+        assert_eq!(read(report.to_json()), expected);
+
+        let checked = |name: &str, result| KmsCheck {
+            name: name.into(),
+            result,
+        };
+        let answer = CheckAnswer {
+            cn: "pay-01".into(),
+            connection: Some(2),
+            outcome: CheckOutcome::Checked(vec![
+                checked("main", Ok(report)),
+                checked("backup", Err("refused".into())),
+            ]),
+        };
+        expected["name"] = "main".into();
+        let value = read(answer.to_json());
+        let connections = json!([expected, {"name": "backup", "error": "refused"}]);
+        assert_eq!(
+            value,
+            json!({
+                "cn": "pay-01", "connection": 2, "trouble": true,
+                "outcome": {"state": "checked", "connections": connections},
+            })
+        );
+        assert_eq!(CheckAnswer::from_json(&value), Some(answer));
     }
 }

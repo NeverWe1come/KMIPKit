@@ -17,7 +17,7 @@ CC ?= cc
 CFLAGS ?= -O1 -g
 WARNINGS = -std=c11 -Wall -Wextra -Wpedantic -Wsign-conversion -Werror
 
-EXAMPLES = policy store central
+EXAMPLES = policy store central policy_check
 
 all: $(EXAMPLES)
 

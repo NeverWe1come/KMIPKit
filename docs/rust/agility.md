@@ -1376,11 +1376,11 @@ sent to the KMS, and the policy is not applied.
 | Item | What it is |
 |---|---|
 | `policy.check(&mut client)` | Checks the server of `client`. Returns a `KmsReport`, or the `Error` of the *Query*. |
-| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`), the `version` of KMIP, `measured` (`MeasuredOn`: the `product` and the `version` whose verification it was compared with, or `None`) and `recipes`, in the policy's order. |
+| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`), the `version` of KMIP, `measured` (`MeasuredOn`: the `product` and the `version` whose verification it was compared with, or `None`) and `recipes`, in the policy's order. `to_json()`: the JSON [the C library gives](../c/agility.md#whether-a-kms-can-make-the-keys). |
 | `RecipeCheck` | `recipe` (its name), `can` (`Capability::Yes`, `No` or `Unknown`) and `why`. |
 | `store.check_with(name, connect)` | Lets a central server check the KMS that `connect` opens a connection to, under `name`. The same name again replaces it. `connect` is called for each check, on a thread of the store's: one that never returns leaves every later check without an answer, so give it a timeout (the client has one). |
 | `server.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. Fails with a `PolicyError`, with the line and the column, if the policy is not valid. |
-| `CheckAnswer` | `cn`, `connection` (its number in `server.clients()`) and `outcome`. `has_trouble()`: it did not answer, or a recipe is *no*. Its `Display` is what the command `check` shows. |
+| `CheckAnswer` | `cn`, `connection` (its number in `server.clients()`) and `outcome`. `has_trouble()`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. `to_json()`: the JSON [the C library gives](../c/agility.md#whether-a-kms-can-make-the-keys). Its `Display` is what the command `check` shows. |
 | `CheckOutcome` | `Checked(Vec<KmsCheck>)` (each connection registered: its `name`, and its `result`, a report or why there is none), `NoConnections`, `Invalid(why)`, `Unsupported`, `NotConnected`, `NoAnswer` or `Failed(why)`. |
 | `kmipkit_agility::check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. Fails with a text: the policy is not valid, or no server answered. |
 

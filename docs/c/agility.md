@@ -15,8 +15,8 @@ The two functions that join them, `kmip_agility_hook` and
 `kmipkit_agility.h`, written with the functions of `kmipkit.h`.
 
 It has what a program uses of the Rust crate: policies, signatures, the
-guard, keys by recipe, the store, and the central server with its
-commands. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
+guard, keys by recipe, the store, the central server with its commands,
+and whether a KMS can make the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
 
@@ -388,6 +388,130 @@ CENTRAL_CERT=server.pem CENTRAL_KEY=server.key crates/kmipkit-agility-ffi/exampl
 `CENTRAL_CERT` and `CENTRAL_KEY` are the server's certificate for
 `localhost` and its key, signed by the authority of `KMIP_CA`, which also
 signed the program's certificate (`KMIP_CERT`).
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_policy_check(policy, &connection, &json, &error)` | Checks the KMS of a `kmip_agility_connection`: `json` is a report. It opens a connection of its own, as the store does: this library cannot use the core's `kmip_client`. Fails with the `KMIP_STATUS_*` of the connection or of the *Query*. |
+| `kmip_agility_store_check_with(store, name, &connection, &error)` | Lets a central server check the KMS of `connection` (copied), under `name`. The same name again replaces it. The store connects for each check, on a thread of its own. A program that registers none answers that it has none. |
+| `kmip_agility_central_check(central, policy, cn, wait_ms, &json, &error)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait_ms` (an hour at most; 0 does not wait): `json` is an array of answers, one for each, and one for each program it knows that is not connected. `policy` is a text; if it is not valid, `KMIP_AGILITY_STATUS_INVALID_POLICY`. |
+| `kmip_agility_check_with_server(state_folder, policy, cn, wait_ms, &json, &error)` | Has the server that runs with that state folder do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `KMIP_AGILITY_STATUS_FAILED`, and why, if the policy is not valid or no server answers. |
+
+Free `json` with `kmip_agility_string_free`. A report:
+
+```json
+{
+  "vendor": "cosmian",
+  "server": "Cosmian KMS",
+  "product": null,
+  "server_version": "5.30.0",
+  "kmip": "2.1",
+  "measured": {"product": "Cosmian KMS", "version": "5.30.0"},
+  "recipes": [
+    {"recipe": "next-dek", "can": "yes", "why": "verified on Cosmian KMS 5.30.0 over KMIP 2.1"}
+  ]
+}
+```
+
+| Key | What it is |
+|---|---|
+| `vendor`, `server`, `product`, `server_version` | What the server says it is; `null` for what it does not say |
+| `kmip` | The version of KMIP of the connection |
+| `measured` | The product and the version whose verification it was compared with, or `null` |
+| `recipes` | Each recipe, in the policy's order: `can` is `yes`, `no` or `unknown` |
+
+The answers of the programs:
+
+```json
+[
+  {
+    "cn": "pay-01",
+    "connection": 2,
+    "trouble": true,
+    "outcome": {
+      "state": "checked",
+      "connections": [{"name": "main", "error": "why it could not be asked"}]
+    }
+  },
+  {"cn": "pay-07", "connection": null, "trouble": true, "outcome": {"state": "not connected"}}
+]
+```
+
+| Key | What it is |
+|---|---|
+| `cn`, `connection` | The program's Common Name, and the number of its connection in the server's status; `null` if it is not connected |
+| `trouble` | `true` if it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe |
+| `outcome.state` | `checked`, `no connections` (it registered none), `invalid` (it cannot read the policy), `unsupported` (it does not know how to check), `not connected`, `no answer` (not in time) or `failed` |
+| `outcome.connections` | With `checked`: for each KMS, its `name` and the keys of a report, or its `name` and the `error` |
+| `outcome.why` | With `invalid` and `failed` |
+
+The keys come in any order. A later version may add a key, or a value of
+`can` or `state`: ignore a key you do not know, and take such a value as
+not known.
+
+The example checks its own KMS, and then has a central server ask
+([`policy_check.c`](../../crates/kmipkit-agility-ffi/examples/policy_check.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_check.c#alone -->
+```c
+kmip_agility_policy *policy = NULL;
+char *report = NULL;
+const kmip_agility_connection kms = connection_to(NULL, 0);
+kmip_status status = kmip_agility_policy_from_yaml(NEXT, &policy, problem);
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_policy_check(policy, &kms, &report, problem);
+}
+if (status == KMIP_STATUS_OK) {
+    printf("this program's KMS: %s\n", report);
+}
+kmip_agility_string_free(report);
+kmip_agility_policy_free(policy);
+```
+
+and the server:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_check.c#ask -->
+```c
+/* The program says which of its KMSs may be checked: here two names for
+ * one KMS. */
+const kmip_agility_connection kms = connection_to(NULL, 0);
+const char *names[] = {"main", "backup"};
+for (size_t index = 0; index < 2 && status == KMIP_STATUS_OK; index++) {
+    status = kmip_agility_store_check_with(*store, names[index], &kms, problem);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_guard(*store, KMIP_AGILITY_MODE_ENFORCE, guard, problem);
+}
+/* The server asks every program, for 30 seconds at most. Just started,
+ * the program may not listen yet: asked again, for 10 seconds. */
+char *answers = NULL;
+for (int tries = 0; tries < 100 && status == KMIP_STATUS_OK; tries++) {
+    kmip_agility_string_free(answers);
+    answers = NULL;
+    status = kmip_agility_central_check(central, NEXT, "*", 30000, &answers, problem);
+    if (answers != NULL && strstr(answers, "\"checked\"") != NULL) {
+        break;
+    }
+    const struct timespec pause = {0, 100000000L};
+    nanosleep(&pause, NULL);
+}
+if (status == KMIP_STATUS_OK && strstr(answers, "\"checked\"") == NULL) {
+    status = KMIP_STATUS_TIMEOUT;
+}
+if (status == KMIP_STATUS_OK) {
+    printf("the programs' KMSs: %s\n", answers);
+    printf("trouble: %s\n", strstr(answers, "\"trouble\":true") != NULL ? "yes" : "no");
+}
+kmip_agility_string_free(answers);
+```
+
+It takes the folder and the variables of `central.c`.
 
 ## A key in a batch, or through a pool
 

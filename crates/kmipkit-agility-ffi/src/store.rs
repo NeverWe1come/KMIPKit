@@ -535,6 +535,51 @@ pub unsafe extern "C" fn kmip_agility_stored_free(stored: *mut kmip_agility_stor
     })
 }
 
+// ---- what a KMS can do ----
+
+/// Whether the KMS of `connection` can make the keys of the recipes of
+/// `policy`: `json` receives the report, for the caller to free with
+/// `kmip_agility_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_policy_check(
+    policy: *const kmip_agility_policy,
+    connection: *const kmip_agility_connection,
+    json: *mut *mut c_char,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        required(json, "json")?;
+        // SAFETY: the header's contract for each argument.
+        let (policy, connect) = unsafe { (policy_at(policy)?, connector(connection)?) };
+        let report = policy.check(&mut connect()?)?.to_json();
+        // SAFETY: checked not null.
+        unsafe { *json = text(report).into_raw() };
+        Ok(())
+    })
+}
+
+/// Lets a central server check the KMS of `connection`, under `name`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_agility_store_check_with(
+    store: *const kmip_agility_store,
+    name: *const c_char,
+    connection: *const kmip_agility_connection,
+    error: *mut *mut kmip_agility_error,
+) -> kmip_status {
+    call(error, || {
+        // SAFETY: the header's contract for each argument.
+        let (store, name, connect) = unsafe {
+            (
+                store_at(store)?,
+                str_at(name, "name")?,
+                connector(connection)?,
+            )
+        };
+        store.check_with(name, connect);
+        Ok(())
+    })
+}
+
 // ---- changes ----
 
 /// What happened to a policy of a store (`kmip_agility_change`).

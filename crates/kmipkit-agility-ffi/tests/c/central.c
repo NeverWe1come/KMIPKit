@@ -2,12 +2,13 @@
  * The central server of kmipkit-agility used from C, and a store of the
  * same program connected to it: the folder checked, the server started,
  * the policy given to the client "client" (the Common Name of the test
- * certificate), deprecated and restored. tests/c.rs runs it with the
- * sanitizers.
+ * certificate), deprecated and restored; and what the KMSs of the program
+ * can do. tests/c.rs runs it with the sanitizers.
  *
  * The environment: KMIP_TEST_FOLDER (an empty folder of the program's),
  * KMIP_TEST_CA, KMIP_TEST_CERT, KMIP_TEST_KEY (the client's),
- * KMIP_TEST_SERVER_CERT, KMIP_TEST_SERVER_KEY.
+ * KMIP_TEST_SERVER_CERT, KMIP_TEST_SERVER_KEY, and KMIP_TEST_PORT, the port
+ * of a KMS that says it is Cosmian KMS 5.30.0.
  */
 
 /* nanosleep */
@@ -93,6 +94,110 @@ static int refreshed(const kmip_agility_central *central, const char *name)
     return one;
 }
 
+static const char *ASKED =
+    "format: 1\nname: asked\nrecipes:\n"
+    "  dek:\n    object_type: Symmetric Key\n"
+    "    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}\n"
+    "  odd:\n    object_type: Symmetric Key\n"
+    "    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 200}\n"
+    "  signing:\n    object_type: Key Pair\n"
+    "    attributes: {Cryptographic Algorithm: ML-DSA-65}\n";
+
+/* Whether `json` has `text`; then frees `json`. */
+static int had(char *json, const char *const *texts, size_t count)
+{
+    int all = json != NULL;
+    for (size_t index = 0; all && index < count; index++) {
+        if (strstr(json, texts[index]) == NULL) {
+            fprintf(stderr, "%s is not in %s\n", texts[index], json);
+            all = 0;
+        }
+    }
+    kmip_agility_string_free(json);
+    return all;
+}
+
+/* What the KMS of the test can do, and one that is not there: asked by the
+ * program, by the central server, and through its state folder. */
+static void what_the_kmss_can_do(const kmip_agility_central *central,
+                                 const kmip_agility_store *store,
+                                 kmip_agility_connection connection)
+{
+    static const char *const report[] = {
+        "\"can\":\"yes\"", "\"can\":\"no\"", "\"can\":\"unknown\"",
+        "\"server\":\"Cosmian KMS\"", "\"kmip\":\"2.1\"", "\"product\":null",
+        "\"measured\":{\"product\":\"Cosmian KMS\",\"version\":\"5.30.0\"}",
+    };
+    static const char *const none[] = {"\"state\":\"no connections\"", "\"trouble\":false"};
+    static const char *const both[] = {
+        "\"cn\":\"client\"", "\"state\":\"checked\"", "\"trouble\":true",
+        "\"name\":\"main\"", "\"name\":\"gone\"", "\"error\":\"", "\"can\":\"yes\"",
+    };
+    char state[4096];
+    snprintf(state, sizeof state, "%s/.state", getenv("KMIP_TEST_FOLDER"));
+    connection.port = (uint16_t)strtoul(getenv("KMIP_TEST_PORT"), NULL, 10);
+    kmip_agility_connection gone = connection;
+    gone.port = 1; /* nothing listens there */
+
+    kmip_agility_policy *policy = NULL;
+    char *json = NULL;
+    kmip_agility_error *error = NULL;
+    CHECK(kmip_agility_policy_from_yaml(ASKED, &policy, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_policy_check(policy, &connection, &json, NULL) == KMIP_STATUS_OK);
+    CHECK(had(json, report, sizeof report / sizeof *report));
+    json = NULL;
+    CHECK(kmip_agility_policy_check(policy, &gone, &json, &error) == KMIP_STATUS_CONNECTION);
+    CHECK(json == NULL && error != NULL);
+    kmip_agility_error_free(error);
+    error = NULL;
+    CHECK(kmip_agility_policy_check(NULL, &connection, &json, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_policy_check(policy, &connection, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_policy_free(policy);
+
+    /* The program listens a moment after its first guard is made. */
+    for (int tries = 0; tries < 100; tries++) {
+        CHECK(kmip_agility_central_check(central, ASKED, "client", 10000, &json, NULL)
+              == KMIP_STATUS_OK);
+        if (json == NULL || strstr(json, "\"not connected\"") == NULL) {
+            break;
+        }
+        kmip_agility_string_free(json);
+        json = NULL;
+        pause_ms(100);
+    }
+    CHECK(had(json, none, sizeof none / sizeof *none));
+
+    CHECK(kmip_agility_store_check_with(store, "main", &connection, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_store_check_with(store, "gone", &gone, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_store_check_with(store, NULL, &gone, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_store_check_with(store, "x", NULL, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    json = NULL;
+    CHECK(kmip_agility_central_check(central, ASKED, "cli*", 10000, &json, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(had(json, both, sizeof both / sizeof *both));
+    json = NULL;
+    CHECK(kmip_agility_check_with_server(state, ASKED, "*", 10000, &json, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(had(json, both, sizeof both / sizeof *both));
+
+    /* Nobody has that name; and a policy that is not one. */
+    json = NULL;
+    CHECK(kmip_agility_central_check(central, ASKED, "nobody", 0, &json, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(json != NULL && strcmp(json, "[]") == 0);
+    kmip_agility_string_free(json);
+    json = NULL;
+    CHECK(kmip_agility_central_check(central, "format: 2\n", "*", 0, &json, &error)
+          == KMIP_AGILITY_STATUS_INVALID_POLICY);
+    CHECK(kmip_agility_error_line(error) == 1);
+    kmip_agility_error_free(error);
+    CHECK(kmip_agility_check_with_server(state, "format: 2\n", "*", 2000, &json, NULL)
+          == KMIP_AGILITY_STATUS_FAILED);
+    CHECK(json == NULL);
+}
+
 int main(void)
 {
     const char *folder = getenv("KMIP_TEST_FOLDER");
@@ -165,6 +270,8 @@ int main(void)
     CHECK(kmip_agility_central_status(central, &json, NULL) == KMIP_STATUS_OK);
     CHECK(json != NULL && strstr(json, "\"payments\"") != NULL && strstr(json, "client") != NULL);
     kmip_agility_string_free(json);
+
+    what_the_kmss_can_do(central, store, connection);
 
     kmip_agility_guard_free(guard);
     kmip_agility_store_free(store);
