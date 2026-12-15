@@ -266,6 +266,10 @@ What it does not see:
 - The kind of key, its algorithm and its length are compared, and nothing
   else: not the recipe's other attributes, nor the policy's rules.
 - The version verified may not be the server's. The report says both.
+- A *yes* may need the server's [profile](profiles.md): some keys were made
+  only with it (🔧 in the tables of [its page](interop/README.md)). On
+  Cosmian KMS over JSON, a connection without the profile may be refused a
+  key the check says *yes* to.
 - An elliptic curve pair is *unknown*, unless the algorithm says the curve
   (Ed25519): a recipe cannot name a curve.
 - Of the servers verified, only Cosmian KMS says what it is in a *Query*.

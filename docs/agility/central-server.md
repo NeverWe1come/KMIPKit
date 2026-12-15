@@ -149,11 +149,11 @@ A program is shown even if it has nothing to say:
 | It shows | Why | Fails the command |
 |---|---|---|
 | its KMSs, each apart | The program registered them (`store.check_with(name, connect)`) and checked them | if a recipe is *no* |
-| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query* | yes |
+| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query*; or its report is of a later version of the library. Only the kind of failure is told (the settings, the connection, TLS, a timeout...): the whole error is in the log of the program | yes |
 | `registers no KMS to check` | The program registered none | no |
 | `does not know how to check` | An older version of the library, or another program | yes |
 | `cannot read the policy: ...` | The program's version of the library does not accept it | yes |
-| `could not answer: ...` | It refused the question, or its answer cannot be read | yes |
+| `could not answer: ...` | It refused the question, or its answer cannot be read. Or it was not asked: it still listens, but `clients.yaml` gives it no line any more, and it is sent no policy, the one under check neither | yes |
 | `no answer` | It did not answer within `--wait`. A KMS that does not respond takes as long as its client waits (30 seconds by default): give it more | yes |
 | `not connected` | The server knows the program, from a connection it had since it started or from a name without `*` in `clients.yaml`, and it does not listen now | yes |
 
@@ -162,7 +162,7 @@ How it travels:
 | Step | How |
 |---|---|
 | The command asks the server | A file in `checks/`, in the state folder: the server takes no orders over the network. The answers come back in another, and both are removed |
-| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit-agility`: one Text String (*Attribute Value*) of JSON, `{"check": <number>, "policy": <text>}` |
+| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit_agility`: one Text String (*Attribute Value*) of JSON, `{"check": <number>, "policy": <text>}` |
 | The program checks | On a thread of its own, one check at a time, each KMS with a *Query* |
 | It answers | In a *Message Extension* too: `{"state": "pending"}` until it ends, and the server asks again, 100 milliseconds later and up to a second; then `checked`, with a report for each KMS, `no connections`, or `invalid` and why |
 
@@ -304,7 +304,9 @@ opened by the program, so that firewalls and NAT are no obstacle.
   one of the KMS. A program can answer as it likes, and its answers are
   kept under its certificate's subject.
 - **A check tells the server what KMSs a program uses**: the name it gave
-  each, the product and the version. Only those it registered with
+  each, the product and the version, or the kind of failure if it could
+  not be asked: never the text of the error, which may have paths and
+  addresses of the program. Only those it registered with
   `check_with`, and a program that registers none tells nothing. Whoever
   can write in the state folder can ask. A program's answer is not
   trusted: at most 1 MiB of it is read, and it is shown with its control

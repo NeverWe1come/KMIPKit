@@ -21,6 +21,7 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::s2c::{Handler, Refusal};
 use kmipkit::spec::Operation;
+use kmipkit::transport::tls::TlsConfig;
 use kmipkit::transport::{self, Transport};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
@@ -257,7 +258,10 @@ fn each_kms_of_a_program_is_reported_apart_and_nothing_is_applied() {
     let (known, unknown) = (cosmian("5.30.0"), Shared::new(&Version::ALL));
     store.check_with("main", || panic!("replaced: never called"));
     store.check_with("backup", connect(&unknown));
-    store.check_with("gone", || Err(Error::Refused("no such host".into())));
+    store.check_with("gone", || {
+        let missing = TlsConfig::new().ca_file("/home/secret/ca.pem");
+        Client::builder("localhost").tls(missing).connect()
+    });
     store.check_with("broken", || panic!("a connection that panics"));
     store.check_with("main", connect(&known));
     let guard = listening(&server, &store);
@@ -277,12 +281,10 @@ fn each_kms_of_a_program_is_reported_apart_and_nothing_is_applied() {
     assert_eq!(*main, here.check(&mut connect(&known)().unwrap()).unwrap());
     let backup = checks[1].result.as_ref().unwrap();
     assert_eq!(found(backup, "aes").0, Capability::Unknown);
-    assert!(
-        checks[2]
-            .result
-            .as_ref()
-            .unwrap_err()
-            .contains("no such host")
+    // Why, and nothing of the program: not the path of its file.
+    assert_eq!(
+        checks[2].result.as_ref().unwrap_err(),
+        "the connection's settings are not valid"
     );
     assert!(checks[3].result.as_ref().unwrap_err().contains("panicked"));
     for said in [
@@ -353,6 +355,35 @@ fn a_slow_check_does_not_delay_a_policy() {
         assert!(matches!(only(next), CheckOutcome::Checked(_)));
     });
     assert_eq!(starts.try_iter().count(), 1, "the first, and the last");
+}
+
+#[test]
+fn a_program_whose_line_is_gone_is_not_asked() {
+    let certificates = Certificates::new();
+    let folder = folder("line-gone");
+    let server = server(&certificates, &folder);
+    let store = store(&certificates, &server).build();
+    let (called, calls) = mpsc::channel();
+    let kms = connect(&cosmian("5.30.0"));
+    store.check_with("main", move || {
+        called.send(()).unwrap();
+        kms()
+    });
+    let _guard = listening(&server, &store);
+    write(
+        &folder,
+        "clients",
+        "format: 1\nclients:\n  - cn: other\n    policies: [payments]\n",
+    );
+    server.refresh();
+    let answers = server.check(RECIPES, "client", LONG).unwrap();
+    assert!(answers[0].connection.is_some());
+    assert!(answers[0].has_trouble());
+    let CheckOutcome::Failed(why) = only(answers) else {
+        panic!("asked")
+    };
+    assert!(why.contains("no line of clients.yaml"), "{why}");
+    assert!(calls.try_recv().is_err());
 }
 
 #[test]
@@ -467,7 +498,7 @@ impl Handler for Says {
     ) -> Result<Vec<kmipkit::protocol::message::MessageExtension>, Refusal> {
         let mut answer = extensions[0].clone();
         assert!(!answer.criticality_indicator);
-        assert_eq!(answer.vendor_identification, "kmipkit-agility");
+        assert_eq!(answer.vendor_identification, "kmipkit_agility");
         answer.vendor_extension[0].value = kmipkit::ttlv::Value::TextString(self.0.clone());
         Ok(vec![answer])
     }
@@ -479,7 +510,7 @@ fn an_answer_that_is_not_one_is_not_trusted() {
         ("{".to_string(), "not JSON"),
         ("[]".into(), "not an answer"),
         (
-            r#"{"state":"checked","connections":[{"name":"a"}]}"#.into(),
+            r#"{"state":"checked","connections":{}}"#.into(),
             "not an answer",
         ),
         ("[".repeat(100_000), "not JSON"),

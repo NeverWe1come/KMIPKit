@@ -5,7 +5,9 @@
 //!
 //! A row says one key or, when its checks send several requests, all of
 //! them: it is taken as a yes only if every check passed (with the server's
-//! profile or without it), and as a no only if the server refused them all.
+//! profile or without it), and as a no only if the server refused to make the
+//! key in all: the checks read the key back too, and one refused at that
+//! *Get* was made.
 //! Anything else (some passed, another kind of failure, not in that version
 //! of KMIP) is left out: not known.
 
@@ -91,12 +93,29 @@ const PAIRS: [Row; 20] = [
     ("SLH-DSA-SHA2-128s", &[("SlhDsaSha2_128s", 0, "")]),
 ];
 
+/// Whether the checks that `comment` links to, in their list in `page`, say
+/// that what the server refused was making the key, and nothing else.
+fn refused_to_make(page: &str, comment: &str) -> bool {
+    let Some(checks) = comment
+        .strip_prefix("Refused by the server ([checks](#")
+        .and_then(|rest| rest.split_once(')'))
+        .and_then(|(anchor, _)| page.split_once(&format!("<a id=\"{anchor}\"></a>")))
+        .and_then(|(_, rest)| rest.split("\n- <a id=").next())
+    else {
+        return false;
+    };
+    let mut refusals = checks.split("server refuses ").skip(1).peekable();
+    refusals.peek().is_some()
+        && refusals
+            .all(|what| what.starts_with("Create: ") || what.starts_with("Create Key Pair: "))
+}
+
 /// What a cell "Measured" says: made, refused, or neither for sure.
-fn made(cell: &str, comment: &str) -> Option<bool> {
+fn made(page: &str, cell: &str, comment: &str) -> Option<bool> {
     let all = |wrong: [char; 2]| !cell.contains(wrong);
     if cell.starts_with(['✅', '🔧']) && all(['❌', '⚠']) {
         Some(true)
-    } else if cell == "❌" && comment.starts_with("Refused by the server") {
+    } else if cell == "❌" && refused_to_make(page, comment) {
         Some(false)
     } else {
         None
@@ -149,7 +168,7 @@ fn read(
             let cell = header.iter().position(|title| *title == column);
             let Some(made) = cell
                 .and_then(|at| cells.get(at))
-                .and_then(|cell| made(cell, comment))
+                .and_then(|cell| made(page, cell, comment))
             else {
                 continue;
             };
@@ -268,10 +287,21 @@ mod tests {
         | AES-192 | ✅ | N/A | ⚠️ (TTLV/TLS ✅, JSON/HTTPS ❌) | 1/2 |  | |\n\
         | AES-256 | ✅ | ❌ | ❌ | 0/2 |  | Refused by the server ([checks](#a)) |\n\
         | SM4-128 | ✅ | ❌ | ❌ | 0/2 |  | The server: wrong key |\n\
+        | ARIA-256 | ✅ | ❌ | ❌ | 0/2 |  | Refused by the server ([checks](#b)) |\n\
+        | Twofish-256 | ✅ | ❌ | ❌ | 0/2 |  | Refused by the server ([checks](#c)) |\n\
         | Secret Data (Create) | ✅ | ✅ | ✅ | 1/1 |  | |\n\n\
         ## 9. Algorithms: key pairs (Create Key Pair)\n\n\
         | Key pair | Measured 2.0 | Comment |\n| --- | --- | --- |\n\
-        | Ed25519 | ✅ |  |\n";
+        | Ed25519 | ✅ |  |\n\n\
+        - <a id=\"a\"></a>**AES-256**\n\
+        \x20   - *AES*. Sent: Create (AES, 256); Get.\n\
+        \x20       - every configuration: server refuses Create: Invalid Field: no\n\
+        - <a id=\"b\"></a>**ARIA-256**\n\
+        \x20   - *ARIA*. Sent: Create (ARIA, 256); Get.\n\
+        \x20       - every configuration: server refuses Get: Key Value Not Present\n\
+        - <a id=\"c\"></a>**Twofish-256**\n\
+        \x20       - 2.0: server refuses Create: Invalid Field: no\n\
+        \x20       - 2.1: server refuses Get: Key Value Not Present\n";
 
     #[test]
     fn only_what_is_sure_is_a_yes_or_a_no() {

@@ -28,6 +28,7 @@ use kmipkit::protocol::operations::{
     Payload, ProtocolVersion, PutRequest, QueryRequest, QueryResponse, SetEndpointRoleRequest,
     SetEndpointRoleResponse,
 };
+use kmipkit::s2c::default_message_extensions;
 use kmipkit::spec::{
     BatchErrorContinuationOption, EndpointRole, HashingAlgorithm, ObjectType, Operation,
     PutFunction, QueryFunction, ResultReason, ResultStatus,
@@ -1382,7 +1383,8 @@ fn push(
             Err(RecvTimeoutError::Timeout)
                 if checks.front().is_some_and(|asked| asked.wait().is_zero()) =>
             {
-                match checks[0].ask(number, &mut connection, version) {
+                let named = state.assigned(cn).is_some();
+                match checks[0].ask(number, named, &mut connection, version) {
                     Ok(true) => drop(checks.pop_front()),
                     Ok(false) => {}
                     Err(error) => {
@@ -1547,11 +1549,18 @@ fn respond(
                 .batch_error_continuation_option
                 .and_then(|option| option.known())
                 == Some(BatchErrorContinuationOption::Continue);
+            // The server understands no extension: a critical one rejects the
+            // whole message, as in the core's s2c.
+            let rejected = message
+                .batch_items
+                .iter()
+                .find_map(|item| default_message_extensions(&item.message_extensions).err());
             let mut placeholder = None;
             let mut items = Vec::new();
             for item in &message.batch_items {
-                let answered = match assigned {
-                    Some(assigned) => answer(
+                let answered = match (&rejected, assigned) {
+                    (Some(refusal), _) => Err((refusal.reason, refusal.message.clone())),
+                    (None, Some(assigned)) => answer(
                         state,
                         item,
                         version,
@@ -1560,14 +1569,15 @@ fn respond(
                         assigned,
                     ),
                     // Who it is may be asked; nothing else.
-                    None if matches!(
-                        item.operation.known(),
-                        Some(Operation::DiscoverVersions | Operation::Query)
-                    ) =>
+                    (None, None)
+                        if matches!(
+                            item.operation.known(),
+                            Some(Operation::DiscoverVersions | Operation::Query)
+                        ) =>
                     {
                         answer(state, item, version, &mut handed, &mut placeholder, &[])
                     }
-                    None => {
+                    (None, None) => {
                         denied = true;
                         Err((
                             ResultReason::PermissionDenied,
@@ -1585,7 +1595,7 @@ fn respond(
                 };
                 response.unique_batch_item_id = item.unique_batch_item_id.clone();
                 items.push(response);
-                if failed && !go_on {
+                if failed && !go_on && rejected.is_none() {
                     break;
                 }
             }

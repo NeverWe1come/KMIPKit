@@ -12,7 +12,14 @@ use std::time::{Duration, Instant};
 
 use certificates::Certificates;
 use common::{folder, policy, write};
-use kmipkit::Client;
+use kmipkit::protocol::message::{
+    MessageExtension, RequestBatchItem, RequestMessage, ResponseMessage,
+};
+use kmipkit::protocol::operations::{Payload, QueryRequest};
+use kmipkit::spec::{Operation, ResultReason};
+use kmipkit::transport::Transport;
+use kmipkit::transport::tls::TlsTransport;
+use kmipkit::{Client, Version, ttlv};
 use kmipkit_agility::{Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store};
 use serving::{builder, eventually, store, store_as};
 
@@ -794,4 +801,47 @@ fn a_policy_withdrawn_before_the_store_listens_is_withdrawn() {
     server.refresh();
     go.send(()).unwrap();
     eventually("withdrawn", || (guard.policies().len() == 1).then_some(()));
+}
+
+#[test]
+fn a_critical_extension_of_a_client_rejects_the_whole_message() {
+    let certificates = Certificates::new();
+    let folder = folder("critical");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let mut transport = TlsTransport::connect(
+        "localhost",
+        server.local_addr().port(),
+        &certificates.config(),
+    )
+    .unwrap();
+    let version = Version::V2_1;
+    let mut ask = |critical| {
+        let query = QueryRequest::default().encode(version).unwrap();
+        let mut items = vec![RequestBatchItem::new(Operation::Query, query); 2];
+        for (number, item) in (1u8..).zip(&mut items) {
+            item.unique_batch_item_id = Some(vec![number]);
+        }
+        items[1].message_extensions.push(MessageExtension {
+            vendor_identification: "other".into(),
+            criticality_indicator: critical,
+            vendor_extension: Vec::new(),
+        });
+        let request = RequestMessage::new(version, items).encode().unwrap();
+        let reply = transport
+            .exchange(&ttlv::encode(&request).unwrap())
+            .unwrap();
+        ResponseMessage::decode(&ttlv::decode(&reply).unwrap())
+            .unwrap()
+            .batch_items
+    };
+    let answers = ask(true);
+    assert_eq!(answers.len(), 2);
+    for (number, answer) in (1u8..).zip(&answers) {
+        let reason = Some(ResultReason::UnknownMessageExtension.into());
+        assert_eq!(answer.result_reason, reason);
+        assert_eq!(answer.unique_batch_item_id, Some(vec![number]));
+    }
+    // Not critical: as if it were not there.
+    assert!(ask(false).iter().all(|answer| answer.is_success()));
 }
