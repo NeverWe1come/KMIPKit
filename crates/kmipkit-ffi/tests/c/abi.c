@@ -1588,7 +1588,7 @@ static void test_listener_handshake_timeout(void)
     struct sockaddr_in to = {0};
     to.sin_family = AF_INET;
     to.sin_port = htons(kmip_listener_port(waiting.listener));
-    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    to.sin_addr.s_addr = inet_addr("127.0.0.1");
     double started = seconds_now();
     CHECK(connect(silent, (struct sockaddr *)&to, sizeof to) == 0);
     pthread_join(thread, NULL);
