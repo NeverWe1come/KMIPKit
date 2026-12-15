@@ -67,7 +67,7 @@ as a `str`. The other forms the specification allows are made by `Id`:
 
 An `Id` is a frozen dataclass of `kind` (`IdKind.TEXT`,
 `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX`),
-`text` and `number`. A form the KMIP version of the connection does not
+`text` and `number`; `str()` of it is its text. A form the KMIP version of the connection does not
 have is refused before it is sent
 ([as here](diagnostics.md#checking-and-previewing-a-request)).
 Inside an item built by hand, where the library cannot know the version,

@@ -136,6 +136,27 @@ def test_a_hook_that_changes_what_was_written_or_fails_refuses(servers: Servers)
                 client.create_aes_key(256)
 
 
+def test_a_hook_or_trace_replaced_is_not_kept(servers: Servers) -> None:
+    class Listener:
+        def hook(self, message: Item) -> Verdict:
+            return Send()
+
+        def trace(self, event: kmipkit.Event) -> None: ...
+
+    with Client(options(servers)) as client:
+        listener = Listener()
+        kept = weakref.ref(listener)
+        client.set_request_hook(listener.hook)
+        client.set_trace(listener.trace)
+        del listener
+        client.destroy(client.create_aes_key(256).unique_identifier)
+        assert kept() is not None
+        client.set_request_hook(None)
+        client.set_trace(None)
+        gc.collect()
+        assert kept() is None
+
+
 def test_every_client_of_a_pool_asks_the_hook(servers: Servers) -> None:
     errors: list[BaseException] = []
 

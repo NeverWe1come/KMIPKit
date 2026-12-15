@@ -1141,6 +1141,8 @@ class Client(Operations):
         # past the free of the handle. It is held here, not by the finalizer:
         # a trace that refers to its client does not keep it for ever.
         self._keep_alive = keep_alive
+        self._set_trace_function: object = None
+        self._set_request_hook_function: object = None
         self._finalizer = weakref.finalize(self, self._life.finalize)
 
     @classmethod
@@ -1489,9 +1491,9 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_set_trace(handle, function, None, byref(error))
             check(status, error)
-            # The functions given before are kept too, until the client is
-            # freed: the library may be in one of them.
-            self._keep_alive.append(function)
+            # The one before may go: the client is used one call at a time,
+            # so the library is not in it, and no longer has it.
+            self._set_trace_function = function
 
     def set_request_hook(self, hook: RequestHook | None) -> None:
         """Sets the function asked about every request message from now on
@@ -1503,9 +1505,9 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_set_request_hook(handle, function, None, byref(error))
             check(status, error)
-            # The functions given before are kept too, until the client is
-            # freed: the library may be in one of them.
-            self._keep_alive.append(function)
+            # The one before may go: the client is used one call at a time,
+            # so the library is not in it, and no longer has it.
+            self._set_request_hook_function = function
 
     # ---- Serving ---------------------------------------------------------
 
