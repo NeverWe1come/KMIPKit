@@ -414,6 +414,7 @@ of it is needed to start.
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
 | Measure what a server needs beyond the standard, and write its profile | [The probe](c/probe.md) | [`probe.c`](../crates/kmipkit-ffi/examples/probe.c), [`kmipkit_probe.c`](../crates/kmipkit-ffi/examples/kmipkit_probe.c) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; ask the server which profile it needs; load a profile from a file; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility), [loading a profile, detecting the server's](c/options.md#loading-a-profile-and-detecting-the-servers); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](c/request-hook.md) | [`request_hook.c`](../crates/kmipkit-ffi/examples/request_hook.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
 

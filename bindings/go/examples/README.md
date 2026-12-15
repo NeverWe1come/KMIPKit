@@ -26,6 +26,7 @@ the package is [`docs/go.md`](../../../docs/go.md).
 | [`profiles`](profiles/main.go) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it (`client.DetectProfile()`), which it prints. |
 | [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_SLOG` set for `kmipkit.EnableLogging`). The request is written in the request form, every field by hand, beside the shortcut that builds it. |
 | [`probe`](probe/main.go) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/go/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. The command [`cmd/kmipkit-probe`](../cmd/kmipkit-probe/main.go) is the same as a program. |
+| [`request_hook`](request_hook/main.go) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`Options.RequestHook`, [the guide](../../../docs/go/request-hook.md)). |
 | [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped (five minutes with no server is `StatusTimeout`, and it accepts again; `StatusListenerClosed` ends it); uses nothing of the others. |
 
 ## Building them
@@ -75,8 +76,8 @@ reads its own:
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
 Without a server of your own, the test server of the repository answers
-`quickstart`, `batch`, `pool`, `async_pool`, `diagnostics` and `profiles`
-(its HTTPS port as the second server of `profiles`). It carries out
+`quickstart`, `batch`, `pool`, `async_pool`, `diagnostics`, `request_hook`
+and `profiles` (its HTTPS port as the second server of `profiles`). It carries out
 *Create*, *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*,
 *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
 *Encrypt* and *Decrypt* (a XOR with the key, not a cipher), *Discover
@@ -106,4 +107,4 @@ object); it is not an example.
 | Date | Server | Result |
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
-| every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |
+| every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch`, `request_hook` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |

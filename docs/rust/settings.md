@@ -119,6 +119,7 @@ request while diagnosing ([diagnostics](diagnostics.md#an-answer-that-cannot-be-
 | `client.add_vendor(product)` | Which product the server is, with the same effect as `ClientBuilder::vendor`, JSON and XML names included ([vendors](vendors.md#declaring-the-servers-product)). |
 | `client.set_unreadable_attributes(..)` | The same as the builder's `unreadable_attributes`. |
 | `client.set_trace(function)` | Who is told about every exchange from now on ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `client.set_request_hook(function)`, `client.clear_request_hook()` | The function asked about every request from now on, or none, as the builder's `request_hook` ([checking requests](request-hook.md)). |
 
 They apply to the calls that start after them, and to the connections the
 client opens again. On a client lent by a pool they last until it goes

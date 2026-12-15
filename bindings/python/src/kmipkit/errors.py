@@ -300,6 +300,12 @@ class ListenerClosed(KmipLibraryError):
     before or while it waited. Not a failure: the end of accepting."""
 
 
+class Refused(KmipLibraryError):
+    """The request hook (`Options.request_hook`) refused the request, or gave
+    back one that changes what the program wrote. Nothing was sent; the
+    message carries the hook's reason."""
+
+
 class InvalidArgument(KmipLibraryError):
     """The library was given something it cannot use."""
 
@@ -322,6 +328,7 @@ _CLASSES: dict[Status, type[KmipError]] = {
     Status.NO_COMMON_VERSION: NoCommonVersion,
     Status.HTTP: HttpError,
     Status.LISTENER_CLOSED: ListenerClosed,
+    Status.REFUSED: Refused,
     Status.INVALID_ARGUMENT: InvalidArgument,
     Status.INTERNAL: InternalError,
 }

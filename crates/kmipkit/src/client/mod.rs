@@ -57,6 +57,7 @@ pub(crate) mod aio;
 mod batch;
 mod calls;
 mod core;
+mod hook;
 mod identifiers;
 mod kind;
 mod pool;
@@ -65,6 +66,7 @@ mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::{Call, Retire};
+pub use hook::Verdict;
 pub use kind::{ErrorKind, Origin};
 pub use pool::{Pool, PooledClient};
 pub use settings::{
@@ -83,6 +85,7 @@ use std::time::Duration;
 
 use self::core::Core;
 use crate::logging::{self, Calls};
+use hook::Hook;
 use trace::Tracer;
 
 use crate::Version;
@@ -108,7 +111,7 @@ use crate::vendors::{Product, ProductVersion};
 ///
 /// - what happened: its `Display` text;
 /// - what may fix it: [`Error::hint`], when the library can tell;
-/// - what a program should do: [`Error::kind`], one of thirteen
+/// - what a program should do: [`Error::kind`], one of fourteen
 ///   [`ErrorKind`]s whose numbers never change.
 ///
 /// An answer of the server that arrived whole and could not be read is not
@@ -253,6 +256,10 @@ pub enum Error {
         /// Its version.
         version: ProductVersion,
     },
+    /// The request hook ([`ClientBuilder::request_hook`]) refused the
+    /// request, with this reason, or gave back one that changes what the
+    /// program wrote. Nothing was sent.
+    Refused(String),
 }
 
 /// A clear sentence for whoever writes the program, that says at its start
@@ -365,6 +372,9 @@ impl fmt::Display for Message<'_> {
                 f,
                 "the request cannot be sent: {what} does not exist in {product} {version}"
             ),
+            Error::Refused(reason) => {
+                write!(f, "the request was refused before it was sent: {reason}")
+            }
             Error::PoolTimeout { waited } => {
                 write!(
                     f,
@@ -469,6 +479,10 @@ impl Error {
             Error::NotInProduct { .. } => {
                 "the client was told the product and version of the server \
                  (`ClientBuilder::vendor`); if the server is newer, say so there."
+            }
+            Error::Refused(_) => {
+                "a function given to the client (`ClientBuilder::request_hook`) decided not to \
+                 send it; its reason is in the message. Nothing reached the server."
             }
             Error::IdentifierMismatch { .. } => {
                 "KMIP says the response names the object its request named, and this one names \
@@ -1235,6 +1249,7 @@ impl std::error::Error for Error {
             | Error::Pending(_)
             | Error::NotPerformed
             | Error::NotInProduct { .. }
+            | Error::Refused(_)
             | Error::PoolTimeout { .. }
             | Error::NoCommonVersion { .. } => None,
         }
@@ -1370,6 +1385,7 @@ impl Client {
             connect_retry: Retry::never(),
             connection: Connection::Persistent,
             tracer: None,
+            hook: None,
             versions: Vec::new(),
             timeout: None,
             connect_timeout: None,
@@ -1524,6 +1540,21 @@ impl Client {
     /// [`ClientBuilder::trace`].
     pub fn set_trace(&mut self, function: impl Fn(&Event) + Send + Sync + 'static) {
         self.core.tracer = Some(Tracer::new(function));
+    }
+
+    /// Asks `function` about every request message from now on, before it
+    /// leaves: see [`ClientBuilder::request_hook`].
+    pub fn set_request_hook(
+        &mut self,
+        function: impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static,
+    ) {
+        self.core.hook = Some(Hook::new(function));
+    }
+
+    /// Stops asking the request hook: every request is sent as the program
+    /// wrote it.
+    pub fn clear_request_hook(&mut self) {
+        self.core.hook = None;
     }
 
     /// The KMIP version this client speaks.
@@ -1970,6 +2001,7 @@ pub struct ClientBuilder {
     connect_retry: Retry,
     connection: Connection,
     tracer: Option<Tracer>,
+    hook: Option<Hook>,
     /// The KMIP versions to agree on; empty for every one of the library.
     versions: Vec<Version>,
     /// What replaces the timeouts and limits of `tls`, whichever is set
@@ -2289,6 +2321,57 @@ impl ClientBuilder {
         self
     }
 
+    /// Asks `function` about every request message before it leaves: send
+    /// it, refuse it, or send it with fields added ([`Verdict`]). Nothing
+    /// is asked by default, and the library sends what the program wrote.
+    ///
+    /// This is how a layer above the library (a policy on which algorithms
+    /// may be used, as in `kmipkit-agility`) sees each request, whatever
+    /// the call, single or in a [`Batch`], in the synchronous or the
+    /// asynchronous client and in every client of a [`Pool`]. It is asked
+    /// also by `preview` and `validate`, which show what would be sent. The
+    /// messages that agree on the KMIP version, before the connection is
+    /// open, are not shown to it.
+    ///
+    /// The function sees the message without the header's credentials. A
+    /// refusal fails the call with [`Error::Refused`] and its reason, and
+    /// nothing is sent. A message given back may only add fields to what
+    /// the program wrote (see [`Verdict::Fill`]); the trace shows the
+    /// message as it is sent.
+    ///
+    /// ```no_run
+    /// use kmipkit::client::Verdict;
+    /// use kmipkit::spec::Operation;
+    /// use kmipkit::Client;
+    ///
+    /// // No key may be destroyed through this connection.
+    /// let client = Client::builder("kms.example.com")
+    ///     .request_hook(|message| {
+    ///         let destroys = message
+    ///             .batch_items
+    ///             .iter()
+    ///             .any(|item| item.operation == Operation::Destroy);
+    ///         if destroys {
+    ///             Verdict::Refuse("this program never destroys keys".into())
+    ///         } else {
+    ///             Verdict::Send
+    ///         }
+    ///     })
+    ///     .connect()?;
+    /// # Ok::<(), kmipkit::Error>(())
+    /// ```
+    ///
+    /// The function is called on the thread or task that makes the call,
+    /// and by every client of a pool, so it must be quick and must not
+    /// block.
+    pub fn request_hook(
+        mut self,
+        function: impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static,
+    ) -> ClientBuilder {
+        self.hook = Some(Hook::new(function));
+        self
+    }
+
     /// A pool of at most `size` connections made as this builder says, for
     /// a program that talks to the server from several threads ([`Pool`]).
     /// Nothing is opened until a client is asked for.
@@ -2596,6 +2679,7 @@ mod tests {
                 product: "Product",
                 version: ProductVersion::new(1, 0, 0),
             },
+            Error::Refused("a reason".to_string()),
         ]
     }
 
@@ -2717,7 +2801,8 @@ mod tests {
                 | Error::NotPerformed
                 | Error::PoolTimeout { .. }
                 | Error::NoCommonVersion { .. }
-                | Error::NotInProduct { .. } => {}
+                | Error::NotInProduct { .. }
+                | Error::Refused(_) => {}
             }
         }
         errors

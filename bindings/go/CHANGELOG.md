@@ -18,6 +18,13 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- The request hook: `Options.RequestHook` and `Client.SetRequestHook` take a
+  `RequestHook`, which answers each request message with a `Verdict`
+  (`Send`, `Refuse`, `Fill`). A refused request fails with `StatusRefused`
+  (docs/go/request-hook.md).
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

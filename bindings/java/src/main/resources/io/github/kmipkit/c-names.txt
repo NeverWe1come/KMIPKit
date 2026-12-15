@@ -896,6 +896,7 @@ KMIP_STATUS_NOT_PERFORMED	ErrorKind.NOT_PERFORMED
 KMIP_STATUS_NO_COMMON_VERSION	ErrorKind.NO_COMMON_VERSION
 KMIP_STATUS_PENDING	ErrorKind.PENDING
 KMIP_STATUS_POOL_TIMEOUT	ErrorKind.POOL_TIMEOUT
+KMIP_STATUS_REFUSED	ErrorKind.REFUSED
 KMIP_STATUS_SERVER	ErrorKind.SERVER
 KMIP_STATUS_TIMEOUT	ErrorKind.TIMEOUT
 KMIP_STATUS_TLS	ErrorKind.TLS
@@ -1706,6 +1707,7 @@ kmip_client_add_vendor	Client.addVendor
 kmip_client_over	Client.over
 kmip_client_remove_credential	Client.removeCredential
 kmip_client_serve	Client.serve
+kmip_client_set_request_hook	Client.setRequestHook
 kmip_client_set_settings	Client.setSettings
 kmip_client_set_trace	Client.setTrace
 kmip_client_set_unreadable_attributes	Client.setUnreadableAttributes
@@ -1977,6 +1979,7 @@ kmip_options.negotiation	ClientOptions.negotiation
 kmip_options.pkcs12	ClientOptions.pkcs12
 kmip_options.pool_wait_ms	ClientOptions.poolWait
 kmip_options.port	ClientOptions.port
+kmip_options.request_hook	ClientOptions.requestHook
 kmip_options.retry	ClientOptions.retry
 kmip_options.server_name	ClientOptions.serverName
 kmip_options.structure_types	ClientOptions.structureTypes
@@ -2176,6 +2179,7 @@ raw_xml	rawXml()
 replace_existing	ImportRequest.replaceExisting
 replaced_unique_identifier	PutRequest.replacedUniqueIdentifier
 request_count	requestCount
+request_hook	ClientOptions.requestHook
 return_code	Pkcs11Response.returnCode()
 revocation_reason	RevokeRequest.revocationReason
 rng_parameters	QueryResponse.rngParameters()

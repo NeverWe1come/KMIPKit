@@ -19,6 +19,16 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- The request hook: `kmip_options.request_hook` and `request_hook_user` (at
+  the end of the structure), `kmip_client_set_request_hook`, and
+  `kmip_verdict_refuse` and `kmip_verdict_fill` for the hook to answer with.
+  A refused request fails with `KMIP_STATUS_REFUSED` (14)
+  (docs/c/request-hook.md).
+- `kmip_item_at_mut` and `kmip_item_find_mut`: an item of a tree the
+  program owns, to change in place.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

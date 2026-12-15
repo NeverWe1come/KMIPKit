@@ -5798,6 +5798,112 @@ mod docs_rust_operations_5 {
     }
 }
 
+/// `docs/rust/request-hook.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_request_hook_1 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let item: Ttlv = todo!();
+        use kmipkit::client::Verdict;
+        use kmipkit::spec::Operation;
+
+        // No key may be destroyed through this connection.
+        let client = Client::builder("kms.example.com")
+            .request_hook(|message| {
+                let destroys = message
+                    .batch_items
+                    .iter()
+                    .any(|item| item.operation == Operation::Destroy);
+                if destroys {
+                    Verdict::Refuse("this program never destroys keys".into())
+                } else {
+                    Verdict::Send
+                }
+            })
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_request_hook_2 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let item: Ttlv = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::client::Verdict;
+        use kmipkit::protocol::attributes::Attribute;
+        use kmipkit::protocol::message::RequestMessage;
+        use kmipkit::protocol::operations::{CreateRequest, Payload};
+        use kmipkit::spec::Operation;
+
+        fn grouped(message: &RequestMessage) -> Verdict {
+            let version = message.header.version;
+            let mut filled = message.clone();
+            for item in &mut filled.batch_items {
+                if item.operation != Operation::Create {
+                    continue;
+                }
+                let Ok(mut create) = CreateRequest::decode(&item.payload, version) else {
+                    return Verdict::Refuse("a Create this hook cannot read".into());
+                };
+                create.attributes.push(Attribute::ObjectGroup("by-policy".into()));
+                match create.encode(version) {
+                    Ok(payload) => item.payload = payload,
+                    Err(error) => return Verdict::Refuse(error.to_string()),
+                }
+            }
+            Verdict::Fill(filled)
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_request_hook_3 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::client::Verdict;
+
+        // Nothing leaves while the program is told to stop writing.
+        client.set_request_hook(|_| Verdict::Refuse("this program is read-only for now".into()));
+        assert!(client.create_aes_key(256).send().is_err());
+        client.clear_request_hook();
+        client.create_aes_key(256).send()?; // as written
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_request_hook_4 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::{Error, ErrorKind};
+
+        match client.destroy(&key).send() {
+            Err(Error::Refused(reason)) => eprintln!("not sent: {reason}"),
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+        Ok(())
+    }
+}
+
 /// `docs/rust/requests.md`, example 1.
 #[rustfmt::skip]
 mod docs_rust_requests_1 {

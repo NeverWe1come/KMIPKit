@@ -227,10 +227,11 @@ is the program's to keep out of logs
 | `StatusNoCommonVersion` | 11 | `NO_COMMON_VERSION` | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `StatusHTTP` | 12 | `HTTP` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
 | `StatusListenerClosed` | 13 | `LISTENER_CLOSED` | `listener.Accept()` on a listener that was closed (`listener.Close()`), before or while it waited. Not a failure: the end of accepting. | No. |
+| `StatusRefused` | 14 | `REFUSED` | The request hook (`Options.RequestHook`) refused the request, or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
 | `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, a profile the library does not have or a version not written `major.minor.patch` (`FindProfile`), a profile file that cannot be read or is refused, or that lacks the version asked for (`LoadProfile`, `LoadProfileFile`, `ValidateProfile`), an object used after `Close` (except `listener.Accept()`, which fails with `StatusListenerClosed`). | No. |
 | `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. Only a function that returns a status gives it; a getter gives an empty value instead ([safety](safety.md#c-code-in-a-go-program)). | Not known. |
 
-The thirteen from `StatusConfiguration` to `StatusListenerClosed` are the
+The fourteen from `StatusConfiguration` to `StatusRefused` are the
 library's kinds, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#error-kinds). The last two exist

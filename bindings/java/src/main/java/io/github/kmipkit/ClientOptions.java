@@ -68,6 +68,8 @@ public final class ClientOptions {
     private static final long CONNECTION = offset("connection");
     private static final long TRACE = offset("trace");
     private static final long TRACE_USER = offset("trace_user");
+    private static final long REQUEST_HOOK = offset("request_hook");
+    private static final long REQUEST_HOOK_USER = offset("request_hook_user");
     private static final long KEY_PASSPHRASE = offset("key_passphrase");
     private static final long TAG_NAMES = offset("tag_names");
     private static final long MASK_NAMES = offset("mask_names");
@@ -136,6 +138,7 @@ public final class ClientOptions {
     private Retry connectRetry;
     private ConnectionMode connection;
     private Consumer<Event> trace;
+    private RequestHook requestHook;
 
     /** Options with nothing set: {@link #host} is still to be given. */
     public ClientOptions() {}
@@ -788,6 +791,21 @@ public final class ClientOptions {
     }
 
     /**
+     * A function asked about every request message before it leaves: to
+     * send it, refuse it (the call throws {@link ErrorKind#REFUSED} and
+     * nothing is sent) or send it with fields added (docs/request-hook.md).
+     * Every client of a pool made with these options asks it. Null, the
+     * default: nothing is asked, and what the program wrote is sent.
+     *
+     * @param hook the function, or null
+     * @return these options
+     */
+    public ClientOptions requestHook(RequestHook hook) {
+        this.requestHook = hook;
+        return this;
+    }
+
+    /**
      * The host.
      *
      * @return the host, or null
@@ -803,6 +821,15 @@ public final class ClientOptions {
      */
     Consumer<Event> trace() {
         return trace;
+    }
+
+    /**
+     * The request hook.
+     *
+     * @return the function, or null
+     */
+    RequestHook requestHook() {
+        return requestHook;
     }
 
     /** A timeout, refused if zero. */
@@ -838,9 +865,18 @@ public final class ClientOptions {
 
     /**
      * The C structure, in memory of {@code marshal}; the trace function is
-     * called with {@code traceUser} (NULL: no trace).
+     * called with {@code traceUser} (NULL: no trace), and there is no request
+     * hook.
      */
     MemorySegment write(Marshal marshal, MemorySegment traceUser) {
+        return write(marshal, traceUser, MemorySegment.NULL);
+    }
+
+    /**
+     * The same, with the request hook called with {@code hookUser} (NULL:
+     * none).
+     */
+    MemorySegment write(Marshal marshal, MemorySegment traceUser, MemorySegment hookUser) {
         if (host == null) {
             throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, "the options do not name the host");
         }
@@ -909,6 +945,10 @@ public final class ClientOptions {
         if (trace != null && !traceUser.equals(MemorySegment.NULL)) {
             o.set(ADDRESS, TRACE, Upcalls.Trace.FUNCTION);
             o.set(ADDRESS, TRACE_USER, traceUser);
+        }
+        if (requestHook != null && !hookUser.equals(MemorySegment.NULL)) {
+            o.set(ADDRESS, REQUEST_HOOK, Upcalls.RequestHooks.FUNCTION);
+            o.set(ADDRESS, REQUEST_HOOK_USER, hookUser);
         }
         return o;
     }

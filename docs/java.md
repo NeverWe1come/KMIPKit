@@ -425,6 +425,7 @@ of it is needed to start.
 | Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](java/server-requests.md), [stopping](java/server-requests.md#stopping) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](java/connecting.md#detecting-a-servers-profile), [loading one](java/connecting.md#loading-a-profile-from-a-file) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](java/request-hook.md) | [`RequestHookExample.java`](../bindings/java/examples/RequestHookExample.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 
 ## Reference

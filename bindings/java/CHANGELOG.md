@@ -18,6 +18,13 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+### Added
+
+- The request hook: `ClientOptions.requestHook` and
+  `Client.setRequestHook` take a `RequestHook`, which answers each request
+  message with a `Verdict` (`send`, `refuse`, `fill`). A refused request
+  throws `ErrorKind.REFUSED` (docs/java/request-hook.md).
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

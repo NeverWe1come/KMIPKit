@@ -334,6 +334,56 @@ pub unsafe extern "C" fn kmip_item_find(item: *const kmip_item, tag: u32) -> *co
     })
 }
 
+fn find_mut(item: &mut kmip_item, tag: u32) -> Option<&mut kmip_item> {
+    if item.tag.raw() == tag {
+        return Some(item);
+    }
+    match &mut item.value {
+        Value::Structure(children) => children.iter_mut().find_map(|child| find_mut(child, tag)),
+        _ => None,
+    }
+}
+
+/// The item at `index` of a structure the caller owns, to change it
+/// (`kmip_item_add`), or null. It belongs to the structure and is not
+/// freed. It lasts until the structure itself is next changed: adding to
+/// the structure may move its items, so ask for the item again after it.
+///
+/// # Safety
+/// `item` is null or an item the caller owns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_at_mut(item: *mut kmip_item, index: usize) -> *mut kmip_item {
+    guard_value(ptr::null_mut(), || {
+        // SAFETY: null or an item the caller owns.
+        match unsafe { item.as_mut() } {
+            Some(Ttlv {
+                value: Value::Structure(children),
+                ..
+            }) => children
+                .get_mut(index)
+                .map_or(ptr::null_mut(), |child| child),
+            _ => ptr::null_mut(),
+        }
+    })
+}
+
+/// What `kmip_item_find` finds, in an item the caller owns, to change it
+/// (`kmip_item_add`); null if there is none. It belongs to `item` and is
+/// not freed. It lasts until a structure that holds it is next changed:
+/// adding to one may move its items, so find it again after that.
+///
+/// # Safety
+/// `item` is null or an item the caller owns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_find_mut(item: *mut kmip_item, tag: u32) -> *mut kmip_item {
+    guard_value(ptr::null_mut(), || {
+        // SAFETY: null or an item the caller owns.
+        unsafe { item.as_mut() }
+            .and_then(|item| find_mut(item, tag))
+            .map_or(ptr::null_mut(), |found| found)
+    })
+}
+
 /// Writes `value` where `out` says and returns true, if there is one.
 fn give<T>(out: *mut T, value: Option<T>) -> bool {
     match value {

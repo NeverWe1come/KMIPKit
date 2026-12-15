@@ -18,6 +18,14 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- The request hook: `Options.request_hook` and `Client.set_request_hook`
+  take a function that answers each request message with `Send()`,
+  `Refuse(reason)` or `Fill(message)`; anything else, `None` included,
+  refuses it. A refused request raises
+  `kmipkit.Refused` (`Status.REFUSED`) (docs/python/request-hook.md).
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

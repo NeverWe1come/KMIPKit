@@ -247,6 +247,7 @@ static Client numbers(ClientOptions options, Call call) {
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
 | `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `requestHook(RequestHook)` | nothing | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
 | `keepUnreadAnswer(Integer)` | null: off | Keeps up to this many bytes of an answer that arrived whole and cannot be read in the exception, for `unreadAnswer()` ([below](#an-answer-that-cannot-be-read)). 0 keeps nothing. It can hold secrets. |
 
 ### An answer that cannot be read
@@ -310,6 +311,7 @@ connection itself (TLS, the transport, the encoding, the version and
 | `addVendor(Vendor)` | One more product the server is, as the option `vendor` says from the start: a request that uses what its version does not have fails without being sent, and from now on its names in JSON and XML (tags, enumerations...) are written and read as that product does. |
 | `setUnreadableAttributes(UnreadableAttributes)` | As the option; the same as `setSettings(new Settings().unreadableAttributes(..))`. |
 | `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
+| `setRequestHook(RequestHook)` | Another request hook, or null for none ([checking requests](request-hook.md)). |
 
 ```java
 static void numbersFromNowOn(Client client, CreateRequest request) {

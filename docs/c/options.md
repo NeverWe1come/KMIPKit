@@ -15,8 +15,8 @@ Four rules hold for every structure on this page:
   `keep_unread_answer`, a number of bytes, where a negative number keeps
   nothing ([below](#keeping-an-answer-that-cannot-be-read)).
 - The library copies what it needs during the call
-  ([memory](memory.md#what-you-give)). The exception is `trace` and
-  `trace_user`.
+  ([memory](memory.md#what-you-give)). The exceptions are `trace` and
+  `trace_user`, and `request_hook` and `request_hook_user`.
 
 The library reads no file of its own, and no environment variable but
 `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, which turn
@@ -355,6 +355,8 @@ if (kmip_profile_detect(client, &detected, &error) == KMIP_STATUS_OK) {
 |---|---|---|
 | `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#tracing-every-exchange)). Also `kmip_client_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
+| `request_hook` | Null: nothing | A `kmip_request_hook` asked about every request before it leaves: send it, refuse it (`KMIP_STATUS_REFUSED`) or send it with fields added ([checking requests](request-hook.md)). Also `kmip_client_set_request_hook`. |
+| `request_hook_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
 | `keep_unread_answer` | 0: nothing is kept | The start of an answer that cannot be read, kept in the error for `kmip_error_unread_answer` ([above](#keeping-an-answer-that-cannot-be-read)). Never in a trace. |
 
 ### A product: `kmip_vendor`

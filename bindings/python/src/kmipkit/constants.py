@@ -179,6 +179,11 @@ class Status(IntEnum):
     #: `Listener.accept` waited for a server: not a failure, the end of accepting.
     #: Nothing was sent.
     LISTENER_CLOSED = 0xd
+    #: The request hook the program gave the client
+    #: (`Options.request_hook`)
+    #: refused the request, or gave back one that changes what the program
+    #: wrote. Nothing was sent.
+    REFUSED = 0xe
     #: The caller gave something the ABI cannot use: a null pointer where one
     #: is required, text that is not UTF-8, a number that names nothing.
     INVALID_ARGUMENT = 0x64

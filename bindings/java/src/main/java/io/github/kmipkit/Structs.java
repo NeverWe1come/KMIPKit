@@ -278,7 +278,9 @@ final class Structs {
         ADDRESS.withName("connect_retry"),
         JAVA_LONG.withName("exchange_timeout_ms"),
         JAVA_INT.withName("identifier_check"),
-        JAVA_INT.withName("maximum_tls_version"));
+        JAVA_INT.withName("maximum_tls_version"),
+        ADDRESS.withName("request_hook"),
+        ADDRESS.withName("request_hook_user"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a

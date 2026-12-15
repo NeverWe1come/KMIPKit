@@ -145,9 +145,11 @@ Not changes of a decision, but things an old record could not know:
   is OpenSSL's, and a program can set its own
   ([configuration.md](../configuration.md#what-is-accepted)).
 - [0018](0018-errors-have-a-kind-with-a-number.md) counts twelve kinds.
-  There are thirteen: `ListenerClosed` (13) was added with
-  [0023](0023-listener-close-sized-outputs-non-exhaustive.md), with the
-  next number, as 0018 says.
+  There are fourteen: `ListenerClosed` (13) was added with
+  [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and
+  `Refused` (14) with the request hook of
+  [0036](0036-crypto-agility-a-package-of-its-own.md), each with the next
+  number, as 0018 says.
 - [0018](0018-errors-have-a-kind-with-a-number.md) is amended by
   [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md): every
   kind also has an origin, the library or the server, and every message

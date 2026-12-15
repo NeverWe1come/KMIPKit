@@ -270,6 +270,7 @@ A `Vendor`:
 | `Options` | Default | What it decides |
 |---|---|---|
 | `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `RequestHook` | `nil`: nothing | A `kmipkit.RequestHook` asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
 | `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
 Unless its logs are turned on
@@ -349,6 +350,7 @@ What can change after `Connect`:
 | `AddCredential(item)` | One more credential sent with every request from now on. |
 | `AddVendor(vendor)` | One more product the server is: from now on, requests are checked against its version and its names in JSON and XML are written and read as it does, as `Options.Vendors` does from the start. |
 | `SetTrace(func)` | Another trace function, or `nil` for none. |
+| `SetRequestHook(hook)` | Another request hook, or `nil` for none ([checking requests](request-hook.md)). |
 
 ```go
 func numbersFromNowOn(client *kmipkit.Client) error {
@@ -472,7 +474,7 @@ form.
 `fmt` prints an `Options` as any struct, except the secrets: `KeyPEM`,
 `PKCS12`, `PKCS12Password`, `KeyPassphrase` and `Password` print as `<redacted>`
 ([secrets](safety.md#secrets)). `encoding/json` cannot encode an `Options`
-at all, because `Trace` is a function (even when `nil`): a configuration
+at all, because `Trace` and `RequestHook` are functions (even when `nil`): a configuration
 file is read into a struct of your own and copied into `Options`.
 
 An item in `CallOptions` or anywhere else prints as items do: sizes of

@@ -23,6 +23,7 @@ they print.
 | [`batch.c`](batch.c) | Several requests in one message: create a key and read it back in one round trip; each request has its own outcome. |
 | [`profiles.c`](profiles.c) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `kmip_log_set` with `KMIP_LOG_TO_FUNCTION` set). |
+| [`request_hook.c`](request_hook.c) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`kmip_options.request_hook`, [the guide](../../../docs/c/request-hook.md)). |
 | [`listener.c`](listener.c) | The other direction: listen for a server, and answer the *Put* and *Notify* it sends. Uses nothing of the others. |
 | [`probe.c`](probe.c) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/c/probe.md)); stop it with Ctrl-C and leave nothing on the server. |
 | [`kmipkit_probe.c`](kmipkit_probe.c) | The command [`kmipkit-probe`](../../../docs/probe.md) in C: the library has all of it, the program adds the signals. Takes the options of the command, not the variables below. |

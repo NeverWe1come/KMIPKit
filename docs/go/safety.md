@@ -77,13 +77,14 @@ batches are Go memory.
 
 ## Functions the library calls
 
-The library calls Go back in three places, on the goroutine (or, for an
+The library calls Go back in four places, on the goroutine (or, for an
 `AsyncPool`'s trace, the thread) described in
 [goroutines](concurrency.md#which-goroutine-runs-your-functions):
 
 | Function | A panic in it | It must not |
 |---|---|---|
 | `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client, pool or asynchronous pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
+| `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client, pool or asynchronous pool it is the hook of, for the same reason. |
 | `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of. |
 | A `Handler`'s `OnPut`, `OnNotify`, `OnQuery`, `OnMessage` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |
 

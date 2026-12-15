@@ -281,6 +281,7 @@ NAMES: dict[str, str] = {
     "kmip_client_over": "Client.over",
     "kmip_client_remove_credential": "Client.remove_credential",
     "kmip_client_serve": "Client.serve",
+    "kmip_client_set_request_hook": "Client.set_request_hook",
     "kmip_client_set_settings": "Client.set_settings",
     "kmip_client_set_trace": "Client.set_trace",
     "kmip_client_set_unreadable_attributes": "Client.set_unreadable_attributes",
@@ -498,6 +499,7 @@ NAMES: dict[str, str] = {
     "kmip_options.pkcs12_password": "Options.pkcs12_password",
     "kmip_options.pool_wait_ms": "Options.pool_wait_ms",
     "kmip_options.port": "Options.port",
+    "kmip_options.request_hook": "Options.request_hook",
     "kmip_options.retry": "Options.retry",
     "kmip_options.server_name": "Options.server_name",
     "kmip_options.structure_types": "Options.structure_types",
@@ -652,6 +654,7 @@ NAMES: dict[str, str] = {
     "kmip_vendor_product_count": "kmipkit.vendor_products",
     "kmip_vendor_tag": "kmipkit.vendor_tag",
     "kmip_vendor_value": "kmipkit.vendor_value",
+    "kmip_verdict": "Verdict",
 }
 
 #: The prefix of the constants of `kmipkit.h`: the enumeration of

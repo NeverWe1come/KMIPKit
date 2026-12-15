@@ -14,6 +14,18 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- A request hook: `ClientBuilder::request_hook` takes a function asked about
+  every request message before it leaves, which says to send it
+  (`Verdict::Send`), refuse it (`Verdict::Refuse`: the call fails with
+  `Error::Refused`, kind `Refused` (14), and nothing is sent) or send it with
+  fields added (`Verdict::Fill`). It sees the message without the
+  credentials of its header, once per message (a batch is one), and also
+  in `preview` and `validate`. `Client::set_request_hook` and
+  `clear_request_hook` change it on a client, the asynchronous one too
+  (docs/request-hook.md, decision 0036).
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
