@@ -550,7 +550,7 @@ def test_a_profile_is_loaded_into_the_agility_library(server: Server) -> None:
     assert missing.value.status == agility.CONFIGURATION
     agility.load_profile(file)
     Source.central(connection).close()
-    agility.load_profile_text(file.read_text())
+    agility.load_profile_text(file.read_text(encoding="utf-8"))
     with pytest.raises(AgilityError) as refused:
         agility.load_profile_text("format: 1\nnothing: here\n")
     assert refused.value.status == agility.INVALID_ARGUMENT
