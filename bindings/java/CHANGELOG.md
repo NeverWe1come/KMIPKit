@@ -20,6 +20,12 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `addCredential`, `removeCredential`, `addVendor`,
+  `setUnreadableAttributes`, `setSettings`, `settings`, `setTrace` and
+  `setRequestHook` ([changing the pool](../../docs/java/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
+  `AsyncTransport`, whose `exchange` returns a `CompletionStage<byte[]>`.
 - `ClientOptions.groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.tlsDetails()` says
   what TLS agreed on (`TlsDetails`: version, cipher suite, group).
@@ -37,6 +43,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Fixed
 
+- A request hook that fails with an exception whose `getMessage` or
+  `toString` throws too refuses the request: it was sent.
 - `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
   server sends keeps the limit of its connection.
 

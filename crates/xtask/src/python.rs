@@ -2245,6 +2245,19 @@ fn scan(source: &str, exported: &BTreeSet<String>) -> Package {
                     .insert(name.to_string());
             }
         }
+        // A class says which function a method it inherits calls:
+        // `"method": "kmip_function",` (`_CHANGES`).
+        if scope.is_none()
+            && let Some(class) = &class
+            && let [_, method, _, function, _] = text.split('"').collect::<Vec<_>>()[..]
+            && function.starts_with("kmip_")
+        {
+            package
+                .calls
+                .entry(format!("{class}.{method}"))
+                .or_default()
+                .insert(function.to_string());
+        }
         let Some(scope) = &scope else {
             continue;
         };
@@ -2300,6 +2313,10 @@ class Client:
 
     host: str
 
+    _CHANGES: ClassVar[dict[str, str]] = {
+        \"add_vendor\": \"kmip_client_add_vendor\",
+    }
+
     def __init__(self, options):
         kmip_connect(options)
 
@@ -2344,6 +2361,11 @@ def tag_name(tag):
         assert_eq!(
             function("kmip_tag_name").as_deref(),
             Some("kmipkit.tag_name")
+        );
+        // An inherited method, which calls what its class says.
+        assert_eq!(
+            function("kmip_client_add_vendor").as_deref(),
+            Some("Client.add_vendor")
         );
         // Called by one public method only: that one, whatever its name.
         assert_eq!(function("kmip_connect").as_deref(), Some("Client"));

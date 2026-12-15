@@ -18,6 +18,7 @@ endfunction()
 
 add_kmipkit_cpp_test(test_client test_client.cpp)
 add_kmipkit_cpp_test(test_async_pool test_async_pool.cpp)
+add_kmipkit_cpp_test(test_async_changes test_async_changes.cpp)
 add_kmipkit_cpp_test(test_shortcuts test_shortcuts.cpp)
 add_kmipkit_cpp_test(test_profiles_probe test_profiles_probe.cpp)
 add_kmipkit_cpp_test(test_serve_diagnostics test_serve_diagnostics.cpp)

@@ -79,7 +79,9 @@ written by hand anywhere in the binding.
   small C functions of `shim.c`. The `user` value the library gives back is
   a `runtime/cgo.Handle`, a number, never a Go pointer; a panic in the Go
   function is recovered before it can cross into C
-  ([safety](safety.md#functions-the-library-calls)).
+  ([safety](safety.md#functions-the-library-calls)). The handle of a trace
+  or a request hook that was replaced on an `AsyncPool` is deleted when no request that could
+  call it is in flight: each such request refers to it (`asyncFunction`).
 - **Messages.** The library writes its messages and hints with the names of
   the C ABI; the binding rewrites them into Go's with the table of
   `hints_gen.go` before they reach the program.
@@ -110,6 +112,7 @@ it are skipped when it cannot be built or found (`server_test.go`).
 | Tests | What they check |
 |---|---|
 | `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own (closed once an exchange fails, and every later call failing with `StatusConnection`), a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
+| `async_change_test.go` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace and a request hook replaced while requests run, called by those that had them and let go after; `AsyncPoolOver` with a transport that answers at once, later, too late, with an error, with a panic, or ends its goroutine: closed once, its request erased. |
 | `probe_test.go` | The probe against servers that depart from KMIP: each [scenario](../testing.md#the-profile-probe) gives what every language gives; whatever ends the run (its end, the end of the context, Ctrl-C, SIGTERM, `kill -9` and then `--cleanup`), the server is as it was; the command writes byte for byte the files of the Rust library. |
 | `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
 | `detect_test.go`, `detect_async_test.go` | Detecting the profile of a server, against the servers started with `--identity`: a known product at a known version gives its profile and changes no setting of the connection; a newer version gives none, only the nearest older one; an unknown product, and the first server, which says nothing of itself, give no product; `IdentifyProfile` on an answer to *Query* of a client and of an `AsyncPool`, and on one with a value no C structure could hold where it reads nothing; `AsyncPool.DetectProfile`, and with a context already done. Loading the example profile file (`crates/kmipkit/tests/profile-files/example-kms.yaml`): found by `FindProfile`, listed once by `Profiles` after the built-in ones, not `BuiltIn`, the same when loaded again from the file or its text, detected on its server and used there; a refused text names the line and the key; a file that is not there; `Source`, `BuiltIn` and `Identifies` of a built-in profile. |

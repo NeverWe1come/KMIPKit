@@ -18,6 +18,7 @@
 #include "kmipkit/options.hpp"
 #include "kmipkit/profile.hpp"
 #include "kmipkit/shortcuts.hpp"
+#include "kmipkit/transport.hpp"
 #include "kmipkit/types.hpp"
 
 namespace kmipkit {
@@ -37,6 +38,12 @@ public:
     /// Opens an asynchronous pool of up to `size` connections using `options`.
     [[nodiscard]] static AsyncPool open(const ClientOptions& options, std::size_t size);
 
+    /// Makes a pool of one connection over a transport of the program. Without `version`, it asks
+    /// the other end which to speak and waits for the answer, which must not need this thread.
+    [[nodiscard]] static AsyncPool over(
+        std::unique_ptr<AsyncTransport> transport,
+        std::optional<Version> version = Version::V2_1);
+
     /// Waits until every request given has been answered, then closes the connections and
     /// stops the library's thread. A request sent meanwhile fails. Closing twice does
     /// nothing; the second waits for the first. Throws `LibraryError` if called from a
@@ -48,6 +55,39 @@ public:
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::size_t idle() const noexcept;
     [[nodiscard]] std::size_t in_flight() const noexcept;
+
+    // ---- What can be changed while the pool is used ----
+    //
+    // From any thread, a trace or a request hook of the pool included. These send nothing and do
+    // not wait: a change holds for the requests that take a connection after it, and one already
+    // on a connection keeps what it had.
+
+    /// Sends a KMIP credential item with every request from now on.
+    void add_credential(const Item& credential);
+
+    /// Stops sending a credential; returns whether it was being sent.
+    bool remove_credential(const Item& credential);
+
+    /// Tells the pool one more product the server is.
+    void add_vendor(const Vendor& vendor);
+
+    /// Sets how attributes that cannot be read are handled.
+    void set_unreadable_attributes(UnreadableAttributes mode);
+
+    /// Changes the server-compatibility settings that `s` says; the others stay as they were.
+    void set_settings(const Settings& s);
+
+    /// The server-compatibility settings of the pool as they are now.
+    [[nodiscard]] Settings settings() const;
+
+    /// Sets another trace, or none (`{}`). The requests sent before may still call the old one,
+    /// which is let go once they are answered.
+    void set_trace(TraceCallback callback);
+
+    /// Sets another function asked about every request before it leaves (`RequestHook`), or none
+    /// (`{}`). No request is sent unjudged because of the change: each is judged by the one its
+    /// connection had, and the old one is let go once the requests sent before are answered.
+    void set_request_hook(RequestHook hook);
 
     /// Queries the server asynchronously and identifies its compatibility profile.
     [[nodiscard]] std::future<DetectedProfile> detect_profile(std::stop_token stop = {}) const;

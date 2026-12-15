@@ -143,11 +143,13 @@ bytes a move left behind on its stack, are the caller's to erase.
 - **Strings that are not secrets by type** but could be by content, outside
   a TTLV tree: for example a *Name* attribute. Inside a tree they are erased.
 - **What a transport of the program's own is handed** (`Client::over`, a
-  binding's `Transport`): the request message, key material included. The
+  binding's `Transport` or `AsyncTransport`): the request message, key material included. The
   library erases its own buffer; the copy a binding makes in its language
   is erased by Java (the `byte[]`) and Go (the `[]byte`) when `exchange`
-  returns, throws or panics, and cannot be by Python, whose `bytes` are
-  immutable.
+  returns, throws or panics (in Java's `AsyncTransport`, when its stage ends
+  or the transport is closed), and cannot be by Python, whose `bytes` are
+  immutable. C++ makes none: its transports read the library's own buffer,
+  during `exchange` only.
   What the transport keeps, and the response it builds, are the program's.
 - **The stack and registers**, and anything the operating system copied
   (swap, hibernation). Lock memory or disable swap and core dumps at the

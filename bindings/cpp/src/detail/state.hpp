@@ -7,6 +7,7 @@
 #include <shared_mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "kmipkit/errors.hpp"
@@ -148,10 +149,53 @@ struct ListenerState : SharedState<kmip_listener> {
 };
 
 #ifndef KMIP_NO_ASYNC
+/// A trace or a request hook of an asynchronous pool, which can be replaced while requests run.
+///
+/// A request may call the one the pool had when it was sent, and those set since, until it is
+/// answered. So each refers to the one that replaced it, and each request to the one it started
+/// with: one that was replaced goes with the last request that could call it.
+template <typename Function>
+struct Replaceable {
+    explicit Replaceable(Function given) : function(std::move(given)) {}
+    Replaceable(const Replaceable&) = delete;
+    Replaceable& operator=(const Replaceable&) = delete;
+
+    /// Frees those after it in a loop: each in the destructor of the one before would take as
+    /// much stack as replacements were made while one request was in flight.
+    ~Replaceable() noexcept {
+        static thread_local std::shared_ptr<Replaceable>* rest = nullptr;
+        if (rest == nullptr) {
+            rest = &next;
+            while (next) {
+                std::exchange(next, nullptr).reset();
+            }
+            rest = nullptr;
+        } else if (!*rest) {
+            *rest = std::move(next);
+        }
+    }
+
+    const Function function;
+    std::shared_ptr<Replaceable> next;
+};
+
+/// What an asynchronous pool, or one of its requests, may call.
+struct PoolFunctions {
+    std::shared_ptr<Replaceable<TraceCallback>> trace;
+    std::shared_ptr<Replaceable<RequestHook>> hook;
+};
+
 struct AsyncPoolState : SharedState<kmip_async_pool> {
-    TraceCallback trace;
-    RequestHook hook;
     std::mutex freeing;
+    std::unique_ptr<AsyncTransport> transport;
+    std::mutex functions_mutex;
+    PoolFunctions functions;
+
+    /// Those a request made now may call: it keeps them until it ends.
+    [[nodiscard]] PoolFunctions functions_now() {
+        const std::lock_guard<std::mutex> lock(functions_mutex);
+        return functions;
+    }
 
     ~AsyncPoolState() noexcept { kmip_async_pool_free(handle); }
 };

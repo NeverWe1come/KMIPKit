@@ -28,10 +28,16 @@ bindings ([decision 0020](../decisions/0020-the-bindings.md)):
 `cargo xtask cpp --check` runs in CI to guarantee generated files never drift
 from `spec/` or `crates/kmipkit-ffi`.
 
+A trace or a request hook of an `AsyncPool` can be replaced while requests may
+still call it (`detail::Replaceable`). Each one refers to the one that replaced it,
+and each request in flight to the one the pool had when it was sent. So one that was
+replaced is destroyed with the last request that could call it, and no list of them
+grows.
+
 ## Testing
 
-- **CTest integration suite** (`bindings/cpp/tests/`): 8 test executables
-  (`test_client`, `test_async_pool`, `test_shortcuts`, `test_profiles_probe`,
+- **CTest integration suite** (`bindings/cpp/tests/`): 9 test executables
+  (`test_client`, `test_async_pool`, `test_async_changes`, `test_shortcuts`, `test_profiles_probe`,
   `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, and `test_windows_macros`, which
   only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
   -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.

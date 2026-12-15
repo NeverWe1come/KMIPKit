@@ -46,7 +46,8 @@ Log messages never include key material, passwords, or plaintext data.
 
 ## Tracing exchanges
 
-Attach a `TraceCallback` on `ClientOptions::trace` (or `client.set_trace(...)`)
+Attach a `TraceCallback` on `ClientOptions::trace` (or `client.set_trace(...)`, or
+`set_trace` of an `AsyncPool`, [while requests run](concurrency.md#changing-the-asynchronous-pool))
 to observe every request, response, retry, and reconnect event with elapsed
 duration and error hints. A probe has no trace: `Probe::run` refuses one.
 

@@ -16,7 +16,11 @@ calls in progress of other threads and closes the clients still borrowed.
 
 A function that the library calls (trace, request hook, transport, handler) cannot use or
 close the client or connection it runs under: that would wait for itself, so it
-throws `LibraryError`. Destroying an object from there is allowed.
+throws `LibraryError`. Destroying an object from there is allowed. The functions of
+an `AsyncPool` (trace, request hook, `AsyncTransport`) may use the pool
+([change it](concurrency.md#changing-the-asynchronous-pool), send a request), but not
+close it, nor wait for an answer. A trace or a request hook replaced on one is
+destroyed once no request can call it, perhaps on the library's thread.
 
 Response structs, `Item` trees, `Attributes`, `BatchResults`, and `Error`
 objects copy all data into standard C++ containers before returning, so they
@@ -34,7 +38,8 @@ compiled `.cpp` translation units, preventing macro leakage into user code.
 |---|---|
 | `Client` | Calls on a single `Client` are serialized with an internal mutex; use `Pool` or `AsyncPool` for concurrent throughput. |
 | `Pool` | Thread-safe: concurrent `get()` / `try_get()` from any number of threads. |
-| `AsyncPool` | Thread-safe: concurrent calls returning `std::future<T>` from any thread. |
+| `AsyncPool` | Thread-safe: concurrent calls returning `std::future<T>` from any thread, and changes (`set_trace`, `add_credential`...) meanwhile. |
+| `AsyncReply` | Thread-safe: the answer may be given from any thread, and the first one counts. |
 | `Listener` | `close()` may be called from another thread while `accept()` is blocked. |
 | `ProbeStop` | Thread-safe: `stop()` may be called from any thread. |
 | `set_logger` / `ScopedLogger` | Process-wide; synchronized internally, also from inside a callback. From outside, it waits for the calls of the previous logger: hold no lock that it takes. |
@@ -42,10 +47,12 @@ compiled `.cpp` translation units, preventing macro leakage into user code.
 ## Callbacks and exceptions
 
 Exceptions thrown from C++ callbacks passed across the FFI boundary
-(`Handler`, `TraceCallback`, `RequestHook`, `LogCallback`, `CustomTransport`) are caught
+(`Handler`, `TraceCallback`, `RequestHook`, `LogCallback`, `CustomTransport`,
+`AsyncTransport`) are caught
 before crossing back into C: `Refusal` exceptions in `Handler` turn into the
 corresponding KMIP refusal, and what a request hook throws refuses the request,
-with its `what()` as the reason; any other exception is redacted to a generic error
+with its `what()` as the reason; what a transport throws fails the exchange, with its
+`what()` in the message; any other exception is redacted to a generic error
 so internal details are never leaked and undefined behavior never occurs across
 `extern "C"`.
 
@@ -55,7 +62,8 @@ Sensitive byte buffers (key material, plaintext, passwords, PEM private keys,
 PKCS#12 passphrases) are held in `kmipkit::Secret`. `Secret` zeroes its buffer
 with `secure_zero` on destruction, reassignment, or explicit `.wipe()`. An
 `Item` does the same with its text and bytes, and the raw bytes of a response
-are a `Secret`. Plain copies are yours to erase: `Item::encode`,
+are a `Secret`. The request a transport is handed is the library's own buffer, which it
+erases; a copy that the transport keeps is its own to erase. Plain copies are yours to erase: `Item::encode`,
 `Secret::to_utf8`, and a preview. Every
 request struct, response struct, `ClientOptions`, `ListenerOptions`, and
 `UnreadAnswer` also provides `.wipe()` / `.erase()` to clear secrets in place.

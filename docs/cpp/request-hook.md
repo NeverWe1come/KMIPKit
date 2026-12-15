@@ -101,6 +101,10 @@ next request, and `client.set_request_hook({})` stops asking. A client lent by a
 pool gets the pool's back when it is returned. A probe has none: `Probe::run`
 refuses one.
 
+`pool.set_request_hook(hook)` does it on an `AsyncPool`, while requests run
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)): it is how
+one made with `AsyncPool::over`, without options, gets a hook.
+
 ## The rules in C++
 
 Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
@@ -109,11 +113,13 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
   `Pool` share one function, which several threads may call at once: what it
   captures must be safe for that.
 - **With an `AsyncPool` it runs on the library's thread**: it must not block,
-  nor wait for a future of the pool.
+  nor wait for a future of the pool. `validate_request` and `preview_request`
+  run it on the thread that calls them.
 - **It cannot use or close its client or pool**: that throws `LibraryError`
   inside the hook, which refuses the request.
 - **What it captures** lives until the hook is replaced, or its client or pool
-  is closed or destroyed.
+  is closed or destroyed. On an `AsyncPool`, one that was replaced lives until the
+  requests sent before are answered.
 - **The message holds the request's values**, key material included for a
   *Register*. The `Item` erases them when it is destroyed; a copy the hook
   keeps is its own to erase.

@@ -164,12 +164,7 @@ kmip_options Arena::build_options(
     if (!opts.vendors.empty()) {
         auto* arr = alloc_array<kmip_vendor>(opts.vendors.size());
         for (std::size_t i = 0; i < opts.vendors.size(); ++i) {
-            arr[i].size = sizeof(kmip_vendor);
-            arr[i].product = c_str(opts.vendors[i].product);
-            arr[i].versioned = opts.vendors[i].versioned;
-            arr[i].major = opts.vendors[i].major;
-            arr[i].minor = opts.vendors[i].minor;
-            arr[i].patch = opts.vendors[i].patch;
+            fill_vendor(arr[i], opts.vendors[i]);
         }
         c.vendors.items = arr;
         c.vendors.count = opts.vendors.size();

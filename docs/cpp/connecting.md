@@ -102,7 +102,8 @@ opts.password = kmipkit::Secret("s3cr3t");
 Additional KMIP credentials (such as a ticket from *Login* or a
 `Structures::username_password_credential(...)` item) can be attached to an open
 connection with `client.add_credential(item)` and removed with
-`client.remove_credential(item)`.
+`client.remove_credential(item)`. An `AsyncPool` has both too, for every thread
+that shares it ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 `Structures::username_password_credential` copies the password into an `Item`,
 which erases it when destroyed.
@@ -112,6 +113,9 @@ which erases it when destroyed.
 `Client::over(transport, version)` speaks KMIP over a
 `kmipkit::CustomTransport` instead of TLS. `version` is 2.1 if not given; with
 `std::nullopt` the client asks the server.
+
+For an `AsyncPool` there is `kmipkit::AsyncTransport`, which does not block a
+thread: [over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).
 
 ## KMIP version negotiation
 

@@ -151,10 +151,16 @@ start after it returns, and to the connections the client opens again.
 - **A client lent by a pool** keeps the change until it goes back to the
   pool, which lends it again as the pool's options say: the next borrower
   never sees what the last one set.
-- **A pool and an asynchronous pool** have no settings to change once made.
-  Their threads (tasks, goroutines) share them, and what a request would
-  use would depend on when it ran. A request that needs other settings says
-  so itself: a call, or a batch.
+- **A pool** has no settings to change once made. Its threads (tasks,
+  goroutines) share them, and what a request would use would depend on when
+  it ran. A request that needs other settings says so itself: a call, or a
+  batch.
+- **An asynchronous pool** can be changed: `aio::Pool::set_settings` in
+  Rust, `kmip_async_pool_set_settings` in C, `AsyncPool.setSettings` in Java,
+  `AsyncPool.set_settings` in Python, `AsyncPool::set_settings` in C++ and
+  `AsyncPool.SetSettings` in Go. The
+  change does not wait, and holds for the requests that take a connection
+  after it; one already on a connection keeps what it had.
 
 Negotiation is not among them: the version is agreed once, when the
 connection opens.

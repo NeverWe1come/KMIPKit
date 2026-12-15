@@ -250,12 +250,7 @@ void Client::add_vendor(const Vendor& vendor) {
     auto* c = use.handle();
     detail::Arena arena;
     kmip_vendor cv = {};
-    cv.size = sizeof(cv);
-    cv.product = arena.c_str(vendor.product);
-    cv.versioned = vendor.versioned;
-    cv.major = vendor.major;
-    cv.minor = vendor.minor;
-    cv.patch = vendor.patch;
+    arena.fill_vendor(cv, vendor);
     kmip_error* err = nullptr;
     const kmip_status st = kmip_client_add_vendor(c, &cv, &err);
     if (st != KMIP_STATUS_OK) {

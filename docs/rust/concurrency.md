@@ -83,12 +83,53 @@ what it never does, connections per request, the trace. What differs:
 | Pool | `.pool(n)`, `pool.get()` | `.pool_async(n)`, `pool.get().await`: waiting for a connection does not block a thread |
 | Waiting before a retry | sleeps the thread | sleeps the task |
 | Timeout (`timeout`, the builder's or `TlsConfig`'s) | of each read and write on the socket | of each step: connecting, the handshake, writing a request, each part of reading its response |
-| A transport of your own | `Transport`, `Client::over` | `aio::AsyncTransport`, `aio::Client::over` |
+| A transport of your own | `Transport`, `Client::over` | `aio::AsyncTransport`, `aio::Client::over`; `aio::Pool::over` for several tasks |
+| Changing it once made | a `Client`; not a `Pool` | an `aio::Client`, and [an `aio::Pool`](#changing-the-pool) |
 | The payload unread (`send_raw`) | `client.send_raw(&request, &options)` | `client.send_raw(&request, &options).await`, with the same guarantee ([profiles](../profiles.md#what-a-raw-send-gives)) |
 | Answering the server's requests (`serve`, `s2c`) | yes | not yet |
 
 A client serves one request at a time; tasks that talk to the server at once
 share an `aio::Pool`.
+
+### Changing the pool
+
+An `aio::Pool` has the methods of `aio::Client` that change it, for a ticket
+that is renewed or a setting that turns out to be needed while tasks use it:
+
+```rust
+use kmipkit::client::{MaskNames, Settings};
+use kmipkit::protocol::credential::Credential;
+
+fn renew(pool: &kmipkit::aio::Pool, old_ticket: &Credential, new_ticket: Credential) {
+    // First the new one, so that no request goes without a ticket.
+    pool.add_credential(new_ticket);
+    pool.remove_credential(old_ticket);
+    pool.set_settings(Settings::new().mask_names(MaskNames::Number));
+    pool.set_trace(|event| eprintln!("{event}"));
+}
+```
+
+`add_vendor`, `set_unreadable_attributes`, `set_request_hook` and
+`clear_request_hook` ([checking requests](request-hook.md)) are there too, and
+`settings` says what the pool has now. They take `&self` and can be called from any
+task. A change holds for every client taken after it, over a connection that
+was already open or a new one, in every clone of the pool, and for the pool's
+`validate_request` and `preview_request`. A client that was already lent
+keeps what it had. What is changed on a lent client ends when it goes back.
+
+The old trace function goes on being told what the clients already lent do,
+and the old request hook goes on judging their requests: none is sent
+unjudged because of the change. Each is dropped when the last of those
+clients goes back.
+
+### A pool over a transport of your own
+
+`aio::Pool::over(transport, version)` makes a pool of one connection, the
+`AsyncTransport` given; `aio::Pool::negotiate(transport).await` asks the
+server for the version. The tasks take turns. The pool cannot open the
+transport again: after a failure that leaves it in an unknown state, or a
+cancelled call, every later call fails with a connection error, as with
+`aio::Client::over` ([custom transports](connecting.md#custom-transports)).
 
 ### Cancelling a call
 
@@ -97,8 +138,8 @@ before it ends (in a `select!`, or with a timeout around it) abandons the
 exchange half way. The connection goes with it: it is closed, never handed
 to the next call, so a late answer to the abandoned request cannot be read
 as the answer to another. A client made by the builder opens another
-connection for its next call; one made with `aio::Client::over` cannot,
-and its next calls fail with a connection error. A client of an
+connection for its next call; one made with `aio::Client::over`, or the
+pool made with `aio::Pool::over`, cannot, and its next calls fail with a connection error. A client of an
 `aio::Pool` goes back to the pool without a connection, and opens one when
 next lent. Whether the server performed the abandoned request is not
 known, as with any lost connection ([safety](safety.md#cancelling-an-asynchronous-call)).

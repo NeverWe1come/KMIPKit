@@ -202,6 +202,39 @@ fn vendor_items_are_sent_where_the_call_puts_them() {
     )));
 }
 
+#[cfg(feature = "tokio")]
+#[tokio::test]
+async fn a_product_told_to_an_asynchronous_pool_is_checked_too() {
+    use kmipkit::aio::{AsyncTransport, Exchange, Pool};
+    use kmipkit::client::CallOptions;
+    use kmipkit::protocol::operations::DiscoverVersionsRequest;
+
+    struct Unused;
+    impl AsyncTransport for Unused {
+        fn exchange_keeping_text<'a>(&'a mut self, _request: &'a [u8]) -> Exchange<'a> {
+            panic!("nothing is sent")
+        }
+    }
+    let request = DiscoverVersionsRequest {
+        protocol_versions: Vec::new(),
+    };
+    let options = CallOptions::new().extension_field(text(EXAMPLE_TAGS[0].id(), "a tenant"));
+    let pool = Pool::over(Unused, VERSION);
+    pool.validate_request(&request, &options).unwrap();
+    pool.add_vendor(Product::at(&EXAMPLE, ProductVersion::new(1, 0, 0)));
+    let sent = pool
+        .get()
+        .await
+        .unwrap()
+        .send_with(&request, &options)
+        .await;
+    for refused in [pool.validate_request(&request, &options), sent.map(drop)] {
+        assert!(matches!(refused, Err(Error::NotInProduct { .. })));
+    }
+    // It was not a failure of the connection.
+    assert_eq!(pool.idle(), 1);
+}
+
 #[test]
 fn what_the_product_does_not_have_is_not_sent() {
     let tenant = || text(EXAMPLE_TAGS[0].id(), "a tenant");

@@ -85,8 +85,9 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
 - What is changed on a lent client (`setSettings`, `addCredential`,
   `addVendor`, `setTrace`, `setRequestHook`, `setUnreadableAttributes`) lasts until it is
   given back: the next borrower has the pool's settings. The pool itself
-  (and an `AsyncPool`) has no settings to change once opened: its threads
-  share them, and a request that needs others says so with a `Call`.
+  has no settings to change once opened: its threads share them, and a
+  request that needs others says so with a `Call`. An `AsyncPool`
+  [can be changed](#changing-the-asynchronous-pool).
 - `pool.size()` is the most connections it may have; `pool.idle()` how many
   are open and not in use.
 - Closing the pool closes the clients it lent first, waiting for a request
@@ -214,8 +215,8 @@ static void createMany(ClientOptions options, CreateRequest request) {
   dropped. There is no timeout on a future other than the options'
   `timeout` and `exchangeTimeout`; `orTimeout` on the future stops the waiting, not the request.
 - **A call's settings.** `pool.send(request, call)` sends one request with
-  a `Call`, as `client.send` does; the pool's own settings do not change
-  once it is opened ([settings](settings.md#changing-a-connected-client)).
+  a `Call`, as `client.send` does; the pool's own settings
+  [can be changed](#changing-the-asynchronous-pool) too.
 - **A response the library will not read.** `pool.sendRaw(request)` (or
   `sendRaw(request, call)`) completes with the payload as the server sent it
   ([requests](requests.md#payloads-the-library-does-not-read)).
@@ -229,6 +230,64 @@ static void createMany(ClientOptions options, CreateRequest request) {
   of waiting. Closing the pool from its own thread (in a function chained
   with `Runnable::run`) throws `IllegalStateException`, since it would wait
   for itself.
+
+### Changing the asynchronous pool
+
+What the options said can be changed while the pool is used, with the
+methods of a connected client: `addCredential`, `removeCredential`,
+`addVendor`, `setUnreadableAttributes`, `setSettings`, `settings`,
+`setTrace` and `setRequestHook`
+([what each does](settings.md#changing-a-connected-client)). To renew a
+ticket, for one:
+
+```java
+static void renewTicket(AsyncPool pool, Item old, Item renewed) {
+    // First the new one, so that no request goes without a ticket.
+    pool.addCredential(renewed);
+    pool.removeCredential(old);
+}
+```
+
+- They send nothing and do not wait, whatever is in flight. Any thread may
+  call them, the library's own (a trace, a future completed there) included.
+- A change holds for the requests that take a connection after it, whoever
+  sends them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `setTrace`
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
+
+### The asynchronous pool over a transport of your own
+
+`AsyncPool.over(transport, version)` is
+[`Client.over`](connecting.md#custom-transports) for an `AsyncPool`. The
+transport is an `AsyncTransport`: `exchange` starts sending the message and
+returns the `CompletionStage` of the answer.
+
+```java
+static AsyncPool over(Function<byte[], CompletableFuture<byte[]>> tunnel) {
+    return AsyncPool.over(tunnel::apply, KmipVersion.V2_1);
+}
+```
+
+- The pool has one connection: `exchange` is called for one request at a
+  time, on the library's thread, and must not block. The stage may be
+  completed at once or later, on any thread.
+- What `exchange` throws, or what the stage fails with, fails the request
+  with the kind `CONNECTION` and its message; so does an answer of null.
+- An exchange that is not answered in 120 seconds, or in the
+  `exchangeTimeout` of its `Call`, fails with the kind `TIMEOUT`. An answer
+  that comes later is dropped.
+- The array `exchange` is given is filled with zeros when the stage ends, or
+  when the transport is closed.
+- `close()` is called once: when an exchange fails or runs out of time,
+  before the future of its request completes, or when the pool is closed.
+- The pool cannot open the transport again: after a failure every request
+  fails with the kind `CONNECTION` without sending anything. Make a new pool
+  over a new transport.
+- Without a version (null), `AsyncPool.over` asks the other end and waits for
+  the answer: it must not need the thread that made the call.
+
+### Failures and other libraries
 
 **Unwrapping a failure.** What fails in a future is a `KmipException`, but
 the method that waits for the future throws it wrapped: `join()` in a
@@ -291,8 +350,9 @@ None of those is tested by this project.
 | A trace (`ClientOptions.trace`, `client.setTrace`) of a `Client` | The thread that called the client. |
 | A trace of an `AsyncPool` | The library's thread: it must be quick and must not block. |
 | A request hook (`ClientOptions.requestHook`, `client.setRequestHook`) of a `Client` or `Pool` | The thread that called the client, before the request is sent. |
-| A request hook of an `AsyncPool` | The library's thread: it must be quick and must not block. |
+| A request hook of an `AsyncPool` | The library's thread: it must be quick and must not block. In `validateRequest` and `previewRequest`, the thread that calls them. |
 | A `Transport` | The thread that called the client. |
+| An `AsyncTransport` | The library's thread; its `close` too, or the thread that closes the pool. Neither may block. |
 | The functions of a `Handler` | The thread that called `serve` (or `Kmip.respond`). |
 | What is chained to a future of an `AsyncPool` | The pool's executor. |
 

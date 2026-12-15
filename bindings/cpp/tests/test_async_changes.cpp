@@ -1,0 +1,508 @@
+#include "test_harness.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <kmipkit/vendors/cosmian.hpp>
+
+using namespace kmipkit;
+using namespace kmipkit::test;
+
+namespace {
+
+Item user(std::string_view name) {
+    return Structures::username_password_credential(name, "secret");
+}
+
+/// What the echo server was sent: it answers every request with its text.
+std::string written(AsyncPool& pool, const CallOptions& call = {}) {
+    auto request =
+        pool.create_aes_key(256).usage(spec::CryptographicUsageMask::Encrypt).into_request();
+    auto answer = pool.send(request, call);
+    try {
+        (void)answer.get();
+    } catch (const ServerError& error) {
+        return std::string(error.result_message());
+    }
+    throw AssertionFailed("the echo server did not answer with the request");
+}
+
+bool has(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
+}
+
+template <typename Condition>
+void wait_for(const char* what, Condition&& condition) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > end) {
+            throw AssertionFailed(std::string("waited too long: ") + what);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+/// A count that says whether the function that holds it is still kept.
+using Count = std::shared_ptr<std::atomic<int>>;
+
+Count count() { return std::make_shared<std::atomic<int>>(0); }
+
+TraceCallback counting(Count events) {
+    return [events = std::move(events)](const TraceEvent&) { events->fetch_add(1); };
+}
+
+/// A hook that counts in `asked`, and keeps `held`.
+RequestHook judge(std::atomic<int>& asked, Verdict verdict, Count held = nullptr) {
+    return [&asked, verdict = std::move(verdict), held = std::move(held)](const Item&) {
+        asked.fetch_add(1);
+        return verdict;
+    };
+}
+
+bool all_gone(const std::vector<std::weak_ptr<std::atomic<int>>>& given) {
+    return std::all_of(
+        given.begin(), given.end(), [](const auto& one) { return one.expired(); });
+}
+
+/// What a `Carried` saw, which outlives it.
+struct Seen {
+    std::mutex mutex;
+    std::vector<std::string> requests;
+    std::atomic<int> closed{0};
+    std::atomic<int> destroyed{0};
+
+    std::size_t size() {
+        const std::lock_guard<std::mutex> lock(mutex);
+        return requests.size();
+    }
+    std::string at(std::size_t index) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        return requests.at(index);
+    }
+    std::string last() { return at(size() - 1); }
+};
+
+using Answer = std::function<void(std::vector<std::uint8_t>, AsyncReply)>;
+
+void answer_now(const std::vector<std::uint8_t>& request, const AsyncReply& reply) {
+    reply.set(respond(Handler{}, request).response);
+}
+
+/// Answers each request as `answer` does, and notes what it is asked.
+class Carried : public AsyncTransport {
+public:
+    explicit Carried(std::shared_ptr<Seen> seen, Answer answer = answer_now)
+        : seen_(std::move(seen)), answer_(std::move(answer)) {}
+    ~Carried() override { seen_->destroyed.fetch_add(1); }
+
+    void exchange(std::span<const std::uint8_t> request, AsyncReply reply) override {
+        {
+            const std::lock_guard<std::mutex> lock(seen_->mutex);
+            seen_->requests.emplace_back(request.begin(), request.end());
+        }
+        answer_({request.begin(), request.end()}, std::move(reply));
+    }
+    void close() noexcept override { seen_->closed.fetch_add(1); }
+
+private:
+    std::shared_ptr<Seen> seen_;
+    Answer answer_;
+};
+
+/// Keeps a request until it is told to answer it.
+struct Held {
+    std::promise<std::pair<std::vector<std::uint8_t>, AsyncReply>> asked;
+    Answer answer = [this](std::vector<std::uint8_t> request, AsyncReply reply) {
+        asked.set_value({std::move(request), std::move(reply)});
+    };
+};
+
+} // namespace
+
+int main() {
+    auto server = TestServer::start();
+
+    return run_suite("AsyncChanges", {
+        {"what_is_changed_reaches_the_server_in_the_next_request", [&] {
+            auto options = server.tls_options(server.echo_port);
+            options.versions = {Version::V2_1};
+            options.encoding = Encoding::Json;
+            auto pool = AsyncPool::open(options, 2);
+            KMIP_CHECK(!has(written(pool), "anastasia"));
+            pool.add_credential(user("anastasia"));
+            KMIP_CHECK(has(written(pool), "anastasia"));
+            KMIP_CHECK(pool.remove_credential(user("anastasia")));
+            KMIP_CHECK(!pool.remove_credential(user("anastasia")));
+            KMIP_CHECK(!has(written(pool), "anastasia"));
+            (void)error_of<InvalidArgumentError>([&] { pool.add_credential(Item{}); });
+
+            KMIP_CHECK(has(written(pool), "\"value\":\"Encrypt\""));
+            Settings numbers{};
+            numbers.mask_names = MaskNames::Number;
+            pool.set_settings(numbers);
+            KMIP_CHECK(!has(written(pool), "\"value\":\"Encrypt\""));
+            pool.set_unreadable_attributes(UnreadableAttributes::Keep);
+            // What is not said stays as it was.
+            KMIP_CHECK(pool.settings().mask_names == MaskNames::Number);
+            KMIP_CHECK(pool.settings().unreadable_attributes == UnreadableAttributes::Keep);
+
+            // The names of a vendor are written once it is told.
+            CallOptions call{};
+            call.extension_names = ExtensionNames::ByName;
+            call.extensions = {Item::structure(vendors::cosmian::TagCertificateAttributes)};
+            KMIP_CHECK(!has(written(pool, call), "CertificateAttributes"));
+            pool.add_vendor(Vendor::of("cosmian"));
+            KMIP_CHECK(has(written(pool, call), "CertificateAttributes"));
+            (void)error_of<InvalidArgumentError>(
+                [&] { pool.add_vendor(Vendor::of("nobody we know")); });
+
+            pool.close();
+            (void)error_of([&] { pool.add_credential(user("ana")); });
+            (void)error_of([&] { (void)pool.settings(); });
+            (void)error_of([&] { pool.set_trace({}); });
+            (void)error_of([&] { pool.set_request_hook({}); });
+        }},
+        {"attributes_that_cannot_be_read_are_kept_once_told", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            const Id id = pool.create_aes_key(256).send().get().unique_identifier;
+            GetAttributesRequest request{};
+            request.unique_identifier = id;
+            bool failed = false;
+            try {
+                (void)pool.get_attributes(request).get();
+            } catch (const Error&) {
+                failed = true;
+            }
+            KMIP_CHECK(failed);
+            pool.set_unreadable_attributes(UnreadableAttributes::Keep);
+            KMIP_CHECK_EQ(
+                pool.get_attributes(request).get().info.unread_attributes.size(),
+                std::size_t{1});
+            DestroyRequest destroy{};
+            destroy.unique_identifier = id;
+            (void)pool.destroy(destroy).get();
+        }},
+        {"the_trace_changes_while_requests_run", [&] {
+            const Count first = count();
+            auto options = server.tls_options();
+            options.trace = counting(first);
+            auto pool = AsyncPool::open(options, 2);
+            (void)pool.discover_versions({}).get();
+            KMIP_CHECK(first->load() > 0);
+
+            std::atomic<bool> stop{false};
+            std::vector<std::future<void>> asking;
+            for (int i = 0; i < 3; ++i) {
+                asking.push_back(std::async(std::launch::async, [&] {
+                    // The next is sent before this one is answered: there is always one.
+                    auto before = pool.discover_versions({});
+                    while (!stop) {
+                        auto next = pool.discover_versions({});
+                        (void)before.get();
+                        before = std::move(next);
+                    }
+                    (void)before.get();
+                }));
+            }
+            std::vector<std::weak_ptr<std::atomic<int>>> replaced;
+            for (int i = 0; i < 40; ++i) {
+                Count events = count();
+                replaced.push_back(events);
+                pool.set_trace(counting(std::move(events)));
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            const Count last = count();
+            pool.set_trace(counting(last));
+            wait_for("the replaced traces are let go", [&] { return all_gone(replaced); });
+            wait_for("the last trace is called", [&] { return last->load() > 0; });
+            stop = true;
+            for (auto& one : asking) {
+                one.get();
+            }
+            pool.set_trace({});
+            wait_for("nothing in flight", [&] { return pool.in_flight() == 0; });
+            const int seen = last->load();
+            const int before = first->load();
+            (void)pool.discover_versions({}).get();
+            KMIP_CHECK_EQ(last->load(), seen);
+            KMIP_CHECK_EQ(first->load(), before);
+            KMIP_CHECK_EQ(last.use_count(), 1L);
+        }},
+        {"the_hook_changes_while_requests_run", [&] {
+            std::atomic<int> asked{0};
+            std::atomic<int> refusals{0};
+            auto options = server.tls_options();
+            options.request_hook = judge(asked, Verdict::send());
+            auto pool = AsyncPool::open(options, 2);
+
+            std::atomic<bool> stop{false};
+            // It asks the hook on its own thread, while this one replaces it.
+            auto checking = std::async(std::launch::async, [&] {
+                int checks = 0;
+                while (!stop) {
+                    pool.validate_request(DiscoverVersionsRequest{});
+                    (void)pool.preview_request(DiscoverVersionsRequest{});
+                    checks += 2;
+                }
+                return checks;
+            });
+            std::vector<std::weak_ptr<std::atomic<int>>> replaced;
+            std::vector<std::future<DiscoverVersionsResponse>> sent;
+            for (int i = 0; i < 40; ++i) {
+                for (int j = 0; j < 4; ++j) {
+                    sent.push_back(pool.discover_versions({}));
+                }
+                Count held = count();
+                replaced.push_back(held);
+                pool.set_request_hook(judge(asked, Verdict::send(), std::move(held)));
+            }
+            for (auto& one : sent) {
+                (void)one.get();
+            }
+            stop = true;
+            const int checks = checking.get();
+            // Each was judged once, whichever hook the pool had.
+            KMIP_CHECK_EQ(asked.load(), static_cast<int>(sent.size()) + checks);
+
+            pool.set_request_hook(judge(refusals, Verdict::refuse("not now")));
+            wait_for("the replaced hooks are let go", [&] { return all_gone(replaced); });
+            const auto refused = error_of<RefusedError>(
+                [&] { (void)pool.discover_versions({}).get(); }, ErrorKind::Refused);
+            KMIP_CHECK(has(refused.message(), "not now"));
+            pool.set_request_hook({});
+            (void)pool.discover_versions({}).get();
+            KMIP_CHECK_EQ(refusals.load(), 1);
+        }},
+        {"many_replaced_while_one_request_waits", [&] {
+            Held held;
+            auto pool = AsyncPool::over(
+                std::make_unique<Carried>(std::make_shared<Seen>(), held.answer));
+            auto query = pool.query(query_operations());
+            auto [request, reply] = held.asked.get_future().get();
+            std::vector<std::weak_ptr<std::atomic<int>>> replaced;
+            for (int i = 0; i < 200000; ++i) {
+                Count events = count();
+                if (i % 1000 == 0) {
+                    replaced.push_back(events);
+                }
+                pool.set_trace(counting(std::move(events)));
+            }
+            pool.set_trace({});
+            answer_now(request, reply);
+            (void)query.get();
+            wait_for("the replaced traces are let go", [&] { return all_gone(replaced); });
+        }},
+        {"the_hook_of_a_pool_over_a_transport", [&] {
+            const auto seen = std::make_shared<Seen>();
+            auto pool = AsyncPool::over(std::make_unique<Carried>(seen));
+            std::atomic<int> kept_open{0};
+            pool.set_request_hook([&](const Item&) -> Verdict {
+                (void)error_of([&] { pool.close(); });
+                kept_open.fetch_add(1);
+                throw std::runtime_error("read only");
+            });
+            // It cannot close its pool, and a hook that throws refuses.
+            const auto refused = error_of<RefusedError>(
+                [&] { (void)pool.query(query_operations()).get(); }, ErrorKind::Refused);
+            KMIP_CHECK(has(refused.message(), "read only"));
+            KMIP_CHECK_EQ(kept_open.load(), 1);
+            KMIP_CHECK_EQ(seen->size(), std::size_t{0});
+
+            pool.set_request_hook([](const Item& message) {
+                Item filled = message;
+                Item* attributes = filled.find(Tag::Attributes);
+                KMIP_CHECK(attributes != nullptr);
+                attributes->add(Item::text(Tag::ObjectGroup, "by-policy"));
+                return Verdict::fill(std::move(filled));
+            });
+            // The handler makes no keys: what it was sent is what counts.
+            const auto create = [&] { (void)pool.create_aes_key(256).send().get(); };
+            (void)error_of<ServerError>(create, ErrorKind::Server);
+            KMIP_CHECK(has(seen->at(0), "by-policy"));
+            pool.set_request_hook({});
+            (void)error_of<ServerError>(create, ErrorKind::Server);
+            KMIP_CHECK(!has(seen->at(1), "by-policy"));
+        }},
+        {"the_functions_of_a_pool_that_fails_are_let_go", [&] {
+            std::atomic<int> asked{0};
+            const Count trace = count();
+            const Count hook = count();
+            ClientOptions options{};
+            options.host = "localhost";
+            options.port = 1;
+            options.trace = counting(trace);
+            options.request_hook = judge(asked, Verdict::send(), hook);
+            bool failed = false;
+            try {
+                (void)AsyncPool::open(options, 1);
+            } catch (const Error&) {
+                failed = true;
+            }
+            KMIP_CHECK(failed);
+            options = {};
+            KMIP_CHECK_EQ(trace.use_count(), 1L);
+            KMIP_CHECK_EQ(hook.use_count(), 1L);
+        }},
+        {"a_request_in_flight_keeps_the_trace_it_had", [&] {
+            const Count old = count();
+            const Count changed = count();
+            Held held;
+            auto pool = AsyncPool::over(
+                std::make_unique<Carried>(std::make_shared<Seen>(), held.answer));
+            pool.set_trace(counting(old));
+            auto query = pool.query(query_operations());
+            auto [request, reply] = held.asked.get_future().get();
+            const int before = old->load();
+            pool.set_trace(counting(changed));
+            KMIP_CHECK(old.use_count() > 1L);
+            answer_now(request, reply);
+            (void)query.get();
+            KMIP_CHECK(old->load() > before);
+            KMIP_CHECK_EQ(changed->load(), 0);
+            KMIP_CHECK_EQ(old.use_count(), 1L);
+        }},
+        {"the_trace_may_change_the_pool_and_not_close_it", [&] {
+            std::atomic<int> changed{0};
+            const auto seen = std::make_shared<Seen>();
+            auto pool = AsyncPool::over(std::make_unique<Carried>(seen));
+            pool.set_trace([&](const TraceEvent&) {
+                (void)error_of([&] { pool.close(); });
+                pool.add_credential(user("anastasia"));
+                pool.set_trace({});
+                changed.fetch_add(1);
+            });
+            (void)pool.query(query_operations()).get();
+            KMIP_CHECK(changed.load() > 0);
+            (void)pool.query(query_operations()).get();
+            KMIP_CHECK(has(seen->last(), "anastasia"));
+
+            // While the pool closes it changes nothing more, and holds up nothing.
+            Held held;
+            auto closing = AsyncPool::over(
+                std::make_unique<Carried>(std::make_shared<Seen>(), held.answer));
+            std::atomic<bool> is_closing{false};
+            std::atomic<int> refused{0};
+            closing.set_trace([&](const TraceEvent&) {
+                if (is_closing) {
+                    (void)error_of([&] { closing.set_trace({}); });
+                    refused.fetch_add(1);
+                }
+            });
+            auto query = closing.query(query_operations());
+            auto [request, reply] = held.asked.get_future().get();
+            auto closed = std::async(std::launch::async, [&] { closing.close(); });
+            wait_for("the pool is closing", [&] { return !closing.is_open(); });
+            is_closing = true;
+            answer_now(request, reply);
+            (void)query.get();
+            closed.get();
+            KMIP_CHECK(refused.load() > 0);
+        }},
+        {"a_pool_over_a_transport", [&] {
+            const Answer later = [](std::vector<std::uint8_t> request, AsyncReply reply) {
+                std::thread([request = std::move(request), reply = std::move(reply)] {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    answer_now(request, reply);
+                    reply.fail("the first answer is the one that counts");
+                }).detach();
+            };
+            for (const Answer& answer : {Answer(answer_now), later}) {
+                for (const auto version :
+                     {std::optional<Version>{}, std::optional<Version>{Version::V2_1}}) {
+                    const auto seen = std::make_shared<Seen>();
+                    auto pool =
+                        AsyncPool::over(std::make_unique<Carried>(seen, answer), version);
+                    KMIP_CHECK_EQ(seen->size(), std::size_t{version ? 0u : 1u});
+                    KMIP_CHECK_EQ(pool.size(), std::size_t{1});
+                    KMIP_CHECK_EQ(pool.idle(), std::size_t{1});
+                    KMIP_CHECK(!version || pool.version() == *version);
+                    std::vector<std::future<QueryResponse>> queries;
+                    for (int i = 0; i < 5; ++i) {
+                        queries.push_back(pool.query(query_operations()));
+                    }
+                    for (auto& query : queries) {
+                        (void)query.get();
+                    }
+                    pool.add_credential(user("anastasia"));
+                    (void)pool.query(query_operations()).get();
+                    KMIP_CHECK(has(seen->last(), "anastasia"));
+                    KMIP_CHECK_EQ(seen->closed.load(), 0);
+                    pool.close();
+                    KMIP_CHECK_EQ(seen->closed.load(), 1);
+                    KMIP_CHECK_EQ(seen->destroyed.load(), 1);
+                }
+            }
+            (void)error_of([] { (void)AsyncPool::over(nullptr); });
+        }},
+        {"a_failed_exchange_closes_the_transport", [&] {
+            const std::vector<std::pair<std::string, Answer>> broken = {
+                {"the wire broke",
+                 [](auto, auto) { throw std::runtime_error("the wire broke"); }},
+                {"unknown exception", [](auto, auto) { throw 1; }},
+                {"no wire later",
+                 [](auto, AsyncReply reply) {
+                     std::thread([reply = std::move(reply)] {
+                         reply.fail("no wire later");
+                     }).detach();
+                 }},
+                {"never answered", [](auto, auto) {}},
+                {"", [](auto, AsyncReply reply) { reply.set({}); }},
+            };
+            for (const auto& one : broken) {
+                // Not a structured binding: some compilers cannot capture one.
+                const std::string& says = one.first;
+                const Answer& answer = one.second;
+                const auto seen = std::make_shared<Seen>();
+                auto pool = AsyncPool::over(std::make_unique<Carried>(seen, answer));
+                const auto ask = [&] { (void)pool.query(query_operations()).get(); };
+                const auto failed = error_of<ConnectionError>(ask, ErrorKind::Connection);
+                // Before the future is ready.
+                KMIP_CHECK_EQ(seen->closed.load(), 1);
+                KMIP_CHECK(has(failed.message(), says));
+                (void)error_of<ConnectionError>(ask, ErrorKind::Connection);
+                KMIP_CHECK_EQ(seen->size(), std::size_t{1});
+                pool.close();
+                KMIP_CHECK_EQ(seen->closed.load(), 1);
+
+                // While the version is asked.
+                const auto refused = std::make_shared<Seen>();
+                const auto unopened = error_of<ConnectionError>(
+                    [&] {
+                        (void)AsyncPool::over(
+                            std::make_unique<Carried>(refused, answer), std::nullopt);
+                    },
+                    ErrorKind::Connection);
+                KMIP_CHECK(has(unopened.message(), says));
+                KMIP_CHECK_EQ(refused->closed.load(), 1);
+                KMIP_CHECK_EQ(refused->destroyed.load(), 1);
+            }
+        }},
+        {"an_answer_that_comes_too_late_is_dropped", [&] {
+            const auto seen = std::make_shared<Seen>();
+            Held held;
+            auto pool = AsyncPool::over(std::make_unique<Carried>(seen, held.answer));
+            CallOptions call{};
+            call.exchange_timeout = std::chrono::milliseconds(50);
+            (void)error_of<TimeoutError>(
+                [&] { (void)pool.send(query_operations(), call).get(); }, ErrorKind::Timeout);
+            KMIP_CHECK_EQ(seen->closed.load(), 1);
+            pool.close();
+            KMIP_CHECK_EQ(seen->closed.load(), 1);
+            auto [request, reply] = held.asked.get_future().get();
+            answer_now(request, reply);
+        }},
+    });
+}

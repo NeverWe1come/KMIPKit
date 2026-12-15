@@ -84,6 +84,15 @@ public:
             reinterpret_cast<const char*>(s->data()), s->size()));
     }
 
+    void fill_vendor(kmip_vendor& out, const Vendor& vendor) {
+        out.size = sizeof(out);
+        out.product = c_str(vendor.product);
+        out.versioned = vendor.versioned;
+        out.major = vendor.major;
+        out.minor = vendor.minor;
+        out.patch = vendor.patch;
+    }
+
     kmip_text_list texts(const std::vector<std::string>& values) {
         kmip_text_list out{};
         if (values.empty()) {

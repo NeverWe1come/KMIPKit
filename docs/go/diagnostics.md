@@ -183,12 +183,15 @@ An event of a newer native library that this package does not know has a
   trace of an `AsyncPool` runs on the pool's thread, which every answer of
   the pool waits for: keep it quick
   ([which goroutine](concurrency.md#which-goroutine-runs-your-functions)).
-- **What it may do.** It cannot use the client it traces; a panic in it is
+- **What it may do.** It cannot use the client it traces (the trace of an
+  `AsyncPool` may change the pool, not wait for it or close it); a panic in it is
   recovered and dropped and the request goes on
   ([safety](safety.md#functions-the-library-calls)).
 - **Changing it.** `client.SetTrace(function)` replaces it on a client that
   is connected, and `client.SetTrace(nil)` removes it. On a client lent by
-  a `Pool` that lasts until the client is given back.
+  a `Pool` that lasts until the client is given back. `SetTrace` of an
+  `AsyncPool` does it for the requests sent from then on; those sent before
+  may still call the old function until they are answered.
 - **Secrets.** Every Byte String and Big Integer is shown as its size, and
   passwords are hidden. Identifiers, names and the server's messages are
   shown ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).

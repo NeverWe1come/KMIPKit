@@ -58,8 +58,82 @@ auto r2 = f2.get();
 
 A [request hook](request-hook.md) and a trace of an `AsyncPool` run on the
 library's own thread: they must be quick and must not block, nor wait for a
-future of the pool. Those of a `Client` or a `Pool` run on the thread that makes
+future of the pool. `validate_request` and `preview_request` ask the hook on the
+thread that calls them. Those of a `Client` or a `Pool` run on the thread that makes
 the call.
+
+### Changing the asynchronous pool
+
+What the options said can be changed while the pool is used, with the functions
+of a connected client: `add_credential`, `remove_credential`, `add_vendor`,
+`set_unreadable_attributes`, `set_settings`, `settings`, `set_trace` and
+`set_request_hook`. To renew a ticket, for one:
+
+```cpp
+void renew_ticket(
+    kmipkit::AsyncPool& pool, const kmipkit::Item& old, const kmipkit::Item& renewed) {
+    // First the new one, so that no request goes without a ticket.
+    pool.add_credential(renewed);
+    pool.remove_credential(old);
+}
+```
+
+- They send nothing and do not wait, whatever is in flight. Any thread may call
+  them, the library's own (a trace, a request hook) included.
+- A change holds for the requests that take a connection after it, whoever sends
+  them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `set_trace`
+  returned, until each is answered. Then it is let go, with what it captures. So
+  it is with the old request hook: no request is sent unjudged because of the
+  change.
+- `{}` takes the trace or the request hook away.
+- Once `close()` has begun, they throw `LibraryError`, as on a closed pool.
+
+### The asynchronous pool over a transport of your own
+
+`AsyncPool::over(transport, version)` is
+[`Client::over`](connecting.md#a-transport-of-your-own) for an `AsyncPool`. The
+transport is a `kmipkit::AsyncTransport`: `exchange` starts sending the message
+and returns, and the answer is given to its `AsyncReply`.
+
+```cpp
+class Tunnel : public kmipkit::AsyncTransport {
+public:
+    using Done = std::function<void(std::span<const std::uint8_t>)>;
+    using Send = std::function<void(kmipkit::Secret message, Done done)>;
+
+    explicit Tunnel(Send send) : send_(std::move(send)) {}
+
+    void exchange(std::span<const std::uint8_t> request, kmipkit::AsyncReply reply) override {
+        // The bytes live only during this call: the copy is a Secret, which erases them.
+        send_(kmipkit::Secret(request), [reply](auto response) { reply.set(response); });
+    }
+
+private:
+    Send send_;
+};
+
+auto pool = kmipkit::AsyncPool::over(std::make_unique<Tunnel>(send));
+```
+
+- The pool has one connection: `exchange` is called for one request at a time,
+  on the library's thread, and must not block. The answer may be given at once
+  or later, from any thread.
+- `version` is 2.1 if not given. With `std::nullopt` the pool asks the server
+  before `over` returns, so the answer must not need the thread that called it.
+- What `exchange` throws, or `reply.fail(why)`, fails the request with a
+  `ConnectionError` that says it. So does an empty answer, and a reply whose
+  copies are all destroyed without one. Only the first answer counts.
+- An exchange that is not answered in 120 seconds, or in the `exchange_timeout`
+  of its `CallOptions`, fails with a `TimeoutError`. An answer that comes later,
+  even after the pool was closed, is dropped. With no limit (a negative one), an
+  answer that never comes holds up `pool.close()` for ever.
+- `close` is called once: when an exchange fails or runs out of time, before its
+  future is ready, or else when the pool is closed. The pool cannot open the
+  transport again: after a failed exchange every request fails with a
+  `ConnectionError`, without sending anything. Make a new pool over a new one.
+- It is made without options: what it needs is set after
+  ([changing the pool](#changing-the-asynchronous-pool)).
 
 ### Cancellation
 

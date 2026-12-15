@@ -576,10 +576,12 @@ A client is for one thread at a time. For several threads, see
 Each applies to the requests that start after it returns. Like every
 function that takes a client, none is called while another thread uses
 that client. On a client lent by a pool they last until the client goes
-back to the pool, which lends it again with its own options. A pool and an
-asynchronous pool have nothing to change once made: their threads share
-their options, and a request that needs other settings says so in its
-`kmip_call`.
+back to the pool, which lends it again with its own options. A `kmip_pool`
+has nothing to change once made: its threads share its options, and a
+request that needs other settings says so in its `kmip_call`. An
+asynchronous pool has the same functions, `kmip_async_pool_add_credential`
+and the others, which any thread may call
+([changing the pool](pools.md#changing-the-pool)).
 
 ## Custom transports
 
@@ -639,3 +641,7 @@ and `close` has been called, every later call fails with
 client over a new transport. A reply given with `kmip_reply_set` keeps the
 transport even when it cannot be read: the call fails with
 `KMIP_STATUS_INVALID_RESPONSE`, and the next one uses the same transport.
+
+A transport that does not block a thread while it waits, for an
+asynchronous pool, is a `kmip_async_transport`
+([pools](pools.md#a-transport-of-your-own)).

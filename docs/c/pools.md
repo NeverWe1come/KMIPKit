@@ -209,11 +209,12 @@ The rules a completion function lives by:
 | `response` and `error` are lent | They live only during the call. Copy what is kept (`kmip_error_clone` for the error) and free nothing ([memory](memory.md#what-is-lent)). |
 | It may send more requests | `kmip_async_<operation>` from inside it is fine, as `on_key_created` does. |
 | It must not block for long | Every other answer waits for it. |
-| It must not call `kmip_async_pool_free` | It waits for the pool, which is waiting for the function. `kmip_async_request_validate` and `kmip_async_request_preview` are fine: they need no connection. |
+| It must not call `kmip_async_pool_free` | It waits for the pool, which is waiting for the function. `kmip_async_request_validate`, `kmip_async_request_preview` and the functions that [change the pool](#changing-the-pool) are fine: they need no connection. |
 
 | Function | What it does |
 |---|---|
 | `kmip_async_pool_new` | Makes the pool and starts its thread. It opens the first connection now, to agree the KMIP version: if the server cannot be reached, this is what fails. |
+| `kmip_async_pool_over` | The same over [a transport of yours](#a-transport-of-your-own). |
 | `kmip_async_pool_free` | Waits until every request given has been answered and its function has returned, closes the connections and stops the thread. This is how a program waits for everything it sent. |
 | `kmip_async_pool_version` | The KMIP version the pool speaks. |
 | `kmip_async_pool_size`, `kmip_async_pool_idle`, `kmip_async_pool_in_flight` | How many connections it may have, how many are open and free, and how many requests wait for their answer. |
@@ -232,6 +233,105 @@ There is no way to cancel a request that was given to the pool, and no
 way to be told from another event loop (a file descriptor to poll): the
 completion function is the only notification. A program with its own
 event loop has the function wake it up.
+
+### Changing the pool
+
+What the options said can be changed while the pool is used:
+
+| Function | What it changes |
+|---|---|
+| `kmip_async_pool_add_credential`, `kmip_async_pool_remove_credential` | The credentials sent with every request: a ticket that is renewed, for one. |
+| `kmip_async_pool_add_vendor` | One more product the server is ([vendors](vendors.md)). |
+| `kmip_async_pool_set_unreadable_attributes` | What is done with attributes the library cannot read. |
+| `kmip_async_pool_set_settings` | How messages are written and read, as one `kmip_settings`; a field that is 0 stays as it was. `kmip_async_pool_settings` reads them back. |
+| `kmip_async_pool_set_trace` | The function told what the requests do; null removes it. |
+| `kmip_async_pool_set_request_hook` | The function asked about every request before it leaves ([checking requests](request-hook.md)); null removes it. A pool [over a transport](#a-transport-of-your-own), which has no options, is given its hook here. |
+
+Each takes what the function of the same name for a client takes
+([changing a connected client](connecting.md#changing-a-connected-client)).
+
+- Any thread may call them, a completion function included. They do not
+  wait and send nothing.
+- A change holds for the requests that take a connection after it, over a
+  connection that was already open or a new one. A request already on a
+  connection keeps what it had. `kmip_async_request_validate` and
+  `kmip_async_request_preview` see the change at once.
+- **The old trace function** may still be called by the requests sent before
+  `kmip_async_pool_set_trace` returned, each until its completion function is
+  called. After the last of those completions, the old function and its
+  `user` can be freed. `kmip_async_pool_in_flight` saying 0 once, after the
+  change, is enough to know; so is `kmip_async_pool_free` having returned.
+- **The old request hook** is free at the same moment as an old trace, and
+  not before the `kmip_async_request_validate` and
+  `kmip_async_request_preview` in progress have returned, which call it too.
+  Until then it judges the requests that were already on a connection: no
+  request is sent unjudged because of the change.
+
+```c
+static kmip_status renew(const kmip_async_pool *pool, const kmip_item *old_ticket,
+                         const kmip_item *new_ticket, kmip_error **error)
+{
+    /* First the new one, so that no request goes without a ticket. */
+    kmip_status status = kmip_async_pool_add_credential(pool, new_ticket, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_async_pool_remove_credential(pool, old_ticket, NULL, error);
+    }
+    return status;
+}
+```
+
+### A transport of your own
+
+`kmip_async_pool_over` makes a pool of one connection that carries its
+messages through functions of yours, as `kmip_client_over` does for a client
+([custom transports](connecting.md#custom-transports)), without blocking:
+`exchange` starts sending and returns, and the answer is given later.
+
+```c
+struct tunnel;
+/* Queues the bytes, copying them; when the answer comes, the thread of the
+ * tunnel calls answered() with `reply`. Written by the program. */
+bool tunnel_send(struct tunnel *tunnel, const uint8_t *request, size_t len,
+                 kmip_async_reply *reply);
+void tunnel_close(void *tunnel);
+
+static void exchange(void *user, const uint8_t *request, size_t len, kmip_async_reply *reply)
+{
+    if (!tunnel_send(user, request, len, reply)) {
+        kmip_async_reply_fail(reply, "the tunnel is down"); /* KMIP_STATUS_CONNECTION */
+    }
+}
+
+static void answered(kmip_async_reply *reply, const uint8_t *response, size_t len)
+{
+    kmip_async_reply_set(reply, response, len); /* copied; `reply` is gone */
+}
+
+static kmip_status pool_over(struct tunnel *tunnel, kmip_async_pool **pool, kmip_error **error)
+{
+    kmip_async_transport transport = KMIP_ASYNC_TRANSPORT_INIT;
+    transport.user = tunnel;
+    transport.exchange = exchange;
+    transport.close = tunnel_close;
+    /* A version, or 0 to ask the server which. */
+    return kmip_async_pool_over(&transport, KMIP_VERSION_2_1, pool, error);
+}
+```
+
+| | |
+|---|---|
+| `exchange` | Called on the pool's thread, once for each message, one at a time. It must not block: no other answer is delivered meanwhile. |
+| The bytes of the request | Live only until `exchange` returns. Copy what is needed later, and erase the copy: it can carry a key or a password. |
+| `reply` | Yours from the moment `exchange` is called. Give it back **exactly once**, with `kmip_async_reply_set` or `kmip_async_reply_fail`, inside `exchange` or later, from any thread. They free it. |
+| An answer that comes late | If the call ran out of time, or the pool was freed, the answer is ignored and the reply is freed. A late reply must still be given, or it leaks. |
+| An answer that never comes | The call fails with `KMIP_STATUS_TIMEOUT` after 120 seconds, or after the `exchange_timeout_ms` of its `kmip_call`. Until then `kmip_async_pool_free` waits for it. A call with no limit (negative) waits until the reply is given, and so does the free. |
+| `close` | Called once, when no more messages will be given: when an exchange fails or runs out of time, before that request's completion function; when the pool is freed, before `kmip_async_pool_free` returns; or by `kmip_async_pool_over` when it fails after taking the transport. It runs on the pool's thread, or on the one that frees or makes the pool. Not called if the structure is refused (a `size` not set, no `exchange`). May be null. |
+| `user` | Must stay valid until `close` has been called. A reply still not given does not need it. |
+| The version | With 0, `kmip_async_pool_over` asks the server and waits for the answer: it must not depend on the thread that made the call (an event loop of yours, for one). |
+
+The pool cannot open the transport again. After `close`, every later request
+fails with `KMIP_STATUS_CONNECTION` without sending anything: free the pool
+and make another over a new transport.
 
 [`async_pool.c`](../../crates/kmipkit-ffi/examples/async_pool.c) is a
 complete program, with a condition variable to wait for the answers

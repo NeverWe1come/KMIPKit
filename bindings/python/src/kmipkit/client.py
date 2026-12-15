@@ -21,7 +21,7 @@ import weakref
 from collections.abc import Callable, Sequence
 from ctypes import byref, c_bool, c_size_t, c_uint32, c_void_p, pointer, sizeof, string_at
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar
 
 from . import _convert, _ffi, _library
 from ._core import CALL_SETTINGS, SETTING_TYPES, Call, Request, Response, Settings, read_settings
@@ -928,17 +928,10 @@ def _settings_to_c(settings: Settings) -> Any:
     return c
 
 
-def options_to_c(
-    options: Options,
-    keep: _convert.Keep,
-    wrap_trace: Callable[[Trace], Trace] | None = None,
-    wrap_hook: Callable[[RequestHook], RequestHook] | None = None,
-) -> tuple[Any, Any]:
+def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
     """A `kmip_options` from `options`, and its trace and request hook
-    functions, which are to be kept alive as long as what is made with them. Every value is checked
-    against the type C gives it. `wrap_trace`, if given, is handed the
-    trace of the options (when there is one) and gives the function C is to
-    call in its place; `wrap_hook`, the same for the request hook."""
+    functions, which are to be kept alive as long as what is made with them.
+    Every value is checked against the type C gives it."""
     if not isinstance(options, Options):
         raise TypeError(f"expected Options, not {type(options).__name__}")
     c = _ffi.kmip_options()
@@ -1016,15 +1009,9 @@ def options_to_c(
         c.retry = _retry(options.retry, "retry", keep)
     if options.connect_retry is not None:
         c.connect_retry = _retry(options.connect_retry, "connect_retry", keep)
-    given = options.trace
-    if given is not None and wrap_trace is not None:
-        given = wrap_trace(given)
-    trace = _trace_function(given)
+    trace = _trace_function(options.trace)
     c.trace = trace
-    given_hook = options.request_hook
-    if given_hook is not None and wrap_hook is not None:
-        given_hook = wrap_hook(given_hook)
-    hook = _request_hook_function(given_hook)
+    hook = _request_hook_function(options.request_hook)
     c.request_hook = hook
     return c, (trace, hook)
 
@@ -1102,7 +1089,87 @@ def _transport_functions(transport: Transport) -> Any:
 # ---------------------------------------------------------------------------
 
 
-class Client(Operations):
+class _Changeable:
+    """What can be changed on a `Client` and on an `aio.AsyncPool` once
+    connected.
+
+    On a client a change is a call like any other: it waits for the one in
+    progress, and holds for those that start after it. On an asynchronous
+    pool it never waits, whatever is in flight, and any thread may make it: it
+    holds for the requests that take a connection after it, and a request
+    already on a connection keeps what it had."""
+
+    _life: Life
+    #: The function of the library each method calls.
+    _CHANGES: ClassVar[dict[str, str]]
+
+    def _change(self, what: str, *arguments: Any) -> None:
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = getattr(_lib(), self._CHANGES[what])(handle, *arguments, byref(error))
+        check(status, error)
+
+    def add_credential(self, credential: Item) -> None:
+        """Adds a credential sent with every request from now on: a
+        *Credential* structure (the options cover user and password; this
+        covers the rest: device, attestation, ticket...)."""
+        if not isinstance(credential, Item):
+            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
+        self._change("add_credential", credential._handle)
+
+    def remove_credential(self, credential: Item) -> bool:
+        """Stops sending a credential added with `add_credential` or given
+        in the options: every one equal to `credential` is removed. Returns
+        whether there was one. For the ticket of a *Login* after *Logout*,
+        or a credential that changed."""
+        if not isinstance(credential, Item):
+            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
+        removed = c_bool()
+        self._change("remove_credential", credential._handle, byref(removed))
+        return removed.value
+
+    def add_vendor(self, vendor: Vendor | str) -> None:
+        """Tells the library one more product the server is, so that a
+        request using something its version does not have fails without
+        being sent. From now on every exchange also writes and reads the
+        product's names in JSON and XML, as a vendor of `Options.vendors`
+        does from the start."""
+        keep = _convert.Keep()
+        self._change("add_vendor", byref(_vendor(vendor, keep)))
+
+    def set_unreadable_attributes(self, unreadable_attributes: int) -> None:
+        """Changes what is done with attributes that cannot be read
+        (`UnreadableAttributes`)."""
+        self._change(
+            "set_unreadable_attributes",
+            number(unreadable_attributes, c_uint32, "unreadable_attributes"),
+        )
+
+    def set_settings(self, settings: Settings) -> None:
+        """Changes the settings from now on: what `settings` says over what
+        there was (the `Options`, their profile, and what was told since);
+        what `settings` leaves at 0 stays as it was, and a `Call` still
+        comes first. They hold for the connections opened later too.
+
+        On a client, if another thread is in a call this waits for it to
+        end. On a client lent by a `Pool` they last until it is given back:
+        the pool lends it again with its own options, and has no settings to
+        change itself: a request that needs others says so with
+        `call=Call(...)`. On an `AsyncPool` they change for every thread
+        that shares it."""
+        self._change("set_settings", byref(_settings_to_c(settings)))
+
+    def settings(self) -> Settings:
+        """The settings as they are now: what was told and, where nothing
+        was, what the profile says; 0 where neither says anything, which is
+        the standard."""
+        c = _ffi.kmip_settings()
+        c.size = sizeof(_ffi.kmip_settings)
+        self._change("settings", byref(c))
+        return read_settings(c)
+
+
+class Client(_Changeable, Operations):
     """A connection to a KMIP server.
 
     Made from `Options` (`Client(options)`), lent by a `Pool`
@@ -1120,6 +1187,15 @@ class Client(Operations):
     function it calls during a call (the trace, a transport, a handler)
     cannot use it or close it: that raises `RuntimeError`.
     """
+
+    _CHANGES: ClassVar[dict[str, str]] = {
+        "add_credential": "kmip_client_add_credential",
+        "remove_credential": "kmip_client_remove_credential",
+        "add_vendor": "kmip_client_add_vendor",
+        "set_unreadable_attributes": "kmip_client_set_unreadable_attributes",
+        "set_settings": "kmip_client_set_settings",
+        "settings": "kmip_client_settings",
+    }
 
     def __init__(self, options: Options) -> None:
         keep = _convert.Keep()
@@ -1385,89 +1461,6 @@ class Client(Operations):
         finally:
             _lib().kmip_response_free(byref(c_response))
         return response
-
-    # ---- Changing it -----------------------------------------------------
-
-    def add_credential(self, credential: Item) -> None:
-        """Adds a credential sent with every request from now on: a
-        *Credential* structure (the options cover user and password; this
-        covers the rest: device, attestation, ticket...)."""
-        if not isinstance(credential, Item):
-            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_add_credential(handle, credential._handle, byref(error))
-        check(status, error)
-
-    def remove_credential(self, credential: Item) -> bool:
-        """Stops sending a credential added with `add_credential` or given
-        in the options: every one equal to `credential` is removed. Returns
-        whether there was one. For the ticket of a *Login* after *Logout*,
-        or a credential that changed."""
-        if not isinstance(credential, Item):
-            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
-        removed = c_bool()
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_remove_credential(
-                handle, credential._handle, byref(removed), byref(error)
-            )
-        check(status, error)
-        return removed.value
-
-    def add_vendor(self, vendor: Vendor | str) -> None:
-        """Tells the client one more product the server is, so that a
-        request using something its version does not have fails without
-        being sent. From now on every exchange also writes and reads the
-        product's names in JSON and XML, as a vendor of `Options.vendors`
-        does from the start."""
-        keep = _convert.Keep()
-        c = _vendor(vendor, keep)
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_add_vendor(handle, byref(c), byref(error))
-        check(status, error)
-
-    def set_unreadable_attributes(self, unreadable_attributes: int) -> None:
-        """Changes what the client does with attributes it cannot read
-        (`UnreadableAttributes`)."""
-        value = number(unreadable_attributes, c_uint32, "unreadable_attributes")
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_set_unreadable_attributes(handle, value, byref(error))
-        check(status, error)
-
-    def set_settings(self, settings: Settings) -> None:
-        """Changes the settings of the connection from now on: what
-        `settings` says over what the client had (its `Options`, their
-        profile, and what it was told since); what `settings` leaves at 0
-        stays as it was, and a `Call` still comes first.
-
-        One call at a time: if another thread is in a call on this client,
-        this waits for it to end, and the new settings apply to the calls
-        that start after it returns, and to the connections the client opens
-        again. On a client lent by a `Pool` they last until it is given
-        back: the pool lends it again with its own options. A `Pool` and an
-        `AsyncPool` have no settings to change once made, since their
-        threads share them: a request that needs others says so with
-        `call=Call(...)`."""
-        c = _settings_to_c(settings)
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_set_settings(handle, byref(c), byref(error))
-        check(status, error)
-
-    def settings(self) -> Settings:
-        """The settings of the connection: what it was told and, where it
-        was told nothing, what its profile says; 0 where neither says
-        anything, which is the standard."""
-        c = _ffi.kmip_settings()
-        c.size = sizeof(_ffi.kmip_settings)
-        error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_client_settings(handle, byref(c), byref(error))
-        check(status, error)
-        return read_settings(c)
 
     def detect_profile(self) -> DetectedProfile:
         """Asks the server what it is (*Query* with *Query Server

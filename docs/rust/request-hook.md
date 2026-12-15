@@ -85,7 +85,7 @@ have, with `Error::InvalidRequest`. In both, nothing is sent.
 
 Where the client is made, with `ClientBuilder::request_hook`: that client,
 every client of a [`Pool`](concurrency.md) made from the builder, and the
-asynchronous client and pool (`connect_async`, `async_pool`) ask it.
+asynchronous client and pool (`connect_async`, `pool_async`) ask it.
 
 On a client that exists, `set_request_hook` sets another from its next
 request, and `clear_request_hook` stops asking:
@@ -101,7 +101,10 @@ client.create_aes_key(256).send()?; // as written
 ```
 
 The asynchronous client has the same two methods; its hook is called from
-the task that makes the call, and must not block it.
+the task that makes the call, and must not block it. So has an
+[`aio::Pool`](concurrency.md#changing-the-pool), from any task, also one made
+with `aio::Pool::over`: they hold for every client taken from then on, and a
+client already lent goes on asking the hook it had.
 
 ## The error
 

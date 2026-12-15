@@ -446,9 +446,10 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * call on this client, it waits for it to end, and the settings apply to
      * the calls that start after. On a client lent by a {@link Pool} they
      * last until {@link #close} gives it back: the pool lends the connection
-     * again with its own options. A {@link Pool} and an {@link AsyncPool}
-     * have no settings to change once made, since their threads share them:
-     * a request that needs others says so with a {@link Call}.
+     * again with its own options. A {@link Pool} has no settings to change
+     * once made, since its threads share them: a request that needs others
+     * says so with a {@link Call}. An {@link AsyncPool} has
+     * {@link AsyncPool#setSettings}.
      *
      * @param settings what changes
      * @throws KmipException if a value is not one the library knows

@@ -30,7 +30,7 @@ language and when to change it, see [configuration.md](../configuration.md).
 | `connection` | `std::optional<ConnectionMode>` | library default | Connection reuse / reconnect mode. |
 | `retry` / `connect_retry` | `std::optional<RetryPolicy>` | library default | Retry policies for requests and initial connect. A negative delay is refused. |
 | `trace` | `TraceCallback` | empty | Per-connection trace event callback. |
-| `request_hook` | `RequestHook` | empty | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `Client::set_request_hook` changes it later. |
+| `request_hook` | `RequestHook` | empty | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `set_request_hook` of a `Client` or an `AsyncPool` changes it later. |
 | `profile_product` / `profile_version` | `std::optional<std::string>` | `std::nullopt` | Server profile (`with_profile(Profile)` sets both). |
 
 ## Server compatibility
@@ -40,7 +40,9 @@ expose all 12 server-compatibility settings: `tag_names`, `enumeration_names`,
 `mask_names`, `extension_names`, `json_numbers`, `json_date_times`,
 `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`,
 `keep_unread_answer`, and `identifier_check` (plus `negotiation` on
-`ClientOptions`). Precedence is `CallOptions` > `ClientOptions` > `Profile` >
+`ClientOptions`). `set_settings` changes them on a connected `Client` or an
+`AsyncPool` ([changing the pool](concurrency.md#changing-the-asynchronous-pool));
+a `Pool` has nothing to change once made. Precedence is `CallOptions` > `ClientOptions` > `Profile` >
 standard KMIP defaults.
 
 ## `CallOptions`
@@ -52,5 +54,5 @@ Per-request overrides passed to `client.send(req, call)`,
 - `asynchronous` (`std::optional<spec::AsynchronousIndicator>`) — whether the server may answer later: `Optional`, `Mandatory` or `Prohibited`.
 - `extensions` (`std::vector<Item>`) — vendor extension items appended to the payload.
 - `values_as_given` (`bool`) — preserve supplied enum/mask integers verbatim.
-- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`) — per-call timeout; zero is refused.
+- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`) — per-call timeout; zero is refused. `Client::over` refuses it, since its transport cannot limit one exchange; `AsyncPool::over` does limit it.
 - All 12 `Settings` fields (or apply a bundle via `call.with_settings(s)`).

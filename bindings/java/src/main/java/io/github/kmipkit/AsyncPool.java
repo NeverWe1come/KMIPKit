@@ -1,8 +1,11 @@
 package io.github.kmipkit;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -39,6 +42,11 @@ import java.util.function.Function;
  * on an executor (by default {@link ForkJoinPool#commonPool()}), so that what
  * the caller chains to it never holds up the other answers. Closing the pool
  * waits for every answer. It can be used by several threads at once.
+ *
+ * <p>What the options said can be changed while it is used
+ * ({@link #addCredential}, {@link #setSettings}, {@link #setTrace},
+ * {@link #setRequestHook}...), and {@link #over} makes one over a transport of
+ * the caller.
  */
 @SuppressWarnings("restricted")
 public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoCloseable {
@@ -53,16 +61,72 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     /** Set, under the write lock, when the pool starts closing. */
     private boolean closing;
 
-    private AsyncPool(MemorySegment pointer, MemorySegment traceUser, MemorySegment hookUser, Executor executor) {
+    /** The functions it has, which the cleaner releases: it must not refer to the pool. */
+    private final Functions functions;
+
+    private static final class Functions {
+        private volatile Registered trace;
+        private volatile Registered hook;
+
+        Functions(Registered trace, Registered hook) {
+            this.trace = trace;
+            this.hook = hook;
+        }
+
+        void release() {
+            trace.release();
+            hook.release();
+        }
+    }
+
+    /**
+     * A trace or a request hook given to a pool, registered until nothing
+     * refers to this.
+     *
+     * <p>A request may call the one the pool had when it was sent, and those
+     * given since, until its completion is called. So each refers to the one
+     * that replaced it, and the completion of a request to the first
+     * ({@link #pending}): a function that was replaced goes with the last
+     * request that could call it, and no list of them grows.
+     */
+    private static final class Registered {
+        private final MemorySegment user;
+        private final Cleaner.Cleanable registration;
+        @SuppressWarnings("unused")
+        private Registered next;
+
+        Registered(Object function) {
+            MemorySegment registered = function == null ? MemorySegment.NULL : Upcalls.register(function);
+            this.user = registered;
+            this.registration = Handle.CLEANER.register(this, () -> Upcalls.unregister(registered));
+        }
+
+        void release() {
+            registration.clean();
+        }
+    }
+
+    private AsyncPool(MemorySegment pointer, Functions given, Executor executor) {
         this.executor = executor;
+        this.functions = given;
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_async_pool_free(freed);
-            for (MemorySegment user : new MemorySegment[] {traceUser, hookUser}) {
-                if (!user.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(user);
-                }
-            }
+            given.release();
         }, null);
+    }
+
+    /** Registers what the library calls with the answer to a request about to be sent. */
+    private MemorySegment pending(Upcalls.Completion completion) {
+        Registered trace = functions.trace;
+        Registered hook = functions.hook;
+        return Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+            try {
+                completion.complete(status, response, error);
+            } finally {
+                Reference.reachabilityFence(trace);
+                Reference.reachabilityFence(hook);
+            }
+        });
     }
 
     /**
@@ -94,26 +158,77 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     public static AsyncPool open(ClientOptions options, int size, Executor executor) {
         Objects.requireNonNull(executor, "executor");
-        Consumer<Event> trace = options.trace();
-        RequestHook hook = options.requestHook();
-        MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
-        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
+        Functions given = new Functions(new Registered(options.trace()), new Registered(options.requestHook()));
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            KmipException.check(Native.kmip_async_pool_new(options.write(marshal, user, hookUser), size, out, error), error);
-            return new AsyncPool(out.get(ADDRESS, 0), user, hookUser, executor);
+            KmipException.check(Native.kmip_async_pool_new(
+                options.write(marshal, given.trace.user, given.hook.user), size, out, error), error);
+            return new AsyncPool(out.get(ADDRESS, 0), given, executor);
         } catch (Throwable failure) {
-            for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
-                if (!registered.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(registered);
-                }
-            }
+            given.release();
+            throw failure;
+        }
+    }
+
+    /**
+     * An asynchronous pool over a transport of the caller instead of TLS: a
+     * tunnel, a test double. Its futures complete on the common pool.
+     *
+     * <p>It has one connection: its requests go one after the other. The pool
+     * cannot open the transport again, and repeats nothing. Once an exchange
+     * fails or runs out of time, the transport is closed
+     * ({@link AsyncTransport#close()} is called then, not when the pool is
+     * closed), and every later request fails with {@link ErrorKind#CONNECTION}
+     * without sending anything: make a new pool over a new transport then. An
+     * answer that comes back keeps the transport, even one that cannot be read.
+     *
+     * @param transport what carries the messages
+     * @param version the version of KMIP to speak, or null to ask the server:
+     *     then this waits for the answer, which must not need the thread that
+     *     called this
+     * @return the pool, which closes the transport when it is closed, if no
+     *     failed exchange closed it before
+     * @throws KmipException if the version cannot be agreed
+     */
+    public static AsyncPool over(AsyncTransport transport, KmipVersion version) {
+        return over(transport, version, ForkJoinPool.commonPool());
+    }
+
+    /**
+     * The same, with the futures completed on {@code executor}, as
+     * {@link #open(ClientOptions, int, Executor)}.
+     *
+     * @param transport what carries the messages
+     * @param version the version of KMIP to speak, or null to ask the server
+     * @param executor where the futures are completed
+     * @return the pool
+     * @throws KmipException if the version cannot be agreed
+     */
+    public static AsyncPool over(AsyncTransport transport, KmipVersion version, Executor executor) {
+        Objects.requireNonNull(transport, "transport");
+        Objects.requireNonNull(executor, "executor");
+        MemorySegment user = Upcalls.register(new Upcalls.Carrier(transport));
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment structure = marshal.sized(Structs.KMIP_ASYNC_TRANSPORT);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_ASYNC_TRANSPORT, "user"), user);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_ASYNC_TRANSPORT, "exchange"),
+                Upcalls.Carrier.EXCHANGE);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_ASYNC_TRANSPORT, "close"), Upcalls.Carrier.CLOSE);
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            int status = Native.kmip_async_pool_over(structure, version == null ? 0 : version.number(), out, error);
+            KmipException.check(status, error);
+            return new AsyncPool(out.get(ADDRESS, 0), new Functions(new Registered(null), new Registered(null)), executor);
+        } catch (Throwable failure) {
+            Upcalls.unregister(user);
             throw failure;
         }
     }
 
     private <T> T shared(Function<MemorySegment, T> body) {
+        // Validating and previewing call it, here.
+        Registered hook = functions.hook;
         lock.readLock().lock();
         try {
             if (closing) {
@@ -122,6 +237,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             return body.apply(handle.get("asynchronous pool"));
         } finally {
             lock.readLock().unlock();
+            Reference.reachabilityFence(hook);
         }
     }
 
@@ -158,7 +274,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     public <R extends Response> CompletableFuture<R> send(Request<R> request, Call call) {
         CompletableFuture<R> future = new CompletableFuture<>();
-        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+        MemorySegment user = pending((status, response, error) -> {
             // The response lives only during this call: read now, deliver later.
             R value = null;
             Throwable failure = null;
@@ -222,7 +338,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     public CompletableFuture<Item> sendRaw(Request<?> request, Call call) {
         CompletableFuture<Item> future = new CompletableFuture<>();
-        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, payload, error) -> {
+        MemorySegment user = pending((status, payload, error) -> {
             // The payload lives only during this call: read now, deliver later.
             Item value = null;
             Throwable failure = null;
@@ -297,7 +413,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     private CompletableFuture<DestroyResponse> sendRetire(String id, Item reason, int state) {
         DestroyRequest destroy = new DestroyRequest();
         CompletableFuture<DestroyResponse> future = new CompletableFuture<>();
-        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+        MemorySegment user = pending((status, response, error) -> {
             // The response lives only during this call: read now, deliver later.
             DestroyResponse value = null;
             Throwable failure = null;
@@ -336,7 +452,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts, Runnable taken) {
         CompletableFuture<BatchResults> future = new CompletableFuture<>();
-        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, results, error) -> {
+        MemorySegment user = pending((status, results, error) -> {
             BatchResults value = null;
             Throwable failure = null;
             try {
@@ -441,7 +557,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     public CompletableFuture<Profile.Detected> detectProfile() {
         CompletableFuture<Profile.Detected> future = new CompletableFuture<>();
-        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+        MemorySegment user = pending((status, response, error) -> {
             // The detection lives only during this call: read now, deliver later.
             Profile.Detected value = null;
             Throwable failure = null;
@@ -471,6 +587,175 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             future.completeExceptionally(failure);
         }
         return future;
+    }
+
+    /** Makes a change of the pool: any thread, without waiting. */
+    private void change(Change change) {
+        shared(pool -> {
+            Sending.validate((marshal, error) -> change.call(pool, marshal, error));
+            return null;
+        });
+    }
+
+    private interface Change {
+        int call(MemorySegment pool, Marshal marshal, MemorySegment error);
+    }
+
+    /**
+     * Adds a credential sent with every request from now on, as
+     * {@link Client#addCredential}.
+     *
+     * <p>This and the methods that follow change the pool for every thread
+     * that shares it. They may be called from any thread, from its trace and
+     * from what a future runs on the library's thread included; they send
+     * nothing and do not wait. They hold for the requests that take a
+     * connection after them, over one already open or a new one; a request
+     * already on a connection keeps what it had. {@link #validateRequest} and
+     * {@link #previewRequest} see them at once.
+     *
+     * @param credential the <em>Credential</em> item
+     * @throws KmipException if it is not one
+     */
+    public void addCredential(Item credential) {
+        change((pool, marshal, error) ->
+            Native.kmip_async_pool_add_credential(pool, marshal.cItem(credential), error));
+    }
+
+    /**
+     * Stops sending a credential added with {@link #addCredential} or given
+     * in the options, as {@link Client#removeCredential}. To renew a ticket,
+     * add the new one first, so that no request goes without.
+     *
+     * @param credential the <em>Credential</em> item
+     * @return whether there was one
+     * @throws KmipException if it is not one
+     */
+    public boolean removeCredential(Item credential) {
+        boolean[] was = new boolean[1];
+        change((pool, marshal, error) -> {
+            MemorySegment removed = marshal.allocate(JAVA_BOOLEAN);
+            int status = Native.kmip_async_pool_remove_credential(pool, marshal.cItem(credential), removed, error);
+            was[0] = removed.get(JAVA_BOOLEAN, 0);
+            return status;
+        });
+        return was[0];
+    }
+
+    /**
+     * Tells the pool one more product the server is, as
+     * {@link Client#addVendor}.
+     *
+     * @param vendor the product
+     * @throws KmipException if the library does not know it
+     */
+    public void addVendor(Vendor vendor) {
+        change((pool, marshal, error) -> Native.kmip_async_pool_add_vendor(pool, vendor.write(marshal), error));
+    }
+
+    /**
+     * Changes what the pool does with attributes it cannot read.
+     *
+     * @param what what to do
+     */
+    public void setUnreadableAttributes(UnreadableAttributes what) {
+        change((pool, marshal, error) ->
+            Native.kmip_async_pool_set_unreadable_attributes(pool, what.number(), error));
+    }
+
+    /**
+     * Changes the settings of the pool from now on: what {@code settings} says
+     * over what the pool had (its options, their profile, and what it was told
+     * since); what it does not say stays as it was. A {@link Call} or a
+     * {@link Batch} still comes before them.
+     *
+     * @param settings what changes
+     * @throws KmipException if a value is not one the library knows
+     */
+    public void setSettings(Settings settings) {
+        Objects.requireNonNull(settings, "settings");
+        change((pool, marshal, error) -> Native.kmip_async_pool_set_settings(pool, settings.write(marshal), error));
+    }
+
+    /**
+     * The settings of the pool as they are now: what it was told (its options
+     * and {@link #setSettings}) and, where it was told nothing, what its
+     * profile says. A setting null in the result is the standard's.
+     *
+     * @return the settings
+     */
+    public Settings settings() {
+        Settings[] read = new Settings[1];
+        change((pool, marshal, error) -> {
+            MemorySegment settings = Settings.empty(marshal);
+            int status = Native.kmip_async_pool_settings(pool, settings, error);
+            read[0] = Settings.read(settings);
+            return status;
+        });
+        return read[0];
+    }
+
+    /**
+     * Sets the function told what the requests do from now on. It runs on the
+     * library's thread, which every answer needs: it must not block, and must
+     * not close the pool. The requests sent before may still call the old
+     * function until they are answered; then it is let go.
+     *
+     * @param trace the function, or null for none
+     */
+    public void setTrace(Consumer<Event> trace) {
+        Registered given = new Registered(trace);
+        replace(given, (pool, marshal, error) -> {
+            int status = Native.kmip_async_pool_set_trace(pool,
+                trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, given.user, error);
+            if (status == 0) {
+                functions.trace.next = given;
+                functions.trace = given;
+            }
+            return status;
+        });
+    }
+
+    /**
+     * Sets the function asked about every request message from now on
+     * ({@link ClientOptions#requestHook}), by {@link #validateRequest} and
+     * {@link #previewRequest} too. It runs on the library's thread, which
+     * every answer needs: it must not block, and must not close the pool. No
+     * request is sent unjudged because of the change: one already on a
+     * connection is judged by the old function, which is let go once the
+     * requests sent before are answered.
+     *
+     * @param hook the function, or null to stop asking: every request is then
+     *     sent as the program wrote it
+     */
+    public void setRequestHook(RequestHook hook) {
+        Registered given = new Registered(hook);
+        replace(given, (pool, marshal, error) -> {
+            int status = Native.kmip_async_pool_set_request_hook(pool,
+                hook == null ? MemorySegment.NULL : Upcalls.RequestHooks.FUNCTION, given.user, error);
+            if (status == 0) {
+                functions.hook.next = given;
+                functions.hook = given;
+            }
+            return status;
+        });
+    }
+
+    /**
+     * Gives the pool a function with {@code change}, one at a time. The old one
+     * refers to the new before the pool does: a request sent meanwhile has one
+     * or the other, and keeps both.
+     */
+    private void replace(Registered given, Change change) {
+        try {
+            change((pool, marshal, error) -> {
+                synchronized (functions) {
+                    return change.call(pool, marshal, error);
+                }
+            });
+        } catch (Throwable failure) {
+            given.release();
+            throw failure;
+        }
     }
 
     /**
@@ -530,7 +815,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * the second waits for the first.
      *
      * @throws IllegalStateException if called on the library's thread (from a
-     *     future completed there), where it would wait for itself
+     *     future completed there, its trace or its transport), where it would
+     *     wait for itself
      */
     @Override
     public void close() {

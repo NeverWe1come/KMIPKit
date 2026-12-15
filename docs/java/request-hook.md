@@ -125,6 +125,9 @@ try (Client policed = Client.connect(options.requestHook(Guide::grouped))) {
 On a client that exists, `client.setRequestHook(hook)` sets another from
 its next request, and `client.setRequestHook(null)` stops asking. A client
 lent by a pool gets the pool's back when it is closed.
+`pool.setRequestHook(hook)` does it on an `AsyncPool`, while requests run
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)): it is
+how one made with `AsyncPool.over`, without options, gets a hook.
 
 ## The rules in Java
 

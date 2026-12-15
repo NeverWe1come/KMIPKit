@@ -558,7 +558,9 @@ drops the transport, and every later call fails at once with kind
 `Connection` and nothing sent: make a new client. A refusal of the server,
 a request that could not be written, or a JSON or XML answer that arrived
 whole but is not KMIP leaves the connection as it was, and the client keeps
-it. The asynchronous counterpart is `kmipkit::aio::AsyncTransport`.
+it. The asynchronous counterpart is `kmipkit::aio::AsyncTransport`, given to
+`aio::Client::over` or, for several tasks, to
+[`aio::Pool::over`](concurrency.md#a-pool-over-a-transport-of-your-own).
 
 A transport may also say which encoding its messages travel in
 (`Transport::encoding`; the library's own say it, and so does the C
