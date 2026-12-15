@@ -461,11 +461,13 @@ pub unsafe extern "C" fn kmip_agility_policy_recipe_name(
 pub unsafe extern "C" fn kmip_agility_policy_clone(
     policy: *const kmip_agility_policy,
 ) -> *mut kmip_agility_policy {
-    // SAFETY: null or a policy of this library.
-    match unsafe { policy.as_ref() } {
-        Some(policy) => kmip_agility_policy::of(Arc::clone(&policy.policy)),
-        None => ptr::null_mut(),
-    }
+    guard_value(ptr::null_mut(), || {
+        // SAFETY: null or a policy of this library.
+        match unsafe { policy.as_ref() } {
+            Some(policy) => kmip_agility_policy::of(Arc::clone(&policy.policy)),
+            None => ptr::null_mut(),
+        }
+    })
 }
 
 /// Frees a policy. Null is accepted.

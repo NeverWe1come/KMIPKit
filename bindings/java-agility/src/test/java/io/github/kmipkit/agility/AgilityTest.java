@@ -254,7 +254,8 @@ class AgilityTest {
         assertThrows(IllegalStateException.class, () -> Store.of(source));
         // A profile that does not exist.
         assertEquals(AgilityException.CONFIGURATION, assertThrows(AgilityException.class,
-            () -> Source.central(new Connection("localhost").profile("Nothing", "1"))).status());
+            () -> Source.central(new Connection("localhost").profile("Nothing", "1")
+                .identityFiles(TestServer.get().file("client.pem"), TestServer.get().file("client.key")))).status());
     }
 
     static long serial(Guard guard) {
