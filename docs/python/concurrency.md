@@ -13,6 +13,8 @@ again) is the same in every language and is in
 | How to serve many threads | [Several threads: a pool](#several-threads-a-pool) |
 | Whether the settings of a client in use can change | [Changing the settings of a client](#changing-the-settings-of-a-client) |
 | How to use it from `asyncio` | [asyncio: the asynchronous pool](#asyncio-the-asynchronous-pool) |
+| How to change an `AsyncPool` in use: a new ticket, its settings, its trace | [Changing the asynchronous pool](#changing-the-asynchronous-pool) |
+| How to carry its messages over something else than TLS | [The asynchronous pool over a transport of your own](#the-asynchronous-pool-over-a-transport-of-your-own) |
 | What a cancelled coroutine does to its request | [Cancelling](#cancelling) |
 | What happens to an `AsyncPool` that is not closed | [An `AsyncPool` nobody closed](#an-asyncpool-nobody-closed) |
 | On which thread a trace, a transport or a handler runs | [Which thread runs your functions](#which-thread-runs-your-functions) |
@@ -33,11 +35,11 @@ in a call on that client, it waits for the call to end, and what it sets
 applies to the calls that start after it returns. A call never sees half of
 it. On a client lent by a `Pool`, what is set lasts until the client is
 given back: the next thread gets the connection as the pool's `Options`
-say. A `Pool` and an `AsyncPool` themselves have no settings to change once
-made: every thread or task shares them, and a change would reach whichever
-requests happened to be in flight. A request that needs other settings says
-so itself, with `call=Call(...)`
-([settings](settings.md#changing-a-connected-client)).
+say. A `Pool` itself has no settings to change once made: every thread
+shares them, and what a request would use would depend on when it ran. A
+request that needs other settings says so itself, with `call=Call(...)`
+([settings](settings.md#changing-a-connected-client)). An `AsyncPool`
+[can be changed](#changing-the-asynchronous-pool).
 
 ## The GIL
 
@@ -153,6 +155,8 @@ blocked meanwhile.
 | | |
 |---|---|
 | `await AsyncPool.connect(options, size)` | Makes the pool and opens its first connection (agreeing on the version) on another thread. `AsyncPool(options, size)` does the same, blocking. |
+| `await AsyncPool.over(transport, version)` | The same [over a transport of yours](#the-asynchronous-pool-over-a-transport-of-your-own). |
+| `pool.add_credential(...)`, `pool.set_settings(...)`, `pool.set_trace(...)`... | [Change the pool](#changing-the-asynchronous-pool). Not coroutines. |
 | `await pool.create(...)`, `await pool.create_aes_key(256)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking: every method of an operation of `Client`, and its shortcuts ([shortcuts](shortcuts.md)), as a coroutine. |
 | `await pool.retire(unique_identifier, reason)` | [`Client.retire`](shortcuts.md#retiring-an-object) without blocking: *Get Attributes*, *Revoke* if Active, *Destroy*, one after the other on one connection of the pool. |
 | `await pool.detect_profile()` | Which profile the server needs: [`Client.detect_profile`](connecting.md#detecting-a-servers-profile) without blocking. Only a suggestion: the pool goes on as it was. |
@@ -190,6 +194,85 @@ async def fetch(pool: Pool, key: str) -> bytes:
 
 [`examples/async_pool.py`](../../bindings/python/examples/async_pool.py) is
 a complete program.
+
+### Changing the asynchronous pool
+
+What the `Options` said can be changed while the pool is used, with the
+methods of a connected client: `add_credential`, `remove_credential`,
+`add_vendor`, `set_unreadable_attributes`, `set_settings`, `settings`,
+`set_trace` and `set_request_hook`
+([settings](settings.md#changing-a-connected-client)). To renew a ticket, for
+one:
+
+```python
+from kmipkit import AsyncPool, Item
+
+
+def renew_ticket(pool: AsyncPool, old: Item, new: Item) -> None:
+    # First the new one, so that no request goes without a ticket.
+    pool.add_credential(new)
+    pool.remove_credential(old)
+```
+
+- They are not coroutines: they send nothing and do not wait, whatever is in
+  flight. Any thread may call them, the pool's own (its trace) included.
+- A change holds for the requests that take a connection after it, whoever
+  sends them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `set_trace`
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
+
+### The asynchronous pool over a transport of your own
+
+`await AsyncPool.over(transport, version)` is
+[`Client.over`](connecting.md#custom-transports) for an `AsyncPool`. The
+transport is an `AsyncTransport`: its `exchange` is a coroutine.
+
+```python
+import asyncio
+
+from kmipkit import AsyncPool
+from kmipkit.constants import Version
+
+
+class Stream:
+    """Carries each message over a stream of the program's own."""
+
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.reader = reader
+        self.writer = writer
+
+    async def exchange(self, request: bytes) -> bytes:
+        self.writer.write(request)
+        await self.writer.drain()
+        header = await self.reader.readexactly(8)  # a tag, a type and a length
+        return header + await self.reader.readexactly(int.from_bytes(header[4:], "big"))
+
+    def close(self) -> None:  # optional, and not a coroutine
+        self.writer.close()
+
+
+async def through(host: str, port: int) -> AsyncPool:
+    return await AsyncPool.over(Stream(*await asyncio.open_connection(host, port)), Version.V2_1)
+```
+
+- The transport runs on the event loop that awaited `over`, so that loop must
+  keep running while the pool is used. The pool itself can be used from any
+  loop.
+- The pool has one connection: `exchange` runs for one request at a time.
+- An exception `exchange` raises fails the request as a `ConnectionFailure`
+  with its text; so does returning something that is not bytes.
+- An exchange that is not answered in 120 seconds, or in the
+  `exchange_timeout_ms` of its `Call`, raises `TimeoutFailure`, and the
+  coroutine is cancelled.
+- `close()` is called once: when an exchange fails or runs out of time,
+  before its request is answered on that loop, or when the pool is closed.
+- The pool cannot open the transport again: after a failure every request
+  raises `ConnectionFailure` without sending anything. Make a new pool over a
+  new transport.
+- Version `0`, the default, asks the other end.
+- Close it with `aclose()`. `close()` on the loop of the transport raises
+  `RuntimeError`: it would block the loop the last answers need.
 
 ## Cancelling
 
@@ -245,8 +328,8 @@ own thread:
   left to the end of the process.
 - Its trace is not called any more once the pool is collected: what the
   library traces while it frees the pool (connections closing) is
-  dropped. A trace may refer to its pool; that does not keep the pool
-  alive.
+  dropped. A request its hook would still be asked about is refused. Either
+  may refer to its pool; that does not keep the pool alive.
 
 ## Which thread runs your functions
 
@@ -255,8 +338,9 @@ own thread:
 | A trace of a `Client` or a `Pool` (`Options.trace`) | The thread that made the call | the call |
 | A trace of an `AsyncPool` | The pool's own thread | it works on a request |
 | A request hook of a `Client` or a `Pool` (`Options.request_hook`) | The thread that made the call | the call, before the request is sent |
-| A request hook of an `AsyncPool` | The pool's own thread | it works on a request |
+| A request hook of an `AsyncPool` | The pool's own thread; in `validate_request` and `preview_request`, the one that calls them | it works on a request |
 | `exchange` and `close` of a transport (`Client.over`) | The thread that made the call, or closed the client | the call |
+| `exchange` and `close` of a transport of an `AsyncPool` (`AsyncPool.over`) | The event loop that awaited `over` | it works on a request, or is closed |
 | The methods of a `Handler` | The thread that called `serve` (or `respond`) | serving |
 | What resumes a coroutine of an `AsyncPool` | Its event loop, through `call_soon_threadsafe` | |
 
@@ -266,7 +350,8 @@ Rules for all of them:
   calling it: that raises `RuntimeError` (`the client is already in a call
   on this thread...`). It would deadlock or free what is in use.
 - An `AsyncPool` cannot be closed from its own thread (from a trace of it,
-  or from what runs while an answer is delivered): `RuntimeError`.
+  or from what runs while an answer is delivered): `RuntimeError`. A trace of
+  it may [change it](#changing-the-asynchronous-pool).
 - An exception a trace raises does not reach the client: Python reports it
   through `sys.unraisablehook`, and the request goes on. An exception a
   transport raises fails that request; one a handler raises refuses the

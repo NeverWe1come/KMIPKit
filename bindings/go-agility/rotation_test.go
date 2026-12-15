@@ -287,20 +287,27 @@ func TestWhatTheProgramEndsUnderWay(t *testing.T) {
 		"the hook panics": func(*connected, context.CancelFunc) { panic("of the program") },
 	} {
 		t.Run(what, func(t *testing.T) {
-			on := connect(t, needServer(t).port)
-			name := "go-" + strings.ReplaceAll(what, " ", "-")
-			on.make("dek", name)
-			ctx, cancel := context.WithCancel(on.ctx)
-			defer cancel()
-			on.before = func() error {
-				if on.times(kmipkit.OperationReKey) == 1 {
-					act(on, cancel)
+			for attempt := 1; ; attempt++ {
+				on := connect(t, needServer(t).port)
+				name := fmt.Sprint("go-", strings.ReplaceAll(what, " ", "-"), "-", attempt)
+				on.make("dek", name)
+				ctx, cancel := context.WithCancel(on.ctx)
+				defer cancel()
+				on.before = func() error {
+					if on.times(kmipkit.OperationReKey) == 1 {
+						act(on, cancel)
+					}
+					return nil
 				}
-				return nil
-			}
-			rotated := must(on.guard.Rotate(ctx, on.client, "dek", name, nil))
-			if rotated.Created.UniqueIdentifier == "" || len(rotated.Problems) == 0 {
-				t.Fatalf("rotated %+v", rotated)
+				rotated := must(on.guard.Rotate(ctx, on.client, "dek", name, nil))
+				if rotated.Created.UniqueIdentifier != "" && len(rotated.Problems) != 0 {
+					return
+				}
+				// A mutex may let the requests that are left go before the
+				// Close that waits: then nothing was cut, and it is tried again.
+				if what != "the client is closed" || rotated.Created.UniqueIdentifier == "" || attempt == 10 {
+					t.Fatalf("rotated %+v", rotated)
+				}
 			}
 		})
 	}

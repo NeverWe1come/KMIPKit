@@ -1,0 +1,167 @@
+#include "kmipkit/version.hpp"
+#include "kmipkit/errors.hpp"
+#include "kmipkit/secret.hpp"
+#include "detail/arena.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+
+#include "kmipkit.h"
+
+namespace kmipkit {
+
+void secure_zero(void* ptr, std::size_t len) noexcept {
+    if (ptr == nullptr || len == 0) {
+        return;
+    }
+    volatile auto* p = static_cast<volatile std::uint8_t*>(ptr);
+    for (std::size_t i = 0; i < len; ++i) {
+        p[i] = 0;
+    }
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+}
+
+bool Secret::constant_time_equals(std::span<const std::uint8_t> other) const noexcept {
+    if (data_.size() != other.size()) {
+        return false;
+    }
+    std::uint8_t diff = 0;
+    for (std::size_t i = 0; i < data_.size(); ++i) {
+        diff |= static_cast<std::uint8_t>(data_[i] ^ other[i]);
+    }
+    return diff == 0;
+}
+
+std::string library_version() {
+    return detail::get_text(kmip_library_version());
+}
+
+std::uint32_t abi_version() noexcept {
+    return kmip_abi_version();
+}
+
+void check_abi() {
+    static std::atomic<bool> checked{false};
+    if (checked.load(std::memory_order_acquire)) {
+        return;
+    }
+    const std::uint32_t actual = kmip_abi_version();
+    if (actual != kExpectedAbiVersion) {
+        throw LibraryError(
+            ErrorKind::Internal,
+            "kmipkit_c ABI version mismatch: expected " + std::to_string(kExpectedAbiVersion) +
+                ", loaded " + std::to_string(actual),
+            "rebuild or install a matching kmipkit_c shared library");
+    }
+    checked.store(true, std::memory_order_release);
+}
+
+bool has_async() noexcept {
+#ifdef KMIP_NO_ASYNC
+    return false;
+#else
+    return true;
+#endif
+}
+
+bool has_probe() noexcept {
+#ifdef KMIP_NO_PROBE
+    return false;
+#else
+    return true;
+#endif
+}
+
+std::string tag_name(Tag tag) {
+    const char* name = kmip_tag_name(spec::to_raw(tag));
+    return name != nullptr ? std::string(name) : std::string{};
+}
+
+bool tag_in_version(Tag tag, Version version) noexcept {
+    return kmip_tag_in_version(spec::to_raw(tag), static_cast<std::uint32_t>(version));
+}
+
+std::string value_name(Tag tag, std::uint32_t value) {
+    const char* name = kmip_value_name(spec::to_raw(tag), value);
+    return name != nullptr ? std::string(name) : std::string{};
+}
+
+std::string mask_describe(Tag tag, std::uint32_t bits) {
+    char* names = kmip_mask_describe(spec::to_raw(tag), bits);
+    std::string out = detail::get_text(names);
+    kmip_string_free(names);
+    return out;
+}
+
+std::optional<Tag> link_tag(spec::LinkType type, Version version) {
+    const std::uint32_t tag =
+        kmip_link_tag(spec::to_raw(type), static_cast<std::uint32_t>(version));
+    return tag != 0u ? std::optional<Tag>(spec::tag_from_raw(tag)) : std::nullopt;
+}
+
+std::string version_name(Version version) {
+    const char* name = kmip_version_name(static_cast<std::uint32_t>(version));
+    return name != nullptr ? std::string(name) : std::string{};
+}
+
+std::string vendor_product(std::string_view vendor) {
+    detail::Arena arena;
+    const char* name = kmip_vendor_product(arena.c_str(vendor));
+    return name != nullptr ? std::string(name) : std::string{};
+}
+
+std::vector<std::string> vendor_products() {
+    const std::size_t count = kmip_vendor_product_count();
+    std::vector<std::string> out;
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (const char* name = kmip_vendor_product_at(i); name != nullptr) {
+            out.emplace_back(name);
+        }
+    }
+    return out;
+}
+
+std::uint32_t vendor_tag(std::string_view vendor, std::string_view name) {
+    detail::Arena arena;
+    return kmip_vendor_tag(arena.c_str(vendor), arena.c_str(name));
+}
+
+std::uint32_t vendor_value(std::string_view vendor, Tag tag, std::string_view name) {
+    detail::Arena arena;
+    return kmip_vendor_value(arena.c_str(vendor), spec::to_raw(tag), arena.c_str(name));
+}
+
+std::string_view to_string(ErrorKind kind) noexcept {
+    const char* name = kmip_status_name(static_cast<kmip_status>(kind));
+    return name != nullptr ? name : "UNKNOWN";
+}
+
+std::string_view to_string(ErrorOrigin origin) noexcept {
+    switch (origin) {
+    case ErrorOrigin::Library: return "library";
+    case ErrorOrigin::Server: return "server";
+    }
+    return "unknown";
+}
+
+std::string_view to_string(Encoding encoding) noexcept {
+    switch (encoding) {
+    case Encoding::Ttlv: return "TTLV";
+    case Encoding::Json: return "JSON";
+    case Encoding::Xml: return "XML";
+    }
+    return "unknown";
+}
+
+std::string_view to_string(Version version) noexcept {
+    switch (version) {
+    case Version::V2_0: return "2.0";
+    case Version::V2_1: return "2.1";
+    case Version::V3_0: return "3.0";
+    }
+    return "unknown";
+}
+
+} // namespace kmipkit

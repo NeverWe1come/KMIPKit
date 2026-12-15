@@ -208,6 +208,8 @@ and each manifest shows it:
 | Binding | Calls C with | Run-time dependencies | Where to look | Only to build or test |
 |---|---|---|---|---|
 | Java | `java.lang.foreign` (Java 22), no JNI | None | [`bindings/java/pom.xml`](../../bindings/java/pom.xml): one `<dependency>`, JUnit, with scope `test` | Maven and its standard plugins; JUnit |
+| C# | `[LibraryImport]` P/Invoke (.NET 8) | None | [`bindings/csharp/src/KmipKit/KmipKit.csproj`](../../bindings/csharp/src/KmipKit/KmipKit.csproj): no `<PackageReference>` | .NET 8 SDK; xUnit in [`KmipKit.Tests.csproj`](../../bindings/csharp/tests/KmipKit.Tests/KmipKit.Tests.csproj) |
+| C++ | Direct C ABI (`extern "C"` inside `.cpp` units) | None | [`bindings/cpp/CMakeLists.txt`](../../bindings/cpp/CMakeLists.txt): only C++20 STL and `kmipkit_c` | CMake 3.20+ and a C++20 compiler |
 | Python | `ctypes` | None | [`bindings/python/pyproject.toml`](../../bindings/python/pyproject.toml): `dependencies = []` | `hatchling` to build a wheel; `pytest`, `ruff`, `mypy`: exact versions with their SHA-256 in [`requirements-build.txt`](../../bindings/python/requirements-build.txt) and [`requirements-dev.txt`](../../bindings/python/requirements-dev.txt) |
 | Go | cgo | None | [`bindings/go/go.mod`](../../bindings/go/go.mod): no `require`, and no `go.sum` | A C compiler, as all cgo needs |
 

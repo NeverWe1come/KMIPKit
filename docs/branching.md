@@ -21,11 +21,11 @@ it; what a release is and how it is made, in [releases](releases.md).
 | `release/<name>` (any other name) | Stabilising a release of several packages: every package whose version is bumped on it | `main` | After the release, back into `main` | The maintainer; others by pull request |
 | `hotfix/<package>-X.Y.Z` | An urgent fix of a published version (a PATCH) | The tag of that version | After the release, back into `main`, or the fix goes to `main` apart | The maintainer; others by pull request |
 
-`<package>` is one of `rust`, `c`, `java`, `python`, `go`, `probe`, and X.Y.Z the
+`<package>` is one of `rust`, `c`, `java`, `csharp`, `cpp`, `python`, `go`, `probe`, and X.Y.Z the
 version that package will have: `release/rust-0.2.0`, `hotfix/c-0.1.1`.
 The tags these lead to are the packages' own
 ([releases](releases.md#each-package-has-its-own-version)): `rust-v0.2.0`,
-`c-v0.1.1`, `python-v0.1.1`, `bindings/go/v0.1.1`. `<name>` is free:
+`c-v0.1.1`, `csharp-v0.1.0`, `cpp-v0.1.0`, `python-v0.1.1`, `bindings/go/v0.1.1`. `<name>` is free:
 `feature/locate-by-digest`, `fix/decode-crash`, `doc/branching`,
 `release/kmip-3.1`, `release/2027-03`.
 
@@ -134,7 +134,7 @@ flowchart LR
 3. **The release is its last commit**, as on `main`: the version bumped
    to 0.2.0 in [the package's file](releases.md#each-package-has-its-own-version)
    and the lines of *Unreleased* moved under `## [0.2.0] - <date>` in its
-   changelog, nothing else. When CI, Java, Python, Go and Dependencies
+   changelog, nothing else. When CI, Java, C#, C++, Python, Go and Dependencies
    have passed on it, the release workflow makes the tag `rust-v0.2.0` and
    the GitHub release, then publishes to the registry after the
    maintainer's approval ([releases](releases.md#making-a-release)).
@@ -320,7 +320,7 @@ keeps the default separator `/`, which the check needs.
 
 ## What runs where
 
-| Branch | CI, Java, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
+| Branch | CI, Java, C#, C++, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
 |---|---|---|
 | `main` | On every push | Releases every package whose version is new |
 | `release/<package>-X.Y.Z`, `hotfix/*` | On every push | Releases the branch's package, once at the branch's version |
@@ -328,7 +328,7 @@ keeps the default separator `/`, which the check needs.
 | A pull request, into any branch | On every push to it (with no secret, from a fork too), and the check `branch names` | Never |
 | Anything else (`fix/*`, `feature/*`, `chore/*`, `doc/*`) | Only through their pull request, or by hand (`gh workflow run ci.yml --ref <branch>`) | Never (a dry run by hand: [releases](releases.md#making-a-release)) |
 
-Also on a schedule, on `main`: CI, Java, Python, Go, CodeQL and zizmor
+Also on a schedule, on `main`: CI, Java, C#, C++, Python, Go, CodeQL and zizmor
 weekly, Dependencies and Fuzz every night, for what changes without a commit (a new compiler, a new
 advisory).
 
@@ -343,16 +343,16 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
-| Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. | No one |
+| Tags `rust-v*`, `c-v*`, `java-v*`, `csharp-v*`, `cpp-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 
 **The checks** a pull request into `release/` or `hotfix/` needs (and
 that the planned rules of `main` will need): `CI passed`, `Java passed`,
-`Python passed`, `Go passed` (each the last job of its workflow, which
+`C# passed`, `C++ passed`, `Python passed`, `Go passed` (each the last job of its workflow, which
 passes only when every other job of the workflow did), `cargo-deny`
 (Dependencies), `audit the workflows` (zizmor) and `branch names`. The
-first five are the workflows a release waits for; then the audit of the
+first seven are the workflows a release waits for; then the audit of the
 workflows themselves, and the branch model.
 
 **Repository settings**: squash and merge commits allowed, rebase merges
@@ -364,6 +364,6 @@ secret scanning, with push protection; private vulnerability reporting
 ([SECURITY.md](../SECURITY.md)); actions must be pinned to a commit; the
 workflows of a first-time contributor wait for the maintainer's approval;
 the token of a workflow is read-only unless the workflow asks for more.
-The registries' environments (`crates-io`, `pypi`, `maven-central`)
+The registries' environments (`crates-io`, `pypi`, `maven-central`, `nuget`)
 accept `main`, `release/*` and `hotfix/*`, and each waits for the
 maintainer's approval ([registries](releases.md#environments-and-secrets)).

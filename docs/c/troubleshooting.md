@@ -332,7 +332,7 @@ for what the library writes in it`, or `element N of the list has the
 size ...` for a list of `kmip_vendor`. Every structure a pointer is
 passed to (a request, a response, `kmip_buffer`, `kmip_options`,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
-`kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) is started
+`kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_async_transport`, `kmip_handler`) is started
 from its `_INIT` macro (`KMIP_GET_REQUEST_INIT`, `KMIP_GET_RESPONSE_INIT`,
 `KMIP_RETRY_INIT`, `KMIP_HANDLER_INIT`...), not from `{0}` or `memset`:
 the macro sets the size the library reads or writes up to. An element of

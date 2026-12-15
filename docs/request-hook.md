@@ -18,14 +18,16 @@ whole program, and no call can forget it.
 **It is a building block, not where policies are written.** A policy of
 algorithms (only AES, how each key is made) is a file that
 [`kmipkit-agility`](agility.md) reads and applies through this hook, with
-no code of the program's, in every language. A program writes a hook of its
+no code of the program's, in every language but C# and C++, which do not have
+that package. A program writes a hook of its
 own for what a policy does not cover: to refuse an operation it must never
 make, or to measure or log in a way of its own. The examples on these pages
 write a small rule by hand only to show what a hook can answer.
 
 How each language gives it: [Rust](rust/request-hook.md),
 [C](c/request-hook.md), [Java](java/request-hook.md),
-[Python](python/request-hook.md), [Go](go/request-hook.md).
+[C#](csharp/request-hook.md), [C++](cpp/request-hook.md), [Python](python/request-hook.md),
+[Go](go/request-hook.md).
 
 ## What the hook sees
 
@@ -100,3 +102,11 @@ The [trace](diagnostics.md) shows the message as it was sent, filled.
 - **It is set where the client is made**, and every client of a pool
   made there asks it; or on a client that exists, which then asks the new
   one from its next request. Setting none stops asking.
+- **An asynchronous pool can change it while requests run**, in every
+  language: the requests that take a connection from then on ask the new
+  one. A request already on a connection was judged, or is judged, by the
+  one it had, so none is sent unjudged because of the change. It is how a
+  pool over a transport of the program, which is made without options, is
+  given a hook. The old one is let go once the requests sent before are
+  answered; in C, the program frees what it points to
+  ([when](c/pools.md#changing-the-pool)).

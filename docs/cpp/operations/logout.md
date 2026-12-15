@@ -1,0 +1,59 @@
+# Logout (C++)
+
+<!-- generated: about -->
+
+Part of the [C++ guide](../../cpp.md): [every operation](../operations.md).
+
+The server stops accepting the ticket of *Login* or *Delegated Login*.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.logout` |
+| Request | `LogoutRequest` |
+| Response | `LogoutResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Invalidate a session ticket obtained from *Login* or *Delegated Login*:
+
+```cpp
+kmipkit::LogoutRequest req{};
+req.ticket = ticket;
+(void)client.logout(req);
+```
+
+## Advanced example
+
+Remove the ticket from the client's attached credentials before calling *Logout*:
+
+```cpp
+client.remove_credential(ticket);
+kmipkit::LogoutRequest req{};
+req.ticket = ticket;
+(void)client.logout(req);
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `ticket` | `Item` | **Required.** *Ticket* to invalidate. An item with tag `Ticket`. |
+
+## The response
+
+No fields.
+
+## What can go wrong
+
+- **The ticket already expired**: servers may refuse it, and there is nothing to do.
+
+## Related
+
+[Login](login.md), [Delegated Login](delegated-login.md).
+
+<!-- /generated -->

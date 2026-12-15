@@ -10,7 +10,6 @@ import "C"
 
 import (
 	"context"
-	"runtime/cgo"
 )
 
 // DetectProfile is Client.DetectProfile through the pool: it asks the
@@ -30,7 +29,7 @@ func (p *AsyncPool) DetectProfile(ctx context.Context) (DetectedProfile, error) 
 	detected := &DetectedProfile{}
 	pending := &Pending{Done: pendingChannel(nil), detected: detected}
 	err := p.with(func(pool *C.kmip_async_pool) error {
-		handle := cgo.NewHandle(pending)
+		handle := p.handle(pending)
 		var failure *C.kmip_error
 		status := C.kmipkit_go_async_detect_profile(pool, C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {

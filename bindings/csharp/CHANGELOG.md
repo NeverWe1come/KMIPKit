@@ -1,0 +1,57 @@
+# Changelog: the C# binding
+
+All notable changes to the NuGet package `KmipKit` (`bindings/csharp`) are
+documented here. The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+While the version is 0.x, a MINOR version may break.
+
+A change to the binding adds a line under **Unreleased** in the same commit. A
+release moves those lines under a heading with its version and date, and bumps
+`<Version>` in `src/KmipKit/KmipKit.csproj`; the tag `csharp-vX.Y.Z` and the
+GitHub release are then made by the release workflow
+([docs/releases.md](../../docs/releases.md)).
+
+The NuGet package does not bundle the native library: it loads a `kmipkit_c` of
+the binary interface it was generated for (`Abi.AbiVersion`).
+
+## [Unreleased]
+
+### Added
+
+- Initial C# (.NET 8) binding (`KmipKit`) with full parity with the Rust, Java,
+  Python, and Go bindings:
+  - Source-generated `[LibraryImport("kmipkit_c")]` interop (`IsAotCompatible=true`,
+    zero external runtime dependencies).
+  - Code generator `cargo xtask csharp` generating all 66 KMIP request/response
+    types, `IOperations`, `IAsyncOperations`, `Native`, `Structs`, `Abi`,
+    `ErrorKind`, `KmipKit.Spec.*` constants, `KmipKit.Vendors.Cosmian`, and
+    `c-names.txt` error-hint identifier translation.
+  - Complete runtime: `Client`, `ClientOptions`, `Pool`, `AsyncPool`, `Batch`,
+    `BatchResults`, `Receipt<T>`, all 24 fluent shortcuts (`IShortcuts`,
+    `IAsyncShortcuts`, `RetireCall<T>`), `Profile`, `DetectedProfile`, `Probe`,
+    `ProbeOptions`, `ProbeResult`, `Listener`, `ListenerOptions`, `Connection`,
+    `Handler`, `Kmip`, `Item`, `Attributes`, `Structures`, `CryptographicParameters`,
+    `CosmianCertificateAttributes`, `KmipException` / `KmipServerException` /
+    `KmipLibraryException`, `UnreadAnswer`, `KmipRefusal`, and native logging.
+  - Full xUnit test suite, 16 runnable examples, verification battery
+    (`verifications/csharp`), CI workflow, release packaging, and guide
+    (`docs/csharp.md` and `docs/csharp/`).
+- `ClientOptions.Groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.TlsDetails()` says what TLS
+  agreed on (`TlsDetails`: version, cipher suite, group).
+- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the server
+  keeps its *Data* output instead of returning it, for a later request of the
+  batch to name (`OperationData.OutputOf`). The example `ReencryptExample`
+  changes the key under encrypted data with it.
+- The request hook: `ClientOptions.RequestHook` and `Client.SetRequestHook` take
+  a function that answers each request message with a `Verdict` (`Send`,
+  `Refuse`, `Fill`). A refused request throws `ErrorKind.Refused`
+  (docs/csharp/request-hook.md).
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `AddCredential`, `RemoveCredential`, `AddVendor`, `SetUnreadableAttributes`,
+  `SetSettings`, `Settings`, `SetTrace` and `SetRequestHook`
+  (docs/csharp/concurrency.md).
+- `AsyncPool.Over`: an `AsyncPool` over a transport of the program, an
+  `IAsyncTransport`, whose `ExchangeAsync` returns a `Task<byte[]>`.
+- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake may
+  take. Unset, the listener's `Timeout` bounds it.

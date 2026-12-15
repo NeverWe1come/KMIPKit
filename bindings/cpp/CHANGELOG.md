@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to the C++ binding (`kmipkit-cpp`) are recorded here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Initial C++20 binding (`kmipkit::cpp`) over the `kmipkit_c` C ABI with zero external runtime dependencies.
+- Code generator (`cargo xtask cpp`) producing KMIP 2.0/2.1/3.0 specification constants, vendor constants, all 66 typed operation request/response structs, client/async-pool/batch methods, and C-to-C++ diagnostic name translations.
+- Full runtime API: RAII `Client`, `Pool`, `AsyncPool` (`std::future` + `std::stop_token`), `Batch` with typed `Receipt<T>`, all 24 fluent shortcuts, `Item`, `Attributes`, `Structures`, Cosmian vendor helpers, `Profile`/`Settings`/`CallOptions`, typed `Error` hierarchy with `ErrorOrigin` and `UnreadAnswer`, `Logs`/`Trace`, `Listener`/`Handler` server-request support, `Probe`, and `CustomTransport`.
+- Request hook: `ClientOptions::request_hook` and `Client::set_request_hook` give a client, a pool or an asynchronous pool a `RequestHook`, asked about every request before it leaves. Its `Verdict` sends the request, refuses it (`RefusedError`, `ErrorKind::Refused`, nothing sent) or sends it with fields added. A hook that throws refuses.
+- An `AsyncPool` can be changed while it is used: `add_credential`, `remove_credential`, `add_vendor`, `set_unreadable_attributes`, `set_settings` (and `settings`), `set_trace` and `set_request_hook`. They do not wait, and hold for the requests that take a connection after them. A replaced trace or hook is let go once the requests sent before are answered.
+- `AsyncPool::over`: an asynchronous pool of one connection over an `AsyncTransport` of the program, which gives each answer to an `AsyncReply` from any thread. An exchange that fails, is never answered or runs out of time closes the transport.
+- `ClientOptions::groups`, the key exchange groups TLS offers (`X25519MLKEM768`), and `Client::tls_details`, with the version, cipher suite and group agreed on.
+- `Batch::ephemeral(receipt)`: the server keeps the output of that request instead of returning it, so a key is changed under encrypted data without the plaintext reaching the program.
+- `ListenerOptions::handshake_timeout`, the bound of the whole TLS handshake with a server that connects (by default, `timeout`).
+- CMake package config (`find_package(kmipkit-cpp)`), `pkg-config` (`kmipkit-cpp.pc`), CTest integration suite, 16 runnable examples, verification battery (`verifications/cpp`), and full documentation.

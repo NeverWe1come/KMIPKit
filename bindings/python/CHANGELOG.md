@@ -20,6 +20,12 @@ of the package (docs/releases.md).
 
 ### Added
 
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `add_credential`, `remove_credential`, `add_vendor`,
+  `set_unreadable_attributes`, `set_settings`, `settings`, `set_trace` and
+  `set_request_hook` ([changing the pool](../../docs/python/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
+  `AsyncTransport`, whose `exchange` is a coroutine.
 - `Options.groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.tls_details` says what
   TLS agreed on (`TlsDetails`: version, cipher suite, group).

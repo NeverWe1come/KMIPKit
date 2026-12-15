@@ -33,8 +33,7 @@ with Client(options) as client:
 | **State** | Version 0.4.0, the fourth release: on PyPI as `kmipkit` (`pip install kmipkit`), tagged `python-v0.4.0`, with a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against three real servers so far ([what was tested](interop.md)). See [stability](python/stability.md). |
 | **License** | Apache-2.0. |
 
-Using it from another language: [Rust](rust.md), [C](c-abi.md),
-[Java](java.md), [Go](go.md).
+Using it from another language: [Rust](rust.md), [C](c-abi.md), [Java](java.md), [C#](csharp.md), [C++](cpp.md), [Go](go.md).
 
 ## Installation
 

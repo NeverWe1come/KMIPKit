@@ -20,6 +20,11 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- An `AsyncPool` can be changed while it is used, from any goroutine:
+  `AddCredential`, `RemoveCredential`, `AddVendor`,
+  `SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
+  `SetRequestHook` ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
 - `Options.Groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what
   TLS agreed on (`TLSDetails`: version, cipher suite, group).
@@ -37,6 +42,9 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- Using an `AsyncPool` from its trace while another goroutine was in `Close`
+  blocked both for ever. Now the use fails, as the pool is closed. `Close`
+  called from the trace returns an error instead of waiting for itself.
 - `Decode` and `DecodeNaming` read TTLV of any size: they refused more than
   16 MiB. What a server sends keeps the limit of its connection.
 

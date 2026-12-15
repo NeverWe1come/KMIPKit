@@ -1,0 +1,827 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using KmipKit;
+using KmipKit.Spec;
+using KmipAttributes = KmipKit.Attributes;
+
+namespace KmipKit.Verify.Checks;
+
+/// <summary>
+/// What each KMIP version defines of its own.
+/// </summary>
+public static class Versions
+{
+    private const Area TableArea = Area.Version;
+    private const uint SignUsage = CryptographicUsageMask.Sign;
+    private const uint VerifyUsage = CryptographicUsageMask.Verify;
+
+    public static void Run(Session s)
+    {
+        EveryVersion(s);
+        Since21(s);
+        Retirement(s);
+        Credentials(s);
+        UsersAndGroups(s);
+        VersionAttributes(s);
+        Encapsulation(s);
+    }
+
+    internal static void Since(Session s, KmipVersion first, string what)
+    {
+        if (s.Version < first)
+        {
+            throw new Fail(Outcome.NotInVersion($"{what} does not exist in KMIP {s.Version.Label()}"));
+        }
+    }
+
+    // ---- Every version
+
+    private static string NamesAmong(uint tag, IReadOnlyList<uint> listed, List<uint> later)
+    {
+        var names = new List<string>();
+        foreach (uint value in listed)
+        {
+            if (later.Contains(value))
+            {
+                names.Add(Kit.EnumName(tag, value));
+            }
+        }
+        return string.Join(", ", names);
+    }
+
+    private static void QueryOperations(Session s)
+    {
+        QueryResponse answer = Operations.Query(s, "Query", QueryFunction.QueryOperations);
+        IReadOnlyList<uint> operations = Operations.ListOf(answer.Operations);
+        var later = new List<uint>();
+        if (s.Version < KmipVersion.V2_1)
+        {
+            later.AddRange([Operation.Ping, Operation.Process, Operation.QueryAsynchronousRequests,
+                Operation.SetConstraints, Operation.GetConstraints, Operation.SetDefaults]);
+        }
+        if (s.Version < KmipVersion.V3_0)
+        {
+            later.AddRange([Operation.CreateCredential, Operation.CreateGroup, Operation.CreateUser,
+                Operation.Deactivate, Operation.Decapsulate, Operation.Encapsulate, Operation.Obliterate]);
+        }
+        string wrong = NamesAmong(Tag.Operation, operations, later);
+        s.Note($"{operations.Count} operations listed");
+        Session.Ensure(operations.Count > 0, "no operations");
+        Session.Ensure(wrong.Length == 0,
+            () => $"lists operations KMIP {s.Version.Label()} does not have: {wrong}");
+    }
+
+    private static void QueryObjects(Session s)
+    {
+        QueryResponse answer = Operations.Query(s, "Query", QueryFunction.QueryObjects);
+        IReadOnlyList<uint> types = Operations.ListOf(answer.ObjectTypes);
+        List<uint> later = s.Version >= KmipVersion.V3_0
+            ? new List<uint>()
+            : [ObjectType.User, ObjectType.Group, ObjectType.PasswordCredential, ObjectType.DeviceCredential,
+                ObjectType.OneTimePasswordCredential, ObjectType.HashedPasswordCredential];
+        string wrong = NamesAmong(Tag.ObjectType, types, later);
+        s.Note($"{types.Count} object types listed");
+        Session.Ensure(types.Count > 0, "no object types");
+        Session.Ensure(wrong.Length == 0,
+            () => $"lists object types KMIP {s.Version.Label()} does not have: {wrong}");
+    }
+
+    private static void EveryAttribute(Session s)
+    {
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        GetAttributesResponse answer = s.Go("Get Attributes", new GetAttributesRequest().WithUniqueIdentifier(id));
+        if (answer.UnreadAttributes.Count > 0)
+        {
+            var unread = new List<string>();
+            foreach (Item attribute in answer.UnreadAttributes)
+            {
+                unread.Add(Kit.TagLabel(attribute.Tag));
+            }
+            s.Note("could not be read: " + string.Join(", ", unread));
+        }
+        int read = answer.Attributes?.Count ?? 0;
+        s.Note($"{read} attributes read");
+        Session.Ensure(read > 0, "Get Attributes returns no attribute");
+    }
+
+    private static void LinksOfAPair(Session s)
+    {
+        Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, SignUsage, VerifyUsage);
+        Operations.ExpectLink(s, pair.PrivateId, LinkType.PublicKeyLink, pair.PublicId);
+        Operations.ExpectLink(s, pair.PublicId, LinkType.PrivateKeyLink, pair.PrivateId);
+    }
+
+    private static void ObjectsOfAGroup(Session s)
+    {
+        Item group = s.Version >= KmipVersion.V3_0
+            ? Item.Reference(Tag.GroupLink, CreateGroup(s))
+            : Item.Text(Tag.ObjectGroup, s.Name());
+        var members = new List<string>();
+        for (int i = 0; i < 2; i++)
+        {
+            members.Add(Operations.CreateAes(s, 256, null, group));
+        }
+        string outside = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        var found = new List<string>();
+        foreach (Id id in Operations.Locate(s, new KmipAttributes().AddItem(group)))
+        {
+            if (id.Text is not null)
+            {
+                found.Add(id.Text);
+            }
+        }
+        Session.Ensure(found.Count == 2 && members.All(found.Contains) && !found.Contains(outside),
+            () => $"Locate (the group) found {found.Count} objects, not the 2 in it");
+    }
+
+    private static void GetByName(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Name Reference");
+        string name = s.Name();
+        string id = Operations.CreateAes(s, 256, name, null);
+        GetResponse got = s.Go("Get", new GetRequest().WithUniqueIdentifier(Id.Name(name)));
+        string? returned = Kit.TextOf(got.UniqueIdentifier);
+        Session.Ensure(id == returned, () => $"Get returned {returned} for the Name of {id}");
+    }
+
+    private static void EveryVersion(Session s)
+    {
+        s.Check(TableArea, "Query Operations: only operations of the version", "the answer in this version",
+            "Query (Query Operations)", QueryOperations);
+        s.Check(TableArea, "Query Objects: only object types of the version", "the answer in this version",
+            "Query (Query Objects)", QueryObjects);
+        s.Check(TableArea, "Get Attributes: every attribute as the version defines it", "all those of a symmetric key",
+            "Create (AES-256); Get Attributes with no Attribute Reference", EveryAttribute);
+        s.Check(TableArea, "Links: Link (2.0, 2.1), an attribute for each type (3.0)", "between the keys of a pair",
+            "Create Key Pair (RSA-2048); Get Attributes of each key (its link to the other)", LinksOfAPair);
+        s.Check(TableArea, "Groups: Object Group (2.0, 2.1), Group Link (3.0)", "Locate finds the objects of a group",
+            "Create two keys in a group and another outside (in 3.0, Create Group first); Locate (the group)",
+            ObjectsOfAGroup);
+        s.Check(TableArea, "Unique Identifier: a Name Reference (3.0)", "Get of an object by its Name",
+            "Create (AES-256, Name); Get (Unique Identifier: a Name Reference)", GetByName);
+    }
+
+    // ---- Since KMIP 2.1
+
+    private sealed record Pending(string Name, byte[] Correlation);
+
+    private static Fail Failed(Session s, string step, KmipException e)
+    {
+        if (e.IsConnectionFailure)
+        {
+            s.Reconnect();
+        }
+        return Session.FailFrom(step, e);
+    }
+
+    private static Pending PendingCreate(Session s)
+    {
+        string name = s.Name();
+        KmipAttributes attributes = new KmipAttributes()
+            .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+            .AddInteger(Tag.CryptographicLength, 256)
+            .AddName(name)
+            .AddMask(Tag.CryptographicUsageMask, Kit.CipherUsage);
+        CreateRequest request = new CreateRequest().WithObjectType(ObjectType.SymmetricKey).WithAttributes(attributes);
+        CreateResponse created;
+        try
+        {
+            created = s.Client().Send(request, new Call().WithAsynchronous(AsynchronousIndicator.Mandatory));
+        }
+        catch (KmipException e)
+        {
+            if (e.Kind == ErrorKind.Pending)
+            {
+                return new Pending(name, e.CorrelationValue);
+            }
+            throw Failed(s, "Create (asynchronous)", e);
+        }
+        s.Track(created.UniqueIdentifier);
+        throw Fail.Wrong("the server performed the request synchronously, with no Asynchronous Correlation Value");
+    }
+
+    private static int Finish(Session s, Pending create)
+    {
+        int pending = 0;
+        while (true)
+        {
+            try
+            {
+                s.Client().Send(new PollRequest().WithAsynchronousCorrelationValue(create.Correlation), null);
+                break;
+            }
+            catch (KmipException e)
+            {
+                if (e.Kind != ErrorKind.Pending || pending >= 20)
+                {
+                    throw Failed(s, "Poll", e);
+                }
+            }
+            pending++;
+            Thread.Sleep(250);
+        }
+        IReadOnlyList<Id> found = Operations.Locate(s, new KmipAttributes().AddName(create.Name));
+        foreach (Id id in found)
+        {
+            s.Track(id);
+        }
+        Session.Ensure(found.Count == 1,
+            () => $"Poll ended, and Locate finds {found.Count} keys with the Name");
+        return pending;
+    }
+
+    private static void PendingCreateIsListed(Session s)
+    {
+        Since(s, KmipVersion.V2_1, "Query Asynchronous Requests");
+        Pending create = PendingCreate(s);
+        Item wanted = Item.Structure(Tag.AsynchronousCorrelationValues,
+            Item.Bytes(Tag.AsynchronousCorrelationValue, create.Correlation));
+        QueryAsynchronousRequestsResponse? listed = null;
+        Fail? failure = null;
+        try
+        {
+            listed = s.Go("Query Asynchronous Requests",
+                new QueryAsynchronousRequestsRequest().WithAsynchronousCorrelationValues(wanted));
+        }
+        catch (Fail f)
+        {
+            failure = f;
+        }
+        Finish(s, create);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+        IReadOnlyList<Item> requests = Operations.ListOf(listed!.AsynchronousRequests);
+        Item? found = null;
+        foreach (Item request in requests)
+        {
+            byte[]? corr = Kit.ChildBytes(request, Tag.AsynchronousCorrelationValue);
+            if (found is null && corr is not null && corr.AsSpan().SequenceEqual(create.Correlation))
+            {
+                found = request;
+            }
+        }
+        Session.Ensure(Kit.ChildEnumeration(found, Tag.Operation) == Operation.Create,
+            () => $"{requests.Count} requests are listed, none of them the pending Create");
+    }
+
+    private static void ProcessPendingCreate(Session s)
+    {
+        Since(s, KmipVersion.V2_1, "Process");
+        Pending create = PendingCreate(s);
+        Fail? failure = null;
+        try
+        {
+            s.Go("Process", new ProcessRequest().WithAsynchronousCorrelationValue(create.Correlation));
+        }
+        catch (Fail f)
+        {
+            failure = f;
+        }
+        int pending = Finish(s, create);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+        Session.Ensure(pending == 0, "Poll answers Operation Pending after Process");
+    }
+
+    private static bool HasDefaultLength(Item? information)
+    {
+        if (information is null)
+        {
+            return false;
+        }
+        Item length = Item.Integer(Tag.CryptographicLength, 256);
+        foreach (Item defaults in information.ChildrenWith(Tag.ObjectDefaults))
+        {
+            foreach (Item attributes in defaults.ChildrenWith(Tag.Attributes))
+            {
+                if (Kit.ItemsContain(attributes.Children, length))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void DefaultsAreReturned(Session s)
+    {
+        Item defaults = Item.Structure(Tag.DefaultsInformation, Item.Structure(Tag.ObjectDefaults,
+            Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey),
+            Item.Structure(Tag.Attributes, Item.Integer(Tag.CryptographicLength, 256))));
+        s.Go("Set Defaults", new SetDefaultsRequest().WithDefaultsInformation(defaults));
+        QueryResponse? answer = null;
+        Fail? failure = null;
+        try
+        {
+            answer = Operations.Query(s, "Query", QueryFunction.QueryDefaultsInformation);
+        }
+        catch (Fail f)
+        {
+            failure = f;
+        }
+        try
+        {
+            s.Go("Set Defaults (none)", new SetDefaultsRequest());
+        }
+        catch (Fail f)
+        {
+            failure ??= f;
+        }
+        if (failure is not null)
+        {
+            throw failure;
+        }
+        Session.Ensure(HasDefaultLength(answer!.DefaultsInformation),
+            "Query Defaults Information does not return the default that was set");
+    }
+
+    private static void RotateLatestOfTheReplaced(Session s)
+    {
+        Since(s, KmipVersion.V2_1, "Rotate Latest");
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        s.Track(s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(id)).UniqueIdentifier);
+        Item? found = Kit.GetAttribute(s, id, Tag.RotateLatest);
+        s.Note(found is not null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
+        Session.Ensure(found is null || found.BooleanValue != true,
+            "Rotate Latest is true on a key that has a replacement");
+    }
+
+    private static void Since21(Session s)
+    {
+        s.Check(Area.Operation, "Query Asynchronous Requests", "a pending Create is listed",
+            "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation "
+                + "Value); Poll",
+            PendingCreateIsListed);
+        s.Check(Area.Operation, "Process", "a pending Create",
+            "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+            ProcessPendingCreate);
+        s.Check(Area.Operation, "Set Defaults", "Query Defaults Information returns them",
+            "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query Defaults "
+                + "Information); Set Defaults (none)",
+            DefaultsAreReturned);
+        s.Check(Area.Attribute, "Rotate Latest", "not true on the key that was replaced",
+            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+            RotateLatestOfTheReplaced);
+    }
+
+    // ---- KMIP 3.0: Deactivate, Obliterate
+
+    private static void QueryCredentialInformation(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Query Credential Information");
+        Operations.Query(s, "Query", QueryFunction.QueryCredentialInformation);
+    }
+
+    private static void DeactivateActive(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Deactivate");
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        s.Go("Deactivate", new DeactivateRequest().WithUniqueIdentifier(id));
+        Kit.ExpectState(s, id, State.Deactivated);
+    }
+
+    private static void DeactivationReasonCheck(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Deactivation Reason");
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        Item reason = Item.Structure(Tag.DeactivationReason,
+            Item.Enumeration(Tag.DeactivationReasonCode, DeactivationReasonCode.UsageLimit),
+            Item.Text(Tag.DeactivationMessage, "kmipkit interoperability test"));
+        s.Go("Deactivate", new DeactivateRequest().WithUniqueIdentifier(id).WithDeactivationReason(reason));
+        Item? found = Kit.GetAttribute(s, id, Tag.DeactivationReason);
+        Session.Ensure(
+            Kit.ChildEnumeration(found, Tag.DeactivationReasonCode) == DeactivationReasonCode.UsageLimit,
+            "Get Attributes does not return the Deactivation Reason that was given");
+    }
+
+    private static void ObliteratePreActive(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Obliterate");
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        s.Go("Obliterate", new ObliterateRequest().WithUniqueIdentifier(id));
+        string? reason;
+        try
+        {
+            Kit.GetAttribute(s, id, Tag.State);
+            reason = null;
+        }
+        catch (Fail f)
+        {
+            reason = Operations.Refusal(f);
+        }
+        if (reason is null)
+        {
+            throw Fail.Wrong("Get Attributes still answers for the object after Obliterate");
+        }
+        s.Note("Get Attributes after Obliterate: " + reason);
+        Session.Ensure(reason == "Object Not Found" || reason == "Item Not Found",
+            $"the object is refused with {reason}, not as one that is not there");
+    }
+
+    private static void Retirement(Session s)
+    {
+        s.Check(Area.Operation, "Query", "Query Credential Information", "Query with Query Credential Information",
+            QueryCredentialInformation);
+        s.Check(Area.Operation, "Deactivate", "an Active key",
+            "Create; Activate; Deactivate with no Deactivation Reason; Get Attributes (State)",
+            DeactivateActive);
+        s.Check(Area.Attribute, "Deactivation Reason", "set by the server: the one Deactivate gave",
+            "Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason)",
+            DeactivationReasonCheck);
+        s.Check(Area.Operation, "Obliterate", "a Pre-Active key",
+            "Create; Obliterate; Get Attributes (State), which must not find the object",
+            ObliteratePreActive);
+    }
+
+    // ---- KMIP 3.0: credentials, users, groups
+
+    private static Item PasswordCredential(string password) =>
+        Item.Structure(Tag.PasswordCredential, Item.Text(Tag.Password, password));
+
+    private static string CreateCredential(Session s, uint credentialType, Item credential)
+    {
+        string id = Kit.TextOf(s.Go("Create Credential", new CreateCredentialRequest()
+            .WithCredentialType(credentialType)
+            .WithAttributes(new KmipAttributes())
+            .WithCredential(credential)).UniqueIdentifier)!;
+        s.TrackSystem(id);
+        return id;
+    }
+
+    private static string CreatePassword(Session s) =>
+        CreateCredential(s, CredentialType.Password, PasswordCredential(s.Name()));
+
+    private static string CreateGroup(Session s)
+    {
+        string id = Kit.TextOf(s.Go("Create Group",
+            new CreateGroupRequest().WithAttributes(new KmipAttributes().AddName(s.Name()))).UniqueIdentifier)!;
+        s.TrackSystem(id);
+        return id;
+    }
+
+    private static string CreateUser(Session s, string credential)
+    {
+        KmipAttributes attributes = new KmipAttributes().AddName(s.Name())
+            .AddItem(Item.Reference(Tag.CredentialLink, credential));
+        string id = Kit.TextOf(s.Go("Create User", new CreateUserRequest().WithAttributes(attributes)).UniqueIdentifier)!;
+        s.TrackSystem(id);
+        return id;
+    }
+
+    private static bool IsValue(Item? attribute, uint expected) =>
+        attribute is not null && attribute.EnumerationValue == expected;
+
+    private static bool LinksTo(Item? attribute, string id) =>
+        attribute is not null && attribute.TextValue == id;
+
+    private static void ExpectType(Session s, string id, uint expected)
+    {
+        Item? found = Kit.GetAttribute(s, id, Tag.ObjectType);
+        Session.Ensure(IsValue(found, expected),
+            () => $"the Object Type is not {Kit.EnumName(Tag.ObjectType, expected)}");
+    }
+
+    private sealed record CredentialCase(string Row, string Variant, uint CredentialType, uint ObjectType, Item Item);
+
+    private static readonly IReadOnlyList<CredentialCase> CredentialCases = [
+        new CredentialCase("Password Credential", "a password", CredentialType.Password, ObjectType.PasswordCredential,
+            PasswordCredential("kmipkit-interop-password")),
+        new CredentialCase("Device Credential", "a device", CredentialType.Device, ObjectType.DeviceCredential,
+            Item.Structure(Tag.DeviceCredential,
+                Item.Text(Tag.DeviceSerialNumber, "kmipkit-interop-serial"),
+                Item.Text(Tag.DeviceIdentifier, "kmipkit-interop-device"),
+                Item.Text(Tag.NetworkIdentifier, "kmipkit-interop-network"),
+                Item.Text(Tag.MachineIdentifier, "kmipkit-interop-machine"),
+                Item.Text(Tag.MediaIdentifier, "kmipkit-interop-media"))),
+        new CredentialCase("One Time Password Credential", "a one time password (TOTP)", CredentialType.OneTimePassword,
+            ObjectType.OneTimePasswordCredential,
+            Item.Structure(Tag.OtpCredential,
+                Item.Enumeration(Tag.OtpAlgorithm, OtpAlgorithm.Totp),
+                Item.Enumeration(Tag.OtpDigest, CryptographicAlgorithm.HmacSha1),
+                Item.Text(Tag.OtpSerial, "kmipkit-interop-otp"),
+                Item.Bytes(Tag.OtpSeed, Kit.Bytes(40, 20)),
+                Item.Interval(Tag.OtpInterval, 30),
+                Item.Integer(Tag.OtpDigits, 6))),
+        new CredentialCase("Hashed Password Credential", "a hashed password", CredentialType.HashedPassword,
+            ObjectType.HashedPasswordCredential,
+            Item.Structure(Tag.HashedPasswordCredential,
+                Item.Enumeration(Tag.HashingAlgorithm, HashingAlgorithm.Sha256),
+                Item.Bytes(Tag.HashedUsernamePassword, Kit.Bytes(41, 32)),
+                Item.Bytes(Tag.HashedPasswordUsername, Kit.Bytes(42, 32)))),
+    ];
+
+    private static void CertificateCredential(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Create Credential");
+        Item certificate = Item.Structure(Tag.Certificate,
+            Item.Enumeration(Tag.CertificateType, CertificateType.X509),
+            Item.Bytes(Tag.CertificateValue, Local.Certificate(Local.Rsa(), "kmipkit-interop-user")));
+        string id = CreateCredential(s, CredentialType.Certificate, certificate);
+        ExpectType(s, id, ObjectType.Certificate);
+    }
+
+    private static void Credentials(Session s)
+    {
+        foreach (CredentialCase credential in CredentialCases)
+        {
+            CredentialCase c = credential;
+            s.Check(Area.Operation, "Create Credential", c.Variant,
+                $"Create Credential ({c.Row}); Get Attributes (Object Type)", x =>
+                {
+                    Since(x, KmipVersion.V3_0, "Create Credential");
+                    string id = CreateCredential(x, c.CredentialType, c.Item);
+                    ExpectType(x, id, c.ObjectType);
+                });
+            s.Also(Area.ObjectType, c.Row);
+        }
+        s.Check(Area.Operation, "Create Credential", "a certificate",
+            "Create Credential (Certificate: X.509); Get Attributes (Object Type)", CertificateCredential);
+    }
+
+    private static void UserWithPassword(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Create User");
+        string credential = CreatePassword(s);
+        string user = CreateUser(s, credential);
+        ExpectType(s, user, ObjectType.User);
+    }
+
+    private static void CredentialLink(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Credential Link");
+        string credential = CreatePassword(s);
+        string user = CreateUser(s, credential);
+        Item? found = Kit.GetAttribute(s, user, Tag.CredentialLink);
+        Session.Ensure(LinksTo(found, credential), "Get Attributes does not return the link to the credential");
+    }
+
+    private static void GroupWithName(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Create Group");
+        ExpectType(s, CreateGroup(s), ObjectType.Group);
+    }
+
+    private static void GroupLink(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Group Link");
+        string group = CreateGroup(s);
+        string key = Operations.CreateAes(s, 256, null, Item.Reference(Tag.GroupLink, group));
+        Item? found = Kit.GetAttribute(s, key, Tag.GroupLink);
+        Session.Ensure(LinksTo(found, group), "Get Attributes does not return the link to the group");
+    }
+
+    private static void UsersAndGroups(Session s)
+    {
+        s.Check(Area.Operation, "Create User", "with a password",
+            "Create Credential (Password Credential); Create User (Name, Credential Link); Get Attributes (Object "
+                + "Type)",
+            UserWithPassword);
+        s.Also(Area.ObjectType, "User");
+        s.Check(Area.Attribute, "Credential Link", "set by the client when a user is created",
+            "Create Credential (Password Credential); Create User (Name, Credential Link); Get Attributes "
+                + "(Credential Link)",
+            CredentialLink);
+        s.Check(Area.Operation, "Create Group", "with a Name", "Create Group (Name); Get Attributes (Object Type)",
+            GroupWithName);
+        s.Also(Area.ObjectType, "Group");
+        s.Check(Area.Attribute, "Group Link", "set by the client when a key is created",
+            "Create Group (Name); Create (AES-256, Group Link); Get Attributes (Group Link)", GroupLink);
+    }
+
+    // ---- KMIP 3.0: attributes
+
+    private static void ExpectCount(Session s, string id, uint tag, long expected)
+    {
+        Item? found = Kit.GetAttribute(s, id, tag);
+        if (found?.LongValue is null)
+        {
+            throw Fail.Wrong("Get Attributes does not return the attribute, which a key always has");
+        }
+        long count = found.LongValue.Value;
+        Session.Ensure(count == expected, () => $"the count is {count}, expected {expected}");
+    }
+
+    private static Item Pkcs1() =>
+        Kit.Padded(CryptographicAlgorithm.Rsa, PaddingMethod.Pkcs1V1_5, HashingAlgorithm.Sha256);
+
+    private static Kit.Pair RsaPair(Session s) =>
+        Kit.KeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, SignUsage, VerifyUsage);
+
+    private static byte[] Sign(Session s, string id, byte[] data, Item parameters)
+    {
+        byte[]? signature = s.Go("Sign", new SignRequest().WithUniqueIdentifier(id).WithData(data)
+            .WithCryptographicParameters(parameters)).SignatureData;
+        if (signature is null)
+        {
+            throw Fail.Wrong("no Signature Data");
+        }
+        return signature;
+    }
+
+    private static void ObjectClassCheck(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Object Class");
+        string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        Session.Ensure(IsValue(Kit.GetAttribute(s, id, Tag.ObjectClass), ObjectClass.User),
+            "the Object Class is not User");
+    }
+
+    private static void EncryptCounter(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Encrypt Counter");
+        string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
+        foreach (int nonce in new[] { 46, 47 })
+        {
+            s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id).WithData(Kit.Bytes(43, 16))
+                .WithCryptographicParameters(Operations.Gcm()).WithIvCounterNonce(Kit.Bytes(nonce, 12)));
+        }
+        ExpectCount(s, id, Tag.EncryptCounter, 2);
+    }
+
+    private static void DecryptCounter(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Decrypt Counter");
+        ExpectCount(s, Kit.CreateAes(s, 256, Kit.CipherUsage), Tag.DecryptCounter, 0);
+    }
+
+    private static void SignCounter(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Sign Counter");
+        string privateId = RsaPair(s).PrivateId;
+        s.Go("Sign", new SignRequest().WithUniqueIdentifier(privateId).WithData(Kit.Bytes(44, 32))
+            .WithCryptographicParameters(Pkcs1()));
+        ExpectCount(s, privateId, Tag.SignCounter, 1);
+    }
+
+    private static void SignatureVerifyCounter(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Signature Verify Counter");
+        Kit.Pair pair = RsaPair(s);
+        byte[] data = Kit.Bytes(44, 32);
+        byte[] signature = Sign(s, pair.PrivateId, data, Pkcs1());
+        s.Go("Signature Verify", new SignatureVerifyRequest().WithUniqueIdentifier(pair.PublicId).WithData(data)
+            .WithSignatureData(signature).WithCryptographicParameters(Pkcs1()));
+        ExpectCount(s, pair.PublicId, Tag.SignatureVerifyCounter, 1);
+    }
+
+    private static void CertifyCounter(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Certify Counter");
+        // KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
+        Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, SignUsage, VerifyUsage);
+        ExpectCount(s, pair.PublicId, Tag.CertifyCounter, 0);
+    }
+
+    private static void NistSecurityCategory(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "NIST Security Category");
+        Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.MlDsa65, 0, 0, SignUsage, VerifyUsage);
+        Item? found = Kit.GetAttribute(s, pair.PrivateId, Tag.NistSecurityCategory);
+        Session.Ensure(found is not null && found.IntegerValue == 3,
+            "Get Attributes does not return the category 3");
+    }
+
+    private static void VersionAttributes(Session s)
+    {
+        s.Check(Area.Attribute, "Object Class", "User, for a key created without it",
+            "Create (AES-256); Get Attributes (Object Class)", ObjectClassCheck);
+        s.Check(Area.Attribute, "Encrypt Counter", "goes up with each Encrypt",
+            "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes "
+                + "(Encrypt Counter)",
+            EncryptCounter);
+        s.Check(Area.Attribute, "Decrypt Counter", "0 for a key never used",
+            "Create (AES-256); Get Attributes (Decrypt Counter)", DecryptCounter);
+        s.Check(Area.Attribute, "Sign Counter", "goes up with each Sign",
+            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)", SignCounter);
+        s.Check(Area.Attribute, "Signature Verify Counter", "goes up with each Signature Verify",
+            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify "
+                + "Counter)",
+            SignatureVerifyCounter);
+        s.Check(Area.Attribute, "Certify Counter", "0 for a key never used",
+            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
+            CertifyCounter);
+        s.Check(Area.Attribute, "NIST Security Category", "3, for ML-DSA-65",
+            "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",
+            NistSecurityCategory);
+    }
+
+    // ---- KMIP 3.0: key encapsulation and post-quantum keys
+
+    private sealed record Mechanism(string Variant, uint Algorithm, int Bits, uint Kem);
+
+    private static readonly IReadOnlyList<Mechanism> Mechanisms = [
+        new Mechanism("ML-KEM-768", CryptographicAlgorithm.MlKem768, 0, KemAlgorithm.Mlkem),
+        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.Rsa, 2048, KemAlgorithm.Rsasve),
+    ];
+
+    private static Kit.Pair KemPair(Session s, uint algorithm, int bits) =>
+        Kit.KeyPair(s, algorithm, bits, 0,
+            CryptographicUsageMask.UnwrapKey | CryptographicUsageMask.Decrypt,
+            CryptographicUsageMask.WrapKey | CryptographicUsageMask.Encrypt);
+
+    private static Item KemParameters(uint kem) => new Kit.Parameters().Kem(kem).ToItem();
+
+    private sealed record Encapsulated(string Secret, byte[] Data);
+
+    private static Encapsulated Encapsulate(Session s, string id, uint kem)
+    {
+        EncapsulateResponse answer = s.Go("Encapsulate",
+            new EncapsulateRequest().WithUniqueIdentifier(id).WithCryptographicParameters(KemParameters(kem)));
+        s.Track(answer.UniqueIdentifier);
+        return new Encapsulated(Kit.TextOf(answer.UniqueIdentifier)!, answer.Data ?? Array.Empty<byte>());
+    }
+
+    private static void EncapsulateNew(Session s, Mechanism how)
+    {
+        Since(s, KmipVersion.V3_0, "Encapsulate");
+        Kit.Pair pair = KemPair(s, how.Algorithm, how.Bits);
+        Encapsulated made = Encapsulate(s, pair.PublicId, how.Kem);
+        s.Note($"{made.Data.Length} bytes encapsulated");
+        Session.Ensure(made.Data.Length > 0, "no encapsulated Data");
+        Session.Ensure(Kit.GetBytes(s, made.Secret).Length > 0, "the new secret is empty");
+    }
+
+    private static void DecapsulateSame(Session s, Mechanism how)
+    {
+        Since(s, KmipVersion.V3_0, "Decapsulate");
+        Kit.Pair pair = KemPair(s, how.Algorithm, how.Bits);
+        Encapsulated made = Encapsulate(s, pair.PublicId, how.Kem);
+        string received = Kit.TextOf(s.Go("Decapsulate", new DecapsulateRequest()
+            .WithUniqueIdentifier(pair.PrivateId)
+            .WithData(made.Data)
+            .WithCryptographicParameters(KemParameters(how.Kem))).UniqueIdentifier)!;
+        s.Track(received);
+        byte[] sent = Kit.GetBytes(s, made.Secret);
+        Session.Ensure(sent.AsSpan().SequenceEqual(Kit.GetBytes(s, received)),
+            "Decapsulate recovers another secret than Encapsulate made");
+    }
+
+    private static void SeedPrivateKey(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Seed Private Key");
+        Kit.Pair pair = KemPair(s, CryptographicAlgorithm.MlKem768, 0);
+        Item block = Kit.GetBlock(s, pair.PrivateId, KeyFormatType.SeedPrivateKey);
+        uint format = Kit.ChildEnumeration(block, Tag.KeyFormatType);
+        Session.Ensure(format == KeyFormatType.SeedPrivateKey,
+            () => $"the key came as {Kit.EnumName(Tag.KeyFormatType, format)}");
+    }
+
+    private static Item WithContext(string context) =>
+        new Kit.Parameters().Algorithm(CryptographicAlgorithm.MlDsa65).ContextString(Kit.Text(context)).ToItem();
+
+    private static void ContextString(Session s)
+    {
+        Since(s, KmipVersion.V3_0, "Context String");
+        Kit.Pair pair = Kit.KeyPair(s, CryptographicAlgorithm.MlDsa65, 0, 0, SignUsage, VerifyUsage);
+        byte[] data = Kit.Bytes(45, 32);
+        byte[] signature = Sign(s, pair.PrivateId, data, WithContext("kmipkit"));
+        SignatureVerifyRequest MakeVerify() => new SignatureVerifyRequest()
+            .WithUniqueIdentifier(pair.PublicId).WithData(data).WithSignatureData(signature);
+        uint same = s.Go("Signature Verify", MakeVerify().WithCryptographicParameters(WithContext("kmipkit")))
+            .ValidityIndicator;
+        Session.Ensure(same == ValidityIndicator.Valid,
+            () => $"the signature is {Operations.MaybeEnum(Tag.ValidityIndicator, same)}");
+        uint other;
+        try
+        {
+            other = s.Go("Signature Verify (another Context String)",
+                MakeVerify().WithCryptographicParameters(WithContext("another"))).ValidityIndicator;
+        }
+        catch (Fail f)
+        {
+            Operations.Refusal(f);
+            return;
+        }
+        Session.Ensure(other != ValidityIndicator.Valid, "the signature is Valid with another Context String");
+    }
+
+    private static void Encapsulation(Session s)
+    {
+        foreach (Mechanism how in Mechanisms)
+        {
+            Mechanism m = how;
+            s.Check(Area.Operation, "Encapsulate", m.Variant,
+                $"Create Key Pair ({m.Variant}); Activate; Encapsulate with the public key; Get the new secret",
+                x => EncapsulateNew(x, m));
+            s.Check(Area.Operation, "Decapsulate", m.Variant,
+                $"Create Key Pair ({m.Variant}); Activate; Encapsulate; Decapsulate with the private key; "
+                    + "Get both secrets, which must be the same",
+                x => DecapsulateSame(x, m));
+        }
+        s.Check(Area.KeyFormat, "ML-KEM Private Key: Seed Private Key", "generated by the server",
+            "Create Key Pair (ML-KEM-768); Get the private key (Key Format Type: Seed Private Key)",
+            SeedPrivateKey);
+        s.Check(Area.Signature, "ML-DSA-65", "with a Context String",
+            "Create Key Pair (ML-DSA-65); Activate; Sign (Context String); Signature Verify with the same Context "
+                + "String (valid), then with another",
+            ContextString);
+    }
+}

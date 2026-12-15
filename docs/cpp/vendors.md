@@ -1,0 +1,55 @@
+# Vendor extensions
+
+Part of the [C++ guide](../cpp.md). See also [vendor extensions](../vendors.md).
+
+Some KMS servers define custom tags and enumeration values in the KMIP vendor
+extension tag range (`0x54xxxx`). Generated vendor constants and helpers live
+under `kmipkit::vendors::<product>` (for example `kmipkit::vendors::cosmian`).
+
+## Using generated vendor constants and helpers
+
+```cpp
+#include <kmipkit/kmipkit.hpp>
+#include <kmipkit/vendors/cosmian.hpp>
+
+kmipkit::CallOptions call{};
+call.extensions.push_back(
+    kmipkit::vendors::cosmian::CertificateAttributes{
+        .subject_cn = "app.example.com",
+        .subject_o = "Example Corp",
+    }.to_item());
+
+auto res = client.send(req, call);
+```
+
+Register a vendor extension table on an open connection with
+`client.add_vendor(Vendor::of("cosmian"))` (or on `ClientOptions::vendors`).
+Vendor extensions returned by a server are available in
+`response.info.extensions` on every typed response struct, or inside the `Item`
+returned by `send_raw`.
+
+### Vendor attributes by vendor and name
+
+The other form of a vendor's attribute is the standard *Vendor Attribute*,
+which names itself by its *Vendor Identification* and *Attribute Name*.
+`Attributes::custom` builds one, and `Structures::custom_attribute_reference`
+the reference that *Get Attributes* and *Delete Attribute* take:
+
+```cpp
+const auto tier = kmipkit::Attributes{}.custom("example", "tier", "gold");
+client.add_attribute(key, tier.at(0)).send();
+
+auto read = client.get_attributes(key).custom_attribute("example", "tier").send();
+client.delete_attribute(
+    key, kmipkit::Structures::custom_attribute_reference("example", "tier")).send();
+```
+
+## Runtime vendor lookup
+
+You can also query vendor tables dynamically through the metadata helpers in
+`kmipkit/version.hpp`:
+
+- `kmipkit::vendor_products()` — lists all built-in vendor table keys.
+- `kmipkit::vendor_product(key)` — returns the display name of a vendor table.
+- `kmipkit::vendor_tag(vendor, name)` — looks up a vendor tag number by name.
+- `kmipkit::vendor_value(vendor, tag, name)` — looks up a vendor enumeration value.

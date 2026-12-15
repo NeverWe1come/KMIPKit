@@ -25,6 +25,16 @@
 /docs/java.md                       @garaguv
 /docs/java/                         @garaguv
 
+# C#.
+/bindings/csharp/                   @garaguv
+/docs/csharp.md                     @garaguv
+/docs/csharp/                       @garaguv
+
+# C++.
+/bindings/cpp/                      @garaguv
+/docs/cpp.md                        @garaguv
+/docs/cpp/                          @garaguv
+
 # Python.
 /bindings/python/                   @garaguv
 /docs/python.md                     @garaguv

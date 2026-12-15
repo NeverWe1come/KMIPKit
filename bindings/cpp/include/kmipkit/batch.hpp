@@ -1,0 +1,170 @@
+#pragma once
+
+#include <any>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <future>
+#include <memory>
+#include <stop_token>
+#include <variant>
+#include <vector>
+
+#include "kmipkit/enums.hpp"
+#include "kmipkit/errors.hpp"
+#include "kmipkit/generated/operations.hpp"
+#include "kmipkit/types.hpp"
+
+namespace kmipkit {
+
+class Client;
+class AsyncPool;
+class Batch;
+
+namespace detail {
+struct ClientState;
+struct AsyncPoolState;
+} // namespace detail
+
+/// Typed receipt returned when adding an operation to a `Batch`.
+template <typename Response>
+class Receipt {
+public:
+    explicit constexpr Receipt(std::size_t index) noexcept : index_(index) {}
+    [[nodiscard]] constexpr std::size_t index() const noexcept { return index_; }
+
+private:
+    std::size_t index_{0};
+};
+
+/// Materialized results of a sent `Batch` (pure C++ values, safe for both sync and async).
+class BatchResults {
+public:
+    BatchResults() = default;
+
+    /// Number of operations in the batch response.
+    [[nodiscard]] std::size_t count() const noexcept { return items_.size(); }
+
+    /// Raw wire bytes of the full batch response in the given encoding, if available.
+    [[nodiscard]] Secret raw(Encoding encoding) const {
+        switch (encoding) {
+        case Encoding::Ttlv: return raw_ttlv_;
+        case Encoding::Json: return raw_json_;
+        case Encoding::Xml: return raw_xml_;
+        }
+        return {};
+    }
+
+    /// Extracts the typed response for `receipt`, or rethrows the per-item `Error`.
+    template <typename Response>
+    [[nodiscard]] Response get(Receipt<Response> receipt) const {
+        if (receipt.index() >= items_.size()) {
+            throw LibraryError(ErrorKind::InvalidArgument, "batch receipt index out of range");
+        }
+        const auto& slot = items_[receipt.index()];
+        if (const auto* ex = std::get_if<std::exception_ptr>(&slot)) {
+            std::rethrow_exception(*ex);
+        }
+        const auto& val = std::get<std::any>(slot);
+        try {
+            return std::any_cast<Response>(val);
+        } catch (const std::bad_any_cast&) {
+            throw LibraryError(
+                ErrorKind::InvalidArgument, "batch receipt type does not match operation");
+        }
+    }
+
+private:
+    friend class Batch;
+    friend class AsyncPool;
+
+    using Slot = std::variant<std::any, std::exception_ptr>;
+
+    std::vector<Slot> items_{};
+    Secret raw_ttlv_{};
+    Secret raw_json_{};
+    Secret raw_xml_{};
+};
+
+/// Builds and sends multiple KMIP operations in a single request message.
+class Batch {
+public:
+    using Extractor = std::function<std::any(const void* c_results, std::size_t index)>;
+
+    Batch(const Batch&) = delete;
+    Batch& operator=(const Batch&) = delete;
+    Batch(Batch&& other) noexcept;
+    Batch& operator=(Batch&& other) noexcept;
+    ~Batch() noexcept;
+
+    /// Sets how the server continues after a failed item in the batch.
+    Batch& error_continuation(spec::BatchErrorContinuationOption option);
+
+    /// Says whether the server may answer later.
+    Batch& asynchronous(spec::AsynchronousIndicator indicator);
+
+    /// Sets per-batch call options (settings, extensions, timeout).
+    Batch& call_options(const CallOptions& call);
+
+    /// Sets server-compatibility settings on this batch.
+    Batch& settings(const Settings& s) {
+        CallOptions call{};
+        call.with_settings(s);
+        return call_options(call);
+    }
+
+    /// Adds any KMIP request to the batch and returns a typed `Receipt`.
+    template <typename Request>
+    [[nodiscard]] Receipt<typename OperationTraits<Request>::response_type> add(
+        const Request& request);
+
+#include "kmipkit/generated/batch_ops.inc"
+
+    /// Asks the server not to return the *Data* output of the request `receipt` was given for
+    /// (*Ephemeral*): what it makes stays on the server, for a later request of the batch to name
+    /// (`OperationData::output_of`). So a key can be changed under encrypted data without the
+    /// plaintext reaching the program: *Decrypt* with the old key, ephemeral, then *Encrypt* with
+    /// the new one of the output of that *Decrypt*. The response of that request then has no
+    /// data.
+    ///
+    /// Throws `InvalidArgumentError` if `receipt` is beyond the requests of this batch; a receipt
+    /// of another batch is not detected.
+    template <typename Response>
+    Batch& ephemeral(Receipt<Response> receipt) {
+        return set_ephemeral(receipt.index());
+    }
+
+    /// Sends the batch synchronously (for batches created from `Client::batch()`).
+    [[nodiscard]] BatchResults send();
+
+    /// Sends the batch asynchronously (for batches created from `AsyncPool::batch()`).
+    [[nodiscard]] std::future<BatchResults> send_async(std::stop_token stop = {});
+
+    /// Returns a placeholder `Id` referencing the previous operation's Unique Identifier.
+    [[nodiscard]] static Id id_placeholder() noexcept { return Id::placeholder(); }
+
+    /// Returns an `Id` referencing the Unique Identifier produced by item `index` (KMIP 3.0).
+    [[nodiscard]] static Id id_at(std::int32_t index) noexcept { return Id::at_index(index); }
+
+private:
+    friend class Client;
+    friend class AsyncPool;
+
+    Batch(
+        void* raw_batch,
+        std::shared_ptr<detail::ClientState> client,
+        std::shared_ptr<detail::AsyncPoolState> pool) noexcept;
+    void* require_handle() const;
+    Batch& set_ephemeral(std::size_t receipt);
+    std::size_t add_c(std::uint32_t op, const void* c_request, Extractor extractor);
+    static BatchResults materialize_c(
+        const void* c_results, const std::vector<Extractor>& extractors);
+
+    void* handle_{nullptr};
+    std::shared_ptr<detail::ClientState> client_;
+    std::shared_ptr<detail::AsyncPoolState> async_pool_;
+    std::vector<Extractor> extractors_{};
+};
+
+} // namespace kmipkit

@@ -130,63 +130,18 @@ static char *identify(transport t, uint32_t version, server_identity *server)
     server->version = copy_text("");
     server->vendor = copy_text("");
     server->versions = copy_text("");
-    kmip_client *client = NULL;
-    kmip_error *error = NULL;
-    if (transport_connect(t, version, WAY_STANDARD, NULL, &client, &error) != KMIP_STATUS_OK) {
-        const char *message = error != NULL ? kmip_error_message(error) : "no details";
-        const char *hint = kmip_error_hint(error);
-        char *problem = hint != NULL ? format_text("cannot connect over %s: %s. %s",
-                                                   transport_label(t), message, hint)
-                                     : format_text("cannot connect over %s: %s",
-                                                   transport_label(t), message);
-        kmip_error_free(error);
+    void *client = NULL;
+    char *why = NULL, *hint = NULL;
+    if (!connection_open(t, version, WAY_STANDARD, NULL, &client, &why, &hint)) {
+        char *problem = format_text("cannot connect over %s: %s%s%s", transport_label(t),
+                                    why != NULL ? why : "no details", hint != NULL ? ". " : "",
+                                    hint != NULL ? hint : "");
+        free(why);
+        free(hint);
         return problem;
     }
-
-    kmip_discover_versions_request discover = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-    kmip_discover_versions_response discovered = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
-    if (kmip_discover_versions(client, &discover, &discovered, NULL) == KMIP_STATUS_OK) {
-        text listed = {0};
-        text_add(&listed, "");
-        for (size_t i = 0; i < discovered.protocol_versions.count; i++) {
-            const kmip_item *item = discovered.protocol_versions.items[i];
-            int32_t major = 0, minor = 0;
-            kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
-            kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
-            text_addf(&listed, "%s%d.%d", i > 0 ? ", " : "", (int)major, (int)minor);
-        }
-        free(server->versions);
-        server->versions = listed.data;
-        kmip_response_free(&discovered);
-    }
-
-    const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
-    kmip_query_request query = KMIP_QUERY_REQUEST_INIT;
-    query.query_functions.items = functions;
-    query.query_functions.count = 1;
-    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
-    if (kmip_query(client, &query, &answer, NULL) == KMIP_STATUS_OK) {
-        if (answer.vendor_identification != NULL) {
-            free(server->vendor);
-            server->vendor = copy_text(answer.vendor_identification);
-        }
-        char *name = kmip_item_copy_text(
-            kmip_item_child(answer.server_information, KMIP_TAG_SERVER_NAME));
-        char *version_text = kmip_item_copy_text(
-            kmip_item_child(answer.server_information, KMIP_TAG_SERVER_VERSION));
-        if (name != NULL) {
-            free(server->name);
-            server->name = copy_text(name);
-        }
-        if (version_text != NULL) {
-            free(server->version);
-            server->version = copy_text(version_text);
-        }
-        kmip_string_free(name);
-        kmip_string_free(version_text);
-        kmip_response_free(&answer);
-    }
-    kmip_client_free(client);
+    connection_identify(client, server);
+    connection_close(client);
     return NULL;
 }
 
@@ -479,7 +434,7 @@ int main(int count, char **arguments)
         result = run_verification(&problem);
     }
     if (problem != NULL) {
-        fprintf(stderr, "kmipkit-verify-c: %s\n", problem);
+        fprintf(stderr, VERIFY_PROGRAM ": %s\n", problem);
         free(problem);
         result = 1;
     }

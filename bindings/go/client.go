@@ -231,11 +231,12 @@ func Connect(options *Options) (*Client, error) {
 }
 
 // Transport is a way of the caller's own to carry messages: a tunnel, a test
-// double. Exchange is given one request message in TTLV and returns the
+// double, for ClientOver and AsyncPoolOver. Exchange is given one request
+// message in TTLV, erased when it returns, and returns the
 // whole response message in TTLV. If the value is also an io.Closer, Close
 // is called once: when an exchange fails (Exchange returns an error or
 // panics), since a late answer must not be read as the answer to the next
-// request, or else when the client is closed. A response that comes back
+// request, or else when the client or the pool is closed. A response that comes back
 // keeps the transport, even one that cannot be read.
 type Transport interface {
 	Exchange(request []byte) ([]byte, error)
@@ -570,9 +571,9 @@ func (c *Client) SetUnreadableAttributes(what UnreadableAttributes) error {
 // goroutine is making on it, and the calls that start after it returns use
 // the new settings. On a client lent by a Pool they last until Close gives
 // it back: the pool lends the connection again with its own Options. A
-// Pool and an AsyncPool have no settings to change once made, because
-// their goroutines share them: a request that needs others says so in its
-// CallOptions.
+// Pool has no settings to change once made, because its goroutines share
+// them: a request that needs others says so in its CallOptions. An
+// AsyncPool has its own SetSettings.
 func (c *Client) SetSettings(s Settings) error {
 	return c.with(func(client *C.kmip_client) error {
 		settings := settingsToC(s)

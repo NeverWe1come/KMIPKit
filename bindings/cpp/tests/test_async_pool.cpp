@@ -1,0 +1,162 @@
+#include "test_harness.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <stop_token>
+#include <thread>
+#include <vector>
+
+using namespace kmipkit;
+using namespace kmipkit::test;
+
+int main() {
+    auto server = TestServer::start();
+
+    return run_suite("AsyncPool", {
+        {"concurrent_operations_and_shortcuts", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 4);
+            KMIP_CHECK(pool.is_open());
+            KMIP_CHECK_EQ(pool.version(), Version::V2_1);
+            KMIP_CHECK_EQ(pool.size(), std::size_t{4});
+
+            std::vector<std::future<CreateResponse>> futures;
+            for (int i = 0; i < 6; ++i) {
+                futures.push_back(
+                    pool.create_aes_key(256)
+                        .name("async-key-" + std::to_string(i))
+                        .usage(spec::CryptographicUsageMask::Encrypt |
+                               spec::CryptographicUsageMask::Decrypt)
+                        .send());
+            }
+
+            std::vector<std::string> ids;
+            for (auto& f : futures) {
+                auto res = f.get();
+                KMIP_CHECK(!res.unique_identifier.empty());
+                ids.push_back(res.unique_identifier.text);
+            }
+
+            std::vector<std::future<DestroyResponse>> retires;
+            for (const auto& id : ids) {
+                retires.push_back(pool.retire(id));
+            }
+            for (auto& f : retires) {
+                auto d = f.get();
+                KMIP_CHECK(!d.unique_identifier.empty());
+            }
+        }},
+        {"send_raw_validate_preview_detect_profile_and_async_batch", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 2);
+
+            QueryRequest q{};
+            q.query_functions = {spec::QueryFunction::QueryOperations};
+            pool.validate_request(q);
+            KMIP_CHECK(!pool.preview_request(q).empty());
+
+            auto raw_item = pool.send_raw(q).get();
+            KMIP_CHECK(!raw_item.empty());
+
+            auto detected = pool.detect_profile().get();
+            KMIP_CHECK(!detected.text.empty());
+
+            auto batch = pool.batch();
+            auto r1 = batch.add(pool.create_aes_key(128).name("async-batch-key").into_request());
+            auto r2 = batch.add_activate({.unique_identifier = Batch::id_placeholder()});
+            auto results = batch.send_async().get();
+            KMIP_CHECK_EQ(results.count(), std::size_t{2});
+            auto created = results.get(r1);
+            auto activated = results.get(r2);
+            KMIP_CHECK_EQ(created.unique_identifier.text, activated.unique_identifier.text);
+            pool.retire(created.unique_identifier.text).get();
+        }},
+        {"cancelled_stop_token_and_closed_pool", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 2);
+
+            std::stop_source src;
+            src.request_stop();
+            auto cancelled_future = pool.discover_versions({}, {}, src.get_token());
+            bool threw_cancel = false;
+            try {
+                (void)cancelled_future.get();
+            } catch (const Error& err) {
+                threw_cancel = (err.kind() == ErrorKind::Timeout);
+            }
+            KMIP_CHECK(threw_cancel);
+
+            pool.close();
+            KMIP_CHECK(!pool.is_open());
+            auto closed_future = pool.discover_versions({});
+            bool threw_closed = false;
+            try {
+                (void)closed_future.get();
+            } catch (const Error& err) {
+                threw_closed = (err.kind() == ErrorKind::InvalidArgument);
+            }
+            KMIP_CHECK(threw_closed);
+        }},
+        {"a_batch_follows_its_moved_pool_and_keeps_what_was_not_sent", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            auto batch = pool.batch();
+            auto receipt = batch.add(query_operations());
+            auto moved = std::move(pool);
+
+            std::stop_source stopped;
+            stopped.request_stop();
+            (void)error_of<TimeoutError>(
+                [&] { (void)batch.send_async(stopped.get_token()).get(); }, ErrorKind::Timeout);
+            KMIP_CHECK(!batch.send_async().get().get(receipt).operations.empty());
+            (void)error_of([&] { (void)batch.send_async(); });
+
+            auto late = moved.batch();
+            (void)late.add(query_operations());
+            moved.close();
+            (void)error_of([&] { (void)late.send_async().get(); });
+            (void)error_of([&] { (void)late.send_async().get(); });
+        }},
+        {"what_cannot_be_sent_is_an_error_of_the_future", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            CallOptions call{};
+            call.extensions = {Item{}};
+            auto answer = pool.send(query_operations(), call);
+            (void)error_of<InvalidArgumentError>(
+                [&] { (void)answer.get(); }, ErrorKind::InvalidArgument);
+        }},
+        {"closing_waits_for_answers_and_not_for_itself", [&] {
+            AsyncPool* self = nullptr;
+            std::atomic<int> refused{0};
+            auto options = server.tls_options();
+            options.trace = [&](const TraceEvent&) {
+                if (self != nullptr) {
+                    (void)error_of([&] { self->close(); });
+                    refused.fetch_add(1);
+                }
+            };
+            auto pool = AsyncPool::open(options, 2);
+            self = &pool;
+            KMIP_CHECK(!pool.query(query_operations()).get().operations.empty());
+            KMIP_CHECK(refused.load() >= 1);
+
+            // Every request is answered or refused, whatever closes meanwhile.
+            std::vector<std::thread> senders;
+            for (int i = 0; i < 4; ++i) {
+                senders.emplace_back([&] {
+                    for (int n = 0; n < 25; ++n) {
+                        try {
+                            (void)pool.query(query_operations()).get();
+                        } catch (const LibraryError&) {
+                        }
+                        (void)pool.in_flight();
+                    }
+                });
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            pool.close();
+            pool.close();
+            for (auto& sender : senders) {
+                sender.join();
+            }
+            KMIP_CHECK_EQ(pool.size(), std::size_t{0});
+        }},
+    });
+}

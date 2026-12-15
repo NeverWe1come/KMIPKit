@@ -1,0 +1,48 @@
+# Examples in C#
+
+Complete, runnable examples, one per task, that run against any KMIP server.
+Each file is self-contained and mirrors the Rust, C, Java, Python, and Go
+examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
+
+| Example | What it shows |
+|---|---|
+| [`Quickstart.cs`](Quickstart.cs) | First request: connect, create a key, read it back, destroy it. |
+| [`Connect.cs`](Connect.cs) | Mutual TLS connection; query supported KMIP versions, operations, and object types; print the TLS version, cipher suite and key exchange group agreed on. |
+| [`KeyLifecycle.cs`](KeyLifecycle.cs) | Create, locate by name, activate, rotate (Re-key), and retire with `client.Retire`. |
+| [`Encrypt.cs`](Encrypt.cs) | Server-side AES-GCM encryption and decryption with AAD. |
+| [`Sign.cs`](Sign.cs) | Create an RSA key pair, sign with RSASSA-PSS on the server, and verify. |
+| [`WrapExport.cs`](WrapExport.cs) | Wrap and export a key using AES Key Wrap. |
+| [`Certificate.cs`](Certificate.cs) | Issue an X.509 certificate for a key pair, write PEM, and use a vendor extension. |
+| [`PoolExample.cs`](PoolExample.cs) | Share a synchronous `Pool` across threads with retries. |
+| [`AsyncPoolExample.cs`](AsyncPoolExample.cs) | Non-blocking `AsyncPool` with concurrent `Task<T>` requests. |
+| [`BatchExample.cs`](BatchExample.cs) | Multiple operations in one message with `Id.Placeholder()` and error continuation. |
+| [`ReencryptExample.cs`](ReencryptExample.cs) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
+| [`Profiles.cs`](Profiles.cs) | Standard KMIP vs a server profile (`Cosmian KMS 5.30.0`), profile detection, and per-call overrides. |
+| [`Diagnostics.cs`](Diagnostics.cs) | Tracing, `ValidateRequest`, `PreviewRequest`, server vs library exceptions, hints, details, and native logs. |
+| [`ProbeExample.cs`](ProbeExample.cs) | Measure a server with `Probe.Run` and clean up automatically on cancellation or exit. |
+| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program makes: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
+| [`ListenerExample.cs`](ListenerExample.cs) | Listen for inbound server-to-client connections (*Put*, *Notify*, *Query*). |
+
+## Running them
+
+Build the native library and run any example by name:
+
+```bash
+cargo build -p kmipkit-ffi --all-features
+export KMIP_HOST=localhost KMIP_PORT=5696 KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
+dotnet run --project bindings/csharp/examples -- Quickstart
+```
+
+Run without arguments to list all available examples.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KMIP_HOST` | Server host name | `localhost` |
+| `KMIP_PORT` | Server port | `5696` |
+| `KMIP_CA` | PEM file of trusted CA certificates | system store |
+| `KMIP_CERT`, `KMIP_KEY` | Client certificate and private key PEM files | none |
+| `KMIP_TRACE` | Set to any non-empty value to print trace events to stderr | off |
+| `KMIP_PROFILE` | Server profile (`"Cosmian KMS 5.30.0"`) | none |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | Second server port and HTTPS toggle for `Profiles` | `KMIP_PORT`, TLS |
+| `KMIP_PROFILE_FILE` | External profile YAML file to load for `Profiles` | none |
+| `KMIP_LISTEN` | Bind address for `ListenerExample` | `127.0.0.1:5696` |

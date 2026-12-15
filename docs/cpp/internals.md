@@ -1,0 +1,52 @@
+# How it is made and tested
+
+Part of the [C++ guide](../cpp.md).
+
+## Architecture
+
+`bindings/cpp` is split into two layers, matching the rest of KMIPKit's
+bindings ([decision 0020](../decisions/0020-the-bindings.md)):
+
+1. **Generated layer** (`cargo xtask cpp`, implemented in `crates/xtask/src/cpp.rs`):
+   reads `spec/`, `vendors/`, and the C ABI operation metadata to generate 8
+   files covering all 66 KMIP operations, every tag/enumeration/mask, vendor
+   constants, `Client` / `AsyncPool` / `Batch` operation methods, and C-to-C++
+   symbol translation tables for error hints:
+   - `include/kmipkit/generated/constants.hpp`
+   - `include/kmipkit/generated/operations.hpp`
+   - `include/kmipkit/generated/client_ops.inc`
+   - `include/kmipkit/generated/async_pool_ops.inc`
+   - `include/kmipkit/generated/batch_ops.inc`
+   - `src/generated/constants.cpp`
+   - `src/generated/operations.cpp`
+   - `src/generated/c_names.cpp`
+2. **Hand-written C++20 runtime** (`include/kmipkit/*.hpp`, `src/*.cpp`,
+   `src/detail/{arena,convert,state}.hpp`): RAII handles, `Secret`, typed exceptions,
+   `Item`, `Attributes`, `Structures`, `Client`, `Pool`, `AsyncPool`, `Batch`,
+   `Listener`, `Probe`, `Logs`, and the 24 fluent shortcuts.
+
+`cargo xtask cpp --check` runs in CI to guarantee generated files never drift
+from `spec/` or `crates/kmipkit-ffi`.
+
+A trace or a request hook of an `AsyncPool` can be replaced while requests may
+still call it (`detail::Replaceable`). Each one refers to the one that replaced it,
+and each request in flight to the one the pool had when it was sent. So one that was
+replaced is destroyed with the last request that could call it, and no list of them
+grows.
+
+## Testing
+
+- **CTest integration suite** (`bindings/cpp/tests/`): 9 test executables
+  (`test_client`, `test_async_pool`, `test_async_changes`, `test_shortcuts`, `test_profiles_probe`,
+  `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, and `test_windows_macros`, which
+  only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
+  -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.
+- **Runnable examples** (`bindings/cpp/examples/`): all 16 example binaries are
+  built as part of the CMake build.
+- **Verification battery** (`verifications/cpp/`): the full multi-transport,
+  multi-version interoperability battery (`kmipkit-verify-cpp`), compared row-for-row
+  against Rust, C, Java, C#, Python and Go via `cargo xtask verify`. It shares with the C
+  one everything that makes no request, the catalogue of the report among it.
+- **Repository checks** (`cargo xtask check`): verifies ASCII-only literals in
+  `bindings/cpp/include` and `bindings/cpp/src`, version agreement between `CMakeLists.txt`
+  and `version.hpp`, and license parity.

@@ -1,0 +1,271 @@
+# Answering the server: Put, Notify, Query
+
+Part of the [C# guide](../csharp.md). KMIP defines five *server-to-client*
+operations in which the server initiates the request and the client answers:
+
+| Operation | The server | Who answers |
+|---|---|---|
+| *Put* | pushes an object to the client, new or replacing another. | Your `Handler.OnPut` (`PutHandler`). |
+| *Notify* | reports that attributes of an object changed or were deleted. | Your `Handler.OnNotify` (`NotifyHandler`). |
+| *Query* | asks what the client supports. | The library; `Handler.OnQuery` (`QueryHandler`) to customize. |
+| *Discover Versions* | asks which KMIP versions the client speaks. | The library: 3.0, 2.1 and 2.0. |
+| *Set Endpoint Role* | exchanges endpoint roles on an existing connection. | The library. |
+
+Any other operation sent by the server is refused with *Operation Not Supported*.
+
+A `Handler` defines how to answer them, and works in three modes: inbound
+connections accepted by a `Listener`, role reversal on a `Client`
+(`client.Serve`), or message-by-message (`Kmip.Respond`).
+
+## Running a listener
+
+Program: [`ListenerExample.cs`](../../bindings/csharp/examples/ListenerExample.cs).
+It requires a certificate/key pair to present and the CA that signed the servers
+allowed to connect:
+
+```bash
+export KMIP_LISTEN=127.0.0.1:15696
+export KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem
+dotnet run --project bindings/csharp/examples -- ListenerExample
+```
+
+Configure a `Handler` with callbacks for the operations you want to accept:
+
+```csharp
+var handler = new Handler()
+    .OnPut(put =>
+    {
+        // put.Object: the managed object Item; put.PutFunction: New or Replace;
+        // put.ReplacedUniqueIdentifier: what it replaces. Returning accepts it.
+        Console.WriteLine($"put: {put.UniqueIdentifier}");
+    })
+    .OnNotify(notification =>
+    {
+        if (notification.UniqueIdentifier is null)
+        {
+            throw new KmipRefusal(ResultReason.InvalidField, "which object?");
+        }
+        Console.WriteLine($"notify: {notification.UniqueIdentifier}");
+    });
+```
+
+Bind a `Listener` and accept connections in a loop:
+
+```csharp
+static void Listen(Handler handler)
+{
+    var options = new ListenerOptions("0.0.0.0:5696")
+        .WithCertificateFile("client.pem")
+        .WithKeyFile("client.key")
+        .WithCaFile("kms-ca.pem");
+    using var listener = Listener.Bind(options);
+    while (true)
+    {
+        Connection connection;
+        try
+        {
+            connection = listener.Accept();
+        }
+        catch (KmipLibraryException ex) when (ex.Kind is ErrorKind.Timeout or ErrorKind.Tls)
+        {
+            continue; // nobody connected in 5 minutes, or TLS peer was rejected
+        }
+        catch (KmipLibraryException ex) when (ex.Kind == ErrorKind.ListenerClosed)
+        {
+            return;   // another thread disposed the listener
+        }
+        using (connection)
+        {
+            ServeEnd end = connection.Serve(handler);
+            Console.WriteLine($"{connection.Peer}: {end}");
+        }
+    }
+}
+```
+
+`connection.Serve(handler)` processes requests until the server closes the
+connection or restores roles. `listener.Accept()` waits up to `AcceptTimeout`
+(5 minutes by default) and then throws `KmipLibraryException` with
+`ErrorKind.Timeout` — the listener remains usable, so simply call `Accept()`
+again. An untrusted peer throws `ErrorKind.Tls`, and disposing the listener from
+another thread causes `Accept()` to throw `ErrorKind.ListenerClosed`
+([stopping](#stopping)). A peer that connected has `ListenerOptions.Timeout`, or
+`HandshakeTimeout` if it is set, for its whole TLS handshake.
+
+### What a handler's function does
+
+| Callback outcome | KMIP answer sent to server |
+|---|---|
+| returns normally | Success. |
+| throws `new KmipRefusal(reason, message)` | *Operation Failed* with that `KmipKit.Spec.ResultReason` and message. |
+| throws any other `Exception` | *Operation Failed*, `ResultReason.GeneralFailure`, with the fixed message `"the client failed to handle the request"`. |
+| callback not set (`null`) | *Put* and *Notify*: `ResultReason.OperationNotSupported`. *Query*: the library's default answer. |
+
+Unexpected exceptions are never forwarded verbatim to the server (preventing
+file paths, stack traces, or internal details from leaking over the wire):
+`Upcalls` catches them at the `[UnmanagedCallersOnly]` boundary and replies with
+the redacted generic refusal `"the client failed to handle the request"`, while
+keeping the connection intact. The exception itself, with its stack trace, is
+written to `System.Diagnostics.Trace`, on this side only.
+
+Requests passed to callbacks (`PutRequest`, `NotifyRequest`, `QueryRequest`) are
+managed copies valid even after the callback returns. An object delivered by
+*Put* contains key material in .NET memory ([secrets](safety.md#secrets)); extract
+key bytes with `Kmip.ObjectKeyBytes(put.Object!, version)` or
+`put.Object!.Find(Tag.KeyMaterial)`.
+
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the whole
+message is refused with *Unknown Message Extension*, as KMIP asks, and nothing
+of it is performed.
+
+`OnMessage` (`Action<KmipVersion>`) fires when each server message arrives,
+before its items are dispatched, so your `OnPut` callback knows the message's
+`KmipVersion`:
+
+```csharp
+KmipVersion currentVersion = KmipVersion.V2_1;
+var told = new Handler()
+    .OnMessage(v => currentVersion = v)
+    .OnPut(put =>
+    {
+        byte[] material = Kmip.ObjectKeyBytes(put.Object!, currentVersion);
+        Console.WriteLine($"{material.Length} bytes of key material");
+    });
+```
+
+Callbacks run synchronously on the thread calling `Serve` or `Kmip.Respond`
+([what they may do](safety.md#functions-the-library-calls)).
+
+### What the listener accepts
+
+A listener is a TLS server requiring both a certificate/key pair to present and
+trusted CA certificates for verifying connecting KMIP servers; omitting either
+makes `Listener.Bind` fail with `ErrorKind.Configuration`. **Only servers whose
+certificates chain to that CA are accepted** (unless `WithInsecureAcceptAnyone()`
+is enabled for tests).
+
+Every option on `ListenerOptions` is listed in
+[settings](settings.md#a-listener). `connection.Peer` returns the peer's
+`host:port`, `connection.PeerCertificate()` returns the peer's DER certificate
+(or `null`), and `listener.Port` returns the bound port (useful when binding to
+port `0`).
+
+### The forms of JSON and XML
+
+When serving over JSON or XML, customize wire formatting with
+`ListenerOptions.WithNaming(Naming)` ([settings](settings.md#naming)):
+
+```csharp
+static ListenerOptions ForAServerOfNumbers(ListenerOptions options) =>
+    options.WithEncoding(Encoding.Json)
+        .WithNaming(new Naming()
+            .WithMaskNumbers()
+            .WithHexadecimalEnumerations()
+            .WithVendor(KmipKit.Vendors.Cosmian.Product));
+```
+
+### More than one server at a time
+
+`Accept()` yields one `Connection`, and `Serve(handler)` runs until that
+connection ends. To handle multiple servers concurrently, dispatch each
+`Connection` to a dedicated worker thread (`new Thread(...) { IsBackground = true }`
+or `TaskCreationOptions.LongRunning`), sharing a thread-safe `Handler`:
+
+```csharp
+static void ListenToMany(Listener listener, Handler handler)
+{
+    while (true)
+    {
+        Connection connection;
+        try
+        {
+            connection = listener.Accept();
+        }
+        catch (KmipLibraryException ex) when (ex.Kind is ErrorKind.Timeout or ErrorKind.Tls)
+        {
+            continue;
+        }
+        catch (KmipLibraryException ex) when (ex.Kind == ErrorKind.ListenerClosed)
+        {
+            return;
+        }
+        var worker = new Thread(() =>
+        {
+            using (connection)
+            {
+                connection.Serve(handler);
+            }
+        }) { IsBackground = true };
+        worker.Start();
+    }
+}
+```
+
+### Stopping
+
+Calling `listener.Dispose()` from another thread signals `kmip_listener_close`
+immediately: any waiting `listener.Accept()` wakes within milliseconds and
+throws `KmipLibraryException` with `ErrorKind.ListenerClosed`, and every
+subsequent `Accept()` throws the same. `Dispose()` waits for `Accept()` to
+return and releases the listening socket. Already-accepted `Connection`s are
+unaffected; `ListenerOptions.Timeout` (30 s default) bounds how long
+`connection.Serve` waits for the next request.
+
+## Answering on the client's connection
+
+A server can send server-to-client requests over a persistent connection opened
+by the client after exchanging roles via *Set Endpoint Role*. `client.Serve(handler)`
+performs the role switch and serves until the server restores roles or closes:
+
+```csharp
+switch (client.Serve(handler))
+{
+    case ServeEnd.RolesRestored:
+        Console.WriteLine("the client can send requests again");
+        break;
+    case ServeEnd.Closed:
+        Console.WriteLine("the server closed the connection");
+        break;
+}
+```
+
+`client.Serve` requires `ConnectionMode.Persistent` (the default) and honors
+`ClientOptions.Timeout` (use `.WithTimeout(TimeSpan.FromSeconds(-1))` to wait
+indefinitely).
+
+## Customising the Query answer
+
+By default the library answers *Query* with the five server-to-client operations
+and every object type of the connection's KMIP version. `OnQuery` receives
+`(QueryRequest request, KmipVersion version, QueryResponse current)` and returns
+a modified copy (using `QueryResponse.With...` methods) or `null`/the original
+instance to keep the default:
+
+```csharp
+var named = new Handler()
+    .OnQuery((_, _, answer) => answer.WithVendorIdentification("my .NET client"));
+```
+
+## Carrying the messages yourself
+
+`Kmip.Respond(handler, requestBytes)` handles a single raw TTLV server-to-client
+request message without any socket, returning a `Reply` with `Bytes` and the
+resulting `Role` (`KmipKit.Spec.EndpointRole`):
+
+```csharp
+static byte[] Answer(Handler handler, byte[] requestMessage)
+{
+    Reply reply = Kmip.Respond(handler, requestMessage);
+    return reply.Bytes;
+}
+```
+
+## Limits
+
+- **Blocking only.** `AsyncPool` does not serve server-to-client requests.
+- **Server-request credentials are ignored.** Authentication happens via mTLS
+  when the connection is accepted.
+- **Vendor extension fields in inbound server requests are not retained**
+  ([vendors.md](../vendors.md#limits)).
+- **Tested over loopback TLS** using KMIPKit's own client acting as the server.

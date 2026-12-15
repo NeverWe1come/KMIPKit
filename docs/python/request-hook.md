@@ -110,6 +110,9 @@ policed = dataclasses.replace(options, request_hook=grouped)
 On a client that exists, `client.set_request_hook(hook)` sets another from
 its next request, and `client.set_request_hook(None)` stops asking. A
 client lent by a pool gets the pool's back when it is given back.
+`pool.set_request_hook(hook)` does it on an `AsyncPool`, while requests run
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)): it is
+how one made with `AsyncPool.over`, without `Options`, gets a hook.
 
 ## The rules in Python
 

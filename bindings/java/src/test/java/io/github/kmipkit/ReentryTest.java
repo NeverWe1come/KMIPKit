@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.kmipkit.spec.QueryFunction;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -177,15 +178,12 @@ class ReentryTest {
         TestServer test = TestServer.get();
         Listener listener = Listener.bind(listenerOptions(test));
         AtomicReference<Object> accepted = new AtomicReference<>();
-        java.util.concurrent.atomic.AtomicBoolean acceptReturned = new java.util.concurrent.atomic.AtomicBoolean();
         java.util.concurrent.atomic.AtomicBoolean returnedFirst = new java.util.concurrent.atomic.AtomicBoolean();
         Thread accepting = new Thread(() -> {
             try (Connection connection = listener.accept()) {
                 accepted.set(connection.toString());
             } catch (RuntimeException failure) {
                 accepted.set(failure);
-            } finally {
-                acceptReturned.set(true);
             }
         }, "accepting");
         accepting.setDaemon(true);
@@ -193,7 +191,9 @@ class ReentryTest {
         Thread.sleep(300);
         Thread closer = new Thread(() -> {
             listener.close();
-            returnedFirst.set(acceptReturned.get());
+            // Its thread may still be leaving accept(), but no longer in the library.
+            returnedFirst.set(Arrays.stream(accepting.getStackTrace())
+                .noneMatch(frame -> frame.getMethodName().equals("kmip_listener_accept")));
         }, "closer");
         closer.setDaemon(true);
         closer.start();

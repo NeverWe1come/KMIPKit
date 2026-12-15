@@ -1,0 +1,441 @@
+#nullable enable
+
+using System;
+
+namespace KmipKit;
+
+/// <summary>
+/// Callbacks answering server-to-client KMIP requests (<c>kmip_handler</c> in C):
+/// used with <see cref="Client.Serve"/>, <see cref="Connection.Serve"/>, and <see cref="Kmip.Respond"/>.
+/// Throw <see cref="KmipRefusal"/> to refuse a request with a specific Result Reason and message;
+/// any other exception is written to <see cref="System.Diagnostics.Trace"/> and turned into a generic General Failure without leaking details.
+/// </summary>
+public sealed class Handler
+{
+    /// <summary>Callback invoked for a server-to-client Put request.</summary>
+    public Action<PutRequest>? PutHandler { get; set; }
+
+    /// <summary>Callback invoked for a server-to-client Notify request.</summary>
+    public Action<NotifyRequest>? NotifyHandler { get; set; }
+
+    /// <summary>Callback invoked for a server-to-client Query request.</summary>
+    public Func<QueryRequest, KmipVersion, QueryResponse, QueryResponse?>? QueryHandler { get; set; }
+
+    /// <summary>Callback invoked when each server message arrives, before its items are dispatched.</summary>
+    public Action<KmipVersion>? MessageHandler { get; set; }
+
+    /// <summary>Fluent setter for <see cref="PutHandler"/>.</summary>
+    public Handler OnPut(Action<PutRequest>? handler) { PutHandler = handler; return this; }
+
+    /// <summary>Fluent setter for <see cref="NotifyHandler"/>.</summary>
+    public Handler OnNotify(Action<NotifyRequest>? handler) { NotifyHandler = handler; return this; }
+
+    /// <summary>Fluent setter for <see cref="QueryHandler"/>.</summary>
+    public Handler OnQuery(Func<QueryRequest, KmipVersion, QueryResponse, QueryResponse?>? handler)
+    {
+        QueryHandler = handler;
+        return this;
+    }
+
+    /// <summary>Fluent setter for <see cref="MessageHandler"/>.</summary>
+    public Handler OnMessage(Action<KmipVersion>? handler) { MessageHandler = handler; return this; }
+
+    internal unsafe ServeEnd Serve(Func<nint, nint, nint, uint> call)
+    {
+        return WithNative((arena, handlerPtr) =>
+        {
+            nint howPtr = arena.Alloc((nuint)sizeof(uint));
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(call(handlerPtr, howPtr, errPtr), errPtr);
+            return (ServeEnd)(*(uint*)howPtr);
+        });
+    }
+
+    internal unsafe T WithNative<T>(Func<MarshalArena, nint, T> action)
+    {
+        using var state = new HandlerState(this);
+        nint user = Upcalls.Register(state);
+        try
+        {
+            using var arena = new MarshalArena();
+            var h = (KmipHandler*)arena.Alloc((nuint)sizeof(KmipHandler));
+            h->Size = (nuint)sizeof(KmipHandler);
+            h->User = user;
+            h->OnPut = PutHandler is null ? 0 : Upcalls.OnPutPtr;
+            h->OnNotify = NotifyHandler is null ? 0 : Upcalls.OnNotifyPtr;
+            h->OnQuery = QueryHandler is null ? 0 : Upcalls.OnQueryPtr;
+            h->OnMessage = MessageHandler is null ? 0 : Upcalls.OnMessagePtr;
+            return action(arena, (nint)h);
+        }
+        finally
+        {
+            Upcalls.Unregister(user);
+        }
+    }
+}
+
+/// <summary>Options for binding a <see cref="Listener"/> (<c>kmip_listener_options</c> in C).</summary>
+public sealed class ListenerOptions
+{
+    private byte[]? _certificatePem;
+    private byte[]? _keyPem;
+    private byte[]? _pkcs12;
+    private byte[]? _caPem;
+
+    /// <summary>Creates listener options bound to <paramref name="address"/> (e.g., <c>"127.0.0.1:0"</c>).</summary>
+    public ListenerOptions(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        Address = address;
+    }
+
+    /// <summary>Bind address and port (<c>"host:port"</c>).</summary>
+    public string Address { get; }
+
+    /// <summary>Path to the listener certificate PEM file.</summary>
+    public string? CertificateFile { get; set; }
+
+    /// <summary>Path to the listener private key PEM file.</summary>
+    public string? KeyFile { get; set; }
+
+    /// <summary>Listener certificate PEM bytes in memory.</summary>
+    public byte[]? CertificatePem
+    {
+        get => _certificatePem is null ? null : (byte[])_certificatePem.Clone();
+        set => _certificatePem = value is null ? null : (byte[])value.Clone();
+    }
+
+    /// <summary>Listener private key PEM bytes in memory.</summary>
+    public byte[]? KeyPem
+    {
+        get => _keyPem is null ? null : (byte[])_keyPem.Clone();
+        set => _keyPem = value is null ? null : (byte[])value.Clone();
+    }
+
+    /// <summary>Listener certificate and key as PKCS #12 archive.</summary>
+    public byte[]? Pkcs12
+    {
+        get => _pkcs12 is null ? null : (byte[])_pkcs12.Clone();
+        set => _pkcs12 = value is null ? null : (byte[])value.Clone();
+    }
+
+    /// <summary>Password for <see cref="Pkcs12"/>.</summary>
+    public string? Pkcs12Password { get; set; }
+
+    /// <summary>Passphrase for an encrypted private key.</summary>
+    public string? KeyPassphrase { get; set; }
+
+    /// <summary>Path to a PEM file of CAs trusted for peer server certificates.</summary>
+    public string? CaFile { get; set; }
+
+    /// <summary>PEM bytes of CAs trusted for peer server certificates.</summary>
+    public byte[]? CaPem
+    {
+        get => _caPem is null ? null : (byte[])_caPem.Clone();
+        set => _caPem = value is null ? null : (byte[])value.Clone();
+    }
+
+    /// <summary>Accepts any peer regardless of client certificate. For tests only.</summary>
+    public bool InsecureAcceptAnyone { get; set; }
+
+    /// <summary>Message wire encoding (default: <see cref="Encoding.Ttlv"/>).</summary>
+    public Encoding? Encoding { get; set; }
+
+    /// <summary>Expects KMIP messages inside HTTPS POST requests.</summary>
+    public bool Https { get; set; }
+
+    /// <summary>HTTPS path (default: <c>/kmip</c>).</summary>
+    public string? HttpsPath { get; set; }
+
+    /// <summary>
+    /// How long to wait for a server to speak, and for its whole TLS handshake. Null uses default (30 s); negative
+    /// waits forever; zero is refused.
+    /// </summary>
+    public TimeSpan? Timeout { get; set; }
+
+    /// <summary>
+    /// How long the whole TLS handshake with a server that connected may take, however its reads and writes are
+    /// spread: past it, the handshake fails and the connection is closed. Null uses <see cref="Timeout"/>; negative:
+    /// no bound beyond <see cref="Timeout"/> for each read and write; zero is refused.
+    /// </summary>
+    public TimeSpan? HandshakeTimeout { get; set; }
+
+    /// <summary>Timeout for <see cref="Listener.Accept"/> (default: 5 minutes; zero is refused).</summary>
+    public TimeSpan? AcceptTimeout { get; set; }
+
+    /// <summary>Maximum accepted message size in bytes.</summary>
+    public nuint MaxMessageSize { get; set; }
+
+    /// <summary>Maximum accepted structure nesting depth.</summary>
+    public nuint MaxDepth { get; set; }
+
+    /// <summary>JSON/XML formatting and vendor naming options.</summary>
+    public Naming? Naming { get; set; }
+
+    public ListenerOptions WithCertificateFile(string? path) { CertificateFile = path; return this; }
+    public ListenerOptions WithKeyFile(string? path) { KeyFile = path; return this; }
+    public ListenerOptions WithCertificatePem(byte[]? pem) { CertificatePem = pem; return this; }
+    public ListenerOptions WithKeyPem(byte[]? pem) { KeyPem = pem; return this; }
+    public ListenerOptions WithPkcs12(byte[]? archive, string? password) { Pkcs12 = archive; Pkcs12Password = password; return this; }
+    public ListenerOptions WithKeyPassphrase(string? passphrase) { KeyPassphrase = passphrase; return this; }
+    public ListenerOptions WithCaFile(string? path) { CaFile = path; return this; }
+    public ListenerOptions WithCaPem(byte[]? pem) { CaPem = pem; return this; }
+    public ListenerOptions WithInsecureAcceptAnyone(bool anyone = true) { InsecureAcceptAnyone = anyone; return this; }
+    public ListenerOptions WithEncoding(Encoding? encoding) { Encoding = encoding; return this; }
+    public ListenerOptions WithHttps(string? path = null) { Https = true; HttpsPath = path; return this; }
+    public ListenerOptions WithTimeout(TimeSpan? timeout) { Timeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
+    public ListenerOptions WithHandshakeTimeout(TimeSpan? timeout) { HandshakeTimeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
+    public ListenerOptions WithAcceptTimeout(TimeSpan? timeout) { AcceptTimeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
+    public ListenerOptions WithMaxMessageSize(nuint bytes) { MaxMessageSize = bytes; return this; }
+    public ListenerOptions WithMaxDepth(nuint depth) { MaxDepth = depth; return this; }
+    public ListenerOptions WithNaming(Naming? naming) { Naming = naming; return this; }
+
+    internal unsafe nint Write(MarshalArena arena)
+    {
+        ClientOptions.NotZero(Timeout, nameof(Timeout));
+        ClientOptions.NotZero(AcceptTimeout, nameof(AcceptTimeout));
+        ClientOptions.NotZero(HandshakeTimeout, nameof(HandshakeTimeout));
+        var o = (KmipListenerOptions*)arena.Alloc((nuint)sizeof(KmipListenerOptions));
+        o->Size = (nuint)sizeof(KmipListenerOptions);
+        o->Address = arena.WriteText(Address, "ListenerOptions.Address");
+        o->CertificateFile = arena.WriteText(CertificateFile, "ListenerOptions.CertificateFile");
+        o->KeyFile = arena.WriteText(KeyFile, "ListenerOptions.KeyFile");
+        o->CertificatePem = arena.WriteBytes(_certificatePem);
+        o->KeyPem = arena.WriteBytes(_keyPem);
+        o->Pkcs12 = arena.WriteBytes(_pkcs12);
+        o->Pkcs12Password = arena.WriteText(Pkcs12Password, "ListenerOptions.Pkcs12Password");
+        o->KeyPassphrase = arena.WriteText(KeyPassphrase, "ListenerOptions.KeyPassphrase");
+        o->CaFile = arena.WriteText(CaFile, "ListenerOptions.CaFile");
+        o->CaPem = arena.WriteBytes(_caPem);
+        o->InsecureAcceptAnyone = InsecureAcceptAnyone ? (byte)1 : (byte)0;
+        o->Encoding = (uint)(Encoding ?? 0);
+        o->Https = Https ? (byte)1 : (byte)0;
+        o->HttpsPath = arena.WriteText(HttpsPath, "ListenerOptions.HttpsPath");
+        o->TimeoutMs = ClientOptions.ToMillis(Timeout);
+        o->MaxMessageSize = MaxMessageSize;
+        o->MaxDepth = MaxDepth;
+        o->AcceptTimeoutMs = ClientOptions.ToMillis(AcceptTimeout);
+        o->Naming = arena.WriteNaming(Naming);
+        o->HandshakeTimeoutMs = ClientOptions.ToMillis(HandshakeTimeout);
+        return (nint)o;
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => Show.Structure(
+        "ListenerOptions",
+        "Address", Address,
+        "CertificateFile", CertificateFile,
+        "KeyFile", KeyFile,
+        "CertificatePem", _certificatePem,
+        "KeyPem", _keyPem is null ? null : "<set>",
+        "Pkcs12", _pkcs12 is null ? null : "<set>",
+        "KeyPassphrase", KeyPassphrase is null ? null : "<set>",
+        "CaFile", CaFile,
+        "CaPem", _caPem,
+        "InsecureAcceptAnyone", InsecureAcceptAnyone ? true : null,
+        "Encoding", Encoding,
+        "Https", Https ? true : null,
+        "HttpsPath", HttpsPath,
+        "Timeout", Timeout,
+        "AcceptTimeout", AcceptTimeout,
+        "HandshakeTimeout", HandshakeTimeout,
+        "MaxMessageSize", MaxMessageSize == 0 ? null : MaxMessageSize,
+        "MaxDepth", MaxDepth == 0 ? null : MaxDepth,
+        "Naming", Naming);
+}
+
+/// <summary>
+/// TLS listener accepting inbound KMIP server-to-client connections (<c>kmip_listener</c> in C).
+/// </summary>
+public sealed class Listener : IDisposable
+{
+    private readonly HandleLock _lock;
+    private readonly nint _rawHandle;
+    private readonly object _closeSignalSync = new();
+    private bool _signaled;
+
+    private Listener(nint handle)
+    {
+        _rawHandle = handle;
+        _lock = new HandleLock(handle, Native.kmip_listener_free, "listener");
+    }
+
+    ~Listener()
+    {
+        nint h = _lock.TryTakeForFinalizer(this);
+        if (h != 0)
+        {
+            Native.kmip_listener_free(h);
+        }
+    }
+
+    /// <summary>Binds a TLS listener with <paramref name="options"/>.</summary>
+    public static unsafe Listener Bind(ListenerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Library.EnsureLoaded();
+        using var arena = new MarshalArena();
+        nint outPtr = arena.AllocPointer();
+        nint errPtr = arena.AllocPointer();
+        KmipException.Check(Native.kmip_listener_bind(options.Write(arena), outPtr, errPtr), errPtr);
+        return new Listener(*(nint*)outPtr);
+    }
+
+    /// <summary>Whether the listener has been closed.</summary>
+    public bool IsClosed => _lock.IsClosed;
+
+    /// <summary>The bound TCP port (useful when binding to port 0).</summary>
+    public int Port => _lock.Use(h => (int)Native.kmip_listener_port(h));
+
+    /// <summary>
+    /// Waits for a KMIP server to connect and completes the TLS handshake.
+    /// Throws <see cref="KmipException"/> with <see cref="ErrorKind.Timeout"/> on accept timeout
+    /// and <see cref="ErrorKind.ListenerClosed"/> when closed.
+    /// </summary>
+    public unsafe Connection Accept()
+    {
+        if (IsClosed)
+        {
+            throw KmipException.OfBinding(
+                ErrorKind.ListenerClosed,
+                "the listener was closed",
+                "the listener was closed (Listener.Dispose()): stop accepting. To accept again, bind a new listener.");
+        }
+        try
+        {
+            return _lock.Use(h =>
+            {
+                using var arena = new MarshalArena();
+                nint outPtr = arena.AllocPointer();
+                nint errPtr = arena.AllocPointer();
+                KmipException.Check(Native.kmip_listener_accept(h, outPtr, errPtr), errPtr);
+                return new Connection(*(nint*)outPtr);
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            throw KmipException.OfBinding(
+                ErrorKind.ListenerClosed,
+                "the listener was closed",
+                "the listener was closed (Listener.Dispose()): stop accepting. To accept again, bind a new listener.");
+        }
+    }
+
+    /// <summary>
+    /// Signals any waiting <see cref="Accept"/> calls to stop immediately and frees the listener.
+    /// The connections already accepted are not touched.
+    /// </summary>
+    public void Dispose()
+    {
+        // Signal kmip_listener_close first so any in-progress Accept() unblocks promptly.
+        lock (_closeSignalSync)
+        {
+            if (!_signaled && !_lock.IsClosed)
+            {
+                _signaled = true;
+                Native.kmip_listener_close(_rawHandle);
+            }
+        }
+        _lock.Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <inheritdoc />
+    public override string ToString()
+    {
+        if (IsClosed)
+        {
+            return "Listener[closed]";
+        }
+        try
+        {
+            return $"Listener[port={Port}]";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "Listener[closed]";
+        }
+    }
+}
+
+/// <summary>An inbound server-to-client connection accepted by a <see cref="Listener"/> (<c>kmip_connection</c> in C).</summary>
+public sealed class Connection : IDisposable
+{
+    private readonly HandleLock _lock;
+
+    internal Connection(nint handle)
+    {
+        _lock = new HandleLock(handle, Native.kmip_connection_free, "connection", oneAtATime: true);
+    }
+
+    ~Connection()
+    {
+        nint h = _lock.TryTakeForFinalizer(this);
+        if (h != 0)
+        {
+            Native.kmip_connection_free(h);
+        }
+    }
+
+    /// <summary>Whether the connection is closed.</summary>
+    public bool IsClosed => _lock.IsClosed;
+
+    /// <summary>Peer socket address (e.g., <c>"127.0.0.1:40312"</c>), or null.</summary>
+    public string? Peer => _lock.Use(h => NativeRead.OwnedText(Native.kmip_connection_peer(h)));
+
+    /// <summary>DER-encoded certificate presented by the peer server, or null.</summary>
+    public unsafe byte[]? PeerCertificate()
+    {
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            KmipBuffer* buf = arena.AllocBuffer();
+            Native.kmip_connection_peer_certificate(h, (nint)buf);
+            try
+            {
+                byte[]? der = NativeRead.Buffer(buf);
+                return der is null || der.Length == 0 ? null : der;
+            }
+            finally
+            {
+                Native.kmip_buffer_free((nint)buf);
+            }
+        });
+    }
+
+    /// <summary>Serves requests sent by the peer server using <paramref name="handler"/>.</summary>
+    public ServeEnd Serve(Handler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return _lock.Use(h => handler.Serve((handlerPtr, howPtr, errPtr) =>
+            Native.kmip_connection_serve(h, handlerPtr, howPtr, errPtr)));
+    }
+
+    /// <summary>Closes the connection.</summary>
+    public void Dispose()
+    {
+        _lock.Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <inheritdoc />
+    public override string ToString()
+    {
+        if (IsClosed)
+        {
+            return "Connection[closed]";
+        }
+        try
+        {
+            return $"Connection[{Peer}]";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "Connection[closed]";
+        }
+        catch (InvalidOperationException)
+        {
+            return "Connection[serving]";
+        }
+    }
+}

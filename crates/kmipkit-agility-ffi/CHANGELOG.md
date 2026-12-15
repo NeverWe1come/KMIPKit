@@ -79,6 +79,11 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- A version of a policy refused for another policy of the set (both have a
+  recipe of one name, or a rule of one refuses a recipe of the other) is
+  tried again when the set changes. It stayed out until a restart, or a
+  newer version, even once the other policy had changed, and so a recipe
+  could not move to a policy read before the one that had it.
 - A verdict the library does not know is a refusal, in
   `kmip_agility_guard_decide` and in the hook `kmip_agility_hook`, which
   sends a message only on `KMIP_AGILITY_VERDICT_SEND` or `_FILL`.

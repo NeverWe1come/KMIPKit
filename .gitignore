@@ -33,3 +33,16 @@ fuzz/coverage/
 
 # Compiled Python.
 __pycache__/
+
+# .NET build and package outputs.
+bindings/csharp/**/bin/
+bindings/csharp/**/obj/
+bindings/csharp/nupkg/
+verifications/csharp/**/bin/
+verifications/csharp/**/obj/
+*.nupkg
+*.snupkg
+
+# CMake build directories (C++ binding and verification battery).
+bindings/cpp/build/
+verifications/cpp/build/

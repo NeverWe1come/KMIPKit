@@ -48,6 +48,7 @@ under the table says so.
 | [0038](0038-the-central-server-asks-what-a-kms-can-do.md) | The central server asks its programs what their KMS can do: a *Query* and the measured tables, only information | Points 1 to 4 accepted; 5 to 9 proposed |
 | [0039](0039-keys-by-name-rotation-inventory.md) | Keys by name, rotation with *Re-key* and an inventory, as the policy says | Proposed |
 | [0040](0040-migration-and-dual-signatures.md) | Another algorithm for a key, its data encrypted again, and two signatures | Proposed |
+| [0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) | The asynchronous pool can be changed, and takes a transport | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -113,6 +114,8 @@ deleted.
 "capabilities" of [0036](0036-crypto-agility-a-package-of-its-own.md), and
 [0039](0039-keys-by-name-rotation-inventory.md) is its phase 2, and
 [0040](0040-migration-and-dual-signatures.md) its phase 3.
+[0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) adds to
+[0015](0015-async-is-a-second-client.md) and [0019](0019-the-c-abi.md).
 
 ## By question
 

@@ -45,6 +45,14 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("crates/kmipkit-probe/src/"),
     },
     Package {
+        changelog: "bindings/cpp/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("bindings/cpp/include/")
+                || path.starts_with("bindings/cpp/src/")
+                || path == "bindings/cpp/CMakeLists.txt"
+        },
+    },
+    Package {
         changelog: "bindings/go/CHANGELOG.md",
         ships: |path| {
             path.starts_with("bindings/go/")
@@ -56,6 +64,10 @@ const PACKAGES: &[Package] = &[
     Package {
         changelog: "bindings/java/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/java/src/main/"),
+    },
+    Package {
+        changelog: "bindings/csharp/CHANGELOG.md",
+        ships: |path| path.starts_with("bindings/csharp/src/"),
     },
     Package {
         changelog: "bindings/java-agility/CHANGELOG.md",
@@ -165,7 +177,11 @@ mod tests {
             "bindings/go/kmipkit_test.go",
             "bindings/go/examples/basic/main.go",
             "bindings/java/src/test/java/A.java",
+            "bindings/csharp/tests/KmipKit.Tests/ClientTest.cs",
+            "bindings/csharp/examples/Quickstart.cs",
             "bindings/python/tests/test_a.py",
+            "bindings/cpp/tests/test_client.cpp",
+            "bindings/cpp/examples/quickstart.cpp",
             "docs/rust/keys.md",
             "verifications/rust/src/main.rs",
         ]);

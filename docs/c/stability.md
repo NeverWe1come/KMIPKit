@@ -55,7 +55,7 @@ What holds the number: `cargo xtask ffi` writes the interface as a list
 to `crates/kmipkit-ffi/abi.txt` (CI fails if it is not current, so every
 change of the ABI shows in review), and the release of the C library
 fails if that list breaks the one of the last release under the same
-number (`cargo xtask ffi --since`). The Java, Python and Go bindings
+number (`cargo xtask ffi --since`). The Java, C#, C++, Python and Go bindings
 refuse a library of another ABI ([configuration](../configuration.md#loading-the-library-bindings)).
 
 ## What does not change
@@ -88,7 +88,8 @@ ABI number: within one ABI,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
 `kmip_retry`, `kmip_vendor` (each element of a list of them too),
 `kmip_probe_options` and the
-structures of functions, `kmip_transport` and `kmip_handler`, has `size`
+structures of functions, `kmip_transport`, `kmip_async_transport` and
+`kmip_handler`, has `size`
 as its first field, set by its `_INIT` macro. The library
 reads only as many bytes as `size` says and takes the rest as zero, and
 zero always means "not given". So a field added at the end of one of

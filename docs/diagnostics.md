@@ -2,8 +2,7 @@
 
 Eight tools, from the cheapest to the most detailed. They are the same in
 every language; each language's diagnostics page shows them in its code
-([Rust](rust/diagnostics.md), [C](c/diagnostics.md),
-[Java](java/diagnostics.md), [Python](python/diagnostics.md),
+([Rust](rust/diagnostics.md), [C](c/diagnostics.md), [Java](java/diagnostics.md), [C#](csharp/diagnostics.md), [C++](cpp/diagnostics.md), [Python](python/diagnostics.md),
 [Go](go/diagnostics.md)), and each language has a `diagnostics` example
 that uses them.
 
@@ -20,8 +19,7 @@ that uses them.
 
 The errors met first when starting, with what each looks like and its cure,
 are in each language's troubleshooting page
-([Rust](rust/troubleshooting.md), [C](c/troubleshooting.md),
-[Java](java/troubleshooting.md), [Python](python/troubleshooting.md),
+([Rust](rust/troubleshooting.md), [C](c/troubleshooting.md), [Java](java/troubleshooting.md), [C#](csharp/troubleshooting.md), [C++](cpp/troubleshooting.md), [Python](python/troubleshooting.md),
 [Go](go/troubleshooting.md)).
 
 ## Where an error comes from
@@ -58,7 +56,7 @@ which says why each borderline kind is where it is).
 The message is for a person: what failed, in words that need no source
 code. The technical part, what OpenSSL or the operating system or a
 parser said, is apart, in the error's **detail** (Rust `detail()`, C
-`kmip_error_detail`, Java `detail()`, Python `detail`, Go `Detail()`):
+`kmip_error_detail`, Java `detail()`, C# `Detail`, C++ `detail()`, Python `detail`, Go `Detail()`):
 
 ```text
 message: KMIPKit: could not connect to kms.example.com:5696 (connection refused)

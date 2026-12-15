@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.20)
+
+set(KMIPKIT_CPP_EXAMPLES
+    quickstart
+    connect
+    key_lifecycle
+    encrypt
+    sign
+    wrap_export
+    certificate
+    pool
+    async_pool
+    batch
+    reencrypt
+    request_hook
+    profiles
+    diagnostics
+    probe
+    listener
+)
+
+foreach(example ${KMIPKIT_CPP_EXAMPLES})
+    add_executable(example_${example} ${example}.cpp)
+    target_link_libraries(example_${example} PRIVATE kmipkit::cpp)
+    if(MSVC)
+        target_compile_options(example_${example} PRIVATE /W4 /WX /utf-8)
+        # std::getenv is the portable one.
+        target_compile_definitions(example_${example} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(example_${example} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endforeach()

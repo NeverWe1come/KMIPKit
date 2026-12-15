@@ -1,0 +1,103 @@
+# Installing and building
+
+Part of the [C++ guide](../cpp.md). `kmipkit::cpp` is a C++20 static library
+(`libkmipkit_cpp.a` / `kmipkit_cpp.lib`) that links against `kmipkit_c` of ABI 1.
+
+## Prerequisites
+
+- **C++20 compiler**: GCC 11+, Clang 15+, Apple Clang 15+, or MSVC 19.30+ (Visual Studio 2022).
+- **CMake 3.20** or later.
+- **`kmipkit_c` (ABI 1)** headers (`kmipkit.h`, `kmipkit_constants.h`, `kmipkit_operations.h`) and shared or static library (`libkmipkit_c.so`, `libkmipkit_c.dylib`, or `kmipkit_c.dll.lib` + `kmipkit_c.dll`).
+
+No other C++ libraries are required at compile time or runtime.
+
+## From a release archive
+
+Download the C library archive for your platform from the `c-vX.Y.Z` GitHub
+release and the C++ source archive `kmipkit-cpp-X.Y.Z.tar.gz` from `cpp-vX.Y.Z`:
+
+```bash
+tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
+tar -xzf kmipkit-cpp-0.1.0.tar.gz
+
+cmake -S kmipkit-cpp-0.1.0 -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DKMIPKIT_C_INCLUDE_DIR="$PWD/kmipkit_c-0.4.0-linux-x86_64/include" \
+    -DKMIPKIT_C_LIBRARY="$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so"
+cmake --build build --parallel
+cmake --install build --prefix /usr/local
+```
+
+Verify downloads against `SHA256SUMS` as described in [releases.md](../releases.md).
+
+## From a repository clone
+
+Inside the repository, CMake automatically discovers
+`crates/kmipkit-ffi/include` and `target/{debug,release}/libkmipkit_c.*`:
+
+```bash
+cargo build -p kmipkit-ffi -p kmipkit-test-server --release --locked
+cmake -S bindings/cpp -B bindings/cpp/build -DCMAKE_BUILD_TYPE=Release
+cmake --build bindings/cpp/build --parallel
+ctest --test-dir bindings/cpp/build --output-on-failure
+cmake --install bindings/cpp/build --prefix /usr/local
+```
+
+### CMake options
+
+| Option | Default | Purpose |
+|---|---|---|
+| `KMIPKIT_C_INCLUDE_DIR` | auto-detected | Directory containing `kmipkit.h`. |
+| `KMIPKIT_C_LIBRARY` | auto-detected | Path to `libkmipkit_c.so` / `.dylib` / `kmipkit_c.dll.lib`. |
+| `KMIPKIT_CPP_BUILD_TESTS` | `ON` when top-level | Build CTest integration suites under `tests/`. |
+| `KMIPKIT_CPP_BUILD_EXAMPLES` | `ON` when top-level | Build the 16 examples under `examples/`. |
+| `KMIPKIT_CPP_WARNINGS_AS_ERRORS` | `ON` | Compile with `-Werror` / `/WX`. |
+
+## Using `kmipkit::cpp` in your project
+
+### CMake (`find_package`)
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(my_kms_app LANGUAGES CXX)
+
+find_package(kmipkit-cpp CONFIG REQUIRED)
+
+add_executable(my_kms_app main.cpp)
+target_link_libraries(my_kms_app PRIVATE kmipkit::cpp)
+```
+
+If installed to a custom prefix, pass `-DCMAKE_PREFIX_PATH=/path/to/prefix`.
+
+### CMake (`add_subdirectory` / `FetchContent`)
+
+Set `KMIPKIT_C_INCLUDE_DIR` and `KMIPKIT_C_LIBRARY` before calling
+`add_subdirectory(bindings/cpp)`, then link `kmipkit::cpp`.
+
+### `pkg-config`
+
+```bash
+export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
+c++ -std=c++20 main.cpp $(pkg-config --cflags --libs kmipkit-cpp)
+```
+
+### Runtime library path
+
+Because `kmipkit::cpp` links against `kmipkit_c`:
+
+- **Linux**: install `libkmipkit_c.so` into a standard library path, pass
+  `-Wl,-rpath,<dir>`, or set `LD_LIBRARY_PATH=<dir>`.
+- **macOS**: set `DYLD_LIBRARY_PATH=<dir>` or add `-Wl,-rpath,<dir>`.
+- **Windows**: place `kmipkit_c.dll` (and OpenSSL DLLs if dynamically linked)
+  next to your `.exe` or on `PATH`.
+
+## Where it is tested
+
+Every pull request and push to `main` builds and runs the full C++20 CTest
+suite and `cmake --install` on:
+
+- `ubuntu-latest` (Linux x86-64, GCC)
+- `macos-latest` (macOS arm64, Apple Clang)
+- `windows-latest` (Windows x86-64, MSVC)
+
+plus the verification battery `verifications/cpp` on Linux.

@@ -325,3 +325,54 @@ impl kmipkit::transport::Transport for Unused {
         unreachable!("nothing is sent")
     }
 }
+
+/// A policy with one recipe, named `recipe`, that denies `deny`.
+fn with_recipe(name: &str, serial: u64, deny: &str, recipe: &str) -> String {
+    policy(name, serial, deny, "").replace(&format!("{name}-dek:"), &format!("{recipe}:"))
+}
+
+#[test]
+fn a_recipe_moves_to_a_policy_read_before_the_one_that_had_it() {
+    let folder = folder("recipe-moves");
+    write(&folder, "a", &with_recipe("a", 1, "DES", "a-dek"));
+    write(&folder, "b", &with_recipe("b", 1, "DES", "shared"));
+    let store = Store::builder(Source::folder(&folder)).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let applied = |name: &str| (name.to_string(), ChangeKind::Applied);
+
+    // Both at once: "a" is read first, and "b" still has the recipe.
+    write(&folder, "a", &with_recipe("a", 2, "RC4", "shared"));
+    write(&folder, "b", &with_recipe("b", 2, "DES", "b-dek"));
+    assert_eq!(kinds(&store), [applied("b"), applied("a")]);
+    assert!(refusal(&guard, CryptographicAlgorithm::Rc4).is_some());
+    assert!(store.refresh().is_empty());
+
+    // One refresh after the other.
+    write(&folder, "a", &with_recipe("a", 3, "DES", "b-dek"));
+    assert_eq!(kinds(&store), [("a".to_string(), ChangeKind::Invalid)]);
+    write(&folder, "b", &with_recipe("b", 3, "RC4", "other"));
+    assert_eq!(kinds(&store), [applied("b"), applied("a")]);
+
+    // Each takes the recipe of the other: neither goes in alone.
+    write(&folder, "a", &with_recipe("a", 4, "RC4", "other"));
+    write(&folder, "b", &with_recipe("b", 4, "DES", "b-dek"));
+    assert_eq!(kinds(&store), [applied("a"), applied("b")]);
+    assert!(store.refresh().is_empty());
+}
+
+#[test]
+fn a_version_refused_does_not_go_in_once_its_file_is_gone() {
+    let folder = folder("refused-gone");
+    write(&folder, "b", &with_recipe("b", 1, "DES", "shared"));
+    let store = Store::builder(Source::folder(&folder)).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    write(&folder, "a", &with_recipe("a", 1, "RC4", "shared"));
+    assert_eq!(kinds(&store), [("a".to_string(), ChangeKind::Invalid)]);
+    std::fs::remove_file(folder.join("a.yaml")).unwrap();
+    write(&folder, "b", &with_recipe("b", 2, "DES", "b-dek"));
+    assert_eq!(kinds(&store), [("b".to_string(), ChangeKind::Applied)]);
+    assert_eq!(guard.policies().len(), 1);
+    // Back, with the same text: it goes in.
+    write(&folder, "a", &with_recipe("a", 1, "RC4", "shared"));
+    assert_eq!(kinds(&store), [("a".to_string(), ChangeKind::Applied)]);
+}

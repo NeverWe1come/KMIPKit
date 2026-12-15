@@ -364,9 +364,11 @@ A `Client` makes one call at a time: a change waits for a call another
 goroutine is making on it, and applies to the calls that start after it
 returns. On a client lent by a `Pool` the changes last until `Close` gives
 it back: the pool lends the connection again as its `Options` say. A
-`Pool` and an `AsyncPool` have nothing to change once made, because all
-their goroutines share their settings: a request that needs others says so
-in its `CallOptions` (or its `Batch`), which no other request sees.
+`Pool` has nothing to change once made, because all its goroutines share
+its settings: a request that needs others says so in its `CallOptions` (or
+its `Batch`), which no other request sees. An `AsyncPool` has the methods of
+this table; they do not wait, and change it for every goroutine
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 ## A call
 
@@ -390,7 +392,7 @@ in its `CallOptions` (or its `Batch`), which no other request sees.
 | `UnreadableAttributes` | 0: the connection's | As the field of `Options`, for the response to this request. |
 | `KeepUnreadAnswer` | 0: the connection's | As the field of `Options`, for the answer to this request; negative keeps nothing whatever the connection says ([above](#an-answer-that-cannot-be-read)). |
 | `IdentifierCheck` | 0: the connection's | As the field of `Options`, for the response to this request ([above](#a-response-about-another-object)). |
-| `ExchangeTimeout` | 0: the connection's | As the field of `Options`, for this request only; negative: no limit. When it passes the call fails with `StatusTimeout` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`ClientOver`) the call fails before anything is sent: such a transport cannot limit one exchange. |
+| `ExchangeTimeout` | 0: the connection's | As the field of `Options`, for this request only; negative: no limit. When it passes the call fails with `StatusTimeout` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`ClientOver`) the call fails before anything is sent: such a transport cannot limit one exchange. An `AsyncPool` over one (`AsyncPoolOver`) does limit it. |
 
 A setting of a call comes before the connection's, which comes before its
 profile's ([profiles.md](../profiles.md#three-levels)). What belongs to the

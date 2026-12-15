@@ -1,0 +1,359 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace KmipKit;
+
+/// <summary>Base handle identifying an operation added to a <see cref="Batch"/>.</summary>
+public abstract class Receipt
+{
+    internal Receipt(Batch owner, nuint number, Request request)
+    {
+        Owner = owner;
+        Number = number;
+        Request = request;
+    }
+
+    internal Batch Owner { get; }
+    internal Request Request { get; }
+
+    /// <summary>Zero-based position of this request in the batch.</summary>
+    public nuint Number { get; }
+
+    /// <summary>The KMIP Operation code (<see cref="Spec.Operation"/>).</summary>
+    public uint Operation => Request.Operation;
+
+    internal abstract object ReadOutcome(nint resultsPtr);
+
+    /// <inheritdoc />
+    public override string ToString() => $"Receipt[#{Number}, operation=0x{Operation:X8}]";
+}
+
+/// <summary>Typed receipt returned by <see cref="Batch.Add{TResponse}"/> to retrieve <typeparamref name="TResponse"/>.</summary>
+public sealed class Receipt<TResponse> : Receipt where TResponse : Response
+{
+    private readonly Request<TResponse> _typedRequest;
+
+    internal Receipt(Batch owner, nuint number, Request<TResponse> request)
+        : base(owner, number, request)
+    {
+        _typedRequest = request;
+    }
+
+    internal override unsafe object ReadOutcome(nint resultsPtr)
+    {
+        try
+        {
+            using var arena = new MarshalArena();
+            nint respPtr = arena.Alloc(_typedRequest.ResponseSize);
+            *(nuint*)respPtr = _typedRequest.ResponseSize;
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_batch_get(resultsPtr, Number, _typedRequest.Operation, respPtr, errPtr);
+            try
+            {
+                KmipException.Check(status, errPtr);
+                return _typedRequest.ReadResponse(respPtr);
+            }
+            finally
+            {
+                Native.kmip_response_free(respPtr);
+            }
+        }
+        catch (KmipException failure)
+        {
+            return failure;
+        }
+    }
+}
+
+/// <summary>
+/// Several KMIP operations sent in a single message (<c>kmip_batch</c> in C).
+/// Each <see cref="Add{TResponse}"/> returns a <see cref="Receipt{TResponse}"/> used to retrieve
+/// its outcome from <see cref="BatchResults"/> after sending.
+/// </summary>
+public sealed class Batch : IDisposable
+{
+    private readonly HandleLock _lock;
+    private readonly Client? _client;
+    private readonly AsyncPool? _pool;
+    private readonly List<Receipt> _waiting = new();
+
+    internal Batch(nint handle, Client? client, AsyncPool? pool)
+    {
+        _client = client;
+        _pool = pool;
+        _lock = new HandleLock(handle, Native.kmip_batch_free, "batch", oneAtATime: true);
+    }
+
+    ~Batch()
+    {
+        nint h = _lock.TryTakeForFinalizer(this);
+        if (h != 0)
+        {
+            Native.kmip_batch_free(h);
+        }
+    }
+
+    /// <summary>Sets how the server proceeds after a failing item (<see cref="Spec.BatchErrorContinuationOption"/>).</summary>
+    public Batch WithOnError(uint option)
+    {
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_batch_set_error_continuation(h, option, errPtr), errPtr);
+        });
+        return this;
+    }
+
+    /// <summary>Sets whether the server may process the batch asynchronously (<see cref="Spec.AsynchronousIndicator"/>).</summary>
+    public Batch WithAsynchronous(uint indicator)
+    {
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_batch_set_asynchronous(h, indicator, errPtr), errPtr);
+        });
+        return this;
+    }
+
+    private Batch ApplyCall(Call call)
+    {
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_batch_set_call(h, arena.WriteCall(call), errPtr), errPtr);
+        });
+        return this;
+    }
+
+    /// <summary>Overrides <see cref="TagNames"/> for this batch message.</summary>
+    public Batch WithTagNames(TagNames names) => ApplyCall(new Call().WithTagNames(names));
+
+    /// <summary>Overrides <see cref="EnumerationNames"/> for this batch message.</summary>
+    public Batch WithEnumerationNames(EnumerationNames names) => ApplyCall(new Call().WithEnumerationNames(names));
+
+    /// <summary>Overrides <see cref="MaskNames"/> for this batch message.</summary>
+    public Batch WithMaskNames(MaskNames names) => ApplyCall(new Call().WithMaskNames(names));
+
+    /// <summary>Overrides <see cref="ExtensionNames"/> for this batch message.</summary>
+    public Batch WithExtensionNames(ExtensionNames names) => ApplyCall(new Call().WithExtensionNames(names));
+
+    /// <summary>Overrides <see cref="JsonNumbers"/> for this batch message.</summary>
+    public Batch WithJsonNumbers(JsonNumbers numbers) => ApplyCall(new Call().WithJsonNumbers(numbers));
+
+    /// <summary>Overrides <see cref="JsonDateTimes"/> for this batch message.</summary>
+    public Batch WithJsonDateTimes(JsonDateTimes dateTimes) => ApplyCall(new Call().WithJsonDateTimes(dateTimes));
+
+    /// <summary>Overrides <see cref="StructureTypes"/> for this batch message.</summary>
+    public Batch WithStructureTypes(StructureTypes types) => ApplyCall(new Call().WithStructureTypes(types));
+
+    /// <summary>Overrides <see cref="XmlNamespace"/> for this batch message.</summary>
+    public Batch WithXmlNamespace(XmlNamespace xmlNamespace) => ApplyCall(new Call().WithXmlNamespace(xmlNamespace));
+
+    /// <summary>Overrides <see cref="TextReading"/> for this batch message.</summary>
+    public Batch WithTextReading(TextReading reading) => ApplyCall(new Call().WithTextReading(reading));
+
+    /// <summary>Overrides <see cref="UnreadableAttributes"/> for this batch message.</summary>
+    public Batch WithUnreadableAttributes(UnreadableAttributes what) => ApplyCall(new Call().WithUnreadableAttributes(what));
+
+    /// <summary>Overrides how many bytes of an unreadable response are kept in the exception.</summary>
+    public Batch WithKeepUnreadAnswer(int bytes) => ApplyCall(new Call().WithKeepUnreadAnswer(bytes));
+
+    /// <summary>Overrides <see cref="IdentifierCheck"/> for this batch message.</summary>
+    public Batch WithIdentifierCheck(IdentifierCheck check) => ApplyCall(new Call().WithIdentifierCheck(check));
+
+    /// <summary>Overrides the total exchange timeout for this batch message.</summary>
+    public Batch WithExchangeTimeout(TimeSpan? timeout) => ApplyCall(new Call().WithExchangeTimeout(timeout));
+
+    /// <summary>Applies all non-null settings from <paramref name="settings"/> to this batch message.</summary>
+    public Batch WithSettings(Settings settings) => ApplyCall(new Call().WithSettings(settings));
+
+    /// <summary>Adds a request to the batch and returns a <see cref="Receipt{TResponse}"/> for its result.</summary>
+    public unsafe Receipt<TResponse> Add<TResponse>(Request<TResponse> request) where TResponse : Response
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint receiptPtr = arena.Alloc((nuint)sizeof(nuint));
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(
+                Native.kmip_batch_add(h, request.Operation, request.Write(arena), receiptPtr, errPtr),
+                errPtr);
+            var added = new Receipt<TResponse>(this, *(nuint*)receiptPtr, request);
+            _waiting.Add(added);
+            return added;
+        });
+    }
+
+    /// <summary>
+    /// Asks the server not to return the <i>Data</i> output of the request <paramref name="receipt"/> was given for
+    /// (<i>Ephemeral</i>): what it makes stays on the server, for a later request of the batch to name
+    /// (<see cref="OperationData.OutputOf"/>). So a key can be changed under encrypted data without the plaintext
+    /// reaching the program. The response of that request then has no data.
+    /// </summary>
+    /// <exception cref="ArgumentException">The receipt is not of a request waiting in this batch.</exception>
+    public Batch Ephemeral(Receipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        _lock.Use(h =>
+        {
+            if (!_waiting.Contains(receipt))
+            {
+                throw new ArgumentException("the receipt is not of a request of this batch", nameof(receipt));
+            }
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_batch_set_ephemeral(h, receipt.Number, errPtr), errPtr);
+        });
+        return this;
+    }
+
+    /// <summary>Sends the batch synchronously on its <see cref="Client"/> and empties the batch.</summary>
+    public unsafe BatchResults Send()
+    {
+        if (_client is null)
+        {
+            throw new InvalidOperationException("a batch of an asynchronous pool is sent with SendAsync");
+        }
+        return _client.WithHandle(_ => _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_batch_send(h, outPtr, errPtr);
+            var sent = new List<Receipt>(_waiting);
+            _waiting.Clear();
+            KmipException.Check(status, errPtr);
+            nint resultsPtr = *(nint*)outPtr;
+            try
+            {
+                return BatchResults.Read(resultsPtr, sent);
+            }
+            finally
+            {
+                Native.kmip_batch_results_free(resultsPtr);
+            }
+        }));
+    }
+
+    /// <summary>Sends the batch asynchronously on its <see cref="AsyncPool"/> and empties the batch once accepted.</summary>
+    public Task<BatchResults> SendAsync()
+    {
+        if (_pool is null)
+        {
+            throw new InvalidOperationException("a batch of a client is sent with Send");
+        }
+        return _lock.Use(h =>
+        {
+            var sent = new List<Receipt>(_waiting);
+            return _pool.SendBatchAsync(h, sent, () => _waiting.Clear());
+        });
+    }
+
+    /// <summary>Frees the native batch resources.</summary>
+    public void Dispose()
+    {
+        _lock.Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"Batch[{_waiting.Count} requests]";
+}
+
+/// <summary>
+/// The results of a sent <see cref="Batch"/>: holds managed copies of every item's response or <see cref="KmipException"/>
+/// and the raw encoded message bytes.
+/// </summary>
+public sealed class BatchResults
+{
+    private readonly Dictionary<Receipt, object> _outcomes;
+    private readonly byte[]? _rawTtlv;
+    private readonly byte[]? _rawJson;
+    private readonly byte[]? _rawXml;
+
+    private BatchResults(
+        Dictionary<Receipt, object> outcomes,
+        int count,
+        byte[]? rawTtlv,
+        byte[]? rawJson,
+        byte[]? rawXml)
+    {
+        _outcomes = outcomes;
+        Count = count;
+        _rawTtlv = rawTtlv;
+        _rawJson = rawJson;
+        _rawXml = rawXml;
+    }
+
+    internal static BatchResults Read(nint resultsPtr, IReadOnlyList<Receipt> receipts)
+    {
+        var outcomes = new Dictionary<Receipt, object>(receipts.Count);
+        foreach (var receipt in receipts)
+        {
+            outcomes[receipt] = receipt.ReadOutcome(resultsPtr);
+        }
+        return new BatchResults(
+            outcomes,
+            checked((int)Native.kmip_batch_results_count(resultsPtr)),
+            NativeRead.Bytes(Native.kmip_batch_results_raw(resultsPtr, (uint)Encoding.Ttlv)),
+            NativeRead.Bytes(Native.kmip_batch_results_raw(resultsPtr, (uint)Encoding.Json)),
+            NativeRead.Bytes(Native.kmip_batch_results_raw(resultsPtr, (uint)Encoding.Xml)));
+    }
+
+    /// <summary>Number of requests in the batch.</summary>
+    public int Count { get; }
+
+    /// <summary>Whether the batch had no requests.</summary>
+    public bool IsEmpty => Count == 0;
+
+    /// <summary>Retrieves the response for <paramref name="receipt"/>, or throws its <see cref="KmipException"/>.</summary>
+    public TResponse Get<TResponse>(Receipt<TResponse> receipt) where TResponse : Response
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (!_outcomes.TryGetValue(receipt, out object? outcome))
+        {
+            throw new ArgumentException($"{receipt} is not of these results", nameof(receipt));
+        }
+        if (outcome is KmipException failure)
+        {
+            throw failure;
+        }
+        return (TResponse)outcome;
+    }
+
+    /// <summary>Whether the operation for <paramref name="receipt"/> succeeded.</summary>
+    public bool Succeeded(Receipt receipt) =>
+        receipt is not null && _outcomes.TryGetValue(receipt, out object? outcome) && outcome is Response;
+
+    /// <summary>The raw response message in TTLV, or null.</summary>
+    public byte[]? RawTtlv => Raw(Encoding.Ttlv);
+
+    /// <summary>The raw response message in JSON, or null.</summary>
+    public byte[]? RawJson => Raw(Encoding.Json);
+
+    /// <summary>The raw response message in XML, or null.</summary>
+    public byte[]? RawXml => Raw(Encoding.Xml);
+
+    /// <summary>The raw response message in <paramref name="encoding"/>, or null.</summary>
+    public byte[]? Raw(Encoding encoding)
+    {
+        byte[]? raw = encoding switch
+        {
+            Encoding.Ttlv => _rawTtlv,
+            Encoding.Json => _rawJson,
+            Encoding.Xml => _rawXml,
+            _ => null,
+        };
+        return raw is null ? null : (byte[])raw.Clone();
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"BatchResults[{Count} requests]";
+}

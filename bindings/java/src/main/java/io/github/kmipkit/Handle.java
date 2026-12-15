@@ -13,7 +13,7 @@ import java.util.function.Consumer;
  * open until the collector runs, which may be never.
  */
 final class Handle {
-    private static final Cleaner CLEANER = Cleaner.create();
+    static final Cleaner CLEANER = Cleaner.create();
 
     /**
      * What the cleaner runs. It must not refer to the owner, or the owner

@@ -50,12 +50,16 @@ enum Source {
     Toml(&'static str, &'static str),
     /// The `<version>` after the first `<artifactId>` of a pom.
     Pom(&'static str),
+    /// The `<Version>` element of a `.csproj` file.
+    Csproj(&'static str),
+    /// `project(<name> VERSION x ...)` in a CMakeLists.txt file.
+    Cmake(&'static str),
     /// `<prefix>"x"` on a line of a source file.
     Line(&'static str, &'static str),
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 6] = [
+pub const PACKAGES: [Package; 8] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -73,6 +77,18 @@ pub const PACKAGES: [Package; 6] = [
         tag_prefix: "java-v",
         changelog: "bindings/java/CHANGELOG.md",
         source: Source::Pom("bindings/java/pom.xml"),
+    },
+    Package {
+        name: "csharp",
+        tag_prefix: "csharp-v",
+        changelog: "bindings/csharp/CHANGELOG.md",
+        source: Source::Csproj("bindings/csharp/src/KmipKit/KmipKit.csproj"),
+    },
+    Package {
+        name: "cpp",
+        tag_prefix: "cpp-v",
+        changelog: "bindings/cpp/CHANGELOG.md",
+        source: Source::Cmake("bindings/cpp/CMakeLists.txt"),
     },
     Package {
         name: "python",
@@ -101,11 +117,18 @@ pub const PACKAGES: [Package; 6] = [
 const PROBE_NEEDS: &str = "kmipkit = { path = \"../kmipkit\", version = ";
 
 /// Other places that state the version of a package, which must agree.
-const ALSO: [(&str, &str, &str); 1] = [(
-    "python",
-    "bindings/python/src/kmipkit/__init__.py",
-    "__version__ = ",
-)];
+const ALSO: [(&str, &str, &str); 2] = [
+    (
+        "python",
+        "bindings/python/src/kmipkit/__init__.py",
+        "__version__ = ",
+    ),
+    (
+        "cpp",
+        "bindings/cpp/include/kmipkit/version.hpp",
+        "inline constexpr std::string_view kBindingVersion = ",
+    ),
+];
 
 fn read(root: &Path, file: &str) -> Result<String, String> {
     fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))
@@ -150,6 +173,27 @@ impl Package {
                 });
                 (file, found)
             }
+            Source::Csproj(file) => {
+                let text = read(root, file)?;
+                let found = text.find("<Version>").and_then(|start| {
+                    let open = start + "<Version>".len();
+                    let close = text[open..].find("</Version>")?;
+                    Some(text[open..open + close].trim().to_string())
+                });
+                (file, found)
+            }
+            Source::Cmake(file) => {
+                let text = read(root, file)?;
+                let found = text.lines().find_map(|line| {
+                    let rest = line.trim().strip_prefix("project(")?;
+                    let after = rest.split_once("VERSION ")?.1;
+                    let version = after
+                        .split(|c: char| c.is_whitespace() || c == ')')
+                        .next()?;
+                    Some(version.to_string())
+                });
+                (file, found)
+            }
             Source::Line(file, prefix) => (file, from_line(&read(root, file)?, prefix)),
         };
         let version = found.ok_or_else(|| format!("{file}: no version of the package"))?;
@@ -167,7 +211,11 @@ impl Package {
     /// The file that states the version.
     fn file(&self) -> &'static str {
         match self.source {
-            Source::Toml(file, _) | Source::Pom(file) | Source::Line(file, _) => file,
+            Source::Toml(file, _)
+            | Source::Pom(file)
+            | Source::Csproj(file)
+            | Source::Cmake(file)
+            | Source::Line(file, _) => file,
         }
     }
 }
@@ -366,6 +414,19 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/java/install.md",
         },
+        "csharp" => Install {
+            language: "C#",
+            registry: Some((
+                "NuGet",
+                format!("https://www.nuget.org/packages/KmipKit/{version}"),
+            )),
+            guide: "docs/csharp/install.md",
+        },
+        "cpp" => Install {
+            language: "C++",
+            registry: None,
+            guide: "docs/cpp/install.md",
+        },
         "python" => Install {
             language: "Python",
             registry: Some((
@@ -480,6 +541,16 @@ fn head(
              The jar holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
              {c_archives}.\n"
         )),
+        "csharp" => out.push_str(&format!(
+            "```bash\ndotnet add package KmipKit --version {version}\n```\n\n\
+             The NuGet package holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
+             {c_archives}.\n"
+        )),
+        "cpp" => out.push_str(&format!(
+            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
+             `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
+             CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
+        )),
         "python" => out.push_str(&format!(
             "```bash\npip install kmipkit=={version}\n```\n\nThe wheels (Linux, macOS, Windows) \
              carry the C library: nothing else to install.\n"
@@ -577,9 +648,10 @@ fn probe_needs(root: &Path) -> Result<(), String> {
 /// The copies of the repository's LICENSE that go in what is published: a
 /// package is only what is under its own directory. (The jar takes the
 /// repository's, and the archive of the C library too.)
-const LICENSES: [&str; 4] = [
+const LICENSES: [&str; 5] = [
     "crates/kmipkit/LICENSE",
     "crates/kmipkit-probe/LICENSE",
+    "bindings/cpp/LICENSE",
     "bindings/python/LICENSE",
     "bindings/go/LICENSE",
 ];
@@ -764,7 +836,8 @@ mod tests {
             assert!(package.tag(&version).ends_with(&version));
             notes(&root(), package, true).unwrap();
         }
-        assert_eq!(PACKAGES[4].tag("1.2.3"), "bindings/go/v1.2.3");
+        assert_eq!(PACKAGES[4].tag("1.2.3"), "cpp-v1.2.3");
+        assert_eq!(PACKAGES[6].tag("1.2.3"), "bindings/go/v1.2.3");
     }
 
     #[test]
@@ -796,6 +869,8 @@ mod tests {
         let java = head("java", "0.1.0", &others, None, "1", "o/r");
         assert!(java.contains("<version>0.1.0</version>"));
         assert!(java.contains("a build of it from the source"));
+        let csharp = head("csharp", "0.1.0", &others, None, "1", "o/r");
+        assert!(csharp.contains("dotnet add package KmipKit --version 0.1.0"));
         let python = head("python", "0.1.0", &others, None, "1", "o/r");
         assert!(python.contains("pip install kmipkit==0.1.0"));
         let c = head("c", "0.1.1", &others, Some("0.1.1"), "1", "o/r");
@@ -803,6 +878,9 @@ mod tests {
         assert!(c.contains("ABI 1"));
         let rust = head("rust", "0.2.0", &others, None, "1", "o/r");
         assert!(rust.contains("cargo add kmipkit@0.2.0"));
+        let cpp = head("cpp", "0.1.0", &others, Some("0.1.1"), "1", "o/r");
+        assert!(cpp.contains("kmipkit-cpp-0.1.0.tar.gz"));
+        assert!(cpp.contains("ABI 1"));
     }
 
     /// The C library linked from a release of Java or Go alone is its last

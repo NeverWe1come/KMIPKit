@@ -589,7 +589,8 @@ char *report_render(const run *r)
         strftime(now, sizeof now, "%Y-%m-%d %H:%M UTC", utc);
     }
     text_addf(w,
-              "> **Generated file.** Written by `kmipkit-verify-c` (`verifications/c`), with "
+              "> **Generated file.** Written by `" VERIFY_PROGRAM "` (`verifications/" VERIFY_LANGUAGE
+              "`), with "
               "KMIPKit %s, on %s. Do not edit it: run the verification again.\n\n",
               kmip_library_version(), now);
     text_add(w, "| | |\n|---|---|\n");
@@ -627,7 +628,7 @@ char *report_render(const run *r)
               "\nTo run it again (plus the options that say how to authenticate: `--ca`, `--cert`, "
               "`--key`...):\n\n"
               "```bash\n"
-              "kmipkit-verify-c %s\n"
+              VERIFY_PROGRAM " %s\n"
               "```\n\n",
               r->command);
 
@@ -881,7 +882,7 @@ char *report_render(const run *r)
                     (TABLES[t].area == all->items[i].area && table_has_row(&TABLES[t], all->items[i].row));
         }
         if (!known) {
-            fprintf(stderr, "kmipkit-verify-c: a check for a row no table has: %s\n",
+            fprintf(stderr, VERIFY_PROGRAM ": a check for a row no table has: %s\n",
                     all->items[i].row);
             orphans = true;
         }

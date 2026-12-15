@@ -213,6 +213,7 @@ int main(void)
 
     kmip_agility_central_options options = KMIP_AGILITY_CENTRAL_OPTIONS_INIT;
     options.folder = folder;
+    options.every_ms = 3600 * 1000; /* what changes is seen by refresh, and not before */
     options.certificate_file = getenv("KMIP_TEST_SERVER_CERT");
     options.key_file = getenv("KMIP_TEST_SERVER_KEY");
     options.ca_file = getenv("KMIP_TEST_CA");

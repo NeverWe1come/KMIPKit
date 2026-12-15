@@ -60,26 +60,31 @@ outlive the client.
 
 ## Functions the library calls
 
-Four kinds of function of the program are called by the library, from
-native code, inside a call the program made:
+Five kinds of function of the program are called by the library, from
+native code, inside a call the program made or on the thread of an
+`AsyncPool`:
 
 | Function | Called during |
 |---|---|
 | A trace (`Consumer<Event>`) | Any request of the client or pool it was given to. |
 | A request hook (`RequestHook`) | Any request of the client or pool it was given to, before it is sent ([checking requests](request-hook.md)). |
 | `Transport.exchange` | Any request of the client made with `Client.over`. |
+| `AsyncTransport.exchange` and `close` | Any request of the pool made with `AsyncPool.over`. |
 | The functions of a `Handler` | `client.serve`, `connection.serve`, `Kmip.respond`. |
 
-Rules for all four:
+Rules for all of them:
 
 - **They cannot use or close the object the call is for**: the client (and
   its batch and its pool), the connection being served. Doing so throws
   `IllegalStateException` in the function, instead of freeing memory the
   call still uses or waiting for itself. Other objects (another client, a
-  queue, a logger) they may use.
+  queue, a logger) they may use. Those of an `AsyncPool` may use the pool
+  ([change it](concurrency.md#changing-the-asynchronous-pool), send a
+  request) but not close it, nor wait for an answer.
 - **Nothing they throw crosses into native code.** What a trace throws is
   dropped, and the request goes on. What a request hook throws refuses
-  the request, with what it threw as the reason. What a `Transport` throws fails the
+  the request, with what it threw as the reason. What a `Transport` or an
+  `AsyncTransport` throws, or what its stage fails with, fails the
   request, as a `KmipException` with its message. What a handler's function
   throws refuses the server's request
   ([which way](server-requests.md#what-a-handlers-function-does)). An
@@ -204,6 +209,7 @@ itself.
 | The raw message of a response (`rawTtlv()`...) | A `byte[]` with everything in it, the key of a *Get* included, kept by the response until the collector frees it. |
 | An answer that could not be read (`error.unreadAnswer()`) | Only if the program turned `keepUnreadAnswer` on. The library's copy is erased when the exception is made; the exception holds a copy, its bytes and its text as arrays, until it is collected. `bytes()` is that array: `erase()` fills both with zeros. A `String` from `text()` cannot be erased. Serializing the exception leaves it out. |
 | The request a `Transport` is handed (`exchange(byte[] request)`, [own transport](connecting.md#custom-transports)) | A copy of the whole message, key material included, filled with zeros as soon as `exchange` returns or throws. What the transport copied from it, and the array it returns, are the program's; the binding erases its own native copy of the answer. |
+| The request an `AsyncTransport` is handed | The same, filled with zeros when the stage ends, when `exchange` throws, or when the transport is closed. |
 | An `Item` (the object of a *Get*, a credential built by hand) | Immutable: its bytes cannot be erased, only collected. |
 | A `String` (a password, a PKCS#12 password) | Cannot be erased in Java. |
 | `ClientOptions`, `ListenerOptions` | Keep the PEM, the archive and the password they were given for as long as they are reachable. |

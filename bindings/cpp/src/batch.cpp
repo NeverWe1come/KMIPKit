@@ -1,0 +1,159 @@
+#include "kmipkit/batch.hpp"
+#include "kmipkit/async_pool.hpp"
+#include "kmipkit/client.hpp"
+#include "kmipkit/errors.hpp"
+#include "detail/arena.hpp"
+#include "detail/convert.hpp"
+#include "detail/state.hpp"
+
+#include <utility>
+
+#include "kmipkit.h"
+
+namespace kmipkit {
+
+Batch::Batch(
+    void* raw_batch,
+    std::shared_ptr<detail::ClientState> client,
+    std::shared_ptr<detail::AsyncPoolState> pool) noexcept
+    : handle_(raw_batch), client_(std::move(client)), async_pool_(std::move(pool)) {}
+
+Batch::Batch(Batch&& other) noexcept
+    : handle_(std::exchange(other.handle_, nullptr)),
+      client_(std::move(other.client_)),
+      async_pool_(std::move(other.async_pool_)),
+      extractors_(std::move(other.extractors_)) {}
+
+Batch& Batch::operator=(Batch&& other) noexcept {
+    Batch taken(std::move(other));
+    std::swap(handle_, taken.handle_);
+    client_.swap(taken.client_);
+    async_pool_.swap(taken.async_pool_);
+    extractors_.swap(taken.extractors_);
+    return *this;
+}
+
+Batch::~Batch() noexcept {
+    kmip_batch_free(static_cast<kmip_batch*>(handle_));
+}
+
+void* Batch::require_handle() const {
+    if (handle_ == nullptr) {
+        throw LibraryError(ErrorKind::InvalidArgument, "Batch has already been sent or closed");
+    }
+    return handle_;
+}
+
+Batch& Batch::error_continuation(spec::BatchErrorContinuationOption option) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_batch_set_error_continuation(
+        batch, spec::to_raw(option), &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    return *this;
+}
+
+Batch& Batch::asynchronous(spec::AsynchronousIndicator indicator) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    kmip_error* err = nullptr;
+    const kmip_status st =
+        kmip_batch_set_asynchronous(batch, spec::to_raw(indicator), &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    return *this;
+}
+
+Batch& Batch::call_options(const CallOptions& call) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    detail::Arena arena;
+    kmip_error* err = nullptr;
+    const kmip_status st =
+        kmip_batch_set_call(batch, arena.call_options(call), &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    return *this;
+}
+
+Batch& Batch::set_ephemeral(std::size_t receipt) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_batch_set_ephemeral(batch, receipt, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    return *this;
+}
+
+std::size_t Batch::add_c(std::uint32_t op, const void* c_request, Extractor extractor) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    std::size_t receipt = 0;
+    kmip_error* err = nullptr;
+    const kmip_status st =
+        kmip_batch_add(batch, op, c_request, &receipt, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    if (extractors_.size() <= receipt) {
+        extractors_.resize(receipt + 1);
+    }
+    extractors_[receipt] = std::move(extractor);
+    return receipt;
+}
+
+BatchResults Batch::materialize_c(
+    const void* c_results_raw, const std::vector<Extractor>& extractors) {
+    const auto* c_results = static_cast<const kmip_batch_results*>(c_results_raw);
+    BatchResults out{};
+    if (c_results == nullptr) {
+        return out;
+    }
+    out.raw_ttlv_ = detail::get_secret(kmip_batch_results_raw(c_results, KMIP_ENCODING_TTLV));
+    out.raw_json_ = detail::get_secret(kmip_batch_results_raw(c_results, KMIP_ENCODING_JSON));
+    out.raw_xml_ = detail::get_secret(kmip_batch_results_raw(c_results, KMIP_ENCODING_XML));
+
+    const std::size_t n = kmip_batch_results_count(c_results);
+    out.items_.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (i < extractors.size() && extractors[i]) {
+            try {
+                out.items_.emplace_back(extractors[i](c_results, i));
+            } catch (...) {
+                out.items_.emplace_back(std::current_exception());
+            }
+        } else {
+            out.items_.emplace_back(std::make_exception_ptr(
+                LibraryError(ErrorKind::Internal, "missing extractor for batch item")));
+        }
+    }
+    return out;
+}
+
+BatchResults Batch::send() {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    if (client_ == nullptr) {
+        throw LibraryError(
+            ErrorKind::InvalidArgument,
+            "this Batch belongs to an AsyncPool; call send_async() instead");
+    }
+    const detail::Use client(client_);
+    (void)client.handle();
+    const Batch sent(std::move(*this)); // freed when this returns
+    kmip_batch_results* results = nullptr;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_batch_send(batch, &results, &err);
+    if (st != KMIP_STATUS_OK) {
+        if (results != nullptr) {
+            kmip_batch_results_free(results);
+        }
+        detail::throw_error(st, err);
+    }
+    BatchResults materialized = materialize_c(results, sent.extractors_);
+    kmip_batch_results_free(results);
+    return materialized;
+}
+
+} // namespace kmipkit

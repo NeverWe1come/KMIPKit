@@ -374,6 +374,16 @@ final class Structs {
         JAVA_LONG.withName("exchange_timeout_ms"));
 
     /**
+     * A way of the caller's own to carry the messages of an asynchronous pool
+     * without blocking a thread: what {@code kmip_transport} is for a client.
+     */
+    static final StructLayout KMIP_ASYNC_TRANSPORT = Layouts.struct("kmip_async_transport",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("user"),
+        ADDRESS.withName("exchange"),
+        ADDRESS.withName("close"));
+
+    /**
      * What to do with what a server sends. Each function returns 0 to accept
      * the request or the <em>Result Reason</em> ({@code KMIP_RESULT_REASON_*}) it is refused
      * with; what the structures point to lives only during the call.

@@ -503,6 +503,10 @@ struct Set {
     /// version's fingerprint, or why it cannot be had), and the report, so
     /// that it is reported once.
     reported: HashMap<String, (String, String)>,
+    /// The fingerprint and the text of the last version refused of each
+    /// policy, to try it again when the set changes. Only those that
+    /// `reported` still names count.
+    refused: HashMap<String, (String, String)>,
     /// Why the source cannot be read, while it cannot.
     unavailable: Option<String>,
     /// The guards; those the program no longer holds are dropped.
@@ -668,6 +672,20 @@ impl Shared {
         text: &str,
         content: &str,
     ) -> Result<Policy, PolicyError> {
+        let policy = self.version(set, name, text, content)?;
+        self.fits(set, &[&policy])?;
+        Ok(policy)
+    }
+
+    /// [`candidate`](Shared::candidate), without looking at the other
+    /// policies.
+    fn version(
+        &self,
+        set: &Set,
+        name: &str,
+        text: &str,
+        content: &str,
+    ) -> Result<Policy, PolicyError> {
         let policy = if self.trusted.is_empty() {
             Policy::from_yaml(text)?
         } else {
@@ -715,18 +733,23 @@ impl Shared {
                 ),
             }));
         }
-        if !policy.deprecated() {
-            let mut members: Vec<&Policy> = set
-                .in_force
-                .iter()
-                .map(AsRef::as_ref)
-                .filter(|member| member.name() != name)
-                .collect();
-            members.push(&policy);
-            members.sort_by(|a, b| a.name().cmp(b.name()));
-            combine(&members, self.floor.as_ref()).map_err(PolicyError::Invalid)?;
-        }
         Ok(policy)
+    }
+
+    /// Whether the set goes together, and with the floor, once `new` are in
+    /// the place of the versions in force of the same policies.
+    fn fits(&self, set: &Set, new: &[&Policy]) -> Result<(), PolicyError> {
+        let mut members: Vec<&Policy> = set
+            .in_force
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|member| new.iter().all(|new| new.name() != member.name()))
+            .collect();
+        members.extend(new.iter().filter(|new| !new.deprecated()));
+        members.sort_by(|a, b| a.name().cmp(b.name()));
+        combine(&members, self.floor.as_ref())
+            .map(drop)
+            .map_err(PolicyError::Invalid)
     }
 
     /// Keeps `serial` as the highest taken of `name`, in the file, if the
@@ -849,42 +872,112 @@ impl Shared {
                             return Err(StoreError::Invalid(error));
                         }
                         let message = format!("{error}; {kept}");
+                        set.refused
+                            .insert(name.to_string(), (fingerprint.clone(), text));
                         set.reported
                             .insert(name.to_string(), (fingerprint, message.clone()));
                         change(ChangeKind::Invalid, message)
                     }
                     Ok(policy) => {
-                        let was_deprecated = set
-                            .member(name)
-                            .is_some_and(|member| member.policy.deprecated());
-                        let deprecated = policy.deprecated();
-                        self.remember(set, name, &policy, &content);
-                        let member = Member {
-                            name: name.to_string(),
-                            policy: Arc::new(policy),
-                            content,
-                            fingerprint: fingerprint.clone(),
-                        };
-                        match set.members.iter_mut().find(|known| known.name == name) {
-                            Some(known) => *known = member,
-                            None => {
-                                set.members.push(member);
-                                set.members.sort_by(|a, b| a.name.cmp(&b.name));
-                            }
-                        }
-                        set.reported.remove(name);
+                        let change = self.put(set, policy, content, fingerprint);
                         self.recombine(set);
-                        if deprecated && !was_deprecated {
-                            change(
-                                ChangeKind::Deprecated,
-                                format!("fingerprint {fingerprint}; no longer applied"),
-                            )
-                        } else {
-                            change(ChangeKind::Applied, format!("fingerprint {fingerprint}"))
-                        }
+                        Ok(Some(change))
                     }
                 }
             }
+        }
+    }
+
+    /// Makes `policy` a member of the set, in the place of its version
+    /// before. The guards have it after [`recombine`](Shared::recombine).
+    fn put(&self, set: &mut Set, policy: Policy, content: String, fingerprint: String) -> Change {
+        let name = policy.name().to_string();
+        let was_deprecated = set
+            .member(&name)
+            .is_some_and(|member| member.policy.deprecated());
+        let (kind, message) = if policy.deprecated() && !was_deprecated {
+            (
+                ChangeKind::Deprecated,
+                format!("fingerprint {fingerprint}; no longer applied"),
+            )
+        } else {
+            (ChangeKind::Applied, format!("fingerprint {fingerprint}"))
+        };
+        self.remember(set, &name, &policy, &content);
+        let member = Member {
+            name: name.clone(),
+            policy: Arc::new(policy),
+            content,
+            fingerprint,
+        };
+        match set.members.iter_mut().find(|known| known.name == name) {
+            Some(known) => *known = member,
+            None => {
+                set.members.push(member);
+                set.members.sort_by(|a, b| a.name.cmp(&b.name));
+            }
+        }
+        set.reported.remove(&name);
+        Change {
+            policy: name,
+            kind,
+            message,
+        }
+    }
+
+    /// After `changes`, tries again the versions refused, which may have been
+    /// for another policy that has changed since: each alone, then all at
+    /// once, for two that need each other. What goes in is in `changes`, in
+    /// the place of its refusal.
+    fn retry(&self, set: &mut Set, changes: &mut Vec<Change>) {
+        loop {
+            let mut waiting: Vec<(String, String, String)> = set
+                .refused
+                .iter()
+                .filter(|(name, (fingerprint, _))| {
+                    set.reported
+                        .get(*name)
+                        .is_some_and(|(reported, _)| reported == fingerprint)
+                })
+                .map(|(name, (fingerprint, text))| {
+                    (name.clone(), fingerprint.clone(), text.clone())
+                })
+                .collect();
+            waiting.sort();
+            let mut gone_in: Vec<Change> = Vec::new();
+            for (name, fingerprint, text) in &waiting {
+                let version = Ok(Fetched::New(fingerprint.clone(), text.clone()));
+                let change = self.apply(set, name, version, false).unwrap_or_default();
+                gone_in.extend(change.filter(|change| change.kind != ChangeKind::Invalid));
+            }
+            if gone_in.is_empty() {
+                // shortcut: all that are valid or none, so one that can never
+                // go in keeps out two that need each other; try the subsets
+                // if that is ever seen.
+                let together: Vec<(Policy, String, String)> = waiting
+                    .into_iter()
+                    .filter_map(|(name, fingerprint, text)| {
+                        let content = self.content(&text);
+                        let policy = self.version(set, &name, &text, &content).ok()?;
+                        Some((policy, content, fingerprint))
+                    })
+                    .collect();
+                let policies: Vec<&Policy> = together.iter().map(|(policy, ..)| policy).collect();
+                if policies.len() > 1 && self.fits(set, &policies).is_ok() {
+                    for (policy, content, fingerprint) in together {
+                        gone_in.push(self.put(set, policy, content, fingerprint));
+                    }
+                    self.recombine(set);
+                }
+            }
+            if gone_in.is_empty() {
+                return;
+            }
+            changes.retain(|change| {
+                change.kind != ChangeKind::Invalid
+                    || gone_in.iter().all(|new| new.policy != change.policy)
+            });
+            changes.extend(gone_in);
         }
     }
 
@@ -1012,6 +1105,20 @@ impl Shared {
                 message: why,
             });
         }
+        // A version refused of a policy no longer given is not to go in.
+        let Set {
+            members,
+            reported,
+            refused,
+            ..
+        } = &mut *set;
+        refused.retain(|name, _| given.contains(name));
+        reported.retain(|name, _| {
+            given.contains(name) || members.iter().any(|member| member.name == *name)
+        });
+        if !changes.is_empty() {
+            self.retry(set, &mut changes);
+        }
         set.given = given;
         if !lost.is_empty() && self.when_unavailable == WhenUnavailable::Refuse {
             changes.extend(self.unavailable(set, lost.join("; ")));
@@ -1109,13 +1216,17 @@ impl Shared {
         let change = self
             .apply(&mut set, name, Ok(Fetched::New(fingerprint, text)), false)
             .unwrap_or_default();
+        let mut changes: Vec<Change> = change.into_iter().collect();
+        if !changes.is_empty() {
+            self.retry(&mut set, &mut changes);
+        }
         drop(set);
         drop(reading);
-        let refused = change
-            .as_ref()
-            .filter(|change| change.kind == ChangeKind::Invalid)
+        let refused = changes
+            .iter()
+            .find(|change| change.policy == name && change.kind == ChangeKind::Invalid)
             .map(|change| change.message.clone());
-        self.tell(&change.into_iter().collect::<Vec<_>>());
+        self.tell(&changes);
         refused.map_or(Ok(()), |why| Err(Pushed::Invalid(why)))
     }
 

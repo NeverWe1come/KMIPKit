@@ -1,0 +1,485 @@
+#nullable enable
+
+using System;
+using System.Threading;
+
+namespace KmipKit;
+
+/// <summary>
+/// A synchronous connection to a KMIP server (<c>kmip_client</c> in C), or a connection lent by a <see cref="Pool"/>.
+/// Implements every KMIP operation (<see cref="IOperations"/>) and every fluent shortcut (<see cref="IShortcuts"/>).
+/// </summary>
+public sealed partial class Client : IOperations, IShortcuts, IDisposable
+{
+    private readonly HandleLock _lock;
+    private readonly Pool? _pool;
+    private nint _traceUser;
+    private nint _hookUser;
+
+    private Client(nint handle, nint traceUser, nint hookUser, Pool? pool)
+    {
+        _traceUser = traceUser;
+        _hookUser = hookUser;
+        _pool = pool;
+        _lock = new HandleLock(
+            handle,
+            freed =>
+            {
+                Free(freed);
+            },
+            "client",
+            oneAtATime: true);
+    }
+
+    ~Client()
+    {
+        nint h = _lock.TryTakeForFinalizer(this);
+        if (h != 0)
+        {
+            Free(h);
+        }
+    }
+
+    private void Free(nint handle)
+    {
+        Native.kmip_client_free(handle);
+        Upcalls.Unregister(Interlocked.Exchange(ref _traceUser, 0));
+        Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, 0));
+        _pool?.ReleaseChild();
+    }
+
+    internal static Client Lent(nint handle, Pool pool) => new(handle, 0, 0, pool);
+
+    /// <summary>
+    /// Connects to a KMIP server: performs the TLS handshake and, unless a single version is configured,
+    /// negotiates the KMIP protocol version.
+    /// </summary>
+    public static unsafe Client Connect(ClientOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Library.EnsureLoaded();
+        nint traceUser = 0;
+        nint hookUser = 0;
+        try
+        {
+            traceUser = Upcalls.Register(options.Trace);
+            hookUser = Upcalls.Register(options.RequestHook);
+            using var arena = new MarshalArena();
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_connect(options.Write(arena, traceUser, hookUser), outPtr, errPtr);
+            KmipException.Check(status, errPtr);
+            return new Client(*(nint*)outPtr, traceUser, hookUser, null);
+        }
+        catch
+        {
+            Upcalls.Unregister(traceUser);
+            Upcalls.Unregister(hookUser);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Creates a client over a caller-supplied <see cref="ITransport"/> (e.g., a tunnel or test double).
+    /// </summary>
+    public static unsafe Client Over(ITransport transport, KmipVersion? version = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        Library.EnsureLoaded();
+        nint user = Upcalls.Register(transport);
+        try
+        {
+            using var arena = new MarshalArena();
+            var cTransport = (KmipTransport*)arena.Alloc((nuint)sizeof(KmipTransport));
+            cTransport->Size = (nuint)sizeof(KmipTransport);
+            cTransport->User = user;
+            cTransport->Exchange = Upcalls.TransportExchangePtr;
+            cTransport->Close = Upcalls.TransportClosePtr;
+
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_client_over(
+                (nint)cTransport,
+                version.HasValue ? (uint)version.Value : 0u,
+                outPtr,
+                errPtr);
+            KmipException.Check(status, errPtr);
+            return new Client(*(nint*)outPtr, 0, 0, null);
+        }
+        catch
+        {
+            Upcalls.Unregister(user);
+            throw;
+        }
+    }
+
+    internal T WithHandle<T>(Func<nint, T> action) => _lock.Use(action);
+    internal bool IsInCallHere => _lock.IsInCallHere;
+
+    /// <summary>Whether this client has been disposed.</summary>
+    public bool IsClosed => _lock.IsClosed;
+
+    /// <summary>The KMIP protocol version negotiated for this connection.</summary>
+    public KmipVersion Version => _lock.Use(h => KmipVersionExtensions.FromNumber(Native.kmip_client_version(h)));
+
+    /// <summary>
+    /// What TLS agreed on for the connection this client has open. Over HTTPS, that of the last connection opened.
+    /// Null when no connection is open (after a failure, until the next request opens another) or the transport is not TLS.
+    /// </summary>
+    public TlsDetails? TlsDetails() => _lock.Use(h =>
+    {
+        string? Detail(uint which) => NativeRead.OwnedText(Native.kmip_client_copy_tls_detail(h, which));
+        return Detail(Abi.TlsDetailVersion) is string version
+            ? new TlsDetails(version, Detail(Abi.TlsDetailCipherSuite), Detail(Abi.TlsDetailGroup))
+            : null;
+    });
+
+    /// <summary>Sends a request and waits for its response.</summary>
+    public TResponse Send<TResponse>(Request<TResponse> request) where TResponse : Response =>
+        Send(request, null);
+
+    /// <summary>Sends a request with per-call overrides and waits for its response.</summary>
+    public unsafe TResponse Send<TResponse>(Request<TResponse> request, Call? call) where TResponse : Response
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint reqPtr = request.Write(arena);
+            nint respPtr = arena.Alloc(request.ResponseSize);
+            *(nuint*)respPtr = request.ResponseSize;
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_send_with(
+                h,
+                request.Operation,
+                reqPtr,
+                arena.WriteCall(call),
+                respPtr,
+                errPtr);
+            try
+            {
+                KmipException.Check(status, errPtr);
+                return request.ReadResponse(respPtr);
+            }
+            finally
+            {
+                Native.kmip_response_free(respPtr);
+            }
+        });
+    }
+
+    /// <summary>Sends a request and returns the raw decoded Response Payload <see cref="Item"/>.</summary>
+    public Item SendRaw(Request request, Call? call = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_send_raw(
+                h,
+                request.Operation,
+                request.Write(arena),
+                arena.WriteCall(call),
+                outPtr,
+                errPtr);
+            KmipException.Check(status, errPtr);
+            unsafe
+            {
+                nint itemPtr = *(nint*)outPtr;
+                try
+                {
+                    return Item.FromNative(itemPtr);
+                }
+                finally
+                {
+                    Native.kmip_item_free(itemPtr);
+                }
+            }
+        });
+    }
+
+    /// <summary>Validates a request locally against the connection's KMIP version, vendors, and limits without sending it.</summary>
+    public void ValidateRequest(Request request, Call? call = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_request_validate(
+                h,
+                request.Operation,
+                request.Write(arena),
+                arena.WriteCall(call),
+                errPtr);
+            KmipException.Check(status, errPtr);
+        });
+    }
+
+    /// <summary>Returns the redacted human-readable preview of the message that would be sent, without sending it.</summary>
+    public unsafe string PreviewRequest(Request request, Call? call = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint textPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_request_preview(
+                h,
+                request.Operation,
+                request.Write(arena),
+                arena.WriteCall(call),
+                textPtr,
+                errPtr);
+            KmipException.Check(status, errPtr);
+            return NativeRead.OwnedText(*(nint*)textPtr) ?? string.Empty;
+        });
+    }
+
+    /// <summary>Queries the server for its identity and returns matching profiles.</summary>
+    public unsafe DetectedProfile DetectProfile()
+    {
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_profile_detect(h, outPtr, errPtr);
+            KmipException.Check(status, errPtr);
+            nint detectedPtr = *(nint*)outPtr;
+            try
+            {
+                return DetectedProfile.Read(detectedPtr);
+            }
+            finally
+            {
+                Native.kmip_detected_free(detectedPtr);
+            }
+        });
+    }
+
+    /// <summary>Adds a KMIP Credential item sent with every subsequent request.</summary>
+    public void AddCredential(Item credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_add_credential(h, arena.WriteItem(credential), errPtr), errPtr);
+        });
+    }
+
+    /// <summary>Removes every credential equal to <paramref name="credential"/>; returns true if at least one was removed.</summary>
+    public unsafe bool RemoveCredential(Item credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint removedPtr = arena.Alloc(1);
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_remove_credential(h, arena.WriteItem(credential), removedPtr, errPtr), errPtr);
+            return *(byte*)removedPtr != 0;
+        });
+    }
+
+    /// <summary>Registers a vendor extension product on this connection.</summary>
+    public unsafe void AddVendor(Vendor vendor)
+    {
+        ArgumentNullException.ThrowIfNull(vendor);
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            var v = (KmipVendor*)arena.Alloc((nuint)sizeof(KmipVendor));
+            *v = arena.WriteVendor(vendor, "vendor");
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_add_vendor(h, (nint)v, errPtr), errPtr);
+        });
+    }
+
+    /// <summary>Changes how unreadable response attributes are handled on this connection.</summary>
+    public void SetUnreadableAttributes(UnreadableAttributes what)
+    {
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_set_unreadable_attributes(h, (uint)what, errPtr), errPtr);
+        });
+    }
+
+    /// <summary>Updates connection settings from now on.</summary>
+    public void SetSettings(Settings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_set_settings(h, arena.WriteSettings(settings), errPtr), errPtr);
+        });
+    }
+
+    /// <summary>Returns the effective settings of this connection.</summary>
+    public unsafe Settings Settings()
+    {
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            var s = (KmipSettings*)arena.Alloc((nuint)sizeof(KmipSettings));
+            s->Size = (nuint)sizeof(KmipSettings);
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_client_settings(h, (nint)s, errPtr), errPtr);
+            return KmipKit.Settings.FromNative(*s);
+        });
+    }
+
+    /// <summary>Sets or clears the trace callback for subsequent requests.</summary>
+    public void SetTrace(Action<Event>? trace)
+    {
+        _lock.Use(h =>
+        {
+            nint user = Upcalls.Register(trace);
+            try
+            {
+                using var arena = new MarshalArena();
+                nint errPtr = arena.AllocPointer();
+                KmipException.Check(
+                    Native.kmip_client_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr),
+                    errPtr);
+            }
+            catch
+            {
+                Upcalls.Unregister(user);
+                throw;
+            }
+            nint old = Interlocked.Exchange(ref _traceUser, user);
+            Upcalls.Unregister(old);
+        });
+    }
+
+    /// <summary>
+    /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>);
+    /// null stops asking, and every request is sent as the program wrote it. A client lent by a <see cref="Pool"/>
+    /// gets the pool's back when it is disposed.
+    /// </summary>
+    public void SetRequestHook(Func<Item, Verdict>? hook)
+    {
+        _lock.Use(h =>
+        {
+            nint user = Upcalls.Register(hook);
+            try
+            {
+                using var arena = new MarshalArena();
+                nint errPtr = arena.AllocPointer();
+                KmipException.Check(
+                    Native.kmip_client_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr),
+                    errPtr);
+            }
+            catch
+            {
+                Upcalls.Unregister(user);
+                throw;
+            }
+            Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, user));
+        });
+    }
+
+    /// <summary>
+    /// Revokes the object if it is Active (or deactivates in KMIP 3.0 for non-compromise reasons), then destroys it.
+    /// </summary>
+    public RetireCall<DestroyResponse> Retire(string id, Item reason) =>
+        new(SendRetire, id, reason);
+
+    /// <summary>Retires the object identified by a server-assigned text <see cref="Id"/>.</summary>
+    public RetireCall<DestroyResponse> Retire(Id id, Item reason) =>
+        Retire(Id.RequireServerText(id, nameof(Retire)), reason);
+
+    private unsafe DestroyResponse SendRetire(string id, Item reason, uint state)
+    {
+        var destroy = new DestroyRequest();
+        return _lock.Use(h =>
+        {
+            using var arena = new MarshalArena();
+            nint respPtr = arena.Alloc(destroy.ResponseSize);
+            *(nuint*)respPtr = destroy.ResponseSize;
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_retire(
+                h,
+                arena.WriteText(id, "id"),
+                arena.WriteItem(reason),
+                state,
+                respPtr,
+                errPtr);
+            try
+            {
+                KmipException.Check(status, errPtr);
+                return destroy.ReadResponse(respPtr);
+            }
+            finally
+            {
+                Native.kmip_response_free(respPtr);
+            }
+        });
+    }
+
+    /// <summary>Starts a new empty <see cref="Batch"/> for this client.</summary>
+    public Batch Batch()
+    {
+        return _lock.Use(h =>
+        {
+            nint batchPtr = Native.kmip_batch_new(h);
+            if (batchPtr == 0)
+            {
+                throw new InvalidOperationException("the library made no batch");
+            }
+            return new Batch(batchPtr, this, null);
+        });
+    }
+
+    /// <summary>Exchanges endpoint roles with the server and serves server-to-client requests with <paramref name="handler"/>.</summary>
+    public ServeEnd Serve(Handler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return _lock.Use(h => handler.Serve((handlerPtr, howPtr, errPtr) =>
+            Native.kmip_client_serve(h, handlerPtr, howPtr, errPtr)));
+    }
+
+    /// <summary>Extracts raw key or secret bytes from a KMIP managed object returned by this client.</summary>
+    public byte[] KeyBytes(Item managedObject) => Kmip.ObjectKeyBytes(managedObject, Version);
+
+    /// <summary>Creates a Unique Identifier item encoded for this client's KMIP version.</summary>
+    public Item UniqueIdentifier(uint tag, string text) => Item.UniqueIdentifier(tag, text, Version);
+
+    /// <summary>Closes the connection or returns it to its <see cref="Pool"/>.</summary>
+    public void Dispose()
+    {
+        _lock.Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <inheritdoc />
+    public override string ToString()
+    {
+        if (IsClosed)
+        {
+            return "Client[closed]";
+        }
+        try
+        {
+            return $"Client[{Version}]";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "Client[closed]";
+        }
+        catch (InvalidOperationException)
+        {
+            return "Client[in a call]";
+        }
+    }
+}

@@ -556,7 +556,8 @@ with Client(options) as client:
 
 `remove_credential` removes every credential equal to the one given, added
 this way or given in the options. A program does this with the ticket of a
-*Login* after its *Logout*.
+*Login* after its *Logout*. An `AsyncPool` has both methods too, for every
+task that shares it ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 `username` and `password` make a *Username and Password* credential sent in
 the header of every request, besides the client certificate (most servers
@@ -694,3 +695,6 @@ def through(send: Callable[[bytes], bytes]) -> Client:
   new transport then. Bytes that come back keep the transport, even bytes
   that cannot be read as a response (the call raises `InvalidResponse`).
 - `exchange` cannot use the client that called it (`RuntimeError`).
+
+For an `AsyncPool` there is `AsyncTransport`, whose `exchange` is a
+coroutine: [over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).
