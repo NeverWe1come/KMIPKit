@@ -4,7 +4,7 @@
 
 mod keys;
 
-use keys::fake::Shared;
+use keys::{fake::Shared, turns};
 use kmipkit::client::CallOptions;
 use kmipkit::protocol::operations::{self, Payload};
 use kmipkit::spec::{Operation, State, Tag};
@@ -271,7 +271,7 @@ fn whatever_fails_after_the_re_key_the_new_key_is_told() {
         ("signing", Operation::ReKeyKeyPair),
     ] {
         let mut after = 0;
-        for fails in 0.. {
+        for fails in turns() {
             let (mut client, _, guard) = with_key(recipe, Version::V2_1);
             let (done, sent) = run(&guard, &mut client, rotation(recipe, false), fails);
             let made = sent.iter().position(|it| *it == re_key);

@@ -4,7 +4,7 @@
 
 mod keys;
 
-use keys::{Answers, At, Lost, active, after, connected, over, sent};
+use keys::{Answers, At, Lost, active, after, connected, over, sent, turns};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::protocol::operations::{DecryptRequest, EncryptRequest, EncryptResponse};
 use kmipkit::spec::{BlockCipherMode, Operation, Tag};
@@ -458,7 +458,7 @@ fn the_key_in_use_has_to_be_what_the_recipe_says() {
 #[test]
 fn a_connection_lost_anywhere_gives_nothing_and_says_so() {
     for options in [ReencryptOptions::default(), through()] {
-        for at in 0.. {
+        for at in turns() {
             let (_, shared, guard, data) = encrypted(Version::V2_1);
             let lost = Lost {
                 shared,

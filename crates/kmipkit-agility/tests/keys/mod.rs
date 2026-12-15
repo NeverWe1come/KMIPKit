@@ -51,6 +51,12 @@ recipes:
     .unwrap()
 }
 
+/// 0, 1, 2…: the request to fail at, for a loop that ends once the work gets
+/// past it. If it never does, the test fails here instead of never ending.
+pub fn turns() -> impl Iterator<Item = usize> {
+    (0..100).chain(std::iter::from_fn(|| panic!("still going after 100 turns")))
+}
+
 /// A client with the guard of [`before`], and its server.
 pub fn connected(version: Version) -> (Client, Shared, Guard) {
     let guard = Guard::new(before(), Mode::Enforce);
