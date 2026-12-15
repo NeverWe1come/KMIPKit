@@ -73,12 +73,11 @@ recipes:
   # A symmetric key, made with Create.
   payments-dek:
     object_type: Symmetric Key
+    rotate_every: 90 days
     attributes:
       Cryptographic Algorithm: AES
       Cryptographic Length: 256
       Cryptographic Usage Mask: [Encrypt, Decrypt]
-      Rotate Automatic: true
-      Rotate Interval: 7776000
 
   # A private and a public key, made with Create Key Pair.
   document-signing:
@@ -97,6 +96,14 @@ recipes:
 | `attributes` | no | The attributes of the object; for a key pair, of both keys (*Common Attributes*). |
 | `private_key_attributes` | no | For a `Key Pair` only: the attributes of the private key. |
 | `public_key_attributes` | no | For a `Key Pair` only: the attributes of the public key. |
+| `rotate_every` | no | How old a key may be before [`rotate_if_due`](../agility.md#rotating-a-key) rotates it: a whole number, 1 or more, one space, and `days` or `hours` (`day` and `hour` too): `90 days`, `12 hours`. Without it the key is never due. Not for `Secret Data`, which KMIP has no operation to rotate. |
+
+`rotate_every` is for the program: it rotates nothing by itself, and is not
+sent to the server. To have the server rotate the key, if it does that,
+write its attributes in the recipe (`Rotate Automatic: true`, `Rotate
+Interval: 7776000`, of KMIP 2.1 and later), and not both: each would rotate
+the key in its own time. Cosmian KMS keeps those attributes and
+[does nothing with them by default](../interop/cosmian-kms-5.30.0.md#d28-rotate-automatic-does-nothing-by-default).
 
 Each attribute is written by its name, with its value:
 

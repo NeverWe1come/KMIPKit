@@ -173,6 +173,30 @@ fn in_scope(rule: &Rule, item: &Item<'_>) -> bool {
     operation && object_type && name && when
 }
 
+/// The fields `rule` looks at, if it can apply to an `operation` that makes
+/// an object of the type `object_type` in `version`; none otherwise.
+pub(crate) fn fields(
+    rule: &Rule,
+    operation: Operation,
+    object_type: ObjectType,
+    version: Version,
+) -> Vec<Tag> {
+    let applies = rule.field.is_defined_in(version)
+        && (rule.operations.is_empty() || rule.operations.contains(&operation))
+        && (rule.object_types.is_empty() || rule.object_types.contains(&object_type));
+    if !applies {
+        return Vec::new();
+    }
+    let name = (!rule.names.is_empty()).then_some(Tag::Name);
+    let when = rule.when.iter().map(|(field, _)| *field);
+    when.chain(name).chain([rule.field]).collect()
+}
+
+/// Whether `items` have a value of `tag`, where a rule looks for it.
+pub(crate) fn has(items: &[Ttlv], tag: Tag) -> bool {
+    !values(items, tag).is_empty()
+}
+
 fn number(value: &Value) -> Option<i64> {
     match value {
         Value::Integer(number) => Some(i64::from(*number)),
@@ -432,32 +456,50 @@ pub(crate) fn recipe_message(recipe: &Recipe, version: Version, name: &str) -> R
         items.extend(name.map(named));
         items
     };
-    let item = match recipe.makes {
+    match recipe.makes {
+        Makes::Object(_) => creation(
+            version,
+            recipe.makes,
+            with(&recipe.attributes, Some(name.to_string())),
+            Vec::new(),
+            Vec::new(),
+        ),
+        Makes::KeyPair => creation(
+            version,
+            recipe.makes,
+            recipe.attributes.clone(),
+            with(&recipe.private_key_attributes, Some(name.to_string())),
+            with(
+                &recipe.public_key_attributes,
+                Some(format!("{name}{}", crate::PUBLIC_SUFFIX)),
+            ),
+        ),
+    }
+}
+
+/// A *Create* with `attributes`, or a *Create Key Pair* with them as its
+/// *Common Attributes* and each key's own.
+pub(crate) fn creation(
+    version: Version,
+    makes: Makes,
+    attributes: Vec<Ttlv>,
+    private: Vec<Ttlv>,
+    public: Vec<Ttlv>,
+) -> RequestMessage {
+    let item = match makes {
         Makes::Object(object_type) => RequestBatchItem::new(
             Operation::Create,
             vec![
                 Ttlv::new(Tag::ObjectType, Value::Enumeration(object_type.value())),
-                Ttlv::structure(
-                    Tag::Attributes,
-                    with(&recipe.attributes, Some(name.to_string())),
-                ),
+                Ttlv::structure(Tag::Attributes, attributes),
             ],
         ),
         Makes::KeyPair => RequestBatchItem::new(
             Operation::CreateKeyPair,
             vec![
-                Ttlv::structure(Tag::CommonAttributes, recipe.attributes.clone()),
-                Ttlv::structure(
-                    Tag::PrivateKeyAttributes,
-                    with(&recipe.private_key_attributes, Some(name.to_string())),
-                ),
-                Ttlv::structure(
-                    Tag::PublicKeyAttributes,
-                    with(
-                        &recipe.public_key_attributes,
-                        Some(format!("{name}{}", crate::PUBLIC_SUFFIX)),
-                    ),
-                ),
+                Ttlv::structure(Tag::CommonAttributes, attributes),
+                Ttlv::structure(Tag::PrivateKeyAttributes, private),
+                Ttlv::structure(Tag::PublicKeyAttributes, public),
             ],
         ),
     };

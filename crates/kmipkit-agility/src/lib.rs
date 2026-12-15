@@ -54,6 +54,10 @@
 //! A [`CentralServer`] holds the policies of many programs and pushes each
 //! new version to the stores that listen to it ([`Source::central`]).
 //!
+//! [`Guard::key`] finds the key in use by its name, [`Guard::rotate`] and
+//! [`Guard::rotate_if_due`] give it new material, and [`Guard::inventory`]
+//! compares the keys of the server with the policies in force.
+//!
 //! [`Policy::check`] says whether a KMS can make the keys a policy asks for,
 //! and [`CentralServer::check`] asks it of the KMSs each program registered
 //! ([`Store::check_with`]), before the policy is published.
@@ -70,8 +74,10 @@ mod clients;
 mod engine;
 mod folder;
 mod generated;
+mod inventory;
 mod names;
 mod policy;
+mod rotation;
 mod signature;
 mod store;
 mod tag;
@@ -98,13 +104,15 @@ pub use central::{
     PolicyStatus, STATE_FOLDER, STATUS_FILE, Status, check_with_server,
 };
 pub use check::{Capability, CheckOutcome, KmsCheck, KmsReport, MeasuredOn, RecipeCheck};
+pub use inventory::{Inventory, InventoryKey, MadeUnder, RulesToday};
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
+pub use rotation::{RotateOptions, Rotated};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{
     Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,
     StoreError, StoredPolicy, WhenUnavailable,
 };
-pub use tag::{PolicyTag, TAG_NAMESPACE, TAG_VENDOR};
+pub use tag::{MarkedPolicy, PolicyTag, TAG_NAMESPACE, TAG_VENDOR};
 pub use yaml::Problem;
 
 /// The target of the layer's log lines (the `log` facade): refusals and
@@ -171,7 +179,9 @@ pub enum FindingKind {
     /// The object was not marked with its policies ([`Guard::set_tag`]):
     /// the program wrote the attribute the mark goes in itself, and the
     /// hook may only add fields the program did not write. The request is
-    /// sent all the same. The finding's `rule` is empty.
+    /// sent all the same. Or the new key of a [`Guard::rotate`] could not be
+    /// marked with the policies in force; it is in use all the same. The
+    /// finding's `rule` is empty.
     NotMarked,
 }
 
@@ -482,7 +492,10 @@ impl Guard {
     /// `name`: a *Create* or, for a key pair, a *Create Key Pair*, with the
     /// recipe's attributes and the *Name*. For a key pair, the private key
     /// is named `name` and the public key `name` and [`PUBLIC_SUFFIX`]. The
-    /// request goes through the client's hook like any other.
+    /// request goes through the client's hook like any other. The server
+    /// leaves the key *Pre-Active*: the program activates it
+    /// (`Client::activate`) before it uses it or asks for it by name
+    /// ([`key`](Guard::key)).
     ///
     /// Fails with [`Error::Refused`] if no policy in force has such a
     /// recipe (a deprecated policy is not in force), and as the request
@@ -513,6 +526,35 @@ impl Guard {
         }
     }
 
+    /// The recipe `name` of the policies in force, and the mark of the keys
+    /// made by it, with where it goes.
+    fn recipe(&self, name: &str) -> Result<(Recipe, Option<(PolicyTag, Attribute)>), Error> {
+        let (policy, deprecated, mark) = {
+            let state = self.read();
+            let mark = tag::text(&state.members, Some(name))
+                .and_then(|text| tag::attribute(state.tag, text).map(|mark| (state.tag, mark)));
+            (Arc::clone(&state.policy), state.deprecated.clone(), mark)
+        };
+        match policy.recipe(name) {
+            Some(recipe) => Ok((recipe.clone(), mark)),
+            None => Err(Error::Refused(
+                match deprecated
+                    .iter()
+                    .find(|deprecated| deprecated.recipe(name).is_some())
+                {
+                    Some(owner) => format!(
+                        "the recipe {name:?} is of the policy {:?}, which is deprecated: it is no longer applied",
+                        owner.name()
+                    ),
+                    None => format!(
+                        "no policy in force ({:?}) has a recipe {name:?}",
+                        policy.name()
+                    ),
+                },
+            )),
+        }
+    }
+
     /// The request [`create_key`](Guard::create_key) sends: the key the
     /// recipe `recipe` says, named `name`, in the KMIP version `version`,
     /// with the mark of the policies ([`set_tag`](Guard::set_tag)). To send
@@ -524,27 +566,7 @@ impl Guard {
         name: &str,
         version: Version,
     ) -> Result<KeyRequest, Error> {
-        let (policy, deprecated, mark) = {
-            let state = self.read();
-            let mark = tag::text(&state.members, Some(recipe))
-                .and_then(|text| tag::attribute(state.tag, text).map(|mark| (state.tag, mark)));
-            (Arc::clone(&state.policy), state.deprecated.clone(), mark)
-        };
-        let recipe = policy.recipe(recipe).ok_or_else(|| {
-            match deprecated
-                .iter()
-                .find(|deprecated| deprecated.recipe(recipe).is_some())
-            {
-                Some(owner) => Error::Refused(format!(
-                    "the recipe {recipe:?} is of the policy {:?}, which is deprecated: it is no longer applied",
-                    owner.name()
-                )),
-                None => Error::Refused(format!(
-                    "no policy in force ({:?}) has a recipe {recipe:?}",
-                    policy.name()
-                )),
-            }
-        })?;
+        let (recipe, mark) = self.recipe(recipe)?;
         // The mark, unless the recipe's own attributes take its place, in
         // any of its lists (one key of a pair would have two otherwise).
         let lists = [

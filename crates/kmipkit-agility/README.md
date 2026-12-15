@@ -63,6 +63,10 @@ it (`Source::central`) over standard KMIP, and keeps what each answered. Its
 command `check` (`Policy::check` in a program) says, before a policy is
 published, whether each KMS can make the keys it asks for.
 
+`Guard::key` finds the key in use by its name, `Guard::rotate` and
+`rotate_if_due` (`rotate_every: 90 days` in the recipe) give it new material,
+and `Guard::inventory` says which keys are no longer as the policy says.
+
 The package is optional: without it, KMIPKit sends exactly what it sends
 today. It is a guard rail for the program, not a security boundary.
 
@@ -75,8 +79,8 @@ today. It is a guard rail for the program, not a security boundary.
   how to run it, and what it does.
 - [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
   the API, and the examples `policy`, `policy_rollout`, `policy_async`,
-  `policy_store`, `policy_from_kmip`, `policy_signed`, `policy_central` and
-  `policy_check`.
+  `policy_store`, `policy_from_kmip`, `policy_signed`, `policy_central`,
+  `policy_check` and `policy_rotate`.
 - [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 

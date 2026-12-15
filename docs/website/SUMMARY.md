@@ -678,3 +678,4 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [0036. Crypto-agility: a package of its own, driven by policies kept outside the application](../decisions/0036-crypto-agility-a-package-of-its-own.md)
   - [0037. The central server, version 2: each client gets its own policies, and nothing is deleted](../decisions/0037-the-central-server-who-gets-what.md)
   - [0038. The central server asks its programs what their KMS can do](../decisions/0038-the-central-server-asks-what-a-kms-can-do.md)
+  - [0039. Keys by name, rotation and an inventory, as the policy says](../decisions/0039-keys-by-name-rotation-inventory.md)

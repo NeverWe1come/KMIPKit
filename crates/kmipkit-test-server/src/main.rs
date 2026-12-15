@@ -6,8 +6,8 @@
 //! an Active key to encrypt with, an Encrypt that is a XOR with the key),
 //! is in the documentation of `crates/kmipkit/tests/fake/mod.rs`: Create,
 //! Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add,
-//! Set, Modify and Delete Attribute, Encrypt, Decrypt, Discover Versions
-//! and Query.
+//! Set, Modify and Delete Attribute, Re-key, Encrypt, Decrypt, Discover
+//! Versions and Query.
 //!
 //! `kmipkit-test-server <directory>` writes the certificates there (ca.pem,
 //! client.pem, client.key, server.pem, server.key, and the client's key

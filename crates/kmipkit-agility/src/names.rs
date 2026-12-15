@@ -87,6 +87,15 @@ fn reads(item: &Ttlv) -> bool {
         })
 }
 
+/// Whether `tag` is an attribute of an object, in some version: not a field
+/// inside one (*Block Cipher Mode*), nor of a request.
+pub fn is_attribute(tag: Tag) -> bool {
+    let item = Ttlv::new(tag, Value::Integer(0));
+    !Version::ALL
+        .iter()
+        .any(|version| matches!(Attribute::decode(&item, *version), Ok(Attribute::Other(_))))
+}
+
 /// The tag the specification calls `name`.
 pub fn tag(name: &str) -> Option<Tag> {
     Tag::from_name(name)

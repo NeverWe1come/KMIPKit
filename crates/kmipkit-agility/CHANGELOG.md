@@ -23,6 +23,18 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `check_with_server`, asks a server that runs, through its state folder.
   `KmsReport::to_json` and `CheckAnswer::to_json` give what the C library
   gives. Example `policy_check`.
+- Keys by name, rotation and an inventory (decision 0039). `Guard::key`
+  gives the one *Active* key with a name. `Guard::rotate` (`RotateOptions`,
+  `Rotated`) gives it new material with *Re-key* or *Re-key Key Pair*, if it
+  is what the recipe says, leaves the new key *Active* with the mark of the
+  policies in force, and never destroys or revokes the old one.
+  `Guard::rotate_if_due` does it when the key is older than the
+  `rotate_every` of its recipe (`90 days`, `12 hours`; new in the format,
+  `Recipe::rotate_every`). `Guard::inventory` (`Inventory`, `InventoryKey`,
+  `MadeUnder`, `RulesToday`, `MarkedPolicy`) only reads: under which policies
+  each key was made, whether the rules would allow it today and whether it is
+  due. With the feature `tokio`, each has its `_async`. Example
+  `policy_rotate`.
 - `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
   with the mark, to send it another way (a batch, a pool, another
   language's library).

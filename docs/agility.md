@@ -117,8 +117,94 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do; in Rust, a rotation too) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
+
+## Keys by name, rotation and the inventory
+
+In Rust today; the other languages come next. The calls are in
+[the Rust page](rust/agility.md#keys-by-name-rotation-and-the-inventory),
+and why they are so in
+[decision 0039](decisions/0039-keys-by-name-rotation-inventory.md).
+
+### The key in use, by its name
+
+A program asks for a key by its *Name*, and gets the identifier of the one
+that is *Active*. If none is, or more than one is, that is an error: the
+library does not choose. The two keys of a pair have a name each.
+
+A key just made is *Pre-Active*: the program activates it (*Activate*),
+each key of a pair, before it is found by name. Nothing is remembered: a
+program that asks again after a rotation gets the new key.
+
+**Keep the identifier of the key with the data it encrypts**, not its name.
+After a rotation the name leads to the new key, and the old data needs the
+old one.
+
+### Rotating a key
+
+A rotation gives the key new material: a *Re-key*, or a *Re-key Key Pair*.
+The server makes a new key with the same attributes and moves the name to
+it in one step.
+
+- Before anything is sent, the key in use is compared with the recipe. If
+  its type, algorithm or length is another, the rotation is refused and the
+  error says both values: *Re-key* does not change them.
+- The new key ends *Active*, so the next program that asks by name uses it.
+- The old key is left as the server leaves it. The library destroys and
+  revokes nothing. KMIP leaves it as it was; Cosmian KMS 5.30.0 deactivates
+  it at once, and it still decrypts.
+- The [mark](#which-policies-each-object-was-made-under) is written again
+  on the new key, with the policies in force now.
+- The answer has the identifiers of both keys, the state of each as read
+  afterwards, and the problems. Once the server has made the new key the
+  rotation does not fail: if a later step does, the answer says what, with
+  the identifier of the new key. **Look at the problems.**
+
+One case stays open: if the connection is lost while *Re-key* is being
+answered, nobody knows whether it was done. The program gets that error;
+before trying again, ask for the key by name and compare the identifier.
+
+**An overlap.** With an *Offset*, in seconds, the new key becomes *Active*
+only when it passes. The name moves at once all the same, so until then no
+*Active* key has the name, and asking by name is an error: go on with the
+identifier of the old key. Cosmian KMS 5.30.0 deactivates the old key at
+once even so, which leaves **no key that encrypts** until the offset passes.
+Do not use an offset there. The answer says it as a problem.
+
+**When it is due.** A recipe may say
+[`rotate_every`](agility/policy-format.md#recipes) (`90 days`),
+and the program asks to rotate the key if it is due. The age counts from the
+later of the key's *Initial Date* and *Activation Date*, which the server
+says, to the clock of the program's machine: a wrong clock rotates early or
+late. A recipe without `rotate_every` means never due. If the server does
+not say the dates, that is an error and nothing is rotated.
+
+**Rotate from one place.** KMIP has no "re-key only if nobody did": two
+programs that rotate the same key at the same time may both do it. No key is
+lost, but there is one rotation more than needed. The library starts no
+thread for it: call it from one program, or one scheduled task.
+
+### The inventory
+
+The inventory lists the keys the client can see: symmetric keys, private and
+public keys, and secret data. It only reads. Of each key it says:
+
+| What | Values |
+|---|---|
+| Which policies it was made under, from its mark | Those in force; others (another version, usually older, or another set of policies); none, if it has no mark; unknown, if the mark cannot be read. |
+| Whether the rules would allow it to be made today | Allowed; refused, by which rule and why; unknown, and what was missing. |
+| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. |
+
+The rules are the same engine that judges a request: the key is put as the
+*Create*, or the *Create Key Pair*, that would make it. What the server did
+not say is never taken for right: the answer is then "unknown". So is a rule
+that requires a field only a request has, since a key does not show whether
+it was there.
+
+A key that cannot be read is listed with its error, and the others go on. If
+the server returns the same page again and again, the inventory says it is
+not complete. A large server takes one request for each key.
 
 ## Where policies are kept: the store
 
@@ -287,7 +373,7 @@ registers no KMS answers that it has none to check.
 
 | Language | Status | Page |
 |---|---|---|
-| Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server and whether a KMS can make the keys: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, and keys by name, rotation and the inventory: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
 | Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
@@ -301,8 +387,11 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **Keys by name, rotation and inventory**, and **migration**: re-encrypting data under new keys without the plaintext
-  leaving the server where the server allows it.
+- **Keys by name, rotation and the inventory** in C, Java, Python and Go:
+  today they are in Rust.
+- **Migration**: re-encrypting data under new keys, of another algorithm or
+  length too, without the plaintext leaving the server where the server
+  allows it.
 
 ## What it is not
 

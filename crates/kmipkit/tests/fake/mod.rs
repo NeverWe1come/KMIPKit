@@ -2,10 +2,17 @@
 //! as the client: it keeps objects in memory, each with its attributes and
 //! its state, and answers Create (of symmetric keys), Register, Get, Get
 //! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
-//! Delete Attribute, Encrypt, Decrypt, Discover Versions and Query. Any
-//! other operation is refused with *Operation Not Supported*, and so are
-//! Create Key Pair and Certify unless it is told to answer them
-//! ([`FakeServer::certifies`]).
+//! Delete Attribute, Re-key, Re-key Key Pair, Encrypt, Decrypt, Discover
+//! Versions and Query. Any other operation is refused with *Operation Not
+//! Supported*, and so are Create Key Pair and Certify unless it is told to
+//! answer them ([`FakeServer::certifies`]).
+//!
+//! Its Re-key is KMIP's: the new key has the attributes of the old one, its
+//! names moved to it, and the links both ways; the dates are copied, or
+//! computed from the *Offset*. It is in the state of the old one, or
+//! *Pre-Active* if it has an *Offset*, and the old one stays as it was.
+//! [`FakeServer::deactivates_rekeyed`] and
+//! [`FakeServer::rekeyed_state`] change that.
 //!
 //! Its answer to *Query* says who it is as its fields
 //! [`FakeServer::vendor_identification`] and
@@ -57,7 +64,7 @@ use std::sync::{Arc, Mutex};
 
 use kmipkit::Secret;
 use kmipkit::Version;
-use kmipkit::protocol::attributes::{Attribute, RngParameters};
+use kmipkit::protocol::attributes::{Attribute, Link, RngParameters};
 use kmipkit::protocol::message::{
     EphemeralSetting, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader,
     ResponseMessage,
@@ -72,14 +79,16 @@ use kmipkit::protocol::operations::{
     DiscoverVersionsResponse, EncryptRequest, EncryptResponse, GetAttributesRequest,
     GetAttributesResponse, GetRequest, GetResponse, LocateRequest, LocateResponse,
     ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion, QueryRequest,
-    QueryResponse, RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse,
-    ServerInformation, SetAttributeRequest, SetAttributeResponse,
+    QueryResponse, ReKeyKeyPairRequest, ReKeyKeyPairResponse, ReKeyRequest, ReKeyResponse,
+    RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse, ServerInformation,
+    SetAttributeRequest, SetAttributeResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec;
 use kmipkit::spec::{
-    BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, ObjectType, Operation,
-    QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, RngAlgorithm, State, Tag,
+    BatchErrorContinuationOption, CertificateType, CryptographicAlgorithm, LinkType, ObjectType,
+    Operation, QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, RngAlgorithm,
+    State, Tag,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, TagId, Ttlv, Value};
@@ -131,6 +140,22 @@ pub struct FakeServer {
     pub names_certificates: bool,
     /// The operations it refuses (*Permission Denied*), whatever the object.
     pub refuses: Vec<Operation>,
+    /// The operations it refuses as well once it has done a Re-key.
+    pub refuses_once_rekeyed: Vec<Operation>,
+    /// Whether Re-key leaves the old key *Deactivated*, as Cosmian KMS
+    /// 5.30.0 does. False by default.
+    pub deactivates_rekeyed: bool,
+    /// The state Re-key leaves the new key in, if not what KMIP says.
+    pub rekeyed_state: Option<State>,
+    /// Attributes it has and never says.
+    pub hides: Vec<Tag>,
+    /// Attributes it says with a value of a type they do not have.
+    pub garbles: Vec<Tag>,
+    /// The most identifiers *Locate* answers with, whatever it is asked.
+    pub longest_page: usize,
+    /// Whether *Locate* does not look at *Offset Items*, nor says how many
+    /// there are. False by default.
+    pub ignores_offset_items: bool,
     /// Whether it says the *State* of an object. True by default.
     pub says_states: bool,
     objects: HashMap<String, Stored>,
@@ -236,6 +261,13 @@ impl FakeServer {
             misnames: None,
             names_certificates: true,
             refuses: Vec::new(),
+            refuses_once_rekeyed: Vec::new(),
+            deactivates_rekeyed: false,
+            rekeyed_state: None,
+            hides: Vec::new(),
+            garbles: Vec::new(),
+            longest_page: usize::MAX,
+            ignores_offset_items: false,
             says_states: true,
             objects: HashMap::new(),
             created: 0,
@@ -360,6 +392,8 @@ impl FakeServer {
             Some(Operation::SetAttribute) => self.set_attribute(fields, version),
             Some(Operation::ModifyAttribute) => self.modify_attribute(fields, version),
             Some(Operation::DeleteAttribute) => self.delete_attribute(fields, version),
+            Some(Operation::ReKey) => self.re_key(fields, version),
+            Some(Operation::ReKeyKeyPair) => self.re_key_key_pair(fields, version),
             Some(Operation::Encrypt) => self.encrypt(fields, version),
             Some(Operation::Decrypt) => self.decrypt(fields, version),
             Some(Operation::DiscoverVersions) => self.discover_versions(fields, version),
@@ -437,9 +471,147 @@ impl FakeServer {
         }
         let public = ids.pop().expect("two keys");
         let private = ids.pop().expect("two keys");
+        self.link(&private, LinkType::PublicKeyLink, &public, version);
+        self.link(&public, LinkType::PrivateKeyLink, &private, version);
         let response = CreateKeyPairResponse {
             private_key_unique_identifier: self.named_for(Operation::CreateKeyPair, private).into(),
             public_key_unique_identifier: public.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// Adds to `from` the link `kind` to `to`, as `version` writes it.
+    fn link(&mut self, from: &str, kind: LinkType, to: &str, version: Version) {
+        let to = Identifier::Id(to.to_string());
+        let link = if version < Version::V3_0 {
+            Attribute::Link(Link {
+                link_type: kind.into(),
+                linked_object: to,
+            })
+        } else {
+            match kind {
+                LinkType::PublicKeyLink => Attribute::PublicKeyLink(to),
+                LinkType::PrivateKeyLink => Attribute::PrivateKeyLink(to),
+                LinkType::ReplacementObjectLink => Attribute::ReplacementObjectLink(to),
+                _ => Attribute::ReplacedObjectLink(to),
+            }
+        };
+        let from = self.objects.get_mut(from).expect("an object just made");
+        from.attributes.push(link);
+    }
+
+    /// Replaces the object `old` by one with `object` inside: its identifier.
+    fn replace(
+        &mut self,
+        old: &str,
+        object: ManagedObject,
+        offset: Option<u32>,
+        version: Version,
+    ) -> Result<String, Failure> {
+        let now = today();
+        let deactivates = self.deactivates_rekeyed;
+        let rekeyed = self.rekeyed_state;
+        let replaced = self.object_mut(old)?;
+        let state = match offset {
+            Some(1..) => State::PreActive,
+            _ => rekeyed.unwrap_or(replaced.state),
+        };
+        let mut attributes = replaced.attributes.clone();
+        attributes.retain(|attribute| match attribute {
+            Attribute::ActivationDate(_) => offset.is_none(),
+            Attribute::InitialDate(_)
+            | Attribute::Link(_)
+            | Attribute::PublicKeyLink(_)
+            | Attribute::PrivateKeyLink(_)
+            | Attribute::ReplacementObjectLink(_)
+            | Attribute::ReplacedObjectLink(_) => false,
+            _ => true,
+        });
+        if let Some(offset) = offset {
+            attributes.push(Attribute::ActivationDate(now + i64::from(offset)));
+        }
+        replaced
+            .attributes
+            .retain(|attribute| !matches!(attribute, Attribute::Name(_)));
+        if deactivates {
+            replaced.state = State::Deactivated;
+        }
+        let new = self.store(object, attributes);
+        self.object_mut(&new)?.state = state;
+        self.link(old, LinkType::ReplacementObjectLink, &new, version);
+        self.link(&new, LinkType::ReplacedObjectLink, old, version);
+        let refused = std::mem::take(&mut self.refuses_once_rekeyed);
+        self.refuses.extend(refused);
+        Ok(new)
+    }
+
+    fn re_key(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = ReKeyRequest::decode(fields, version).map_err(invalid)?;
+        let old = self.target(request.unique_identifier)?;
+        let length = match &self.object(&old)?.object {
+            ManagedObject::SymmetricKey(_) => self.object(&old)?.object.key_bytes(),
+            _ => None,
+        }
+        .map(|key| key.len());
+        let Some(length) = length else {
+            return Err((
+                ResultReason::InvalidObjectType,
+                format!("{old} is not a symmetric key"),
+            ));
+        };
+        let key = vec![(self.created + 1).to_le_bytes()[0]; length];
+        let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length as i32 * 8);
+        let new = self.replace(
+            &old,
+            ManagedObject::SymmetricKey(key),
+            request.offset,
+            version,
+        )?;
+        let response = ReKeyResponse {
+            unique_identifier: new.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn re_key_key_pair(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = ReKeyKeyPairRequest::decode(fields, version).map_err(invalid)?;
+        let private = self.target(request.private_key_unique_identifier)?;
+        let stored = self.object(&private)?;
+        let public = stored
+            .attributes
+            .iter()
+            .find_map(|attribute| match attribute {
+                Attribute::Link(link) if link.link_type == LinkType::PublicKeyLink => {
+                    Some(link.linked_object.to_string())
+                }
+                Attribute::PublicKeyLink(id) => Some(id.to_string()),
+                _ => None,
+            });
+        let Some(public) = public else {
+            return Err((
+                ResultReason::InvalidObjectType,
+                format!("{private} is not the private key of a pair"),
+            ));
+        };
+        let key = stored.object.clone();
+        let other = self.object(&public)?.object.clone();
+        let new_private = self.replace(&private, key, request.offset, version)?;
+        let new_public = self.replace(&public, other, request.offset, version)?;
+        self.link(&new_private, LinkType::PublicKeyLink, &new_public, version);
+        self.link(&new_public, LinkType::PrivateKeyLink, &new_private, version);
+        let response = ReKeyKeyPairResponse {
+            private_key_unique_identifier: new_private.into(),
+            public_key_unique_identifier: new_public.into(),
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
@@ -548,6 +720,13 @@ impl FakeServer {
                 .filter(|attribute| refers_to(reference, attribute));
             attributes.extend(asked.cloned());
         }
+        attributes.retain(|attribute| !self.hides.iter().any(|tag| attribute.tag() == *tag));
+        for attribute in &mut attributes {
+            let tag = attribute.tag();
+            if self.garbles.iter().any(|garbled| tag == *garbled) {
+                *attribute = Attribute::Other(Ttlv::new(tag, Value::LongInteger(0)));
+            }
+        }
         let response = GetAttributesResponse {
             unique_identifier: id.clone().into(),
             attributes,
@@ -620,13 +799,18 @@ impl FakeServer {
             .collect();
         found.sort();
         let located = found.len();
-        let offset = usize::try_from(request.offset_items.unwrap_or(0)).unwrap_or(0);
+        let offset = match request.offset_items {
+            Some(offset) if !self.ignores_offset_items => usize::try_from(offset).unwrap_or(0),
+            _ => 0,
+        };
         let maximum = request
             .maximum_items
             .and_then(|maximum| usize::try_from(maximum).ok())
-            .unwrap_or(usize::MAX);
+            .unwrap_or(usize::MAX)
+            .min(self.longest_page);
         let response = LocateResponse {
-            located_items: Some(i32::try_from(located).unwrap_or(i32::MAX)),
+            located_items: (!self.ignores_offset_items)
+                .then(|| i32::try_from(located).unwrap_or(i32::MAX)),
             unique_identifiers: found
                 .into_iter()
                 .skip(offset)
@@ -867,8 +1051,14 @@ impl FakeServer {
 
     /// Keeps a new object, as the one the ID Placeholder stands for: its
     /// identifier.
-    fn store(&mut self, object: ManagedObject, attributes: Vec<Attribute>) -> String {
+    fn store(&mut self, object: ManagedObject, mut attributes: Vec<Attribute>) -> String {
         self.created += 1;
+        if !attributes
+            .iter()
+            .any(|attribute| matches!(attribute, Attribute::InitialDate(_)))
+        {
+            attributes.push(Attribute::InitialDate(today()));
+        }
         let id = format!("fake-{}", self.created);
         let stored = Stored {
             number: self.created,
@@ -927,6 +1117,8 @@ impl FakeServer {
                 Operation::SetAttribute,
                 Operation::ModifyAttribute,
                 Operation::DeleteAttribute,
+                Operation::ReKey,
+                Operation::ReKeyKeyPair,
                 Operation::Encrypt,
                 Operation::Decrypt,
                 Operation::DiscoverVersions,
@@ -1054,6 +1246,13 @@ fn refers_to(reference: &AttributeReference, attribute: &Attribute) -> bool {
         }
         (AttributeReference::Vendor { .. }, _) => false,
     }
+}
+
+/// The time of this machine: the *Initial Date* of an object just made.
+fn today() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64)
 }
 
 fn not_found(id: &str) -> Failure {

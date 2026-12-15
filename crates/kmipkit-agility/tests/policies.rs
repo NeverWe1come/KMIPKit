@@ -486,6 +486,51 @@ fn a_recipe_its_own_rules_refuse_makes_the_policy_invalid() {
 }
 
 #[test]
+fn a_recipe_says_how_often_its_key_is_rotated() {
+    let recipe = |object_type: &str, every: &str| {
+        Policy::from_yaml(&format!(
+            "format: 1\nname: p\nrecipes:\n  k:\n    object_type: {object_type}\n    {every}\n"
+        ))
+    };
+    let seconds = |every: &str| {
+        let policy = recipe("Symmetric Key", every).unwrap();
+        policy.recipes()[0].rotate_every().map(|e| e.as_secs())
+    };
+    assert_eq!(seconds("attributes: {}"), None);
+    assert_eq!(seconds("rotate_every: 90 days"), Some(7_776_000));
+    assert_eq!(seconds("rotate_every: 1 day"), Some(86_400));
+    assert_eq!(seconds("rotate_every: 12 hours"), Some(43_200));
+    for wrong in [
+        "0 days",
+        "-1 days",
+        "+1 days",
+        "90",
+        "90days",
+        "90  days",
+        "1.5 days",
+        "90 Days",
+        "3 months",
+        "days",
+        "4294967296 days",
+        "1 day 2 hours",
+    ] {
+        let error = recipe("Symmetric Key", &format!("rotate_every: {wrong}")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "not a valid policy: line 6, column 19: recipes.k.rotate_every: {wrong:?}: a whole number, 1 or more, then one space and days or hours (90 days)"
+            )
+        );
+    }
+    let error = recipe("Symmetric Key", "rotate_every: [90 days]").unwrap_err();
+    assert!(error.to_string().contains("a text"), "{error}");
+    let error = recipe("Secret Data", "rotate_every: 90 days").unwrap_err();
+    assert!(error.to_string().contains("line 6, column 19"), "{error}");
+    assert!(error.to_string().contains("Secret Data"), "{error}");
+    assert!(recipe("Key Pair", "rotate_every: 90 days").is_ok());
+}
+
+#[test]
 fn a_policy_file_is_read_from_disk() {
     let error = Policy::from_file("/nonexistent/policy.yaml").unwrap_err();
     assert!(matches!(error, PolicyError::Io(_)));

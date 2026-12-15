@@ -8,6 +8,7 @@ use std::sync::Arc;
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute, VendorAttribute};
 use kmipkit::protocol::message::RequestMessage;
+use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::spec::Tag;
 use kmipkit::ttlv::{Ttlv, Value};
 
@@ -37,6 +38,18 @@ pub enum PolicyTag {
     Description,
     /// No mark.
     Off,
+}
+
+/// A policy an object was made under, as its mark names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MarkedPolicy {
+    /// Its name.
+    pub name: String,
+    /// Its [version](Policy::version).
+    pub version: String,
+    /// Its [serial](Policy::serial).
+    pub serial: u64,
 }
 
 /// The text of the mark: `{"policies":[{"name":…,"version":…,"serial":…}],"recipe":…}`,
@@ -111,27 +124,70 @@ pub(crate) fn is_mark(item: &Ttlv) -> bool {
     }
 }
 
-/// Whether `text` is a mark: the JSON object [`text`] writes, with its
-/// keys and nothing else. A description that only starts like one is the
+/// Whether `text` is a mark. A description that only starts like one is the
 /// program's, and rules see it.
 fn is_mark_text(text: &str) -> bool {
+    parse(text).is_some()
+}
+
+/// The policies and the recipe the mark `text` names, if it is one: the
+/// JSON object [`text`] writes, with its keys and nothing else.
+pub(crate) fn parse(text: &str) -> Option<(Vec<MarkedPolicy>, Option<String>)> {
     use serde_json::Value as Json;
     let Ok(Json::Object(mark)) = serde_json::from_str::<Json>(text) else {
-        return false;
+        return None;
     };
     let policy = |policy: &Json| {
-        policy.as_object().is_some_and(|policy| {
-            policy.len() == 3
-                && policy.get("name").is_some_and(Json::is_string)
-                && policy.get("version").is_some_and(Json::is_string)
-                && policy.get("serial").is_some_and(Json::is_u64)
+        let policy = policy.as_object().filter(|policy| policy.len() == 3)?;
+        Some(MarkedPolicy {
+            name: policy.get("name")?.as_str()?.to_string(),
+            version: policy.get("version")?.as_str()?.to_string(),
+            serial: policy.get("serial")?.as_u64()?,
         })
     };
-    mark.get("policies")
-        .and_then(Json::as_array)
-        .is_some_and(|policies| !policies.is_empty() && policies.iter().all(policy))
-        && mark.get("recipe").is_none_or(Json::is_string)
-        && mark.len() == 1 + usize::from(mark.contains_key("recipe"))
+    let policies = mark.get("policies")?.as_array()?;
+    let policies: Vec<MarkedPolicy> = policies.iter().map(policy).collect::<Option<_>>()?;
+    let recipe = match mark.get("recipe") {
+        None => None,
+        Some(recipe) => Some(recipe.as_str()?.to_string()),
+    };
+    (!policies.is_empty() && mark.len() == 1 + usize::from(recipe.is_some()))
+        .then_some((policies, recipe))
+}
+
+/// The text of the mark in `attribute`, if it is one.
+pub(crate) fn text_in(attribute: &Attribute) -> Option<&str> {
+    match attribute {
+        Attribute::ApplicationSpecificInformation(information)
+            if information.namespace == TAG_NAMESPACE =>
+        {
+            Some(information.data.as_deref().unwrap_or_default())
+        }
+        Attribute::Vendor(vendor)
+            if (
+                vendor.vendor_identification.as_str(),
+                vendor.attribute_name.as_str(),
+            ) == TAG_VENDOR =>
+        {
+            match &vendor.attribute_value {
+                Some(Value::TextString(text)) => Some(text),
+                _ => Some(""),
+            }
+        }
+        Attribute::Description(text) if is_mark_text(text) => Some(text),
+        _ => None,
+    }
+}
+
+/// What to ask *Get Attributes* for to read the mark `tag` writes.
+pub(crate) fn reference(tag: PolicyTag) -> Option<AttributeReference> {
+    match tag {
+        PolicyTag::VendorAttribute => Some(AttributeReference::Vendor {
+            vendor_identification: TAG_VENDOR.0.to_string(),
+            attribute_name: TAG_VENDOR.1.to_string(),
+        }),
+        tag => tag_of(tag).map(Into::into),
+    }
 }
 
 /// The tag of the attribute the mark of `tag` is written in.

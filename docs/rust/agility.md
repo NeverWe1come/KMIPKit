@@ -13,8 +13,9 @@ kmipkit-agility = { path = "crates/kmipkit-agility" }
 ```
 
 The crate is not on crates.io yet: it comes from the repository until its
-first release. Its feature `tokio` adds `Guard::create_key_async`, for the
-asynchronous client.
+first release. Its feature `tokio` adds `Guard::create_key_async`,
+`key_async`, `rotate_async`, `rotate_if_due_async` and `inventory_async`,
+for the asynchronous client.
 
 ## The pieces
 
@@ -24,6 +25,10 @@ asynchronous client.
 | `Guard::new(policy, mode)` | A policy applied as `mode` says: `Mode::Enforce`, `Mode::Warn` (every rule is reported, past a refusal) or `Mode::Off` (`Mode::default()`). A policy that says `deprecated: true` is not applied (`set_policy` too). A clone of a guard is the same guard. |
 | `guard.hook()` | The function to give to `ClientBuilder::request_hook`, or `Client::set_request_hook`: every request of the client goes through the policy. |
 | `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. For a key pair, the private key is named `name` and the public key `name` with `PUBLIC_SUFFIX` (`-public`) after it: names are unique on a server. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
+| `guard.key(&mut client, name)` | The identifier of the one *Active* key with that *Name*. None, or several, is `Error::Refused`, and the message says which. |
+| `guard.rotate(&mut client, recipe, name, options)` | Gives the key in use new material, and returns `Rotated` ([below](#keys-by-name-rotation-and-the-inventory)). `RotateOptions::default()`, or `.offset(seconds)` for an overlap. |
+| `guard.rotate_if_due(&mut client, recipe, name, options)` | The same if the key is older than the recipe's `rotate_every` (`recipe.rotate_every()`); `None` if it is not due. |
+| `guard.inventory(&mut client)` | Every key the client can see, against the policies in force: an `Inventory`. It only reads. |
 | `guard.key_request(recipe, name, version)` | The request `create_key` sends, with the mark: a `KeyRequest::Object` (a `CreateRequest`) or a `KeyRequest::Pair` (a `CreateKeyPairRequest`), for the KMIP `version` of the connection. To send it another way: in a batch, through a pool. Fails as `create_key` fails before sending anything. |
 | `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced (not in warn mode, nor a field filled in a request that was refused). Besides, `FindingKind::Unavailable` and `FindingKind::NotMarked` (an object not marked because the program wrote the attribute the mark goes in), with no rule. A call's `preview` and `validate` ask the guard too, so what they would send is reported. On the thread that sends the request, before it is sent: it must be quick. |
 | `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy (one, alone) or the mode for the requests sent from now on. |
@@ -385,6 +390,195 @@ fn main() -> ExitCode {
         common::retire(client, &key);
         Ok(())
     })
+}
+```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+`rotate` returns `Rotated`:
+
+| Field | What it is |
+|---|---|
+| `created` | The new key, as `create_key` gives it: `unique_identifier` and, for a pair, `public_key`. |
+| `state` | Its state, read afterwards; `None` if it could not be read. |
+| `replaced`, `replaced_state` | The same of the old key. |
+| `problems` | What went wrong once the new key was made; empty if nothing did. Log them. |
+
+An error of `rotate` before *Re-key* is sent is `Error::Refused`, or that of
+the request that read the key. `inventory` returns the `keys`, each an
+`InventoryKey`, and `complete`, `false` if the server did not give every
+page. Of each key, `made_under` is a `MadeUnder` (`InForce`, `Other`,
+`Unmarked`, `Unknown`), `today` a `RulesToday` (`Allowed`, `Refused` with the
+policy, the rule and why, `Unknown` with what was missing), `due` is `None`
+when it is not known, or when the recipe is not, and `error` says why the key
+could not be read. The names come from the server: escape them before
+printing them.
+
+```bash
+cargo run -p kmipkit-agility --example policy_rotate
+```
+
+What it prints against Cosmian KMS 5.30.0:
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Deactivated
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under InForce, allowed today, due: Some(false)
+the old key, Deactivated: made under InForce, allowed today, due: Some(false)
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_rotate.rs -->
+```rust
+//! A key asked for by its name, rotated, and the inventory: the program
+//! keeps the identifier of the key with what it encrypts, so what was
+//! encrypted before the rotation is still read. It destroys at the end only
+//! the two keys it made.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_rotate
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Enumeration, State};
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Guard, Mode, Policy, RotateOptions, RulesToday};
+
+const ORDERS: &str = "format: 1
+name: orders
+recipes:
+  orders-dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+rules:
+  - rule: aes-only
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Algorithm
+    allow: AES
+";
+
+fn main() -> ExitCode {
+    let policy = match Policy::from_yaml(ORDERS) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let guard = Guard::new(policy, Mode::Enforce);
+    common::run(|client| {
+        client.set_request_hook(guard.hook());
+        let name = common::unique_name("orders");
+        let made = guard.create_key(client, "orders-dek", &name)?;
+        let mut mine = vec![made.unique_identifier];
+        let result = example(&guard, client, &name, &mut mine);
+        for key in &mine {
+            common::retire(client, key);
+        }
+        result
+    })
+}
+
+fn example(
+    guard: &Guard,
+    client: &mut Client,
+    name: &str,
+    mine: &mut Vec<Identifier>,
+) -> Result<(), Error> {
+    // A key is made Pre-Active: the program activates it, once.
+    client.activate(&mine[0]).send()?;
+
+    // The key in use, by its name. What is kept is the identifier of the
+    // key with the data, not the name: the name will lead to another key.
+    let key = guard.key(client, name)?;
+    let order = b"order 1: 3 pens";
+    let gcm = || CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+        ..CryptographicParameters::default()
+    };
+    let encrypted = client.encrypt(&key, &order[..]).parameters(gcm()).send()?;
+
+    // Just made, it is not due: nothing happens.
+    let options = RotateOptions::default();
+    let due = guard.rotate_if_due(client, "orders-dek", name, options)?;
+    println!("rotated because it was due: {}", due.is_some());
+    mine.extend(due.map(|rotated| rotated.created.unique_identifier));
+
+    // New material now, whatever its age.
+    let rotated = guard.rotate(client, "orders-dek", name, options)?;
+    mine.push(rotated.created.unique_identifier.clone());
+    let state = |state: Option<State>| state.map_or("not known", State::name);
+    println!(
+        "rotated: the new key is {}, the old one {}",
+        state(rotated.state),
+        state(rotated.replaced_state)
+    );
+    for problem in &rotated.problems {
+        println!("problem: {problem:?}");
+    }
+    let in_use = guard.key(client, name)?;
+    println!(
+        "the name leads to the new key: {}",
+        in_use == rotated.created.unique_identifier
+    );
+
+    // With the identifier kept, what the old key encrypted is still read.
+    let data = encrypted.data.unwrap_or_default().to_vec();
+    let mut decrypt = client.decrypt(&key, data).parameters(gcm());
+    if let (Some(iv), Some(tag)) = (
+        encrypted.iv_counter_nonce,
+        encrypted.authenticated_encryption_tag,
+    ) {
+        decrypt = decrypt.iv(iv).tag(tag);
+    }
+    let read = decrypt.send()?.data.unwrap_or_default();
+    println!("the old order is read: {}", read[..] == order[..]);
+
+    // Every key this client can see; shown, only those of this example. A
+    // name comes from the server: it is printed escaped.
+    let inventory = guard.inventory(client)?;
+    println!("every page was read: {}", inventory.complete);
+    for key in &inventory.keys {
+        if !mine.contains(&key.unique_identifier) {
+            continue;
+        }
+        let today = match &key.today {
+            RulesToday::Allowed => "allowed today".to_string(),
+            RulesToday::Refused { rule, message, .. } => format!("refused by {rule}: {message}"),
+            other => format!("{other:?}"),
+        };
+        println!(
+            "{}, {}: made under {:?}, {today}, due: {:?}",
+            if key.names.is_empty() {
+                "the old key"
+            } else {
+                "the new key"
+            },
+            state(key.state),
+            key.made_under,
+            key.due
+        );
+    }
+    Ok(())
 }
 ```
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The examples of crypto-agility of the five languages (a policy, a store of
-# a folder, a central server, a check of what the KMS can do) against the KMS that verifications/cosmian/
-# start.sh started: that each package makes its keys there as the policy
+# a folder, a central server, a check of what the KMS can do; in Rust, a
+# rotation too) against the KMS that verifications/cosmian/start.sh started: that each package makes its keys there as the policy
 # says, refuses what it forbids, and follows a new version, against a real
 # server and not only the fake one of the tests. The interoperability check
 # of the packages, run every night by .github/workflows/interop.yml.
@@ -49,7 +49,7 @@ run() {
 
 # Rust.
 cargo build -q -p kmipkit-agility --examples --locked || failed+=("rust: build")
-for example in policy policy_store policy_central policy_check; do
+for example in policy policy_store policy_central policy_check policy_rotate; do
     run "rust: $example" target/debug/examples/"$example"
 done
 

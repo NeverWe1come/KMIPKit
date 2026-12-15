@@ -1,5 +1,6 @@
 //! A guard on the asynchronous client, over TLS against the fake server of
-//! the library's tests: a key made by recipe, and a refusal.
+//! the library's tests: a key made by recipe, a refusal, a rotation and an
+//! inventory.
 
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
@@ -11,7 +12,7 @@ mod servers;
 use certificates::Certificates;
 use kmipkit::spec::CryptographicAlgorithm;
 use kmipkit::{Client, ErrorKind, Version};
-use kmipkit_agility::{Guard, Mode, Policy};
+use kmipkit_agility::{Guard, Mode, Policy, RotateOptions};
 use servers::serve;
 
 const POLICY: &str = "\
@@ -66,4 +67,55 @@ async fn the_asynchronous_client_makes_keys_by_recipe_and_is_refused_the_same() 
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Refused);
     assert_eq!(server.state.lock().unwrap().stored(), 1);
+}
+
+#[tokio::test]
+async fn the_asynchronous_client_rotates_and_lists_the_same() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let recipes = POLICY.replace(
+        "object_type: Symmetric Key\n",
+        "object_type: Symmetric Key\n    rotate_every: 90 days\n",
+    );
+    let guard = Guard::new(Policy::from_yaml(&recipes).unwrap(), Mode::Enforce);
+    let mut client = Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .request_hook(guard.hook())
+        .connect_async()
+        .await
+        .unwrap();
+    // On another thread: the futures are Send.
+    tokio::spawn(async move {
+        let made = guard
+            .create_key_async(&mut client, "payments-dek", "k")
+            .await
+            .unwrap();
+        let old = made.unique_identifier.clone();
+        client.activate(&old).send().await.unwrap();
+        assert_eq!(guard.key_async(&mut client, "k").await.unwrap(), old);
+
+        let options = RotateOptions::default();
+        let rotated = guard
+            .rotate_async(&mut client, "payments-dek", "k", options)
+            .await
+            .unwrap();
+        assert_eq!(rotated.replaced, made);
+        assert_eq!(rotated.problems, Vec::<String>::new());
+        let new = rotated.created.unique_identifier;
+        assert_eq!(guard.key_async(&mut client, "k").await.unwrap(), new);
+        let again = guard
+            .rotate_if_due_async(&mut client, "payments-dek", "k", options)
+            .await
+            .unwrap();
+        assert_eq!(again, None);
+
+        let inventory = guard.inventory_async(&mut client).await.unwrap();
+        assert!(inventory.complete);
+        let found: Vec<_> = inventory.keys.iter().map(|key| &key.names[..]).collect();
+        assert_eq!(found, [&[][..], &["k".to_string()]]);
+    })
+    .await
+    .unwrap();
 }

@@ -2,6 +2,7 @@
 //! (`docs/agility/policy-format.md`).
 
 use std::path::Path;
+use std::time::Duration;
 
 use kmipkit::Version;
 use kmipkit::spec::{Enumeration, ObjectType, Operation, Tag};
@@ -44,6 +45,7 @@ pub struct Recipe {
     pub(crate) attributes: Vec<Ttlv>,
     pub(crate) private_key_attributes: Vec<Ttlv>,
     pub(crate) public_key_attributes: Vec<Ttlv>,
+    pub(crate) rotate_every: Option<Duration>,
 }
 
 /// What a recipe makes.
@@ -80,6 +82,13 @@ impl Recipe {
     /// The attributes it sets on the public key of a pair only.
     pub fn public_key_attributes(&self) -> &[Ttlv] {
         &self.public_key_attributes
+    }
+
+    /// Its `rotate_every`: how old a key may be before
+    /// [`Guard::rotate_if_due`](crate::Guard::rotate_if_due) rotates it;
+    /// `None` if it is never due.
+    pub fn rotate_every(&self) -> Option<Duration> {
+        self.rotate_every
     }
 }
 
@@ -639,6 +648,25 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
             "private_key_attributes and public_key_attributes are for a Key Pair",
         ));
     }
+    let rotate_every = match fields.text("rotate_every")? {
+        None => None,
+        Some((_, at)) if makes == Makes::Object(ObjectType::SecretData) => {
+            return Err(problem(
+                at,
+                &fields.key("rotate_every"),
+                "KMIP has no operation that rotates Secret Data: Re-key is for a Symmetric Key, Re-key Key Pair for a Key Pair",
+            ));
+        }
+        Some((text, at)) => Some(interval(&text).ok_or_else(|| {
+            problem(
+                at,
+                &fields.key("rotate_every"),
+                format!(
+                    "{text:?}: a whole number, 1 or more, then one space and days or hours (90 days)"
+                ),
+            )
+        })?),
+    };
     fields.done()?;
     Ok(Recipe {
         owner: String::new(),
@@ -647,7 +675,24 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
         attributes,
         private_key_attributes,
         public_key_attributes,
+        rotate_every,
     })
+}
+
+/// The time `text` says: `90 days`, `12 hours`, `1 day`.
+fn interval(text: &str) -> Option<Duration> {
+    let (number, unit) = text.split_once(' ')?;
+    let seconds = match unit {
+        "day" | "days" => 86_400,
+        "hour" | "hours" => 3_600,
+        _ => return None,
+    };
+    // `parse` would take a sign.
+    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let number: u32 = number.parse().ok().filter(|number| *number > 0)?;
+    Some(Duration::from_secs(u64::from(number) * seconds))
 }
 
 /// A mapping of attributes by the names of the specification.
@@ -687,7 +732,7 @@ fn read_attributes(fields: &mut Fields, key: &str) -> Result<Vec<Ttlv>, Problem>
 }
 
 /// Attributes a recipe cannot set, with why.
-const SET_BY_THE_SERVER: [(Tag, &str); 6] = [
+pub(crate) const SET_BY_THE_SERVER: [(Tag, &str); 6] = [
     (
         Tag::ObjectType,
         "the object type is the recipe's object_type",
