@@ -149,7 +149,7 @@ A program is shown even if it has nothing to say:
 | It shows | Why | Fails the command |
 |---|---|---|
 | its KMSs, each apart | The program registered them (`store.check_with(name, connect)`) and checked them | if a recipe is *no* |
-| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query* | no |
+| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query* | yes |
 | `registers no KMS to check` | The program registered none | no |
 | `does not know how to check` | An older version of the library, or another program | yes |
 | `cannot read the policy: ...` | The program's version of the library does not accept it | yes |

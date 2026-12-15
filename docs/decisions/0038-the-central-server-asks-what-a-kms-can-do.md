@@ -62,8 +62,8 @@ vendors.
 - A product whose *Query* does not say what it is (Utimaco's ESKM gives its
   vendor alone, and the PQCToday server is not recognised) is *unknown* in
   all but what its *Query* leaves out, though it was measured.
-- A KMS that cannot be reached, and a program with no connection to check,
-  are answers: the command shows them, and does not fail for them.
+- A KMS that cannot be reached fails the command: its question has no
+  answer. A program with no connection to check chose it, and does not.
 - *Rules* are not checked: they refuse requests in the program, and need
   nothing of the KMS. What a rule of `fill` adds may be refused by a KMS,
   and the check does not see it.

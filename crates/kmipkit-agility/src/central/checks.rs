@@ -56,14 +56,14 @@ pub struct CheckAnswer {
 }
 
 impl CheckAnswer {
-    /// Whether the program did not answer, or one of its KMSs cannot make
-    /// the key of a recipe. What is not known, a KMS that could not be
-    /// asked, or a program without connections to check is not trouble:
-    /// read them in the answer.
+    /// Whether the program did not answer, or one of its KMSs could not be
+    /// asked or cannot make the key of a recipe. A recipe not known, or a
+    /// program without connections to check, is not trouble: read them in
+    /// the answer.
     pub fn has_trouble(&self) -> bool {
         match &self.outcome {
             CheckOutcome::Checked(checks) => checks.iter().any(|check| {
-                check.result.as_ref().is_ok_and(|report| {
+                check.result.as_ref().map_or(true, |report| {
                     report
                         .recipes
                         .iter()
@@ -547,4 +547,24 @@ fn read_question(path: &Path) -> Result<(String, String, Duration), String> {
         )
         .map(|((policy, cn), wait)| (policy, cn, wait))
         .ok_or_else(|| "it has no policy, cn and wait".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kms_that_could_not_be_asked_is_trouble_and_no_kms_is_not() {
+        let answer = |outcome| CheckAnswer {
+            cn: "pay-01".into(),
+            connection: Some(1),
+            outcome,
+        };
+        let unreachable = KmsCheck {
+            name: "main".into(),
+            result: Err("connection refused".into()),
+        };
+        assert!(answer(CheckOutcome::Checked(vec![unreachable])).has_trouble());
+        assert!(!answer(CheckOutcome::NoConnections).has_trouble());
+    }
 }
