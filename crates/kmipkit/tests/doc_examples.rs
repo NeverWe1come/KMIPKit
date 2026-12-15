@@ -433,6 +433,29 @@ mod docs_rust_concurrency_2 {
 mod docs_rust_concurrency_3 {
     use super::given::*;
 
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let pool: kmipkit::client::Pool = todo!();
+        let ticket: kmipkit::protocol::credential::Ticket = todo!();
+        use kmipkit::client::{MaskNames, Settings};
+        use kmipkit::protocol::credential::Credential;
+
+        fn renew(pool: &kmipkit::aio::Pool, old_ticket: &Credential, new_ticket: Credential) {
+            // First the new one, so that no request goes without a ticket.
+            pool.add_credential(new_ticket);
+            pool.remove_credential(old_ticket);
+            pool.set_settings(Settings::new().mask_names(MaskNames::Number));
+            pool.set_trace(|event| eprintln!("{event}"));
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/concurrency.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_concurrency_4 {
+    use super::given::*;
+
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let pool: kmipkit::client::Pool = todo!();

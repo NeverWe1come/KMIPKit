@@ -130,7 +130,8 @@ pub struct kmip_event {
 /// client. The clients of a pool each call it, perhaps at the same time;
 /// those of an asynchronous pool call it on the thread of the pool. The
 /// function and its `user` must stay valid as long as the client or the
-/// pool they were given to.
+/// pool they were given to; `kmip_async_pool_set_trace` says when those it
+/// replaces are no longer used.
 pub type kmip_trace_function = Option<unsafe extern "C" fn(*mut c_void, *const kmip_event)>;
 
 /// Everything that can be said of a connection. Only `host` is required:
@@ -420,6 +421,57 @@ pub(crate) fn wait(milliseconds: i64) -> Option<Option<Duration>> {
     }
 }
 
+/// The *Credential* of an item of the caller, in KMIP `version`.
+pub(crate) fn credential(
+    credential: *const kmip_item,
+    version: Version,
+) -> Result<Credential, Failure> {
+    Ok(Credential::decode(item::required(credential)?, version)?)
+}
+
+/// The product a `kmip_vendor` of the caller names.
+///
+/// # Safety
+/// `vendor` is null or points to a `kmip_vendor` that starts with its size.
+pub(crate) unsafe fn vendor_given(vendor: *const kmip_vendor) -> Result<Product, Failure> {
+    if vendor.is_null() {
+        return Err(Failure::argument("vendor is required"));
+    }
+    // SAFETY: the caller's promise.
+    product(&unsafe { memory::sized(vendor) }?)
+}
+
+/// One of `KMIP_UNREADABLE_ATTRIBUTES_*`; 0 is the default.
+pub(crate) fn unreadable(number: u32) -> Result<UnreadableAttributes, Failure> {
+    match number {
+        0 | KMIP_UNREADABLE_ATTRIBUTES_FAIL => Ok(UnreadableAttributes::Fail),
+        KMIP_UNREADABLE_ATTRIBUTES_KEEP => Ok(UnreadableAttributes::Keep),
+        _ => Err(Failure::argument("not one of KMIP_UNREADABLE_ATTRIBUTES_*")),
+    }
+}
+
+/// The settings a `kmip_settings` of the caller says.
+///
+/// # Safety
+/// `settings` is null or points to a `kmip_settings` that starts with its
+/// size.
+pub(crate) unsafe fn settings_given(settings: *const kmip_settings) -> Result<Settings, Failure> {
+    // SAFETY: the caller's promise.
+    unsafe { memory::sized(settings) }?.numbers().settings()
+}
+
+/// Fills a `kmip_settings` of the caller.
+///
+/// # Safety
+/// As [`settings_given`].
+pub(crate) unsafe fn write_settings(
+    place: *mut kmip_settings,
+    settings: &Settings,
+) -> Result<(), Failure> {
+    // SAFETY: the caller's promise.
+    unsafe { memory::write_sized(place, &kmip_settings::of(settings)) }
+}
+
 fn product(vendor: &kmip_vendor) -> Result<Product, Failure> {
     // SAFETY: null or C text (kmipkit.h).
     let name = unsafe { memory::required_text(vendor.product) }?.to_lowercase();
@@ -560,7 +612,8 @@ unsafe fn retry_of(given: *const kmip_retry, field: &str) -> Result<Option<Retry
     Ok(Some(retry))
 }
 
-fn tracer(
+/// A trace function of the caller as Rust's; `None` if it is null.
+pub(crate) fn tracer(
     function: kmip_trace_function,
     user: *mut c_void,
 ) -> Option<impl Fn(&Event) + Send + Sync + 'static> {
@@ -1583,14 +1636,14 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
 
 /// Refuses a null place for a result: checked before anything is opened
 /// or sent, so that the refusal means nothing was.
-fn place_for<T>(out: *mut *mut T) -> Result<(), Failure> {
+pub(crate) fn place_for<T>(out: *mut *mut T) -> Result<(), Failure> {
     if out.is_null() {
         return Err(Failure::argument("the place for the result is required"));
     }
     Ok(())
 }
 
-fn hand_over<T>(out: *mut *mut T, value: T) -> Result<(), Failure> {
+pub(crate) fn hand_over<T>(out: *mut *mut T, value: T) -> Result<(), Failure> {
     place_for(out)?;
     // SAFETY: the caller gave a place for one pointer (kmipkit.h).
     unsafe { out.write(Box::into_raw(Box::new(value))) };
@@ -1654,7 +1707,7 @@ pub unsafe extern "C" fn kmip_client_add_credential(
     guard(error, || {
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        let credential = Credential::decode(item::required(credential)?, client.version())?;
+        let credential = self::credential(credential, client.version())?;
         client.add_credential(credential);
         Ok(())
     })
@@ -1674,7 +1727,7 @@ pub unsafe extern "C" fn kmip_client_remove_credential(
     guard(error, || {
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        let credential = Credential::decode(item::required(credential)?, client.version())?;
+        let credential = self::credential(credential, client.version())?;
         let was = client.remove_credential(&credential);
         if !removed.is_null() {
             // SAFETY: the caller gave a place for one bool.
@@ -1698,12 +1751,8 @@ pub unsafe extern "C" fn kmip_client_add_vendor(
     guard(error, || {
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        if vendor.is_null() {
-            return Err(Failure::argument("vendor is required"));
-        }
         // SAFETY: a `kmip_vendor` of the caller, which starts with its size.
-        let vendor = unsafe { memory::sized(vendor) }?;
-        client.add_vendor(product(&vendor)?);
+        client.add_vendor(unsafe { vendor_given(vendor) }?);
         Ok(())
     })
 }
@@ -1719,13 +1768,7 @@ pub unsafe extern "C" fn kmip_client_set_unreadable_attributes(
     guard(error, || {
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        client.set_unreadable_attributes(match unreadable_attributes {
-            0 | KMIP_UNREADABLE_ATTRIBUTES_FAIL => UnreadableAttributes::Fail,
-            KMIP_UNREADABLE_ATTRIBUTES_KEEP => UnreadableAttributes::Keep,
-            _ => {
-                return Err(Failure::argument("not one of KMIP_UNREADABLE_ATTRIBUTES_*"));
-            }
-        });
+        client.set_unreadable_attributes(unreadable(unreadable_attributes)?);
         Ok(())
     })
 }
@@ -1738,10 +1781,10 @@ pub unsafe extern "C" fn kmip_client_set_unreadable_attributes(
 ///
 /// Like every function that takes a client, not while another thread uses
 /// it. On a client of a pool (`kmip_pool_get`) they last until it is freed:
-/// the pool lends the connection again with its own options. A pool, and
-/// an asynchronous pool, have no settings to change once made: their
-/// threads share them; a request that needs others says so in its
-/// `kmip_call`.
+/// the pool lends the connection again with its own options. A `kmip_pool`
+/// has no settings to change once made: its threads share them; a request
+/// that needs others says so in its `kmip_call`. Those of an asynchronous
+/// pool are changed with `kmip_async_pool_set_settings`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_set_settings(
     client: *mut kmip_client,
@@ -1752,8 +1795,7 @@ pub unsafe extern "C" fn kmip_client_set_settings(
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
         // SAFETY: a structure of the caller that starts with its size.
-        let settings: kmip_settings = unsafe { memory::sized(settings) }?;
-        client.set_settings(settings.numbers().settings()?);
+        client.set_settings(unsafe { settings_given(settings) }?);
         Ok(())
     })
 }
@@ -1771,7 +1813,7 @@ pub unsafe extern "C" fn kmip_client_settings(
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
         // SAFETY: a structure of the caller that starts with its size.
-        unsafe { memory::write_sized(settings, &kmip_settings::of(&client.settings())) }
+        unsafe { write_settings(settings, &client.settings()) }
     })
 }
 

@@ -19,6 +19,16 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- An asynchronous pool can be changed while it is used, from any thread:
+  `kmip_async_pool_add_credential`, `_remove_credential`, `_add_vendor`,
+  `_set_unreadable_attributes`, `_set_settings`, `_settings` and `_set_trace`
+  ([decision 0038](../../docs/decisions/0038-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+- An asynchronous pool over a transport of the program that does not block:
+  `kmip_async_pool_over` with a `kmip_async_transport`, which gives each
+  answer with `kmip_async_reply_set` or `kmip_async_reply_fail`.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

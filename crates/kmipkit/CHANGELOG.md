@@ -14,6 +14,16 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- An asynchronous pool can be changed while it is used: `aio::Pool` has
+  `add_credential`, `remove_credential`, `add_vendor`,
+  `set_unreadable_attributes`, `set_settings`, `settings` and `set_trace`, for
+  the clients taken from then on
+  ([decision 0038](../../docs/decisions/0038-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+- `aio::Pool::over` and `aio::Pool::negotiate`: an asynchronous pool of one
+  connection over a transport of the program.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

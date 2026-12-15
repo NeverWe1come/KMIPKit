@@ -44,6 +44,7 @@ under the table says so.
 | [0034](0034-the-stack-of-the-callers-thread.md) | The stack of the caller's thread is made ready by each function of the C ABI, on Windows | Accepted |
 | [0035](0035-the-documentation-by-language-and-level.md) | The documentation: by language, then by level, with a page for each operation | Accepted |
 | [0036](0036-crypto-agility-a-package-of-its-own.md) | Crypto-agility: a package of its own, driven by policies kept outside the application | Accepted |
+| [0038](0038-the-asynchronous-pool-changes-and-takes-a-transport.md) | The asynchronous pool can be changed, and takes a transport | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -101,6 +102,8 @@ first publish of a crate is made by hand.
 every language) and to [0026](0026-branches-and-contributions.md) (the
 work on crypto-agility comes by pull request, while the rest is still
 committed to `main`).
+[0038](0038-the-asynchronous-pool-changes-and-takes-a-transport.md) adds to
+[0015](0015-async-is-a-second-client.md) and [0019](0019-the-c-abi.md).
 
 ## By question
 

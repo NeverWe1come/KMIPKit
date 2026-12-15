@@ -46,8 +46,8 @@ pub(crate) struct Core {
     /// transport, which otherwise writes as it was told when it was made.
     pub(crate) text_changed: bool,
     pub(crate) limits: Limits,
-    /// The encoding of the connection: the builder's, or what a transport
-    /// given by somebody else says ([`Transport::encoding`](crate::transport::Transport::encoding)),
+    /// The encoding of the connection: what its transport says
+    /// ([`Transport::encoding`](crate::transport::Transport::encoding)),
     /// which may be nothing.
     pub(crate) encoding: Option<Encoding>,
     /// The server's profile, if the connection was given one.
@@ -106,8 +106,7 @@ impl Core {
         self.retry = builder.retry.clone();
         self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
-        self.tracer = builder.tracer.clone();
-        self.encoding = Some(builder.encoding);
+        self.tracer = builder.tracer.take();
         self.profile = builder.profile;
     }
 
@@ -540,6 +539,17 @@ impl std::fmt::Display for Results<'_> {
         }
         Ok(())
     }
+}
+
+/// Takes out of `credentials` every one equal to `credential`. Whether
+/// there was one.
+pub(crate) fn remove_credential(
+    credentials: &mut Vec<Credential>,
+    credential: &Credential,
+) -> bool {
+    let before = credentials.len();
+    credentials.retain(|kept| kept != credential);
+    credentials.len() != before
 }
 
 /// The core of a client `builder` makes, speaking `version` (the one a pool

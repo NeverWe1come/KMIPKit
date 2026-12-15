@@ -324,6 +324,7 @@ kmip_async_pool_free(async_pool); /* waits for the answer and for `on_created` *
 | `kmip_completion` | The response structure (its `size` set by the library), the payload item of `kmip_async_send_raw`, the `kmip_detected` of `kmip_async_detect_profile`, or the error | Copy the fields; `kmip_item_clone`; the texts of the `kmip_detected` (its profiles live as long as the program); `kmip_error_clone` |
 | `kmip_batch_completion` | The results. A response read from them with `kmip_batch_get` is yours and is freed as always. | Read the responses during the call |
 | `exchange` of a `kmip_transport` | The bytes of the request, and the `kmip_reply` | `kmip_reply_set` copies the answer you give it |
+| `exchange` of a `kmip_async_transport` | The bytes of the request. The `kmip_async_reply` is not lent: it is yours to give back once | Copy the bytes; `kmip_async_reply_set` copies the answer you give it |
 | `on_put`, `on_notify`, `on_query` of a `kmip_handler` | The request of the server, and the `kmip_refusal` | Copy what is kept; an item with `kmip_item_clone` |
 
 `on_query` is the one place where the direction is reversed: what it sets
@@ -337,7 +338,8 @@ valid until the request has been answered
 |---|---|---|:---:|
 | `kmip_client` | `kmip_connect`, `kmip_client_over`, `kmip_pool_get`, `kmip_pool_try_get` | `kmip_client_free` (a client of a pool goes back to it) | yes |
 | `kmip_pool` | `kmip_pool_new` | `kmip_pool_free`, after every client it lent | yes |
-| `kmip_async_pool` | `kmip_async_pool_new` | `kmip_async_pool_free`, which waits for what is in flight | yes |
+| `kmip_async_pool` | `kmip_async_pool_new`, `kmip_async_pool_over` | `kmip_async_pool_free`, which waits for what is in flight | yes |
+| `kmip_async_reply` | The library, for each `exchange` of a `kmip_async_transport` | `kmip_async_reply_set` or `kmip_async_reply_fail`, also when the pool is gone | yes |
 | `kmip_attributes` | `kmip_attributes_new` | `kmip_attributes_free` | yes |
 | `kmip_item` | `kmip_item_structure` and the other makers, `kmip_item_clone`, `kmip_item_decode`, `kmip_item_decode_naming`, `kmip_send_raw` | `kmip_item_free`, unless it was added to a structure or a list | yes |
 | A response (`kmip_*_response`) | Any `kmip_<operation>`, `kmip_send`, `kmip_send_with`, `kmip_batch_get` | `kmip_response_free` | yes |
@@ -379,7 +381,7 @@ stay where you put them.
 | Reusing an error variable without freeing it and setting it to null | A leak, when the next call fails |
 | Giving a filled response to another call without freeing it | A leak |
 | A response declared without its `_INIT` macro | Refused (`KMIP_STATUS_INVALID_ARGUMENT`) if its `size` is 0 or too small, before anything is sent ([above](#what-a-response-owns)); with no initialiser at all, `size` and `owner` are whatever was in memory, and `kmip_response_free` on a path where the call failed reads an `owner` that was never set |
-| A `kmip_retry`, `kmip_vendor`, `kmip_transport` or `kmip_handler` from `{0}`, or from a designated initialiser without `.size` | Refused (`KMIP_STATUS_INVALID_ARGUMENT`, "start from its _INIT macro"): start from `KMIP_RETRY_INIT`, `KMIP_VENDOR_INIT`, `KMIP_TRANSPORT_INIT`, `KMIP_HANDLER_INIT` and set the fields after |
+| A `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_async_transport` or `kmip_handler` from `{0}`, or from a designated initialiser without `.size` | Refused (`KMIP_STATUS_INVALID_ARGUMENT`, "start from its _INIT macro"): start from `KMIP_RETRY_INIT`, `KMIP_VENDOR_INIT`, `KMIP_TRANSPORT_INIT`, `KMIP_ASYNC_TRANSPORT_INIT`, `KMIP_HANDLER_INIT` and set the fields after |
 | A `user` pointer to a local variable that goes out of scope before the completion function runs | Use after return |
 
 The address sanitizer of GCC and Clang reports every one of these where it

@@ -1,0 +1,298 @@
+//! What an asynchronous pool (`kmipkit::aio::Pool`) lets a program change
+//! while it is used, and the pool over a transport of the program.
+#![cfg(feature = "tokio")]
+
+mod certificates;
+mod fake;
+mod servers;
+
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use certificates::Certificates;
+use fake::Shared;
+use kmipkit::aio::{AsyncTransport, Client, Exchange, Pool};
+use kmipkit::client::{
+    CallOptions, ClientBuilder, MaskNames, Settings, TagNames, UnreadableAttributes,
+};
+use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::operations::DiscoverVersionsRequest;
+use kmipkit::spec::CryptographicUsageMask;
+use kmipkit::transport::{self, Encoding, Received};
+use kmipkit::{Error, ErrorKind, Version};
+use servers::{Server, serve};
+
+fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
+    Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+}
+
+fn user(name: &str) -> Credential {
+    Credential::UsernameAndPassword {
+        username: name.into(),
+        password: Some("hunter2".into()),
+    }
+}
+
+/// The credentials of the last request the server read.
+fn last_sent(server: &Server) -> Vec<Credential> {
+    let state = server.state.lock().unwrap();
+    state.received.last().unwrap().header.credentials.clone()
+}
+
+fn discover() -> DiscoverVersionsRequest {
+    DiscoverVersionsRequest {
+        protocol_versions: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn a_credential_changed_on_the_pool_goes_with_every_later_client() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let (ana, eva) = (user("ana"), user("eva"));
+    let pool = builder(&certificates, &server)
+        .credential(ana.clone())
+        .pool_async(2);
+    let options = CallOptions::new();
+
+    // One connection is open and idle when the pool changes.
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert_eq!(last_sent(&server), [user("ana")]);
+    pool.add_credential(eva.clone());
+    assert_eq!(pool.idle(), 1);
+    let mut first = pool.get().await.unwrap();
+    first.send(&discover()).await.unwrap();
+    assert_eq!(last_sent(&server), [ana.clone(), eva.clone()]);
+
+    // A client already lent keeps what it had; a new connection does not.
+    assert!(pool.remove_credential(&ana));
+    assert!(!pool.remove_credential(&ana));
+    let preview = pool.preview_request(&discover(), &options).unwrap();
+    assert!(preview.contains("eva") && !preview.contains("ana"));
+    let mut second = pool.get().await.unwrap();
+    second.send(&discover()).await.unwrap();
+    assert_eq!(last_sent(&server), [user("eva")]);
+    first.send(&discover()).await.unwrap();
+    assert_eq!(last_sent(&server), [ana.clone(), eva.clone()]);
+
+    // What is changed on a client ends with it.
+    second.add_credential(ana);
+    drop((first, second));
+    let clone = pool.clone();
+    let lent = (clone.get().await.unwrap(), clone.get().await.unwrap());
+    for mut client in [lent.0, lent.1] {
+        client.send(&discover()).await.unwrap();
+        assert_eq!(last_sent(&server), [user("eva")]);
+    }
+    assert_eq!(server.connections.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn the_settings_of_the_pool_reach_open_and_new_connections() {
+    let certificates = Certificates::new();
+    let pool = Client::builder("localhost")
+        .port(servers::serve_echo(&certificates))
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .encoding(Encoding::Json)
+        .pool_async(2);
+    // What the echo server received for a request with a mask.
+    async fn written(client: &mut Client) -> String {
+        let sent = client
+            .create_aes_key(256)
+            .usage(CryptographicUsageMask::ENCRYPT)
+            .send()
+            .await;
+        match sent {
+            Err(Error::Server { message, .. }) => message.unwrap(),
+            other => panic!("{other:?}"),
+        }
+    }
+    let mut open = pool.get().await.unwrap();
+    let by_default = written(&mut open).await;
+    drop(open);
+
+    pool.set_settings(Settings::new().mask_names(MaskNames::Number));
+    pool.set_unreadable_attributes(UnreadableAttributes::Keep);
+    // What is not said stays as it was.
+    assert_eq!(
+        pool.settings(),
+        Settings::new()
+            .mask_names(MaskNames::Number)
+            .unreadable_attributes(UnreadableAttributes::Keep)
+    );
+    let mut open = pool.get().await.unwrap();
+    let mut new = pool.get().await.unwrap();
+    assert_eq!(open.settings(), pool.settings());
+    let changed = written(&mut open).await;
+    assert_ne!(changed, by_default);
+    assert_eq!(written(&mut new).await, changed);
+
+    // One client's own, until it goes back.
+    open.set_settings(Settings::new().tag_names(TagNames::Hexadecimal));
+    assert_ne!(written(&mut open).await, changed);
+    drop((open, new));
+    let (mut a, mut b) = (pool.get().await.unwrap(), pool.get().await.unwrap());
+    assert_eq!(written(&mut a).await, changed);
+    assert_eq!(written(&mut b).await, changed);
+}
+
+#[tokio::test]
+async fn the_trace_of_the_pool_is_replaced_and_the_old_one_dropped() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let (old, new) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let counted = |count: &Arc<AtomicUsize>| {
+        let count = Arc::clone(count);
+        move |_: &kmipkit::client::Event| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }
+    };
+    let pool = builder(&certificates, &server)
+        .trace(counted(&old))
+        .pool_async(2);
+    drop((pool.get().await.unwrap(), pool.get().await.unwrap()));
+
+    let mut lent = pool.get().await.unwrap();
+    pool.set_trace(counted(&new));
+    lent.send(&discover()).await.unwrap();
+    assert_eq!(
+        (old.load(Ordering::SeqCst), new.load(Ordering::SeqCst)),
+        (2, 0)
+    );
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert_eq!(
+        (old.load(Ordering::SeqCst), new.load(Ordering::SeqCst)),
+        (2, 2)
+    );
+    // With its last client back, nothing of the pool has the old function.
+    assert_eq!(Arc::strong_count(&old), 2);
+    drop(lent);
+    assert_eq!(Arc::strong_count(&old), 1);
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert_eq!(
+        (old.load(Ordering::SeqCst), new.load(Ordering::SeqCst)),
+        (2, 4)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tasks_change_the_pool_while_others_use_it() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let pool = builder(&certificates, &server).pool_async(2);
+    let mut tasks = Vec::new();
+    for task in 0..8 {
+        let pool = pool.clone();
+        tasks.push(tokio::spawn(async move {
+            let mine = user(&format!("task {task}"));
+            for _ in 0..10 {
+                pool.add_credential(mine.clone());
+                pool.set_settings(Settings::new().mask_names(MaskNames::Number));
+                pool.set_trace(|_| {});
+                let mut client = pool.get().await.unwrap();
+                client.send(&discover()).await.unwrap();
+                assert!(pool.remove_credential(&mine));
+            }
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert_eq!(last_sent(&server), []);
+    assert_eq!(
+        pool.settings(),
+        Settings::new().mask_names(MaskNames::Number)
+    );
+}
+
+/// Carries messages to a fake server in memory, until it is told to fail.
+struct InMemory {
+    server: Shared,
+    fails: Arc<Mutex<bool>>,
+    dropped: Arc<AtomicUsize>,
+}
+
+impl AsyncTransport for InMemory {
+    fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            if *self.fails.lock().unwrap() {
+                return Err(transport::Error::Io(io::Error::other("the tunnel is down")));
+            }
+            let ttlv = self.server.0.lock().unwrap().handle(request);
+            Ok(Received { ttlv, text: None })
+        })
+    }
+}
+
+impl Drop for InMemory {
+    fn drop(&mut self) {
+        self.dropped.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn a_pool_over_a_transport_shares_it_and_cannot_open_it_again() {
+    let server = Shared::new(&[Version::V2_0]);
+    let (fails, dropped) = (Arc::new(Mutex::new(false)), Arc::new(AtomicUsize::new(0)));
+    let in_memory = || InMemory {
+        server: server.clone(),
+        fails: Arc::clone(&fails),
+        dropped: Arc::clone(&dropped),
+    };
+    let pool = Pool::negotiate(in_memory()).await.unwrap();
+    assert_eq!((pool.size(), pool.idle()), (1, 1));
+    assert_eq!(pool.get().await.unwrap().version(), Version::V2_0);
+
+    pool.add_credential(user("ana"));
+    let mut tasks = Vec::new();
+    for _ in 0..5 {
+        let pool = pool.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut client = pool.get().await.unwrap();
+            client.send(&discover()).await.unwrap();
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    let sent = server.0.lock().unwrap().received.last().unwrap().clone();
+    assert_eq!(sent.header.credentials, [user("ana")]);
+
+    *fails.lock().unwrap() = true;
+    let failed = pool.get().await.unwrap().send(&discover()).await;
+    assert!(
+        failed
+            .unwrap_err()
+            .to_string()
+            .contains("the tunnel is down")
+    );
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    *fails.lock().unwrap() = false;
+    let before = server.0.lock().unwrap().received.len();
+    for _ in 0..2 {
+        let failed = pool.get().await.unwrap().send(&discover()).await;
+        assert_eq!(failed.unwrap_err().kind(), ErrorKind::Connection);
+    }
+    assert_eq!(server.0.lock().unwrap().received.len(), before);
+    drop(pool);
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
+
+    // With the version named, the server is not asked.
+    let pool = Pool::over(in_memory(), Version::V2_1);
+    assert_eq!(server.0.lock().unwrap().received.len(), before);
+    assert_eq!(pool.get().await.unwrap().version(), Version::V2_1);
+    drop(pool);
+    assert_eq!(dropped.load(Ordering::SeqCst), 2);
+
+    *fails.lock().unwrap() = true;
+    Pool::negotiate(in_memory()).await.unwrap_err();
+    assert_eq!(dropped.load(Ordering::SeqCst), 3);
+}

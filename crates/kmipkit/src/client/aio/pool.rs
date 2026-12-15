@@ -9,9 +9,13 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use super::Client;
 use crate::Version;
 use crate::client::core::{self as client_core, Core};
-use crate::client::{CallOptions, ClientBuilder, Error};
+use crate::client::trace::Tracer;
+use crate::client::{CallOptions, ClientBuilder, Error, Event, Settings, UnreadableAttributes};
 use crate::logging::{self, Ids, log_line_of};
+use crate::protocol::credential::Credential;
 use crate::protocol::operations::Operation;
+use crate::transport::aio::AsyncTransport;
+use crate::vendors::Product;
 
 /// Up to a number of asynchronous connections to one server, opened when
 /// they are first needed and shared between tasks: what
@@ -47,6 +51,14 @@ use crate::protocol::operations::Operation;
 /// agreed with the server by the first connection, and the others speak it
 /// without asking. A connection that fails, or whose call was cancelled, is
 /// not thrown away: its client opens another when it is next used.
+///
+/// What the pool says of its connections can be changed while it is used,
+/// from any task: credentials, vendors, settings and the trace
+/// ([`add_credential`](Pool::add_credential),
+/// [`set_settings`](Pool::set_settings), ...). A change holds for every
+/// client taken after it ([`get`](Pool::get)), over a connection already
+/// open or a new one, in every clone of the pool. A client already lent
+/// keeps what it had until it goes back.
 #[derive(Clone)]
 pub struct Pool {
     shared: Arc<Shared>,
@@ -55,7 +67,6 @@ pub struct Pool {
 struct Shared {
     /// The number of the pool, for the logs.
     id: u64,
-    builder: ClientBuilder,
     size: usize,
     /// One permit for each client that may be in use at once.
     permits: Arc<Semaphore>,
@@ -63,6 +74,12 @@ struct Shared {
 }
 
 struct State {
+    /// What the pool says of its connections now: every client is given it
+    /// when it is lent.
+    builder: ClientBuilder,
+    /// Whether how JSON and XML are written was changed after the pool was
+    /// made: the transports opened before were told otherwise.
+    text_changed: bool,
     /// The clients nobody is using.
     idle: Vec<Client>,
     /// The version the first connection agreed on.
@@ -88,8 +105,10 @@ impl Drop for Shared {
 
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
-        // The state is a list and a version: it is consistent even if a
-        // task panicked while holding it. It is never held across an await.
+        // The state is consistent even if a task panicked while holding it.
+        // It is never held across an await, nor while a function of the
+        // program runs (its trace, or what dropping the trace runs): that
+        // function may use the pool.
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -110,15 +129,54 @@ impl Pool {
             builder.host,
             builder.port
         );
+        Pool::made(id, builder, size, None)
+    }
+
+    /// A pool of one connection, `transport`, that speaks KMIP `version`
+    /// without asking the server whether it supports it: for a program that
+    /// carries the messages itself and wants to share the connection
+    /// between tasks.
+    ///
+    /// The pool cannot open the transport again: after a failure that
+    /// leaves the connection in an unknown state, or a call whose future was
+    /// dropped before it ended, every later call fails, as with
+    /// [`aio::Client::over`](Client::over).
+    pub fn over(transport: impl AsyncTransport + 'static, version: Version) -> Pool {
+        Pool::of(Client::over(transport, version))
+    }
+
+    /// [`Pool::over`], speaking the newest KMIP version the server and this
+    /// library share: what [`aio::Client::negotiate`](Client::negotiate)
+    /// does.
+    pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Pool, Error> {
+        Ok(Pool::of(Client::negotiate(transport).await?))
+    }
+
+    /// The pool of one client over a transport.
+    fn of(client: Client) -> Pool {
+        let id = logging::next_id();
+        log_line_of!(
+            info,
+            logging::POOL,
+            Ids::conn(client.core.calls.conn()),
+            "pool={id} made: one asynchronous connection, over a transport of the program"
+        );
+        // Its builder never opens anything: the only client there may be
+        // exists already. It holds what is sent with the requests.
+        Pool::made(id, Client::builder(""), 1, Some(client))
+    }
+
+    fn made(id: u64, builder: ClientBuilder, size: usize, open: Option<Client>) -> Pool {
         Pool {
             shared: Arc::new(Shared {
                 id,
-                builder,
                 size,
                 permits: Arc::new(Semaphore::new(size)),
                 state: Mutex::new(State {
-                    idle: Vec::new(),
-                    version: None,
+                    builder,
+                    text_changed: false,
+                    version: open.as_ref().map(Client::version),
+                    idle: open.into_iter().collect(),
                 }),
             }),
         }
@@ -134,7 +192,8 @@ impl Pool {
     /// [`Error::PoolTimeout`].
     pub async fn get(&self) -> Result<PooledClient, Error> {
         let free = Arc::clone(&self.shared.permits).acquire_owned();
-        let permit = match self.shared.builder.pool_wait {
+        let wait = self.shared.state().builder.pool_wait;
+        let permit = match wait {
             None => free.await,
             Some(wait) => match tokio::time::timeout(wait, free).await {
                 Ok(permit) => permit,
@@ -152,14 +211,14 @@ impl Pool {
             },
         }
         .expect("the pool never closes its semaphore");
-        let (idle, version) = {
-            let mut state = self.shared.state();
-            (state.idle.pop(), state.version)
-        };
-        let client = match idle {
+        let idle = self.shared.state().idle.pop();
+        let mut client = match idle {
             Some(client) => client,
             None => {
-                let builder = self.shared.builder.clone();
+                let (builder, version) = {
+                    let state = self.shared.state();
+                    (state.builder.clone(), state.version)
+                };
                 let builder = match version {
                     Some(version) => builder.version(version),
                     None => builder,
@@ -171,6 +230,14 @@ impl Pool {
                 client
             }
         };
+        // Read now, and not before the connection was opened: the pool may
+        // have been changed meanwhile.
+        let (mut builder, text_changed) = {
+            let state = self.shared.state();
+            (state.builder.clone(), state.text_changed)
+        };
+        client.core.configure(&mut builder);
+        client.core.text_changed = text_changed;
         log_line_of!(
             debug,
             logging::POOL,
@@ -193,6 +260,66 @@ impl Pool {
     /// How many connections the pool has opened and nobody is using now.
     pub fn idle(&self) -> usize {
         self.shared.state().idle.len()
+    }
+
+    /// Sends `credential` with every request of the clients taken from now
+    /// on, after those the pool has: what
+    /// [`aio::Client::add_credential`](Client::add_credential) does.
+    pub fn add_credential(&self, credential: Credential) {
+        self.shared.state().builder.credentials.push(credential);
+    }
+
+    /// Stops sending `credential` with the requests of the clients taken
+    /// from now on: every credential equal to it that was added, or given to
+    /// the builder, is removed. Returns whether there was one.
+    pub fn remove_credential(&self, credential: &Credential) -> bool {
+        client_core::remove_credential(&mut self.shared.state().builder.credentials, credential)
+    }
+
+    /// Says which product the server is, for the clients taken from now on:
+    /// see [`Client::add_vendor`](crate::Client::add_vendor).
+    pub fn add_vendor(&self, product: impl Into<Product>) {
+        let product = product.into();
+        let mut state = self.shared.state();
+        // The profile's product stays, even if this is the same vendor, as
+        // it does in a client.
+        let mut products = state.builder.all_products();
+        products.push(product);
+        state.builder.products = products;
+        state.text_changed = true;
+    }
+
+    /// What the clients taken from now on do with an attribute of a response
+    /// that cannot be read: see [`ClientBuilder::unreadable_attributes`].
+    pub fn set_unreadable_attributes(&self, unreadable: UnreadableAttributes) {
+        self.set_settings(Settings::new().unreadable_attributes(unreadable));
+    }
+
+    /// The settings of the clients taken from now on, over those the pool
+    /// had: see [`Client::set_settings`](crate::Client::set_settings).
+    pub fn set_settings(&self, settings: Settings) {
+        let mut state = self.shared.state();
+        state.text_changed |= settings.changes_text();
+        state.builder.settings = settings.or(state.builder.settings);
+    }
+
+    /// The settings a client taken now has: see
+    /// [`Client::settings`](crate::Client::settings).
+    pub fn settings(&self) -> Settings {
+        self.shared.state().builder.connection_settings()
+    }
+
+    /// Gives every exchange of the clients taken from now on to `function`,
+    /// as it happens, instead of to the one the pool had: see
+    /// [`ClientBuilder::trace`]. It is called from the tasks that make the
+    /// calls, perhaps from several at once, and must not block. The clients
+    /// already lent, and connections being opened, go on with the one they
+    /// had; it is dropped when the last of them is done.
+    pub fn set_trace(&self, function: impl Fn(&Event) + Send + Sync + 'static) {
+        let tracer = Some(Tracer::new(function));
+        let old = std::mem::replace(&mut self.shared.state().builder.tracer, tracer);
+        // Not under the lock: it may run code of the program.
+        drop(old);
     }
 
     /// Checks a request built by hand without sending it, as
@@ -228,8 +355,11 @@ impl Pool {
     /// What a client of the pool knows apart from its connection, as the
     /// pool would lend it now.
     fn core(&self) -> Core {
-        let version = self.shared.state().version;
-        client_core::of_builder(&self.shared.builder, version)
+        let (builder, version) = {
+            let state = self.shared.state();
+            (state.builder.clone(), state.version)
+        };
+        client_core::of_builder(&builder, version)
     }
 }
 
@@ -251,7 +381,8 @@ impl fmt::Debug for Pool {
 ///
 /// What is changed on it (`set_trace`, `add_credential`, `add_vendor`,
 /// `set_unreadable_attributes`, `set_settings`) lasts until then: the next
-/// to take the connection gets it as the pool's builder says.
+/// to take the connection gets it as the pool says. What is to last is
+/// changed on the [`Pool`], which has the same methods.
 ///
 /// A call on it whose future is dropped before it ends (a timeout,
 /// `select!`) costs the connection: the client closes it, and opens another
@@ -281,9 +412,10 @@ impl DerefMut for PooledClient {
 impl Drop for PooledClient {
     fn drop(&mut self) {
         if let Some(mut client) = self.client.take() {
-            // As the synchronous pool does: what its borrower changed on it
-            // does not reach the next one.
-            client.core.configure(&mut self.shared.builder.clone());
+            // The next one gets it as the pool says then (`Pool::get`). What
+            // this one sent and told is not kept until then.
+            client.core.tracer = None;
+            client.core.credentials.clear();
             self.shared.state().idle.push(client);
         }
     }

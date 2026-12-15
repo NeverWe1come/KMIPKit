@@ -88,7 +88,8 @@ ABI number: within one ABI,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
 `kmip_retry`, `kmip_vendor` (each element of a list of them too),
 `kmip_probe_options` and the
-structures of functions, `kmip_transport` and `kmip_handler`, has `size`
+structures of functions, `kmip_transport`, `kmip_async_transport` and
+`kmip_handler`, has `size`
 as its first field, set by its `_INIT` macro. The library
 reads only as many bytes as `size` says and takes the rest as zero, and
 zero always means "not given". So a field added at the end of one of

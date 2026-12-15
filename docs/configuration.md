@@ -258,7 +258,7 @@ Not everything fixed is a decision of the client's:
   library without `unsafe`.
 - **The `size` at the start of every C structure** a program gives or the
   library writes into (requests, options, `kmip_retry`, `kmip_vendor`,
-  `kmip_transport`, `kmip_handler`, responses, `kmip_buffer`): it is
+  `kmip_transport`, `kmip_async_transport`, `kmip_handler`, responses, `kmip_buffer`): it is
   how the ABI grows without breaking, not a choice. Start each from its
   `_INIT` macro ([C memory](c/memory.md)).
 

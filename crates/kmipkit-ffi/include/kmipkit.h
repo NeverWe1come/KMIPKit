@@ -41,13 +41,13 @@
  *
  *   Every structure the caller allocates starts with its size, so that the
  *   library can grow it: those the caller fills (requests, options,
- *   kmip_retry, kmip_vendor, kmip_transport, kmip_handler) and those the
- *   library fills (responses, kmip_settings, kmip_buffer). Always start
- *   from the _INIT macro, which sets it and leaves the rest at zero; each
- *   element of an array of kmip_vendor has it too. Only the values held
- *   inside another structure (kmip_bytes, kmip_id, kmip_data, the lists)
- *   have none: they are part of the layout of the structure that holds
- *   them, and do not change within one KMIP_ABI_VERSION.
+ *   kmip_retry, kmip_vendor, kmip_transport, kmip_async_transport,
+ *   kmip_handler) and those the library fills (responses, kmip_settings,
+ *   kmip_buffer). Always start from the _INIT macro, which sets it and leaves
+ *   the rest at zero; each element of an array of kmip_vendor has it too.
+ *   Only the values held inside another structure (kmip_bytes, kmip_id,
+ *   kmip_data, the lists) have none: they are part of the layout of the
+ *   structure that holds them, and do not change within one KMIP_ABI_VERSION.
  *   The library reads, and writes, only as many bytes as `size` says: a
  *   field a structure of an older header does not have is taken as zero
  *   when read, and is not written. A size that is not set (0, as {0}
@@ -277,6 +277,18 @@ typedef struct kmip_batch_results kmip_batch_results;
  * by several threads at once.
  */
 typedef struct kmip_async_pool kmip_async_pool;
+
+/**
+ * Where a `kmip_async_transport` gives the answer to one request, at any
+ * time and from any thread. The function `exchange` owns it, and gives it
+ * back exactly once, with `kmip_async_reply_set` or
+ * `kmip_async_reply_fail`, which free it: it must not be used after.
+ *
+ * It does not depend on the pool. If the call is over by then (its time
+ * ran out, the pool was freed) the answer is erased and ignored, and the
+ * reply is freed as always: a reply must be given even when it is late.
+ */
+typedef struct kmip_async_reply kmip_async_reply;
 
 /**
  * Where a function of the handler says why it refuses a request.
@@ -1849,7 +1861,8 @@ typedef struct kmip_event {
  * client. The clients of a pool each call it, perhaps at the same time;
  * those of an asynchronous pool call it on the thread of the pool. The
  * function and its `user` must stay valid as long as the client or the
- * pool they were given to.
+ * pool they were given to; `kmip_async_pool_set_trace` says when those it
+ * replaces are no longer used.
  */
 typedef void (*kmip_trace_function)(void *, const kmip_event *);
 
@@ -2735,10 +2748,10 @@ kmip_status kmip_client_set_unreadable_attributes(
  *
  * Like every function that takes a client, not while another thread uses
  * it. On a client of a pool (`kmip_pool_get`) they last until it is freed:
- * the pool lends the connection again with its own options. A pool, and
- * an asynchronous pool, have no settings to change once made: their
- * threads share them; a request that needs others says so in its
- * `kmip_call`.
+ * the pool lends the connection again with its own options. A `kmip_pool`
+ * has no settings to change once made: its threads share them; a request
+ * that needs others says so in its `kmip_call`. Those of an asynchronous
+ * pool are changed with `kmip_async_pool_set_settings`.
  */
 kmip_status kmip_client_set_settings(
     kmip_client *client,
@@ -3266,11 +3279,196 @@ size_t kmip_async_pool_size(const kmip_async_pool *pool_pointer);
 size_t kmip_async_pool_idle(const kmip_async_pool *pool_pointer);
 
 /**
+ * Sends `credential` (`kmip_client_add_credential`) with every request
+ * that takes a connection of the pool from now on.
+ *
+ * This and the functions below that change the pool hold for the open
+ * connections and for those opened later, and for what
+ * `kmip_async_request_validate` and `kmip_async_request_preview` say. A
+ * request already on a connection keeps what it had; one still waiting for
+ * a connection gets the change. They send nothing and do not wait, and can
+ * be called from any thread, a completion function included.
+ */
+kmip_status kmip_async_pool_add_credential(
+    const kmip_async_pool *pool_pointer,
+    const kmip_item *credential,
+    kmip_error **error);
+
+/**
+ * Stops sending a credential added with `kmip_async_pool_add_credential` or
+ * given in `kmip_options`, from the next request that takes a connection:
+ * every one equal to `credential` is removed. `removed`, if not null,
+ * receives whether there was one.
+ */
+kmip_status kmip_async_pool_remove_credential(
+    const kmip_async_pool *pool_pointer,
+    const kmip_item *credential,
+    bool *removed,
+    kmip_error **error);
+
+/**
+ * Tells the pool one more product the server is
+ * (`kmip_client_add_vendor`), for the requests that take a connection from
+ * now on.
+ */
+kmip_status kmip_async_pool_add_vendor(
+    const kmip_async_pool *pool_pointer,
+    const kmip_vendor *vendor,
+    kmip_error **error);
+
+/**
+ * Changes what the pool does with attributes it cannot read
+ * (`KMIP_UNREADABLE_ATTRIBUTES_*`), for the requests that take a connection
+ * from now on.
+ */
+kmip_status kmip_async_pool_set_unreadable_attributes(
+    const kmip_async_pool *pool_pointer,
+    uint32_t unreadable_attributes,
+    kmip_error **error);
+
+/**
+ * Changes the settings of the pool, for the requests that take a connection
+ * from now on: what `settings` says over what the pool had; a field that is
+ * 0 leaves that setting as it was (`kmip_client_set_settings`). A call
+ * (`kmip_call`) still comes before them.
+ */
+kmip_status kmip_async_pool_set_settings(
+    const kmip_async_pool *pool_pointer,
+    const kmip_settings *settings,
+    kmip_error **error);
+
+/**
+ * Fills `settings` (from `KMIP_SETTINGS_INIT`) with the settings of the
+ * pool as they are now (`kmip_client_settings`).
+ */
+kmip_status kmip_async_pool_settings(
+    const kmip_async_pool *pool_pointer,
+    kmip_settings *settings,
+    kmip_error **error);
+
+/**
+ * Sets the function told what the requests that take a connection from now
+ * on do, instead of the one the pool had (`kmip_options.trace`, or an
+ * earlier call of this). Null: nobody is told. It is called on the thread
+ * of the pool.
+ *
+ * This returns without waiting, so the requests sent before it returned
+ * may still call the old function. Each of them calls it for the last time
+ * before its completion function is called; a request sent after this
+ * returned never does. The old function and its `user` can therefore be
+ * freed as soon as every request sent before this returned has called its
+ * completion function: for one, once `kmip_async_pool_in_flight`, asked
+ * after this returned, has said 0. With requests always in flight, keep
+ * them until `kmip_async_pool_free` returns, which is always enough. If
+ * this fails, the pool goes on with the old function.
+ */
+kmip_status kmip_async_pool_set_trace(
+    const kmip_async_pool *pool_pointer,
+    kmip_trace_function trace,
+    void *user,
+    kmip_error **error);
+
+/**
  * Waits until every request given has been answered and its function has
  * returned, closes the connections and stops the thread. Not to be called
- * from a completion function. Null is accepted.
+ * on the thread of the pool: from a completion function, a trace function
+ * or a function of a `kmip_async_transport`. Null is accepted.
+ *
+ * A request a `kmip_async_transport` never answers fails when its time is
+ * over (120 seconds, or `kmip_call.exchange_timeout_ms`), so this does not
+ * wait for ever for it, unless the call was given no limit.
  */
 void kmip_async_pool_free(kmip_async_pool *pool);
+
+/**
+ * Gives the answer, one whole response message in TTLV, and frees `reply`.
+ * The bytes are copied before this returns. Without bytes (`data` null) the
+ * exchange fails. May be called inside `exchange` itself. Null is accepted
+ * as `reply`, and does nothing.
+ */
+void kmip_async_reply_set(kmip_async_reply *reply, const uint8_t *data, size_t len);
+
+/**
+ * Says why there is no answer, and frees `reply`. The call fails with
+ * `KMIP_STATUS_CONNECTION` and the pool closes the transport. `message` is
+ * copied, and may be null. May be called inside `exchange` itself. Null is
+ * accepted as `reply`, and does nothing.
+ */
+void kmip_async_reply_fail(kmip_async_reply *reply, const char *message);
+
+/**
+ * A way of the caller's own to carry the messages of an asynchronous pool
+ * without blocking a thread: what `kmip_transport` is for a client.
+ */
+typedef struct kmip_async_transport {
+    /**
+     * `sizeof` this structure, from its `_INIT` macro: the library reads
+     * no more of it than that, and takes the rest as not given.
+     */
+    size_t size;
+    /**
+     * Given to the functions as their first argument.
+     */
+    void *user;
+    /**
+     * Starts sending one request message (TTLV) and returns without waiting
+     * for the answer: it is called on the thread of the pool, where every
+     * request of the pool advances. The answer is given with
+     * `kmip_async_reply_set`, or the reason there is none with
+     * `kmip_async_reply_fail`: inside this function or later, from any
+     * thread, and exactly once.
+     *
+     * The bytes of the request live only until this function returns: what
+     * is needed later is copied, and erased after, as they can carry a key
+     * or a password. One request is given at a time: the next comes after
+     * the answer to this one. An exchange not answered in 120 seconds, or
+     * in the `kmip_call.exchange_timeout_ms` of the call, fails with
+     * `KMIP_STATUS_TIMEOUT`, and the pool closes the transport.
+     */
+    void (*exchange)(void *, const uint8_t *, size_t, kmip_async_reply *);
+    /**
+     * Called once, when the pool will give the transport no more requests:
+     * when an exchange fails or its time runs out (before the completion
+     * function of that request), since a late answer must not be read as
+     * the answer to the next request; when the pool is freed (before
+     * `kmip_async_pool_free` returns); or by `kmip_async_pool_over` itself
+     * when it fails after taking the transport. An answer that cannot be
+     * read keeps the transport. It is called on the thread of the pool or
+     * on the one that frees or makes it. Not called when this structure is
+     * refused (a `size` not set, no `exchange`). A reply not given yet is
+     * still to be given after it. May be null.
+     */
+    void (*close)(void *);
+} kmip_async_transport;
+
+/** A `kmip_async_transport` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_ASYNC_TRANSPORT_INIT \
+    ([] { kmip_async_transport value = kmip_async_transport(); value.size = sizeof(kmip_async_transport); return value; }())
+#else
+#define KMIP_ASYNC_TRANSPORT_INIT { .size = sizeof(kmip_async_transport) }
+#endif
+
+/**
+ * An asynchronous pool of one connection, over a transport of the caller,
+ * with its thread. `version` is the version of KMIP to speak
+ * (`KMIP_VERSION_*`), or 0 to ask the server which: then `exchange` is
+ * called before this returns, and this waits for the answer, which must
+ * not need the thread that called this.
+ *
+ * The functions of `transport` and its `user` must stay valid until its
+ * `close` was called. The requests of the pool go one after the other.
+ *
+ * The pool cannot open the transport again, and repeats nothing: once an
+ * exchange has failed and the transport is closed (its `close`), every
+ * later request fails with `KMIP_STATUS_CONNECTION` without sending
+ * anything. Make a new pool over a new transport then.
+ */
+kmip_status kmip_async_pool_over(
+    const kmip_async_transport *transport,
+    uint32_t version_number,
+    kmip_async_pool **pool,
+    kmip_error **error);
 
 /**
  * Sends the operation `operation` with its request structure without

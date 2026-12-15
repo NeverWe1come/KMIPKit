@@ -74,7 +74,7 @@ with a connection error, without sending anything. Make a new client over
 a new transport then. An answer that came back whole keeps the transport,
 even one that cannot be read: the error says what is wrong with it, and
 the next request goes over the same transport. The same holds for a transport of your own in every
-binding (C `kmip_client_over`, whose `close` is called then; Java
+binding (C `kmip_client_over` and `kmip_async_pool_over`, whose `close` is called then; Java
 `Client.over`; Python `Client.over`; Go `kmipkit.Over`).
 
 ## Connecting to a server that is not ready

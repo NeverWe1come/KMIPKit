@@ -11,7 +11,8 @@ the header, and the tests of the library keep them
 |---|---|
 | `kmip_client` | One connection, one request at a time: **one thread at a time**. It may be used by one thread and later by another; it must not be used by two at once. The library does not lock it. |
 | `kmip_pool` | Shared. Any thread may call `kmip_pool_get`, `kmip_pool_try_get`, `kmip_pool_size` and `kmip_pool_idle` at any time. A client it lends is a `kmip_client`: for one thread at a time. |
-| `kmip_async_pool` | Shared. Any thread may give it requests. |
+| `kmip_async_pool` | Shared. Any thread may give it requests, and [change it](pools.md#changing-the-pool). |
+| `kmip_async_reply` | Given back once, from any thread. |
 | `kmip_listener` | Shared: several threads may wait in `kmip_listener_accept`. |
 | `kmip_connection` | One thread at a time. |
 | `kmip_batch`, `kmip_batch_results` | One thread at a time. A batch uses its client: while one thread uses the batch, no other uses that client. |
@@ -43,23 +44,25 @@ called with is lent, and lives only during the call
 
 | Function | Given to | Called on | Must stay valid until |
 |---|---|---|---|
-| A trace (`kmip_trace_function`) | `kmip_options.trace`, `kmip_client_set_trace` | The thread that makes the request; with a pool, any of its threads, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. For a client of a pool changed with `kmip_client_set_trace`: until `kmip_client_free` returns. |
+| A trace (`kmip_trace_function`) | `kmip_options.trace`, `kmip_client_set_trace`, `kmip_async_pool_set_trace` | The thread that makes the request; with a pool, any of its threads, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. For a client of a pool changed with `kmip_client_set_trace`: until `kmip_client_free` returns. For one replaced with `kmip_async_pool_set_trace`: until every request sent before that has completed ([changing the pool](pools.md#changing-the-pool)). |
 | A completion (`kmip_completion`, `kmip_batch_completion`) | `kmip_async_send`, `kmip_async_batch_send` and the functions like them | The thread of the asynchronous pool, once per request. | It has been called, or the call that was given it failed. |
 | A transport (`kmip_transport`: `exchange`, `close`) | `kmip_client_over` | The thread that uses the client. | `close` has been called: it is the last call. |
+| An asynchronous transport (`kmip_async_transport`: `exchange`, `close`) | `kmip_async_pool_over` | The thread of the asynchronous pool; `close` also on the thread that frees or makes the pool. | `close` has been called: it is the last call. |
 | A handler (`kmip_handler`: `on_put`, `on_notify`, `on_query`, `on_message`) | `kmip_connection_serve`, `kmip_respond`, `kmip_client_serve` | The thread that is inside that function. | That function returns. The structure itself is read only during the call. |
 
 What every one of them must respect:
 
 - **Do not free the object that is calling.** A completion function must
-  not call `kmip_async_pool_free`; a trace function must not free its
-  client.
+  not call `kmip_async_pool_free`, nor may a trace function or a transport of
+  that pool; a trace function must not free its client.
 - **Do not use the client that is calling.** A trace function or a
   transport is called in the middle of a request of that client.
 - **Do not unwind through the library.** A C++ exception or a `longjmp`
   that leaves a callback crosses frames of Rust: that is undefined. Catch
   inside the callback.
-- **Return soon from a completion function.** The asynchronous pool has
-  one thread: while a completion runs, no other answer is delivered.
+- **Return soon from a completion function**, and from the `exchange` of an
+  asynchronous transport. The asynchronous pool has
+  one thread: while a function runs on it, no other answer is delivered.
   Giving the pool another request from inside a completion is allowed,
   and is how one request follows another
   ([pools](pools.md#without-waiting-the-asynchronous-pool)).
@@ -96,6 +99,7 @@ A request that is in flight cannot be cancelled, with either pool.
 | A `kmip_client` from `kmip_connect` | The connection is closed. |
 | A `kmip_client` from a pool | It goes back to the pool, with what was changed on it undone. The connection stays open. |
 | A `kmip_client` from `kmip_client_over` | The transport's `close` is called. |
+| A `kmip_async_pool` from `kmip_async_pool_over` | As any `kmip_async_pool`; the transport's `close` is called, unless it was. |
 | `kmip_pool` | Its connections are closed. **The clients it lent are freed first.** |
 | `kmip_async_pool` | It waits until every request has been answered and its function has returned, then closes the connections and stops its thread. |
 | `kmip_listener` | It stops listening. A thread inside `kmip_listener_accept` with it is interrupted (`KMIP_STATUS_LISTENER_CLOSED`), and the free waits for that call to return; no thread may start one after the free. A connection it accepted is separate, and lives on. |
