@@ -1,0 +1,195 @@
+#pragma once
+
+// What the tests of the package share, on top of the harness of the core's tests.
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <test_harness.hpp>
+
+#include <kmipkit/agility/agility.hpp>
+
+namespace kmipkit::agility::test {
+
+using kmipkit::test::TestServer;
+
+/// The fake server, one for each program of tests. The server `identity_ports[2]`, which says it
+/// is a KMS no profile is of, makes key pairs, signs, and authenticates what it encrypts;
+/// `forgets_output_port` is the same, but does not keep the output of one request for another of
+/// its message, as Cosmian KMS.
+inline TestServer& server() {
+    static TestServer started = TestServer::start();
+    return started;
+}
+
+inline std::uint16_t pairs() { return server().identity_ports.at(2); }
+
+inline std::string file(const char* name) { return (server().dir / name).string(); }
+
+/// Options for the server at `port` (0: the first), with `hook`.
+inline ClientOptions options(std::uint16_t port, RequestHook hook) {
+    ClientOptions options = server().tls_options(port);
+    options.timeout = std::chrono::seconds(10);
+    options.request_hook = std::move(hook);
+    return options;
+}
+
+/// A connection of a store to `port`, as the program "client".
+inline Connection connection(std::uint16_t port) {
+    return {
+        .host = "localhost",
+        .port = port,
+        .ca_file = file("ca.pem"),
+        .certificate_file = file("client.pem"),
+        .key_file = file("client.key"),
+    };
+}
+
+/// A new folder, removed at the end.
+class Folder {
+public:
+    Folder() {
+        static int count = 0;
+        path_ = server().dir / ("folder-" + std::to_string(++count));
+        std::filesystem::create_directories(path_);
+    }
+    Folder(const Folder&) = delete;
+    Folder& operator=(const Folder&) = delete;
+    ~Folder() noexcept {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+
+    [[nodiscard]] std::string string() const { return path_.string(); }
+    [[nodiscard]] std::string in(std::string_view name) const { return (path_ / name).string(); }
+
+private:
+    std::filesystem::path path_;
+};
+
+inline std::string read(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error("cannot read " + path.string());
+    }
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+inline void write(const std::filesystem::path& path, std::string_view text) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+    out.close();
+    if (!out) {
+        throw std::runtime_error("cannot write " + path.string());
+    }
+}
+
+/// Puts the policy `text` in `folder`, as a whole.
+inline void put(const std::filesystem::path& folder, std::string_view text) {
+    write(folder / ".payments.yaml.new", text);
+    std::filesystem::rename(folder / ".payments.yaml.new", folder / "payments.yaml");
+}
+
+/// A version of the policy payments that denies `denied`.
+inline std::string version(int serial, std::string_view denied) {
+    return "format: 1\nname: payments\nserial: " + std::to_string(serial) +
+        "\nrules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: [" +
+        std::string(denied) + "]\n";
+}
+
+/// A central server of `folder`, with the policy payments given to the program "client".
+inline CentralServer central(const std::string& folder) {
+    put(folder, version(1, "DES"));
+    write(std::filesystem::path(folder) / "clients.yaml",
+          "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+    // What changes is seen by refresh(), and not before.
+    return CentralServer::start({
+        .folder = folder,
+        .certificate_file = file("server.pem"),
+        .key_file = file("server.key"),
+        .ca_file = file("ca.pem"),
+        .address = "127.0.0.1:0",
+        .every = std::chrono::hours(1),
+    });
+}
+
+/// The error of `status` that `body` throws.
+template <typename Body>
+AgilityError fails(Status status, Body&& body) {
+    try {
+        body();
+    } catch (const AgilityError& error) {
+        if (error.status() != status) {
+            throw kmipkit::test::AssertionFailed(
+                std::string("another error: ") +
+                std::to_string(static_cast<std::uint32_t>(error.status())) + ", " + error.what());
+        }
+        return error;
+    }
+    throw kmipkit::test::AssertionFailed("no error was thrown");
+}
+
+inline bool contains(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
+}
+
+inline std::string replaced(std::string text, std::string_view from, std::string_view to) {
+    for (std::size_t at = text.find(from); at != std::string::npos;
+         at = text.find(from, at + to.size())) {
+        text.replace(at, from.size(), to);
+    }
+    return text;
+}
+
+inline spec::Operation operation_of(const Item& message) {
+    return static_cast<spec::Operation>(*message.find(Tag::Operation)->as_enumeration());
+}
+
+/// A guard and a client of it, whose hook keeps the operation of each message, and asks `before`
+/// first if there is one.
+struct Connected {
+    Connected(std::uint16_t port, const Policy& policy)
+        : guard(policy, Mode::Enforce),
+          client(Client::connect(options(port, [this, hook = guard.hook()](Item message) {
+              if (before) {
+                  if (auto verdict = before(message)) {
+                      return std::move(*verdict);
+                  }
+              }
+              sent.push_back(operation_of(message));
+              items.push_back(message.children_with(Tag::BatchItem).size());
+              return hook(std::move(message));
+          }))) {}
+
+    /// An Active key, or pair, of `recipe`: its identifier.
+    std::string make(std::string_view recipe, std::string_view name) {
+        const Created made = guard.create_key(client, recipe, name);
+        client.activate(made.unique_identifier).send();
+        if (made.public_key) {
+            client.activate(*made.public_key).send();
+        }
+        sent.clear();
+        return made.unique_identifier;
+    }
+
+    [[nodiscard]] std::ptrdiff_t count(spec::Operation operation) const {
+        return std::count(sent.begin(), sent.end(), operation);
+    }
+
+    std::vector<spec::Operation> sent{};
+    std::vector<std::size_t> items{};
+    std::function<std::optional<Verdict>(const Item&)> before{};
+    Guard guard;
+    Client client;
+};
+
+} // namespace kmipkit::agility::test

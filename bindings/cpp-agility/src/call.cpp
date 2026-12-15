@@ -1,0 +1,132 @@
+#include "detail/call.hpp"
+
+#include <utility>
+
+#include "detail/access.hpp"
+#include "detail/read.hpp"
+
+namespace kmipkit::agility::detail {
+
+namespace {
+
+/// The identifiers `next` gives of `error`, up to its null.
+std::vector<std::string> identifiers(
+    const char* (*next)(const kmip_agility_error*, std::size_t), const kmip_agility_error* error) {
+    std::vector<std::string> keys;
+    while (const char* key = next(error, keys.size())) {
+        keys.emplace_back(key);
+    }
+    return keys;
+}
+
+} // namespace
+
+void throw_error(kmip_status status, kmip_agility_error* error) {
+    const Owned<kmip_agility_error, kmip_agility_error_free> owned(error);
+    AgilityError::Fields fields{};
+    fields.status = static_cast<Status>(status);
+    if (error == nullptr) {
+        fields.message = "kmipkit-agility: status " + std::to_string(status);
+        throw AgilityError(std::move(fields));
+    }
+    fields.message = text(kmip_agility_error_message(error));
+    fields.line = kmip_agility_error_line(error);
+    fields.column = kmip_agility_error_column(error);
+    fields.key = text(kmip_agility_error_key(error));
+    if (fields.status == Status::Unfinished) {
+        fields.unfinished = Unfinished{
+            optional_text(kmip_agility_error_named(error)),
+            identifiers(kmip_agility_error_replaced, error),
+            identifiers(kmip_agility_error_waiting, error)};
+    }
+    const std::uint32_t one = kmip_agility_error_check(error, 0);
+    const std::uint32_t other = kmip_agility_error_check(error, 1);
+    if (one != 0 || other != 0) {
+        fields.checks = {
+            signature_check_of(one, kmip_agility_error_check_why(error, 0)),
+            signature_check_of(other, kmip_agility_error_check_why(error, 1))};
+    }
+    throw AgilityError(std::move(fields));
+}
+
+void fail(Status status, const std::string& message) {
+    AgilityError::Fields fields{};
+    fields.status = status;
+    fields.message = "kmipkit-agility: " + message;
+    throw AgilityError(std::move(fields));
+}
+
+std::string c_text(std::string_view value) {
+    if (value.find('\0') != std::string_view::npos) {
+        fail(Status::InvalidArgument, "a text has a zero byte");
+    }
+    return std::string(value);
+}
+
+std::uint64_t c_millis(std::chrono::milliseconds value, const char* what) {
+    if (value.count() < 0) {
+        fail(Status::InvalidArgument, std::string(what) + " is negative");
+    }
+    return static_cast<std::uint64_t>(value.count());
+}
+
+std::string owned_text(char* value) {
+    const Owned<char, kmip_agility_string_free> owned(value);
+    return text(value);
+}
+
+std::vector<std::string> owned_texts(kmip_agility_strings* strings) {
+    const Owned<kmip_agility_strings, kmip_agility_strings_free> owned(strings);
+    std::vector<std::string> texts;
+    const std::size_t count = kmip_agility_strings_count(strings);
+    for (std::size_t index = 0; index < count; ++index) {
+        texts.push_back(text(kmip_agility_strings_at(strings, index)));
+    }
+    return texts;
+}
+
+std::vector<kmip_agility_trusted_key*> c_keys(const std::vector<TrustedKey>& keys) {
+    std::vector<kmip_agility_trusted_key*> pointers;
+    for (const TrustedKey& key : keys) {
+        pointers.push_back(Access::get(key));
+    }
+    return pointers;
+}
+
+CConnection::CConnection(const Connection& connection)
+    : host_(c_text(connection.host)),
+      certificate_(c_text(connection.certificate_file)),
+      key_(c_text(connection.key_file)),
+      ca_(c_text(connection.ca_file)),
+      product_(c_text(connection.profile_product)),
+      version_(c_text(connection.profile_version)) {
+    if (certificate_.empty() || key_.empty()) {
+        fail(Status::InvalidArgument,
+             "a Connection needs certificate_file and key_file: every connection is mutual TLS");
+    }
+    value_.host = host_.c_str();
+    value_.port = connection.port;
+    value_.ca_file = c_str(ca_);
+    value_.certificate_file = certificate_.c_str();
+    value_.key_file = key_.c_str();
+    value_.version = connection.version ? static_cast<std::uint32_t>(*connection.version) : 0;
+    value_.profile_product = c_str(product_);
+    value_.profile_version = c_str(version_);
+    value_.timeout_ms = c_millis(connection.timeout, "the timeout");
+}
+
+} // namespace kmipkit::agility::detail
+
+namespace kmipkit::agility {
+
+void load_profile(std::string_view path) {
+    const std::string file = detail::c_text(path);
+    detail::call_c([&](auto error) { return kmip_agility_profile_load_file(file.c_str(), error); });
+}
+
+void load_profile_text(std::string_view text) {
+    const std::string yaml = detail::c_text(text);
+    detail::call_c([&](auto error) { return kmip_agility_profile_load_text(yaml.c_str(), error); });
+}
+
+} // namespace kmipkit::agility

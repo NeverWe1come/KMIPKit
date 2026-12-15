@@ -1,0 +1,658 @@
+# Crypto-agility in C++
+
+The package `kmipkit-agility-cpp` (`bindings/cpp-agility`, CMake target
+`kmipkit::agility_cpp`, namespace `kmipkit::agility`) brings
+[crypto-agility](../agility.md) to C++: policies kept outside the program,
+applied to every request of a client, keys made by recipe, and policies kept
+up to date from a folder, a KMS or a
+[central server](../agility/central-server.md). It is apart from the core:
+a program that does not use it neither builds nor links it.
+
+It runs on the C library of crypto-agility, `kmipkit_agility_c`
+([its guide](../c/agility.md)), next to the core's `kmipkit_c`, as
+`kmipkit::cpp` runs on `kmipkit_c`: the two libraries pass each other only
+messages, in TTLV, and what the policies say of them. It has what the C
+library has: policies, signatures, the guard, keys by recipe, keys by name
+with their rotation and the inventory, the store, and the central server with
+its commands.
+
+## Building and running
+
+From the root of the repository (Rust, a C++20 compiler, CMake 3.21 or
+later). It builds the core's binding too, and the tests and the examples:
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi -p kmipkit-test-server
+cmake -S bindings/cpp-agility -B bindings/cpp-agility/build
+cmake --build bindings/cpp-agility/build --parallel
+ctest --test-dir bindings/cpp-agility/build --output-on-failure
+cmake --install bindings/cpp-agility/build --prefix /usr/local
+```
+
+A program finds it installed, with the core's binding, which comes with it:
+
+```cmake
+find_package(kmipkit-agility-cpp CONFIG REQUIRED)
+target_link_libraries(my_program PRIVATE kmipkit::agility_cpp)
+```
+
+or with `pkg-config --cflags --libs kmipkit-agility-cpp`, or takes
+`bindings/cpp-agility` with `add_subdirectory`. One header has it all:
+
+```cpp
+#include <kmipkit/agility/agility.hpp>
+```
+
+| CMake option | Default | What it is |
+|---|---|---|
+| `KMIPKIT_AGILITY_C_INCLUDE_DIR`, `KMIPKIT_AGILITY_C_LIBRARY` | those of the repository, then those of the system | The folder of `kmipkit_agility.h`, and the library `kmipkit_agility_c` (on Windows, `kmipkit_agility_c.dll.lib`). |
+| `KMIPKIT_C_INCLUDE_DIR`, `KMIPKIT_C_LIBRARY` | the same | Those of the core ([installation](install.md)). |
+| `KMIPKIT_AGILITY_CPP_BUILD_TESTS`, `KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES` | `ON` when top-level | The tests and the examples. |
+| `KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS` | `ON` | `-Werror` or `/WX`. |
+
+When the program runs, the system must find both C libraries, as it finds the
+core's ([where](install.md#runtime-library-path)).
+
+## The pieces
+
+| Type | What it is |
+|---|---|
+| `Policy` | A policy, read and checked: `Policy::from_yaml(text)`, `from_file(path)`, `from_signed_yaml(text, keys)`; its `name()`, `version()`, `serial()`, `deprecated()` and `recipes()`. It does not change, and copies share it. |
+| `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both `from_pem`, of any algorithm. The program wipes the text of a private key (`kmipkit::secure_erase`). |
+| `Guard` | Policies applied to every request: `Guard(policy, mode)` or `store.guard(mode)`; `hook()` for the client, `create_key`, `key_request`, [`key`, `rotate`, `rotate_if_due`, `inventory`](#keys-by-name-rotation-and-the-inventory), `on_finding`, `decide`, `set_policy`, `set_mode`, `set_tag`, `policies()`. It moves and is not copied. |
+| `Mode` | `Off`, `Warn` (only report), `Enforce`. |
+| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `ApplicationSpecificInformation` (the default), `VendorAttribute`, `Description`, `Off` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
+| `Finding` | What a rule did or found: the policy, the rule, its kind (`Refused`, `Warned`, `Filled`, `Unavailable`, `NotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked), the operation, a message, and whether it was applied. |
+| `Created`, `KeyRequest` | The key `create_key` made; the request it sends, to send another way. |
+| `Rotated`, `Inventory` | What a [rotation](#keys-by-name-rotation-and-the-inventory) did, and the keys a client sees. |
+| `Source`, `Connection`, `Store`, `StoreOptions`, `Change`, `Stored` | Policies kept outside the program, kept up to date. |
+| `load_profile(path)`, `load_profile_text(text)` | A [server profile](../profiles/format.md) loaded into the agility library, for `Connection::profile_product`. Each library has its own: one loaded with the core's `Profile::load` is not seen here, so a program that needs one in both loads it in both. |
+| `CentralServer`, `CentralOptions`, `validate`, `deprecate`, `restore`, `check_with_server` | The central server and its commands. |
+| `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
+| `AgilityError` | What went wrong, a `kmipkit::Error`: its `status()` (`Status::InvalidPolicy`, `Io`, `Signature`, `Unavailable`, `Failed`, `Refused`, `Configuration`, `InvalidArgument`, `InvalidRequest`, `Internal`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is one of the core's errors. |
+
+Both namespaces have a `Connection`: a program that uses both writes
+`agility::Connection`.
+
+Each object frees what it holds when it is destroyed. `close()` of a `Guard`,
+a `Store` or a `CentralServer` does it before, and then every other method is
+an `AgilityError` of status `InvalidArgument`. Closing, or destroying, is safe
+while another thread is in a call: that call ends first as it began. A moved
+object is as a closed one.
+
+- **A guard closed or destroyed refuses**: a client that still has its
+  `hook()` sends nothing (`RefusedError`), never a request no policy looked
+  at.
+- **A guard of a store keeps the store running**, so that it keeps following
+  it, until the store is closed with `close()`; then it keeps the policies it
+  has. Destroying the `Store` only takes its listener away.
+
+What C cannot be given is refused before anything is called, with
+`InvalidArgument`: a text with a zero byte (C would cut it short there), a
+negative duration, a `Connection` without `certificate_file` and `key_file`. A
+verdict, or a kind of key request, of a later library that this package does
+not know is a refusal, never a request sent as written. A `Mode`, a
+`PolicyTag` or a kind of a later library is its number; a word of one, the
+`Other` or `Unknown` of its type.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a key by the name of its recipe, and names no
+algorithm: the policy says what it is. A request the policy forbids is
+refused before it leaves, with the core's `RefusedError`, whose message has
+the rule and the reason ([`policy.cpp`](../../bindings/cpp-agility/examples/policy.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy.cpp#guard -->
+```cpp
+const std::string path = argc > 1 ? argv[1] : "docs/agility/samples/payments.yaml";
+const auto policy = agility::Policy::from_file(path);
+const agility::Guard guard(policy, agility::Mode::Enforce);
+// The guard is the hook of the client: every request goes through it.
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto client = Client::connect(options);
+return example(client, guard);
+```
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy.cpp#example -->
+```cpp
+static int example(Client& client, const agility::Guard& guard) {
+    // 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to encrypt and decrypt. The
+    //    program names no algorithm.
+    const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
+    std::cout << "made " << key.unique_identifier << " as the recipe payments-dek says\n";
+    int outcome = 1;
+    try {
+        // 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
+        const auto made =
+            client.send(examples::symmetric_key(spec::CryptographicAlgorithm::DES, 64));
+        std::cerr << "the policy did not refuse a DES key\n";
+        examples::retire(client, made.unique_identifier.text);
+    } catch (const RefusedError& refused) {
+        std::cout << "refused, as the policy says: " << refused.what() << '\n';
+        outcome = 0;
+    }
+    examples::retire(client, key.unique_identifier);
+    return outcome;
+}
+```
+
+A recipe no policy in force has, or one of a deprecated policy, is an
+`AgilityError` of status `Refused`, before anything is sent. To send the
+request another way (in a batch, through a pool), `key_request` gives it:
+
+```cpp
+const agility::KeyRequest request =
+    guard.key_request("payments-dek", "orders", client.version());
+if (const auto* key = std::get_if<CreateRequest>(&request)) {
+    std::cout << client.send(*key).unique_identifier.text << '\n';
+}
+```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Item | What it is |
+|---|---|
+| `guard.key(client, name)` | The identifier of the *Active* key named `name`. |
+| `guard.rotate(client, recipe, name, offset)` | Gives it new material. `offset`, if given, is the seconds until the new key is *Active*. Returns a `Rotated`. |
+| `guard.rotate_if_due(client, recipe, name, offset)` | The same if the key is older than the `rotate_every` of its recipe; if not, `std::nullopt`. |
+| `guard.inventory(client, page_size)` | Every key the client sees: an `Inventory`. `page_size` is the *Maximum Items* of each *Locate*; 500 without it. |
+| `Rotated` | `created` and `replaced`, a `Created` each; `state`, `public_state`, `replaced_state` and `replaced_public_state`, read afterwards (none if one could not be read, or there is no public key); and `problems`. |
+| `RotationProblem` | The `message`, with the identifier of the key, and the `kind`: `NameNotMoved`, `NotActive`, `Dates`, `ReplacedNotActive`, `NotMarked`, `Unread` ([what to do with each](../agility.md#rotating-a-key)); `Other`, one of a later library. |
+| `Inventory`, `InventoryKey` | The `keys`, and whether they are `complete`. Of each: `unique_identifier`, `object_type`, `names`, `state`, `algorithm`, `length`, `made_under` (`InForce`, `Other`, `Unmarked`, `Unknown`), `policies` and `recipe` (those its mark names), `today`, `due` (none if it is not known) and `error`, why it could not be read. |
+| `RulesToday` | Whether the rules would allow the key today: `answer` (`Allowed`, `Refused`, `Unknown`), the `policy` and the `rule` that refuse it, and `why`. |
+| `MarkedPolicy` | The `name`, `version` and `serial` of a policy in a mark. |
+
+What fails is an `AgilityError` whose `status()` is `NotFound` (no *Active*
+key has the name; if a *Pre-Active* one has, the message has its identifier),
+`Several`, `NotAsRecipe`, `NotKnown` (the server did not say something that
+has to be known), `Expired` (the new key could not protect data) or `Refused`
+(no policy in force has the recipe); or what the request threw, as it is: the
+core's errors.
+
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
+Once the server has made the new key, a rotation does not throw for what the
+requests that follow do, whatever it is: look at `problems`. Before it, and in
+the other methods, what a request threw is thrown as it is, also what is not a
+`std::exception`. Nothing stops them midway: the client's timeouts bound each
+request.
+
+The texts of the problems and of the inventory come from the server: escape
+them before they go to a terminal, as the example does
+([`policy_rotate.cpp`](../../bindings/cpp-agility/examples/policy_rotate.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rotate.cpp#rotate -->
+```cpp
+// A key is made Pre-Active: the program activates it, once.
+mine.push_back(guard.create_key(client, "orders-dek", name).unique_identifier);
+client.activate(mine.front()).send();
+
+// The key in use, by its name. What is kept is the identifier of the key with the data, not
+// the name: the name will lead to another key.
+const std::string key = guard.key(client, name);
+const Secret order("order 1: 3 pens");
+CryptographicParameters gcm{};
+gcm.block_cipher_mode = spec::BlockCipherMode::GCM;
+gcm.cryptographic_algorithm = spec::CryptographicAlgorithm::AES;
+const auto encrypted =
+    client.encrypt(key, order.span()).cryptographic_parameters(gcm).send();
+
+// Just made, it is not due: nothing happens.
+const auto due = guard.rotate_if_due(client, "orders-dek", name);
+std::cout << "rotated because it was due: " << due.has_value() << '\n';
+if (due) {
+    mine.push_back(due->created.unique_identifier);
+}
+
+// New material now, whatever its age.
+const auto rotated = guard.rotate(client, "orders-dek", name);
+const std::string& made = rotated.created.unique_identifier;
+mine.push_back(made);
+std::cout << "rotated: the new key is " << shown(rotated.state) << ", the old one "
+          << shown(rotated.replaced_state) << '\n';
+// The new key was made all the same: whether the program can go on with it depends on the kind
+// of each problem.
+for (const auto& problem : rotated.problems) {
+    std::cout << "problem: " << to_string(problem.kind) << ": "
+              << examples::escaped(problem.message) << '\n';
+}
+std::cout << "the name leads to the new key: " << (guard.key(client, name) == made) << '\n';
+
+// With the identifier kept, what the old key encrypted is still read.
+auto decrypt = client.decrypt(key, encrypted.data.value().span());
+decrypt.cryptographic_parameters(gcm);
+if (encrypted.iv_counter_nonce) {
+    decrypt.iv(*encrypted.iv_counter_nonce);
+}
+if (encrypted.authenticated_encryption_tag) {
+    decrypt.authenticated_encryption_tag(*encrypted.authenticated_encryption_tag);
+}
+std::cout << "the old order is read: " << (decrypt.send().data == order) << '\n';
+```
+
+The inventory:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rotate.cpp#inventory -->
+```cpp
+// Every key this client can see; shown, only those of this example.
+const auto inventory = guard.inventory(client);
+std::cout << "every page was read: " << inventory.complete << '\n';
+for (const auto& found : inventory.keys) {
+    if (std::find(mine.begin(), mine.end(), found.unique_identifier) == mine.end()) {
+        continue;
+    }
+    const auto& today = found.today;
+    const std::string rules = today.answer == agility::RulesToday::Answer::Allowed
+        ? "allowed today"
+        : today.rule.value_or("") + ": " + examples::escaped(today.why.value_or(""));
+    std::cout << (found.names.empty() ? "the old key, " : "the new key, ")
+              << shown(found.state) << ": made under " << to_string(found.made_under) << ", "
+              << rules << ", due: " << shown(found.due) << '\n';
+}
+```
+
+What it prints against Cosmian KMS 5.30.0, which deactivates the key it
+replaces (the order of the last two lines is the server's):
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Deactivated
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under IN_FORCE, allowed today, due: false
+the old key, Deactivated: made under IN_FORCE, allowed today, due: false
+```
+
+These methods, like `create_key`, take a `Client`, and wait. A client lent by
+a `Pool` is one; an `AsyncPool` is not: call them on a thread of the
+program's, with a client of its own.
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.migrate(client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `Rotated`, as a rotation, or `std::nullopt` if there was nothing to do. The new key is named with `Guard::kMigratingSuffix` until it gets the name. |
+| `guard.reencrypt(client, recipe, name, data, options)` | Encrypts under the key in use what an old key encrypted: an `Encrypted`, or `std::nullopt` if that key had encrypted it already. |
+| `guard.sign_dual(client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). |
+| `guard.verify_dual(client, data, signatures, options)` | Returns if the two are what was asked for, and only then, what each is: two `SignatureCheck`. |
+| `Encrypted` | All that *Decrypt* needs: `unique_identifier` of the key, `data`, `iv_counter_nonce`, `authenticated_encryption_tag`, `authenticated_encryption_additional_data` and `cryptographic_parameters` (an `Item`). `Encrypted::of(answer, additional_data, parameters)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `recipe`, a `name`, and `cryptographic_parameters` if needed. |
+| `KeySignature` | `public_key`, `signature` and `cryptographic_parameters`. |
+| `SignatureCheck` | The `state` (`Valid`, `Invalid`, `Denied`, `Unknown`) and, of the last two, `why`. What a later library says and this package does not know is `Unknown`. |
+
+Without options each is as safe as it can be:
+
+| Option | What it is |
+|---|---|
+| `ReencryptOptions::through_the_client` | Lets the plaintext come to this program and go back. It is never given nor logged, and the memory of the C libraries and of this package is wiped, but **not every copy the core's binding makes** of a message on its way. |
+| `ReencryptOptions::cryptographic_parameters` | Those of the new data (with GCM, CCM or CTR, with *Random IV*); without them, the key's own. |
+| `VerifyOptions::one_is_enough` | Accepts one valid signature. |
+| `VerifyOptions::accept_denied` | Accepts one whose key or parameters the policies in force refuse, or when none is in force. |
+| `VerifyOptions::without_private_key` | Accepts one whose private key the server does not say. |
+
+They fail as a rotation does, and with four statuses more of `AgilityError`:
+
+| `status()` | What it is |
+|---|---|
+| `Unfinished` | Of a migration: there are keys of an earlier one it does not go on with. `unfinished()` is an `Unfinished`: the key `named`, if there is one; those `replaced`, **which have the data: do not destroy them**; and the new ones, `waiting`. The message says what to do. |
+| `PlaintextNeeded` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `WrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `NotVerified` | The signatures are not what was asked for. `checks()` is what each is; none if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
+
+A migration has three kinds of problem more: `NotAsRecipe`, `NotLinked` and
+`OtherNames` ([what to do with each](../agility.md#replacing-a-key)). With
+`NameNotMoved` it stopped before its end: call it again. If the request that
+makes the key fails without an answer, the server may have made it: the next
+call finds it and says so. After it made the key, a migration does not throw
+for what a request does. A re-encryption and a verification change nothing on
+the server, and throw it as it is.
+
+[`policy_migrate.cpp`](../../bindings/cpp-agility/examples/policy_migrate.cpp)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_migrate.cpp#migrate -->
+```cpp
+if (const auto migrated = guard.migrate(client, "archive-dek", name)) {
+    mine.push_back(migrated->created.unique_identifier);
+    // The new key was made all the same: with a problem that the name did not move, migrate
+    // again goes on with it.
+    std::cout << "migrated, with " << migrated->problems.size() << " problems\n";
+    for (const auto& problem : migrated->problems) {
+        std::cout << "problem: " << to_string(problem.kind) << ": "
+                  << examples::escaped(problem.message) << '\n';
+    }
+}
+const auto again = guard.migrate(client, "archive-dek", name);
+std::cout << "there is nothing more to migrate: " << !again.has_value() << '\n';
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_migrate.cpp#reencrypt -->
+```cpp
+// First without the plaintext leaving the server; if it cannot, this program accepts that it
+// comes and goes back.
+agility::ReencryptOptions options{.cryptographic_parameters = gcm};
+std::optional<agility::Encrypted> moved;
+try {
+    moved = guard.reencrypt(client, "archive-dek", name, kept, options);
+} catch (const agility::AgilityError& why) {
+    if (why.status() != agility::Status::PlaintextNeeded) {
+        throw;
+    }
+    std::cout << "the server needs the plaintext to come to the program\n";
+    options.through_the_client = true;
+    moved = guard.reencrypt(client, "archive-dek", name, kept, options);
+}
+if (moved) {
+    // Here a program stores all of `moved`, and only then drops `kept`.
+    DecryptRequest decrypt{};
+    decrypt.unique_identifier = Id::of(moved->unique_identifier);
+    decrypt.data = OperationData::of(moved->data);
+    decrypt.cryptographic_parameters = moved->cryptographic_parameters;
+    decrypt.iv_counter_nonce = moved->iv_counter_nonce;
+    decrypt.authenticated_encryption_tag = moved->authenticated_encryption_tag;
+    decrypt.authenticated_encryption_additional_data =
+        moved->authenticated_encryption_additional_data;
+    std::cout << "the letter is read with the new key: "
+              << (client.send(decrypt).data == letter) << '\n';
+}
+```
+
+Two signatures, and whether both are good:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_migrate.cpp#sign -->
+```cpp
+const std::vector<std::uint8_t> contract{'c', 'o', 'n', 't', 'r', 'a', 'c', 't', ' ', '1'};
+const std::array<agility::SignWith, 2> keys{
+    agility::SignWith{.recipe = "archive-rsa", .name = rsa},
+    agility::SignWith{.recipe = "archive-ed25519", .name = ed25519},
+};
+const auto signed_by_both = guard.sign_dual(client, keys, contract);
+// It returns only if both are good.
+auto checks = guard.verify_dual(client, contract, signed_by_both);
+std::cout << "the two signatures: " << shown(checks) << '\n';
+```
+
+One that is not:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_migrate.cpp#altered -->
+```cpp
+// One that is not right is enough to refuse both, by default.
+auto altered = signed_by_both;
+altered[0].signature.at(0) ^= 1;
+try {
+    guard.verify_dual(client, contract, altered);
+} catch (const agility::AgilityError& why) {
+    if (!why.checks()) {
+        throw;
+    }
+    std::cout << "with one altered, refused: " << shown(*why.checks()) << '\n';
+}
+checks = guard.verify_dual(client, contract, altered, {.one_is_enough = true});
+std::cout << "if one is enough: " << shown(checks) << '\n';
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: VALID, VALID
+with one altered, refused: INVALID, VALID
+if one is enough: INVALID, VALID
+```
+
+## Reporting what the policy found
+
+A listener sees every finding, in `Enforce` mode and in `Warn` mode, where
+nothing is refused and the program can see what would be:
+
+```cpp
+guard.on_finding([](const agility::Finding& finding) {
+    std::cerr << finding.policy << '/' << finding.rule << ": " << finding.message
+              << (finding.enforced ? "\n" : " (only reported)\n");
+});
+guard.set_mode(agility::Mode::Warn);
+```
+
+It is called on the thread that sends the request, maybe several at once:
+it must be quick, must not block, and must be safe to call from several
+threads. What it throws is ignored. `on_finding({})` stops it: once that
+returns, or once the guard is closed, it is called no more, so what it refers
+to may go then. It may use its guard (a request of its own is decided, and its
+findings told, on the same thread), and close it, but not change its own
+listener (`AgilityError` of status `InvalidArgument`).
+
+## Policies kept outside the program: the store
+
+A `Store` reads its policies from a `Source`, puts them in force in the
+guards it gives, and keeps them up to date:
+
+| Source | What it reads |
+|---|---|
+| `Source::folder(path)` | Every policy of a folder, each the file that says its `name:`. |
+| `Source::kmip(connection, names)` | The *Opaque Objects* of a KMS whose *Name* is each of `names`. |
+| `Source::central(connection)` | What a central server gives the program, by the Common Name of its certificate, and each version it pushes. |
+
+`Store(source, options)`, whose `StoreOptions` say how: `every` (a thread of
+the store's own; without it, the program calls `refresh()`), `floor`,
+`signed_by`, `reconnect_shortest` and `reconnect_longest`, `remember_serials`,
+`when_unavailable` (`KeepLast` or `Refuse`). A `Connection` is the store's
+own, apart from the program's clients: `host`, `port`, `ca_file`,
+`certificate_file` and `key_file` (required: mutual TLS), `version`,
+`profile_product` and `profile_version`, `timeout`.
+
+```cpp
+using namespace std::chrono_literals;
+const agility::Store store(
+    agility::Source::kmip(
+        {
+            .host = "kms.example.com",
+            .ca_file = "ca.pem",
+            .certificate_file = "client.pem",
+            .key_file = "client.key",
+        },
+        {"payments"}),
+    {.every = 60s, .when_unavailable = agility::StoreOptions::Unavailable::Refuse});
+client.set_request_hook(store.guard(agility::Mode::Enforce).hook());
+```
+
+A folder, changed while the program runs
+([`store.cpp`](../../bindings/cpp-agility/examples/store.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/store.cpp#store -->
+```cpp
+// 1. A store of the folder, and a guard that applies every policy in it. Without `every`, no
+//    thread of its own: the program calls refresh. The first guard reads every policy, and
+//    fails if one is invalid.
+agility::Store store(agility::Source::folder(folder));
+store.on_change(told);
+const auto guard = store.guard(agility::Mode::Enforce);
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto client = Client::connect(options);
+```
+
+<!-- cpp-example: bindings/cpp-agility/examples/store.cpp#told -->
+```cpp
+/// What the store tells: on the thread that read the policy.
+static void told(const agility::Change& change) {
+    if (change.kind == agility::Change::Kind::Applied) {
+        std::cout << "the store put a new version of " << change.policy << " in force\n";
+    } else {
+        std::cout << "the store says of " << change.policy << ": " << change.message << '\n';
+    }
+}
+```
+
+The listener of `on_change` is called on the thread that read the policy:
+the store's, the program's (`refresh`, the first `guard`), or the
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same thread), and close it, but not change
+its own listener (`InvalidArgument`). Closing the store stops its thread; its
+guards keep the policies they have.
+
+## A central server
+
+The [central server](../agility/central-server.md) serves the policies of
+its folder to the programs `clients.yaml` names, and pushes each new
+version. `CentralServer::start(options)` fails if the folder or `clients.yaml`
+cannot be published. Its `CentralOptions` are `folder`, `certificate_file`,
+`key_file` and `ca_file`, required, and `address`, `every`, `ping_every`,
+`signed_by`, `clients_file`, `state_folder`, `handshakes`,
+`handshakes_per_address`, `handshake_timeout` and `max_connections`. It has
+`address()`, `port()`, `refresh()` (the names of the policies with a new
+version) and `status()` (the JSON of its `status.json`). The functions
+`agility::validate`, `agility::deprecate` and `agility::restore` are its
+commands.
+
+A central server and a program of the same process that listens to it
+([`central.cpp`](../../bindings/cpp-agility/examples/central.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/central.cpp#server -->
+```cpp
+// 1. The central server: its certificate, the authority the programs' certificates are signed
+//    by, and its folder. Port 0 is any free port.
+const auto central = agility::CentralServer::start({
+    .folder = folder,
+    .certificate_file = examples::required("CENTRAL_CERT"),
+    .key_file = examples::required("CENTRAL_KEY"),
+    .ca_file = examples::required("KMIP_CA"),
+    .address = "127.0.0.1:0",
+});
+std::cout << "the central server listens on " << central.address() << '\n';
+
+// 2. The program: a store of the central server, which reads each policy from it and listens
+//    to what it pushes, on a connection of its own.
+const agility::Store store(agility::Source::central({
+    .host = "localhost",
+    .port = central.port(),
+    .ca_file = examples::required("KMIP_CA"),
+    .certificate_file = examples::required("KMIP_CERT"),
+    .key_file = examples::required("KMIP_KEY"),
+}));
+const auto guard = store.guard(agility::Mode::Enforce);
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto client = Client::connect(options);
+```
+
+A new version, pushed:
+
+<!-- cpp-example: bindings/cpp-agility/examples/central.cpp#push -->
+```cpp
+// 3. Whoever administers the policies writes a new version, which also refuses ChaCha20, in
+//    the server's folder. The server reads it within a second and pushes it; here it is asked
+//    to now.
+std::string next = examples::read_file(folder + "/payments.yaml");
+next = examples::replaced(next, "serial: 1", "serial: 2");
+next = examples::replaced(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+examples::write_policy(folder, next);
+std::cout << "the server pushed " << central.refresh().size() << " new version(s)\n";
+// The program takes it as it arrives; a refresh makes sure it has.
+store.refresh();
+```
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `KmsReport`. `AgilityError` with one of the core's numbers (`kind()`) if the KMS cannot be asked. |
+| `store.check_with(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
+| `central.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most; zero does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `InvalidPolicy` if the text `policy` is not valid. |
+| `agility::check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `Failed`, and why, if the policy is not valid or no server answers. |
+| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`, none for what it does not say), the `version` of KMIP, `measured` (`MeasuredOn`: the product and the version whose verification it was compared with) and `recipes`, in the policy's order. |
+| `RecipeCheck`, `Capability` | `recipe` (its name), `can` (`Yes`, `No` or `Unknown`; an answer of a later library is `Unknown`) and `why`. |
+| `CheckAnswer` | `cn`, `connection` (its number in the server's status), `outcome` and `has_trouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
+| `CheckOutcome`, `KmsCheck` | `state` (`Checked`, `NoConnections`, `Invalid`, `Unsupported`, `NotConnected`, `NoAnswer`, `Failed`; `Other`, one of a later library), `connections` (with `Checked`, a `KmsCheck` for each: its `name`, and its `report` or the `error` that says why there is none) and `why` (with `Invalid` and `Failed`). |
+
+The names, `why` and the `error` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does, with a helper
+of its own.
+The `error` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `can`
+the server does not know is `Unknown`, a state `Failed`, and a report it
+cannot read an `error` of that KMS alone.
+
+The example checks its own KMS, and then has a central server ask
+([`policy_check.cpp`](../../bindings/cpp-agility/examples/policy_check.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_check.cpp#alone -->
+```cpp
+const auto policy = agility::Policy::from_yaml(kNext);
+show("", policy.check(kms));
+```
+
+and the server:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_check.cpp#ask -->
+```cpp
+// The program says which of its KMSs may be checked: here two names for one KMS.
+store.check_with("main", kms);
+store.check_with("backup", kms);
+const auto guard = store.guard(agility::Mode::Enforce);
+
+// The server asks every program, for 30 seconds at most. Just started, the program may not
+// listen yet: asked again, for 10 seconds.
+std::vector<agility::CheckAnswer> answers;
+for (int tries = 0; tries < 100 && !checked(answers); ++tries) {
+    if (tries > 0) {
+        std::this_thread::sleep_for(100ms);
+    }
+    answers = central.check(kNext, "*", 30s);
+}
+for (const auto& answer : answers) {
+    std::cout << examples::escaped(answer.cn) << ": " << to_string(answer.outcome.state)
+              << '\n';
+    for (const auto& kms_check : answer.outcome.connections) {
+        std::cout << "  " << examples::escaped(kms_check.name) << ": ";
+        if (!kms_check.report) {
+            std::cout << "not checked: " << examples::escaped(*kms_check.error) << '\n';
+            continue;
+        }
+        const auto version = kms_check.report->version;
+        std::cout << "KMIP " << (version ? to_string(*version) : "not known") << '\n';
+        show("    ", *kms_check.report);
+    }
+}
+```
+
+## Running the examples
+
+From the root of the repository, after building as above, against any KMS
+named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
+`KMIP_CERT`, `KMIP_KEY`):
+
+```sh
+bindings/cpp-agility/build/examples/agility_example_policy docs/agility/samples/payments.yaml
+```
+
+`agility_example_central` and `agility_example_policy_check` also need
+`CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+`localhost` and its key, signed by the authority of `KMIP_CA`, and the
+server's folder as their argument.

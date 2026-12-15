@@ -127,6 +127,7 @@ The calls are in the page of each language
 [C](c/agility.md#keys-by-name-rotation-and-the-inventory),
 [Java](java/agility.md#keys-by-name-rotation-and-the-inventory),
 [C#](csharp/agility.md#keys-by-name-rotation-and-the-inventory),
+[C++](cpp/agility.md#keys-by-name-rotation-and-the-inventory),
 [Python](python/agility.md#keys-by-name-rotation-and-the-inventory),
 [Go](go/agility.md#keys-by-name-rotation-and-the-inventory)),
 and why they are so in
@@ -259,6 +260,7 @@ In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures),
 [C](c/agility.md#migration-re-encryption-and-two-signatures),
 [Java](java/agility.md#migration-re-encryption-and-two-signatures),
 [C#](csharp/agility.md#migration-re-encryption-and-two-signatures),
+[C++](cpp/agility.md#migration-re-encryption-and-two-signatures),
 [Python](python/agility.md#migration-re-encryption-and-two-signatures) and
 [Go](go/agility.md#migration-re-encryption-and-two-signatures). Why it is so:
 [decision 0040](decisions/0040-migration-and-dual-signatures.md).
@@ -586,6 +588,7 @@ How, in [Rust](rust/agility.md#whether-a-kms-can-make-the-keys),
 [C](c/agility.md#whether-a-kms-can-make-the-keys),
 [Java](java/agility.md#whether-a-kms-can-make-the-keys),
 [C#](csharp/agility.md#whether-a-kms-can-make-the-keys),
+[C++](cpp/agility.md#whether-a-kms-can-make-the-keys),
 [Python](python/agility.md#whether-a-kms-can-make-the-keys) and
 [Go](go/agility.md#whether-a-kms-can-make-the-keys). A program that
 registers no KMS answers that it has none to check.
@@ -598,6 +601,7 @@ registers no KMS answers that it has none to check.
 | C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
 | C# | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: NuGet package `KmipKit.Agility`, on the C library | [Crypto-agility in C#](csharp/agility.md) |
+| C++ | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `kmipkit-agility-cpp` (`kmipkit::agility_cpp`), on the C library | [Crypto-agility in C++](cpp/agility.md) |
 | Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
 | Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: module `github.com/garaguv/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
 

@@ -512,8 +512,11 @@ ItemPtr to_c_item(const Item& item) {
         throw_argument("an Item with nothing in it cannot be used");
     }
     const std::uint32_t tag = spec::to_raw(item.tag());
-    const auto bytes = item.as_bytes().value_or(std::span<const std::uint8_t>{});
     Arena arena;
+    // With an address, also of nothing: null is refused.
+    static constexpr std::uint8_t kNothing = 0;
+    const auto value = item.as_bytes().value_or(std::span<const std::uint8_t>{});
+    const kmip_bytes bytes{value.empty() ? &kNothing : value.data(), value.size()};
     const char* text = nullptr;
     if (const auto given = item.as_text()) {
         text = arena.c_str(*given);
@@ -528,7 +531,7 @@ ItemPtr to_c_item(const Item& item) {
         made = kmip_item_long_integer(tag, item.as_long_integer().value_or(0));
         break;
     case ItemType::BigInteger:
-        made = kmip_item_big_integer(tag, bytes.data(), bytes.size());
+        made = kmip_item_big_integer(tag, bytes.data, bytes.len);
         break;
     case ItemType::Enumeration:
         made = kmip_item_enumeration(tag, item.as_enumeration().value_or(0u));
@@ -537,7 +540,7 @@ ItemPtr to_c_item(const Item& item) {
         made = kmip_item_boolean(tag, item.as_boolean().value_or(false));
         break;
     case ItemType::TextString: made = kmip_item_text(tag, text); break;
-    case ItemType::ByteString: made = kmip_item_bytes(tag, bytes.data(), bytes.size()); break;
+    case ItemType::ByteString: made = kmip_item_bytes(tag, bytes.data, bytes.len); break;
     case ItemType::DateTime:
         made = kmip_item_date_time(tag, item.as_date_time().value_or(0));
         break;

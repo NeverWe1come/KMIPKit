@@ -49,6 +49,7 @@ registry:
 | C | library `kmipkit_agility_c` |
 | Java | `io.github.kmipkit:kmipkit-agility` |
 | C# | `KmipKit.Agility` |
+| C++ | `kmipkit-agility-cpp` |
 | Python | `kmipkit-agility` |
 | Go | its own module |
 

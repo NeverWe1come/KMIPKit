@@ -11,7 +11,8 @@
 # From the root of the repository, after building: cargo build -p
 # kmipkit-ffi -p kmipkit-agility-ffi; mvn install of bindings/java and
 # bindings/java-agility; dotnet build of
-# bindings/csharp-agility/examples; make -C bindings/go-agility; the venv of
+# bindings/csharp-agility/examples; cmake of bindings/cpp-agility into
+# bindings/cpp-agility/build; make -C bindings/go-agility; the venv of
 # bindings/python-agility with both packages (its README). The central
 # server's certificate is the KMS's, for localhost, signed by the same
 # authority as the client's.
@@ -84,6 +85,15 @@ run "csharp: CentralExample" "${csharp[@]}" CentralExample "$(central csharp)"
 run "csharp: PolicyCheckExample" "${csharp[@]}" PolicyCheckExample "$(central csharp-check)"
 run "csharp: PolicyRotateExample" "${csharp[@]}" PolicyRotateExample
 run "csharp: PolicyMigrateExample" "${csharp[@]}" PolicyMigrateExample
+
+# C++.
+cpp=bindings/cpp-agility/build/examples
+run "c++: policy" "$cpp/agility_example_policy"
+run "c++: store" "$cpp/agility_example_store"
+run "c++: central" "$cpp/agility_example_central" "$(central cpp)"
+run "c++: policy_check" "$cpp/agility_example_policy_check" "$(central cpp-check)"
+run "c++: policy_rotate" "$cpp/agility_example_policy_rotate"
+run "c++: policy_migrate" "$cpp/agility_example_policy_migrate"
 
 # Python.
 python=bindings/python-agility/.venv/bin/python

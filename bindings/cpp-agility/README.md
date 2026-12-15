@@ -1,0 +1,52 @@
+# kmipkit-agility for C++
+
+[Crypto-agility](../../docs/agility.md) in C++: policies kept outside the
+program, applied to every request a client sends, keys made as their
+recipes say, rotated, migrated and listed, and policies kept up to date from
+a folder, a KMS or a
+[central server](../../docs/agility/central-server.md). CMake package and
+pkg-config name `kmipkit-agility-cpp`, target `kmipkit::agility_cpp`,
+namespace `kmipkit::agility`.
+
+It is a package of its own, next to the core's binding
+([`bindings/cpp`](../cpp/README.md)), which a program that does not use
+crypto-agility does not need. It runs on the C library of crypto-agility,
+`kmipkit_agility_c` ([`crates/kmipkit-agility-ffi`](../../crates/kmipkit-agility-ffi/README.md)),
+as the core's binding runs on `kmipkit_c`.
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi -p kmipkit-test-server
+cmake -S bindings/cpp-agility -B bindings/cpp-agility/build
+cmake --build bindings/cpp-agility/build --parallel
+ctest --test-dir bindings/cpp-agility/build --output-on-failure
+```
+
+```cpp
+#include <kmipkit/agility/agility.hpp>
+
+const agility::Guard enforced(
+    agility::Policy::from_file("payments.yaml"), agility::Mode::Enforce);
+client.set_request_hook(enforced.hook());
+const auto key = enforced.create_key(client, "payments-dek", "orders");
+```
+
+The guide: [Crypto-agility in C++](../../docs/cpp/agility.md). The examples:
+[`examples/policy.cpp`](examples/policy.cpp) (a policy, keys by recipe),
+[`examples/store.cpp`](examples/store.cpp) (a store of a folder, changed while
+the program runs), [`examples/central.cpp`](examples/central.cpp) (a central
+server, and a program that listens to it),
+[`examples/policy_check.cpp`](examples/policy_check.cpp) (whether the KMSs can
+make the keys of a policy),
+[`examples/policy_rotate.cpp`](examples/policy_rotate.cpp) (a key by its name,
+its rotation and the inventory) and
+[`examples/policy_migrate.cpp`](examples/policy_migrate.cpp) (a key of another
+length, its data encrypted again, and two signatures). The tests run the
+package and the examples against the fake server of the core's tests, and
+check that the guide shows what the package has. Changes:
+[CHANGELOG.md](CHANGELOG.md).
+
+Not released yet: it comes from the repository.
+
+## Licence
+
+Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).

@@ -48,4 +48,5 @@ verifications/csharp/**/obj/
 
 # CMake build directories (C++ binding and verification battery).
 bindings/cpp/build/
+bindings/cpp-agility/build/
 verifications/cpp/build/
