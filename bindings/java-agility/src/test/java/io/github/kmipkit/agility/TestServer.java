@@ -103,8 +103,9 @@ final class TestServer {
         AgilityTest.write(folder, AgilityTest.version(1, "DES"));
         Files.writeString(folder.resolve("clients.yaml"),
             "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+        // What changes is seen by refresh(), and not before.
         return CentralServer.builder(folder, file("server.pem"), file("server.key"), file("ca.pem"))
-            .address("127.0.0.1:0").start();
+            .address("127.0.0.1:0").every(Duration.ofHours(1)).start();
     }
 
     /** Options for the TLS server, with the client's certificate. */

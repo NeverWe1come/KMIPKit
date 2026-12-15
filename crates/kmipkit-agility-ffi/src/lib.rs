@@ -959,26 +959,22 @@ fn tell_finding(
     user: *mut c_void,
     finding: &Finding,
 ) {
-    {
-        {
-            let (policy, rule, message) = (
-                text(finding.policy.as_str()),
-                text(finding.rule.as_str()),
-                text(finding.message.as_str()),
-            );
-            let lent = kmip_agility_finding {
-                size: std::mem::size_of::<kmip_agility_finding>(),
-                policy: policy.as_ptr(),
-                rule: rule.as_ptr(),
-                kind: kind_number(finding.kind),
-                operation: finding.operation.map_or(0, Enumeration::value),
-                message: message.as_ptr(),
-                enforced: finding.enforced,
-            };
-            // SAFETY: the caller's function, with its own pointer.
-            unsafe { listener(user, &lent) };
-        }
-    }
+    let (policy, rule, message) = (
+        text(finding.policy.as_str()),
+        text(finding.rule.as_str()),
+        text(finding.message.as_str()),
+    );
+    let lent = kmip_agility_finding {
+        size: std::mem::size_of::<kmip_agility_finding>(),
+        policy: policy.as_ptr(),
+        rule: rule.as_ptr(),
+        kind: kind_number(finding.kind),
+        operation: finding.operation.map_or(0, Enumeration::value),
+        message: message.as_ptr(),
+        enforced: finding.enforced,
+    };
+    // SAFETY: the caller's function, with its own pointer.
+    unsafe { listener(user, &lent) };
 }
 
 // ---- decisions ----
