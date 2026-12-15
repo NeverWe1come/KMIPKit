@@ -184,18 +184,18 @@ type Client struct {
 // garbage collector if Close is forgotten.
 type clientHeld struct {
 	client    *C.kmip_client
-	trace     cgo.Handle
+	handles   optionHandles
 	transport cgo.Handle
 	pool      *poolHeld
 }
 
 func (h *clientHeld) free() {
 	// A client lent by a pool goes back to it, which sets on the
-	// connection what the pool's options say (its Options.Trace among
-	// them) before lending it again: the handle of a trace SetTrace gave
-	// can go.
+	// connection what the pool's options say (its Options.Trace and
+	// Options.RequestHook among them) before lending it again: the handles
+	// SetTrace and SetRequestHook gave can go.
 	C.kmip_client_free(h.client)
-	deleteHandle(h.trace)
+	h.handles.delete()
 	// The transport's handle is deleted by its close function, which the
 	// library calls once: in kmip_client_free, or earlier, when an
 	// exchange fails.
@@ -216,18 +216,18 @@ func newClient(held *clientHeld) *Client {
 func Connect(options *Options) (*Client, error) {
 	a := newArena()
 	defer a.free()
-	c, trace := a.options(options)
+	c, handles := a.options(options)
 	if a.err != nil {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, a.err
 	}
 	var client *C.kmip_client
 	var failure *C.kmip_error
 	if status := C.kmip_connect(c, &client, &failure); status != C.KMIP_STATUS_OK {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, newError(status, failure)
 	}
-	return newClient(&clientHeld{client: client, trace: trace}), nil
+	return newClient(&clientHeld{client: client, handles: handles}), nil
 }
 
 // Transport is a way of the caller's own to carry messages: a tunnel, a test
@@ -282,6 +282,44 @@ func (c *Client) Close() error {
 
 // Version is the version of KMIP the client speaks.
 func (c *Client) Version() Version { return c.version }
+
+// TLSDetails is what TLS agreed on for a connection: the version, the cipher
+// suite and the key exchange group (Client.TLSDetails). A program checks
+// with it that a server accepted what was asked of it, such as a
+// post-quantum group (Options.Groups).
+type TLSDetails struct {
+	// Version is the version, as OpenSSL names it: "TLSv1.3", "TLSv1.2".
+	Version string
+	// CipherSuite is the cipher suite, by its OpenSSL name
+	// ("TLS_AES_256_GCM_SHA384").
+	CipherSuite string
+	// Group is the key exchange group, by its name in the IANA registry of
+	// TLS Supported Groups ("X25519MLKEM768", "x25519", "secp256r1"), the
+	// name Options.Groups takes; a group without a name there is its number
+	// ("0x11ee"). "" when the key exchange used no group (TLS 1.2 with RSA
+	// key transport or finite-field Diffie-Hellman).
+	Group string
+}
+
+// TLSDetails is what TLS agreed on for the connection the client has open.
+// Over HTTPS, that of the last connection opened. false when no connection
+// is open (after a failure, until the next request opens another) or the
+// client is closed.
+func (c *Client) TLSDetails() (TLSDetails, bool) {
+	var details TLSDetails
+	err := c.with(func(client *C.kmip_client) error {
+		detail := func(which C.uint32_t) string {
+			return takeText(C.kmip_client_copy_tls_detail(client, which))
+		}
+		details = TLSDetails{
+			Version:     detail(C.KMIP_TLS_DETAIL_VERSION),
+			CipherSuite: detail(C.KMIP_TLS_DETAIL_CIPHER_SUITE),
+			Group:       detail(C.KMIP_TLS_DETAIL_GROUP),
+		}
+		return nil
+	})
+	return details, err == nil && details.Version != ""
+}
 
 // with runs f with the C client, one goroutine at a time.
 func (c *Client) with(f func(client *C.kmip_client) error) error {
@@ -579,8 +617,30 @@ func (c *Client) SetTrace(trace func(Event)) error {
 			deleteHandle(handle)
 			return newError(status, failure)
 		}
-		deleteHandle(c.held.trace)
-		c.held.trace = handle
+		deleteHandle(c.held.handles.trace)
+		c.held.handles.trace = handle
+		return nil
+	})
+}
+
+// SetRequestHook sets the function asked about every request message from
+// now on (Options.RequestHook); nil stops asking, and every request is then
+// sent as the program wrote it. On a client lent by a pool it lasts until
+// the client is given back: the pool lends the connection again with its
+// own Options.RequestHook.
+func (c *Client) SetRequestHook(hook RequestHook) error {
+	return c.with(func(client *C.kmip_client) error {
+		var handle cgo.Handle
+		if hook != nil {
+			handle = cgo.NewHandle(hook)
+		}
+		var failure *C.kmip_error
+		if status := C.kmipkit_go_set_request_hook(client, C.uintptr_t(handle), &failure); status != C.KMIP_STATUS_OK {
+			deleteHandle(handle)
+			return newError(status, failure)
+		}
+		deleteHandle(c.held.handles.hook)
+		c.held.handles.hook = handle
 		return nil
 	})
 }

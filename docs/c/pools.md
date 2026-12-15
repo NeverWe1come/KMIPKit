@@ -245,6 +245,7 @@ What the options said can be changed while the pool is used:
 | `kmip_async_pool_set_unreadable_attributes` | What is done with attributes the library cannot read. |
 | `kmip_async_pool_set_settings` | How messages are written and read, as one `kmip_settings`; a field that is 0 stays as it was. `kmip_async_pool_settings` reads them back. |
 | `kmip_async_pool_set_trace` | The function told what the requests do; null removes it. |
+| `kmip_async_pool_set_request_hook` | The function asked about every request before it leaves ([checking requests](request-hook.md)); null removes it. A pool [over a transport](#a-transport-of-your-own), which has no options, is given its hook here. |
 
 Each takes what the function of the same name for a client takes
 ([changing a connected client](connecting.md#changing-a-connected-client)).
@@ -260,6 +261,11 @@ Each takes what the function of the same name for a client takes
   called. After the last of those completions, the old function and its
   `user` can be freed. `kmip_async_pool_in_flight` saying 0 once, after the
   change, is enough to know; so is `kmip_async_pool_free` having returned.
+- **The old request hook** is free at the same moment as an old trace, and
+  not before the `kmip_async_request_validate` and
+  `kmip_async_request_preview` in progress have returned, which call it too.
+  Until then it judges the requests that were already on a connection: no
+  request is sent unjudged because of the change.
 
 ```c
 static kmip_status renew(const kmip_async_pool *pool, const kmip_item *old_ticket,

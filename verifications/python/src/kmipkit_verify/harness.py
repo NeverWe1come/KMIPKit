@@ -175,6 +175,8 @@ class Reach:
     address: str | None = None
     # No credential in the requests, even if --username gives one.
     no_credential: bool = False
+    # The TLS key exchange groups to offer, in OpenSSL's syntax; None: as the run.
+    groups: str | None = None
 
 
 def transport_connect(
@@ -206,6 +208,7 @@ def transport_connect(
             settings.server_name = settings.host
         settings.host = reach.address
     settings.cipher_list = option("cipher-list")
+    settings.groups = reach.groups
     settings.insecure_skip_verification = option("insecure") is not None
     if option("timeout") is not None:
         settings.timeout_ms = 1000 * _number_option("timeout", 30, 86400, "a number of seconds")

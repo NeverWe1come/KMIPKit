@@ -332,7 +332,7 @@ fn the_examples_of_the_guide_compile() {
         let text = fs::read_to_string(&document).unwrap();
         let mut source = String::from(
             "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
-             #include \"kmipkit.h\"\n\n",
+             #include \"kmipkit.h\"\n#include \"kmipkit_agility.h\"\n\n",
         );
         let mut any = false;
         for block in blocks(&text) {
@@ -388,6 +388,9 @@ fn the_examples_of_the_guide_compile() {
             ])
             .arg("-I")
             .arg(crate_dir.join("include"))
+            // The pages of kmipkit-agility's C library (docs/c/agility.md).
+            .arg("-I")
+            .arg(crate_dir.join("../kmipkit-agility-ffi/include"))
             .arg(&path)
             .output()
             .unwrap();
@@ -1071,8 +1074,8 @@ fn the_programs_run_and_print_what_the_guide_shows() {
         assert_eq!(ground.stored(), 0, "{name} left objects behind");
         printed
     };
-    let programs =
-        ["quickstart", "batch", "profiles", "listener"].map(|name| (name, printed(name)));
+    let programs = ["quickstart", "batch", "reencrypt", "profiles", "listener"]
+        .map(|name| (name, printed(name)));
     let count = keep_blocks(
         "c-output",
         "text",
@@ -1085,7 +1088,7 @@ fn the_programs_run_and_print_what_the_guide_shows() {
         },
         &|said, real| without_numbers(said) == without_numbers(real),
     );
-    assert!(count >= 4, "the guide shows what the examples print");
+    assert!(count >= 5, "the guide shows what the examples print");
 }
 
 #[test]

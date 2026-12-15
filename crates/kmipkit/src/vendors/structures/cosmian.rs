@@ -43,7 +43,7 @@ use super::Tag;
 /// The standard way, one attribute per field
 /// (`.attribute(Attribute::CertificateSubjectCn(...))`), is what KMIP says
 /// and what other servers read; Cosmian KMS 5.30.0 refuses it
-/// ([`docs/interop.md`](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/interop.md#cosmian-kms-5300)).
+/// ([`docs/interop.md`](https://github.com/garaguv/KMIPKit/blob/main/docs/interop.md#cosmian-kms-5300)).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CertificateAttributes {
     /// *Certificate Subject CN*: the common name.

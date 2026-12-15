@@ -105,6 +105,7 @@ it*: the library cannot know, so it does not assume it.
 | `TlsConfig::minimum_version(TlsVersion::...)` | TLS 1.2 | The oldest TLS accepted. KMIP allows none older, so none is offered. | Only TLS 1.3 is allowed. |
 | `TlsConfig::maximum_version(TlsVersion::...)` | The newest OpenSSL has | The newest TLS offered. | To see whether a server accepts TLS 1.2. |
 | `TlsConfig::cipher_list` / `cipher_suites` | OpenSSL's | The TLS 1.2 cipher suites and the TLS 1.3 ones. | A policy names the suites allowed. |
+| `TlsConfig::groups` | OpenSSL's | The key exchange groups to offer, such as the hybrid post-quantum `X25519MLKEM768`; `client.tls_details()` says which one was agreed on. | A policy requires a post-quantum key exchange. |
 | `TlsConfig::ca_file`, `server_name`, `insecure_skip_verification` | the system's authorities; the host; verify | How the server's certificate is verified. | See [the first table](#server-address-and-client-identity). |
 
 How a version is agreed and what differs between them is in
@@ -154,6 +155,7 @@ would go on with the wrong key; a server that follows KMIP never trips it
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `.trace(function)` | nothing | Who is told about every exchange, reconnection and retry ([diagnostics.md](diagnostics.md#tracing-every-exchange)). | Finding out why something fails, or logging every exchange. |
+| `.request_hook(function)` | nothing: every request is sent as the program wrote it | A function asked about every request before it leaves: send it, refuse it (kind `Refused`, nothing sent), or send it with fields added ([request-hook.md](request-hook.md)). Every client of a pool made with it asks it; `set_request_hook` and `clear_request_hook` change it on a client or an asynchronous pool. | One rule for every request of the program in one place: an algorithm not allowed, a field every new key must have. |
 | `.keep_unread_answer(bytes)` | 0: nothing is kept | How many bytes of an answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) are kept in the error, for `Error::unread_answer` ([diagnostics.md](diagnostics.md#an-answer-that-cannot-be-read)). At most `UnreadAnswer::MAX`, 1 MiB; a longer answer is kept truncated, and says so. Also per call and per batch, before the connection; in `Settings`. No profile sets it. | Diagnosing a server whose answers are not read, and only then: the answer can hold secrets. |
 
 `keep_unread_answer` is off by default because what it keeps is the
@@ -203,11 +205,12 @@ authorities.
 The settings of a listener (`ListenerConfig`), for a program that receives
 what a server sends, are in
 [Answering the server](rust/server-requests.md#what-the-listener-accepts).
-Three of them are decisions with a default like those above:
+Four of them are decisions with a default like those above:
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `ListenerConfig::accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`); C `accept_timeout_ms` 0, Java `acceptTimeout` null, Python `accept_timeout_ms` 0, Go `AcceptTimeout` 0 | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable: a loop that serves accepts again. `None` (a negative value in C, Python and Go, a negative duration in Java) waits for as long as it takes. | The thread that accepts must do something else between connections more often, or a server connects rarely and the timeouts are noise. To stop a listener, close it instead: that does not wait for the timeout. |
+| `ListenerConfig::handshake_timeout(Some(d))` / `None` | the listener's `timeout` (30 seconds); C `handshake_timeout_ms`, Java `handshakeTimeout`, Python `handshake_timeout_ms`, Go `HandshakeTimeout` (0 or unset: the timeout) | How long the whole TLS handshake with a server may take, however its bytes are spread. | Others can reach the port: shorter, so that nobody holds a connection by sending a byte now and then. |
 | `ListenerConfig::key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the listener's encrypted PEM key. | As for the client. |
 | `ListenerConfig::naming(Naming)` | the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood ([profiles.md](profiles.md)). `Settings::naming` makes one from a client's settings. | The server reads only some forms, as for the client. |
 
@@ -237,6 +240,33 @@ Go has no such setting: it is compiled against the header, and a program
 started with a library of another ABI stops at once
 ([Go troubleshooting](go/troubleshooting.md#the-library-has-another-abi));
 the remedy is to build it against the library's headers.
+
+## Crypto-agility (a package of its own)
+
+The settings of [`kmipkit-agility`](agility.md), for a program that
+installs it; without it, nothing here exists. The Rust names, as in
+[the Rust page](rust/agility.md).
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| `Guard::new(policy, mode)`, `store.guard(mode)` | none: the mode is asked for (`Mode::default()` is `Off`) | Whether the policies refuse and fill in (`Enforce`), only report (`Warn`), or do nothing (`Off`). | Trying a policy before enforcing it: `Warn`. |
+| `guard.set_tag(tag)` | `PolicyTag::ApplicationSpecificInformation` | Where the guard writes, in each object made under its policies, which policies and versions they were ([the mark](agility.md#which-policies-each-object-was-made-under)): *Application Specific Information*, a *Vendor Attribute*, the *Description*, or nowhere (`Off`). | The server refuses the attribute. |
+| `RotateOptions::offset(seconds)`, given to `rotate` and `rotate_if_due`; `offset` in the other languages | none: the new key is *Active* at once | How long after a rotation the new key becomes *Active* ([an overlap](agility.md#rotating-a-key)). | Programs need time to learn of the new key, on a server that leaves the old one *Active*. |
+| `InventoryOptions::page_size(keys)`, given to `inventory`; the page size in the other languages | 500 | How many keys each *Locate* of the inventory asks for. | The server is slow with long answers, or has a limit on their size. |
+| `ReencryptOptions::through_the_client(allowed)`, given to `reencrypt`; an option of the same name in the other languages, as those that follow | `false`: the plaintext does not leave the server | Whether the plaintext may come to the program and go back ([why](agility.md#re-encrypting-what-the-old-key-encrypted)). | The server cannot re-encrypt without it, as Cosmian KMS 5.30.0, and the program may see the data. |
+| `ReencryptOptions::parameters(parameters)`, given to `reencrypt` | none: the key's own | The *Cryptographic Parameters* of the new data. | The key has none, or the mode needs *Random IV*. |
+| `VerifyOptions::one_is_enough(enough)`, given to `verify_dual` | `false`: both signatures | Whether one valid signature is enough ([two signatures](agility.md#two-signatures)). | The verifier does not know one of the algorithms yet. |
+| `VerifyOptions::accept_denied(accept)` | `false` | Whether a signature counts although the policies refuse its key or its parameters, or none is in force. | Verifying what was signed before the policy changed. |
+| `VerifyOptions::without_private_key(without)` | `false` | Whether a signature counts although the server does not say the private key. | The public keys were imported alone, and the program knows by other means that the private ones are safe. |
+| `StoreBuilder::every(interval)` | none: no thread; the program calls `refresh` | How often the store reads its source again. | Policies should come into force by themselves. |
+| `StoreBuilder::floor(policy)` | none | Rules no policy from outside can lower. | Something must never be allowed, whatever a server says. |
+| `StoreBuilder::signed_by(key)` | none: no signature asked for | Which keys a policy must be signed with. | The source of the policies is not fully trusted. |
+| `StoreBuilder::remember_serials(path)` | none: no file is written | Where the highest serial of each signed policy is kept, so that a restart takes no older version. | With signatures, on a program that restarts. |
+| `StoreBuilder::when_unavailable(when)` | `KeepLast` | What the guards do when the source cannot be read: keep the last valid policies, or refuse every request. | A program must not run on policies it cannot check. |
+| `StoreBuilder::reconnect_between(shortest, longest)` | 1 second to 5 minutes | The waits before a lost connection to a central server is opened again. | Many programs share one central server. |
+
+The settings of the central server, the program `kmipkit-agility-server`,
+are on [its page](agility/central-server.md#running-it).
 
 ## What is not a setting
 

@@ -44,8 +44,9 @@ import java.util.function.Function;
  * waits for every answer. It can be used by several threads at once.
  *
  * <p>What the options said can be changed while it is used
- * ({@link #addCredential}, {@link #setSettings}, {@link #setTrace}...), and
- * {@link #over} makes one over a transport of the caller.
+ * ({@link #addCredential}, {@link #setSettings}, {@link #setTrace},
+ * {@link #setRequestHook}...), and {@link #over} makes one over a transport of
+ * the caller.
  */
 @SuppressWarnings("restricted")
 public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoCloseable {
@@ -60,34 +61,42 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     /** Set, under the write lock, when the pool starts closing. */
     private boolean closing;
 
-    /** The trace it has, which the cleaner releases: it must not refer to the pool. */
-    private final Holder holder;
+    /** The functions it has, which the cleaner releases: it must not refer to the pool. */
+    private final Functions functions;
 
-    private static final class Holder {
-        private volatile Traced trace;
+    private static final class Functions {
+        private volatile Registered trace;
+        private volatile Registered hook;
 
-        Holder(Traced trace) {
+        Functions(Registered trace, Registered hook) {
             this.trace = trace;
+            this.hook = hook;
+        }
+
+        void release() {
+            trace.release();
+            hook.release();
         }
     }
 
     /**
-     * A trace given to a pool, registered until nothing refers to this.
+     * A trace or a request hook given to a pool, registered until nothing
+     * refers to this.
      *
-     * <p>A request may call the trace the pool had when it was sent, and those
+     * <p>A request may call the one the pool had when it was sent, and those
      * given since, until its completion is called. So each refers to the one
      * that replaced it, and the completion of a request to the first
-     * ({@link #pending}): a trace that was replaced goes with the last request
-     * that could call it, and no list of them grows.
+     * ({@link #pending}): a function that was replaced goes with the last
+     * request that could call it, and no list of them grows.
      */
-    private static final class Traced {
+    private static final class Registered {
         private final MemorySegment user;
         private final Cleaner.Cleanable registration;
         @SuppressWarnings("unused")
-        private Traced next;
+        private Registered next;
 
-        Traced(Consumer<Event> trace) {
-            MemorySegment registered = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        Registered(Object function) {
+            MemorySegment registered = function == null ? MemorySegment.NULL : Upcalls.register(function);
             this.user = registered;
             this.registration = Handle.CLEANER.register(this, () -> Upcalls.unregister(registered));
         }
@@ -97,24 +106,25 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
         }
     }
 
-    private AsyncPool(MemorySegment pointer, Traced trace, Executor executor) {
+    private AsyncPool(MemorySegment pointer, Functions given, Executor executor) {
         this.executor = executor;
-        Holder held = new Holder(trace);
-        this.holder = held;
+        this.functions = given;
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_async_pool_free(freed);
-            held.trace.release();
+            given.release();
         }, null);
     }
 
     /** Registers what the library calls with the answer to a request about to be sent. */
     private MemorySegment pending(Upcalls.Completion completion) {
-        Traced trace = holder.trace;
+        Registered trace = functions.trace;
+        Registered hook = functions.hook;
         return Upcalls.register((Upcalls.Completion) (status, response, error) -> {
             try {
                 completion.complete(status, response, error);
             } finally {
                 Reference.reachabilityFence(trace);
+                Reference.reachabilityFence(hook);
             }
         });
     }
@@ -148,15 +158,15 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      */
     public static AsyncPool open(ClientOptions options, int size, Executor executor) {
         Objects.requireNonNull(executor, "executor");
-        Traced trace = new Traced(options.trace());
+        Functions given = new Functions(new Registered(options.trace()), new Registered(options.requestHook()));
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            KmipException.check(
-                Native.kmip_async_pool_new(options.write(marshal, trace.user), size, out, error), error);
-            return new AsyncPool(out.get(ADDRESS, 0), trace, executor);
+            KmipException.check(Native.kmip_async_pool_new(
+                options.write(marshal, given.trace.user, given.hook.user), size, out, error), error);
+            return new AsyncPool(out.get(ADDRESS, 0), given, executor);
         } catch (Throwable failure) {
-            trace.release();
+            given.release();
             throw failure;
         }
     }
@@ -209,7 +219,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_async_pool_over(structure, version == null ? 0 : version.number(), out, error);
             KmipException.check(status, error);
-            return new AsyncPool(out.get(ADDRESS, 0), new Traced(null), executor);
+            return new AsyncPool(out.get(ADDRESS, 0), new Functions(new Registered(null), new Registered(null)), executor);
         } catch (Throwable failure) {
             Upcalls.unregister(user);
             throw failure;
@@ -217,6 +227,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     }
 
     private <T> T shared(Function<MemorySegment, T> body) {
+        // Validating and previewing call it, here.
+        Registered hook = functions.hook;
         lock.readLock().lock();
         try {
             if (closing) {
@@ -225,6 +237,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             return body.apply(handle.get("asynchronous pool"));
         } finally {
             lock.readLock().unlock();
+            Reference.reachabilityFence(hook);
         }
     }
 
@@ -690,18 +703,57 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * @param trace the function, or null for none
      */
     public void setTrace(Consumer<Event> trace) {
-        Traced traced = new Traced(trace);
-        try {
-            synchronized (holder) {
-                change((pool, marshal, error) -> Native.kmip_async_pool_set_trace(pool,
-                    trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, traced.user, error));
-                // The old one refers to the new before the pool does: a request
-                // sent meanwhile has one or the other, and keeps both.
-                holder.trace.next = traced;
-                holder.trace = traced;
+        Registered given = new Registered(trace);
+        replace(given, (pool, marshal, error) -> {
+            int status = Native.kmip_async_pool_set_trace(pool,
+                trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, given.user, error);
+            if (status == 0) {
+                functions.trace.next = given;
+                functions.trace = given;
             }
+            return status;
+        });
+    }
+
+    /**
+     * Sets the function asked about every request message from now on
+     * ({@link ClientOptions#requestHook}), by {@link #validateRequest} and
+     * {@link #previewRequest} too. It runs on the library's thread, which
+     * every answer needs: it must not block, and must not close the pool. No
+     * request is sent unjudged because of the change: one already on a
+     * connection is judged by the old function, which is let go once the
+     * requests sent before are answered.
+     *
+     * @param hook the function, or null to stop asking: every request is then
+     *     sent as the program wrote it
+     */
+    public void setRequestHook(RequestHook hook) {
+        Registered given = new Registered(hook);
+        replace(given, (pool, marshal, error) -> {
+            int status = Native.kmip_async_pool_set_request_hook(pool,
+                hook == null ? MemorySegment.NULL : Upcalls.RequestHooks.FUNCTION, given.user, error);
+            if (status == 0) {
+                functions.hook.next = given;
+                functions.hook = given;
+            }
+            return status;
+        });
+    }
+
+    /**
+     * Gives the pool a function with {@code change}, one at a time. The old one
+     * refers to the new before the pool does: a request sent meanwhile has one
+     * or the other, and keeps both.
+     */
+    private void replace(Registered given, Change change) {
+        try {
+            change((pool, marshal, error) -> {
+                synchronized (functions) {
+                    return change.call(pool, marshal, error);
+                }
+            });
         } catch (Throwable failure) {
-            traced.release();
+            given.release();
             throw failure;
         }
     }

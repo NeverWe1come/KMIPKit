@@ -9,10 +9,14 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use super::Client;
 use crate::Version;
 use crate::client::core::{self as client_core, Core};
+use crate::client::hook::Hook;
 use crate::client::trace::Tracer;
-use crate::client::{CallOptions, ClientBuilder, Error, Event, Settings, UnreadableAttributes};
+use crate::client::{
+    CallOptions, ClientBuilder, Error, Event, Settings, UnreadableAttributes, Verdict,
+};
 use crate::logging::{self, Ids, log_line_of};
 use crate::protocol::credential::Credential;
+use crate::protocol::message::RequestMessage;
 use crate::protocol::operations::Operation;
 use crate::transport::aio::AsyncTransport;
 use crate::vendors::Product;
@@ -53,7 +57,8 @@ use crate::vendors::Product;
 /// not thrown away: its client opens another when it is next used.
 ///
 /// What the pool says of its connections can be changed while it is used,
-/// from any task: credentials, vendors, settings and the trace
+/// from any task: credentials, vendors, settings, the trace and the request
+/// hook
 /// ([`add_credential`](Pool::add_credential),
 /// [`set_settings`](Pool::set_settings), ...). A change holds for every
 /// client taken after it ([`get`](Pool::get)), over a connection already
@@ -107,8 +112,8 @@ impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         // The state is consistent even if a task panicked while holding it.
         // It is never held across an await, nor while a function of the
-        // program runs (its trace, or what dropping the trace runs): that
-        // function may use the pool.
+        // program runs (its trace or request hook, or what dropping one
+        // runs): that function may use the pool.
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -322,6 +327,34 @@ impl Pool {
         drop(old);
     }
 
+    /// Asks `function` about every request message of the clients taken from
+    /// now on, before it leaves, instead of the one the pool had: see
+    /// [`ClientBuilder::request_hook`]. It is called from the tasks that make
+    /// the calls, perhaps from several at once, and must not block; and by
+    /// [`validate_request`](Pool::validate_request) and
+    /// [`preview_request`](Pool::preview_request). The clients already lent,
+    /// and those calls in progress, go on with the one they had, so no
+    /// request is sent unjudged because of the change; it is dropped when the
+    /// last of them is done.
+    pub fn set_request_hook(
+        &self,
+        function: impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static,
+    ) {
+        self.replace_hook(Some(Hook::new(function)));
+    }
+
+    /// Stops asking the request hook, for the clients taken from now on:
+    /// their requests are sent as the program wrote them.
+    pub fn clear_request_hook(&self) {
+        self.replace_hook(None);
+    }
+
+    fn replace_hook(&self, hook: Option<Hook>) {
+        let old = std::mem::replace(&mut self.shared.state().builder.hook, hook);
+        // Not under the lock: it may run code of the program.
+        drop(old);
+    }
+
     /// Checks a request built by hand without sending it, as
     /// [`aio::Client::validate_request`](Client::validate_request) does on
     /// a client of the pool, without taking one: no connection is opened or
@@ -379,8 +412,8 @@ impl fmt::Debug for Pool {
 /// An [`aio::Client`](Client) taken from a [`Pool`]: use it like one. It
 /// goes back to the pool when dropped.
 ///
-/// What is changed on it (`set_trace`, `add_credential`, `add_vendor`,
-/// `set_unreadable_attributes`, `set_settings`) lasts until then: the next
+/// What is changed on it (`set_trace`, `set_request_hook`, `add_credential`,
+/// `add_vendor`, `set_unreadable_attributes`, `set_settings`) lasts until then: the next
 /// to take the connection gets it as the pool says. What is to last is
 /// changed on the [`Pool`], which has the same methods.
 ///
@@ -415,6 +448,7 @@ impl Drop for PooledClient {
             // The next one gets it as the pool says then (`Pool::get`). What
             // this one sent and told is not kept until then.
             client.core.tracer = None;
+            client.core.hook = None;
             client.core.credentials.clear();
             self.shared.state().idle.push(client);
         }

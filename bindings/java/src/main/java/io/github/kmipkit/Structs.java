@@ -278,7 +278,10 @@ final class Structs {
         ADDRESS.withName("connect_retry"),
         JAVA_LONG.withName("exchange_timeout_ms"),
         JAVA_INT.withName("identifier_check"),
-        JAVA_INT.withName("maximum_tls_version"));
+        JAVA_INT.withName("maximum_tls_version"),
+        ADDRESS.withName("request_hook"),
+        ADDRESS.withName("request_hook_user"),
+        ADDRESS.withName("groups"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a
@@ -416,7 +419,8 @@ final class Structs {
         JAVA_LONG.withName("max_depth"),
         ADDRESS.withName("key_passphrase"),
         JAVA_LONG.withName("accept_timeout_ms"),
-        ADDRESS.withName("naming"));
+        ADDRESS.withName("naming"),
+        JAVA_LONG.withName("handshake_timeout_ms"));
 
     /**
      * What a run of the probe is told. Only {@code connection} is required: what is

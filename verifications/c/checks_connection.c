@@ -1,7 +1,8 @@
 /*
- * The connection itself: the versions of TLS the server accepts, and whether
- * it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
- * later; the library offers nothing older.
+ * The connection itself: the versions of TLS the server accepts, whether it
+ * agrees on a hybrid post-quantum key exchange, and whether it can be
+ * reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or later;
+ * the library offers nothing older.
  *
  * The counterpart of verifications/rust/src/checks/connection.rs.
  */
@@ -11,6 +12,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -42,6 +44,24 @@ static bool tls_1_3(session *s, const void *argument)
     r.minimum_tls = KMIP_TLS_1_3;
     session_reach(s, r);
     return connection_query(s);
+}
+
+/* The hybrid post-quantum group alone, and TLS 1.3, which it needs. */
+static bool tls_1_3_x25519mlkem768(session *s, const void *argument)
+{
+    (void)argument;
+    reach r = {0};
+    r.minimum_tls = KMIP_TLS_1_3;
+    r.groups = "X25519MLKEM768";
+    session_reach(s, r);
+    if (!connection_query(s)) {
+        return false;
+    }
+    const char *group =
+        keep_string(s, kmip_client_copy_tls_detail(session_client(s), KMIP_TLS_DETAIL_GROUP));
+    return ensure(s, group != NULL && strcmp(group, "X25519MLKEM768") == 0,
+                  "the connection agreed on %s",
+                  group != NULL ? keep_format(s, "Some(\"%s\")", group) : "None");
 }
 
 static bool ipv6(session *s, const void *argument)
@@ -104,6 +124,21 @@ void checks_connection(session *s)
           "Query (Server Information), offering TLS 1.2 at most", tls_1_2, NULL);
     check(s, AREA, "TLS 1.3", "nothing older accepted",
           "Query (Server Information), accepting TLS 1.3 only", tls_1_3, NULL);
+    /* The groups of OpenSSL before 3.5 have no hybrid post-quantum one. */
+    if (OpenSSL_version_num() >= 0x30500000UL) {
+        check(s, AREA, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+              "Query (Server Information), offering TLS 1.3 and the key exchange group "
+              "X25519MLKEM768 only",
+              tls_1_3_x25519mlkem768, NULL);
+    } else {
+        static bool said_pq = false;
+        const char *only = option("only");
+        if ((only == NULL || strstr("TLS 1.3 with X25519MLKEM768", only) != NULL) && !said_pq) {
+            said_pq = true;
+            printf("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5\n");
+            fflush(stdout);
+        }
+    }
     /* Lasts as long as the check that uses it. */
     static char address[INET6_ADDRSTRLEN + 256];
     if (!ipv6_address(address, sizeof address)) {

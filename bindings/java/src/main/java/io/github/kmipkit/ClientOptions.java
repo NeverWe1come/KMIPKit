@@ -47,6 +47,7 @@ public final class ClientOptions {
     private static final long INSECURE = offset("insecure_skip_verification");
     private static final long CIPHER_LIST = offset("cipher_list");
     private static final long CIPHER_SUITES = offset("cipher_suites");
+    private static final long GROUPS = offset("groups");
     private static final long MINIMUM_TLS = offset("minimum_tls_version");
     private static final long MAXIMUM_TLS = offset("maximum_tls_version");
     private static final long HTTPS = offset("https");
@@ -68,6 +69,8 @@ public final class ClientOptions {
     private static final long CONNECTION = offset("connection");
     private static final long TRACE = offset("trace");
     private static final long TRACE_USER = offset("trace_user");
+    private static final long REQUEST_HOOK = offset("request_hook");
+    private static final long REQUEST_HOOK_USER = offset("request_hook_user");
     private static final long KEY_PASSPHRASE = offset("key_passphrase");
     private static final long TAG_NAMES = offset("tag_names");
     private static final long MASK_NAMES = offset("mask_names");
@@ -103,6 +106,7 @@ public final class ClientOptions {
     private boolean insecureSkipVerification;
     private String cipherList;
     private String cipherSuites;
+    private String groups;
     private TlsVersion minimumTlsVersion;
     private TlsVersion maximumTlsVersion;
     private boolean https;
@@ -136,6 +140,7 @@ public final class ClientOptions {
     private Retry connectRetry;
     private ConnectionMode connection;
     private Consumer<Event> trace;
+    private RequestHook requestHook;
 
     /** Options with nothing set: {@link #host} is still to be given. */
     public ClientOptions() {}
@@ -304,6 +309,21 @@ public final class ClientOptions {
      */
     public ClientOptions cipherSuites(String suites) {
         this.cipherSuites = suites;
+        return this;
+    }
+
+    /**
+     * The key exchange groups to offer, in order of preference, in OpenSSL's
+     * syntax: {@code "X25519MLKEM768:x25519"}. Default: OpenSSL's list. A
+     * hybrid post-quantum group needs OpenSSL 3.5 or later; one this OpenSSL
+     * does not have fails with {@link ErrorKind#CONFIGURATION} when
+     * connecting. {@link Client#tlsDetails()} says which one TLS agreed on.
+     *
+     * @param groups the groups, separated by colons
+     * @return these options
+     */
+    public ClientOptions groups(String groups) {
+        this.groups = groups;
         return this;
     }
 
@@ -788,6 +808,21 @@ public final class ClientOptions {
     }
 
     /**
+     * A function asked about every request message before it leaves: to
+     * send it, refuse it (the call throws {@link ErrorKind#REFUSED} and
+     * nothing is sent) or send it with fields added (docs/request-hook.md).
+     * Every client of a pool made with these options asks it. Null, the
+     * default: nothing is asked, and what the program wrote is sent.
+     *
+     * @param hook the function, or null
+     * @return these options
+     */
+    public ClientOptions requestHook(RequestHook hook) {
+        this.requestHook = hook;
+        return this;
+    }
+
+    /**
      * The host.
      *
      * @return the host, or null
@@ -803,6 +838,15 @@ public final class ClientOptions {
      */
     Consumer<Event> trace() {
         return trace;
+    }
+
+    /**
+     * The request hook.
+     *
+     * @return the function, or null
+     */
+    RequestHook requestHook() {
+        return requestHook;
     }
 
     /** A timeout, refused if zero. */
@@ -838,9 +882,18 @@ public final class ClientOptions {
 
     /**
      * The C structure, in memory of {@code marshal}; the trace function is
-     * called with {@code traceUser} (NULL: no trace).
+     * called with {@code traceUser} (NULL: no trace), and there is no request
+     * hook.
      */
     MemorySegment write(Marshal marshal, MemorySegment traceUser) {
+        return write(marshal, traceUser, MemorySegment.NULL);
+    }
+
+    /**
+     * The same, with the request hook called with {@code hookUser} (NULL:
+     * none).
+     */
+    MemorySegment write(Marshal marshal, MemorySegment traceUser, MemorySegment hookUser) {
         if (host == null) {
             throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, "the options do not name the host");
         }
@@ -861,6 +914,7 @@ public final class ClientOptions {
         o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
         o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
         o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites, "ClientOptions.cipherSuites"));
+        o.set(ADDRESS, GROUPS, marshal.cText(groups, "ClientOptions.groups"));
         o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
         o.set(JAVA_INT, MAXIMUM_TLS, maximumTlsVersion == null ? 0 : maximumTlsVersion.number());
         o.set(JAVA_BOOLEAN, HTTPS, https);
@@ -909,6 +963,10 @@ public final class ClientOptions {
         if (trace != null && !traceUser.equals(MemorySegment.NULL)) {
             o.set(ADDRESS, TRACE, Upcalls.Trace.FUNCTION);
             o.set(ADDRESS, TRACE_USER, traceUser);
+        }
+        if (requestHook != null && !hookUser.equals(MemorySegment.NULL)) {
+            o.set(ADDRESS, REQUEST_HOOK, Upcalls.RequestHooks.FUNCTION);
+            o.set(ADDRESS, REQUEST_HOOK_USER, hookUser);
         }
         return o;
     }

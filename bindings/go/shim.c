@@ -35,6 +35,20 @@ kmip_status kmipkit_go_set_trace(kmip_client *client, uintptr_t handle, kmip_err
     return kmip_client_set_trace(client, kmipkit_go_trace, (void *)handle, error);
 }
 
+void kmipkit_go_options_request_hook(kmip_options *options, uintptr_t handle)
+{
+    options->request_hook = kmipkit_go_request_hook;
+    options->request_hook_user = (void *)handle;
+}
+
+kmip_status kmipkit_go_set_request_hook(kmip_client *client, uintptr_t handle, kmip_error **error)
+{
+    if (handle == 0) {
+        return kmip_client_set_request_hook(client, NULL, NULL, error);
+    }
+    return kmip_client_set_request_hook(client, kmipkit_go_request_hook, (void *)handle, error);
+}
+
 kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_client **client,
                                    kmip_error **error)
 {
@@ -81,6 +95,12 @@ void kmipkit_go_log(void *context, uint32_t level, const char *target, const cha
 void kmipkit_go_trace(void *user, const kmip_event *event)
 {
     goTrace((uintptr_t)user, (kmip_event *)event);
+}
+
+void kmipkit_go_request_hook(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    /* Go only reads the message: cgo has no const. */
+    goRequestHook((uintptr_t)user, (uint8_t *)message, len, verdict);
 }
 
 void kmipkit_go_exchange(void *user, const uint8_t *request, size_t len, kmip_reply *reply)
@@ -131,6 +151,14 @@ void kmipkit_go_async_trace(void *user, const kmip_event *event)
     on_a_pool_thread--;
 }
 
+void kmipkit_go_async_request_hook(void *user, const uint8_t *message, size_t len,
+                                   kmip_verdict *verdict)
+{
+    on_a_pool_thread++;
+    goRequestHook((uintptr_t)user, (uint8_t *)message, len, verdict);
+    on_a_pool_thread--;
+}
+
 void kmipkit_go_async_exchange(void *user, const uint8_t *request, size_t len,
                                kmip_async_reply *reply)
 {
@@ -144,10 +172,14 @@ void kmipkit_go_async_close(void *user)
     on_a_pool_thread--;
 }
 
-void kmipkit_go_async_options_trace(kmip_options *options, uintptr_t handle)
+void kmipkit_go_async_options(kmip_options *options)
 {
-    options->trace = kmipkit_go_async_trace;
-    options->trace_user = (void *)handle;
+    if (options->trace != NULL) {
+        options->trace = kmipkit_go_async_trace;
+    }
+    if (options->request_hook != NULL) {
+        options->request_hook = kmipkit_go_async_request_hook;
+    }
 }
 
 kmip_status kmipkit_go_async_set_trace(const kmip_async_pool *pool, uintptr_t handle,
@@ -155,6 +187,13 @@ kmip_status kmipkit_go_async_set_trace(const kmip_async_pool *pool, uintptr_t ha
 {
     return kmip_async_pool_set_trace(pool, handle == 0 ? NULL : kmipkit_go_async_trace,
                                      (void *)handle, error);
+}
+
+kmip_status kmipkit_go_async_set_request_hook(const kmip_async_pool *pool, uintptr_t handle,
+                                              kmip_error **error)
+{
+    return kmip_async_pool_set_request_hook(
+        pool, handle == 0 ? NULL : kmipkit_go_async_request_hook, (void *)handle, error);
 }
 
 kmip_status kmipkit_go_async_pool_over(uintptr_t handle, uint32_t version,

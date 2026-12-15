@@ -22,7 +22,9 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use crate::batch::{self, kmip_batch, kmip_batch_results};
-use crate::client::{self, kmip_options, kmip_settings, kmip_trace_function, kmip_vendor};
+use crate::client::{
+    self, kmip_options, kmip_request_hook, kmip_settings, kmip_trace_function, kmip_vendor,
+};
 use crate::convert::Context;
 use crate::item::kmip_item;
 use crate::memory::{self, kmip_bytes, kmip_owner};
@@ -330,7 +332,7 @@ fn start(
         })
         .map_err(|error| Failure::argument(format!("cannot start the pool: {error}")))?;
     // From here, a failure stops the thread and waits for it before this
-    // returns: nothing of the pool runs after, its trace included.
+    // returns: nothing of the pool runs after, its trace and hook included.
     let thread = Running {
         stop: Some(stop),
         thread: Some(thread),
@@ -531,10 +533,41 @@ pub unsafe extern "C" fn kmip_async_pool_set_trace(
     })
 }
 
+/// Sets the function asked about the request messages that take a
+/// connection from now on, before they leave, instead of the one the pool
+/// had (`kmip_options.request_hook`, or an earlier call of this). Null stops
+/// asking, and every request is sent as the program wrote it. It is called
+/// on the thread of the pool; `kmip_async_request_validate` and
+/// `kmip_async_request_preview` call it on their own.
+///
+/// This returns without waiting, and no request is sent unjudged because of
+/// it: one already on a connection is judged by the old function, and one
+/// sent after this returned by the new. The old function and its `user` can
+/// be freed when those of a trace can (`kmip_async_pool_set_trace`), and not
+/// before every `kmip_async_request_validate` and
+/// `kmip_async_request_preview` in progress when this returned has returned.
+/// If this fails, the pool goes on with the old function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_pool_set_request_hook(
+    pool_pointer: *const kmip_async_pool,
+    hook: kmip_request_hook,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let pool = pool(pool_pointer)?;
+        match client::request_hook(hook, user) {
+            Some(hook) => pool.pool.set_request_hook(hook),
+            None => pool.pool.clear_request_hook(),
+        }
+        Ok(())
+    })
+}
+
 /// Waits until every request given has been answered and its function has
 /// returned, closes the connections and stops the thread. Not to be called
-/// on the thread of the pool: from a completion function, a trace function
-/// or a function of a `kmip_async_transport`. Null is accepted.
+/// on the thread of the pool: from a completion function, a trace function,
+/// a request hook or a function of a `kmip_async_transport`. Null is accepted.
 ///
 /// A request a `kmip_async_transport` never answers fails when its time is
 /// over (120 seconds, or `kmip_call.exchange_timeout_ms`), so this does not
@@ -1181,6 +1214,7 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let function: BatchCallback =
             completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
         let waiting = std::mem::take(&mut batch.waiting);
+        let ephemeral = std::mem::take(&mut batch.ephemeral);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
         let settings = batch.settings;
         let timeout = batch.timeout;
@@ -1201,8 +1235,8 @@ pub unsafe extern "C" fn kmip_async_batch_send(
                     real = real.timeout(timeout);
                 }
                 let mut outcomes = Vec::with_capacity(waiting.len());
-                for waiting in &waiting {
-                    outcomes.push(waiting.add_async(&mut real)?);
+                for (index, waiting) in waiting.iter().enumerate() {
+                    outcomes.push(waiting.add_async(&mut real, ephemeral.contains(&index))?);
                 }
                 let results = real.send().await?;
                 Ok::<_, Error>(kmip_batch_results {

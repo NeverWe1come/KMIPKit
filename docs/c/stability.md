@@ -11,7 +11,7 @@ and the promises that hold for every language are in
 |---|---|
 | Version | `0.4.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
 | ABI | `1`: `KMIP_ABI_VERSION` in `kmipkit.h`, `kmip_abi_version()` in the library. |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
+| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
 | Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
 | Compatibility promise | The ABI number, below. The API (names, what a function does) may still change in a 0.x MINOR release, and its changelog says how. |
 

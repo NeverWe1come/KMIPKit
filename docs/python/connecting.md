@@ -188,6 +188,48 @@ strict = Options(
 A list OpenSSL does not accept is a `ConfigurationError` when the client is
 made.
 
+### Key exchange groups and post-quantum TLS
+
+The key exchange group decides how the two ends agree on the keys of the
+connection. A hybrid post-quantum group, such as `X25519MLKEM768`, mixes a
+classical curve with ML-KEM. A connection recorded today then stays safe
+even if a quantum computer can later break the curve. The library offers
+the groups OpenSSL offers by default (with OpenSSL 3.5 or later, that
+includes `X25519MLKEM768`). Telling it which groups to offer, and checking
+which one was agreed on, is a setting:
+
+```python
+from kmipkit import Client, Options
+
+hybrid = Options(host="kms.example.com", ca_file="ca.pem", groups="X25519MLKEM768:x25519")
+
+
+def agreed_group(client: Client) -> str | None:
+    details = client.tls_details  # None: no connection open
+    return details.group if details else None  # "X25519MLKEM768"
+```
+
+`client.tls_details` is a `TlsDetails`, with `version`, `cipher_suite` and
+`group`, or `None` when no connection is open. (`kmipkit.constants.TlsDetail`
+numbers the three as the C ABI asks for them; a program has no use for it.)
+
+- **The names** are those of the IANA registry of TLS Supported Groups
+  (`X25519MLKEM768`, `SecP256r1MLKEM768`, `x25519`, `secp256r1`), or
+  OpenSSL's aliases (`P-256`), separated by colons, the first preferred.
+- **A hybrid group needs OpenSSL 3.5 or later**, on this side, and a server
+  whose TLS has the ML-KEM hybrids. A name this OpenSSL does not have is a
+  `ConfigurationError` when connecting. With only hybrid groups, a server
+  that has none of them refuses TLS 1.3; but TLS 1.2, allowed by default,
+  can still agree on a key exchange without any group (RSA, finite-field
+  Diffie-Hellman), which is not post-quantum. To require a hybrid group, set
+  the minimum to TLS 1.3 as well (`minimum_tls_version=TlsVersion.TLS_1_3`),
+  and check the group agreed on (`client.tls_details`).
+- **The group agreed on** is read from the connection, with the version and
+  the cipher suite. It has the same names, and a group with none is its
+  number (`0x11ee`). There is no group when TLS 1.2 used RSA key transport
+  or finite-field Diffie-Hellman. Over HTTPS, the details are those of the
+  last connection opened.
+
 ## HTTPS, JSON and XML
 
 By default the messages are TTLV, straight over TLS. A server may offer

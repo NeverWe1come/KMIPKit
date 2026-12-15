@@ -39,7 +39,7 @@
 //!
 //! `cargo add kmipkit` (with `--features tokio` for the asynchronous
 //! client) adds it from crates.io
-//! ([installation](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/install.md)):
+//! ([installation](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/install.md)):
 //!
 //! ```toml
 //! [dependencies]
@@ -65,7 +65,7 @@
 //!
 //! When it fails, the [`Error`] says what happened, its
 //! [`hint`](Error::hint) what may fix it, and its [`kind`](Error::kind)
-//! which of thirteen kinds it is: what a program decides by.
+//! which of fourteen kinds it is: what a program decides by.
 //!
 //! ```no_run
 //! # use kmipkit::Client;
@@ -150,19 +150,19 @@
 //! This reference says what each item is. The guide in the repository says
 //! how to do each task, starting from programs that run:
 //!
-//! - [The Rust guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust.md): install, the first request, and a
+//! - [The Rust guide](https://github.com/garaguv/KMIPKit/blob/main/docs/rust.md): install, the first request, and a
 //!   guide per task.
-//! - [Examples](https://github.com/NeverWe1come/KMIPKit/blob/main/crates/kmipkit/examples/README.md): complete programs,
+//! - [Examples](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit/examples/README.md): complete programs,
 //!   one per task.
-//! - [Every operation and its call](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/operations.md).
-//! - [Every setting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/settings.md), and
-//!   [its default and when to change it](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md).
-//! - [Diagnostics](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/diagnostics.md): hints, previews,
+//! - [Every operation and its call](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/operations.md).
+//! - [Every setting](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/settings.md), and
+//!   [its default and when to change it](https://github.com/garaguv/KMIPKit/blob/main/docs/configuration.md).
+//! - [Diagnostics](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/diagnostics.md): hints, previews,
 //!   traces, an answer that cannot be read.
-//! - [Errors](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/errors.md) and
-//!   [troubleshooting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/troubleshooting.md).
-//! - [What is safe](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/safety.md) and
-//!   [what is stable](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/stability.md).
+//! - [Errors](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/errors.md) and
+//!   [troubleshooting](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/troubleshooting.md).
+//! - [What is safe](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/safety.md) and
+//!   [what is stable](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/stability.md).
 
 #[cfg(feature = "tokio")]
 pub mod aio;

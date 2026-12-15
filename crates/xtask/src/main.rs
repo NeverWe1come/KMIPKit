@@ -46,6 +46,8 @@
 //! - `server-pages [--check] [--report FILE]...`: the page of each tested
 //!   server in `docs/interop`: the tables and checks of its report, with a
 //!   comment on each row from its analysis (`server_pages.rs`).
+//! - `measured [--check]`: generates the table of the keys each tested
+//!   server makes, for `kmipkit-agility`, from those pages (`measured.rs`).
 //! - `changelog --since <rev>`: every package whose shipped code changed
 //!   since `<rev>` has a line more in its changelog (`changelog.rs`).
 //! - `site`: builds the website of the documentation in `target/site/book`
@@ -71,6 +73,7 @@ mod go;
 mod hardcoded_tags;
 mod ident;
 mod java;
+mod measured;
 mod operation_pages;
 mod profiles;
 mod python;
@@ -135,6 +138,10 @@ fn main() -> ExitCode {
         Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("verify") => report(verify::run(&repo_root(), &args[1..])),
         Some("server-pages") => report(server_pages::run(&repo_root(), &args[1..])),
+        Some("measured") => report(measured::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("changelog") => report(changelog::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
             print_help();
@@ -174,6 +181,7 @@ fn print_help() {
          whether a pull request from <head> into <base> is allowed by the branch model\n  \
          branches rules           the branch names a pull request may come from, and where each may go\n  \
          server-pages [--check] [--report FILE]   the page of each tested server: tables, comments from its analysis, checks\n  \
+         measured [--check]       generate the table of the keys each tested server makes, from those pages (--check: fail if out of date)\n  \
          changelog --since <rev>  every package whose code changed since <rev> has a line more in its changelog\n  \
          site                     build the website of the documentation in target/site/book, checking every link\n  \
          verify [--languages LIST] [--build-only] OPTIONS\n                           \
@@ -206,7 +214,11 @@ fn check() -> ExitCode {
     // Each rule reports every problem it finds; the summary names the rules
     // that failed.
     let mut failed: Vec<String> = Vec::new();
-    for source in ["crates/kmipkit/src", "crates/kmipkit-probe/src"] {
+    for source in [
+        "crates/kmipkit/src",
+        "crates/kmipkit-agility/src",
+        "crates/kmipkit-probe/src",
+    ] {
         let src = root.join(source);
         match hardcoded_tags::scan_dir(&src) {
             Ok(violations) => {

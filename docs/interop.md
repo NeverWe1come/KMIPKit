@@ -173,7 +173,10 @@ accommodates it is decided afterwards.
 | 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
 | 2026-12-08 | Cosmian KMS 5.30.0, the asynchronous client (`--features tokio`) | 2.0, 2.1 | TTLV over TLS (also with `CONNECTION=per-request`); TTLV and JSON over HTTPS (JSON with the flexible options) | `the_asynchronous_client_does_the_same` passes: the life of a key, a batch, and six tasks encrypting over a pool of three connections. |
 | 2026-12-10 | Cosmian KMS 5.30.0, measured by `kmipkit-probe` 0.1.0 (`--vendor cosmian`) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | The same six settings as `profiles/cosmian-kms/profile.yaml`. Its five other settings: four work as the standard says, and `xml_namespace` cannot be measured without XML. [What was left on the server](probe.md#what-kmip-cannot-erase): the records of the six objects, *Destroyed*. |
-
+| 2026-12-12 | Cosmian KMS 5.30.0, the complete verification in Rust, C, Java, Python and Go, with the table *Crypto-agility* and TLS 1.3 with `X25519MLKEM768` | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | 2521 of 3588 checks pass (1756 the standard way), the same in the five languages. TLS 1.3 with `X25519MLKEM768` alone works; re-encrypting in one batch with *Ephemeral* does not (D27), nor *Rotate Automatic* as shipped (D28), and *Register* leaves no *Last Change Date* (D29). |
+| 2026-12-13 | Cosmian KMS 5.30.0, the complete verification in the five languages, with the checks of the mark of `kmipkit-agility` | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | 2545 of 3618 checks pass (1772 the standard way), the same in the five languages. One *Application Specific Information* is kept by *Create*, *Create Key Pair* (both keys), *Register* and *Re-key*, with 1024 characters of data; two in one request are refused (D30). [What it means for the mark](agility.md#which-policies-each-object-was-made-under). |
+| 2026-12-15 | Cosmian KMS 5.30.0, the rotation and the inventory of `kmipkit-agility` (example `policy_rotate`) | 2.1 | TTLV over TLS | Works for a symmetric key and an RSA pair. The old key is deactivated at once, also with an *Offset*, which leaves no *Active* key until it passes. After a *Re-key* the *Rotate Interval* comes as a Long Integer (D7): the rotation and the inventory read the rest with `UnreadableAttributes::Keep` on their own calls, and take that attribute for unknown. |
+| 2026-12-15 | Cosmian KMS 5.30.0, the migration, the re-encryption and the two signatures of `kmipkit-agility` (example `policy_migrate`) | 2.1 | TTLV over TLS | Works: AES-128 to AES-256, the links written by the client, the name moved with *Delete Attribute* and *Modify Attribute*, and signatures of RSA and Ed25519. The data is re-encrypted only through the client (D27). An object whose only name was deleted says a *Name* with nothing in it, which is taken for none; two keys may have the same name. |
 | 2026-12-11 | Utimaco ESKM 8.50.0 (virtual appliance, mutual TLS), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | One setting needed, in 2.0 and 2.1: `unreadable_attributes: keep` (the server sends *Object Class*, an attribute of 3.0). The record of its one object is left, *Destroyed*. |
 | 2026-12-11 | Utimaco ESKM 8.50.0, the complete verification in Rust, C, Java, Python and Go | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 339, 360 and 358 of 575 checks pass, the same in the five languages. The server offers no KMIP over HTTPS, JSON or XML. The report is in the history of the repository (commit `afc069d`). |
 | 2026-12-12 | Utimaco ESKM 8.54.9 (the same appliance, upgraded), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | The same one setting, now the built-in profile `utimaco_eskm`. |
@@ -242,7 +245,7 @@ Each verified server has one page in `docs/interop/`, for Cosmian KMS
 - [every check](interop/cosmian-kms-5.30.0.md#every-check): what was sent
   and what came back. Generated.
 
-To generate the first again (a minute or two; 585 checks in each of six
+To generate the first again (a minute or two; 598 checks in each of six
 configurations), with the server in a container
 ([`verifications/cosmian`](../verifications/cosmian/README.md)); the
 workflow `interop.yml` does the same every night, in the five languages,
@@ -262,8 +265,8 @@ The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c`
 (built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (of 3510
-checks, 1726 pass the standard way and 753 more only the flexible way: over
+both give the same numbers in each of the six configurations (of 3618
+checks, 1772 pass the standard way and 773 more only the flexible way: over
 JSON the library writes masks by name by default, which this server
 refuses, and its profile writes numbers); the reports are the same line for
 line, but for how some notes print a value.

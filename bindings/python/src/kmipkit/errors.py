@@ -29,6 +29,7 @@ after it was closed) is the usual Python exception: `TypeError`,
 from __future__ import annotations
 
 import re
+import threading
 from ctypes import c_void_p, string_at
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -300,6 +301,12 @@ class ListenerClosed(KmipLibraryError):
     before or while it waited. Not a failure: the end of accepting."""
 
 
+class Refused(KmipLibraryError):
+    """The request hook (`Options.request_hook`) refused the request, or gave
+    back one that changes what the program wrote. Nothing was sent; the
+    message carries the hook's reason."""
+
+
 class InvalidArgument(KmipLibraryError):
     """The library was given something it cannot use."""
 
@@ -322,6 +329,7 @@ _CLASSES: dict[Status, type[KmipError]] = {
     Status.NO_COMMON_VERSION: NoCommonVersion,
     Status.HTTP: HttpError,
     Status.LISTENER_CLOSED: ListenerClosed,
+    Status.REFUSED: Refused,
     Status.INVALID_ARGUMENT: InvalidArgument,
     Status.INTERNAL: InternalError,
 }
@@ -444,6 +452,11 @@ def error_from(status: int, handle: int | None) -> KmipError:
     )
 
 
+#: `by`: what a request hook raised in this thread that is an order to stop
+#: (`KeyboardInterrupt`), for `check` to raise once the call has returned.
+stopped = threading.local()
+
+
 def check(status: int, error: c_void_p) -> None:
     """Raises the exception of a call that did not return OK, freeing its
     error; frees the error in any case."""
@@ -459,6 +472,9 @@ def check(status: int, error: c_void_p) -> None:
         if handle:
             _library.lib().kmip_error_free(handle)
             error.value = None
+    stop: BaseException | None = stopped.__dict__.pop("by", None)
+    if stop is not None:
+        raise stop from exception
     raise exception
 
 

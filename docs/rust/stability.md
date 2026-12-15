@@ -22,14 +22,14 @@ A program that takes the crate from crates.io has a version:
 ([installation](install.md#from-git)), has a commit instead.
 
 With a `git` dependency, `Cargo.lock` records the commit
-(`source = "git+https://github.com/NeverWe1come/KMIPKit#<commit>"`),
+(`source = "git+https://github.com/garaguv/KMIPKit#<commit>"`),
 and the build stays there until `cargo update -p kmipkit` moves it to the
 newest commit of the branch. To make the commit part of `Cargo.toml`
 itself, where a reviewer reads it, name it:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit", rev = "<commit>" }
+kmipkit = { git = "https://github.com/garaguv/KMIPKit", rev = "<commit>" }
 ```
 
 With a clone, the commit it is at is the version:

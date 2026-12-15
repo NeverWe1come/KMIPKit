@@ -153,6 +153,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, const reach 
         options.host = r->address;
     }
     options.cipher_list = option("cipher-list");
+    options.groups = r->groups;
     options.insecure_skip_verification = option("insecure") != NULL;
     if (option("timeout") != NULL) {
         options.timeout_ms =
@@ -546,7 +547,8 @@ static void drop_client(session *s)
 /* Whether `r` changes nothing of the options of the run. */
 static bool reach_is_the_run(const reach *r)
 {
-    return r->minimum_tls == 0 && r->maximum_tls == 0 && r->address == NULL && !r->no_credential;
+    return r->minimum_tls == 0 && r->maximum_tls == 0 && r->address == NULL &&
+           !r->no_credential && r->groups == NULL;
 }
 
 void session_close(session *s)

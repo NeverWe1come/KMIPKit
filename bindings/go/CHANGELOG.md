@@ -1,6 +1,6 @@
 # Changelog: the Go module
 
-All notable changes to the Go module `github.com/NeverWe1come/KMIPKit/bindings/go` are written here. The format is
+All notable changes to the Go module `github.com/garaguv/KMIPKit/bindings/go` are written here. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
@@ -22,15 +22,37 @@ its shared library: the notes of each release say which release of
 
 - An `AsyncPool` can be changed while it is used, from any goroutine:
   `AddCredential`, `RemoveCredential`, `AddVendor`,
-  `SetUnreadableAttributes`, `SetSettings`, `Settings` and `SetTrace`
-  ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
+  `SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
+  `SetRequestHook` ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
 - `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
+- `Options.Groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what
+  TLS agreed on (`TLSDetails`: version, cipher suite, group).
+- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`DataOutputOf`). The example `reencrypt`
+  changes the key under encrypted data with it.
+- The request hook: `Options.RequestHook` and `Client.SetRequestHook` take a
+  `RequestHook`, which answers each request message with a `Verdict`
+  (`Send`, `Refuse`, `Fill`). A refused request fails with `StatusRefused`
+  (docs/go/request-hook.md).
+- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS
+  handshake may take. At 0, the listener's `Timeout` now bounds it, not
+  only each read and write of it.
 
 ### Fixed
 
 - Using an `AsyncPool` from its trace while another goroutine was in `Close`
   blocked both for ever. Now the use fails, as the pool is closed. `Close`
   called from the trace returns an error instead of waiting for itself.
+- `Decode` and `DecodeNaming` read TTLV of any size: they refused more than
+  16 MiB. What a server sends keeps the limit of its connection.
+
+### Changed
+
+- **Breaking:** the module is `github.com/garaguv/KMIPKit/bindings/go`: the
+  GitHub account `NeverWe1come` is now `garaguv`. Change the path in the
+  imports and in `go.mod`. The versions up to 0.4.0 keep the old path.
 
 ## [0.4.0] - 2026-12-12
 
@@ -311,7 +333,7 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
 **Settings and server profiles**
 
 - Server profiles and the settings of a connection, a call and a batch
-  ([docs/profiles.md](https://github.com/NeverWe1come/KMIPKit/blob/bindings/go/v0.1.0/docs/profiles.md)): `Profile` and
+  ([docs/profiles.md](https://github.com/garaguv/KMIPKit/blob/bindings/go/v0.1.0/docs/profiles.md)): `Profile` and
   `FindProfile(product, version)` (an error naming the known versions for
   any other; the product as the library names it, `"Cosmian KMS"` for
   `"cosmian_kms"` or `"cosmian kms"`, so that two profiles found by
@@ -349,8 +371,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
 **Building requests and reading responses**
 
 - The shortcuts of the Rust client, with Rust's names and defaults
-  ([decision 0028](https://github.com/NeverWe1come/KMIPKit/blob/bindings/go/v0.1.0/docs/decisions/0028-shortcuts-in-every-binding.md),
-  [docs/go/shortcuts.md](https://github.com/NeverWe1come/KMIPKit/blob/bindings/go/v0.1.0/docs/go/shortcuts.md)): a constructor of
+  ([decision 0028](https://github.com/garaguv/KMIPKit/blob/bindings/go/v0.1.0/docs/decisions/0028-shortcuts-in-every-binding.md),
+  [docs/go/shortcuts.md](https://github.com/garaguv/KMIPKit/blob/bindings/go/v0.1.0/docs/go/shortcuts.md)): a constructor of
   the request for each of the 24 starts every binding has
   (`NewCreateRequest`, `NewSymmetricKeyRequest`, `NewAESKeyRequest`,
   `NewCreateKeyPairRequest`, `NewRegisterRequest`, `NewLocateRequest`,
@@ -377,7 +399,7 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   attribute named by its vendor and name (Rust's
   `AttributeReference::Vendor`) is asked for and deleted with the
   shortcuts, as in Rust and Python
-  ([docs/go/vendors.md](https://github.com/NeverWe1come/KMIPKit/blob/bindings/go/v0.1.0/docs/go/vendors.md#vendor-attributes-by-vendor-and-name)).
+  ([docs/go/vendors.md](https://github.com/garaguv/KMIPKit/blob/bindings/go/v0.1.0/docs/go/vendors.md#vendor-attributes-by-vendor-and-name)).
   A number written without a type is not taken there:
   `kmipkit.Tag(0x540001)`.
 - `client.Retire(ctx, id, reason, options...)`, `Pool.Retire` and
@@ -482,8 +504,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   Cosmian's subject structure when it names Cosmian KMS. `common.Retire`
   and `key_lifecycle` use `client.Retire`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/bindings/go/v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go/v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.1.0

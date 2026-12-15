@@ -21,8 +21,11 @@ from kmipkit import (
     Item,
     KmipError,
     Options,
+    Refuse,
+    Send,
     Settings,
     Vendor,
+    Verdict,
     aio,
 )
 from kmipkit.constants import (
@@ -37,9 +40,11 @@ from kmipkit.constants import (
     UnreadableAttributes,
     Version,
 )
+from kmipkit.operations import DiscoverVersionsRequest
 from kmipkit.vendors import Cosmian
 
 from .conftest import Servers
+from .test_request_hook import grouped
 from .test_safety import clean, isolated, options
 
 
@@ -194,6 +199,114 @@ def test_the_trace_changes_while_requests_run(servers: Servers) -> None:
         assert first.events == seen
 
     asyncio.run(main())
+
+
+class Judge:
+    """A request hook that counts, in `asked`, what it is asked."""
+
+    def __init__(self, asked: list[int], verdict: Verdict) -> None:
+        self.asked = asked
+        self.verdict = verdict
+
+    def __call__(self, message: Item) -> Verdict:
+        self.asked.append(1)
+        return self.verdict
+
+
+def test_the_hook_changes_while_requests_run(servers: Servers) -> None:
+    """Each request is judged once, whichever hook the pool had; and those
+    replaced are let go."""
+
+    async def main() -> None:
+        asked: list[int] = []
+        first = Judge(asked, Send())
+        alive = [weakref.ref(first)]
+        pool = await AsyncPool.connect(options(servers, request_hook=first), 2)
+        del first
+        stop = threading.Event()
+        checks: list[int] = []
+
+        def check() -> None:
+            # The hook is asked on this thread, while the other replaces it.
+            while not stop.is_set():
+                asyncio.run(pool.validate_request(DiscoverVersionsRequest()))
+                checks.append(1)
+
+        checking = asyncio.ensure_future(asyncio.to_thread(check))
+        for _ in range(40):
+            requests = [asyncio.ensure_future(pool.discover_versions()) for _ in range(4)]
+            await asyncio.sleep(0)
+            judge = Judge(asked, Send())
+            alive.append(weakref.ref(judge))
+            pool.set_request_hook(judge)
+            del judge
+            await asyncio.gather(*requests)
+        stop.set()
+        await checking
+        assert len(asked) == 160 + len(checks)
+        gc.collect()
+        assert [reference() is not None for reference in alive] == [False] * 40 + [True]
+
+        pool.set_request_hook(Judge(asked, Refuse("not now")))
+        with pytest.raises(kmipkit.Refused, match="not now"):
+            await pool.discover_versions()
+        pool.set_request_hook(None)
+        before = len(asked)
+        await pool.discover_versions()
+        assert len(asked) == before
+        await pool.aclose()
+        with pytest.raises(ValueError, match="closed"):
+            pool.set_request_hook(None)
+
+    asyncio.run(main())
+
+
+def test_the_hook_of_a_pool_over_a_transport() -> None:
+    """It has no options: it is given its hook later."""
+
+    class Recording(InMemory):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen: list[bytes] = []
+
+        async def exchange(self, request: bytes) -> bytes:
+            self.seen.append(request)
+            return await super().exchange(request)
+
+    async def main() -> None:
+        transport = Recording()
+        pool = await AsyncPool.over(transport, Version.V2_1)
+
+        def closing(message: Item) -> Verdict:
+            pool.close()
+            return Send()
+
+        pool.set_request_hook(closing)
+        with pytest.raises(kmipkit.Refused, match="own thread"):
+            await pool.query()
+        assert transport.seen == []
+        pool.set_request_hook(grouped)
+        # The handler makes no keys: what it was sent is what counts.
+        with pytest.raises(KmipError):
+            await pool.create_aes_key(256)
+        assert b"by-policy" in transport.seen[0]
+        pool.set_request_hook(None)
+        with pytest.raises(KmipError):
+            await pool.create_aes_key(256)
+        assert b"by-policy" not in transport.seen[1]
+        await pool.aclose()
+
+    asyncio.run(main())
+
+
+def test_the_hook_of_a_pool_that_fails_is_let_go() -> None:
+    hook = Judge([], Send())
+    gone = weakref.ref(hook)
+    with pytest.raises(KmipError):
+        AsyncPool(Options(host="localhost", port=1, request_hook=hook), 1)
+    del hook
+    gc.collect()
+    assert gone() is None
 
 
 def test_a_request_in_flight_keeps_the_trace_it_had() -> None:

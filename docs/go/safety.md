@@ -77,14 +77,16 @@ batches are Go memory.
 
 ## Functions the library calls
 
-The library calls Go back in three places, on the goroutine (or, for an
-`AsyncPool`'s trace, the thread) described in
+The library calls Go back in four places, on the goroutine (or, for an
+`AsyncPool`'s trace and request hook, the thread) described in
 [goroutines](concurrency.md#which-goroutine-runs-your-functions):
 
 | Function | A panic in it | It must not |
 |---|---|---|
 | `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client or pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
 | The trace of an `AsyncPool` | is recovered and dropped: the request goes on. | wait for a request of the pool, whose answer needs its thread, or close the pool (`Close` returns an error). It may [change the pool](concurrency.md#changing-the-asynchronous-pool). |
+| `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client or pool it is the hook of, for the same reason. |
+| The request hook of an `AsyncPool` | refuses the request, in the same way. | use the pool: `ValidateRequest` and `PreviewRequest` ask the hook too, and a change of the pool from there would wait for itself. `Close` returns an error. |
 | `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of, or wait for a request of the `AsyncPool` it is the transport of. |
 | `Close` of the transport of an `AsyncPool` | is recovered and dropped. | wait for long, or close the pool (`Close` returns an error). |
 | A `Handler`'s `OnPut`, `OnNotify`, `OnQuery`, `OnMessage` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |

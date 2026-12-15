@@ -3,7 +3,7 @@
 Everything written about KMIPKit, by who reads it. The
 [README](../README.md) at the root is the one-minute version. The same
 pages, with a sidebar and search, are on the website:
-<https://neverwe1come.github.io/KMIPKit/> ([how it is made](website/README.md)).
+<https://garaguv.github.io/KMIPKit/> ([how it is made](website/README.md)).
 
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not
@@ -75,7 +75,7 @@ guide says how its language spells it.
 | [shortcuts.md](shortcuts.md) | The short way to write the requests people write most (`create_aes_key(256).name("k")`), in every language, and what each fills. |
 | [configuration.md](configuration.md) | Every setting of a client, its default and when to change it. |
 | [connections.md](connections.md) | What happens when a connection drops, what is sent again and what never is, pools, threads, asynchronous code. |
-| [diagnostics.md](diagnostics.md) | Why something fails: whether the server refused or the library had no answer, the thirteen kinds of error, hints, validating and previewing a request, traces, the library's logs (`KMIPKIT_LOG`). |
+| [diagnostics.md](diagnostics.md) | Why something fails: whether the server refused or the library had no answer, the fourteen kinds of error, hints, validating and previewing a request, traces, the library's logs (`KMIPKIT_LOG`). |
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |

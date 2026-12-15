@@ -136,13 +136,14 @@ binding is where the values live.
 
 ## Functions the library calls
 
-Four kinds of function of the program are called from inside the library.
+Five kinds of function of the program are called from inside the library.
 Each has a `user` pointer, given back as its first argument, which is how a
 binding finds its own object again.
 
 | Function type | Called on | Lives until |
 |---|---|---|
 | `kmip_trace_function` | The thread that makes the request. With a pool, any thread that uses it, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. One replaced with `kmip_async_pool_set_trace`: every request sent before that call returned has completed. A binding that does not count them keeps it until the pool is freed. |
+| `kmip_request_hook` | As a trace; for an asynchronous pool, also the thread inside `kmip_async_request_validate` or `kmip_async_request_preview`. | As a trace. One replaced with `kmip_async_pool_set_request_hook`: also until those two calls in progress have returned. |
 | `kmip_completion`, `kmip_batch_completion` | The asynchronous pool's thread, named `kmipkit-async`: one per pool, started by the library. Once per request accepted. | It has been called. |
 | `exchange` and `close` of `kmip_transport` | The thread that uses the client. | `close` has been called. |
 | `exchange` and `close` of `kmip_async_transport` | The asynchronous pool's thread; `close` also on the thread inside `kmip_async_pool_free` or `kmip_async_pool_over`. | `close` has been called. The `kmip_async_reply` is the binding's until it gives it back, exactly once, from any thread, even after the pool was freed ([pools](pools.md#a-transport-of-your-own)). |

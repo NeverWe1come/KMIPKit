@@ -166,6 +166,9 @@ typedef struct reach {
      * certificate is still checked against --server-name or --host. */
     const char *address;
     bool no_credential; /* no credential, even if --username gives one */
+    /* The TLS key exchange groups to offer, in OpenSSL's syntax, kept by the
+     * caller; NULL: OpenSSL's list. */
+    const char *groups;
 } reach;
 
 /* Connects as the options say, changed as `r` says (NULL: unchanged), over
@@ -194,7 +197,8 @@ typedef enum area {
     AREA_DERIVATION,
     AREA_WRAPPING,
     AREA_ATTRIBUTE,
-    AREA_VERSION
+    AREA_VERSION,
+    AREA_AGILITY
 } area;
 
 /* What a check found. */
@@ -518,5 +522,6 @@ void checks_objects(session *s);
 void checks_algorithms(session *s);
 void checks_attributes(session *s);
 void checks_versions(session *s);
+void checks_agility(session *s);
 
 #endif /* KMIPKIT_VERIFY_H */

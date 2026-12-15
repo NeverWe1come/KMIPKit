@@ -161,6 +161,117 @@ class AsyncChangesTest {
         }
     }
 
+    private static final class Judge implements RequestHook {
+        final AtomicInteger asked;
+        final Verdict verdict;
+
+        Judge(AtomicInteger asked, Verdict verdict) {
+            this.asked = asked;
+            this.verdict = verdict;
+        }
+
+        @Override
+        public Verdict check(Item message) {
+            asked.incrementAndGet();
+            return verdict;
+        }
+    }
+
+    /** Each request is judged once, whichever hook the pool had, and the replaced ones are let go. */
+    @Test
+    void theHookChangesWhileRequestsRun() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        AsyncPool closed;
+        try (AsyncPool pool = AsyncPool.open(
+                TestServer.get().options().requestHook(new Judge(asked, Verdict.send())), 2)) {
+            closed = pool;
+            List<WeakReference<Judge>> replaced = new ArrayList<>();
+            List<CompletableFuture<?>> sent = new ArrayList<>();
+            CountDownLatch stop = new CountDownLatch(1);
+            AtomicInteger checks = new AtomicInteger();
+            // It asks the hook on its own thread, while this one replaces it.
+            CompletableFuture<Void> checking = CompletableFuture.runAsync(() -> {
+                while (stop.getCount() != 0) {
+                    pool.validateRequest(new DiscoverVersionsRequest());
+                    checks.incrementAndGet();
+                }
+            });
+            for (int i = 0; i < 40; i++) {
+                for (int j = 0; j < 4; j++) {
+                    sent.add(pool.discoverVersions(new DiscoverVersionsRequest()));
+                }
+                Judge judge = new Judge(asked, Verdict.send());
+                pool.setRequestHook(judge);
+                replaced.add(new WeakReference<>(judge));
+                if (i % 10 == 0) {
+                    System.gc();
+                }
+            }
+            for (CompletableFuture<?> request : sent) {
+                request.get(30, TimeUnit.SECONDS);
+            }
+            stop.countDown();
+            checking.get(30, TimeUnit.SECONDS);
+            assertEquals(sent.size() + checks.get(), asked.get());
+
+            AtomicInteger refusals = new AtomicInteger();
+            pool.setRequestHook(new Judge(refusals, Verdict.refuse("not now")));
+            waitFor("the replaced hooks are let go", () -> {
+                System.gc();
+                return replaced.stream().allMatch(reference -> reference.get() == null);
+            });
+            KmipException refused = failure(pool.discoverVersions(new DiscoverVersionsRequest()));
+            assertEquals(ErrorKind.REFUSED, refused.kind());
+            assertTrue(refused.getMessage().contains("not now"), refused.getMessage());
+            pool.setRequestHook(null);
+            pool.discoverVersions(new DiscoverVersionsRequest()).get(30, TimeUnit.SECONDS);
+            assertEquals(1, refusals.get());
+        }
+        assertThrows(IllegalStateException.class, () -> closed.setRequestHook(null));
+    }
+
+    /** A pool over a transport has no options: it is given its hook later. */
+    @Test
+    void theHookOfAPoolOverATransport() throws Exception {
+        Carried transport = new Carried();
+        try (AsyncPool pool = AsyncPool.over(transport, KmipVersion.V2_1)) {
+            pool.setRequestHook(message -> {
+                assertThrows(IllegalStateException.class, pool::close);
+                throw new UnsupportedOperationException("read only");
+            });
+            // It cannot close its pool, and a hook that throws refuses.
+            KmipException refused = failure(pool.query(QUERY));
+            assertEquals(ErrorKind.REFUSED, refused.kind());
+            assertTrue(refused.getMessage().contains("read only"), refused.getMessage());
+            assertEquals(0, transport.seen.size());
+            pool.setRequestHook(message -> Verdict.fill(RequestHookTest.withGroup(message)));
+            // The handler makes no keys: what it was sent is what counts.
+            failure(pool.create(RequestHookTest.aes()));
+            assertTrue(transport.seen.get(0).contains("by-policy"));
+            pool.setRequestHook(null);
+            failure(pool.create(RequestHookTest.aes()));
+            assertFalse(transport.seen.get(1).contains("by-policy"));
+        }
+    }
+
+    /** The functions of a pool that cannot be made are let go at once. */
+    @Test
+    void theFunctionsOfAPoolThatFailsAreLetGo() {
+        AtomicInteger asked = new AtomicInteger();
+        List<WeakReference<Object>> given = new ArrayList<>();
+        assertThrows(KmipException.class, () -> {
+            Judge judge = new Judge(asked, Verdict.send());
+            Counter trace = new Counter();
+            given.add(new WeakReference<>(judge));
+            given.add(new WeakReference<>(trace));
+            AsyncPool.open(new ClientOptions().host("localhost").port(1).requestHook(judge).trace(trace), 1);
+        });
+        for (int i = 0; i < 100 && given.stream().anyMatch(reference -> reference.get() != null); i++) {
+            System.gc();
+        }
+        assertTrue(given.stream().allMatch(reference -> reference.get() == null));
+    }
+
     /** Answers each request as told, and counts what it is asked. */
     private static class Carried implements AsyncTransport {
         final AtomicInteger closed = new AtomicInteger();

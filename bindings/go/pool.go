@@ -8,7 +8,6 @@ import "C"
 import (
 	"context"
 	"runtime"
-	"runtime/cgo"
 	"sync"
 )
 
@@ -29,11 +28,11 @@ type Pool struct {
 // pool is closed and every client it lent has been given back, in
 // whichever order the two happen (Close, or the garbage collector).
 type poolHeld struct {
-	mu     sync.Mutex
-	pool   *C.kmip_pool
-	trace  cgo.Handle
-	lent   int
-	closed bool
+	mu      sync.Mutex
+	pool    *C.kmip_pool
+	handles optionHandles
+	lent    int
+	closed  bool
 }
 
 func (h *poolHeld) close() {
@@ -55,7 +54,7 @@ func (h *poolHeld) freeIfDone() {
 	if h.closed && h.lent == 0 && h.pool != nil {
 		C.kmip_pool_free(h.pool)
 		h.pool = nil
-		deleteHandle(h.trace)
+		h.handles.delete()
 	}
 }
 
@@ -63,19 +62,19 @@ func (h *poolHeld) freeIfDone() {
 func NewPool(options *Options, size int) (*Pool, error) {
 	a := newArena()
 	defer a.free()
-	c, trace := a.options(options)
+	c, handles := a.options(options)
 	cSize := a.count("the size of the pool", size)
 	if a.err != nil {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, a.err
 	}
 	var pool *C.kmip_pool
 	var failure *C.kmip_error
 	if status := C.kmip_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, newError(status, failure)
 	}
-	held := &poolHeld{pool: pool, trace: trace}
+	held := &poolHeld{pool: pool, handles: handles}
 	p := &Pool{held: held}
 	p.operations.send = p.SendWith
 	p.cleanup = runtime.AddCleanup(p, (*poolHeld).close, held)

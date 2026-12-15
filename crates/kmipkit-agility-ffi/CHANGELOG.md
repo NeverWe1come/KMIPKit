@@ -1,0 +1,99 @@
+# Changelog: `kmipkit-agility-ffi`
+
+All notable changes to the C library of crypto-agility, `kmipkit_agility_c`
+(`crates/kmipkit-agility-ffi`), are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility. While the version is 0.x, a MINOR version may break.
+
+A change to the library adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+### Added
+
+- Migration, re-encryption and two signatures (decision 0040), with the
+  program's client: `kmip_agility_migrate`, `kmip_agility_reencrypt`,
+  `kmip_agility_sign_dual` and `kmip_agility_verify_dual`, with the
+  structures `kmip_agility_encrypted`, `kmip_agility_sign_with` and
+  `kmip_agility_signature`, and `KMIP_AGILITY_OPTION_*` for what is not done
+  by default. New statuses, 131 to 134: `KMIP_AGILITY_STATUS_UNFINISHED`,
+  whose keys `kmip_agility_error_named`, `_replaced` and `_waiting` give,
+  `_PLAINTEXT_NEEDED`, `_WRONG_DATA` and `_NOT_VERIFIED`, with
+  `kmip_agility_error_check` and `_check_why`. New problems:
+  `KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`. The
+  data, its signature and what was encrypted are required: null is an error,
+  and empty is not. The example `policy_migrate.c`.
+- Keys by name, rotation and the inventory (decision 0039), with the
+  program's client: `kmip_agility_key`, `kmip_agility_rotate`,
+  `kmip_agility_rotate_if_due` and `kmip_agility_inventory`, written in the
+  header over `kmip_agility_run`. A rotation gives a `kmip_agility_step` with
+  the identifiers of the new key, its problems (`KMIP_AGILITY_PROBLEM_*`)
+  and the whole answer as JSON; the inventory is JSON. New statuses, 125 to
+  130: `KMIP_AGILITY_STATUS_NOT_FOUND`, `_SEVERAL`, `_NOT_AS_RECIPE`,
+  `_NOT_KNOWN`, `_EXPIRED` and `_SENDING`. `kmip_agility_guard_start`,
+  `kmip_agility_steps_next` and `kmip_agility_steps_answer` run the procedure
+  a request at a time, or several in one message, for a binding or an
+  asynchronous client. The example `policy_rotate.c`.
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published (decision 0038): `kmip_agility_policy_check` checks the KMS of a
+  `kmip_agility_connection`; `kmip_agility_central_check` asks the programs
+  that listen about the KMSs they registered with
+  `kmip_agility_store_check_with`, and `kmip_agility_check_with_server` asks
+  a server that runs, through its state folder. The answers are JSON, its
+  format in the header. The example `policy_check.c`.
+- `kmip_agility_policy_clone`: a copy of a policy, to keep one that is lent
+  (`kmip_agility_stored_policy`) longer than its list. Like every function,
+  it lets no panic through.
+- `kmip_agility_guard_policies`: the policies in force taken at once, in a
+  `kmip_agility_stored` (no fingerprint), where `_policy_count` and
+  `_policy` may see them change between two calls.
+- `kmip_agility_profile_load_file` and `kmip_agility_profile_load_text`: a
+  server profile loaded into this library, which does not see those loaded
+  into the core's.
+- `KMIP_AGILITY_FINDING_NOT_MARKED` (5): an object sent unmarked because the
+  program wrote the attribute the mark goes in. 0 is a kind of a later
+  library.
+- The logs, turned on by `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`.
+- Once `kmip_agility_guard_on_finding` or `kmip_agility_store_on_change`
+  returns, or the guard or store is freed, the old listener is called no
+  more, on any thread (the connection to a central server included): its
+  `user` may be freed.
+- The central server (`kmip_agility_central_*`): started from
+  `kmip_agility_central_options`, its address, a refresh that pushes, its
+  status as the JSON of `status.json`; and the commands
+  `kmip_agility_validate`, `kmip_agility_deprecate` and
+  `kmip_agility_restore`. The example `central.c`.
+- The store (`kmip_agility_store_*`): policies from a folder, a KMIP
+  server (`kmip_agility_source_kmip`) or a central server
+  (`kmip_agility_source_central`), each on a connection of the store's own
+  (`kmip_agility_connection`); its options, guards, refreshes, changes and
+  the policies it holds. The example `store.c`.
+- The library and its header `kmipkit_agility.h`, next to the core's
+  `kmipkit_c`: policies (`kmip_agility_policy_*`), signing and trusted
+  keys, the guard (`kmip_agility_guard_*`) with its findings and its mark,
+  the request hook `kmip_agility_hook`, keys by recipe
+  (`kmip_agility_create_key`, `kmip_agility_guard_key_request`), and
+  `kmip_agility_guard_decide` for a binding's own hook. The example
+  `policy.c`; the guide `docs/c/agility.md`.
+
+### Fixed
+
+- A verdict the library does not know is a refusal, in
+  `kmip_agility_guard_decide` and in the hook `kmip_agility_hook`, which
+  sends a message only on `KMIP_AGILITY_VERDICT_SEND` or `_FILL`.
+- `kmip_agility_connection` requires `certificate_file` and `key_file`
+  (mutual TLS).
+- `kmip_agility_guard_decide` and `kmip_agility_guard_key_request` empty
+  `out` first, so that a reused structure is never freed twice; the
+  `_free` functions read `size` before they borrow the structure.
+- `kmip_agility_decision_free` wipes the message to send, which may hold a
+  key.
+- `kmip_agility_guard_decide` reads a message larger than 16 MiB.
+- Every function catches a panic and makes the caller's stack ready on
+  Windows (JDK-8394484), as the core's do.
+- A listener that calls its own guard or store no longer waits forever:
+  a request or a refresh of its own works, and changing its own listener
+  fails with `KMIP_STATUS_INVALID_ARGUMENT`.
+- `kmip_agility_create_key` returns `KMIP_STATUS_INTERNAL`, not OK with a
+  null identifier, when it cannot copy the identifiers.

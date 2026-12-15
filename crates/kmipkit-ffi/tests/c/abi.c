@@ -30,12 +30,16 @@
 /* strdup */
 #define _POSIX_C_SOURCE 200809L
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "kmipkit.h"
 
@@ -1569,6 +1573,39 @@ static int timeouts_of(struct serving_loop *loop)
     return timeouts;
 }
 
+/* handshake_timeout_ms bounds the whole TLS handshake: a server that
+ * connects and says nothing is dropped then, not after timeout_ms. */
+static void test_listener_handshake_timeout(void)
+{
+    kmip_listener_options listen = KMIP_LISTENER_OPTIONS_INIT;
+    listen.address = "127.0.0.1:0";
+    listen.certificate_file = env("KMIP_TEST_SERVER_CERT");
+    listen.key_file = env("KMIP_TEST_SERVER_KEY");
+    listen.ca_file = env("KMIP_TEST_CA");
+    listen.timeout_ms = 20000;
+    listen.handshake_timeout_ms = 300;
+    struct waiting_accept waiting = {0};
+    pthread_mutex_init(&waiting.lock, NULL);
+    OK(kmip_listener_bind(&listen, &waiting.listener, &error));
+    if (waiting.listener == NULL) {
+        return;
+    }
+    pthread_t thread;
+    pthread_create(&thread, NULL, accept_once, &waiting);
+    wait_until_calling(&waiting);
+    int silent = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in to = {0};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(kmip_listener_port(waiting.listener));
+    to.sin_addr.s_addr = inet_addr("127.0.0.1");
+    double started = seconds_now();
+    CHECK(connect(silent, (struct sockaddr *)&to, sizeof to) == 0);
+    pthread_join(thread, NULL);
+    CHECK(waiting.status != KMIP_STATUS_OK && waiting.returned - started < 5.0);
+    close(silent);
+    kmip_listener_free(waiting.listener);
+}
+
 static void test_listener_close(void)
 {
     kmip_listener_options listen = KMIP_LISTENER_OPTIONS_INIT;
@@ -2095,6 +2132,54 @@ static void on_told(void *user, const kmip_event *event)
     told->with_eva += event->kind == KMIP_EVENT_REQUEST && strstr(event->message, "eva") != NULL;
 }
 
+/* A request hook of a pool: counts what it is asked, and says `reason`. */
+struct judge {
+    pthread_mutex_t lock;
+    int asked;
+    const char *reason;
+};
+
+static void on_judged(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    struct judge *judge = user;
+    CHECK(message != NULL && len > 0);
+    pthread_mutex_lock(&judge->lock);
+    judge->asked++;
+    pthread_mutex_unlock(&judge->lock);
+    if (judge->reason != NULL) {
+        OK(kmip_verdict_refuse(verdict, judge->reason, NULL));
+    }
+}
+
+static struct judge *new_judge(const char *reason)
+{
+    struct judge *judge = calloc(1, sizeof *judge);
+    CHECK(judge != NULL);
+    pthread_mutex_init(&judge->lock, NULL);
+    judge->reason = reason;
+    return judge;
+}
+
+static void free_judge(struct judge *judge)
+{
+    pthread_mutex_destroy(&judge->lock);
+    free(judge);
+}
+
+/* A request hook that adds an identifier, `user`, to the payload. */
+static void on_filled(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    kmip_item *request = NULL;
+    OK(kmip_item_decode(KMIP_ENCODING_TTLV, message, len, &request, &error));
+    CHECK(kmip_item_add(kmip_item_find_mut(request, KMIP_TAG_REQUEST_PAYLOAD),
+                        kmip_item_text(KMIP_TAG_UNIQUE_IDENTIFIER, user)));
+    kmip_buffer filled = KMIP_BUFFER_INIT;
+    OK(kmip_item_encode(request, KMIP_ENCODING_TTLV, &filled, &error));
+    OK(kmip_verdict_fill(verdict, filled.data, filled.len, &error));
+    kmip_buffer_free(&filled);
+    kmip_item_free(request);
+}
+
 /* Each change of a pool is in the next request, over a connection that was
  * open and idle. */
 static void test_async_pool_changes(void)
@@ -2171,9 +2256,16 @@ static void test_async_pool_changes(void)
     outcomes_end(&outcomes);
 }
 
+/* A pool, and the hook its threads set again and again. */
+struct shared_pool {
+    const kmip_async_pool *pool;
+    struct judge *judge;
+};
+
 static void *change_and_ask(void *argument)
 {
-    const kmip_async_pool *pool = argument;
+    const struct shared_pool *shared = argument;
+    const kmip_async_pool *pool = shared->pool;
     struct outcomes outcomes;
     outcomes_start(&outcomes);
     kmip_item *credential = password_of("eva");
@@ -2184,6 +2276,7 @@ static void *change_and_ask(void *argument)
         OK(kmip_async_pool_add_credential(pool, credential, &error));
         OK(kmip_async_pool_set_settings(pool, &settings, &error));
         OK(kmip_async_pool_set_trace(pool, NULL, NULL, &error));
+        OK(kmip_async_pool_set_request_hook(pool, on_judged, shared->judge, &error));
         ask_versions(pool, NULL, &outcomes);
         /* Equal credentials go together: another thread may have removed it. */
         OK(kmip_async_pool_remove_credential(pool, credential, &removed, &error));
@@ -2199,15 +2292,19 @@ static void test_async_pool_changed_by_threads(void)
     kmip_options opts = options();
     kmip_async_pool *pool = NULL;
     OK(kmip_async_pool_new(&opts, 2, &pool, &error));
+    struct shared_pool shared = {pool, new_judge(NULL)};
     pthread_t threads[4];
     for (int i = 0; i < 4; i++) {
-        pthread_create(&threads[i], NULL, change_and_ask, pool);
+        pthread_create(&threads[i], NULL, change_and_ask, &shared);
     }
     for (int i = 0; i < 4; i++) {
         pthread_join(threads[i], NULL);
     }
+    /* Not one request went unjudged while the hook was replaced. */
+    CHECK(shared.judge->asked == 80);
     CHECK(!would_send(pool, "eva"));
     kmip_async_pool_free(pool);
+    free_judge(shared.judge);
 }
 
 enum answers { AT_ONCE, LATER, FAILING, HELD };
@@ -2323,6 +2420,55 @@ static kmip_async_pool *pool_over(struct tunnel *tunnel, uint32_t version)
     kmip_async_pool *pool = NULL;
     OK(kmip_async_pool_over(&transport, version, &pool, &error));
     return pool;
+}
+
+/* The hook of a pool is set, replaced and taken away; the old one and its
+ * user are free once the requests sent before have ended. */
+static void test_async_pool_request_hook(void)
+{
+    struct outcomes outcomes;
+    struct tunnel tunnel;
+    outcomes_start(&outcomes);
+    tunnel_start(&tunnel, HELD);
+    kmip_async_pool *pool = pool_over(&tunnel, KMIP_VERSION_2_1);
+    struct judge *first = new_judge(NULL);
+    OK(kmip_async_pool_set_request_hook(pool, on_judged, first, &error));
+    ask_versions(pool, NULL, &outcomes);
+    wait_asked(&tunnel, 1);
+    CHECK(first->asked == 1);
+    /* Replaced while its request is in flight. */
+    struct judge *second = new_judge("this program never asks");
+    OK(kmip_async_pool_set_request_hook(pool, on_judged, second, &error));
+    ask_versions(pool, NULL, &outcomes);
+    answer_kept(&tunnel);
+    CHECK(outcome(&outcomes, 2) == KMIP_STATUS_REFUSED);
+    while (kmip_async_pool_in_flight(pool) != 0) {
+        pause_ms(1);
+    }
+    CHECK(first->asked == 1);
+    free_judge(first);
+    CHECK(tunnel.asked == 1 && second->asked == 1);
+
+    /* Checking a request asks it too, on this thread. */
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    CHECK(kmip_async_request_validate(pool, KMIP_OPERATION_DISCOVER_VERSIONS, &request, NULL,
+                                      NULL) == KMIP_STATUS_REFUSED);
+    CHECK(second->asked == 2);
+
+    tunnel.how = AT_ONCE;
+    OK(kmip_async_pool_set_request_hook(pool, on_filled, "eva", &error));
+    free_judge(second);
+    ask_versions(pool, NULL, &outcomes);
+    outcome(&outcomes, 3);
+    CHECK(tunnel.asked == 2 && tunnel.eva);
+    OK(kmip_async_pool_set_request_hook(pool, NULL, NULL, &error));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 4) == KMIP_STATUS_OK);
+    CHECK(tunnel.asked == 3 && !tunnel.eva);
+    REFUSED(kmip_async_pool_set_request_hook(NULL, NULL, NULL, &error));
+    kmip_async_pool_free(pool);
+    tunnel_end(&tunnel);
+    outcomes_end(&outcomes);
 }
 
 static void test_async_transport(void)
@@ -3688,6 +3834,7 @@ int main(void)
     test_transport_and_handler();
     test_listener();
     test_listener_close();
+    test_listener_handshake_timeout();
     test_sizes();
     test_sizes_of_what_the_library_reads();
     test_async();
@@ -3700,6 +3847,7 @@ int main(void)
     test_async_check_inside();
     test_async_pool_changes();
     test_async_pool_changed_by_threads();
+    test_async_pool_request_hook();
     test_async_transport();
     test_async_pool_changes_in_flight();
     test_exchange_timeout();

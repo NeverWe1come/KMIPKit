@@ -80,7 +80,7 @@ line each, whatever the server sends. Only the field that holds the server's
 
 ## Error kinds
 
-Every error says which of thirteen kinds it is (in Rust `Error::kind()`;
+Every error says which of fourteen kinds it is (in Rust `Error::kind()`;
 each language's errors page names its own): what a program decides by
 before, or instead of, looking inside the error.
 
@@ -99,6 +99,7 @@ before, or instead of, looking inside the error.
 | 11 | `NoCommonVersion` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. | The server is KMIP 1.x, or the client was limited to versions it lacks. |
 | 12 | `Http` | The HTTPS request was not answered with a KMIP message: a status other than 200. | Perhaps. | Check the path and the port; a proxy or a gateway may have answered instead of the server. |
 | 13 | `ListenerClosed` | A listener (a program that receives what a server sends) was closed, perhaps from another thread while `accept` waited. | No. | Stop accepting; bind a new listener to accept again. |
+| 14 | `Refused` | The program's [request hook](request-hook.md) refused the request before it was sent, or gave back one that changes what the program wrote. | No. | Read the hook's reason in the message: it is the program's own rule (a policy of `kmipkit-agility`, for one) that says no. |
 
 "Perhaps" is the case that needs care: the request may have reached the
 server and been performed. The library never sends such a request again by
@@ -339,6 +340,7 @@ and nothing else of the line.
 | Python | `kmipkit.enable_logging(logging.DEBUG)`: to the logger `kmipkit` and its children (`kmipkit.client`...). | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | Go | `kmipkit.EnableLogging(slog.LevelDebug, logger)`: to a `*slog.Logger`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | The programs [`kmipkit-probe`](probe.md) and [`kmipkit-verify`](../verifications/rust/README.md) | | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
+| The C library of [crypto-agility](c/agility.md), `kmipkit_agility_c` | | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`, read when it is first used. The core's `kmip_log_set` does not reach it. |
 
 `KMIPKIT_LOG` takes `off`, `error`, `warn`, `info`, `debug` or `trace`,
 in any case. The native library reads it, and `KMIPKIT_LOG_FILE`, once,

@@ -215,6 +215,37 @@ def test_batch(servers: Servers, client: Client) -> None:
     assert servers.stored() == 0
 
 
+def test_an_ephemeral_request_keeps_its_data_on_the_server(
+    servers: Servers, client: Client
+) -> None:
+    old = create_key(client, "python-ephemeral-old")
+    new = create_key(client, "python-ephemeral-new")
+    for key in (old, new):
+        client.activate(key)
+    ciphertext = client.encrypt(old, b"secret").data
+    assert ciphertext is not None
+
+    batch = Batch()
+    decrypted = batch.decrypt(old, ciphertext)
+    encrypted = batch.encrypt(new, kmipkit.DataSource.output_of(kmipkit.constants.Data.DECRYPT))
+    batch.ephemeral(decrypted)
+    assert batch.ephemeral_requests == {decrypted.index}
+    results = client.send_batch(batch)
+    assert results.get(decrypted).data is None
+    rewrapped = results.get(encrypted).data
+    assert rewrapped is not None
+    assert client.decrypt(new, rewrapped).data == b"secret"
+
+    # A receipt is of the batch that gave it.
+    other = Batch()
+    other.decrypt(old, ciphertext)
+    with pytest.raises(ValueError):
+        other.ephemeral(encrypted)
+    for key in (old, new):
+        client.destroy(unique_identifier=key)
+    assert servers.stored() == 0
+
+
 def test_pool_timeout_hint_names_the_option(servers: Servers) -> None:
     with Pool(options(servers, pool_wait_ms=1), 1) as pool, pool.get():
         with pytest.raises(kmipkit.PoolTimeout) as waited:
@@ -261,6 +292,16 @@ def test_connection_errors(servers: Servers) -> None:
     client.close()
     with pytest.raises(ValueError):
         client.discover_versions()
+
+
+def test_the_client_says_which_group_tls_agreed_on(servers: Servers) -> None:
+    with Client(options(servers, groups="secp384r1")) as client:
+        details = client.tls_details
+        assert details is not None
+        assert details.version == "TLSv1.3"
+        assert details.cipher_suite and details.group == "secp384r1"
+    with pytest.raises(kmipkit.ConfigurationError):
+        Client(options(servers, groups="NO-SUCH-GROUP"))
 
 
 ENCRYPTED_KEY_PASSPHRASE = "kmipkit test passphrase"

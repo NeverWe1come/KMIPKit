@@ -56,7 +56,7 @@ waits in `aio._pending` under a number, which is what C is given as
 `user`; the entry also holds the pool, so that a pool is not collected
 while C runs its requests. The pool's finalizer (`aio._finalize`) frees it
 on a `kmipkit-free` thread that holds the functions C calls until
-`kmip_async_pool_free` returns. A trace (`aio._Traced`) is kept by the pool
+`kmip_async_pool_free` returns. A trace or a request hook (`aio._Given`) is kept by the pool
 that has it and by the entry of each request sent while it did, so that one
 that was replaced goes when the last of those ends; C refers to it, and to a
 transport (`aio._Carrier`), through functions that hold them only weakly. The
@@ -81,7 +81,7 @@ tests that need them are skipped.
 |---|---|
 | `tests/test_offline.py` | Every function of the C header is used by the package (or listed with the reason it needs no wrapper); the generated operations match the C structures; items in every type and encoding; attributes, vendors, names; secrets not printed; hints that name what Python has. |
 | `tests/test_server.py` | Against `kmipkit-test-server`, the fake servers the tests of every binding share (`crates/kmipkit-test-server`), over TLS and HTTPS, TTLV and JSON, KMIP 2.1 and 3.0: operations, refusals, batches, the pool from threads, the asynchronous pool, a transport and a handler of Python, a listener. |
-| `tests/test_async_changes.py` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace replaced while requests run, called by those that had it and let go after; `AsyncPool.over` with a transport that answers at once, later, too late, never, or fails, and whose loop is gone: closed once, and each answer given to the library once. |
+| `tests/test_async_changes.py` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace and a request hook replaced while requests run, called by those that had them and let go after; `AsyncPool.over` with a transport that answers at once, later, too late, never, or fails, and whose loop is gone: closed once, and each answer given to the library once. |
 | `tests/test_safety.py` | What must never happen: an item or attribute read before its parent grows, a borrower's trace after the loan, closing under a call in progress (pools, listeners, at the exit of the interpreter), callbacks that use or close their caller, handlers and transports that fail in any way, numbers out of range, secrets printed or left unerased. What could crash runs in a new interpreter. Warnings fail the suite. |
 | `tests/test_hints.py` | Every hint of the library (`crates/kmipkit-ffi/tests/hints.txt`, the golden file of the C library) read in Python: no name of C or Rust, no name the package does not have, no setting `Options` or `Call` does not have; the hint of an unknown enumeration value over TLS in TTLV with a profile; a missing field refused before sending. |
 | `tests/test_structures.py` | The structures from named fields and `Cosmian.CertificateAttributes` give the items built by hand; `Version` as text; `Item.bytes`. |

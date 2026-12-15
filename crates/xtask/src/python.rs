@@ -126,6 +126,13 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "The lowest version of TLS a connection accepts.",
     ),
     (
+        "KMIP_TLS_DETAIL_",
+        "TlsDetail",
+        "",
+        "Which detail of what TLS agreed on `kmip_client_copy_tls_detail` gives:\n    \
+         what `Client.tls_details` reads.",
+    ),
+    (
         "KMIP_EXTENSION_NAMES_",
         "ExtensionNames",
         "",

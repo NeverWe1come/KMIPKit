@@ -896,6 +896,7 @@ KMIP_STATUS_NOT_PERFORMED	ErrorKind.NOT_PERFORMED
 KMIP_STATUS_NO_COMMON_VERSION	ErrorKind.NO_COMMON_VERSION
 KMIP_STATUS_PENDING	ErrorKind.PENDING
 KMIP_STATUS_POOL_TIMEOUT	ErrorKind.POOL_TIMEOUT
+KMIP_STATUS_REFUSED	ErrorKind.REFUSED
 KMIP_STATUS_SERVER	ErrorKind.SERVER
 KMIP_STATUS_TIMEOUT	ErrorKind.TIMEOUT
 KMIP_STATUS_TLS	ErrorKind.TLS
@@ -1502,6 +1503,7 @@ kmip_async_pool_in_flight	AsyncPool.inFlight()
 kmip_async_pool_new	AsyncPool.open
 kmip_async_pool_over	AsyncPool.over
 kmip_async_pool_remove_credential	AsyncPool.removeCredential
+kmip_async_pool_set_request_hook	AsyncPool.setRequestHook
 kmip_async_pool_set_settings	AsyncPool.setSettings
 kmip_async_pool_set_trace	AsyncPool.setTrace
 kmip_async_pool_set_unreadable_attributes	AsyncPool.setUnreadableAttributes
@@ -1713,9 +1715,11 @@ kmip_check_request	CheckRequest
 kmip_check_response	CheckResponse
 kmip_client_add_credential	Client.addCredential
 kmip_client_add_vendor	Client.addVendor
+kmip_client_copy_tls_detail	Client.tlsDetails()
 kmip_client_over	Client.over
 kmip_client_remove_credential	Client.removeCredential
 kmip_client_serve	Client.serve
+kmip_client_set_request_hook	Client.setRequestHook
 kmip_client_set_settings	Client.setSettings
 kmip_client_set_trace	Client.setTrace
 kmip_client_set_unreadable_attributes	Client.setUnreadableAttributes
@@ -1899,6 +1903,7 @@ kmip_listener_options.ca_pem	ListenerOptions.caPem
 kmip_listener_options.certificate_file	ListenerOptions.certificateFile
 kmip_listener_options.certificate_pem	ListenerOptions.certificatePem
 kmip_listener_options.encoding	ListenerOptions.encoding
+kmip_listener_options.handshake_timeout_ms	ListenerOptions.handshakeTimeout
 kmip_listener_options.https	ListenerOptions.https
 kmip_listener_options.insecure_accept_anyone	ListenerOptions.insecureAcceptAnyone
 kmip_listener_options.key_file	ListenerOptions.keyFile
@@ -1967,6 +1972,7 @@ kmip_options.encoding	ClientOptions.encoding
 kmip_options.enumeration_names	ClientOptions.enumerationNames
 kmip_options.exchange_timeout_ms	ClientOptions.exchangeTimeout
 kmip_options.extension_names	ClientOptions.extensionNames
+kmip_options.groups	ClientOptions.groups
 kmip_options.host	ClientOptions.host
 kmip_options.https	ClientOptions.https
 kmip_options.https_path	ClientOptions.httpsPath
@@ -1987,6 +1993,7 @@ kmip_options.negotiation	ClientOptions.negotiation
 kmip_options.pkcs12	ClientOptions.pkcs12
 kmip_options.pool_wait_ms	ClientOptions.poolWait
 kmip_options.port	ClientOptions.port
+kmip_options.request_hook	ClientOptions.requestHook
 kmip_options.retry	ClientOptions.retry
 kmip_options.server_name	ClientOptions.serverName
 kmip_options.structure_types	ClientOptions.structureTypes
@@ -2186,6 +2193,7 @@ raw_xml	rawXml()
 replace_existing	ImportRequest.replaceExisting
 replaced_unique_identifier	PutRequest.replacedUniqueIdentifier
 request_count	requestCount
+request_hook	ClientOptions.requestHook
 return_code	Pkcs11Response.returnCode()
 revocation_reason	RevokeRequest.revocationReason
 rng_parameters	QueryResponse.rngParameters()

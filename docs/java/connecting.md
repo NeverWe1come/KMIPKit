@@ -156,6 +156,46 @@ Both lists are in OpenSSL's format, not the JDK's names. The library leaves
 the default choice to OpenSSL
 ([decision 0008](../decisions/0008-tls-with-openssl.md)).
 
+### Key exchange groups and post-quantum TLS
+
+The key exchange group decides how the two ends agree on the keys of the
+connection. A hybrid post-quantum group, such as `X25519MLKEM768`, mixes a
+classical curve with ML-KEM. A connection recorded today then stays safe
+even if a quantum computer can later break the curve. The library offers
+the groups OpenSSL offers by default (with OpenSSL 3.5 or later, that
+includes `X25519MLKEM768`). Telling it which groups to offer, and checking
+which one was agreed on, is a setting:
+
+```java
+ClientOptions hybrid = new ClientOptions().host("kms.example.com")
+    .groups("X25519MLKEM768:x25519");           // hybrid first, x25519 if not
+```
+
+```java
+static Optional<String> agreedGroup(Client client) {
+    // Empty: no connection open. TlsDetails also has version() and cipherSuite().
+    return client.tlsDetails().flatMap(TlsDetails::group);  // "X25519MLKEM768"
+}
+```
+
+- **The names** are those of the IANA registry of TLS Supported Groups
+  (`X25519MLKEM768`, `SecP256r1MLKEM768`, `x25519`, `secp256r1`), or
+  OpenSSL's aliases (`P-256`), separated by colons, the first preferred.
+- **A hybrid group needs OpenSSL 3.5 or later**, on this side, and a server
+  whose TLS has the ML-KEM hybrids. A name this OpenSSL does not have is an
+  error of the kind `ErrorKind.CONFIGURATION` when connecting. With only
+  hybrid groups, a server that has none of them refuses TLS 1.3; but TLS
+  1.2, allowed by default, can still agree on a key exchange without any
+  group (RSA, finite-field Diffie-Hellman), which is not post-quantum. To
+  require a hybrid group, set the minimum to TLS 1.3 as well
+  (`.minimumTlsVersion(TlsVersion.TLS_1_3)`), and check the group agreed on
+  (`client.tlsDetails()`).
+- **The group agreed on** is read from the connection, with the version and
+  the cipher suite. It has the same names, and a group with none is its
+  number (`0x11ee`). There is no group when TLS 1.2 used RSA key transport
+  or finite-field Diffie-Hellman. Over HTTPS, the details are those of the
+  last connection opened.
+
 ## HTTPS, JSON and XML
 
 A server may take messages as HTTPS requests, and in JSON or XML instead of

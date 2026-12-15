@@ -116,41 +116,74 @@ func (p *AsyncPool) Settings() (Settings, error) {
 // answer needs: it must not block. The requests sent before may still call
 // the old function until they are answered; then it is let go.
 func (p *AsyncPool) SetTrace(trace func(Event)) error {
-	// Alone, not shared as the other changes: a request reads held.trace.
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.held == nil {
-		return errClosed("asynchronous pool")
-	}
 	var handle cgo.Handle
 	if trace != nil {
 		handle = cgo.NewHandle(trace)
 	}
+	return p.replace(handle, func(held *asyncHeld, failure **C.kmip_error) (**asyncFunction, C.kmip_status) {
+		return &held.functions.trace, C.kmipkit_go_async_set_trace(held.pool, C.uintptr_t(handle), failure)
+	})
+}
+
+// SetRequestHook is Client.SetRequestHook for the pool: the function asked
+// about the request messages of the pool from now on, also in
+// ValidateRequest and PreviewRequest; nil stops asking, and every request is
+// then sent as the program wrote it. It is called on the thread of the pool,
+// which every answer needs: it must not block. No request is sent unjudged
+// because of the change: one already on a connection is judged by the old
+// function, which is let go as the old one of SetTrace is.
+func (p *AsyncPool) SetRequestHook(hook RequestHook) error {
+	var handle cgo.Handle
+	if hook != nil {
+		handle = cgo.NewHandle(hook)
+	}
+	return p.replace(handle, func(held *asyncHeld, failure **C.kmip_error) (**asyncFunction, C.kmip_status) {
+		return &held.functions.hook, C.kmipkit_go_async_set_request_hook(held.pool, C.uintptr_t(handle), failure)
+	})
+}
+
+// replace gives the pool the function of handle with set, which returns
+// where the pool keeps it.
+func (p *AsyncPool) replace(handle cgo.Handle, set func(*asyncHeld, **C.kmip_error) (**asyncFunction, C.kmip_status)) error {
+	// Alone, not shared as the other changes: a request reads
+	// held.functions, and a preview may be calling the old hook.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held == nil {
+		deleteHandle(handle)
+		return errClosed("asynchronous pool")
+	}
 	var failure *C.kmip_error
-	if status := C.kmipkit_go_async_set_trace(p.held.pool, C.uintptr_t(handle), &failure); status != C.KMIP_STATUS_OK {
+	current, status := set(p.held, &failure)
+	if status != C.KMIP_STATUS_OK {
 		deleteHandle(handle)
 		return newError(status, failure)
 	}
-	old := p.held.trace
-	old.next = newAsyncTrace(handle)
-	p.held.trace = old.next
+	old := *current
+	old.next = newAsyncFunction(handle)
+	*current = old.next
 	return nil
 }
 
-// asyncTrace is a trace given to an asynchronous pool; its handle is deleted
-// when nothing refers to it any more.
-//
-// A request may call the trace the pool had when it was sent, and those
-// given since, until its completion function is called. So each refers to
-// the one that replaced it, and a Pending in flight to the first: a trace
-// that was replaced goes with the last request that could call it, and no
-// list of them grows.
-type asyncTrace struct {
-	next *asyncTrace
+// asyncFunctions are the functions an asynchronous pool calls.
+type asyncFunctions struct {
+	trace, hook *asyncFunction
 }
 
-func newAsyncTrace(handle cgo.Handle) *asyncTrace {
-	trace := &asyncTrace{}
-	runtime.AddCleanup(trace, deleteHandle, handle)
-	return trace
+// asyncFunction is a trace or a request hook given to an asynchronous pool;
+// its handle is deleted when nothing refers to it any more.
+//
+// A request may call the one the pool had when it was sent, and those given
+// since, until its completion function is called. So each refers to the one
+// that replaced it, and a Pending in flight to the first: a function that
+// was replaced goes with the last request that could call it, and no list
+// of them grows.
+type asyncFunction struct {
+	next *asyncFunction
+}
+
+func newAsyncFunction(handle cgo.Handle) *asyncFunction {
+	function := &asyncFunction{}
+	runtime.AddCleanup(function, deleteHandle, handle)
+	return function
 }

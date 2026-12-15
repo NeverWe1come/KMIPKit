@@ -281,11 +281,11 @@ public final class ProbeOptions {
     }
 
     /** The C structure, which lives as long as {@code marshal}. */
-    MemorySegment write(Marshal marshal, MemorySegment traceUser, MemorySegment progressUser,
-                        MemorySegment stop) {
+    MemorySegment write(Marshal marshal, MemorySegment traceUser, MemorySegment hookUser,
+                        MemorySegment progressUser, MemorySegment stop) {
         MemorySegment o = marshal.allocate(Structs.KMIP_PROBE_OPTIONS);
         o.set(JAVA_LONG, SIZE, Structs.KMIP_PROBE_OPTIONS.byteSize());
-        o.set(ADDRESS, CONNECTION, connection.write(marshal, traceUser));
+        o.set(ADDRESS, CONNECTION, connection.write(marshal, traceUser, hookUser));
         o.set(JAVA_SHORT, TLS_PORT, (short) tlsPort);
         o.set(JAVA_SHORT, HTTPS_PORT, (short) httpsPort);
         if (!transports.isEmpty()) {

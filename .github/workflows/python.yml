@@ -60,6 +60,15 @@ jobs:
           .venv/bin/ruff check .
           .venv/bin/ruff format --check .
           .venv/bin/mypy
+      - name: The package of crypto-agility
+        working-directory: bindings/python-agility
+        run: |
+          uv venv --python 3.10
+          uv pip install --require-hashes --only-binary :all: -r ../python/requirements-dev.txt
+          uv pip install --only-binary :all: --build-constraints ../python/requirements-build.txt --no-deps -e . -e ../python # NOSONAR
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          .venv/bin/mypy
       - name: The battery
         working-directory: verifications/python
         run: |
@@ -96,8 +105,8 @@ jobs:
         run: |
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
-      - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the libraries
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
       # Python does not look for the DLLs a library needs in PATH: the
       # OpenSSL of the runner goes next to kmipkit_c.dll, whose directory
       # the package adds to the search.
@@ -124,6 +133,17 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
           "$PY" -m pytest -v
+      - name: Test the package of crypto-agility
+        working-directory: bindings/python-agility
+        shell: bash
+        run: |
+          uv venv --python "$PYTHON"
+          uv pip install --require-hashes --only-binary :all: -r ../python/requirements-dev.txt
+          uv pip install --only-binary :all: --build-constraints ../python/requirements-build.txt --no-deps -e . -e ../python # NOSONAR
+          if [ "$RUNNER_OS" = Windows ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          "$PY" -m pytest -v
+        env:
+          PYTHON: ${{ matrix.python }}
 
   verifier:
     name: battery (Python) / Linux

@@ -217,7 +217,7 @@ takes the requests the others build, as a `Client` does.
 - **`Pool.Close`** closes the pool. A client still lent keeps working; the
   pool's memory goes when the last one is given back.
 - **What is changed on a lent client** (`SetSettings`, `SetTrace`,
-  `AddCredential`...) is that borrower's until `Close`: the next one gets
+  `SetRequestHook`, `AddCredential`...) is that borrower's until `Close`: the next one gets
   the connection as the pool's `Options` say. The pool itself, which all
   its goroutines share, has no settings to change once made; a request
   that needs others says so in its `CallOptions`
@@ -323,9 +323,10 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
 
 What the `Options` said can be changed while the pool is used, with the
 methods of a connected client: `AddCredential`, `RemoveCredential`,
-`AddVendor`, `SetUnreadableAttributes`, `SetSettings`, `Settings` and
-`SetTrace` ([what each does](settings.md#changing-a-connected-client)). To
-renew a ticket, for one:
+`AddVendor`, `SetUnreadableAttributes`, `SetSettings`, `Settings`,
+`SetTrace` and `SetRequestHook`
+([what each does](settings.md#changing-a-connected-client)). To renew a
+ticket, for one:
 
 ```go
 func renewTicket(pool *kmipkit.AsyncPool, old, renewed *kmipkit.Item) error {
@@ -339,11 +340,14 @@ func renewTicket(pool *kmipkit.AsyncPool, old, renewed *kmipkit.Item) error {
 ```
 
 - They send nothing and do not wait, whatever is in flight. Any goroutine
-  may call them, and so may the pool's trace.
+  may call them, and so may the pool's trace. `SetTrace` and
+  `SetRequestHook` wait for the `ValidateRequest` and `PreviewRequest` in
+  progress, which ask the hook.
 - A change holds for the requests that take a connection after it, whoever
   sends them. A request already on a connection keeps what it had.
 - The old trace may still be called by the requests sent before `SetTrace`
-  returned, until each is answered. Then it is let go.
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
 
 ### The asynchronous pool over a transport of your own
 
@@ -380,13 +384,16 @@ background, and how it compares with the other languages, is in
 
 ## Which goroutine runs your functions
 
-The library calls Go in three places: `Options.Trace`, a `Transport`'s
-`Exchange`, and the functions of a `Handler`.
+The library calls Go in four places: `Options.Trace`,
+`Options.RequestHook`, a `Transport`'s `Exchange`, and the functions of a
+`Handler`.
 
 | Function | Runs on |
 |---|---|
 | `Options.Trace` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it |
 | `Options.Trace` of an `AsyncPool` | the pool's thread (a C thread Go adopts for the call) |
+| `Options.RequestHook` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it, before the request is sent |
+| `Options.RequestHook` of an `AsyncPool` | the pool's thread; in `ValidateRequest` and `PreviewRequest`, the goroutine that calls them |
 | `Transport.Exchange` of a `Client` | the goroutine that made the call, inside it |
 | `Transport.Exchange` of an `AsyncPool` | a goroutine of its own for each exchange |
 | `Handler` functions | the goroutine that called `Serve` |

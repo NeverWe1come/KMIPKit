@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // names writes the names of the values of a list, separated by commas.
@@ -52,6 +52,7 @@ func example(ctx context.Context) error {
 	//   options.Versions = []kmipkit.Version{kmipkit.Version21}
 	//                                                 do not ask, speak this version
 	//   options.Username, options.Password            a user name and password too
+	//   options.Groups = "X25519MLKEM768:x25519"      a post-quantum key exchange first
 	if port, err := strconv.ParseUint(os.Getenv("KMIP_PORT"), 10, 16); err == nil {
 		options.Port = uint16(port)
 	}
@@ -65,6 +66,15 @@ func example(ctx context.Context) error {
 	// garbage collector, but at a time nobody chooses.
 	defer client.Close()
 	fmt.Printf("connected to %s, speaking KMIP %s\n", host, client.Version())
+	// What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)
+	// when both ends have OpenSSL 3.5 or something like it.
+	if tls, ok := client.TLSDetails(); ok {
+		group := tls.Group
+		if group == "" {
+			group = "none"
+		}
+		fmt.Printf("TLS: %s, %s, group %s\n", tls.Version, tls.CipherSuite, group)
+	}
 
 	versions, err := client.DiscoverVersions(ctx, &kmipkit.DiscoverVersionsRequest{})
 	if err != nil {

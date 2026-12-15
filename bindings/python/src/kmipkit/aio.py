@@ -32,15 +32,24 @@ from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
 from ._values import buffer, number, wipe
-from .client import _Changeable, _trace_function, options_to_c, reason_of
+from .client import (
+    Refuse,
+    _Changeable,
+    _request_hook_function,
+    _trace_function,
+    options_to_c,
+    reason_of,
+)
 from .constants import Version
 from .errors import check, error_from
 from .item import Item, _take_string
 from .operations import AsyncOperations, DestroyResponse
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     from .batch import Batch, BatchResults
-    from .client import DetectedProfile, Event, Options, Trace
+    from .client import DetectedProfile, Event, Options, RequestHook, Trace, Verdict
 
 _R = TypeVar("_R", bound=Response)
 
@@ -51,13 +60,13 @@ def _lib() -> Any:
 
 # What is waiting for an answer, by the number given to C as `user`: the
 # loop and future to give it to, how to read it, the pool that sent it, and
-# the trace the pool had then.
+# the trace and the request hook the pool had then.
 # A number, not a Python object, crosses into C, so that nothing is freed
 # while C holds it; and the entry keeps the pool, so that a pool whose
 # awaits were cancelled is not collected while its requests run in C; and it
-# keeps the traces the request may call (`_Traced`).
+# keeps the functions the request may call (`_Given`).
 _pending: dict[
-    int, tuple[asyncio.AbstractEventLoop, asyncio.Future[Any], Any, AsyncPool, _Traced]
+    int, tuple[asyncio.AbstractEventLoop, asyncio.Future[Any], Any, AsyncPool, _Given, _Given]
 ] = {}
 _pending_lock = threading.Lock()
 _numbers = itertools.count(1)
@@ -80,8 +89,8 @@ def _running_loop() -> asyncio.AbstractEventLoop | None:
 
 
 # Set on a thread of a pool while it runs Python: while it delivers an
-# answer, and while it calls the trace. A close there (from a callback)
-# would wait for that same thread, so it raises instead.
+# answer, and while it calls the trace or the request hook. A close there
+# (from a callback) would wait for that same thread, so it raises instead.
 _on_pool_thread = threading.local()
 
 
@@ -166,8 +175,8 @@ def _free_pool(handle: int) -> None:
 
 def _free_holding(handle: int, held: list[Any]) -> None:
     """Frees a pool; `held`, the functions C calls for it (its trace, its
-    transport), are held until the library will call them no more: until the
-    free returns."""
+    request hook, its transport), are held until the library will call them
+    no more: until the free returns."""
     _lib().kmip_async_pool_free(handle)
     del held
 
@@ -206,47 +215,73 @@ def _finalize(life: Life, held: list[Any]) -> None:
         _free_holding(handle, held)
 
 
-class _Traced:
-    """A trace given to a pool, and the function C calls for it on the pool's
-    thread.
+class _Given:
+    """A trace or a request hook given to a pool (or None), and the function
+    C calls for it on the pool's thread, which `caller` makes.
 
-    A request may call the trace the pool had when it was sent, and those
-    given since, until its completion is called. So each refers to the one
-    that replaced it, and the entry of a request in `_pending` refers to the
-    first: a trace that was replaced goes with the last request that could
-    call it, and no list of them grows.
+    A request may call the one the pool had when it was sent, and those given
+    since, until its completion is called. So each refers to the one that
+    replaced it, and the entry of a request in `_pending` refers to the
+    first: one that was replaced goes with the last request that could call
+    it, and no list of them grows.
 
     The function refers to this only weakly. The finalizer of the pool holds
-    the function (C may call it until the free returns), and a trace that
-    refers to its pool must not keep the pool for ever: once the pool is
-    collected, what C still traces while it is freed is dropped."""
+    the function (C may call it until the free returns), and a trace or a
+    hook that refers to its pool must not keep the pool for ever: once the
+    pool is collected, what C still traces while it is freed is dropped, and
+    what it still asks a hook is refused."""
 
-    def __init__(self, given: Trace | None) -> None:
+    def __init__(self, given: Any, caller: Callable[[weakref.ref[_Given] | None], Any]) -> None:
         self.given = given
-        self.next: _Traced | None = None
-        self.function = _trace_function(None if given is None else _forward(weakref.ref(self)))
+        self.next: _Given | None = None
+        self.function = caller(None if given is None else weakref.ref(self))
 
 
-def _forward(reference: weakref.ref[_Traced]) -> Trace:
-    """Calls the trace, with the thread marked as the pool's, so that a close
-    from the trace raises instead of waiting for its own thread."""
+@contextlib.contextmanager
+def _as_the_pool() -> Iterator[None]:
+    """Marks the thread as the pool's, so that a close from a function of the
+    program raises instead of waiting for its own thread."""
+    previous = _on_a_pool_thread()
+    _on_pool_thread.active = True
+    try:
+        yield
+    finally:
+        _on_pool_thread.active = previous
+
+
+def _given(reference: weakref.ref[_Given]) -> Any:
+    # Not the `_Given`: the function may drop the last reference to its pool.
+    alive = reference()
+    return None if alive is None else alive.given
+
+
+def _trace_caller(reference: weakref.ref[_Given] | None) -> Any:
+    if reference is None:
+        return _trace_function(None)
 
     def forward(event: Event) -> None:
-        previous = _on_a_pool_thread()
-        _on_pool_thread.active = True
-        try:
-            alive = reference()
-            if alive is None:
-                return
-            given = alive.given
-            # The trace may drop the last reference to its pool.
-            del alive
-            if given is not None:
-                given(event)
-        finally:
-            _on_pool_thread.active = previous
+        with _as_the_pool():
+            trace = _given(reference)
+            if trace is not None:
+                trace(event)
 
-    return forward
+    return _trace_function(forward)
+
+
+def _hook_caller(reference: weakref.ref[_Given] | None) -> Any:
+    if reference is None:
+        return _request_hook_function(None)
+
+    def forward(message: Item) -> Verdict:
+        with _as_the_pool():
+            hook = _given(reference)
+            if hook is None:
+                # Never sent unjudged.
+                return Refuse("the pool is closed")
+            verdict: Verdict = hook(message)
+            return verdict
+
+    return _request_hook_function(forward)
 
 
 # ---------------------------------------------------------------------------
@@ -408,8 +443,8 @@ class AsyncPool(_Changeable, AsyncOperations):
     several threads and event loops at once.
 
     What the options said can be changed while it is used
-    (`add_credential`, `set_settings`, `set_trace`...): these are not
-    coroutines, as they neither send anything nor wait.
+    (`add_credential`, `set_settings`, `set_trace`, `set_request_hook`...):
+    these are not coroutines, as they neither send anything nor wait.
     """
 
     _CHANGES: ClassVar[dict[str, str]] = {
@@ -429,26 +464,34 @@ class AsyncPool(_Changeable, AsyncOperations):
         error = c_void_p()
         try:
             c, _ = options_to_c(options, keep)
-            traced = _Traced(options.trace)
+            traced = _Given(options.trace, _trace_caller)
+            hooked = _Given(options.request_hook, _hook_caller)
             c.trace = traced.function
+            c.request_hook = hooked.function
             count = number(size, c_size_t, "size")
             status = _lib().kmip_async_pool_new(byref(c), count, byref(handle), byref(error))
         finally:
             keep.wipe()
         check(status, error)
-        self._setup(handle.value, traced, None, None)
+        self._setup(handle.value, traced, hooked, None, None)
 
     def _setup(
-        self, handle: int | None, traced: _Traced, carrier: _Carrier | None, functions: Any
+        self,
+        handle: int | None,
+        traced: _Given,
+        hooked: _Given,
+        carrier: _Carrier | None,
+        functions: Any,
     ) -> None:
         assert handle is not None
         self._traced = traced
-        self._trace_lock = threading.Lock()
+        self._hooked = hooked
+        self._given_lock = threading.Lock()
         self._carrier = carrier
         # What C calls lives as long as the object and, after it, until the
-        # finalizer's free returns: it refers to the trace and the transport
+        # finalizer's free returns: it refers to what the program gave
         # only weakly, so the finalizer can hold it.
-        self._held = [traced.function, functions]
+        self._held = [traced.function, hooked.function, functions]
         self._life = Life(handle, _free_pool, "pool")
         self._finalizer = weakref.finalize(self, _finalize, self._life, self._held)
 
@@ -485,7 +528,9 @@ class AsyncPool(_Changeable, AsyncOperations):
         status = _lib().kmip_async_pool_over(byref(c), version, byref(handle), byref(error))
         check(status, error)
         pool = cls.__new__(cls)
-        pool._setup(handle.value, _Traced(None), carrier, c)
+        pool._setup(
+            handle.value, _Given(None, _trace_caller), _Given(None, _hook_caller), carrier, c
+        )
         return pool
 
     # ---- Life ------------------------------------------------------------
@@ -560,8 +605,8 @@ class AsyncPool(_Changeable, AsyncOperations):
         from now on do (None: none). It runs on the pool's thread. Requests
         sent before may still call the old one until they are answered; then
         it is let go."""
-        traced = _Traced(trace)
-        with self._trace_lock:
+        traced = _Given(trace, _trace_caller)
+        with self._given_lock:
             error = c_void_p()
             with self._life.call() as handle:
                 status = _lib().kmip_async_pool_set_trace(
@@ -574,6 +619,27 @@ class AsyncPool(_Changeable, AsyncOperations):
             self._traced = traced
             self._held[0] = traced.function
 
+    def set_request_hook(self, hook: RequestHook | None) -> None:
+        """Sets the function asked about the request messages that take a
+        connection from now on (`Options.request_hook`), by
+        `validate_request` and `preview_request` too; None stops asking, and
+        every request is sent as the program wrote it. It runs on the pool's
+        thread. No request is sent unjudged because of the change: one
+        already on a connection is judged by the old one, which is let go
+        once the requests sent before are answered."""
+        hooked = _Given(hook, _hook_caller)
+        with self._given_lock:
+            error = c_void_p()
+            with self._life.call() as handle:
+                status = _lib().kmip_async_pool_set_request_hook(
+                    handle, hooked.function, None, byref(error)
+                )
+            check(status, error)
+            # As in `set_trace`.
+            self._hooked.next = hooked
+            self._hooked = hooked
+            self._held[1] = hooked.function
+
     # ---- Sending ---------------------------------------------------------
 
     def _register(self, how: Any) -> tuple[int, asyncio.Future[Any]]:
@@ -581,7 +647,7 @@ class AsyncPool(_Changeable, AsyncOperations):
         future: asyncio.Future[Any] = loop.create_future()
         number = next(_numbers)
         with _pending_lock:
-            _pending[number] = (loop, future, how, self, self._traced)
+            _pending[number] = (loop, future, how, self, self._traced, self._hooked)
         return number, future
 
     def _forget(self, number: int) -> None:
@@ -761,6 +827,8 @@ class AsyncPool(_Changeable, AsyncOperations):
         try:
             c_request = _convert.request_to_c(request, keep)
             c_call = _convert.call_to_c(call, keep)
+            # It may be replaced while C is calling it.
+            keep.alive.append(self._hooked)
             with self._life.call() as handle:
                 status = _lib().kmip_async_request_validate(
                     handle, request.OPERATION, byref(c_request), c_call, byref(error)
@@ -777,6 +845,8 @@ class AsyncPool(_Changeable, AsyncOperations):
         try:
             c_request = _convert.request_to_c(request, keep)
             c_call = _convert.call_to_c(call, keep)
+            # It may be replaced while C is calling it.
+            keep.alive.append(self._hooked)
             with self._life.call() as handle:
                 status = _lib().kmip_async_request_preview(
                     handle,

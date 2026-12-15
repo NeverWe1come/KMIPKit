@@ -15,12 +15,14 @@ use certificates::Certificates;
 use fake::Shared;
 use kmipkit::aio::{AsyncTransport, Client, Exchange, Pool};
 use kmipkit::client::{
-    CallOptions, ClientBuilder, MaskNames, Settings, TagNames, UnreadableAttributes,
+    CallOptions, ClientBuilder, MaskNames, Settings, TagNames, UnreadableAttributes, Verdict,
 };
 use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::message::RequestMessage;
 use kmipkit::protocol::operations::DiscoverVersionsRequest;
-use kmipkit::spec::CryptographicUsageMask;
+use kmipkit::spec::{CryptographicUsageMask, Tag};
 use kmipkit::transport::{self, Encoding, Received};
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Error, ErrorKind, Version};
 use servers::{Server, serve};
 
@@ -181,6 +183,80 @@ async fn the_trace_of_the_pool_is_replaced_and_the_old_one_dropped() {
     );
 }
 
+/// A hook that refuses with `reason`, or sends if there is none, and counts
+/// what it is asked.
+fn judge(
+    asked: &Arc<AtomicUsize>,
+    reason: Option<&'static str>,
+) -> impl Fn(&RequestMessage) -> Verdict + Send + Sync + 'static {
+    let asked = Arc::clone(asked);
+    move |_| {
+        asked.fetch_add(1, Ordering::SeqCst);
+        reason.map_or(Verdict::Send, |reason| Verdict::Refuse(reason.into()))
+    }
+}
+
+#[tokio::test]
+async fn the_hook_of_the_pool_is_replaced_and_the_old_one_dropped() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let (old, new) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let pool = builder(&certificates, &server)
+        .request_hook(judge(&old, None))
+        .pool_async(2);
+    drop((pool.get().await.unwrap(), pool.get().await.unwrap()));
+
+    let mut lent = pool.get().await.unwrap();
+    pool.set_request_hook(judge(&new, Some("not now")));
+    // The one already lent is still judged, by the hook it had.
+    lent.send(&discover()).await.unwrap();
+    assert_eq!(old.load(Ordering::SeqCst), 1);
+    let before = server.state.lock().unwrap().received.len();
+    for _ in 0..2 {
+        let refused = pool.get().await.unwrap().send(&discover()).await;
+        assert!(refused.unwrap_err().to_string().contains("not now"));
+    }
+    let refused = pool.validate_request(&discover(), &CallOptions::new());
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::Refused);
+    assert_eq!(server.state.lock().unwrap().received.len(), before);
+    assert_eq!(new.load(Ordering::SeqCst), 3);
+    assert_eq!(Arc::strong_count(&old), 2);
+    drop(lent);
+    assert_eq!(Arc::strong_count(&old), 1);
+
+    pool.clear_request_hook();
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert_eq!(Arc::strong_count(&new), 1);
+    assert_eq!(new.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_request_goes_unjudged_while_the_hook_is_replaced() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let pool = builder(&certificates, &server)
+        .request_hook(judge(&asked, None))
+        .pool_async(2);
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let (pool, asked) = (pool.clone(), Arc::clone(&asked));
+        tasks.push(tokio::spawn(async move {
+            for _ in 0..10 {
+                pool.set_request_hook(judge(&asked, None));
+                let mut client = pool.get().await.unwrap();
+                client.send(&discover()).await.unwrap();
+            }
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 80);
+    // The one of the pool and this one: every other was dropped.
+    assert_eq!(Arc::strong_count(&asked), 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tasks_change_the_pool_while_others_use_it() {
     let certificates = Certificates::new();
@@ -265,6 +341,33 @@ async fn a_pool_over_a_transport_shares_it_and_cannot_open_it_again() {
     }
     let sent = server.0.lock().unwrap().received.last().unwrap().clone();
     assert_eq!(sent.header.credentials, [user("ana")]);
+
+    // It has no builder to say a hook in: it is given one later.
+    let received = || server.0.lock().unwrap().received.clone();
+    let before = received().len();
+    pool.set_request_hook(|_| Verdict::Refuse("read only".into()));
+    let refused = pool.get().await.unwrap().send(&discover()).await;
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::Refused);
+    assert_eq!(received().len(), before);
+    pool.set_request_hook(|message| {
+        let mut filled = message.clone();
+        let number = |tag, number| Ttlv::new(tag, Value::Integer(number));
+        filled.batch_items[0].payload.push(Ttlv::structure(
+            Tag::ProtocolVersion,
+            vec![
+                number(Tag::ProtocolVersionMajor, 2),
+                number(Tag::ProtocolVersionMinor, 0),
+            ],
+        ));
+        Verdict::Fill(filled)
+    });
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    let sent = received().pop().unwrap();
+    assert_eq!(sent.batch_items[0].payload.len(), 1);
+    assert_eq!(sent.header.credentials, [user("ana")]);
+    pool.clear_request_hook();
+    pool.get().await.unwrap().send(&discover()).await.unwrap();
+    assert!(received().pop().unwrap().batch_items[0].payload.is_empty());
 
     *fails.lock().unwrap() = true;
     let failed = pool.get().await.unwrap().send(&discover()).await;

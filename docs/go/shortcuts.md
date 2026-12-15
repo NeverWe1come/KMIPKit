@@ -373,5 +373,5 @@ given to requests they do not refine do not compile. `go doc` shows each
 constructor and option with the Rust call it is:
 
 ```bash
-go doc github.com/NeverWe1come/KMIPKit/bindings/go.NewAESKeyRequest
+go doc github.com/garaguv/KMIPKit/bindings/go.NewAESKeyRequest
 ```

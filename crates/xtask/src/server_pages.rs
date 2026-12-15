@@ -66,7 +66,7 @@ fn report_checks(report: &str) -> Result<String, String> {
 }
 
 /// The headings `## N. Title` of a text: where each starts, and its title.
-fn numbered_headings(text: &str) -> Vec<(usize, String)> {
+pub(crate) fn numbered_headings(text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -111,7 +111,7 @@ fn replace_between(page: &str, begin: &str, end: &str, text: &str) -> Result<Str
 }
 
 /// The cells of a line of a table.
-fn cells(line: &str) -> Vec<String> {
+pub(crate) fn cells(line: &str) -> Vec<String> {
     let inner = line.trim().trim_start_matches('|').trim_end_matches('|');
     inner
         .split('|')

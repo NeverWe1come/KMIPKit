@@ -47,6 +47,7 @@ public final class Connect {
         //   options.encoding(Encoding.JSON)         JSON instead of TTLV
         //   options.versions(KmipVersion.V2_1)      do not ask, speak this version
         //   options.credential(username, password)  a user name and password too
+        //   options.groups("X25519MLKEM768:x25519")  a post-quantum key exchange first
         if (System.getenv("KMIP_PORT") != null) {
             options.port(Common.port(System.getenv("KMIP_PORT")));
         }
@@ -55,6 +56,10 @@ public final class Connect {
         // connection is closed when the try block ends.
         try (Client client = Client.connect(options)) {
             System.out.println("connected to " + host + ", speaking KMIP " + client.version());
+            // What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)
+            // when both ends have OpenSSL 3.5 or something like it.
+            client.tlsDetails().ifPresent(tls -> System.out.println("TLS: " + tls.version() + ", "
+                + tls.cipherSuite().orElse("?") + ", group " + tls.group().orElse("none")));
 
             // A Protocol Version is a structure, read as an item;
             // ProtocolVersion reads it, and writes it as "2.1".

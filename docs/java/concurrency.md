@@ -83,7 +83,7 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
 - Hold a client for one unit of work, not for the life of a thread, or the
   other threads wait.
 - What is changed on a lent client (`setSettings`, `addCredential`,
-  `addVendor`, `setTrace`, `setUnreadableAttributes`) lasts until it is
+  `addVendor`, `setTrace`, `setRequestHook`, `setUnreadableAttributes`) lasts until it is
   given back: the next borrower has the pool's settings. The pool itself
   has no settings to change once opened: its threads share them, and a
   request that needs others says so with a `Call`. An `AsyncPool`
@@ -235,9 +235,10 @@ static void createMany(ClientOptions options, CreateRequest request) {
 
 What the options said can be changed while the pool is used, with the
 methods of a connected client: `addCredential`, `removeCredential`,
-`addVendor`, `setUnreadableAttributes`, `setSettings`, `settings` and
-`setTrace` ([what each does](settings.md#changing-a-connected-client)). To
-renew a ticket, for one:
+`addVendor`, `setUnreadableAttributes`, `setSettings`, `settings`,
+`setTrace` and `setRequestHook`
+([what each does](settings.md#changing-a-connected-client)). To renew a
+ticket, for one:
 
 ```java
 static void renewTicket(AsyncPool pool, Item old, Item renewed) {
@@ -252,7 +253,8 @@ static void renewTicket(AsyncPool pool, Item old, Item renewed) {
 - A change holds for the requests that take a connection after it, whoever
   sends them. A request already on a connection keeps what it had.
 - The old trace may still be called by the requests sent before `setTrace`
-  returned, until each is answered. Then it is let go.
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
 
 ### The asynchronous pool over a transport of your own
 
@@ -347,6 +349,8 @@ None of those is tested by this project.
 |---|---|
 | A trace (`ClientOptions.trace`, `client.setTrace`) of a `Client` | The thread that called the client. |
 | A trace of an `AsyncPool` | The library's thread: it must be quick and must not block. |
+| A request hook (`ClientOptions.requestHook`, `client.setRequestHook`) of a `Client` or `Pool` | The thread that called the client, before the request is sent. |
+| A request hook of an `AsyncPool` | The library's thread: it must be quick and must not block. In `validateRequest` and `previewRequest`, the thread that calls them. |
 | A `Transport` | The thread that called the client. |
 | An `AsyncTransport` | The library's thread; its `close` too, or the thread that closes the pool. Neither may block. |
 | The functions of a `Handler` | The thread that called `serve` (or `Kmip.respond`). |

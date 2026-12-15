@@ -8,15 +8,24 @@ import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Options;
 import io.github.kmipkit.verify.Reach;
 import io.github.kmipkit.verify.Session;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * The connection itself: the versions of TLS the server accepts, and whether
- * it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
- * later; the library offers nothing older.
+ * The connection itself: the versions of TLS the server accepts, the hybrid
+ * post-quantum key exchange, and whether the server can be reached at an IPv6
+ * address. The KMIP Profiles require TLS 1.2 or later; the library offers
+ * nothing older.
  *
  * <p>The counterpart of verifications/c/checks_connection.c and
  * verifications/rust/src/checks/connection.rs.
@@ -25,20 +34,43 @@ public final class Connection {
     private static final Area AREA = Area.CONNECTION;
     /** Whether the line that the IPv6 check is not tried was printed. */
     private static boolean said;
+    /** The same, for the check of X25519MLKEM768. */
+    private static boolean saidPq;
 
     private Connection() {}
 
     public static void run(Session s) {
         s.check(AREA, "TLS 1.2", "nothing newer offered", "Query (Server Information), offering TLS 1.2 at most",
             c -> {
-                c.reach(new Reach(null, TlsVersion.TLS_1_2, null, false));
+                c.reach(new Reach(null, TlsVersion.TLS_1_2, null, false, null));
                 query(c);
             });
         s.check(AREA, "TLS 1.3", "nothing older accepted", "Query (Server Information), accepting TLS 1.3 only",
             c -> {
-                c.reach(new Reach(TlsVersion.TLS_1_3, null, null, false));
+                c.reach(new Reach(TlsVersion.TLS_1_3, null, null, false, null));
                 query(c);
             });
+        // Where the version cannot be asked the check is tried: an OpenSSL
+        // without the group fails it when connecting.
+        Long number = opensslNumber();
+        if (number == null || number >= 0x30500000L) {
+            s.check(AREA, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+                "Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only", c -> {
+                    c.reach(new Reach(TlsVersion.TLS_1_3, null, null, false, "X25519MLKEM768"));
+                    query(c);
+                    Optional<String> group = c.client().tlsDetails().flatMap(details -> details.group());
+                    // As the Rust verifier prints an Option: Some("x25519") or None.
+                    String agreed = group.map(name -> "Some(\"" + name + "\")").orElse("None");
+                    Session.ensure(group.filter("X25519MLKEM768"::equals).isPresent(),
+                        () -> "the connection agreed on " + agreed);
+                });
+        } else {
+            String only = Options.option("only");
+            if ((only == null || "TLS 1.3 with X25519MLKEM768".contains(only)) && !saidPq) {
+                saidPq = true;
+                System.out.println("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5");
+            }
+        }
         String address = ipv6Address();
         if (address == null) {
             String only = Options.option("only");
@@ -50,7 +82,7 @@ public final class Connection {
         }
         s.check(AREA, "IPv6", "an IPv6 address of the server",
             "Query (Server Information) at an IPv6 address of the server (--ipv6-host, or one --host has)", c -> {
-                c.reach(new Reach(null, null, address, false));
+                c.reach(new Reach(null, null, address, false, null));
                 c.note("address: " + address);
                 query(c);
             });
@@ -58,6 +90,33 @@ public final class Connection {
 
     private static void query(Session s) throws Fail {
         s.go("Query", new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
+    }
+
+    /**
+     * OpenSSL_version_num() of the OpenSSL the KMIPKit library uses
+     * (0x30500000 is 3.5.0); null where it cannot be asked.
+     */
+    @SuppressWarnings("restricted")
+    static Long opensslNumber() {
+        // The library is opened as the binding opens it; a function looked
+        // up in it is looked up in what it depends on too (dlsym; not so on
+        // Windows).
+        String named = System.getProperty("kmipkit.library.path");
+        if (named == null || named.isBlank()) {
+            named = System.getenv("KMIPKIT_LIBRARY");
+        }
+        try {
+            SymbolLookup library = named != null && !named.isBlank()
+                ? SymbolLookup.libraryLookup(Path.of(named), Arena.global())
+                : SymbolLookup.libraryLookup(System.mapLibraryName("kmipkit_c"), Arena.global());
+            Linker linker = Linker.nativeLinker();
+            MethodHandle function = library.find("OpenSSL_version_num")
+                .map(address -> linker.downcallHandle(address, FunctionDescriptor.of(ValueLayout.JAVA_LONG)))
+                .orElse(null);
+            return function != null ? (long) function.invokeExact() : null;
+        } catch (Throwable cannot) {
+            return null;
+        }
     }
 
     /** --ipv6-host, else --host if it is an IPv6 address or a name with one; null if none. */

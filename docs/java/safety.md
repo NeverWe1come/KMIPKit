@@ -60,13 +60,14 @@ outlive the client.
 
 ## Functions the library calls
 
-Four kinds of function of the program are called by the library, from
+Five kinds of function of the program are called by the library, from
 native code, inside a call the program made or on the thread of an
 `AsyncPool`:
 
 | Function | Called during |
 |---|---|
 | A trace (`Consumer<Event>`) | Any request of the client or pool it was given to. |
+| A request hook (`RequestHook`) | Any request of the client or pool it was given to, before it is sent ([checking requests](request-hook.md)). |
 | `Transport.exchange` | Any request of the client made with `Client.over`. |
 | `AsyncTransport.exchange` and `close` | Any request of the pool made with `AsyncPool.over`. |
 | The functions of a `Handler` | `client.serve`, `connection.serve`, `Kmip.respond`. |
@@ -81,7 +82,8 @@ Rules for all of them:
   ([change it](concurrency.md#changing-the-asynchronous-pool), send a
   request) but not close it, nor wait for an answer.
 - **Nothing they throw crosses into native code.** What a trace throws is
-  dropped, and the request goes on. What a `Transport` or an
+  dropped, and the request goes on. What a request hook throws refuses
+  the request, with what it threw as the reason. What a `Transport` or an
   `AsyncTransport` throws, or what its stage fails with, fails the
   request, as a `KmipException` with its message. What a handler's function
   throws refuses the server's request

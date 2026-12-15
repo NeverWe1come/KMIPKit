@@ -41,7 +41,7 @@ func AsyncPoolOver(transport Transport, version Version) (*AsyncPool, error) {
 		// ClientOver.
 		return nil, newError(status, failure)
 	}
-	return newAsyncPool(pool, 0), nil
+	return newAsyncPool(pool, optionHandles{}), nil
 }
 
 //export goAsyncExchange

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 func userCredential(name string) *kmipkit.Item {
@@ -382,4 +382,100 @@ func TestAsyncPoolOverUnderGCPressure(t *testing.T) {
 		_, err = pool.Query(ctx, serverQuery)
 		return err
 	})
+}
+
+// tracked is a request hook that says verdict, counts in asked, and counts
+// in freed once it is let go.
+func tracked(verdict kmipkit.Verdict, asked, freed *atomic.Int64) kmipkit.RequestHook {
+	// Too big to share a block of memory with another.
+	block := new([3]atomic.Int64)
+	runtime.AddCleanup(block, func(struct{}) { freed.Add(1) }, struct{}{})
+	return func(*kmipkit.Item) kmipkit.Verdict {
+		grow()
+		block[0].Add(1)
+		asked.Add(1)
+		return verdict
+	}
+}
+
+// A hook changed while requests run: each request is asked about once,
+// whichever hook the pool had, and those replaced are let go.
+func TestTheHookOfAnAsyncPoolChangesWhileRequestsRun(t *testing.T) {
+	const changes, requests = 60, 40
+	s := needServer(t)
+	var asked, freed atomic.Int64
+	options := s.options()
+	options.RequestHook = tracked(kmipkit.Send(), &asked, &freed)
+	pool := openAsync(t, options, 1)
+	options.RequestHook = nil
+	var senders sync.WaitGroup
+	for range 4 {
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			for range requests {
+				if _, err := pool.DiscoverVersions(ctx, serverCall); err != nil {
+					t.Errorf("a request: %v", err)
+				}
+				// The hook is asked here too, while others replace it.
+				if err := pool.ValidateRequest(serverCall, nil); err != nil {
+					t.Errorf("a check: %v", err)
+				}
+			}
+		}()
+	}
+	for range changes {
+		expect(t, pool.SetRequestHook(tracked(kmipkit.Send(), &asked, &freed)) == nil, "set hook")
+		runtime.GC()
+	}
+	senders.Wait()
+	expect(t, asked.Load() == 2*4*requests, fmt.Sprint("asked: ", asked.Load()))
+	waitFor(t, "the replaced hooks are let go", func() bool { runtime.GC(); return freed.Load() == changes })
+
+	expect(t, pool.SetRequestHook(tracked(kmipkit.Refuse("not now"), &asked, &freed)) == nil, "refuse")
+	_, err := pool.DiscoverVersions(ctx, serverCall)
+	expect(t, errors.Is(err, kmipkit.StatusRefused) && strings.Contains(err.Error(), "not now"), fmt.Sprint("refused: ", err))
+	expect(t, pool.SetRequestHook(nil) == nil, "no hook")
+	before := asked.Load()
+	_, err = pool.DiscoverVersions(ctx, serverCall)
+	expect(t, err == nil && asked.Load() == before, "no hook is asked")
+	waitFor(t, "every hook is let go", func() bool { runtime.GC(); return freed.Load() == changes+2 })
+	pool.Close()
+	expect(t, pool.SetRequestHook(noDestroy) != nil, "closed: hook")
+}
+
+// A pool over a transport has no Options: it is given its hook later.
+func TestTheHookOfAnAsyncPoolOverATransport(t *testing.T) {
+	transport := &slowTransport{loopBack: loopBack{handler: &kmipkit.Handler{}}}
+	pool := overAsync(t, transport, kmipkit.Version21)
+	closed := make(chan error, 1)
+	expect(t, pool.SetRequestHook(func(*kmipkit.Item) kmipkit.Verdict {
+		closed <- pool.Close()
+		return kmipkit.Refuse("read only")
+	}) == nil, "refuse")
+	_, err := pool.Query(ctx, serverQuery)
+	expect(t, errors.Is(err, kmipkit.StatusRefused) && transport.exchanges == 0, fmt.Sprint("refused: ", err))
+	expect(t, <-closed != nil, "the hook cannot close its pool")
+
+	expect(t, pool.SetRequestHook(func(message *kmipkit.Item) kmipkit.Verdict {
+		withGroup(message)
+		return kmipkit.Fill(message)
+	}) == nil, "fill")
+	// The handler makes no keys: what it was sent is what counts.
+	_, _ = pool.Create(ctx, aesKey("go-hook-over"))
+	expect(t, transport.exchanges == 1 && strings.Contains(string(transport.last), "by-policy"), "filled")
+	expect(t, pool.SetRequestHook(nil) == nil, "no hook")
+	_, _ = pool.Create(ctx, aesKey("go-hook-over"))
+	expect(t, transport.exchanges == 2 && !strings.Contains(string(transport.last), "by-policy"), "as written")
+}
+
+// The functions of a pool that cannot be made are let go.
+func TestTheHookOfAnAsyncPoolThatFailsIsLetGo(t *testing.T) {
+	var asked, freed atomic.Int64
+	for _, size := range []int{-1, 1} {
+		_, err := kmipkit.NewAsyncPool(&kmipkit.Options{
+			Host: "localhost", Port: 1, RequestHook: tracked(kmipkit.Send(), &asked, &freed)}, size)
+		expect(t, err != nil, "no server there")
+	}
+	waitFor(t, "the hooks are let go", func() bool { runtime.GC(); return freed.Load() == 2 })
 }

@@ -18,11 +18,53 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 - An asynchronous pool can be changed while it is used: `aio::Pool` has
   `add_credential`, `remove_credential`, `add_vendor`,
-  `set_unreadable_attributes`, `set_settings`, `settings` and `set_trace`, for
-  the clients taken from then on
-  ([decision 0038](../../docs/decisions/0038-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+  `set_unreadable_attributes`, `set_settings`, `settings`, `set_trace`,
+  `set_request_hook` and `clear_request_hook`, for the clients taken from then
+  on
+  ([decision 0041](../../docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
 - `aio::Pool::over` and `aio::Pool::negotiate`: an asynchronous pool of one
   connection over a transport of the program.
+- `s2c::Handler::on_message_extensions`: what a server adds to a request
+  in a *Message Extension*, asked before anything of the message is
+  performed; it returns the extensions of the response, or a `Refusal` of
+  the whole message. The default, also in
+  `s2c::default_message_extensions`, understands none.
+- `TlsConfig::groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`. `Client::tls_details` and
+  `aio::Client::tls_details` (and `Transport::tls_details`) say what TLS
+  agreed on: the version, the cipher suite and the group, by its IANA name.
+  The group is read from the session OpenSSL writes, so the crate still has
+  no `unsafe` code.
+- `Batch::ephemeral(&receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`Data::OutputOf`). KMIP 2.x writes it as
+  the Boolean true, 3.0 as the enumeration *Data*. So data can move to a new
+  key without the plaintext reaching the program; the example
+  `reencrypt.rs` does it.
+- A request hook: `ClientBuilder::request_hook` takes a function asked about
+  every request message before it leaves, which says to send it
+  (`Verdict::Send`), refuse it (`Verdict::Refuse`: the call fails with
+  `Error::Refused`, kind `Refused` (14), and nothing is sent) or send it with
+  fields added (`Verdict::Fill`). It sees the message without the
+  credentials of its header, once per message (a batch is one), and also
+  in `preview` and `validate`. `Client::set_request_hook` and
+  `clear_request_hook` change it on a client, the asynchronous one too
+  (docs/request-hook.md, decision 0036).
+- `Listener::incoming` takes a server that connected before the TLS
+  handshake (`Incoming`: `peer_addr`, then `handshake`), so a program can
+  make each handshake on a thread of its own.
+  `ListenerConfig::handshake_timeout` bounds the whole handshake.
+- `ListenerConfig::verifies_clients` says whether the listener asks for
+  the clients' certificates (false after `insecure_accept_anyone`).
+
+### Changed
+
+- A message of a server with a critical *Message Extension* the handler
+  does not understand is refused (*Unknown Message Extension*), as KMIP
+  says, and nothing of it is performed: before, the extension was ignored.
+- A listener's TLS handshake is bounded as a whole, by the `timeout` unless
+  `handshake_timeout` says otherwise: before, only each read and write
+  was, and a peer that sent a byte now and then held the connection.
 
 ## [0.4.0] - 2026-12-12
 
@@ -266,7 +308,7 @@ published on crates.io (`cargo add kmipkit`) and needs Rust 1.94 or later
 and OpenSSL. It is tested against the test cases OASIS publishes with KMIP
 and against one real server, Cosmian KMS 5.30.0. While the version is 0.x,
 a MINOR release may change the interface
-([what is stable](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md)).
+([what is stable](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md)).
 
 ### Added
 
@@ -325,7 +367,7 @@ a MINOR release may change the interface
   standard operations, not an operation of KMIP.
 - `docs/shortcuts.md`: every shortcut of the client, what each fills, and
   how it is written in C, Java, Python and Go
-  ([docs/shortcuts.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/shortcuts.md),
+  ([docs/shortcuts.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/shortcuts.md),
   decision 0028).
 - `IdentifierCheck` and `.identifier_check(..)` on the builder, a call, a
   batch, `CallOptions` and `Settings`; `Error::IdentifierMismatch
@@ -379,7 +421,7 @@ a MINOR release may change the interface
   `Naming` are built from `default()` and changed field by field;
   `codec::Error` is built with `codec::Error::new(path, message)`.
   Which types are left exhaustive and why is in
-  [docs/rust/stability.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md).
+  [docs/rust/stability.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md).
 
 **Settings and server profiles**
 
@@ -586,13 +628,13 @@ a MINOR release may change the interface
   *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*:
   objects in memory with their attributes and state, and a XOR with the key
   for a cipher
-  ([docs/testing.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/testing.md#the-fake-server)).
+  ([docs/testing.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/testing.md#the-fake-server)).
   *Get Attributes* and *Delete Attribute* find an attribute by a tag, or a
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.1.0

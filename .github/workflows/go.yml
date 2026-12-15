@@ -44,7 +44,7 @@ jobs:
         run: cargo xtask go --check
       - name: gofmt
         run: |
-          unformatted="$(gofmt -l bindings/go verifications/go)"
+          unformatted="$(gofmt -l bindings/go bindings/go-agility verifications/go)"
           if [ -n "$unformatted" ]; then
             echo "not formatted with gofmt:" >&2
             echo "$unformatted" >&2
@@ -53,6 +53,7 @@ jobs:
       - name: go vet (the package, its examples and the battery)
         run: |
           make -C bindings/go
+          make -C bindings/go-agility
           export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
           (cd verifications/go && go vet ./...)
       # The library without the asynchronous pool and the probe, and the
@@ -97,12 +98,15 @@ jobs:
       # (which build and start the fake servers with cargo).
       - name: Test
         if: runner.os != 'Windows'
-        run: make -C bindings/go test
+        run: |
+          make -C bindings/go test
+          make -C bindings/go-agility test
       - name: Test with the race detector, and build the examples
         if: runner.os == 'Linux'
         run: |
           export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
           (cd bindings/go && go test -race ./...)
+          (cd bindings/go-agility && go test -race ./...)
           make -C bindings/go examples
       # Windows has no pkg-config: the tag kmipkit_manual, and the header
       # and the DLL named in CGO_CFLAGS and CGO_LDFLAGS. cgo needs a GCC
@@ -152,6 +156,23 @@ jobs:
           # guide's Go runs the go command again, which must use it too.
           export GOFLAGS=-tags=kmipkit_manual
           cd bindings/go
+          go test ./...
+      # The module of crypto-agility: its library too, and the headers and
+      # DLLs of both, for it and for the core's module it imports.
+      - name: "Windows: test the module of crypto-agility"
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          cargo build -p kmipkit-agility-ffi --locked
+          root="$(cygpath -m "$GITHUB_WORKSPACE")"
+          export CGO_CFLAGS="-I$root/crates/kmipkit-ffi/include -I$root/crates/kmipkit-agility-ffi/include"
+          export CGO_LDFLAGS="$root/target/debug/kmipkit_c.dll $root/target/debug/kmipkit_agility_c.dll"
+          export PATH="$GITHUB_WORKSPACE/target/debug:/c/Program Files/OpenSSL/bin:$PATH"
+          export GOFLAGS=-tags=kmipkit_manual
+          cd bindings/go-agility
+          go vet ./...
           go test ./...
 
   verifier:

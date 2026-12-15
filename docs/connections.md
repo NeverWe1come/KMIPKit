@@ -215,8 +215,8 @@ per request, the trace.
 The asynchronous pools of C, Java, Python and Go are the Rust
 asynchronous pool, behind the C ABI: one thread of the library drives
 their connections. Each can be changed while it is used (its credentials,
-vendors, settings and trace) and can run over a transport of the program
-([decision 0038](decisions/0038-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+vendors, settings, trace and request hook) and can run over a transport of the program
+([decision 0041](decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
 What cancelling a call does, and on which thread a
 program's functions run, is in each language's page.
 

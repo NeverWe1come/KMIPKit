@@ -33,12 +33,12 @@ import (
 // dropped and its response left as it was.
 //
 // What the Options said can be changed while the pool is used
-// (AddCredential, SetSettings, SetTrace...). AsyncPoolOver makes one over a
-// transport of the caller's.
+// (AddCredential, SetSettings, SetTrace, SetRequestHook...). AsyncPoolOver
+// makes one over a transport of the caller's.
 type AsyncPool struct {
 	operations
 	// mu guards held. Nothing is waited for with it: Close frees the pool
-	// outside it, so that a trace, or a transport, that uses the pool
+	// outside it, so that a function it calls that uses the pool
 	// meanwhile fails instead of blocking what Close waits for.
 	mu sync.RWMutex
 	// held is nil once the pool is closed.
@@ -51,19 +51,19 @@ type AsyncPool struct {
 
 // asyncHeld is what an asynchronous pool holds outside Go.
 type asyncHeld struct {
-	pool  *C.kmip_async_pool
-	trace *asyncTrace
+	pool      *C.kmip_async_pool
+	functions asyncFunctions
 }
 
 func (h *asyncHeld) free() {
 	C.kmip_async_pool_free(h.pool)
-	runtime.KeepAlive(h.trace)
+	runtime.KeepAlive(h.functions)
 	// The transport's handle is deleted by its close function, which the
 	// library has called by now.
 }
 
-func newAsyncPool(pool *C.kmip_async_pool, trace cgo.Handle) *AsyncPool {
-	held := &asyncHeld{pool, newAsyncTrace(trace)}
+func newAsyncPool(pool *C.kmip_async_pool, handles optionHandles) *AsyncPool {
+	held := &asyncHeld{pool, asyncFunctions{newAsyncFunction(handles.trace), newAsyncFunction(handles.hook)}}
 	p := &AsyncPool{held: held, version: Version(C.kmip_async_pool_version(pool))}
 	p.operations.send = p.SendWith
 	p.cleanup = runtime.AddCleanup(p, (*asyncHeld).free, held)
@@ -76,32 +76,30 @@ func newAsyncPool(pool *C.kmip_async_pool, trace cgo.Handle) *AsyncPool {
 func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 	a := newArena()
 	defer a.free()
-	c, trace := a.options(options)
+	c, handles := a.options(options)
 	cSize := a.count("the size of the pool", size)
 	if a.err != nil {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, a.err
 	}
-	if trace != 0 {
-		C.kmipkit_go_async_options_trace(c, C.uintptr_t(trace))
-	}
+	C.kmipkit_go_async_options(c)
 	var pool *C.kmip_async_pool
 	var failure *C.kmip_error
 	if status := C.kmip_async_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, newError(status, failure)
 	}
-	return newAsyncPool(pool, trace), nil
+	return newAsyncPool(pool, handles), nil
 }
 
 // Close waits until every request given has been answered and its Pending
 // delivered, closes the connections and stops the thread of the pool.
 // A call that starts meanwhile fails. Closing twice does nothing. It fails,
-// and closes nothing, if a function the pool calls (its trace, the Close of
-// its transport) calls it: it would wait for itself.
+// and closes nothing, if a function the pool calls (its trace, its request
+// hook, the Close of its transport) calls it: it would wait for itself.
 func (p *AsyncPool) Close() error {
 	if C.kmipkit_go_on_a_pool_thread() != 0 {
-		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a transport)")
+		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a request hook, a transport)")
 	}
 	p.closing.Lock()
 	defer p.closing.Unlock()
@@ -159,9 +157,9 @@ func (p *AsyncPool) with(f func(pool *C.kmip_async_pool) error) error {
 }
 
 // handle is what the completion of pending is given, inside with. From here
-// until then the request may call the trace the pool has now.
+// until then the request may call the functions the pool has now.
 func (p *AsyncPool) handle(pending *Pending) cgo.Handle {
-	pending.trace = p.held.trace
+	pending.functions = p.held.functions
 	return cgo.NewHandle(pending)
 }
 
@@ -188,8 +186,8 @@ type Pending struct {
 	// detected is where AsyncPool.DetectProfile, which has no Request,
 	// receives what the library lends its completion.
 	detected *DetectedProfile
-	// trace keeps what the request may call until it is completed.
-	trace *asyncTrace
+	// functions keeps what the request may call until it is completed.
+	functions asyncFunctions
 	// mu makes the answer and the abandonment of a Send whose context
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
@@ -515,7 +513,7 @@ func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointe
 	handle := cgo.Handle(user)
 	pending := handle.Value().(*Pending)
 	handle.Delete()
-	pending.trace = nil
+	pending.functions = asyncFunctions{}
 	pending.complete(func() {
 		if status != C.KMIP_STATUS_OK {
 			pending.Err = readError(status, failure)
@@ -536,7 +534,7 @@ func goBatchCompletion(user C.uintptr_t, status C.kmip_status, results *C.kmip_b
 	handle := cgo.Handle(user)
 	pending := handle.Value().(*Pending)
 	handle.Delete()
-	pending.trace = nil
+	pending.functions = asyncFunctions{}
 	pending.complete(func() {
 		if status != C.KMIP_STATUS_OK {
 			pending.Err = readError(status, failure)

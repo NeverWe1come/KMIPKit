@@ -205,6 +205,14 @@ extern "C" {
  */
 #define KMIP_STATUS_LISTENER_CLOSED 13u
 
+/**
+ * The request hook the program gave the client
+ * (`kmip_options.request_hook`)
+ * refused the request, or gave back one that changes what the program
+ * wrote. Nothing was sent.
+ */
+#define KMIP_STATUS_REFUSED 14u
+
 /* ---- The objects C only sees pointers to ---- */
 
 /**
@@ -238,6 +246,13 @@ typedef struct kmip_attributes kmip_attributes;
  * a time.
  */
 typedef struct kmip_client kmip_client;
+
+/**
+ * What a request hook says of a request message, lent to the hook for its
+ * call: the message is sent as it is unless the hook calls
+ * `kmip_verdict_refuse` or `kmip_verdict_fill` on it.
+ */
+typedef struct kmip_verdict kmip_verdict;
 
 /**
  * A server profile: one product at one version, and the settings that make
@@ -905,6 +920,22 @@ const kmip_item *kmip_item_child(const kmip_item *item, uint32_t tag);
 const kmip_item *kmip_item_find(const kmip_item *item, uint32_t tag);
 
 /**
+ * The item at `index` of a structure the caller owns, to change it
+ * (`kmip_item_add`), or null. It belongs to the structure and is not
+ * freed. It lasts until the structure itself is next changed: adding to
+ * the structure may move its items, so ask for the item again after it.
+ */
+kmip_item *kmip_item_at_mut(kmip_item *item, size_t index);
+
+/**
+ * What `kmip_item_find` finds, in an item the caller owns, to change it
+ * (`kmip_item_add`); null if there is none. It belongs to `item` and is
+ * not freed. It lasts until a structure that holds it is next changed:
+ * adding to one may move its items, so find it again after that.
+ */
+kmip_item *kmip_item_find_mut(kmip_item *item, uint32_t tag);
+
+/**
  * The value of an Integer. False, and `out` untouched, if it is not one.
  */
 bool kmip_item_get_integer(const kmip_item *item, int32_t *out);
@@ -990,7 +1021,8 @@ kmip_status kmip_item_encode(
 
 /**
  * Reads an item from one of the three encodings. `out` receives an item
- * for the caller to free.
+ * for the caller to free. TTLV may have any size, and JSON and XML up to
+ * 16 MiB.
  */
 kmip_status kmip_item_decode(
     uint32_t encoding_number,
@@ -1867,6 +1899,21 @@ typedef struct kmip_event {
 typedef void (*kmip_trace_function)(void *, const kmip_event *);
 
 /**
+ * A request hook: asked about every request message before it leaves,
+ * with the `request_hook_user` given with it, the message in TTLV
+ * (without the credentials of its header; the bytes live only during the
+ * call), and the verdict to fill. It is not asked about the messages that
+ * agree on the KMIP version. It is called by the thread that makes the
+ * call; the clients of a pool each call it, perhaps at the same time, and
+ * those of an asynchronous client or pool call it on the thread of the
+ * pool. So it must be quick and must not block. The function and its
+ * `user` must stay valid as long as the client or the pool they were
+ * given to; `kmip_async_pool_set_request_hook` says when those it replaces
+ * are no longer used. `kmipkit-agility` gives one; a program can write its own.
+ */
+typedef void (*kmip_request_hook)(void *, const uint8_t *, size_t, kmip_verdict *);
+
+/**
  * Everything that can be said of a connection. Only `host` is required:
  * what is zero or null is the default of the library.
  */
@@ -2127,6 +2174,27 @@ typedef struct kmip_options {
      * `KMIP_STATUS_CONFIGURATION` when connecting.
      */
     uint32_t maximum_tls_version;
+    /**
+     * A function asked about every request message before it leaves: to
+     * send it, refuse it (the call fails with `KMIP_STATUS_REFUSED` and
+     * nothing is sent) or send it with fields added. Null, the default:
+     * nothing is asked, and what the program wrote is sent. Every client
+     * of a pool asks it. See `kmip_request_hook`.
+     */
+    kmip_request_hook request_hook;
+    /**
+     * What that function is given as its first argument.
+     */
+    void *request_hook_user;
+    /**
+     * The key exchange groups to offer, in order of preference, in
+     * OpenSSL's syntax: `"X25519MLKEM768:x25519"`. Null: OpenSSL's list.
+     * A hybrid post-quantum group needs OpenSSL 3.5 or later; one this
+     * OpenSSL does not have fails with `KMIP_STATUS_CONFIGURATION` when
+     * connecting. `kmip_client_copy_tls_detail` says which one TLS agreed
+     * on.
+     */
+    const char *groups;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -2336,6 +2404,28 @@ typedef struct kmip_options {
  * An operation failed.
  */
 #define KMIP_EVENT_FAILED 5u
+
+/**
+ * Refuses the request a request hook was asked about: the call fails with
+ * `KMIP_STATUS_REFUSED`, whose message carries `reason` (UTF-8, required),
+ * and nothing is sent. Only during the call of the hook.
+ */
+kmip_status kmip_verdict_refuse(kmip_verdict *verdict, const char *reason, kmip_error **error);
+
+/**
+ * Sends, in place of the request a request hook was asked about, the
+ * request message `message` (TTLV, `len` bytes, read before this returns):
+ * the same message with fields added. Only its batch items are taken, and
+ * they may only add to what the program wrote; anything else fails the
+ * call with `KMIP_STATUS_REFUSED`. A message that is not a KMIP request
+ * fails here with `KMIP_STATUS_INVALID_ARGUMENT`, and the request is then
+ * refused, not sent as it was. Only during the call of the hook.
+ */
+kmip_status kmip_verdict_fill(
+    kmip_verdict *verdict,
+    const uint8_t *message,
+    size_t len,
+    kmip_error **error);
 
 /**
  * Whether the library has a profile for `product` (`"Cosmian KMS"`) at
@@ -2697,6 +2787,36 @@ void kmip_client_free(kmip_client *client);
 uint32_t kmip_client_version(kmip_client *client);
 
 /**
+ * The TLS version of the connection, as OpenSSL names it (`"TLSv1.3"`):
+ * for `kmip_client_copy_tls_detail`.
+ */
+#define KMIP_TLS_DETAIL_VERSION 1u
+
+/**
+ * The cipher suite, by its OpenSSL name (`"TLS_AES_256_GCM_SHA384"`).
+ */
+#define KMIP_TLS_DETAIL_CIPHER_SUITE 2u
+
+/**
+ * The key exchange group, by its name in the IANA registry of TLS
+ * Supported Groups (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`), the
+ * name `kmip_options.groups` takes; a group without a name there is its
+ * number (`"0x11ee"`).
+ */
+#define KMIP_TLS_DETAIL_GROUP 3u
+
+/**
+ * What TLS agreed on for the connection the client has open, as text for
+ * the caller to free with `kmip_string_free`: `detail` is one of
+ * `KMIP_TLS_DETAIL_*`. Over HTTPS, that of the last connection opened.
+ * Null when no connection is open (after a failure, until the next request
+ * opens another), when the transport is not TLS, when the key exchange used
+ * no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+ * or when `detail` is not one of those.
+ */
+char *kmip_client_copy_tls_detail(kmip_client *client, uint32_t detail);
+
+/**
  * Adds a credential sent with every request from now on: a *Credential*
  * structure built with `kmip_item_*` (the options cover user and
  * password; this covers the rest: device, attestation, ticket...).
@@ -2774,6 +2894,17 @@ kmip_status kmip_client_settings(
 kmip_status kmip_client_set_trace(
     kmip_client *client,
     kmip_trace_function trace,
+    void *user,
+    kmip_error **error);
+
+/**
+ * Sets the function asked about every request message from now on
+ * (`kmip_options.request_hook`); null stops asking, and every request is
+ * sent as the program wrote it.
+ */
+kmip_status kmip_client_set_request_hook(
+    kmip_client *client,
+    kmip_request_hook hook,
     void *user,
     kmip_error **error);
 
@@ -3176,6 +3307,21 @@ kmip_status kmip_batch_add(
     kmip_error **error);
 
 /**
+ * Asks the server not to return the *Data* output of the request with
+ * receipt `receipt` (*Ephemeral*): what it makes stays on the server, for a
+ * later request of the batch to name (`KMIP_DATA_OUTPUT_OF`). So a key can
+ * be changed under encrypted data without the plaintext reaching the
+ * program: *Decrypt* with the old key, ephemeral, then *Encrypt* with the
+ * new one of the output of that *Decrypt*. Its response then has no data.
+ * Fails if `receipt` is beyond the requests of this batch; a receipt of
+ * another batch is not detected.
+ */
+kmip_status kmip_batch_set_ephemeral(
+    kmip_batch *batch_pointer,
+    size_t receipt,
+    kmip_error **error);
+
+/**
  * Sends the batch and waits for the answer. `results` receives the
  * results, to free with `kmip_batch_results_free`; the batch is left empty.
  * `results` null is refused before anything is sent.
@@ -3369,10 +3515,32 @@ kmip_status kmip_async_pool_set_trace(
     kmip_error **error);
 
 /**
+ * Sets the function asked about the request messages that take a
+ * connection from now on, before they leave, instead of the one the pool
+ * had (`kmip_options.request_hook`, or an earlier call of this). Null stops
+ * asking, and every request is sent as the program wrote it. It is called
+ * on the thread of the pool; `kmip_async_request_validate` and
+ * `kmip_async_request_preview` call it on their own.
+ *
+ * This returns without waiting, and no request is sent unjudged because of
+ * it: one already on a connection is judged by the old function, and one
+ * sent after this returned by the new. The old function and its `user` can
+ * be freed when those of a trace can (`kmip_async_pool_set_trace`), and not
+ * before every `kmip_async_request_validate` and
+ * `kmip_async_request_preview` in progress when this returned has returned.
+ * If this fails, the pool goes on with the old function.
+ */
+kmip_status kmip_async_pool_set_request_hook(
+    const kmip_async_pool *pool_pointer,
+    kmip_request_hook hook,
+    void *user,
+    kmip_error **error);
+
+/**
  * Waits until every request given has been answered and its function has
  * returned, closes the connections and stops the thread. Not to be called
- * on the thread of the pool: from a completion function, a trace function
- * or a function of a `kmip_async_transport`. Null is accepted.
+ * on the thread of the pool: from a completion function, a trace function,
+ * a request hook or a function of a `kmip_async_transport`. Null is accepted.
  *
  * A request a `kmip_async_transport` never answers fails when its time is
  * over (120 seconds, or `kmip_call.exchange_timeout_ms`), so this does not
@@ -3778,8 +3946,8 @@ typedef struct kmip_listener_options {
      */
     const char *https_path;
     /**
-     * How long to wait for a server to speak, in milliseconds. 0: the
-     * default, 30 seconds; negative: for ever.
+     * How long to wait for a server to speak, in milliseconds, and for its
+     * whole TLS handshake. 0: the default, 30 seconds; negative: for ever.
      */
     int64_t timeout_ms;
     /**
@@ -3814,6 +3982,14 @@ typedef struct kmip_listener_options {
      * standard, as KMIP's names only.
      */
     const kmip_naming *naming;
+    /**
+     * How long the whole TLS handshake with a server that connected may
+     * take, in milliseconds, however its reads and writes are spread: past
+     * it, the handshake fails and the connection is closed. 0: the
+     * default, `timeout_ms`; negative: no bound beyond `timeout_ms` for
+     * each read and write.
+     */
+    int64_t handshake_timeout_ms;
 } kmip_listener_options;
 
 /** A `kmip_listener_options` with nothing set. */

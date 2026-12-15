@@ -1,0 +1,107 @@
+"""The examples (bindings/python-agility/examples) run against the fake
+server, each in a Python of its own as a reader would run it, printing what
+the C and Java examples print."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from .conftest import ROOT, Server
+
+EXAMPLES = ROOT / "bindings" / "python-agility" / "examples"
+
+
+def run(server: Server, name: str, *arguments: str, port: int = 0) -> list[str]:
+    """Runs the example `name` from the root of the repository: what it printed."""
+    environment = dict(os.environ)
+    environment.update(
+        KMIP_HOST="localhost",
+        KMIP_PORT=str(port or server.port),
+        KMIP_CA=str(server.file("ca.pem")),
+        KMIP_CERT=str(server.file("client.pem")),
+        KMIP_KEY=str(server.file("client.key")),
+        CENTRAL_CERT=str(server.file("server.pem")),
+        CENTRAL_KEY=str(server.file("server.key")),
+    )
+    for variable in ("KMIP_PROFILE", "KMIP_TRACE"):
+        environment.pop(variable, None)
+    done = subprocess.run(
+        [sys.executable, str(EXAMPLES / name), *arguments],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, f"{name}:\n{done.stdout}{done.stderr}"
+    return done.stdout.splitlines()
+
+
+def test_the_policy(server: Server) -> None:
+    made, refused = run(server, "policy.py")
+    assert made.startswith("made ") and made.endswith(" as the recipe payments-dek says")
+    assert refused.startswith("refused, as the policy says: ") and "no-des" in refused
+
+
+def test_the_store(server: Server) -> None:
+    lines = run(server, "store.py")
+    assert len(lines) == 6, lines
+    applied = "the store put a new version of payments in force"
+    assert lines[0] == applied
+    assert lines[1].startswith("made ")
+    assert lines[2] == applied
+    assert lines[3].startswith("refused, as the new version says: ") and "ChaCha20" in lines[3]
+    assert lines[4].startswith("the store says of payments: ")
+    assert lines[5].startswith("made ")
+
+
+def test_the_check(server: Server) -> None:
+    # The fake server does not say what it is: no recipe is a yes.
+    lines = run(server, "policy_check.py")
+    assert len(lines) == 12, lines
+    assert lines[0].startswith("'next-dek': unknown, '")
+    assert lines[2].startswith("'next-signing': no, ")
+    assert lines[3] == "'client': checked"
+    assert lines[4] == "  'main': KMIP 2.1" and lines[8] == "  'backup': KMIP 2.1"
+
+
+def test_the_rotation(server: Server) -> None:
+    lines = run(server, "policy_rotate.py")
+    assert lines[:5] == [
+        "rotated because it was due: False",
+        "rotated: the new key is ACTIVE, the old one ACTIVE",
+        "the name leads to the new key: True",
+        "the old order is read: True",
+        "every page was read: True",
+    ]
+    assert sorted(lines[5:]) == [
+        "the new key, ACTIVE: made under 'in force', allowed today, due: False",
+        "the old key, ACTIVE: made under 'in force', allowed today, due: False",
+    ]
+
+
+def test_the_migration(server: Server) -> None:
+    common = [
+        "migrated, with 0 problems",
+        "there is nothing more to migrate: True",
+        "the letter is read with the new key: True",
+        "the two signatures: valid, valid",
+        "with one altered, refused: invalid, valid",
+        "if one is enough: invalid, valid",
+    ]
+    assert run(server, "policy_migrate.py", port=server.pairs) == common
+    needs = ["the server needs the plaintext to come to the program"]
+    assert run(server, "policy_migrate.py", port=server.forgets) == common[:2] + needs + common[2:]
+
+
+def test_the_central_server(server: Server) -> None:
+    lines = run(server, "central.py")
+    assert lines[0].startswith("the central server listens on 127.0.0.1:"), lines
+    assert lines[1].startswith("made ") and lines[1].endswith(" as the recipe says")
+    assert lines[2] == "the server pushed 1 new version(s)"
+    assert lines[3].startswith("refused, as the new version says: ") and "ChaCha20" in lines[3]
+    assert lines[4] == "what the server knows:"
+    assert '"payments"' in "\n".join(lines), lines

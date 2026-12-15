@@ -1,0 +1,1959 @@
+# Crypto-agility in Rust
+
+Part of the [Rust guide](../rust.md). The crate `kmipkit-agility` applies a
+policy kept outside the program to every request a client sends, and makes
+keys as the policy's recipes say. What a policy says and how it is applied,
+in every language: [Crypto-agility](../agility.md). The format of a policy:
+[its reference](../agility/policy-format.md).
+
+```toml
+[dependencies]
+kmipkit = "0.4"
+kmipkit-agility = { path = "crates/kmipkit-agility" }
+```
+
+The crate is not on crates.io yet: it comes from the repository until its
+first release. Its feature `tokio` adds `Guard::create_key_async`,
+`key_async`, `rotate_async`, `rotate_if_due_async` and `inventory_async`,
+for the asynchronous client.
+
+## The pieces
+
+| Item | What it is |
+|---|---|
+| `Policy::from_file(path)`, `Policy::from_yaml(text)` | Reads a policy and checks it whole. Fails with `PolicyError::Io` if the file cannot be read, and `PolicyError::Invalid(problem)` if it is not a valid policy: `problem` has the line, the column, the key and why. |
+| `Guard::new(policy, mode)` | A policy applied as `mode` says: `Mode::Enforce`, `Mode::Warn` (every rule is reported, past a refusal) or `Mode::Off` (`Mode::default()`). A policy that says `deprecated: true` is not applied (`set_policy` too). A clone of a guard is the same guard. |
+| `guard.hook()` | The function to give to `ClientBuilder::request_hook`, or `Client::set_request_hook`: every request of the client goes through the policy. |
+| `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. For a key pair, the private key is named `name` and the public key `name` with `PUBLIC_SUFFIX` (`-public`) after it: names are unique on a server. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
+| `guard.key(&mut client, name)` | The identifier of the one *Active* key with that *Name*. None, or several, is a `KeyError`. |
+| `guard.rotate(&mut client, recipe, name, options)` | Gives the key in use new material, and returns `Rotated` ([below](#keys-by-name-rotation-and-the-inventory)). `RotateOptions::default()`, or `.offset(seconds)` for an overlap. |
+| `guard.rotate_if_due(&mut client, recipe, name, options)` | The same if the key is older than the recipe's `rotate_every` (`recipe.rotate_every()`); `None` if it is not due. |
+| `guard.inventory(&mut client, options)` | Every key the client can see, against the policies in force: an `Inventory`. It only reads. `InventoryOptions::default()`, or `.page_size(keys)`. |
+| `guard.key_request(recipe, name, version)` | The request `create_key` sends, with the mark: a `KeyRequest::Object` (a `CreateRequest`) or a `KeyRequest::Pair` (a `CreateKeyPairRequest`), for the KMIP `version` of the connection. To send it another way: in a batch, through a pool. Fails as `create_key` fails before sending anything. |
+| `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced (not in warn mode, nor a field filled in a request that was refused). Besides, `FindingKind::Unavailable` and `FindingKind::NotMarked` (an object not marked because the program wrote the attribute the mark goes in), with no rule. A call's `preview` and `validate` ask the guard too, so what they would send is reported. On the thread that sends the request, before it is sent: it must be quick. |
+| `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy (one, alone) or the mode for the requests sent from now on. |
+| `guard.set_tag(tag)`, `guard.tag()` | Where the guard writes which policies each object was made under ([the mark](../agility.md#which-policies-each-object-was-made-under)): `PolicyTag::ApplicationSpecificInformation` (the default; namespace `TAG_NAMESPACE`, `kmipkit-agility`), `PolicyTag::VendorAttribute` (`TAG_VENDOR`: `kmipkit`, `agility-policy`), `PolicyTag::Description` (only if the request has none) or `PolicyTag::Off`. The hook writes it in Enforce mode, but not in a request where the program wrote that attribute itself (`FindingKind::NotMarked` then); `create_key` in any mode, with the recipe. |
+| `policy.version()`, `policy.serial()`, `policy.deprecated()` | The policy's version, the first 16 hexadecimal digits of the SHA-256 of the text it was read from (signature included), as the central server and the mark name it; its `serial`; whether it says `deprecated: true`. |
+| `guard.policies()`, `guard.mode()` | The policies in force, by name (one for `Guard::new`, the set of a store), and the mode. |
+| `guard.decide(&message)` | What the policy says of one request message, as the hook answers: `Verdict::Send`, `Verdict::Refuse(reason)` or `Verdict::Fill(message)`. To try a policy on a message without a client. |
+| `policy.check(&mut client)` | Whether the client's server can make the key of each recipe, as a `KmsReport` ([below](#whether-a-kms-can-make-the-keys)). |
+| `policy.recipe(name)`, `policy.recipes()` | The recipes: what each `makes` (`Makes::Object(object_type)` or `Makes::KeyPair`) and its attributes, as items. |
+
+A refusal is the library's `Error::Refused(reason)`, of kind
+`ErrorKind::Refused`: nothing was sent, and the reason names the policy,
+the rule and what it found:
+
+```text
+policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
+`create_key` with a recipe the policy does not have fails the same way,
+before anything is sent. An attribute of the recipe the connection's KMIP
+version does not have fails with `Error::InvalidRequest`, also before
+anything is sent.
+
+What the policy does is logged with the `log` facade under the target
+`kmipkit_agility::LOG_TARGET`, `kmipkit::agility`: refusals and warnings at
+`warn`, fields filled in at `info`.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a "payments-dek" of the policy
+[`payments.yaml`](../agility/samples/payments.yaml), and names no
+algorithm; a DES key is refused before it leaves. It runs against any
+server, and against the
+[test server](../../crates/kmipkit/examples/README.md#without-a-kmip-server),
+with the same variables as [the examples of the library](../../crates/kmipkit/examples/README.md):
+
+```bash
+cargo run -p kmipkit-agility --example policy
+```
+
+What it prints against the test server, which names objects `fake-1`,
+`fake-2`... in the order it makes them (another server gives its own
+identifiers):
+
+```text
+made fake-1 as the recipe payments-dek says
+refused, as the policy says: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy.rs -->
+```rust
+//! Make keys as a policy kept outside the program says, and see the policy
+//! refuse what it forbids. The policy is `docs/agility/samples/payments.yaml`:
+//! the program asks for a "payments-dek" and names no algorithm; a DES key
+//! is refused before the request leaves.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Guard, Mode, Policy};
+
+/// The policy, from the folder of the samples.
+const POLICY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/agility/samples/payments.yaml"
+);
+
+fn main() -> ExitCode {
+    let policy = match Policy::from_file(POLICY) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let guard = Guard::new(policy, Mode::Enforce);
+    // Every request of this client goes through the policy.
+    let result = common::builder()
+        .request_hook(guard.hook())
+        .connect()
+        .and_then(|mut client| example(&guard, &mut client));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => common::report(&error),
+    }
+}
+
+fn example(guard: &Guard, client: &mut Client) -> Result<(), Error> {
+    // 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to
+    //    encrypt and decrypt. Its name starts with "payments-", so the rule
+    //    "group" puts it in the group "payments" too.
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(client, "payments-dek", &name)?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+
+    // 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
+    let legacy = client
+        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
+        .name(common::unique_name("legacy"))
+        .send();
+    let outcome = match legacy {
+        Err(Error::Refused(reason)) => {
+            println!("refused, as the policy says: {reason}");
+            Ok(())
+        }
+        Err(other) => Err(other),
+        Ok(created) => {
+            eprintln!("the policy did not refuse a DES key");
+            common::retire(client, &created.unique_identifier);
+            Ok(())
+        }
+    };
+    common::retire(client, &key.unique_identifier);
+    outcome
+}
+```
+
+## Rolling out a stricter policy
+
+A stricter policy is first tried in warn mode, where every request still
+goes out and what it would refuse is reported to a function of the
+program's; then it is enforced; then it is replaced while the program
+runs, as a refresh from outside would:
+
+```bash
+cargo run -p kmipkit-agility --example policy_rollout
+```
+
+Against the test server, after the program above:
+
+```text
+policy strict, rule aes-256: refused (would be, once enforced): Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired
+warn mode: made fake-2
+policy strict, rule aes-256: refused: Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired
+enforced: refused: policy "strict", rule "aes-256": Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired
+policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged
+policy relaxed: made fake-3
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_rollout.rs -->
+```rust
+//! Roll out a stricter policy without breaking a running program: first in
+//! warn mode, where every request still goes out and what the policy would
+//! refuse is reported; then enforced; then replaced while the program runs,
+//! as a refresh from outside would.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_rollout
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::Identifier;
+use kmipkit::{Client, Error};
+use kmipkit_agility::{FindingKind, Guard, Mode, Policy, PolicyError};
+
+/// The stricter policy: symmetric keys of 256 bits only.
+const STRICT: &str = "
+format: 1
+name: strict
+rules:
+  - rule: aes-256
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+    reason: 128-bit keys are being retired
+";
+
+/// What it is replaced with: 128 bits allowed again, and reported.
+const RELAXED: &str = "
+format: 1
+name: relaxed
+rules:
+  - rule: aes-128-reported
+    operations: [Create]
+    field: Cryptographic Length
+    warn: 128
+";
+
+fn main() -> ExitCode {
+    let strict = match Policy::from_yaml(STRICT) {
+        Ok(policy) => policy,
+        Err(error) => return failed(&error),
+    };
+    // 1. Warn mode: nothing is refused yet, everything is reported.
+    let guard = Guard::new(strict, Mode::Warn);
+    guard.on_finding(|finding| {
+        let applied = if finding.enforced {
+            ""
+        } else {
+            " (would be, once enforced)"
+        };
+        let what = match finding.kind {
+            FindingKind::Refused => "refused",
+            FindingKind::Warned => "warned",
+            FindingKind::Filled => "filled in",
+            _ => "found",
+        };
+        println!(
+            "policy {}, rule {}: {what}{applied}: {}",
+            finding.policy, finding.rule, finding.message
+        );
+    });
+    let result = common::builder()
+        .request_hook(guard.hook())
+        .connect()
+        .and_then(|mut client| example(&guard, &mut client));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => common::report(&error),
+    }
+}
+
+fn failed(error: &PolicyError) -> ExitCode {
+    eprintln!("error: {error}");
+    ExitCode::FAILURE
+}
+
+/// An AES key of 128 bits: what the stricter policy retires.
+fn short_key(client: &mut Client) -> Result<Identifier, Error> {
+    Ok(client
+        .create_aes_key(128)
+        .name(common::unique_name("aes-128"))
+        .send()?
+        .unique_identifier)
+}
+
+fn example(guard: &Guard, client: &mut Client) -> Result<(), Error> {
+    // In warn mode the key is made, and the finding is printed.
+    let first = short_key(client)?;
+    println!("warn mode: made {first}");
+    common::retire(client, &first);
+
+    // 2. Enforced: the same request is refused, and nothing is sent.
+    guard.set_mode(Mode::Enforce);
+    match short_key(client) {
+        Err(Error::Refused(reason)) => println!("enforced: refused: {reason}"),
+        Err(other) => return Err(other),
+        Ok(made) => {
+            eprintln!("the enforced policy did not refuse a 128-bit key");
+            common::retire(client, &made);
+        }
+    }
+
+    // 3. A new policy, put in force while the program runs: the requests
+    //    sent from now on follow it.
+    match Policy::from_yaml(RELAXED) {
+        Ok(relaxed) => guard.set_policy(relaxed),
+        Err(error) => {
+            eprintln!("error: {error}");
+            return Ok(());
+        }
+    }
+    let last = short_key(client)?;
+    println!("policy {}: made {last}", guard.policies()[0].name());
+    common::retire(client, &last);
+    Ok(())
+}
+```
+
+## Which policies a key was made under
+
+The guard writes them in the key, and the program reads them back with
+*Get Attributes* and finds every key made under the same versions with a
+*Locate*:
+
+<!-- example: crates/kmipkit-agility/examples/policy_tag.rs -->
+```rust
+//! Which policies each key was made under: the guard writes them in the key
+//! (*Application Specific Information*, namespace `kmipkit-agility`), the
+//! program reads them back, and a *Locate* by the same text finds every key
+//! made under the same versions.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_tag
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute, WithAttributes};
+use kmipkit::spec::Tag;
+use kmipkit_agility::{Guard, Mode, Policy, TAG_NAMESPACE};
+
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    let policy = match Policy::from_yaml(PAYMENTS) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!(
+        "policy {:?}, version {}, serial {}",
+        policy.name(),
+        policy.version(),
+        policy.serial()
+    );
+    let guard = Guard::new(policy, Mode::Enforce);
+    common::run(|client| {
+        client.set_request_hook(guard.hook());
+        let made = guard.create_key(client, "payments-dek", &common::unique_name("dek"))?;
+        let key = made.unique_identifier;
+
+        // The mark, as the server keeps it.
+        let read = client
+            .get_attributes(&key)
+            .attribute(Tag::ApplicationSpecificInformation)
+            .send()?;
+        let mark = read
+            .attributes
+            .into_iter()
+            .find_map(|attribute| match attribute {
+                Attribute::ApplicationSpecificInformation(information)
+                    if information.namespace == TAG_NAMESPACE =>
+                {
+                    information.data
+                }
+                _ => None,
+            });
+        let Some(mark) = mark else {
+            common::retire(client, &key);
+            return Err(kmipkit::Error::Refused("the key has no mark".into()));
+        };
+        println!("{key} was made under {mark}");
+
+        // Every key made under the same versions, by recipe.
+        let found = client
+            .locate()
+            .application_specific_information(ApplicationSpecificInformation {
+                namespace: TAG_NAMESPACE.to_string(),
+                data: Some(mark),
+            })
+            .send()?;
+        println!(
+            "a Locate by it finds {} key(s), {key} among them: {}",
+            found.unique_identifiers.len(),
+            found.unique_identifiers.contains(&key)
+        );
+        common::retire(client, &key);
+        Ok(())
+    })
+}
+```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+`rotate` returns `Rotated`:
+
+| Field | What it is |
+|---|---|
+| `created` | The new key, as `create_key` gives it: `unique_identifier` and, for a pair, `public_key`. |
+| `state`, `public_state` | Its state, and that of its public key, read afterwards; `None` if it could not be read. |
+| `replaced`, `replaced_state`, `replaced_public_state` | The same of the old key. |
+| `problems` | What is not as it should be; empty if nothing is. Each is a `RotationProblem`: its `kind`, a `RotationProblemKind` (`NameNotMoved`, `NotActive`, `Dates`, `ReplacedNotActive`, `NotMarked`, `Unread`), and its `message`. [What to do with each](../agility.md#rotating-a-key). |
+
+`key`, `rotate` and `rotate_if_due` fail with a `KeyError`, which says why:
+
+| `KeyError` | What it is |
+|---|---|
+| `NotFound` | No *Active* key has the name. If a *Pre-Active* one has, the text has its identifier. |
+| `Several` | More than one has it. |
+| `NotAsRecipe` | The key is not what the recipe says, or its mark names another recipe. |
+| `NotKnown` | The server did not say something that has to be known, or says what cannot be. |
+| `Expired` | The new key could not protect data, for the dates of the old one. |
+| `Client(error)` | A request failed or was refused, or no policy in force has the recipe: the library's `Error`. |
+
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
+In a function that returns the library's `Error`, `?` makes one of it: that
+of `Client`, or an `Error::Refused` with the text.
+
+`inventory` returns the `keys`, each an
+`InventoryKey`, and `complete`, `false` if the server did not give every
+key it says it has. Of each key, `made_under` is a `MadeUnder` (`InForce`, `Other`,
+`Unmarked`, `Unknown`), `today` a `RulesToday` (`Allowed`, `Refused` with the
+policy, the rule and why, `Unknown` with what was missing), `due` is `None`
+when it is not known, or when the recipe is not, and `error` says why the key
+could not be read. The names come from the server: escape them before
+printing them.
+
+```bash
+cargo run -p kmipkit-agility --example policy_rotate
+```
+
+What it prints against Cosmian KMS 5.30.0:
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Deactivated
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under InForce, allowed today, due: Some(false)
+the old key, Deactivated: made under InForce, allowed today, due: Some(false)
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_rotate.rs -->
+```rust
+//! A key asked for by its name, rotated, and the inventory: the program
+//! keeps the identifier of the key with what it encrypts, so what was
+//! encrypted before the rotation is still read. It destroys at the end only
+//! the two keys it made.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_rotate
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Enumeration, State};
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Guard, InventoryOptions, Mode, Policy, RotateOptions, RulesToday};
+
+const ORDERS: &str = "format: 1
+name: orders
+recipes:
+  orders-dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+rules:
+  - rule: aes-only
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Algorithm
+    allow: AES
+";
+
+fn main() -> ExitCode {
+    let policy = match Policy::from_yaml(ORDERS) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let guard = Guard::new(policy, Mode::Enforce);
+    common::run(|client| {
+        client.set_request_hook(guard.hook());
+        let name = common::unique_name("orders");
+        let made = guard.create_key(client, "orders-dek", &name)?;
+        let mut mine = vec![made.unique_identifier];
+        let result = example(&guard, client, &name, &mut mine);
+        for key in &mine {
+            common::retire(client, key);
+        }
+        result
+    })
+}
+
+fn example(
+    guard: &Guard,
+    client: &mut Client,
+    name: &str,
+    mine: &mut Vec<Identifier>,
+) -> Result<(), Error> {
+    // A key is made Pre-Active: the program activates it, once.
+    client.activate(&mine[0]).send()?;
+
+    // The key in use, by its name. What is kept is the identifier of the
+    // key with the data, not the name: the name will lead to another key.
+    let key = guard.key(client, name)?;
+    let order = b"order 1: 3 pens";
+    let gcm = || CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+        ..CryptographicParameters::default()
+    };
+    let encrypted = client.encrypt(&key, &order[..]).parameters(gcm()).send()?;
+
+    // Just made, it is not due: nothing happens.
+    let options = RotateOptions::default();
+    let due = guard.rotate_if_due(client, "orders-dek", name, options)?;
+    println!("rotated because it was due: {}", due.is_some());
+    mine.extend(due.map(|rotated| rotated.created.unique_identifier));
+
+    // New material now, whatever its age.
+    let rotated = guard.rotate(client, "orders-dek", name, options)?;
+    mine.push(rotated.created.unique_identifier.clone());
+    let state = |state: Option<State>| state.map_or("not known", State::name);
+    println!(
+        "rotated: the new key is {}, the old one {}",
+        state(rotated.state),
+        state(rotated.replaced_state)
+    );
+    // The new key was made all the same: whether the program can go on with
+    // it depends on the kind of each problem.
+    for problem in &rotated.problems {
+        println!("problem: {:?}: {problem}", problem.kind);
+    }
+    let in_use = guard.key(client, name)?;
+    println!(
+        "the name leads to the new key: {}",
+        in_use == rotated.created.unique_identifier
+    );
+
+    // With the identifier kept, what the old key encrypted is still read.
+    let data = encrypted.data.unwrap_or_default().to_vec();
+    let mut decrypt = client.decrypt(&key, data).parameters(gcm());
+    if let (Some(iv), Some(tag)) = (
+        encrypted.iv_counter_nonce,
+        encrypted.authenticated_encryption_tag,
+    ) {
+        decrypt = decrypt.iv(iv).tag(tag);
+    }
+    let read = decrypt.send()?.data.unwrap_or_default();
+    println!("the old order is read: {}", read[..] == order[..]);
+
+    // Every key this client can see; shown, only those of this example. A
+    // name comes from the server: it is printed escaped.
+    let inventory = guard.inventory(client, InventoryOptions::default())?;
+    println!("every page was read: {}", inventory.complete);
+    for key in &inventory.keys {
+        if !mine.contains(&key.unique_identifier) {
+            continue;
+        }
+        let today = match &key.today {
+            RulesToday::Allowed => "allowed today".to_string(),
+            RulesToday::Refused { rule, message, .. } => format!("refused by {rule}: {message}"),
+            other => format!("{other:?}"),
+        };
+        println!(
+            "{}, {}: made under {:?}, {today}, due: {:?}",
+            if key.names.is_empty() {
+                "the old key"
+            } else {
+                "the new key"
+            },
+            state(key.state),
+            key.made_under,
+            key.due
+        );
+    }
+    Ok(())
+}
+```
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+`migrate(client, recipe, name)` returns `None` if the key is what the recipe
+says already, and otherwise a `Rotated`, the one of
+[a rotation](#keys-by-name-rotation-and-the-inventory): `created` is the new
+key, `replaced` the old one. Its `problems` have three more kinds:
+`NotAsRecipe`, `NotLinked` and `OtherNames`. `NameNotMoved` is there whenever
+it stopped before its end: call it again. The new key is named with
+`MIGRATING_SUFFIX` until then.
+
+`reencrypt(client, recipe, name, &data, &options)` takes and gives an
+`Encrypted`, or gives `None` if the key in use encrypted the data already.
+Make the first one with `Encrypted::try_from` of what *Encrypt* answered, and
+add the additional data and the parameters, which an answer does not have.
+Store all its fields.
+
+| `ReencryptOptions` | The default | What it is |
+|---|---|---|
+| `through_the_client` | `false` | Whether it is done through the program: the plaintext comes and goes back, and the server is not asked to keep it. |
+| `cryptographic_parameters` (`parameters`) | `None`: the key's own | Those to encrypt with under the key in use. With GCM, CCM or CTR, with `random_iv`. |
+
+`sign_dual(client, &keys, data)` takes two `SignWith` (a recipe, the name of
+a key and, if needed, its parameters) and gives two `KeySignature` (the
+public key, the signature, the parameters), in the same order.
+`verify_dual(client, data, &signatures, options)` fails if they are not what
+was asked for, and otherwise gives a `SignatureCheck` of each: `Valid`,
+`Invalid`, `Denied` with the rule, `Unknown` with why. With a rule on the
+hash, write it in the parameters of an RSA or ECDSA key: without it, the
+signature is `Unknown`, and `sign_dual` fails with `Error::Refused` before it
+signs. Ed25519 and ML-DSA need none
+([how the rules are applied](../agility.md#two-signatures)).
+
+| `VerifyOptions` | The default | What it is |
+|---|---|---|
+| `one_is_enough` | `false` | Whether one valid signature is enough. |
+| `accept_denied` | `false` | Whether a signature counts although the policies in force refuse its key or its parameters, or none is in force. |
+| `without_private_key` | `false` | Whether it counts although the server does not say the private key of the public one, as of one imported alone. |
+
+They fail with a `KeyError`, which has four more:
+
+| `KeyError` | What it is |
+|---|---|
+| `Unfinished` | Of `migrate`: there are keys of an earlier migration it does not go on with. It has an `Unfinished`: `named` (the key with the name, if any), `replaced` (the old keys: **the data is under them**), `waiting` (the new ones) and a `message` that says what to do. |
+| `PlaintextNeeded` | Of `reencrypt`: the server cannot do it without giving the plaintext, and the program did not allow it. |
+| `WrongData` | Of `reencrypt`: what the server encrypted does not decrypt to the same, or has no tag. Keep the old data. |
+| `NotVerified { message, checks }` | Of `verify_dual`: the signatures are not what was asked for. `checks` is what each is; `None` if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
+
+With the feature `tokio`, each has its `_async`.
+
+```bash
+cargo run -p kmipkit-agility --example policy_migrate
+```
+
+What it prints against Cosmian KMS 5.30.0:
+
+```text
+migrated: the new key is Active
+the name leads to the new key: true
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: valid, valid
+with one altered, refused: true
+if one is enough: not valid, valid
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_migrate.rs -->
+```rust
+//! The policy changes, and the program follows it: a key of 128 bits is
+//! replaced by one of 256, what it encrypted is encrypted again, and a
+//! document gets two signatures, of two algorithms. It destroys at the end
+//! only the keys it made.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_migrate
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Enumeration};
+use kmipkit::{Client, Error};
+use kmipkit_agility::{
+    Created, Encrypted, Guard, KeyError, Mode, Policy, ReencryptOptions, SignWith, VerifyOptions,
+};
+
+/// The policy, with the length of its data keys.
+fn policy(length: u32) -> Result<Policy, kmipkit_agility::PolicyError> {
+    Policy::from_yaml(&format!(
+        "format: 1
+name: archive
+recipes:
+  archive-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: {length}
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+  archive-rsa:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: RSA, Cryptographic Length: 3072}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
+  archive-ed25519:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: Ed25519, Cryptographic Length: 256}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
+"
+    ))
+}
+
+fn main() -> ExitCode {
+    let (before, after) = match (policy(128), policy(256)) {
+        (Ok(before), Ok(after)) => (before, after),
+        (Err(error), _) | (_, Err(error)) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let guard = Guard::new(before, Mode::Enforce);
+    common::run(|client| {
+        client.set_request_hook(guard.hook());
+        let mut mine = Vec::new();
+        let result = data(&guard, client, after, &mut mine)
+            .and_then(|()| signatures(&guard, client, &mut mine));
+        for key in &mine {
+            common::retire(client, key);
+        }
+        result
+    })
+}
+
+/// An *Active* key by recipe, noted in `mine`.
+fn make(
+    guard: &Guard,
+    client: &mut Client,
+    (recipe, name): (&str, &str),
+    mine: &mut Vec<Identifier>,
+) -> Result<Created, Error> {
+    let made = guard.create_key(client, recipe, name)?;
+    mine.push(made.unique_identifier.clone());
+    mine.extend(made.public_key.clone());
+    client.activate(&made.unique_identifier).send()?;
+    if let Some(public) = &made.public_key {
+        client.activate(public).send()?;
+    }
+    Ok(made)
+}
+
+fn data(
+    guard: &Guard,
+    client: &mut Client,
+    after: Policy,
+    mine: &mut Vec<Identifier>,
+) -> Result<(), Error> {
+    let name = common::unique_name("archive");
+    let old = make(guard, client, ("archive-dek", &name), mine)?;
+    let letter = b"letter 1: dear all";
+    let gcm = CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+        ..CryptographicParameters::default()
+    };
+    let answer = client
+        .encrypt(&old.unique_identifier, &letter[..])
+        .parameters(gcm.clone())
+        .additional_data(&b"shelf 7"[..])
+        .send()?;
+    // What the program keeps: all that Decrypt needs.
+    let kept = Encrypted::try_from(answer)?
+        .additional_data(&b"shelf 7"[..])
+        .parameters(gcm.clone());
+
+    // The policy asks for 256 bits from now on.
+    guard.set_policy(after);
+    if let Some(migrated) = guard.migrate(client, "archive-dek", &name)? {
+        mine.push(migrated.created.unique_identifier.clone());
+        let state = migrated.state.map_or("not known", Enumeration::name);
+        println!("migrated: the new key is {state}");
+        // The new key was made all the same: with a problem that the name
+        // did not move, migrate again goes on with it.
+        for problem in &migrated.problems {
+            println!("problem: {:?}: {problem}", problem.kind);
+        }
+        let in_use = guard.key(client, &name)?;
+        println!(
+            "the name leads to the new key: {}",
+            in_use == migrated.created.unique_identifier
+        );
+    }
+    let again = guard.migrate(client, "archive-dek", &name)?;
+    println!("there is nothing more to migrate: {}", again.is_none());
+
+    // First without the plaintext leaving the server; if it cannot, this
+    // program accepts that it comes and goes back.
+    let options = ReencryptOptions::default().parameters(gcm);
+    let moved = match guard.reencrypt(client, "archive-dek", &name, &kept, &options) {
+        Err(KeyError::PlaintextNeeded(_)) => {
+            println!("the server needs the plaintext to come to the program");
+            let options = options.through_the_client(true);
+            guard.reencrypt(client, "archive-dek", &name, &kept, &options)?
+        }
+        other => other?,
+    };
+    if let Some(moved) = moved {
+        // Here a program stores `moved` whole, and only then drops `kept`.
+        let mut decrypt = client
+            .decrypt(&moved.unique_identifier, moved.data)
+            .parameters(moved.cryptographic_parameters.unwrap_or_default())
+            .additional_data(&b"shelf 7"[..]);
+        if let (Some(iv), Some(tag)) = (moved.iv_counter_nonce, moved.authenticated_encryption_tag)
+        {
+            decrypt = decrypt.iv(iv).tag(tag);
+        }
+        let read = decrypt.send()?.data.unwrap_or_default();
+        println!(
+            "the letter is read with the new key: {}",
+            read[..] == letter[..] && moved.unique_identifier != old.unique_identifier
+        );
+    }
+    Ok(())
+}
+
+fn signatures(guard: &Guard, client: &mut Client, mine: &mut Vec<Identifier>) -> Result<(), Error> {
+    let (rsa, ed25519) = (common::unique_name("rsa"), common::unique_name("ed25519"));
+    make(guard, client, ("archive-rsa", &rsa), mine)?;
+    make(guard, client, ("archive-ed25519", &ed25519), mine)?;
+    let keys = [
+        SignWith::new("archive-rsa", rsa),
+        SignWith::new("archive-ed25519", ed25519),
+    ];
+    let contract = b"contract 1";
+    let mut signed = guard.sign_dual(client, &keys, contract)?;
+    let both = VerifyOptions::default();
+    let checks = guard.verify_dual(client, contract, &signed, both)?;
+    println!("the two signatures: {}, {}", checks[0], checks[1]);
+
+    // One that is not right is enough to refuse both, by default.
+    signed[0].signature[0] ^= 1;
+    let refused = guard.verify_dual(client, contract, &signed, both);
+    println!(
+        "with one altered, refused: {}",
+        matches!(refused, Err(KeyError::NotVerified { .. }))
+    );
+    let one = both.one_is_enough(true);
+    let checks = guard.verify_dual(client, contract, &signed, one)?;
+    println!("if one is enough: {}, {}", checks[0], checks[1]);
+    Ok(())
+}
+```
+
+## With a pool, and with the asynchronous client
+
+The hook is given to the builder, so every client of a pool, and the
+asynchronous client, goes through the same guard:
+
+<!-- example: crates/kmipkit-agility/examples/policy_async.rs -->
+```rust
+//! One guard for a pool of asynchronous clients: the hook is given to the
+//! builder, so every client of the pool goes through the same policy, and
+//! keys are made by recipe without blocking the thread.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --features tokio --example policy_async
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::Error;
+use kmipkit::aio::Pool;
+use kmipkit::protocol::attributes::RevocationReason;
+use kmipkit::spec::{CryptographicAlgorithm, RevocationReasonCode};
+use kmipkit_agility::{Guard, Mode, Policy};
+
+const POLICY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/agility/samples/payments.yaml"
+);
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let policy = match Policy::from_file(POLICY) {
+        Ok(policy) => policy,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let guard = Guard::new(policy, Mode::Enforce);
+    // Every client the pool opens asks this guard.
+    let pool: Pool = common::builder().request_hook(guard.hook()).pool_async(2);
+    match example(&guard, &pool).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => common::report(&error),
+    }
+}
+
+async fn example(guard: &Guard, pool: &Pool) -> Result<(), Error> {
+    let mut client = pool.get().await?;
+    let name = format!("payments-{}", common::unique_name("async-dek"));
+    let key = guard
+        .create_key_async(&mut client, "payments-dek", &name)
+        .await?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+
+    // Another client of the pool: the same policy refuses a DES key.
+    let mut other = pool.get().await?;
+    match other
+        .create_symmetric_key(CryptographicAlgorithm::Des, 64)
+        .send()
+        .await
+    {
+        Err(Error::Refused(reason)) => println!("refused: {reason}"),
+        Err(error) => eprintln!("error: {error}"),
+        Ok(created) => eprintln!("the policy did not refuse {}", created.unique_identifier),
+    }
+
+    let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+    client.retire(&key.unique_identifier, reason).send().await?;
+    Ok(())
+}
+```
+
+## Policies kept outside the program: the store
+
+A `Store` reads policies from a `Source`, keeps them up to date and puts
+each new version in force in the guards it gives
+([how it works](../agility.md#where-policies-are-kept-the-store)):
+
+| Item | What it is |
+|---|---|
+| `Source::folder(path)` | Every policy of the folder: each `*.yaml` or `*.yml` file, whatever it is called, is the policy its `name:` says. Two files with one name are an error. |
+| `Source::kmip(connect, names)` | The policies `names` (`["base", "payments"]`), each the *Opaque Object* of that name on a KMIP server: a KMS knows nothing of who follows what, so the program names them (at least one: with none, the first guard fails). `connect` is a function that makes the store's client, `Fn() -> Result<Client, Error>`: it is called the first time, and again after a failure. A connection the server closed while it was idle is opened again at once, before the policies are said to be unavailable. |
+| `Source::central(connect)` | A [central server](#a-central-server): every policy it gives the program (what its line of [`clients.yaml`](../agility/clients-format.md) names; the *Opaque Objects* its *Locate* finds), read as `Source::kmip` reads; after the first guard, on a connection of its own, the store listens to what the server pushes, and reads its set again each time that connection comes back. |
+| `Store::builder(source)` | A `StoreBuilder`, then `.build()`. It reads nothing yet. |
+| `.every(interval)` | Refreshes every `interval`, at least `SHORTEST_INTERVAL` (10 ms), on a thread of the store's own (`kmipkit-agility-store`). Without it there is no thread, and the program calls `store.refresh()`. |
+| `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
+| `.signed_by(trusted_key)` | Accepts only policies signed with the private key of `trusted_key`, or of another key given the same way: a version not signed by one is invalid. Without it, no signature is asked for. |
+| `.reconnect_between(shortest, longest)` | For `Source::central`: the waits before opening a lost connection again, doubling from `shortest` to `longest`, each less a random part of up to half. `RECONNECT_BETWEEN` by default: 1 second to 5 minutes. |
+| `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
+| `store.guard(mode)` | A `Guard` that applies every policy of the store at once. The first one reads them all, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)` if one cannot be had or put in force: a program does not start with part of its policies; the next ones get the policies in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
+| `store.policies()` | Every policy the store holds, deprecated ones too: `StoredPolicy`, with `policy` (`name()`, `serial()`, `deprecated()`) and `fingerprint`. |
+| `store.refresh()` | Reads the source again, and returns the `Change`s: what changed, not what did not. |
+| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` and `message`. The kinds: `Applied` (a new version in force), `Invalid` (a version not put in force; the previous one stays), `Deprecated` (a new version says `deprecated: true`, and the policy is no longer applied), `Withdrawn` (a central server no longer gives the policy; from a folder, a file removed is `Invalid` and the policy stays), `Kept` (the server no longer gives it, and, with signatures, it stays in force), `Unavailable` and `Available` (the source cannot be read, and can again). On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
+
+Dropping the store stops its thread, once a refresh in progress ends; its
+guards keep the policy they have. The client `Source::kmip` makes must not
+have the store's guards as its hook.
+What the store does is logged under `kmipkit::agility` too: versions
+applied and policies available again at `info`, invalid versions and
+policies unavailable at `warn`.
+
+### From a folder, while the program runs
+
+The policy is a file; a new version, written to another file and renamed
+over it, is in force within the interval, and a version with a mistake is
+reported while the previous one stays:
+
+```bash
+cargo run -p kmipkit-agility --example policy_store
+```
+
+What it prints against the test server:
+
+```text
+made fake-1 as the recipe payments-dek says
+the store put a new version of "payments" in force
+refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+the store says of "payments": not a valid policy: line 36, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
+made fake-2 as the recipe payments-dek says
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_store.rs -->
+```rust
+//! Keep a policy in a folder and change it while the program runs: a store
+//! reads it, checks it every 100 milliseconds, and puts each valid new
+//! version in force; an invalid one is reported and the previous one stays.
+//! The program never reads the policy itself.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_store
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Change, ChangeKind, Guard, Mode, Source, Store};
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    // The folder the policies are kept in; a real program is given one.
+    let folder = std::env::temp_dir().join(common::unique_name("policies"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    replace(folder, PAYMENTS)?;
+
+    // 1. A store that checks the folder every 100 milliseconds, on a
+    //    thread of its own, and a guard that applies every policy in it.
+    let store = Store::builder(Source::folder(folder))
+        .every(Duration::from_millis(100))
+        .build();
+    let guard = store.guard(Mode::Enforce)?;
+    // What the store does from now on: a real program logs it (the store
+    // logs it too, under the target "kmipkit::agility").
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| {
+        let _ = told.send(change.clone());
+    });
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    make(&guard, &mut client)?;
+
+    // 2. A new version, which also refuses ChaCha20: in force within 100
+    //    milliseconds, and the program has not changed.
+    replace(
+        folder,
+        &PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]"),
+    )?;
+    wait(&changes)?;
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => println!("refused, as the new version says: {reason}"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("the new version did not refuse ChaCha20".into());
+        }
+    }
+
+    // 3. A version with a mistake: reported, and the previous one stays.
+    replace(
+        folder,
+        &PAYMENTS.replace("[DES, 3DES, RC4]", "[DES, 3DES, Rc4]"),
+    )?;
+    wait(&changes)?;
+    make(&guard, &mut client)?;
+    Ok(())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one, so that the store never
+/// reads a version half written.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
+}
+
+/// Makes a key as the recipe "payments-dek" of the version in force says,
+/// and removes it.
+fn make(guard: &Guard, client: &mut Client) -> Result<(), Error> {
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(client, "payments-dek", &name)?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(client, &key.unique_identifier);
+    Ok(())
+}
+
+/// Waits for the store to tell what it did with the new version.
+fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    match change.kind {
+        ChangeKind::Applied => println!(
+            "the store put a new version of {:?} in force",
+            change.policy
+        ),
+        _ => println!("the store says of {:?}: {}", change.policy, change.message),
+    }
+    Ok(())
+}
+```
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* on the server, here the KMS the keys are
+made in. The program registers it, as whoever administers the policies
+would, and replaces it: the old object removed, then a new one of the same
+name added, since names are unique on a server. The store refreshes when
+the program says. Before an object is removed, its *Name* is read back, so
+that nothing of someone else's is removed:
+
+```bash
+cargo run -p kmipkit-agility --example policy_from_kmip
+```
+
+What it prints against Cosmian KMS 5.30.0 (the identifiers and the name
+change with each run):
+
+```text
+the store read the policy from the object 5ff6ce53-aedd-4c72-b852-170addffeefd
+made b1394217-89fc-41aa-aba1-d7b9659f453c as the recipe payments-dek says
+the store says of the policy: Applied
+refused, as the new version says: policy "kmipkit-example-policy-1042841", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_from_kmip.rs -->
+```rust
+//! Keep a policy on a KMIP server, as an *Opaque Object* found by its name,
+//! and replace it: the store reads it from there, and puts the new object in
+//! force at its next refresh. The program never reads the policy itself.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_from_kmip
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::client::UnreadableAttributes;
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+use kmipkit::spec::{CryptographicAlgorithm, Tag};
+use kmipkit::{Client, Error};
+use kmipkit_agility::{Mode, Source, Store};
+
+/// The sample policy, whose name is changed to the object's.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+/// The *Opaque Data Type* the policies are kept with: the specification
+/// defines none, so one of the extension range.
+const POLICY_DATA_TYPE: u32 = 0x8000_0001;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // The client that keeps the policies on the server: in a real
+    // deployment, whoever administers them.
+    // An attribute it cannot read is kept as it came, so that the Name of
+    // an object can be checked on any server before it is removed.
+    let mut admin = common::builder()
+        .unreadable_attributes(UnreadableAttributes::Keep)
+        .connect()?;
+    // The policy's name is the object's: unique to this run here.
+    let name = common::unique_name("policy");
+    // The objects of this run on the server, removed at the end.
+    let mut kept = Vec::new();
+    let outcome = example(&mut admin, &name, &mut kept);
+    for id in &kept {
+        retire_policy(&mut admin, id, &name);
+    }
+    outcome
+}
+
+fn example(
+    admin: &mut Client,
+    name: &str,
+    kept: &mut Vec<Identifier>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let first = PAYMENTS.replace("name: payments", &format!("name: {name}"));
+    let v1 = publish(admin, name, &first)?;
+    kept.push(v1.clone());
+
+    // 1. A store that reads from the server, with a client of its own; and
+    //    a guard of the policy, named as the object. Without `every`, the
+    //    program says when to refresh.
+    let store = Store::builder(Source::kmip(|| common::builder().connect(), [name])).build();
+    let guard = store.guard(Mode::Enforce)?;
+    println!("the store read the policy from the object {v1}");
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let dek = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &dek)?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 2. The new version, which also refuses ChaCha20. Names are unique on
+    //    a server, so the old object is removed first, then the new one
+    //    added. A refresh in between finds no policy, and keeps the version
+    //    in force (or refuses, with WhenUnavailable::Refuse) until the next.
+    let second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    retire_policy(admin, &v1, name);
+    kept.retain(|id| *id != v1);
+    kept.push(publish(admin, name, &second)?);
+    for change in store.refresh() {
+        println!("the store says of the policy: {:?}", change.kind);
+    }
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => {
+            println!("refused, as the new version says: {reason}");
+            Ok(())
+        }
+        Err(other) => Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            Err("the new version did not refuse ChaCha20".into())
+        }
+    }
+}
+
+/// Keeps `text` on the server as an *Opaque Object* named `name`.
+fn publish(admin: &mut Client, name: &str, text: &str) -> Result<Identifier, Error> {
+    let object = ManagedObject::OpaqueObject(OpaqueObject {
+        opaque_data_type: POLICY_DATA_TYPE,
+        opaque_data_value: text.as_bytes().to_vec().into(),
+    });
+    Ok(admin.register(object).name(name).send()?.unique_identifier)
+}
+
+/// Removes the object `id`, once its *Get Attributes* says it is named
+/// `name`: never an object of someone else's.
+fn retire_policy(admin: &mut Client, id: &Identifier, name: &str) {
+    let named = admin
+        .get_attributes(id)
+        .attribute(Tag::Name)
+        .send()
+        .map(|response| {
+            response
+                .attributes
+                .iter()
+                .any(|attribute| matches!(attribute, Attribute::Name(named) if named.value == name))
+        });
+    match named {
+        Ok(true) => common::retire(admin, id),
+        Ok(false) => eprintln!("{id} is not named {name:?}: left as it is"),
+        Err(error) => eprintln!("could not read the name of {id}: {error}"),
+    }
+}
+```
+
+## Signed policies
+
+Optional, and off by default: a store given a trusted key accepts only
+policies signed with its private key
+([the format of the signature](../agility/policy-format.md#signed-policies)).
+
+| Item | What it is |
+|---|---|
+| `TrustedKey::from_pem(pem)` | A public key (`-----BEGIN PUBLIC KEY-----`) whose signatures are accepted: any key OpenSSL verifies with (Ed25519, Ed448, ML-DSA, SLH-DSA, RSA, RSA-PSS, ECDSA, DSA, SM2). Fails with `SignatureError` for a key that cannot verify (X25519, ML-KEM...). |
+| `SigningKey::from_pem(pem)` | A private key (`-----BEGIN PRIVATE KEY-----`) that signs, for whoever administers the policies. Not encrypted: an encrypted one is refused, without asking for a password. |
+| `signing_key.sign(text)` | `text` with its signature as the last line (`SIGNATURE_PREFIX` and the signature in base64; `sha256:` before it for a key that signs a digest); a signature it had, and blank lines at the end, are dropped, and lines keep their ending (`\r\n` if the text has any). |
+| `signing_key.sign_with(text, Some("sha384"))` | The same with another digest, by the name OpenSSL knows it by, for a key that signs a digest; `None` for one that signs the text itself. |
+| `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
+| `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given), and takes a new version only if its `serial` is higher than the one in force. |
+| `.remember_serials(path)` | With `signed_by`: keeps the highest serial taken of each policy, and the content of that version, in the JSON file at `path`, written whole (to a file beside it, then renamed) each time a serial rises. A program that starts again takes only the version it had, or a later one, and its first guard fails with `StoreError::Unavailable` if a policy it applied, not deprecated, is no longer given. The file says whether each was deprecated. A missing file is a first start; one that cannot be read makes the first guard fail with `StoreError::Unavailable`. Off by default. |
+| `policy.serial()` | The policy's `serial`, 0 if it has none. |
+
+A version changed without the private key is refused and the signed one
+stays; a new version, with a higher `serial`, signed, is put in force:
+
+```bash
+cargo run -p kmipkit-agility --example policy_signed
+```
+
+What it prints against the test server:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store says of the new signed version: Applied
+```
+
+<!-- example: crates/kmipkit-agility/examples/policy_signed.rs -->
+```rust
+//! Accept only policies signed by whoever administers them: a store given a
+//! public key refuses a version that is not signed with its private key, or
+//! that was changed after it was signed, and keeps the previous one.
+//!
+//! The keys are made here, in memory; a real program reads the public key
+//! from a file, and only whoever signs the policies has the private one.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_signed
+//! ```
+
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use kmipkit::Error;
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_agility::{ChangeKind, Mode, SigningKey, Source, Store, TrustedKey};
+use openssl::pkey::PKey;
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    let folder = std::env::temp_dir().join(common::unique_name("signed"));
+    let outcome = run(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+
+    // 1. An Ed25519 key pair: the private key signs, the public key is what
+    //    the program trusts. ML-DSA, ECDSA and RSA keys work the same way.
+    let pair = PKey::generate_ed25519()?;
+    let signing = SigningKey::from_pem(&pair.private_key_to_pem_pkcs8()?)?;
+    let trusted = TrustedKey::from_pem(&pair.public_key_to_pem()?)?;
+
+    // 2. The policy, signed: its last line is the signature.
+    replace(folder, &signing.sign(PAYMENTS)?)?;
+    let store = Store::builder(Source::folder(folder))
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard(Mode::Enforce)?;
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &name)?;
+    println!("made {} as the signed recipe says", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 3. Someone changes the file without the private key, to let 128-bit
+    //    AES keys in: refused, and the signed version stays.
+    let signed = std::fs::read_to_string(folder.join("payments.yaml"))?;
+    replace(folder, &signed.replace("at_least: 256", "at_least: 128"))?;
+    let changes = store.refresh();
+    let [change] = &changes[..] else {
+        return Err(format!("the store said {changes:?} of the change").into());
+    };
+    if change.kind != ChangeKind::Invalid {
+        return Err("an unsigned change was put in force".into());
+    }
+    println!("the store says: {}", change.message);
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::Aes, 128)
+        .name(common::unique_name("aes-128"))
+        .send()
+    {
+        Err(Error::Refused(_)) => println!("AES-128 is still refused"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("an unsigned change was put in force".into());
+        }
+    }
+
+    // 4. A new version, with a higher serial, signed with the private key:
+    //    put in force. A signed version is replaced only by a later one.
+    let next = PAYMENTS
+        .replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    replace(folder, &signing.sign(&next)?)?;
+    for change in store.refresh() {
+        println!(
+            "the store says of the new signed version: {:?}",
+            change.kind
+        );
+    }
+    Ok(())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
+}
+```
+
+## A central server
+
+`CentralServer` is [the central server of policies](../agility/central-server.md)
+inside a Rust program; the program `kmipkit-agility-server` is the same
+with its settings on the command line. A store listens to it with
+`Source::central`.
+
+| Item | What it is |
+|---|---|
+| `CentralServer::builder(folder, listener)` | A `CentralBuilder`: the policies in `folder` (every `*.yaml` and `*.yml` file, each named by its `name:`), and how to listen, a `kmipkit::transport::listener::ListenerConfig` with the server's certificate (`identity_files`) and the authority of the programs' certificates (`ca_file`); one that accepts anyone (`insecure_accept_anyone`) is refused at `start`. |
+| `.clients(path)` | The assignments ([`clients.yaml`](../agility/clients-format.md)): which policies each program is given, by the Common Name of its certificate. `CLIENTS_FILE` in the folder by default. Required. |
+| `.address(address)` | Where to listen: `0.0.0.0:5696` by default; port 0 for any free one. |
+| `.every(interval)` | How often the folder is read: `DEFAULT_EVERY`, 1 second, by default. |
+| `.ping_every(interval)` | How often each store that listens is asked (*Query*) whether it is there, when nothing else was sent: `DEFAULT_PING`, 10 seconds, by default. Keep it well under the stores' client timeout (30 seconds by default). |
+| `.signed_by(trusted_key)` | Publishes only policies signed by `trusted_key` (or another key given the same way). The stores check signatures themselves. |
+| `.handshakes(number)` | How many TLS handshakes are made at once, each on a thread of its own: `DEFAULT_HANDSHAKES`, 64, by default. A connection past it is closed at once. |
+| `.handshakes_per_address(number)` | How many of them from one address: `DEFAULT_HANDSHAKES_PER_ADDRESS`, 8, by default. |
+| `.handshake_timeout(duration)` | How long a whole TLS handshake may take, however its bytes are spread: `DEFAULT_HANDSHAKE_TIMEOUT`, 5 seconds, by default. It is the listener's `handshake_timeout`. |
+| `.state(path)` | The server's own folder ([what it keeps](../agility/central-server.md#what-the-server-keeps)): `history/`, `journal.jsonl` and `STATUS_FILE` (`status.json`). `STATE_FOLDER` (`.state`) in the folder of the policies by default. It must be writable, or `start` fails with `Configuration`. |
+| `.max_connections(number)` | How many connections are kept open at once: `DEFAULT_MAX_CONNECTIONS`, 2048, by default. Past it, new ones wait. |
+| `.start()` | Reads the folder and the assignments, listens, and serves on threads of its own; fails with a `kmipkit::transport::Error`: `Configuration` if the assignments are missing or invalid (it says the shortest that would do), or the listener accepts anyone, or if it cannot listen or read its certificates. |
+| `server.local_addr()` | The address it listens on, with the port given. |
+| `server.policies()` | The policies it gives: each name, and the *Unique Identifier* of its version (`payments-26cb2313bcb69d98`). |
+| `server.refresh()` | Reads the folder and the assignments now, sends what changed (*Put*) and tells what is no longer given (*Notify*), and returns the names of the policies with a new version. |
+| `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, `policies` (what its line of the assignments gives it; `None` if no line matched, and it was refused), and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)`, `Failed(why)` or `Kept(why)` (told the policy is no longer given, the store keeps it: signatures). |
+| `server.status()` | What it knows now, as its `status.json` says it: a `Status` with `policies` (`PolicyStatus`: `name`, `version`, `serial`, `deprecated`, `since`), `clients` (`ClientStatus`, for each program that listens or was refused: `cn`, `line` of `clients.yaml`, `connected`, `since`, and each policy given with its `PolicyState`: `Applied`, `Deprecated`, `Refused(why)`, `Kept(why)` or `Pending`) and `problems`. `status.has_trouble()`: something was refused or is wrong. `Status::to_json` and `Status::from_json` write and read the file; its `Display` is what `kmipkit-agility-server status` shows. |
+| `server.check(policy, cn, wait)` | Asks the programs whose Common Name matches `cn` whether their KMSs can make the keys of `policy`, a text ([below](#whether-a-kms-can-make-the-keys)). |
+| `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
+
+What it does is logged under `kmipkit::agility`: versions published at
+`info`, files left out and versions refused at `warn`.
+
+What an administrator does by hand, the commands of the program do, and
+these functions too:
+
+| Item | What it is |
+|---|---|
+| `kmipkit_agility::validate(folder, clients, trusted, state)` | Checks a folder as the server would publish it, without the network: each file (and its signature if `trusted` keys are given), two files with one name, the assignments (`clients`: the folder's `clients.yaml` if `None`) and each set of policies they give, and, with the server's `state` folder, that no serial goes down. Returns one line per mistake, as a compiler writes them; none if the folder can be published. It writes nothing. |
+| `kmipkit_agility::deprecate(folder, name, signing)` | Writes a new version of the policy `name`'s file: `serial` raised by one, `deprecated: true`; its rules and recipes stay. A signed file is signed again with `signing` (a `SigningKey`), which it then needs. Returns the file written. |
+| `kmipkit_agility::restore(folder, name, signing)` | The same, taking `deprecated` away. |
+
+The example deprecates the policy of a central server, sees the store stop
+applying it, shows the server's status, and restores it:
+
+<!-- example: crates/kmipkit-agility/examples/policy_deprecate.rs -->
+```rust
+//! Deprecating a policy, and restoring it: whoever administers the
+//! central server writes a new version that says `deprecated: true`
+//! (`kmipkit_agility::deprecate`, or `kmipkit-agility-server deprecate`);
+//! the program stops applying it, its recipes are gone, and the server's
+//! status says where the program stands. Nothing is deleted:
+//! `restore` brings it back as it was.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_deprecate
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+mod central;
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use kmipkit_agility::{CentralServer, Change, ChangeKind};
+
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    central::in_folder("deprecate", run)
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("payments.yaml"), PAYMENTS)?;
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
+    let server = CentralServer::builder(folder, central::listener()?)
+        .address("127.0.0.1:0")
+        .every(Duration::from_millis(200))
+        .start()?;
+    let port = server.local_addr().port();
+    let (_store, guard, changes) = central::listen(port)?;
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let key = guard.create_key(&mut client, "payments-dek", &common::unique_name("dek"))?;
+    println!(
+        "made {} as the recipe payments-dek says",
+        key.unique_identifier
+    );
+    common::retire(&mut client, &key.unique_identifier);
+
+    // Deprecated: a new version of the file, serial raised, with
+    // deprecated: true; its rules and recipes stay in it.
+    let written = kmipkit_agility::deprecate(folder, "payments", None)?;
+    println!("{}: deprecated", written.display());
+    expect(&changes, ChangeKind::Deprecated)?;
+    match guard.create_key(&mut client, "payments-dek", &common::unique_name("dek")) {
+        Err(kmipkit::Error::Refused(why)) => println!("refused: {why}"),
+        Err(other) => return Err(other.into()),
+        Ok(made) => {
+            common::retire(&mut client, &made.unique_identifier);
+            return Err("a recipe of a deprecated policy was used".into());
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    print!("{}", server.status());
+
+    // Restored: the next version, as it was.
+    kmipkit_agility::restore(folder, "payments", None)?;
+    expect(&changes, ChangeKind::Applied)?;
+    let key = guard.create_key(&mut client, "payments-dek", &common::unique_name("dek"))?;
+    println!("made {} again", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+    Ok(())
+}
+
+/// Waits for the store to tell a change of `kind`.
+fn expect(changes: &Receiver<Change>, kind: ChangeKind) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    println!("the store: {:?} {:?}", change.policy, change.kind);
+    if change.kind != kind {
+        return Err(format!("expected {kind:?}: {}", change.message).into());
+    }
+    Ok(())
+}
+```
+
+The program starts a central server on a free port, with the certificate of
+`CENTRAL_CERT` and `CENTRAL_KEY`, and a store that listens to it; the keys
+are made on the KMS of `KMIP_HOST`. A new version written in the server's
+folder is pushed and put in force, and the server keeps the program's
+answer:
+
+<!-- example: crates/kmipkit-agility/examples/policy_central.rs -->
+```rust
+//! A central server of policies and a program that listens to it: the
+//! server reads the policies from a folder of its own and pushes each new
+//! version to the program, which puts it in force and answers; the server
+//! keeps the answer. The keys are still made on the KMS, as the policy says.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_central
+//! ```
+//!
+//! Besides the variables of every example (`KMIP_HOST`, `KMIP_CA`,
+//! `KMIP_CERT`, `KMIP_KEY`...), for the KMS: `CENTRAL_CERT` and
+//! `CENTRAL_KEY`, the central server's certificate for `localhost` and its
+//! key, signed by the authority of `KMIP_CA`, which also signed the
+//! program's certificate (`KMIP_CERT`). The test server's folder has them
+//! all: `server.pem`, `server.key`, `ca.pem`, `client.pem`, `client.key`.
+
+mod central;
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use kmipkit::Error;
+use kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_agility::{Answer, CentralServer, Change, ChangeKind};
+
+/// The first version: the sample policy.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+
+fn main() -> ExitCode {
+    central::in_folder("central", run)
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    replace(folder, PAYMENTS)?;
+    // Which policies each program is given, by the Common Name of its
+    // certificate: here, every program is given payments.
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
+
+    // 1. The central server: its certificate, the authority the programs'
+    //    certificates are signed by, and its folder. It reads the folder
+    //    every second; port 0 is any free port.
+    let server = CentralServer::builder(folder, central::listener()?)
+        .address("127.0.0.1:0")
+        .start()?;
+    let port = server.local_addr().port();
+    println!("the central server listens on port {port}");
+
+    // 2. The program: a store of the central server, which reads each
+    //    policy from it and listens to what it pushes, on a connection of
+    //    its own (central/mod.rs). The store is kept while the program
+    //    runs: dropped, it stops listening.
+    let (_store, guard, changes) = central::listen(port)?;
+    // The client of the KMS, which the policy guards.
+    let mut client = common::builder().request_hook(guard.hook()).connect()?;
+    let name = format!("payments-{}", common::unique_name("dek"));
+    let key = guard.create_key(&mut client, "payments-dek", &name)?;
+    println!("made {} as the recipe says", key.unique_identifier);
+    common::retire(&mut client, &key.unique_identifier);
+
+    // 3. Whoever administers the policies writes a new version, which
+    //    also refuses ChaCha20, in the server's folder. The server reads
+    //    it within a second and pushes it; the program has not changed.
+    let next = PAYMENTS
+        .replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    replace(folder, &next)?;
+    wait(&changes)?;
+    match client
+        .create_symmetric_key(CryptographicAlgorithm::ChaCha20, 256)
+        .name(common::unique_name("chacha"))
+        .send()
+    {
+        Err(Error::Refused(reason)) => println!("refused, as the new version says: {reason}"),
+        Err(other) => return Err(other.into()),
+        Ok(created) => {
+            common::retire(&mut client, &created.unique_identifier);
+            return Err("the new version did not refuse ChaCha20".into());
+        }
+    }
+
+    // 4. What the server knows of the program: who it is, and what it
+    //    answered for the version it was sent.
+    let version = server
+        .policies()
+        .into_iter()
+        .find(|(policy, _)| policy == "payments")
+        .map(|(_, id)| id)
+        .ok_or("the server gives no policy payments")?;
+    for _ in 0..100 {
+        for report in server.clients() {
+            if let Some(delivery) = report
+                .deliveries
+                .iter()
+                .find(|delivery| delivery.object == version)
+            {
+                println!(
+                    "the server: {} answered {:?} for {}",
+                    report.identity, delivery.answer, delivery.object
+                );
+                return match delivery.answer {
+                    Answer::Applied => Ok(()),
+                    _ => Err("the program did not put the version in force".into()),
+                };
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the server has no answer of the program".into())
+}
+
+/// Puts a new version of the policy in the folder as a whole: written to
+/// a file of its own, then renamed over the old one.
+fn replace(folder: &Path, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(".payments.yaml.new");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join("payments.yaml"))
+}
+
+/// Waits for the store to tell what it did with the version pushed.
+fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    match change.kind {
+        ChangeKind::Applied => println!(
+            "the server pushed a new version of {:?}, now in force",
+            change.policy
+        ),
+        _ => return Err(format!("the store says: {}", change.message).into()),
+    }
+    Ok(())
+}
+```
+
+Which policies each program is given is the server's `clients.yaml`
+([its format](../agility/clients-format.md)), by the Common Name of each
+program's certificate. The program below starts a server whose
+assignments give every program `payments`, then also `orders`, then
+`payments` alone again: the second is sent to the store (*Put*), and then
+taken away (*Notify*, and the store reads its set again):
+
+<!-- example: crates/kmipkit-agility/examples/policy_targeting.rs -->
+```rust
+//! Which policies each program is given: the central server's
+//! `clients.yaml`, by the Common Name of each program's certificate. A
+//! policy given to the program reaches it (*Put*), and one no longer given
+//! is taken away (*Notify*, then the program reads its set again).
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_targeting
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+mod central;
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use kmipkit_agility::{CentralServer, Change, ChangeKind};
+
+/// The sample policy, and a second one.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+const ORDERS: &str = "format: 1
+name: orders
+rules:
+  - rule: no-rc4
+    operations: [Create]
+    field: Cryptographic Algorithm
+    deny: [RC4]
+";
+
+fn main() -> ExitCode {
+    central::in_folder("targeting", run)
+}
+
+/// Writes `text` to `file` in the folder as a whole: to a file of its own,
+/// then renamed.
+fn write(folder: &Path, file: &str, text: &str) -> std::io::Result<()> {
+    let temporary = folder.join(format!(".{file}.new"));
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, folder.join(file))
+}
+
+/// The assignments: the programs whose Common Name starts with `pay-`
+/// are given `pay`; every other program, `others`. The first line that
+/// matches decides.
+fn assign(folder: &Path, pay: &str, others: &str) -> std::io::Result<()> {
+    write(
+        folder,
+        "clients.yaml",
+        &format!(
+            "format: 1\nclients:\n  - cn: pay-*\n    policies: [{pay}]\n  - cn: \"*\"\n    policies: [{others}]\n"
+        ),
+    )
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(folder)?;
+    write(folder, "payments.yaml", PAYMENTS)?;
+    write(folder, "orders.yaml", ORDERS)?;
+    assign(folder, "payments, orders", "payments")?;
+
+    let server = CentralServer::builder(folder, central::listener()?)
+        .address("127.0.0.1:0")
+        .every(Duration::from_millis(200))
+        .start()?;
+    let port = server.local_addr().port();
+
+    // The program: its certificate is that of KMIP_CERT, whose Common
+    // Name does not start with pay-: it is given payments only.
+    let (_store, guard, changes) = central::listen(port)?;
+    println!("given: {:?}", names(&guard));
+    central::wait_listening(&server)?;
+
+    // Every program is given orders too: the server sends it.
+    assign(folder, "payments, orders", "payments, orders")?;
+    expect(&changes, ChangeKind::Applied)?;
+    println!("given: {:?}", names(&guard));
+
+    // And then no longer: the server tells the program, which reads its
+    // set again, and stops applying it.
+    assign(folder, "payments, orders", "payments")?;
+    expect(&changes, ChangeKind::Withdrawn)?;
+    println!("given: {:?}", names(&guard));
+    Ok(())
+}
+
+fn names(guard: &kmipkit_agility::Guard) -> Vec<String> {
+    guard
+        .policies()
+        .iter()
+        .map(|policy| policy.name().to_string())
+        .collect()
+}
+
+/// Waits for the store to tell a change of `kind`.
+fn expect(changes: &Receiver<Change>, kind: ChangeKind) -> Result<(), Box<dyn std::error::Error>> {
+    let change = changes.recv_timeout(Duration::from_secs(10))?;
+    println!(
+        "the store: {:?} {:?}: {}",
+        change.policy, change.kind, change.message
+    );
+    if change.kind != kind {
+        return Err(format!("expected {kind:?}").into());
+    }
+    Ok(())
+}
+```
+
+What it prints:
+
+```text
+the central server listens on port 40059
+made 72eb4179-d41d-4844-9739-beecfcc9fc6c as the recipe says
+the server pushed a new version of "payments", now in force
+refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+the server: O=KMIPKit verification, CN=kmipkit answered Applied for payments-f885bf66466669c9
+```
+
+The store's connection to the server is not waited for when the store is
+dropped: from then on it refuses what the server sends, and the server
+closes it at its next question.
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.check(&mut client)` | Checks the server of `client`. Returns a `KmsReport`, or the `Error` of the *Query*. |
+| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`), the `version` of KMIP, `measured` (`MeasuredOn`: the `product` and the `version` whose verification it was compared with, or `None`) and `recipes`, in the policy's order. `to_json()`: the JSON [the C library gives](../c/agility.md#whether-a-kms-can-make-the-keys). |
+| `RecipeCheck` | `recipe` (its name), `can` (`Capability::Yes`, `No` or `Unknown`) and `why`. |
+| `store.check_with(name, connect)` | Lets a central server check the KMS that `connect` opens a connection to, under `name`. The same name again replaces it. `connect` is called for each check, on a thread of the store's: one that never returns leaves every later check without an answer, so give it a timeout (the client has one). |
+| `server.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. Fails with a `PolicyError`, with the line and the column, if the policy is not valid. |
+| `CheckAnswer` | `cn`, `connection` (its number in `server.clients()`) and `outcome`. `has_trouble()`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. `to_json()`: the JSON [the C library gives](../c/agility.md#whether-a-kms-can-make-the-keys). Its `Display` is what the command `check` shows. |
+| `CheckOutcome` | `Checked(Vec<KmsCheck>)` (each connection registered: its `name`, and its `result`, a report or why there is none), `NoConnections`, `Invalid(why)`, `Unsupported`, `NotConnected`, `NoAnswer` or `Failed(why)` (it refused, its answer cannot be read, or it has no line in `clients.yaml` any more and was not asked). |
+| `kmipkit_agility::check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. Fails with a text: the policy is not valid, or no server answered. |
+
+The example checks its own KMS, and then has a central server ask:
+
+<!-- example: crates/kmipkit-agility/examples/policy_check.rs -->
+```rust
+//! Whether a KMS can make the keys of a policy, before the policy is
+//! published: asked by the program of its own KMS, and by a central server
+//! of the KMSs each program registered. The KMS is sent a *Query* and
+//! nothing else, and no program applies the policy.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_check
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+mod central;
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use kmipkit_agility::{CentralServer, Policy};
+
+/// The policy in force, and the one its author thinks of publishing.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+const NEXT: &str = "format: 1
+name: next
+recipes:
+  next-dek:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+  next-legacy:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: Twofish, Cryptographic Length: 256}
+  next-signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ML-DSA-65}
+";
+
+fn main() -> ExitCode {
+    central::in_folder("check", run)
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    // Without a central server: the KMS of this program.
+    let mut client = common::builder().connect()?;
+    let report = Policy::from_yaml(NEXT)?.check(&mut client)?;
+    for recipe in &report.recipes {
+        println!("{}: {}, {}", recipe.recipe, recipe.can, recipe.why);
+    }
+
+    // A central server, and a program that listens to it and says which of
+    // its KMSs may be checked: here two names for one KMS.
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("payments.yaml"), PAYMENTS)?;
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
+    let server = CentralServer::builder(folder, central::listener()?)
+        .address("127.0.0.1:0")
+        .start()?;
+    let (store, guard, _changes) = central::listen(server.local_addr().port())?;
+    for name in ["main", "backup"] {
+        store.check_with(name, || common::builder().connect());
+    }
+    central::wait_listening(&server)?;
+
+    // What `kmipkit-agility-server check` shows.
+    for answer in server.check(NEXT, "*", Duration::from_secs(30))? {
+        print!("{answer}");
+        println!("trouble: {}", answer.has_trouble());
+    }
+    let in_force: Vec<String> = guard.policies().iter().map(|p| p.name().into()).collect();
+    println!("in force: {in_force:?}");
+    Ok(())
+}
+```
+
+What it prints against Cosmian KMS 5.30.0:
+
+```text
+next-dek: yes, verified on Cosmian KMS 5.30.0 over KMIP 2.1
+next-legacy: no, Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+next-signing: no, KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+kmipkit  connection 2
+  main: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+  backup: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+trouble: true
+in force: ["payments"]
+```
