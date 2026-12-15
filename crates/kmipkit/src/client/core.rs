@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
+use super::hook::Hook;
 use super::trace::Tracer;
 use super::{
     CallOptions, ClientBuilder, Connection, Error, Event, IdentifierCheck, Negotiation, Retry,
@@ -36,6 +37,8 @@ pub(crate) struct Core {
     pub(crate) retry: Retry,
     pub(crate) connection: Connection,
     pub(crate) tracer: Option<Tracer>,
+    /// The function that sees each request before it leaves, if any.
+    pub(crate) hook: Option<Hook>,
     pub(crate) version: Version,
     pub(crate) credentials: Vec<Credential>,
     pub(crate) products: Vec<Product>,
@@ -74,6 +77,7 @@ impl Core {
             retry: Retry::never(),
             connection: Connection::Persistent,
             tracer: None,
+            hook: None,
             version,
             credentials: Vec::new(),
             products: Vec::new(),
@@ -107,6 +111,7 @@ impl Core {
         self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
         self.tracer = builder.tracer.clone();
+        self.hook = builder.hook.clone();
         self.encoding = Some(builder.encoding);
         self.profile = builder.profile;
     }
@@ -216,6 +221,18 @@ impl Core {
         Ok(tree)
     }
 
+    /// The message to send in place of `message`: what the request hook,
+    /// if there is one, says of it ([`ClientBuilder::request_hook`]).
+    fn hooked<'m>(
+        &self,
+        message: &'m RequestMessage,
+    ) -> Result<std::borrow::Cow<'m, RequestMessage>, Error> {
+        match &self.hook {
+            Some(hook) => hook.apply(message),
+            None => Ok(std::borrow::Cow::Borrowed(message)),
+        }
+    }
+
     /// What `Call::preview` and `Call::validate` do: the message of one
     /// request, checked and encoded, without sending it.
     pub(crate) fn prepared<O: Operation>(
@@ -224,6 +241,7 @@ impl Core {
         options: &CallOptions,
     ) -> Result<ttlv::Ttlv, Error> {
         let message = self.message(request, true, options)?;
+        let message = self.hooked(&message)?;
         let tree = self.checked(&message)?;
         // The size and depth limits of TTLV are checked by encoding.
         drop(Zeroizing::new(ttlv::encode(&tree)?));
@@ -235,6 +253,7 @@ impl Core {
     /// are encoded and decoded.
     pub(crate) fn outgoing(&self, message: &RequestMessage) -> Result<Outgoing, Error> {
         let (ids, _scope) = self.scope();
+        let message = &*self.hooked(message)?;
         let tree = self.checked(message)?;
         let bytes = Zeroizing::new(ttlv::encode(&tree)?);
         log_line_of!(

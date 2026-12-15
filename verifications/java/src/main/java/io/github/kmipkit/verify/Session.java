@@ -114,6 +114,18 @@ public final class Session {
         }
     }
 
+    /**
+     * The error of a request a check sent on the client itself, to read the
+     * server's refusal: as the other requests, a failure of the transport
+     * makes the next request open another connection.
+     */
+    public KmipException keep(KmipException e) {
+        if (Outcome.isTransportFailure(e.kind())) {
+            dropClient();
+        }
+        return e;
+    }
+
     /** Forgets the connection, so that the next request opens a clean one. */
     public void reconnect() {
         dropClient();
@@ -189,8 +201,8 @@ public final class Session {
 
     /**
      * What a failed call means, for the checks that talk to the client
-     * themselves (batches). It does not drop the connection: call
-     * {@link #reconnect()} if {@code e.isConnectionFailure()}.
+     * themselves (batches). It does not drop the connection:
+     * {@link #keep(KmipException)} does, after a failure of the transport.
      */
     public static Fail fail(String step, KmipException e) {
         return new Fail(Outcome.of(step, e));

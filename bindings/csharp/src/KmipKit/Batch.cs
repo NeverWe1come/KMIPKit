@@ -191,6 +191,29 @@ public sealed class Batch : IDisposable
         });
     }
 
+    /// <summary>
+    /// Asks the server not to return the <i>Data</i> output of the request <paramref name="receipt"/> was given for
+    /// (<i>Ephemeral</i>): what it makes stays on the server, for a later request of the batch to name
+    /// (<see cref="OperationData.OutputOf"/>). So a key can be changed under encrypted data without the plaintext
+    /// reaching the program. The response of that request then has no data.
+    /// </summary>
+    /// <exception cref="ArgumentException">The receipt is not of a request waiting in this batch.</exception>
+    public Batch Ephemeral(Receipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        _lock.Use(h =>
+        {
+            if (!_waiting.Contains(receipt))
+            {
+                throw new ArgumentException("the receipt is not of a request of this batch", nameof(receipt));
+            }
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(Native.kmip_batch_set_ephemeral(h, receipt.Number, errPtr), errPtr);
+        });
+        return this;
+    }
+
     /// <summary>Sends the batch synchronously on its <see cref="Client"/> and empties the batch.</summary>
     public unsafe BatchResults Send()
     {

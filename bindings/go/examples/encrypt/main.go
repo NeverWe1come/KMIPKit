@@ -13,8 +13,8 @@ import (
 	"errors"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // gcm is how to encrypt: AES in GCM mode, which also authenticates the data.

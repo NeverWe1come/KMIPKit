@@ -16,7 +16,7 @@
 
   <name>KMIPKit</name>
   <description>A KMIP client (OASIS Key Management Interoperability Protocol 2.0, 2.1 and 3.0) for Java, over the KMIPKit C library.</description>
-  <url>https://github.com/NeverWe1come/KMIPKit</url>
+  <url>https://github.com/garaguv/KMIPKit</url>
   <inceptionYear>2026</inceptionYear>
 
   <licenses>
@@ -31,16 +31,16 @@
        account (docs/evaluating/governance.md). -->
   <developers>
     <developer>
-      <id>NeverWe1come</id>
-      <name>NeverWe1come</name>
-      <url>https://github.com/NeverWe1come</url>
+      <id>garaguv</id>
+      <name>garaguv</name>
+      <url>https://github.com/garaguv</url>
     </developer>
   </developers>
 
   <scm>
-    <url>https://github.com/NeverWe1come/KMIPKit</url>
-    <connection>scm:git:https://github.com/NeverWe1come/KMIPKit.git</connection>
-    <developerConnection>scm:git:ssh://git@github.com/NeverWe1come/KMIPKit.git</developerConnection>
+    <url>https://github.com/garaguv/KMIPKit</url>
+    <connection>scm:git:https://github.com/garaguv/KMIPKit.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/garaguv/KMIPKit.git</developerConnection>
   </scm>
 
   <properties>

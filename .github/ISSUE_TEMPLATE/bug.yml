@@ -5,11 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting it. A vulnerability is **not** reported here: use [private reporting](https://github.com/NeverWe1come/KMIPKit/security/advisories/new) ([SECURITY.md](https://github.com/NeverWe1come/KMIPKit/blob/main/SECURITY.md)).
+        Thank you for reporting it. A vulnerability is **not** reported here: use [private reporting](https://github.com/garaguv/KMIPKit/security/advisories/new) ([SECURITY.md](https://github.com/garaguv/KMIPKit/blob/main/SECURITY.md)).
 
         If a server answers in a way KMIPKit does not expect, the *Interop report* form fits better.
 
-        **Never paste a key, a password, a certificate's private key or plaintext.** A trace or a preview of KMIPKit already hides them ([diagnostics](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/diagnostics.md)).
+        **Never paste a key, a password, a certificate's private key or plaintext.** A trace or a preview of KMIPKit already hides them ([diagnostics](https://github.com/garaguv/KMIPKit/blob/main/docs/diagnostics.md)).
   - type: dropdown
     id: package
     attributes:
@@ -39,7 +39,7 @@ body:
     id: platform
     attributes:
       label: System, and the language's version
-      description: The operating system and processor; the OpenSSL version (`openssl version`); and Rust, Java, Python or Go's version.
+      description: The operating system and processor; the OpenSSL version (`openssl version`); and Rust, Java, .NET, Python or Go's version.
       placeholder: Ubuntu 24.04 x86-64, OpenSSL 3.0.13, Python 3.12
     validations:
       required: true

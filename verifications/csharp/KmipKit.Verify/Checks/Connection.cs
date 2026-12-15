@@ -3,34 +3,65 @@
 using System;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using KmipKit;
 using KmipKit.Spec;
 
 namespace KmipKit.Verify.Checks;
 
 /// <summary>
-/// The connection itself: the versions of TLS the server accepts, and whether
-/// it can be reached at an IPv6 address.
+/// The connection itself: the versions of TLS the server accepts, the hybrid
+/// post-quantum key exchange, and whether the server can be reached at an IPv6
+/// address. The KMIP Profiles require TLS 1.2 or later; the library offers
+/// nothing older.
 /// </summary>
 public static class Connection
 {
     private const Area TableArea = Area.Connection;
+    /// <summary>Whether the line that the IPv6 check is not tried was printed.</summary>
     private static bool _said;
+    /// <summary>The same, for the check of X25519MLKEM768.</summary>
+    private static bool _saidPq;
 
     public static void Run(Session s)
     {
         s.Check(TableArea, "TLS 1.2", "nothing newer offered", "Query (Server Information), offering TLS 1.2 at most",
             c =>
             {
-                c.SetReach(new Reach(null, TlsVersion.Tls1_2, null, false));
+                c.SetReach(new Reach(null, TlsVersion.Tls1_2, null, false, null));
                 Query(c);
             });
         s.Check(TableArea, "TLS 1.3", "nothing older accepted", "Query (Server Information), accepting TLS 1.3 only",
             c =>
             {
-                c.SetReach(new Reach(TlsVersion.Tls1_3, null, null, false));
+                c.SetReach(new Reach(TlsVersion.Tls1_3, null, null, false, null));
                 Query(c);
             });
+        // Where the version cannot be asked the check is tried: an OpenSSL
+        // without the group fails it when connecting.
+        ulong? number = OpenSslNumber();
+        if (number is null || number >= 0x30500000)
+        {
+            s.Check(TableArea, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+                "Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only", c =>
+                {
+                    c.SetReach(new Reach(TlsVersion.Tls1_3, null, null, false, "X25519MLKEM768"));
+                    Query(c);
+                    string? group = c.Client().TlsDetails()?.Group;
+                    // As the Rust verifier prints an Option: Some("x25519") or None.
+                    string agreed = group is null ? "None" : $"Some(\"{group}\")";
+                    Session.Ensure(group == "X25519MLKEM768", () => "the connection agreed on " + agreed);
+                });
+        }
+        else
+        {
+            string? only = Options.Option("only");
+            if ((only is null || "TLS 1.3 with X25519MLKEM768".Contains(only, StringComparison.Ordinal)) && !_saidPq)
+            {
+                _saidPq = true;
+                Console.WriteLine("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5");
+            }
+        }
         string? address = Ipv6Address();
         if (address is null)
         {
@@ -45,7 +76,7 @@ public static class Connection
         s.Check(TableArea, "IPv6", "an IPv6 address of the server",
             "Query (Server Information) at an IPv6 address of the server (--ipv6-host, or one --host has)", c =>
             {
-                c.SetReach(new Reach(null, null, address, false));
+                c.SetReach(new Reach(null, null, address, false, null));
                 c.Note("address: " + address);
                 Query(c);
             });
@@ -54,6 +85,27 @@ public static class Connection
     private static void Query(Session s) =>
         s.Go("Query", new QueryRequest().WithQueryFunctions([QueryFunction.QueryServerInformation]));
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate CULong VersionNumber();
+
+    /// <summary>
+    /// OpenSSL_version_num() of the OpenSSL the KMIPKit library uses
+    /// (0x30500000 is 3.5.0); null where it cannot be asked.
+    /// </summary>
+    private static ulong? OpenSslNumber()
+    {
+        // The library is the one the binding opened; a function looked up in
+        // it is looked up in what it depends on too (dlsym; not so on Windows).
+        string? named = Environment.GetEnvironmentVariable("KMIPKIT_LIBRARY");
+        bool loaded = string.IsNullOrWhiteSpace(named)
+            ? NativeLibrary.TryLoad("kmipkit_c", typeof(Client).Assembly, null, out nint library)
+            : NativeLibrary.TryLoad(named, out library);
+        return loaded && NativeLibrary.TryGetExport(library, "OpenSSL_version_num", out nint function)
+            ? Marshal.GetDelegateForFunctionPointer<VersionNumber>(function)().Value
+            : null;
+    }
+
+    /// <summary>--ipv6-host, else --host if it is an IPv6 address or a name with one; null if none.</summary>
     internal static string? Ipv6Address()
     {
         string? address = Options.Option("ipv6-host");

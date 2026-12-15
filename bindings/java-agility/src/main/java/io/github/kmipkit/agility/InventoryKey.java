@@ -1,0 +1,70 @@
+package io.github.kmipkit.agility;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A key of an {@link Inventory}. Its texts come from the server: escape their
+ * control characters before a terminal sees them.
+ *
+ * @param uniqueIdentifier its <em>Unique Identifier</em>
+ * @param objectType its type, a number of {@link io.github.kmipkit.spec.ObjectType}
+ * @param names its names
+ * @param state a number of {@link io.github.kmipkit.spec.State}, or null if the server does not say it
+ * @param algorithm a number of {@link io.github.kmipkit.spec.CryptographicAlgorithm}, or null
+ * @param length its <em>Cryptographic Length</em>, or null
+ * @param madeUnder which policies it was made under
+ * @param policies the policies its mark names
+ * @param recipe the recipe its mark names, or null
+ * @param today whether the rules would allow it today
+ * @param due whether it is older than its recipe's {@code rotate_every}; null if it is not known
+ * @param error why the key could not be read, or null
+ */
+public record InventoryKey(String uniqueIdentifier, int objectType, List<String> names, Integer state,
+        Integer algorithm, Integer length, MadeUnder madeUnder, List<MarkedPolicy> policies, String recipe,
+        RulesToday today, Boolean due, String error) {
+
+    /** Which policies a key was made under, as its mark says. */
+    public enum MadeUnder {
+        /** Those in force. */
+        IN_FORCE,
+        /** Another version, or another set of policies. */
+        OTHER,
+        /** It has no mark. */
+        UNMARKED,
+        /**
+         * Its mark cannot be read; or an answer of a newer library that this
+         * package does not know.
+         */
+        UNKNOWN;
+
+        static MadeUnder of(String word) {
+            return switch (word) {
+                case "in force" -> IN_FORCE;
+                case "other" -> OTHER;
+                case "unmarked" -> UNMARKED;
+                default -> UNKNOWN;
+            };
+        }
+    }
+
+    static InventoryKey of(Map<?, ?> json) {
+        return new InventoryKey(
+            (String) json.get("unique_identifier"),
+            Json.integer(json.get("object_type")),
+            ((List<?>) json.get("names")).stream().map(name -> (String) name).toList(),
+            Json.integer(json.get("state")),
+            Json.integer(json.get("algorithm")),
+            Json.integer(json.get("length")),
+            MadeUnder.of((String) json.get("made_under")),
+            ((List<?>) json.get("policies")).stream()
+                .map(policy -> (Map<?, ?>) policy)
+                .map(policy -> new MarkedPolicy((String) policy.get("name"), (String) policy.get("version"),
+                    (Long) policy.get("serial")))
+                .toList(),
+            (String) json.get("recipe"),
+            RulesToday.of((Map<?, ?>) json.get("today")),
+            (Boolean) json.get("due"),
+            (String) json.get("error"));
+    }
+}

@@ -22,7 +22,7 @@ public static class Attributes
     private const long Later = 4_102_444_800L;
     private const long Earlier = 1_700_000_000L;
     private const string CertificateName = "kmipkit-interop-attributes";
-    private const uint OpaqueDataType = 0x80000001u;
+    internal const uint OpaqueDataType = 0x80000001u;
 
     public static void Run(Session s)
     {
@@ -145,7 +145,7 @@ public static class Attributes
 
     private static Item RotateName(Session s) => RotateName(s, "kmipkit-interop-rotated");
 
-    private static Item RotateName(Session s, string value)
+    internal static Item RotateName(Session s, string value)
     {
         if (s.Version == KmipVersion.V3_0)
         {

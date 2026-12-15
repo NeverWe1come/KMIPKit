@@ -207,10 +207,11 @@ setting, 16 MiB by default
 ## Chaining operations in a batch
 
 In a [batch](batches.md), the data of a request can be the result of an
-earlier one without the program seeing it: `kmipkit.DataOutputOf(...)` and
+earlier one without the program sending it again: `kmipkit.DataOutputOf(...)` and
 `kmipkit.DataIndex(n)` in place of `DataBytes`, as `PlaceholderID` and
 `IndexID` are for identifiers. A shortcut takes the data as bytes; for
 these, set the field of the request it built
 ([a field no shortcut covers](shortcuts.md#a-field-no-shortcut-covers)). `DataOutputOf` takes a `kmipkit.Data`
 (`DataEncrypt`, `DataDecrypt`, `DataHash`...): which output of the earlier
-request.
+request. To keep that output on the server too, mark the earlier request
+ephemeral ([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).

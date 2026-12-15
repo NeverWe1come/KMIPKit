@@ -41,6 +41,64 @@ byte[] bytes = client.KeyBytes(results.Get(fetched).Object!);
   others), and `OperationData.Index(n)` references the nth data item.
 - **Single-threaded use.** Build and send a batch from one thread at a time.
 
+### Keeping an output on the server (Ephemeral)
+
+Program: [`ReencryptExample.cs`](../../bindings/csharp/examples/ReencryptExample.cs).
+
+<!-- output: ReencryptExample -->
+```text
+the plaintext came back: no
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+Each request of a batch answers with its output. A request can ask the server to
+keep its *Data* instead (*Ephemeral*), and a later request names it with
+`OperationData.OutputOf(...)`. So data moves to a new key, or to a new
+algorithm, without the plaintext ever reaching the program:
+
+```csharp
+static EncryptResponse Reencrypt(Client client, Id oldKey, Id newKey, EncryptResponse stored)
+{
+    using var batch = client.Batch();
+    Receipt<DecryptResponse> decrypted = batch.Add(new DecryptRequest
+    {
+        UniqueIdentifier = oldKey,
+        Data = stored.Data,
+        IvCounterNonce = stored.IvCounterNonce,
+        AuthenticatedEncryptionTag = stored.AuthenticatedEncryptionTag,
+    });
+    Receipt<EncryptResponse> encrypted = batch.Add(new EncryptRequest
+    {
+        UniqueIdentifier = newKey,
+        Data = OperationData.OutputOf(Data.Decrypt),
+    });
+    batch.Ephemeral(decrypted);              // its output stays on the server
+    BatchResults results = batch.Send();
+    return results.Get(encrypted);           // results.Get(decrypted).Data is null
+}
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt* returned
+(AES-GCM, the usual default, has both), and the new ciphertext is kept with its
+own: without them neither opens.
+
+- **`batch.Ephemeral(receipt)`** marks a request already added and returns the
+  batch; a receipt of another batch, or of one already sent, is an
+  `ArgumentException`. KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0
+  as the *Ephemeral* enumeration *Data*; both mean "the Data output of the
+  operation is not returned". The response of that request has a null `Data`.
+- **Whether a server does it** is its own matter: one that ignores *Ephemeral*
+  returns the plaintext anyway, one that does not keep outputs may refuse the
+  *Encrypt*, and one may encrypt something else, as Cosmian KMS 5.30.0 does
+  ([D27](../interop/cosmian-kms-5.30.0.md#d27-data-naming-an-earlier-output-is-encrypted-as-bytes)).
+  Try it once against each server with a test key before relying on it. The
+  [verification of a server](../interop.md) measures all three, in its table
+  *Crypto-agility*.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*, *Encapsulate*,
+  *Decapsulate*) cannot be read without it: `results.Get` throws for them. Use it
+  with those whose output another request takes.
+
 ### Each request has its own outcome
 
 `batch.Send()` throws only if the message exchange itself failed or the overall

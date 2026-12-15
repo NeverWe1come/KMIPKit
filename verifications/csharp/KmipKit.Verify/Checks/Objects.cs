@@ -496,7 +496,7 @@ public static class Objects
         {
             s.Note("no request of this run has a Credential (no --username)");
         }
-        s.SetReach(new Reach(null, null, null, true));
+        s.SetReach(new Reach(null, null, null, true, null));
         s.Go("Query", new QueryRequest().WithQueryFunctions([QueryFunction.QueryServerInformation]));
     }
 

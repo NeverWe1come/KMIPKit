@@ -70,8 +70,8 @@ static Item[] FetchAll(ClientOptions options, IReadOnlyList<string> keys)
 - Borrow a `Client` only for the duration of the KMIP work, never for the
   lifetime of a thread.
 - Mutations on a lent `Client` (`SetSettings`, `AddCredential`, `AddVendor`,
-  `SetTrace`, `SetUnreadableAttributes`) last only until the client is disposed
-  back to the pool.
+  `SetTrace`, `SetRequestHook`, `SetUnreadableAttributes`) last only until the
+  client is disposed back to the pool.
 - `pool.Size` is the maximum capacity; `pool.Idle` is the number of currently
   open idle connections.
 - `pool.Dispose()` closes the clients it lent, waiting for a call one of them is
@@ -153,6 +153,8 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
 |---|---|
 | `ClientOptions.Trace` / `Client.SetTrace` on a `Client` or `Pool` | The thread calling the client. |
 | `ClientOptions.Trace` on an `AsyncPool` | The native pool worker thread: must be fast, must not block, and must not dispose the pool. |
+| A request hook (`ClientOptions.RequestHook`, `Client.SetRequestHook`) of a `Client` or `Pool` | The thread calling the client, before the request is sent. |
+| A request hook of an `AsyncPool` | The native pool worker thread, with the same rules as its trace. |
 | `ITransport.Exchange` / `Dispose` | The thread calling the client. |
 | `Handler` callbacks (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | The thread calling `Serve` or `Kmip.Respond`. |
 | `await` continuations on `AsyncPool` tasks | The .NET thread pool (`RunContinuationsAsynchronously`). |

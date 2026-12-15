@@ -85,6 +85,6 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   program over the C library: off by default, to the standard error or to a
   file ([guide](../../docs/probe.md#running-it)).
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/probe-v0.2.0...HEAD
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/probe-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/probe-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/probe-v0.2.0...HEAD
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/probe-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/probe-v0.1.0

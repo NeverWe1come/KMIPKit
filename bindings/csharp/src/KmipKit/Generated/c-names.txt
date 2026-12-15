@@ -919,6 +919,7 @@ KMIP_STATUS_NOT_PERFORMED	ErrorKind.NotPerformed
 KMIP_STATUS_NO_COMMON_VERSION	ErrorKind.NoCommonVersion
 KMIP_STATUS_PENDING	ErrorKind.Pending
 KMIP_STATUS_POOL_TIMEOUT	ErrorKind.PoolTimeout
+KMIP_STATUS_REFUSED	ErrorKind.Refused
 KMIP_STATUS_SERVER	ErrorKind.Server
 KMIP_STATUS_TIMEOUT	ErrorKind.Timeout
 KMIP_STATUS_TLS	ErrorKind.Tls
@@ -1738,9 +1739,11 @@ kmip_check_request	CheckRequest
 kmip_check_response	CheckResponse
 kmip_client_add_credential	Client.AddCredential()
 kmip_client_add_vendor	Client.AddVendor()
+kmip_client_copy_tls_detail	Client.TlsDetails()
 kmip_client_over	Client.Over()
 kmip_client_remove_credential	Client.RemoveCredential()
 kmip_client_serve	Client.Serve()
+kmip_client_set_request_hook	Client.SetRequestHook()
 kmip_client_set_settings	Client.SetSettings()
 kmip_client_set_trace	Client.SetTrace()
 kmip_client_set_unreadable_attributes	Client.SetUnreadableAttributes()
@@ -1954,6 +1957,7 @@ kmip_listener_options.ca_pem	ListenerOptions.CaPem
 kmip_listener_options.certificate_file	ListenerOptions.CertificateFile
 kmip_listener_options.certificate_pem	ListenerOptions.CertificatePem
 kmip_listener_options.encoding	ListenerOptions.Encoding
+kmip_listener_options.handshake_timeout_ms	ListenerOptions.HandshakeTimeout
 kmip_listener_options.https	ListenerOptions.Https
 kmip_listener_options.https_path	ListenerOptions.HttpsPath
 kmip_listener_options.insecure_accept_anyone	ListenerOptions.InsecureAcceptAnyone
@@ -2024,6 +2028,7 @@ kmip_options.encoding	ClientOptions.Encoding
 kmip_options.enumeration_names	ClientOptions.EnumerationNames
 kmip_options.exchange_timeout_ms	ClientOptions.ExchangeTimeout
 kmip_options.extension_names	ClientOptions.ExtensionNames
+kmip_options.groups	ClientOptions.Groups
 kmip_options.host	ClientOptions.Host
 kmip_options.https	ClientOptions.Https
 kmip_options.https_path	ClientOptions.HttpsPath
@@ -2046,6 +2051,7 @@ kmip_options.pkcs12	ClientOptions.Pkcs12
 kmip_options.pkcs12_password	ClientOptions.Pkcs12Password
 kmip_options.pool_wait_ms	ClientOptions.PoolWait
 kmip_options.port	ClientOptions.Port
+kmip_options.request_hook	ClientOptions.RequestHook
 kmip_options.retry	ClientOptions.Retry
 kmip_options.server_name	ClientOptions.ServerName
 kmip_options.structure_types	ClientOptions.StructureTypes
@@ -2278,6 +2284,7 @@ raw_xml	Response.RawXml
 replace_existing	ImportRequest.ReplaceExisting
 replaced_unique_identifier	PutRequest.ReplacedUniqueIdentifier
 request_count	RequestCount
+request_hook	ClientOptions.RequestHook
 return_code	Pkcs11Response.ReturnCode
 revocation_reason	RevokeRequest.RevocationReason
 rng_parameters	QueryResponse.RngParameters

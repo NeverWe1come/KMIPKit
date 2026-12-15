@@ -33,6 +33,19 @@ the binary interface it was generated for (`Abi.AbiVersion`).
     `Handler`, `Kmip`, `Item`, `Attributes`, `Structures`, `CryptographicParameters`,
     `CosmianCertificateAttributes`, `KmipException` / `KmipServerException` /
     `KmipLibraryException`, `UnreadAnswer`, `KmipRefusal`, and native logging.
-  - Full xUnit test suite, 15 runnable examples, verification battery
+  - Full xUnit test suite, 16 runnable examples, verification battery
     (`verifications/csharp`), CI workflow, release packaging, and guide
     (`docs/csharp.md` and `docs/csharp/`).
+- `ClientOptions.Groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.TlsDetails()` says what TLS
+  agreed on (`TlsDetails`: version, cipher suite, group).
+- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the server
+  keeps its *Data* output instead of returning it, for a later request of the
+  batch to name (`OperationData.OutputOf`). The example `ReencryptExample`
+  changes the key under encrypted data with it.
+- The request hook: `ClientOptions.RequestHook` and `Client.SetRequestHook` take
+  a function that answers each request message with a `Verdict` (`Send`,
+  `Refuse`, `Fill`). A refused request throws `ErrorKind.Refused`
+  (docs/csharp/request-hook.md).
+- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake may
+  take. Unset, the listener's `Timeout` bounds it.

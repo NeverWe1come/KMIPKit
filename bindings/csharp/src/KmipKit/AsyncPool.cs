@@ -15,17 +15,17 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
 {
     private readonly HandleLock _lock;
     private nint _traceUser;
+    private nint _hookUser;
 
-    private AsyncPool(nint handle, nint traceUser)
+    private AsyncPool(nint handle, nint traceUser, nint hookUser)
     {
         _traceUser = traceUser;
+        _hookUser = hookUser;
         _lock = new HandleLock(
             handle,
             freed =>
             {
-                Native.kmip_async_pool_free(freed);
-                nint u = Interlocked.Exchange(ref _traceUser, 0);
-                Upcalls.Unregister(u);
+                Free(freed);
             },
             "asynchronous pool");
     }
@@ -36,13 +36,15 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         if (h != 0)
         {
             // Free on a background thread pool worker so the finalizer thread never blocks waiting for I/O.
-            nint u = Interlocked.Exchange(ref _traceUser, 0);
-            ThreadPool.UnsafeQueueUserWorkItem(_ =>
-            {
-                Native.kmip_async_pool_free(h);
-                Upcalls.Unregister(u);
-            }, null);
+            ThreadPool.UnsafeQueueUserWorkItem(_ => Free(h), null);
         }
+    }
+
+    private void Free(nint handle)
+    {
+        Native.kmip_async_pool_free(handle);
+        Upcalls.Unregister(Interlocked.Exchange(ref _traceUser, 0));
+        Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, 0));
     }
 
     /// <summary>
@@ -57,19 +59,23 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
             throw new ArgumentOutOfRangeException(nameof(size), "pool size cannot be negative");
         }
         Library.RequireAsync();
-        nint traceUser = options.Trace is null ? 0 : Upcalls.Register(options.Trace);
+        nint traceUser = 0;
+        nint hookUser = 0;
         try
         {
+            traceUser = Upcalls.Register(options.Trace);
+            hookUser = Upcalls.Register(options.RequestHook);
             using var arena = new MarshalArena();
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_async_pool_new(options.Write(arena, traceUser), (nuint)size, outPtr, errPtr);
+            uint status = Native.kmip_async_pool_new(options.Write(arena, traceUser, hookUser), (nuint)size, outPtr, errPtr);
             KmipException.Check(status, errPtr);
-            return new AsyncPool(*(nint*)outPtr, traceUser);
+            return new AsyncPool(*(nint*)outPtr, traceUser, hookUser);
         }
         catch
         {
             Upcalls.Unregister(traceUser);
+            Upcalls.Unregister(hookUser);
             throw;
         }
     }

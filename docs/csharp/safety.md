@@ -28,7 +28,7 @@ implements `IAsyncDisposable`). Always wrap them in `using` or `await using`:
 
 | `Dispose()` of | Does | Waits for |
 |---|---|---|
-| `Client` | Sends TLS `close_notify`, closes socket, frees handle, unregisters trace callback. | Any active call on another thread. |
+| `Client` | Sends TLS `close_notify`, closes socket, frees handle, unregisters the trace callback and the request hook. | Any active call on another thread. |
 | `Client` borrowed from `Pool` | Returns the connection to the pool (connection stays open). | Any active call on another thread. |
 | `Pool` | Closes the clients it lent, then the pool. | Any active call of the pool or of a lent `Client` on another thread. |
 | `AsyncPool` (`Dispose` / `DisposeAsync`) | Stops accepting new requests, closes connections, stops native worker thread. | Every in-flight request and batch. |
@@ -65,6 +65,7 @@ trampolines in `Upcalls`:
 | Callback | Invoked during |
 |---|---|
 | `Action<Event>` trace callback | Any call on `Client`, `Pool`, or `AsyncPool`. |
+| `Func<Item, Verdict>` request hook | Any request of the `Client`, `Pool`, or `AsyncPool` it was given to, before it is sent ([checking requests](request-hook.md)). |
 | `ITransport.Exchange` / `Dispose` | Calls on `Client.Over(...)`. |
 | `Handler` (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | `Client.Serve`, `Connection.Serve`, `Kmip.Respond`. |
 | `ProbeOptions.Progress` | `Probe.Run` / `Probe.Cleanup`. |
@@ -81,7 +82,8 @@ Safety guarantees on every upcall:
   `InvalidOperationException`.
 - **No managed exception crosses into C:** every `[UnmanagedCallersOnly]`
   trampoline runs inside `Upcalls.Guarded(...)`. Trace, progress, and log
-  exceptions are swallowed; `ITransport.Exchange` exceptions fail the call with
+  exceptions are swallowed; what a request hook throws refuses the request, with
+  what it threw as the reason; `ITransport.Exchange` exceptions fail the call with
   `KmipLibraryException`; `Handler` exceptions either translate `KmipRefusal` to
   the chosen KMIP `ResultReason` or redact unexpected exceptions to
   `ResultReason.GeneralFailure` with `"the client failed to handle the request"`,

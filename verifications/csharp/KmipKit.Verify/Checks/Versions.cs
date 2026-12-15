@@ -30,7 +30,7 @@ public static class Versions
         Encapsulation(s);
     }
 
-    private static void Since(Session s, KmipVersion first, string what)
+    internal static void Since(Session s, KmipVersion first, string what)
     {
         if (s.Version < first)
         {

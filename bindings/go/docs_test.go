@@ -56,7 +56,7 @@ import (
 	"time"
 	"unicode"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // repository is the root of the repository, from bindings/go.
@@ -78,7 +78,9 @@ func docPages(t *testing.T) []string {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".md") {
+			// docs/go/agility.md is the page of another module,
+			// go-agility: its own tests read it.
+			if strings.HasSuffix(entry.Name(), ".md") && dir+entry.Name() != "docs/go/agility.md" {
 				pages = append(pages, dir+entry.Name())
 			}
 		}
@@ -209,7 +211,7 @@ import (
 	"syscall"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 var (
@@ -256,8 +258,8 @@ func TestDocumentationCompiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\n"+
-		"replace github.com/NeverWe1come/KMIPKit/bindings/go => "+filepath.ToSlash(binding)+"\n")
+	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/garaguv/KMIPKit/bindings/go v0.0.0\n\n"+
+		"replace github.com/garaguv/KMIPKit/bindings/go => "+filepath.ToSlash(binding)+"\n")
 	blocks := 0
 	for n, page := range docPages(t) {
 		var source strings.Builder
@@ -377,7 +379,8 @@ func buildExamples(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	build := goCommand(t, ".", "", "build", "-o", dir+string(filepath.Separator),
-		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener")
+		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener",
+		"./examples/request_hook", "./examples/reencrypt")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("the examples do not build:\n%s", out)
 	}
@@ -418,7 +421,8 @@ func TestDocumentationOutputs(t *testing.T) {
 	twoServers := append(append([]string{}, server...),
 		"KMIP_PROFILE_PORT="+strconv.Itoa(int(s.httpsPort)), "KMIP_PROFILE_HTTPS=1")
 	for name, page := range map[string]string{"quickstart": "docs/go.md", "batch": "docs/go/batches.md",
-		"profiles": "docs/go/connecting.md"} {
+		"profiles": "docs/go/connecting.md", "request_hook": "docs/go/request-hook.md",
+		"reencrypt": "docs/go/batches.md"} {
 		environment := server
 		if name == "profiles" {
 			environment = twoServers
@@ -551,6 +555,19 @@ func errorCases(s *testServer) map[string]func() error {
 		"not-in-version":   send(&kmipkit.DeactivateRequest{UniqueIdentifier: kmipkit.TextID("x")}),
 		"not-supported":    send(&kmipkit.CheckRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
 		"not-found-object": send(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
+		"request-hook": func() error {
+			client, err := kmipkit.Connect(with(func(o *kmipkit.Options) {
+				o.RequestHook = func(*kmipkit.Item) kmipkit.Verdict {
+					return kmipkit.Refuse("this program never destroys keys")
+				}
+			}))
+			if err != nil {
+				return err
+			}
+			defer client.Close()
+			_, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID("nothing")))
+			return err
+		},
 		"pool": func() error {
 			pool, err := kmipkit.NewPool(with(func(o *kmipkit.Options) { o.PoolWait = 200 * time.Millisecond }), 1)
 			if err != nil {

@@ -1,0 +1,606 @@
+# Crypto-agility: policies outside the program
+
+Crypto-agility is being able to change the cryptography a program uses
+(retire an algorithm, lengthen keys, move to post-quantum ones) without
+changing the program. KMIPKit does it with a package of its own,
+`kmipkit-agility`, and policies kept outside the program
+([decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md)).
+
+The package is optional. A program that does not use it gets no new
+dependency, and KMIPKit sends exactly what it sends without it.
+
+## What a policy says
+
+A policy is a YAML file ([its format](agility/policy-format.md)) with two
+sections:
+
+- **Recipes say how each kind of key is made.** The program asks for a
+  "payments-dek", and the key is made as the recipe says: AES, 256 bits, to
+  encrypt and decrypt. The program names no algorithm, so moving to another
+  one is editing the policy, not the program.
+- **Rules say what is refused**, on any field of any operation, by the
+  names of the specification: no DES key is made, symmetric keys are 256
+  bits, encryption is GCM, SHA-1 is reported, every key has a name, keys
+  named `payments-*` go in the group `payments`.
+
+```yaml
+format: 1
+name: payments
+recipes:
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+rules:
+  - rule: no-des
+    operations: [Create, Register]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES]
+    reason: broken algorithms are not used for new keys
+```
+
+## How it is applied
+
+A **guard** holds a policy and a mode, and gives the client a
+[request hook](request-hook.md): every request the client sends, single or
+in a batch, from the synchronous or the asynchronous client, from every
+client of a pool, goes through the policy before it leaves.
+
+| Mode | What happens |
+|---|---|
+| Enforce | What the policy refuses is not sent: the call fails with the error *Refused*, whose message names the policy, the rule and why. Fields the policy fills in are added. |
+| Warn | Everything is sent as the program wrote it, and what the policy would have refused or filled in is reported, every rule of it: to try a policy before enforcing it. |
+| Off | Nothing: for a program that turns the layer on and off from its own configuration. |
+
+The default mode is Off ([decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md)),
+but making a guard asks for one all the same, so that a program says what
+it is for.
+What the policy does is logged under the target `kmipkit::agility`, which
+starts with `kmipkit` like [the library's own lines](configuration.md#the-librarys-logs),
+and given to a function of the program's, if it gives one. A rule that
+warns is reported in Warn and Enforce modes; Off reports nothing.
+
+A new policy can be put in force while the program runs; the requests sent
+from then on follow it, and a request already on its way finishes under the
+one it started with.
+
+### Which policies each object was made under
+
+The guard writes in each object made under its policies which ones they
+were, in which version and serial, and, for a key made by recipe, which
+recipe: an attribute of the object, so that it stays with it on the
+server. By default it is *Application Specific Information*, the attribute
+KMIP has for what an application attaches to an object, with its own
+namespace, `kmipkit-agility`, and a short JSON text written the same way
+every time:
+
+```json
+{"policies":[{"name":"base","version":"4f0c9a1e22b7d310","serial":3},{"name":"payments","version":"26cb2313bcb69d98","serial":7}],"recipe":"payments-dek"}
+```
+
+The version is the first 16 digits of the SHA-256 of the policy's file:
+the central server names a version `<name>-<those digits>` in its history.
+A *Locate* with that namespace and that text finds every object made under
+the same versions the same way: a key made by recipe says the recipe too,
+so its text is not that of an object made through the hook.
+
+- **What it names.** The policies of the set, not the program's local
+  floor. A policy signed again with the same text is not a new version for
+  a store that already has it (the rules are the same), so its guards keep
+  marking the version they took, while a program that starts afterwards
+  marks the new file's digits: the server's history keeps both.
+
+- **When.** In Enforce mode, in every request that makes an object
+  (*Create*, *Create Key Pair*, in its common attributes, *Register*,
+  *Derive Key*, *Re-key*, *Re-key Key Pair*, *Import*) and has attributes;
+  in Warn mode, never, because the policies were not applied. A key made
+  by recipe is marked in any mode: it was made as the recipe says. Never
+  in a *Locate*, which it would narrow.
+- **Never over the program's.** A request that has a mark of this
+  namespace already, in any of its lists of attributes, keeps it. A
+  *Description* is a mark only if it is exactly the JSON object above. Rules do not see the mark: a rule on
+  *Application Specific Information* applies to the program's only.
+- **Not marked when the program wrote the attribute.** A request that
+  makes an object with an *Application Specific Information* of the
+  program's own (another namespace), or, with the mark in a *Vendor
+  Attribute*, a vendor attribute of its own, is sent unmarked: a request
+  hook may add fields, never a second one of a field the program wrote,
+  and KMIPKit refuses a hook that does. It is neither refused nor
+  changed, and the guard reports a finding of kind `NotMarked` that says
+  why.
+- **Elsewhere, or off.** For a server that refuses the attribute, the mark
+  can go in a *Vendor Attribute* (`kmipkit`, `agility-policy`), in the
+  *Description* (only if the request has none), or nowhere. The creation
+  fails with the server's error otherwise: nothing is retried without it.
+
+| Server | The default |
+|---|---|
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation, a migration) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
+| Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
+
+## Keys by name, rotation and the inventory
+
+The calls are in the page of each language
+([Rust](rust/agility.md#keys-by-name-rotation-and-the-inventory),
+[C](c/agility.md#keys-by-name-rotation-and-the-inventory),
+[Java](java/agility.md#keys-by-name-rotation-and-the-inventory),
+[Python](python/agility.md#keys-by-name-rotation-and-the-inventory),
+[Go](go/agility.md#keys-by-name-rotation-and-the-inventory)),
+and why they are so in
+[decision 0039](decisions/0039-keys-by-name-rotation-inventory.md).
+
+### The key in use, by its name
+
+A program asks for a key by its *Name*, and gets the identifier of the one
+that is *Active*. If none is, or more than one is, that is an error: the
+library does not choose. The two keys of a pair have a name each.
+
+A key just made is *Pre-Active*: the program activates it (*Activate*),
+each key of a pair, before it is found by name. Nothing is remembered: a
+program that asks again after a rotation gets the new key.
+
+**Keep the identifier of the key with the data it encrypts**, not its name.
+After a rotation the name leads to the new key, and the old data needs the
+old one.
+
+### Rotating a key
+
+A rotation gives the key new material: a *Re-key*, or a *Re-key Key Pair*.
+The server makes a new key with the same attributes and moves the name to
+it in one step.
+
+- Before anything is sent, the key in use is compared with the recipe. If
+  its type, algorithm, length or usage mask is another, the rotation is
+  refused and the error says both values: *Re-key* does not change them. So
+  it is if the server does not say one of them.
+- If its mark names another recipe, the rotation is refused too. A key
+  without a mark, or whose mark names no recipe, is compared only by its
+  attributes. So keep the name of a recipe while there are keys made by it.
+- *Re-key* gives the new key the *Protect Stop Date* and the *Deactivation
+  Date* of the old one. If one has passed, the new key could not protect
+  data, and the rotation is refused. The way out is a new key, made by the
+  recipe.
+- The new key ends *Active*, so the next program that asks by name uses it.
+- The old key is left as the server leaves it. The library destroys and
+  revokes nothing. KMIP leaves it as it was; Cosmian KMS 5.30.0 deactivates
+  it at once, and it still decrypts.
+- The [mark](#which-policies-each-object-was-made-under) is written again
+  on the new key, with the policies in force now.
+- The answer has the identifiers of both keys, the state of each as read
+  afterwards, and the problems. Once the server has made the new key the
+  rotation does not fail: if something is not as it should be, the answer
+  says what, with the identifier of the new key. **Look at the problems.**
+
+Each problem has a kind and a text:
+
+| The problem | What the program does |
+|---|---|
+| A new key does not have the name | Another program rotated the key first, or the server does not move names. Ask for the key by name, and use that one; nothing uses the new key. |
+| A new key is not *Active* | Activate it, by the identifier in the answer. |
+| The dates | The new key cannot protect data, or stops before its next rotation. Make a new key. |
+| A replaced key is not *Active*, with an *Offset* | Nothing protects data until the offset passes. |
+| The mark was not written | The key is in use; the inventory says it was made under other policies. |
+| Something could not be read | It may be right or not. Look at the key. |
+
+Two cases stay open. If *Re-key* itself fails, and not because the server or
+the request hook refused it, nobody knows whether it was done: the connection
+was lost, the time ran out, or the answer says it is pending or cannot be
+read. Before trying again, ask for the key by name and compare the
+identifier. And if the program stops between
+*Re-key* and *Activate*, on a server that leaves the new key *Pre-Active*,
+no *Active* key has the name: the error of asking by name has the identifier
+of the new key, and the program activates it. The library does not do it by
+itself there, since a key that waits for its *Offset* looks the same.
+
+**An overlap.** With an *Offset*, in seconds, the new key becomes *Active*
+only when it passes. The name moves at once all the same, so until then no
+*Active* key has the name, and asking by name is an error: go on with the
+identifier of the old key. Cosmian KMS 5.30.0 deactivates the old key at
+once even so, which leaves **no key that encrypts** until the offset passes.
+Do not use an offset there. The answer says it as a problem.
+
+**When it is due.** A recipe may say
+[`rotate_every`](agility/policy-format.md#recipes) (`90 days`),
+and the program asks to rotate the key if it is due. The age counts from the
+later of the key's *Initial Date* and *Activation Date*, which the server
+says, to the clock of the program's machine: a wrong clock rotates early or
+late. A recipe without `rotate_every` means never due. If the server does
+not say the dates, or one is more than five minutes in the future, that is an
+error and nothing is rotated.
+
+**Rotate from one place.** KMIP has no "re-key only if nobody did": two
+programs that rotate the same key at the same time may both do it. No key is
+lost, but one of the two new keys has no name, and its program is told so as
+a problem. The library starts no
+thread for it: call it from one program, or one scheduled task.
+
+### The inventory
+
+The inventory lists the keys the client can see: symmetric keys, private and
+public keys, and secret data. It only reads. Of each key it says:
+
+| What | Values |
+|---|---|
+| Which policies it was made under, from its mark | Those in force; others (another version, usually older, or another set of policies); none, if it has no mark; unknown, if the mark cannot be read. |
+| Whether the rules would allow it to be made today | Allowed; refused, by which rule and why; unknown, and what was missing, or that no policy is in force. |
+| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. A key a rotation would refuse is not due, however old: one that is not what its recipe says now needs a new key, not a rotation. |
+
+The rules are the same engine that judges a request: the key is put as the
+*Create*, or the *Create Key Pair*, that would make it. What the server did
+not say is never taken for right: the answer is then "unknown". That is so
+for what KMIP says every key has (*Extractable*, *Sensitive*, the usage mask)
+and for the curve of an elliptic curve key. So is a rule on a field only a
+request has (*Protection Storage Masks*), since a key does not show whether
+it was there. Some things to know when reading it:
+
+- The `fill` rules are run too: a rule that requires a field another one
+  fills in does not refuse the key, although the key does not have it.
+- A rule limited by `names` looks at the names the key has. It does not apply
+  to a replaced key, which has none, nor to the public key of a pair, unless
+  a name of the rule is also its own (`orders-*`, or `orders-public`).
+- A new version of a policy, even with one comment changed, turns the keys
+  made before into "made under others". That alone is no reason to rotate.
+
+A key that cannot be read is listed with its error, and the others go on; if
+the connection is lost half way, or the client closed, each key left has that
+error. The
+inventory says it is not complete if it got fewer keys than the server says
+it has, or the same page again and again. A key others destroy between two
+pages may hide another: on a server that does not say how many keys it has,
+that is not seen. Archived keys are not listed. A large server takes one
+request for each key.
+
+## Another algorithm: migration
+
+In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures),
+[C](c/agility.md#migration-re-encryption-and-two-signatures),
+[Java](java/agility.md#migration-re-encryption-and-two-signatures),
+[Python](python/agility.md#migration-re-encryption-and-two-signatures) and
+[Go](go/agility.md#migration-re-encryption-and-two-signatures). Why it is so:
+[decision 0040](decisions/0040-migration-and-dual-signatures.md).
+
+### Replacing a key
+
+A rotation does not change the algorithm of a key, nor its length. When the
+recipe changes, a migration replaces the key:
+
+1. It makes a new key by the recipe, with the name of the key and
+   `-migrating`, links it to the old one both ways and activates it.
+2. It reads both keys again. If anything is not as it should be, it stops,
+   and the old key is still the one in use.
+3. It takes the name from the old key and gives it to the new one.
+
+If the key is what the recipe says already, nothing is done. Of a pair, both
+keys are looked at, and both are replaced. An object of another type, or a key whose mark names
+another recipe in force, is refused.
+
+**Look at the problems of the answer**, as after a rotation. Once there is a
+new key, the migration does not fail: it says here what went wrong. The kinds
+are the same, and three more:
+
+| The problem | What the program does |
+|---|---|
+| A new key does not have the name | The migration stopped: the text says why, and which key has the name. Migrate again: it goes on with the same key. |
+| A new key is not as the recipe says | The server made another key than it was asked for. Nothing uses it. |
+| The keys are not linked | The server did not keep the link, or another program rotated or migrated the key. Ask for the key by name. |
+| The replaced key has other names | They still lead to the old key. Move them if a program asks by them. |
+
+Things to know:
+
+- **For a moment no key has the name**: KMIP moves a name in two requests.
+  A program that asks by name then gets the error that there is none, and
+  tries again. One that keeps identifiers does not notice. If the program
+  stops just there, or an asynchronous call is dropped there (a timeout), no
+  key has the name **until somebody migrates again**.
+- **Who has the name is read each time**, whatever the server answered. If
+  the new key did not get it, the old one gets it back.
+- **Calling it again is safe.** It goes on only with a key that is proved to
+  be the replacement: what the recipe says now, and linked both ways. If not,
+  it changes nothing and fails as *unfinished*. That happens if the
+  connection was lost before both keys were linked, or if the recipe changed
+  or went back before the end.
+- **Unfinished has the keys apart**: the one with the name, the old one and
+  the new one. **The old one has the data: never destroy it.** If the recipe
+  changed, put the one of the new key back and migrate again. If not, and no
+  other program is at it, look at whether something was encrypted or signed
+  with the new key. If nothing was, take it away, with the links to it; if no
+  key has the name, give it back to the old one; and migrate again.
+- **A rule on the names.** The new key is asked for as `<name>-migrating`, so
+  a policy that allows only some exact names refuses it before it is made.
+  Allow `<name>*`.
+- **A server that does not delete a name.** If *Delete Attribute* does not
+  take the name from the old key, *Modify Attribute* changes it to
+  `<name>-replaced-<identifier>`. Utimaco ESKM 8.54.9 needs it, by
+  [what was measured on it](interop/utimaco-eskm-8.54.9.md#check-1-delete-attribute).
+  The migration itself **was not run on an ESKM**, only on the tests' server
+  made to answer like it.
+- **The old key is left *Active***, without the name. What it
+  encrypted needs it. Nothing is destroyed, revoked or deactivated.
+- **Migrate from one place**, as with a rotation. Two programs at once do not
+  lose the key, but one of them is told to stop, or both: then the old key
+  is still in use, and the next call says which keys there are.
+
+### Re-encrypting what the old key encrypted
+
+The program gives what it keeps (the data, the identifier of its key, the
+IV, the tag, the additional data and the parameters) and gets the same under
+the key in use. The library does not know where the data is: the program
+goes through it, and the inventory says which keys are old.
+
+**The plaintext stays in the server** by default: *Decrypt* and *Encrypt* go
+in one message, and the server gives only the second answer. Some servers
+cannot, and Cosmian KMS 5.30.0 says it did and encrypts something else
+([D27](interop/cosmian-kms-5.30.0.md)). So each call first tries it with
+random data and reads that back. If it is not the same, the call fails with
+an error of its own kind, and the program's data was not sent. The message of
+the program's data has the random data once more, in case another server
+answers at the same address.
+
+**Or it comes to the program, if the program allows it**: it is decrypted,
+encrypted again, decrypted once more and compared, and wiped. It is the only
+way with Cosmian KMS 5.30.0.
+
+- What is given was opened by the server with the new key. If it could not
+  be, the call fails, and the old data is as good as before.
+- **Store the new data whole before letting go of the old**, and keep the
+  old key while any data is under it.
+- Additional data is kept, and needs a mode that authenticates: if the
+  server gives no tag, or opens the new data with other additional data, it
+  is an error.
+- GCM, CCM and CTR need an IV that is never used twice with a key. If the
+  server does not give the one it used, it is an error: ask for *Random IV*
+  in the parameters.
+- New data shorter than the old allows is an error.
+- A mode that does not authenticate (CBC, CTR) decrypts to something also
+  with a wrong IV, and nobody can tell. Give the data whole.
+- The parameters of the new data are the program's to say, or the key's own.
+  They cannot be written in a recipe.
+
+### Two signatures
+
+While some verifiers do not know a new algorithm yet, a program signs with
+two keys, of two recipes, and keeps both signatures, each with the
+identifier of its public key.
+
+Verifying asks for both by default. It can be told that one is enough, for a
+verifier that knows only one of the algorithms: then whoever can forge one
+can forge the whole.
+
+| What is refused | Why |
+|---|---|
+| The same key, or the same signature, twice | It is one signature. |
+| Two keys of the same algorithm and length | They may be the same key under two identifiers: the server does not say. |
+| A key with an algorithm, length or curve the policies refuse now | Unless the program accepts it, for what was signed before. |
+| A pair with a *Compromised* key, the private or the public | Anybody may have signed. *Revoke* changes one key of the pair, so the private one is looked for by the link of the public one. Nothing accepts it. |
+| A public key whose private key the server does not say | Whether it is *Compromised* is not known. A program whose public keys were imported alone has to accept it, and to know by other means that the private key is safe. |
+| Parameters the policies refuse (a weak hash) | They may come from whoever sent the signature. Unless the program accepts it, as with the key. |
+| Parameters that do not say what a rule looks at | A rule on the hash cannot be applied to an RSA signature whose hash nobody says: the answer is "unknown". Unless the program accepts it. |
+| Any key, if no policy is in force | Nothing says what is allowed. Unless the program accepts it. |
+| What the server does not say | Unknown is not valid. |
+
+**Whose the keys are, the program has to know.** Identifiers that come with
+the document from somebody else prove nothing. Nor do the parameters: without
+a rule on the hash, whoever sends them chooses it.
+
+**How a rule on the parameters is applied.** A request names a key and no
+more. Here the rules see also the type, the names, the algorithm and the
+length of the real key, so `object_types`, `names` and `when` work. If the
+signature has no parameters, they are the key's own. The rules see:
+
+- the *Hashing Algorithm* and the *Padding Method* that are written, and
+  those in the name of the *Digital Signature Algorithm* (*SHA-1 with RSA
+  Encryption*). If they contradict each other, both are looked at;
+- for PSS, what KMIP says is used if nothing is written: MGF1, with SHA-1;
+- nothing else. A field that the algorithm uses and nobody says is
+  "unknown". So is the *Salt Length* of PSS, since servers differ.
+
+So with a rule on the hash, **write the hash when signing with RSA or ECDSA**,
+and keep it with the signature, as `sign_dual` does.
+
+**Ed25519, Ed448, ML-DSA and SLH-DSA have no hash to choose**: it is part of
+the algorithm. A rule on *Hashing Algorithm* does not apply to them, not even
+`allow: [SHA-256]`, and neither does one on the padding. The program writes
+no hash and does nothing else, and the signature counts. To refuse one of
+them, write a rule on *Cryptographic Algorithm*. If somebody writes a hash all
+the same, it is looked at. The variants that hash first have it in their name
+(*Hash-ML-DSA-65-with-SHA512*); KMIP has no name for the hash of those with
+SHAKE, so with a rule on the hash they are "unknown".
+
+**Signing and re-encrypting follow the same rules**, if the guard enforces
+its policies. `sign_dual` signs nothing if one of the two signatures would be
+refused or "unknown" for how its private key signs, and says why. `reencrypt`
+does not encrypt with parameters, written or the key's own, that a rule
+refuses; if nobody says the mode, it is not refused, as in any *Encrypt*. A
+rule on what nobody says is for `require`.
+
+A rule limited to some names is about a key that has one. A migrated key has
+none, so if the rule would refuse it with a name, the answer is "unknown".
+
+A recipe in KMIP 2.0 and 2.1 cannot name ML-DSA, the post-quantum signature:
+it is of 3.0. Until then, two signatures can be RSA and Ed25519.
+
+## Where policies are kept: the store
+
+A program does not have to read its policies itself. A **store** reads them
+from a **source**, keeps them up to date, and puts each new version in force
+in the guards it gives. A store holds a **set**: every policy its source
+gives the program, all applied at once
+([decision 0037](decisions/0037-the-central-server-who-gets-what.md)):
+
+- **Rules**: a request must pass the rules of every policy of the set. No
+  policy can loosen another; each refusal and warning names its policy.
+- **Recipes**: those of every policy. Two policies with a recipe of the
+  same name do not go together, nor a recipe that a rule of another policy
+  refuses: the version that brings it is not put in force.
+- **Fields filled in**: by the policies in the order of their names, and
+  the first that fills a field wins. Name them to order them (`00-base`,
+  `50-payments`).
+- **Deprecated**: a version that says `deprecated: true` takes the policy
+  out of the set: its rules no longer apply and its recipes are gone. The
+  store keeps its name and serial, so an older version cannot bring it
+  back if it is signed. A later version without the mark restores it. A
+  deprecated policy given to a guard by hand is not applied either.
+- **Taken away**: a policy a central server no longer gives the program is
+  no longer applied. With signatures, only a signed deprecation takes one
+  away: the store keeps it and reports it, and, if it remembers its
+  serials, a restart does not drop it either. From a folder, a file
+  removed, a folder emptied, or a file that cannot be read takes nothing
+  away: it is reported, and the version in force stays. To take a policy
+  away, deprecate it.
+
+Where a store reads its set:
+
+| Source | A policy is | Its fingerprint |
+|---|---|---|
+| A folder: every policy in it | the file of it that says `name:` the policy's name, whatever the file is called (`*.yaml` or `*.yml`) | the SHA-256 of the file |
+| A KMIP server, the KMS itself: the policies the program names | the *Opaque Object* whose *Name* is the policy's name, its value the policy's text | its *Unique Identifier* and its *Digest*; its *Last Change Date* if it has no *Digest*; the SHA-256 of its value if it has neither |
+| [The central server](agility/central-server.md): every policy it gives the program, as its [`clients.yaml`](agility/clients-format.md) says | as on a KMIP server | as on a KMIP server |
+
+A policy is named by the `name:` inside it. In a folder the file may be
+called anything; two files that say the same name are an error, and
+neither is read. On a KMIP server the object named `payments` holds
+`name: payments`, or it is invalid; the program names at least one
+policy, or a KMS's every *Opaque Object* would be read.
+
+- **Refreshing.** Given an interval, the store refreshes on a thread of its
+  own; without one, the program calls *refresh* when it wants. Each refresh
+  compares fingerprints, and only a new version is checked and put in
+  force. A file is read whole to compute its fingerprint. On a KMIP server,
+  a refresh is one *Locate* (of an *Opaque Object* by name) and one *Get
+  Attributes* per policy, and a *Get* when the fingerprint changed (or
+  every time, on a server that keeps neither *Digest* nor *Last Change
+  Date*; a *Digest* without its value counts as none). A new fingerprint
+  with the same text, as when the server changed an attribute, is not a
+  new version; with signatures, only if its signature is good too.
+- **A new version is checked whole** before it is put in force. An invalid
+  one is reported once, and the previous one stays.
+- **A local floor**, a policy of the program's own, is put under every
+  policy of the store: its rules come first and always apply, so no policy
+  from outside can lower it, and a policy whose recipes break it is
+  invalid. Its rules are reported as `floor/<rule>`.
+- **Signed policies**, optional: a store given one or more public keys
+  accepts only policies signed with a matching private key (of any
+  kind OpenSSL verifies with: Ed25519, ML-DSA, ECDSA, RSA...), wherever they come from. A version not signed, changed
+  after it was signed, or not later than the one in force (its `serial`),
+  is invalid: reported, and the previous one stays. The signature is the
+  policy's last line ([its format](agility/policy-format.md#signed-policies)).
+  Trusting two keys at once lets the signing key be changed.
+- **When the policies cannot be had** (the folder or the server cannot be
+  read, the folder holds none, or two objects have one name; from a
+  folder, also a policy whose file is gone or cannot be read, or that two
+  files say), the store keeps the last valid ones in force, by default, or
+  refuses every request until they are back. Either way it is reported, when it starts and when it ends: never "no
+  policy" silently.
+- **What it does is reported** in the log, under the same target, and given
+  to a function of the program's: a version applied, a version invalid, a
+  policy deprecated, withdrawn or kept, and the policies unavailable and
+  available again. A function that panics is
+  logged, and the store goes on.
+- **To replace a policy kept in a folder**, write the new version to
+  another file in the same folder, then rename it over the old one: a
+  refresh that read a file being written could find half a policy, and
+  half a policy can be a valid one with fewer rules.
+- **To replace a policy kept on a KMIP server**, remove the old object, then
+  add the new one with the same name: names are unique on a server that
+  follows KMIP. A refresh in between finds no policy: it keeps the version
+  in force, or refuses until the next refresh if told to. On a server that
+  lets two objects have one name, the store reads neither, and reports it.
+- **A guard is asked for once, then cloned.** Each request for one makes a
+  guard of its own, kept up to date while the program holds it. The first
+  reads the whole set, and fails if a policy of it cannot be had or put in
+  force: a program does not start with part of its policies.
+- **The store's own client must not go through the store's guards**: with
+  "refuse", its own requests would be refused, and the policy would never
+  come back.
+- **Dropping the store** stops its refreshes; its guards keep what they
+  have, and one refusing for want of a policy goes on refusing.
+
+The first time a guard asks for a policy, the store reads it then, and the
+guard is not made if the policy cannot be had or is invalid.
+
+## The central server
+
+A small server that holds the policies of many programs and **pushes each
+new version** to them, over standard KMIP: the program's store hands it its
+turn (*Set Endpoint Role*), the server sends the policy (*Put*), and the
+store answers whether it put it in force, or why not. The server keeps who
+each program is (its certificate), whether it is connected, and what it
+answered. It reads the policies from a folder of its own, checks each new
+version before publishing it, and accepts none over the network.
+
+- A program uses it as a source, `central`, instead of `kmip`: it reads the
+  policies as from any KMIP server, and listens on a connection of its own.
+  A lost connection is opened again after a wait that grows.
+- It runs as a program, `kmipkit-agility-server`, or inside a Rust program.
+- **It concentrates power**: whoever controls it controls the cryptography
+  of every program that listens. Sign the policies, with a key it does not
+  hold, and give each program a floor.
+
+[How to run it, and what it does](agility/central-server.md).
+
+## Can the KMS do it
+
+Whoever writes a policy may not know whether each KMS can make the keys
+its recipes ask for. A check says so before the policy is published: for
+each recipe, *yes*, *no* or *unknown*, and why
+([decision 0038](decisions/0038-the-central-server-asks-what-a-kms-can-do.md)).
+
+- A program checks its own KMS with one call.
+- A central server asks its programs, each of the KMSs it registered, with
+  the command `kmipkit-agility-server check`
+  ([how](agility/central-server.md#asking-what-the-kmss-can-do)).
+
+| Answer | When |
+|---|---|
+| *no* | The server's *Query* does not list the operation or the kind of object; or the connection's version of KMIP does not have the algorithm; or the server refused such a key when [its product was verified](interop/README.md) |
+| *yes* | Such a key was made when the product was verified, over the same version of KMIP |
+| *unknown* | Anything else. KMIP has no way to ask a server which algorithms it has |
+
+**It is only information.** The KMS is sent a *Query* and nothing else: no
+trial key is made. The policy is not applied, and a policy published later
+is applied whatever the check said: its author answers for it.
+
+What it does not see:
+
+- The kind of key, its algorithm and its length are compared, and nothing
+  else: not the recipe's other attributes, nor the policy's rules.
+- The version verified may not be the server's. The report says both.
+- A *yes* may need the server's [profile](profiles.md): some keys were made
+  only with it (🔧 in the tables of [its page](interop/README.md)). On
+  Cosmian KMS over JSON, a connection without the profile may be refused a
+  key the check says *yes* to.
+- An elliptic curve pair is *unknown*, unless the algorithm says the curve
+  (Ed25519): a recipe cannot name a curve.
+- Of the servers verified, only Cosmian KMS says what it is in a *Query*.
+  Utimaco's ESKM and the PQCToday server do not, so what their *Query* does
+  not settle is *unknown*.
+
+How, in [Rust](rust/agility.md#whether-a-kms-can-make-the-keys),
+[C](c/agility.md#whether-a-kms-can-make-the-keys),
+[Java](java/agility.md#whether-a-kms-can-make-the-keys),
+[Python](python/agility.md#whether-a-kms-can-make-the-keys) and
+[Go](go/agility.md#whether-a-kms-can-make-the-keys). A program that
+registers no KMS answers that it has none to check.
+
+## In each language
+
+| Language | Status | Page |
+|---|---|---|
+| Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
+| Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
+| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
+| Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: module `github.com/garaguv/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
+
+The engine is written once, in Rust; the other languages reach it through a
+C ABI of its own, as they reach the library.
+
+## What it is not
+
+A policy in the client is a guard rail for the program, not a security
+boundary: a program can leave it out or turn it off, and only the server can
+enforce anything. Rules see the request, not the object it uses: an
+*Encrypt* names a key, not its algorithm, so a rule on the algorithm does
+not see it there ([the scope](agility/policy-format.md#the-scope)).

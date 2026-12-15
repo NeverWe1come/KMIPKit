@@ -86,14 +86,14 @@ The program ends with 0 when the verification was done, whatever the server
 supports, and with 1 when it could not be done (the server cannot be
 reached, an option is wrong) or it left objects on the server.
 
-### The five at once
+### The six at once
 
 ```bash
 cargo xtask verify --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-Builds the C library and the five programs, runs them one after another with
+Builds the C library and the six programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
 It ends with an error if one cannot be built, does not end well, or says
@@ -158,7 +158,7 @@ could let somebody in.
 
 ## Every night
 
-The workflow `interop.yml` runs the five programs against Cosmian KMS
+The workflow `interop.yml` runs the six programs against Cosmian KMS
 5.30.0 in a container ([`cosmian/`](cosmian/README.md)): they must say the
 same of every check, and the summary of the Rust report must be the one
 published in `docs/interop/`.
@@ -226,27 +226,29 @@ row in `rust/src/catalogue.rs` if it is new. It is about KMIP, not about a
 server: what only one product does is tried only when `--vendor` names it
 (`Session::server_is`).
 
-A check added to the Rust program is added to the other four: the five
+A check added to the Rust program is added to the other five: the six
 must give the same counts against the same server, and that is how a
 forgotten one is noticed
 ([decision 0020](../docs/decisions/0020-the-bindings.md)).
 
 A new row goes in the catalogue of every language: `cargo xtask check`
-fails, naming each row that differs, unless the five catalogues
+fails, naming each row that differs, unless the six catalogues
 (`catalogue.rs`, `catalogue.c`, `catalogue.go`, `Catalogue.java`,
-`catalogue.py`) hold the same tables and the same rows in the same order.
+`Catalogue.cs`, `catalogue.py`) hold the same tables and the same rows in the same order.
 It compares the rows, not the checks of each row: those are code, and only
 a run against a server shows a check that one program lacks.
 
 ## Status
 
 Two servers have been verified, with the five programs
-([the record](../docs/interop.md#servers-tested)). On 2026-12-11 every
-check had the same outcome in the five.
+([the record](../docs/interop.md#servers-tested)). Every check had the
+same outcome in the five: against Cosmian KMS on 2026-12-13, with the table
+*Crypto-agility* and its checks of *Application Specific Information*;
+against Utimaco ESKM on 2026-12-11, before that table existed.
 
-- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3510
-  checks, 1726 pass the standard way and 753 more only the flexible way, 425
-  are refused, 4 are library errors, 305 wrong results and 297 not in the
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3618
+  checks, 1772 pass the standard way and 773 more only the flexible way, 443
+  are refused, 4 are library errors, 320 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
 - **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746

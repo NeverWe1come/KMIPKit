@@ -96,7 +96,7 @@ public static class Catalogue
         "Validate",
     ];
 
-    private static readonly string[] CONNECTION_ROWS = ["TLS 1.2", "TLS 1.3", "IPv6"];
+    private static readonly string[] CONNECTION_ROWS = ["TLS 1.2", "TLS 1.3", "TLS 1.3 with X25519MLKEM768", "IPv6"];
 
     private static readonly string[] MESSAGE_ROWS = [
         "Batch: several operations in one message",
@@ -425,6 +425,26 @@ public static class Catalogue
         "Unique Identifier: a Name Reference (3.0)",
     ];
 
+    private static readonly string[] AGILITY_ROWS = [
+        "Re-key: the Name moves to the new key",
+        "Re-key: the old key still decrypts",
+        "Re-key: a new Cryptographic Length",
+        "Locate by Name and State: the key in use after Re-key",
+        "Locate by Rotate Name and Rotate Latest",
+        "Batch: Decrypt with Ephemeral, then Encrypt of its output",
+        "Replacement links written by the client",
+        "Rotate Automatic: a short interval rotates the key",
+        "Quantum Safe: AES-128 for 13 years is refused (QS-M-2)",
+        "Opaque Object: Last Change Date follows a change",
+        "Protect Stop Date: past it, Encrypt is refused",
+        "Set Constraints: a Create outside them is refused",
+        "Application Specific Information: two instances in one Create",
+        "Application Specific Information: 1024 characters of Application Data",
+        "Application Specific Information: in the common attributes of Create Key Pair",
+        "Application Specific Information: kept by Register",
+        "Application Specific Information: Re-key gives it to the new key",
+    ];
+
     /// <summary>Every table, in the order of the report.</summary>
     public static readonly IReadOnlyList<Table> Tables = [
         new Table(Area.Operation, "operations", "Operations by KMIP version", "Operation", OPERATION_ROWS),
@@ -444,5 +464,6 @@ public static class Catalogue
         new Table(Area.Wrapping, "wrapping", "Algorithms: key wrapping (Get, Export, Register, Import)", "Scheme", WRAPPING_ROWS),
         new Table(Area.Attribute, "attributes", "Attributes", "Attribute", ATTRIBUTE_ROWS),
         new Table(Area.Version, "versions", "What each KMIP version defines", "Rule", VERSION_ROWS),
+        new Table(Area.Agility, "agility", "Crypto-agility: changing keys and algorithms", "Behaviour", AGILITY_ROWS),
     ];
 }

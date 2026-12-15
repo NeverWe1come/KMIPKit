@@ -12,7 +12,7 @@ namespace KmipKit;
 
 /// <summary>
 /// Unmanaged-to-managed callback trampolines (<see cref="UnmanagedCallersOnlyAttribute"/>)
-/// and handle table for traces, custom transports, async completions, server handlers,
+/// and handle table for traces, request hooks, custom transports, async completions, server handlers,
 /// probe progress, and native logs. No managed exception ever crosses back into C.
 /// </summary>
 internal static unsafe class Upcalls
@@ -24,8 +24,13 @@ internal static unsafe class Upcalls
     internal static int RegisteredCount => Targets.Count;
     internal static bool IsInside => InsideDepth.Value > 0;
 
-    internal static nint Register(object target)
+    /// <summary>The number <paramref name="target"/> is found by; 0, which is nobody's, for null.</summary>
+    internal static nint Register(object? target)
     {
+        if (target is null)
+        {
+            return 0;
+        }
         nint id = (nint)Interlocked.Increment(ref _nextId);
         Targets[id] = target;
         return id;
@@ -87,6 +92,88 @@ internal static unsafe class Upcalls
                 CNames.Translate(NativeRead.Text(e.Hint)));
             callback(ev);
         });
+    }
+
+    // ---- Request hook ------------------------------------------------------
+
+    internal static nint RequestHookPtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, nint, nuint, nint, void>)&OnRequestHook;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRequestHook(nint user, nint messagePtr, nuint len, nint verdict)
+    {
+        Guarded(() =>
+        {
+            bool judged = false;
+            try
+            {
+                Judge(user, messagePtr, len, verdict);
+                judged = true;
+            }
+            catch (Exception failure)
+            {
+                Refuse(verdict, $"the request hook failed: {(string.IsNullOrEmpty(failure.Message) ? failure.ToString() : failure.Message)}");
+                judged = true;
+            }
+            finally
+            {
+                if (!judged)
+                {
+                    // Saying why failed too (a Message that throws, no memory): it is refused all the same,
+                    // with no reason, which needs nothing allocated. A request is never sent by a failure.
+                    Native.kmip_verdict_refuse(verdict, 0, 0);
+                }
+            }
+        });
+    }
+
+    private static void Judge(nint user, nint messagePtr, nuint len, nint verdict)
+    {
+        if (Get(user) is not Func<Item, Verdict> hook)
+        {
+            Refuse(verdict, "the request hook is no longer registered");
+            return;
+        }
+        byte[] bytes = new byte[checked((int)len)];
+        Verdict? said;
+        try
+        {
+            new ReadOnlySpan<byte>((void*)messagePtr, bytes.Length).CopyTo(bytes);
+            said = hook(Item.Decode(Encoding.Ttlv, bytes));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+        if (said is null)
+        {
+            Refuse(verdict, "the request hook returned null, not a Verdict");
+        }
+        else if (said.Reason is not null)
+        {
+            Refuse(verdict, said.Reason);
+        }
+        else if (said.Message is not null)
+        {
+            byte[] filled = said.Message.Encode(Encoding.Ttlv);
+            try
+            {
+                using var arena = new MarshalArena();
+                var message = arena.WriteBytes(filled);
+                nint errPtr = arena.AllocPointer();
+                KmipException.Check(Native.kmip_verdict_fill(verdict, message.Data, message.Len, errPtr), errPtr);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(filled);
+            }
+        }
+    }
+
+    private static void Refuse(nint verdict, string reason)
+    {
+        using var arena = new MarshalArena();
+        Native.kmip_verdict_refuse(verdict, arena.WriteMessage(reason), 0);
     }
 
     // ---- Custom transport callbacks ----------------------------------------

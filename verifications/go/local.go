@@ -20,6 +20,7 @@ package main
 #include <stdlib.h>
 #include <string.h>
 #include <openssl/core_names.h>
+#include <openssl/crypto.h>
 #include <openssl/objects.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -32,7 +33,7 @@ import (
 	"os"
 	"unsafe"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // pkey is an OpenSSL key. Keys of the run (localRSA...) live as long as the
@@ -83,6 +84,10 @@ func (s *session) localOK(worked bool) bool {
 	C.lc_clear_error()
 	return worked
 }
+
+// localOpenSSLVersion is the version of the OpenSSL in use, as
+// OpenSSL_version_num gives it: 0x30500000 is 3.5.0.
+func localOpenSSLVersion() uint64 { return uint64(C.OpenSSL_version_num()) }
 
 // digestName is OpenSSL's name of a hashing algorithm of KMIP.
 func digestName(h kmipkit.HashingAlgorithm) string {

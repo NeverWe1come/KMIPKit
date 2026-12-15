@@ -202,6 +202,88 @@ public sealed class ClientTest
         client.Retire(id, Structures.RevocationReason(RevocationReasonCode.CessationOfOperation)).Send();
     }
 
+    /// <summary>The client offers the groups it is told, and says which one TLS agreed on.</summary>
+    [Fact]
+    public void TlsDetailsSayWhatWasAgreedOn()
+    {
+        var server = TestServer.Get();
+        using (var client = Client.Connect(server.Options().WithGroups("secp384r1")))
+        {
+            TlsDetails details = client.TlsDetails()!;
+            Assert.Equal("TLSv1.3", details.Version);
+            Assert.StartsWith("TLS_", details.CipherSuite);
+            Assert.Equal("secp384r1", details.Group);
+        }
+        var refused = Assert.Throws<KmipLibraryException>(
+            () => Client.Connect(server.Options().WithGroups("NO-SUCH-GROUP")));
+        Assert.Equal(ErrorKind.Configuration, refused.Kind);
+        using var noTls = Client.Over(new DelegateTransport(request => request, () => { }), KmipVersion.V2_1);
+        Assert.Null(noTls.TlsDetails());
+    }
+
+    /// <summary>An ephemeral Decrypt keeps its output on the server for the Encrypt after it.</summary>
+    [Fact]
+    public async Task AnEphemeralRequestKeepsItsDataOnTheServer()
+    {
+        var server = TestServer.Get();
+        using var client = Client.Connect(server.Options());
+        Id old = client.CreateAesKey(256).Send().UniqueIdentifier!;
+        Id fresh = client.CreateAesKey(256).Send().UniqueIdentifier!;
+        client.Activate(old).Send();
+        client.Activate(fresh).Send();
+        byte[] secret = System.Text.Encoding.UTF8.GetBytes("secret");
+        EncryptResponse stored = client.Encrypt(old, secret).Send();
+
+        (Receipt<DecryptResponse>, Receipt<EncryptResponse>) Fill(Batch batch)
+        {
+            var decrypted = batch.Add(new DecryptRequest
+            {
+                UniqueIdentifier = old,
+                Data = stored.Data,
+                IvCounterNonce = stored.IvCounterNonce,
+                AuthenticatedEncryptionTag = stored.AuthenticatedEncryptionTag,
+            });
+            var encrypted = batch.Add(new EncryptRequest
+            {
+                UniqueIdentifier = fresh,
+                Data = OperationData.OutputOf(KmipKit.Spec.Data.Decrypt),
+            });
+            Assert.Same(batch, batch.Ephemeral(decrypted));
+            return (decrypted, encrypted);
+        }
+
+        void Check(BatchResults results, Receipt<DecryptResponse> decrypted, Receipt<EncryptResponse> encrypted)
+        {
+            Assert.Null(results.Get(decrypted).Data);
+            EncryptResponse again = results.Get(encrypted);
+            Assert.Equal(secret, client.Decrypt(fresh, again.Data!).With(request =>
+            {
+                request.IvCounterNonce = again.IvCounterNonce;
+                request.AuthenticatedEncryptionTag = again.AuthenticatedEncryptionTag;
+            }).Send().Data);
+        }
+
+        using (var batch = client.Batch())
+        {
+            var (decrypted, encrypted) = Fill(batch);
+            using (var other = client.Batch())
+            {
+                Assert.Throws<ArgumentException>(() => other.Ephemeral(decrypted));
+            }
+            Check(batch.Send(), decrypted, encrypted);
+            // Sent, the batch is empty: its old receipts are not of it any more.
+            Assert.Throws<ArgumentException>(() => batch.Ephemeral(decrypted));
+        }
+        await using (var pool = AsyncPool.Open(server.Options(), 1))
+        {
+            using var batch = pool.Batch();
+            var (decrypted, encrypted) = Fill(batch);
+            Check(await batch.SendAsync(), decrypted, encrypted);
+        }
+        client.Destroy(old).Send();
+        client.Destroy(fresh).Send();
+    }
+
     [Fact]
     public async Task PoolLendsClientsAcrossThreadsAndRespectsTryGet()
     {

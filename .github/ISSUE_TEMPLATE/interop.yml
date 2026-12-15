@@ -5,11 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you: each server tried is evidence for everyone. KMIPKit follows the standard by default and adapts to a server only by a setting that is off by default ([interop](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/interop.md), [profiles](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/profiles.md)).
+        Thank you: each server tried is evidence for everyone. KMIPKit follows the standard by default and adapts to a server only by a setting that is off by default ([interop](https://github.com/garaguv/KMIPKit/blob/main/docs/interop.md), [profiles](https://github.com/garaguv/KMIPKit/blob/main/docs/profiles.md)).
 
-        The best report is the one the verification battery writes: one command against your server, and a report of every difference ([verifications](https://github.com/NeverWe1come/KMIPKit/blob/main/verifications/README.md)). Attach it if you can run it.
+        The best report is the one the verification battery writes: one command against your server, and a report of every difference ([verifications](https://github.com/garaguv/KMIPKit/blob/main/verifications/README.md)). Attach it if you can run it.
 
-        **Never paste a key, a password or plaintext**, nor anything your server's owner would not publish. KMIPKit's traces and previews hide key material ([diagnostics](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/diagnostics.md)); check them anyway.
+        **Never paste a key, a password or plaintext**, nor anything your server's owner would not publish. KMIPKit's traces and previews hide key material ([diagnostics](https://github.com/garaguv/KMIPKit/blob/main/docs/diagnostics.md)); check them anyway.
   - type: input
     id: server
     attributes:

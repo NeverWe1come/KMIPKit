@@ -14,6 +14,11 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the
+whole message is refused with *Unknown Message Extension*, as KMIP asks,
+and nothing of it is performed.
+
 ## Running a listener
 
 A server opens connections to clients that listen for it. This program
@@ -270,6 +275,7 @@ authority gets in**: what arrives here is key material to trust.
 | `https`, `https_path` | straight over TLS; `/kmip` | Messages arrive as HTTPS `POST` requests to that path. |
 | `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: forever. |
 | `accept_timeout_ms` | 0: 5 minutes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`, after which the listener is still usable: accept again. Negative: for as long as it takes. Either way `kmip_listener_close` interrupts the wait. |
+| `handshake_timeout_ms` | 0: `timeout_ms` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond `timeout_ms` for each read and write. |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. The depth is at most 128. |
 | `naming` | null: the forms of the standard | In JSON and XML, a `kmip_naming`: the forms the answers are written in, how strictly the requests are read, and which products' names are understood ([options](options.md#names-in-json-and-xml-kmip_naming)). |
 | `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
@@ -332,7 +338,8 @@ static void stop(kmip_listener *listener, pthread_t accepting)
 return before it frees; what it cannot do is stop a thread from starting
 another call with a listener already freed. That is why the thread is
 joined between the two. A handshake already under way when the listener is
-closed is finished first; it has the `timeout_ms` of the options.
+closed is finished first; it has the `timeout_ms` of the options, for the
+whole handshake.
 
 ### More than one server at a time
 

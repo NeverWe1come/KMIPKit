@@ -226,9 +226,11 @@ library reads is a setting, 16 MiB by default
 ## Chaining operations in a batch
 
 In a batch, the data of a request can be what an earlier request of the
-same batch produced, without it coming back to the program in between: a
+same batch produced, without the program sending it again: a
 `kmip_data` whose kind is `KMIP_DATA_OUTPUT_OF`
-([data](messages.md#data-kmip_data), [batches](batches.md)).
+([data](messages.md#data-kmip_data), [batches](batches.md)). To keep that
+output on the server too, mark the earlier request ephemeral
+([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).
 
 ```c
 /* Encrypt, then authenticate the ciphertext, in one message. */

@@ -33,7 +33,7 @@ bindings/csharp/
     Probe.cs, ServerRequests.cs, Kmip.cs,
     Library.cs, HandleLock.cs, MarshalArena.cs,
     NativeRead.cs, Upcalls.cs, Logs.cs,
-    CNames.cs, Show.cs                         Hand-written runtime
+    CNames.cs, Show.cs, Verdict.cs             Hand-written runtime
     Vendors/CosmianCertificateAttributes.cs    Hand-written vendor structure builder
   tests/KmipKit.Tests/                         xUnit test suite
   examples/                                    Runnable example programs (one per task)
@@ -109,12 +109,13 @@ dotnet test bindings/csharp/KmipKit.sln
 | `ServeAndDiagnosticsTest.cs` | `Listener`, `Connection`, `Handler`, `KmipRefusal`, unexpected-exception redaction, `Client.Serve`, `Kmip.Respond`, traces, `ValidateRequest`/`PreviewRequest`, `KeepUnreadAnswer`/`UnreadAnswer`, `IdentifierCheck`, and native logging. |
 | `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup. |
 | `ItemsStructuresSafetyTest.cs` | `Item` encode/decode across TTLV/JSON/XML, `Attributes`, `Structures`, `CryptographicParameters`, `CosmianCertificateAttributes`, vendor lookups, secret redaction in `ToString()`, `HandleLock` re-entry and disposal safety. |
+| `RequestHookTest.cs` | The request hook on `Client`, `Pool`, `AsyncPool` and batches: what it sees, refusing, filling, every way it can fail (each refuses), and that it is let go when replaced, closed, lost or not taken. |
 | `LifetimeTest.cs` | Finalizers of lost handles, and closing a `Pool`, `Client`, `AsyncPool` or `Listener` with clients, batches or connections still open. |
 | `ProcessTest.cs` | What needs a process of its own (`ChildProgram.cs`, the `Main` of the test assembly): loading, answers of the default depth, a log sink that never returns, signals during a probe. |
 | `CNamesTest.cs` | The names of C# in messages and hints: every hint of `crates/kmipkit-ffi/tests/hints.txt` and every name of `c-names.txt` is public. |
 | `SecretsTest.cs` | No `ToString()` of a request, response, item or options shows a secret. |
 | `LayoutTest.cs` | The native structs have the size and offsets of the C headers. |
-| `ExamplesTest.cs` | Runs the runnable example programs in `bindings/csharp/examples/` end-to-end against `kmipkit-test-server`. |
+| `ExamplesTest.cs` | Runs the runnable example programs in `bindings/csharp/examples/` end-to-end against `kmipkit-test-server`, and compares what two of them print with their pages (`<!-- output: ... -->`). |
 
 All C# projects compile with `<Nullable>enable</Nullable>`, and all but the tests
 with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.

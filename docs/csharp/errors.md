@@ -196,6 +196,7 @@ to its specification name.
 | `NoCommonVersion` | 11 | Server supports none of the client's allowed KMIP versions. | *Discover Versions* only. |
 | `Http` | 12 | HTTPS returned non-200 status or invalid HTTP. | Perhaps. |
 | `ListenerClosed` | 13 | `Listener.Accept()` ended because `Listener.Dispose()` was called. Not a failure. | No. |
+| `Refused` | 14 | The request hook (`ClientOptions.RequestHook`) refused the request, or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
 | `InvalidArgument` | 100 | Missing required field, NUL byte in C string, unknown profile/version, invalid profile YAML. | No. |
 | `Internal` | 101 | Library panic caught at C boundary (a bug to report) or OS thread spawn failure. | Unknown (`NothingWasSent` clarifies). |
 
@@ -207,7 +208,7 @@ to its specification name.
 | `InvalidOperationException` | Re-entering or disposing an object from inside its own callback; calling `AsyncPool.Dispose()` on the pool's native thread; calling `Batch.Send()` on an `AsyncPool` batch or `SendAsync()` on a `Client` batch; ABI mismatch when loading `kmipkit_c`; calling `Kmip.LoadLibrary(path)` after already loaded. |
 | `ArgumentNullException` | Passing `null` for a required argument. |
 | `ArgumentOutOfRangeException` | `TimeSpan.Zero` for timeouts, negative `KeepUnreadAnswer`, port outside `0..65535`, negative pool size, or zero `KmipRefusal` reason. |
-| `ArgumentException` | Passing a non-text `Id` to `Retire`, or passing a `Receipt` from another batch to `BatchResults.Get`. |
+| `ArgumentException` | Passing a non-text `Id` to `Retire`, or passing a `Receipt` from another batch to `BatchResults.Get` or `Batch.Ephemeral`. |
 | `NotSupportedException` | Using `AsyncPool` or `Probe` when `kmipkit_c` was compiled without the `async` or `probe` feature. |
 | `DllNotFoundException` | `kmipkit_c` could not be found or loaded ([troubleshooting](troubleshooting.md#dllnotfoundexception-the-library-is-not-found)). |
 

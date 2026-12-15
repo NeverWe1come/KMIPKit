@@ -29,8 +29,8 @@ import (
 	"errors"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 func example(ctx context.Context, client *kmipkit.Client) error {
@@ -211,6 +211,72 @@ func batchWithMasksAsNumbers(requests ...kmipkit.Request) *kmipkit.Batch {
 	return batch
 }
 ```
+
+
+### Keeping an output on the server (Ephemeral)
+
+Program: [`reencrypt`](../../bindings/go/examples/reencrypt/main.go).
+Against the test server, `go run ./examples/reencrypt` prints:
+
+<!-- go-output: reencrypt -->
+```text
+the plaintext came back: false
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+Each request of a batch answers with its output. A request can ask the
+server to keep its *Data* instead (*Ephemeral*), and a later request names
+it with `kmipkit.DataOutputOf(...)`. So data moves to a new key, or to a
+new algorithm, without the plaintext ever reaching the program:
+
+```go
+func reencryptOnce(ctx context.Context, client *kmipkit.Client, oldKey, newKey kmipkit.ID, stored *kmipkit.EncryptResponse) (*kmipkit.EncryptResponse, error) {
+	batch := kmipkit.NewBatch()
+	var decrypted kmipkit.DecryptResponse
+	var encrypted kmipkit.EncryptResponse
+	decrypt := batch.Add(kmipkit.NewDecryptRequest(oldKey, stored.Data,
+		kmipkit.WithIV(stored.IVCounterNonce), kmipkit.WithTag(stored.AuthenticatedEncryptionTag)), &decrypted)
+	encrypt := batch.Add(&kmipkit.EncryptRequest{
+		UniqueIdentifier: newKey,
+		Data:             kmipkit.DataOutputOf(kmipkit.DataDecrypt), // what the Decrypt produced
+	}, &encrypted)
+	if err := batch.Ephemeral(decrypt); err != nil { // its output stays on the server
+		return nil, err
+	}
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		return nil, err
+	}
+	if err := results.Err(encrypt); err != nil {
+		return nil, err
+	}
+	return &encrypted, nil // decrypted.Data is nil
+}
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
+
+- **`batch.Ephemeral(receipt)`** marks a request already added; a receipt
+  the batch does not have is an error of the kind `StatusInvalidArgument`.
+  KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the
+  *Ephemeral* enumeration *Data*; both mean "the Data output of the
+  operation is not returned". The response of that request has a nil
+  `Data`.
+- **Whether a server does it** is its own matter: one that ignores
+  *Ephemeral* returns the plaintext anyway, one that does not keep outputs
+  may refuse the *Encrypt*, and one may encrypt something else, as Cosmian
+  KMS 5.30.0 does
+  ([D27](../interop/cosmian-kms-5.30.0.md#d27-data-naming-an-earlier-output-is-encrypted-as-bytes)).
+  Try it once against each server with a test key before relying on it. The
+  [verification of a server](../interop.md) measures all three, in its table
+  *Crypto-agility*.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*,
+  *Encapsulate*, *Decapsulate*) cannot be read without it: `results.Err`
+  is an error for them. Use it with those whose output another request
+  takes.
 
 ## Asynchronous operations
 

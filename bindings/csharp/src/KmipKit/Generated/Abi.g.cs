@@ -336,6 +336,25 @@ public static class Abi
     public const uint VersionFromServerVersion = 1u;
 
     /// <summary>
+    /// The TLS version of the connection, as OpenSSL names it (<c>"TLSv1.3"</c>):
+    /// for <c>kmip_client_copy_tls_detail</c>.
+    /// </summary>
+    public const uint TlsDetailVersion = 1u;
+
+    /// <summary>
+    /// The cipher suite, by its OpenSSL name (<c>"TLS_AES_256_GCM_SHA384"</c>).
+    /// </summary>
+    public const uint TlsDetailCipherSuite = 2u;
+
+    /// <summary>
+    /// The key exchange group, by its name in the IANA registry of TLS
+    /// Supported Groups (<c>"X25519MLKEM768"</c>, <c>"x25519"</c>, <c>"secp256r1"</c>), the
+    /// name <c>kmip_options.groups</c> takes; a group without a name there is its
+    /// number (<c>"0x11ee"</c>).
+    /// </summary>
+    public const uint TlsDetailGroup = 3u;
+
+    /// <summary>
     /// The server closed the connection.
     /// </summary>
     public const uint ServeEndClosed = 1u;

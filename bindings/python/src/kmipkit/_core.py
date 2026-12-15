@@ -70,6 +70,10 @@ class Id:
         """A *Name Reference* (KMIP 3.0): the *Name* of the object."""
         return cls(IdKind.NAME, text)
 
+    def __str__(self) -> str:
+        """Its text; of a form without one, the form and its number."""
+        return self.text if self.text is not None else f"{self.kind.name}:{self.number}"
+
 
 @dataclass(frozen=True)
 class DataSource:

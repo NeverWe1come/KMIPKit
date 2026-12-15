@@ -134,7 +134,7 @@ language's spelling.
 
 A value of an entry is the language's own: `Setting::MaskNames(MaskNames::Number)`
 in Rust, `KMIP_MASK_NAMES_NUMBER` (with `value_name` `"Number"`) in C,
-`MaskNames.NUMBER` in Java and Python, `MaskNamesNumber` in Go. The note is
+`MaskNames.NUMBER` in Java and Python, `MaskNames.Number` in C#, `MaskNamesNumber` in Go. The note is
 the same text everywhere.
 
 ### Changing the settings of a live connection

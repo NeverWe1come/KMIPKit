@@ -22,4 +22,5 @@ public enum Area
     Wrapping,
     Attribute,
     Version,
+    Agility,
 }

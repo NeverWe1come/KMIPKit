@@ -134,7 +134,7 @@ flowchart LR
 3. **The release is its last commit**, as on `main`: the version bumped
    to 0.2.0 in [the package's file](releases.md#each-package-has-its-own-version)
    and the lines of *Unreleased* moved under `## [0.2.0] - <date>` in its
-   changelog, nothing else. When CI, Java, Python, Go and Dependencies
+   changelog, nothing else. When CI, Java, C#, Python, Go and Dependencies
    have passed on it, the release workflow makes the tag `rust-v0.2.0` and
    the GitHub release, then publishes to the registry after the
    maintainer's approval ([releases](releases.md#making-a-release)).

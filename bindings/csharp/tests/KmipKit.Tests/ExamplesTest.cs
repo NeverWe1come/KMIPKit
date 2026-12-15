@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace KmipKit.Tests;
@@ -18,7 +19,24 @@ public sealed class ExamplesTest
     [InlineData("PoolExample")]
     [InlineData("AsyncPoolExample")]
     [InlineData("Diagnostics")]
-    public void RunsExampleAgainstTestServer(string exampleName)
+    public void RunsExampleAgainstTestServer(string exampleName) => Run(exampleName);
+
+    /// <summary>What the guide shows after the marker <c>output: Name</c> is what the example prints.</summary>
+    [Theory]
+    [InlineData("ReencryptExample", "batches.md")]
+    [InlineData("RequestHookExample", "request-hook.md")]
+    public void PrintsWhatTheGuideShows(string exampleName, string page)
+    {
+        string text = File.ReadAllText(Path.Combine(TestServer.RepositoryRoot(), "docs", "csharp", page));
+        Match shown = Regex.Match(text, $@"<!-- output: {exampleName} -->\s*```text\r?\n(.*?)```", RegexOptions.Singleline);
+        Assert.True(shown.Success, $"{page} does not show what {exampleName} prints");
+        // The fake server numbers its objects from the start of the tests; and Windows ends lines with \r\n.
+        static string[] Lines(string output) =>
+            Regex.Replace(output, @"fake-\d+", "fake-1").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(Lines(shown.Groups[1].Value), Lines(Run(exampleName)));
+    }
+
+    private static string Run(string exampleName)
     {
         var server = TestServer.Get();
         string examplesDll = LocateExamplesAssembly();
@@ -44,6 +62,7 @@ public sealed class ExamplesTest
         string stderr = proc.StandardError.ReadToEnd();
         Assert.True(proc.WaitForExit(30_000), $"example {exampleName} timed out");
         Assert.True(proc.ExitCode == 0, $"example {exampleName} exited with {proc.ExitCode}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        return stdout;
     }
 
     internal static string LocateDotnet()

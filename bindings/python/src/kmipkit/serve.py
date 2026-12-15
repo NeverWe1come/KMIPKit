@@ -265,14 +265,20 @@ class ListenerOptions:
         https: Expect the messages in HTTPS POST requests.
         https_path: The path of those requests. None: `/kmip`. Only used
             when `https` is True.
-        timeout_ms: How long to wait for a server to speak, in milliseconds.
-            0: the default, 30 seconds; negative: for ever.
+        timeout_ms: How long to wait for a server to speak, in milliseconds,
+            and for its whole TLS handshake. 0: the default, 30 seconds;
+            negative: for ever.
         accept_timeout_ms: How long `Listener.accept` waits for a server to
             connect, in milliseconds, before it raises `TimeoutFailure`
             (no other failure of `accept` does); the listener is still
             usable: a loop that serves accepts again. 0, the default: 5
             minutes; negative: for as long as it takes. `Listener.close`
             interrupts the wait either way.
+        handshake_timeout_ms: How long the whole TLS handshake with a
+            server that connected may take, in milliseconds, however its
+            reads and writes are spread: past it, the handshake fails and
+            the connection is closed. 0: the default, `timeout_ms`;
+            negative: no bound beyond `timeout_ms` for each read and write.
         max_message_size: The largest message accepted, in bytes. 0: the
             default, 16 MiB.
         max_depth: The deepest nesting accepted. 0: the default, 64 levels.
@@ -298,6 +304,7 @@ class ListenerOptions:
     https_path: str | None = None
     timeout_ms: int = 0
     accept_timeout_ms: int = 0
+    handshake_timeout_ms: int = 0
     max_message_size: int = 0
     max_depth: int = 0
     naming: Naming | None = None
@@ -332,6 +339,7 @@ def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
         "https",
         "timeout_ms",
         "accept_timeout_ms",
+        "handshake_timeout_ms",
         "max_message_size",
         "max_depth",
     ):

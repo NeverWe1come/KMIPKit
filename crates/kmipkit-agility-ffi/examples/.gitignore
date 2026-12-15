@@ -1,0 +1,7 @@
+# Build products.
+policy
+store
+central
+policy_check
+policy_rotate
+policy_migrate

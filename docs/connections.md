@@ -208,10 +208,11 @@ per request, the trace.
 | Rust | A second client, `kmipkit::aio::Client`, and its pool `aio::Pool`, on tokio, behind the feature `tokio` ([decision 0015](decisions/0015-async-is-a-second-client.md)) | [Rust concurrency](rust/concurrency.md#asynchronous-code) |
 | C | `kmip_async_pool`: a request returns at once, and a function of the program is called with the response | [C pools](c/pools.md) |
 | Java | `AsyncPool`, whose methods return a `CompletableFuture` | [Java concurrency](java/concurrency.md) |
+| C# | `AsyncPool`, whose methods return a `Task<T>` | [C# concurrency](csharp/concurrency.md) |
 | Python | `AsyncPool`, whose methods are coroutines for `asyncio` | [Python concurrency](python/concurrency.md) |
 | Go | `AsyncPool`, whose requests wait on a channel, in Go, without an OS thread each | [Go concurrency](go/concurrency.md) |
 
-The asynchronous pools of C, Java, Python and Go are the Rust
+The asynchronous pools of C, Java, C#, Python and Go are the Rust
 asynchronous pool, behind the C ABI: one thread of the library drives
 their connections. What cancelling a call does, and on which thread a
 program's functions run, is in each language's page.

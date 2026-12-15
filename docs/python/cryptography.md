@@ -167,4 +167,5 @@ the program starts the stream over.
 In a batch, the *Data* of a request can be what an earlier request of the
 same batch produced, and its key the object an earlier one made:
 `DataSource.output_of(...)` and `Id.placeholder()`
-([batches](batches.md#chaining-requests-in-a-batch)).
+([batches](batches.md#chaining-requests-in-a-batch)). To keep that output on the server too, mark the earlier request
+ephemeral ([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).

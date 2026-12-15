@@ -14,19 +14,18 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     private readonly HandleLock _lock;
     private readonly Pool? _pool;
     private nint _traceUser;
+    private nint _hookUser;
 
-    private Client(nint handle, nint traceUser, Pool? pool)
+    private Client(nint handle, nint traceUser, nint hookUser, Pool? pool)
     {
         _traceUser = traceUser;
+        _hookUser = hookUser;
         _pool = pool;
         _lock = new HandleLock(
             handle,
             freed =>
             {
-                Native.kmip_client_free(freed);
-                nint u = Interlocked.Exchange(ref _traceUser, 0);
-                Upcalls.Unregister(u);
-                _pool?.ReleaseChild();
+                Free(freed);
             },
             "client",
             oneAtATime: true);
@@ -37,14 +36,19 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
         nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
-            Native.kmip_client_free(h);
-            nint u = Interlocked.Exchange(ref _traceUser, 0);
-            Upcalls.Unregister(u);
-            _pool?.ReleaseChild();
+            Free(h);
         }
     }
 
-    internal static Client Lent(nint handle, Pool pool) => new(handle, 0, pool);
+    private void Free(nint handle)
+    {
+        Native.kmip_client_free(handle);
+        Upcalls.Unregister(Interlocked.Exchange(ref _traceUser, 0));
+        Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, 0));
+        _pool?.ReleaseChild();
+    }
+
+    internal static Client Lent(nint handle, Pool pool) => new(handle, 0, 0, pool);
 
     /// <summary>
     /// Connects to a KMIP server: performs the TLS handshake and, unless a single version is configured,
@@ -54,19 +58,23 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         Library.EnsureLoaded();
-        nint traceUser = options.Trace is null ? 0 : Upcalls.Register(options.Trace);
+        nint traceUser = 0;
+        nint hookUser = 0;
         try
         {
+            traceUser = Upcalls.Register(options.Trace);
+            hookUser = Upcalls.Register(options.RequestHook);
             using var arena = new MarshalArena();
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_connect(options.Write(arena, traceUser), outPtr, errPtr);
+            uint status = Native.kmip_connect(options.Write(arena, traceUser, hookUser), outPtr, errPtr);
             KmipException.Check(status, errPtr);
-            return new Client(*(nint*)outPtr, traceUser, null);
+            return new Client(*(nint*)outPtr, traceUser, hookUser, null);
         }
         catch
         {
             Upcalls.Unregister(traceUser);
+            Upcalls.Unregister(hookUser);
             throw;
         }
     }
@@ -96,7 +104,7 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
                 outPtr,
                 errPtr);
             KmipException.Check(status, errPtr);
-            return new Client(*(nint*)outPtr, 0, null);
+            return new Client(*(nint*)outPtr, 0, 0, null);
         }
         catch
         {
@@ -113,6 +121,18 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
 
     /// <summary>The KMIP protocol version negotiated for this connection.</summary>
     public KmipVersion Version => _lock.Use(h => KmipVersionExtensions.FromNumber(Native.kmip_client_version(h)));
+
+    /// <summary>
+    /// What TLS agreed on for the connection this client has open. Over HTTPS, that of the last connection opened.
+    /// Null when no connection is open (after a failure, until the next request opens another) or the transport is not TLS.
+    /// </summary>
+    public TlsDetails? TlsDetails() => _lock.Use(h =>
+    {
+        string? Detail(uint which) => NativeRead.OwnedText(Native.kmip_client_copy_tls_detail(h, which));
+        return Detail(Abi.TlsDetailVersion) is string version
+            ? new TlsDetails(version, Detail(Abi.TlsDetailCipherSuite), Detail(Abi.TlsDetailGroup))
+            : null;
+    });
 
     /// <summary>Sends a request and waits for its response.</summary>
     public TResponse Send<TResponse>(Request<TResponse> request) where TResponse : Response =>
@@ -323,7 +343,7 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         _lock.Use(h =>
         {
-            nint user = trace is null ? 0 : Upcalls.Register(trace);
+            nint user = Upcalls.Register(trace);
             try
             {
                 using var arena = new MarshalArena();
@@ -339,6 +359,33 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
             }
             nint old = Interlocked.Exchange(ref _traceUser, user);
             Upcalls.Unregister(old);
+        });
+    }
+
+    /// <summary>
+    /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>);
+    /// null stops asking, and every request is sent as the program wrote it. A client lent by a <see cref="Pool"/>
+    /// gets the pool's back when it is disposed.
+    /// </summary>
+    public void SetRequestHook(Func<Item, Verdict>? hook)
+    {
+        _lock.Use(h =>
+        {
+            nint user = Upcalls.Register(hook);
+            try
+            {
+                using var arena = new MarshalArena();
+                nint errPtr = arena.AllocPointer();
+                KmipException.Check(
+                    Native.kmip_client_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr),
+                    errPtr);
+            }
+            catch
+            {
+                Upcalls.Unregister(user);
+                throw;
+            }
+            Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, user));
         });
     }
 

@@ -1,0 +1,746 @@
+# Crypto-agility in Go
+
+The module `github.com/garaguv/KMIPKit/bindings/go-agility` (package
+`agility`) brings [crypto-agility](../agility.md) to Go: policies kept
+outside the program, applied to every request of a client, keys made by
+recipe, and policies kept up to date from a folder, a KMS or a
+[central server](../agility/central-server.md). It is a module of its own:
+a program that does not use it neither builds nor links it.
+
+It runs on the C library of crypto-agility, `kmipkit_agility_c`
+([its guide](../c/agility.md)), through cgo, next to the core's
+`kmipkit_c`, as the core's module runs on `kmipkit_c`: the two libraries
+pass each other only messages, in TTLV, and what the policies say of them.
+It has what the C library has: policies, signatures, the guard, keys by
+recipe, keys by name with their rotation and the inventory, the store, and
+the central server with its commands.
+
+## Building and running
+
+From `bindings/go-agility` (Rust, Go 1.24 or later, a C compiler,
+pkg-config):
+
+```sh
+make
+make test
+```
+
+`make` builds both libraries with cargo and writes, next to the core's
+`kmipkit.pc` ([installation](install.md)), a `kmipkit_agility.pc` in
+`bindings/go/.pkgconfig` that names the headers of both libraries and the
+agility library, and remembers where it is. A program's build finds it
+through `PKG_CONFIG_PATH`; on Windows, the tag `kmipkit_manual` and
+`CGO_CFLAGS` and `CGO_LDFLAGS` say where the headers and the DLL are, as
+for the core. A module of the program takes both modules from a clone:
+
+```text
+require (
+	github.com/garaguv/KMIPKit/bindings/go v0.0.0
+	github.com/garaguv/KMIPKit/bindings/go-agility v0.0.0
+)
+
+replace github.com/garaguv/KMIPKit/bindings/go => ../KMIPKit/bindings/go
+
+replace github.com/garaguv/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go-agility
+```
+
+## The pieces
+
+| Name | What it is |
+|---|---|
+| `Policy` | A policy, read and checked: `PolicyFromYAML(text)`, `PolicyFromFile(path)`, `PolicyFromSignedYAML(text, keys)`; its `Name()`, `Version()`, `Serial()`, `Deprecated()` and `Recipes()`. |
+| `SigningKey`, `TrustedKey` | A private key that signs policies (`Sign(text)`), and a public key signed policies are checked with: `SigningKeyFromPEM`, `TrustedKeyFromPEM`, of any algorithm. |
+| `Guard` | Policies applied to every request: `NewGuard(policy, mode)` or `store.Guard(mode)`; `Hook()` for the client, `Decide`, `CreateKey`, `KeyRequest`, [`Key`, `Rotate`, `RotateIfDue`, `Inventory`](#keys-by-name-rotation-and-the-inventory), `OnFinding`, `SetPolicy`, `SetMode`, `Mode`, `SetTag`, `Tag`, `Policies()`. Its methods may be called from any goroutine. |
+| `Mode` | `ModeOff`, `ModeWarn` (only report), `ModeEnforce`. |
+| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `TagApplicationSpecificInformation` (the default), `TagVendorAttribute`, `TagDescription`, `TagOff` ([the mark](../agility.md#which-policies-each-object-was-made-under)); `TagNamespace`, `TagVendor`, `TagAttribute` and `PublicSuffix` name it. |
+| `Finding`, `FindingKind` | What a rule did or found: the policy, the rule, its kind (`FindingRefused`, `FindingWarned`, `FindingFilled`, `FindingUnavailable`, `FindingNotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked; 0 or another number is a kind of a later library), the operation, a message, and whether it was applied. |
+| `Created`, `KeyRequest` | The key `CreateKey` made; the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
+| `Rotated`, `Inventory` | What a [rotation](#keys-by-name-rotation-and-the-inventory) did, and the keys a client sees. |
+| `Source` (`SourceFolder`, `SourceKMIP`, `SourceCentral`), `Connection`, `NewStore`, `Store`, `StoreOptions`, `Unavailable` (`KeepLast`, `RefuseAll`), `Change`, `ChangeKind` (`ChangeApplied`, `ChangeInvalid`, `ChangeUnavailable`, `ChangeAvailable`, `ChangeDeprecated`, `ChangeWithdrawn`, `ChangeKept`), `Stored` | Policies kept outside the program, kept up to date. |
+| `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore`, `CheckWithServer` | The central server, and its commands. |
+| `KMSReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
+| `LoadProfileFile`, `LoadProfileText` | Load a [server profile](../profiles/format.md) into the agility library, for `Connection.ProfileProduct`. Each library has its own: one loaded with the core's `kmipkit.LoadProfileFile` is not seen here, so a program that needs one in both loads it in both. |
+| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`, and [those of a rotation](#keys-by-name-rotation-and-the-inventory)), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
+
+Each value that holds something of the library (`Policy`, `Guard`,
+`Store`...) has a `Close`: call it when done, or the library frees it once
+the value is no longer reachable, its listener too. `Close` must not run
+while another call on the same value does, and a `Guard` must not be
+closed while a client may still send through it; a closed guard refuses
+every request. A guard of a store keeps the store alive, so that it keeps
+following it.
+
+What C cannot be given is an `*Error` of `StatusInvalidArgument`, before
+anything is called: a text with a zero byte (C would cut it short there),
+a nil argument, a negative cap of `CentralOptions`, a negative wait, a `Connection`
+without `CertificateFile` and `KeyFile`. A verdict, or a kind of key
+request, of a later library that this package does not know is a
+refusal, never a request sent as written.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a key by the name of its recipe, and names no
+algorithm: the policy says what it is. A request the policy forbids is
+refused before it leaves, with the core's `kmipkit.StatusRefused`
+([`examples/policy`](../../bindings/go-agility/examples/policy/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy/main.go#guard -->
+```go
+path := "docs/agility/samples/payments.yaml"
+if len(os.Args) > 1 {
+	path = os.Args[1]
+}
+policy, err := agility.PolicyFromFile(path)
+common.Exit(err)
+defer policy.Close()
+guard, err := agility.NewGuard(policy, agility.ModeEnforce)
+common.Exit(err)
+defer guard.Close()
+// The guard is the hook of the client: every request goes through it.
+client, err := kmipkit.Connect(common.Options(guard.Hook()))
+common.Exit(err)
+defer client.Close()
+common.Exit(example(ctx, client, guard))
+```
+
+<!-- go-example: bindings/go-agility/examples/policy/main.go#example -->
+```go
+func example(ctx context.Context, client *kmipkit.Client, guard *agility.Guard) error {
+	// 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to
+	//    encrypt and decrypt. The program names no algorithm.
+	key, err := guard.CreateKey(ctx, client, "payments-dek", common.UniqueName("dek"))
+	if err != nil {
+		return err
+	}
+	fmt.Println("made", key.UniqueIdentifier, "as the recipe payments-dek says")
+	defer common.Retire(ctx, client, key.UniqueIdentifier)
+
+	// 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
+	var made kmipkit.CreateResponse
+	err = client.Send(ctx, common.SymmetricKey(kmipkit.CryptographicAlgorithmDES, 64), &made)
+	if refused := common.Refused(err); refused != "" {
+		fmt.Println("refused, as the policy says:", refused)
+		return nil
+	}
+	if err == nil {
+		common.Retire(ctx, client, made.UniqueIdentifier.Text)
+		return fmt.Errorf("the policy did not refuse a DES key")
+	}
+	return err
+}
+```
+
+A recipe no policy in force has, or one of a deprecated policy, is an
+`*agility.Error` of kind `StatusRefused`, before anything is sent. To send
+the request another way (in a batch, through a pool), `KeyRequest` gives
+it:
+
+```go
+func sendAnotherWay(ctx context.Context, client *kmipkit.Client, guard *agility.Guard) error {
+	request, err := guard.KeyRequest("payments-dek", "orders", client.Version())
+	if err != nil {
+		return err
+	}
+	if request.Create != nil {
+		return client.Send(ctx, request.Create, &kmipkit.CreateResponse{})
+	}
+	return client.Send(ctx, request.CreateKeyPair, &kmipkit.CreateKeyPairResponse{})
+}
+```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Item | What it is |
+|---|---|
+| `guard.Key(ctx, client, name)` | The identifier of the *Active* key named `name`. |
+| `guard.Rotate(ctx, client, recipe, name, options)` | Gives it new material. `options`, which may be nil, is a `RotateOptions`: its `Offset` is how long until the new key is *Active*, in whole seconds (nil: at once). Returns a `*Rotated`. |
+| `guard.RotateIfDue(ctx, client, recipe, name, options)` | The same if the key is older than the `rotate_every` of its recipe; if not, nil without an error. |
+| `guard.Inventory(ctx, client, options)` | Every key the client sees: an `*Inventory`. `options`, which may be nil, is an `InventoryOptions`: its `PageSize` is the *Maximum Items* of each *Locate* (0: 500). |
+| `Rotated`, `RotatedKey` | `Created` and `Replaced`: of each, its `UniqueIdentifier` and, of a pair, its `PublicKey`, and the `State` and `PublicState` read afterwards (nil if one could not be read, or there is no public key); and the `Problems`. |
+| `RotationProblem`, `RotationProblemKind` | The `Message`, with the identifier of the key, and the `Kind`: `ProblemNameNotMoved`, `ProblemNotActive`, `ProblemDates`, `ProblemReplacedNotActive`, `ProblemNotMarked`, `ProblemUnread` ([what to do with each](../agility.md#rotating-a-key)); `ProblemOther`, one of a later library. |
+| `Inventory`, `InventoryKey` | The `Keys`, and whether they are `Complete`. Of each: `UniqueIdentifier`, `ObjectType`, `Names`, `State`, `Algorithm`, `Length`, `MadeUnder`, `Policies` and `Recipe` (those its mark names), `Today`, `Due` (nil if it is not known) and `Failure`, why it could not be read. |
+| `MadeUnder` | `MadeUnderInForce`, `MadeUnderOther`, `MadeUnderUnmarked`, `MadeUnderUnknown`. |
+| `RulesToday`, `Rules` | Whether the rules would allow the key today: `Rules` (`RulesAllowed`, `RulesRefused`, `RulesUnknown`), the `Policy` and the `Rule` that refuse it, and `Why`. |
+| `MarkedPolicy` | The `Name`, `Version` and `Serial` of a policy in a mark. |
+
+What fails is an `*agility.Error` whose `Kind` is `StatusNotFound` (no
+*Active* key has the name; if a *Pre-Active* one has, the message has its
+identifier), `StatusSeveral`, `StatusNotAsRecipe`, `StatusNotKnown` (the
+server did not say something that has to be known), `StatusExpired` (the new
+key could not protect data) or `StatusRefused` (no policy in force has the
+recipe); or the error of the request, as it is: the core's `*kmipkit.Error`,
+or that of `ctx`.
+
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
+Once the server has made the new key, a rotation gives no error, whatever
+happens to the requests that follow, `ctx` done too: look at `Problems`. In
+any other case, once `ctx` is done the error is that of `ctx`, and nothing
+more is sent: there is no half of an inventory.
+
+The texts of the problems and of the inventory come from the server: escape
+them before they go to a terminal, as the example does with `%q`
+([`examples/policy_rotate`](../../bindings/go-agility/examples/policy_rotate/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_rotate/main.go#rotate -->
+```go
+// A key is made Pre-Active: the program activates it, once.
+first, err := guard.CreateKey(ctx, client, "orders-dek", name)
+if err != nil {
+	return err
+}
+*mine = append(*mine, first.UniqueIdentifier)
+activate := &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(first.UniqueIdentifier)}
+if _, err := client.Activate(ctx, activate); err != nil {
+	return err
+}
+
+// The key in use, by its name. What is kept is the identifier of the
+// key with the data, not the name: the name will lead to another key.
+key, err := guard.Key(ctx, client, name)
+if err != nil {
+	return err
+}
+order := []byte("order 1: 3 pens")
+encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcm))
+if err != nil {
+	return err
+}
+
+// Just made, it is not due: nothing happens.
+due, err := guard.RotateIfDue(ctx, client, "orders-dek", name, nil)
+if err != nil {
+	return err
+}
+fmt.Println("rotated because it was due:", due != nil)
+if due != nil {
+	*mine = append(*mine, due.Created.UniqueIdentifier)
+}
+
+// New material now, whatever its age.
+rotated, err := guard.Rotate(ctx, client, "orders-dek", name, nil)
+if err != nil {
+	return err
+}
+*mine = append(*mine, rotated.Created.UniqueIdentifier)
+fmt.Printf("rotated: the new key is %s, the old one %s\n", shown(rotated.Created.State), shown(rotated.Replaced.State))
+// The new key was made all the same: whether the program can go on
+// with it depends on the kind of each problem. %q escapes the server's
+// text.
+for _, problem := range rotated.Problems {
+	fmt.Printf("problem: %s: %q\n", problem.Kind, problem.Message)
+}
+now, err := guard.Key(ctx, client, name)
+if err != nil {
+	return err
+}
+fmt.Println("the name leads to the new key:", now == rotated.Created.UniqueIdentifier)
+
+// With the identifier kept, what the old key encrypted is still read.
+read, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(key), encrypted.Data, gcm,
+	kmipkit.WithIV(encrypted.IVCounterNonce), kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag)))
+if err != nil {
+	return err
+}
+fmt.Println("the old order is read:", bytes.Equal(read.Data, order))
+```
+
+The inventory:
+
+<!-- go-example: bindings/go-agility/examples/policy_rotate/main.go#inventory -->
+```go
+// Every key this client can see; shown, only those of this example.
+inventory, err := guard.Inventory(ctx, client, nil)
+if err != nil {
+	return err
+}
+fmt.Println("every page was read:", inventory.Complete)
+for _, key := range inventory.Keys {
+	if !slices.Contains(mine, key.UniqueIdentifier) {
+		continue
+	}
+	which, rules, due := "the new key", "allowed today", "not known"
+	if len(key.Names) == 0 {
+		which = "the old key"
+	}
+	if key.Today.Rules != agility.RulesAllowed {
+		rules = fmt.Sprintf("%s: %q", key.Today.Rule, key.Today.Why)
+	}
+	if key.Due != nil {
+		due = fmt.Sprint(*key.Due)
+	}
+	fmt.Printf("%s, %s: made under %q, %s, due: %s\n", which, shown(key.State), key.MadeUnder, rules, due)
+}
+```
+
+What it prints against Cosmian KMS 5.30.0, which deactivates the key it
+replaces (the order of the last two lines is the server's):
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Deactivated
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under "in force", allowed today, due: false
+the old key, Deactivated: made under "in force", allowed today, due: false
+```
+
+These methods, like `CreateKey`, take a `*kmipkit.Client`, and wait. A client
+lent by a `Pool` (`Acquire`) is one; a `Pool` itself or an `AsyncPool` is not.
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.Migrate(ctx, client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `*Rotated`, as a rotation, or nil without an error if there was nothing to do. The new key is named with `MigratingSuffix` until it gets the name. |
+| `guard.Reencrypt(ctx, client, recipe, name, data, options)` | Encrypts under the key in use what an old key encrypted: an `*Encrypted`, or nil without an error if that key had encrypted it already. |
+| `guard.SignDual(ctx, client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). A nil `data` is signed as no bytes; nil `Data` in an `Encrypted` is an error. |
+| `guard.VerifyDual(ctx, client, data, signatures, options)` | No error if the two are what was asked for, and only then, with what each is: two `SignatureCheck`. With an error, both it returns are `SignatureUnknown`. |
+| `Encrypted` | All that *Decrypt* needs: `UniqueIdentifier` of the key, `Data`, `IVCounterNonce`, `AuthenticatedEncryptionTag`, `AuthenticatedEncryptionAdditionalData` and `CryptographicParameters` (an `*Item`). `EncryptedOf(answer)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `Recipe`, a `Name`, and `CryptographicParameters` if needed. |
+| `KeySignature` | `PublicKey`, `Signature` and `CryptographicParameters`. |
+| `SignatureCheck`, `SignatureState` | The `State` (`SignatureValid`, `SignatureInvalid`, `SignatureDenied`, `SignatureUnknown`) and, of the last two, `Why`. The zero value, and what a later library says and this module does not know, is `SignatureUnknown`. |
+
+`options` may be nil, and then each is as safe as it can be:
+
+| Option | What it is |
+|---|---|
+| `ReencryptOptions.ThroughTheClient` | Lets the plaintext come to this program and go back. It is never given nor logged, and the memory of the C libraries and the slices of this module are wiped; but **those of the core's module, and what the Go runtime copied, are not**: they stay in the memory of the process until it is used again. |
+| `ReencryptOptions.CryptographicParameters` | Those of the new data (with GCM, CCM or CTR, with *Random IV*); nil for the key's own. |
+| `VerifyOptions.OneIsEnough` | Accepts one valid signature. |
+| `VerifyOptions.AcceptDenied` | Accepts one whose key or parameters the policies in force refuse, or when none is in force. |
+| `VerifyOptions.WithoutPrivateKey` | Accepts one whose private key the server does not say. |
+
+They fail as a rotation does, and with four more kinds of `*agility.Error`:
+
+| `Kind` | What it is |
+|---|---|
+| `StatusUnfinished` | Of a migration: there are keys of an earlier one it does not go on with. The field `Unfinished` has them: the key `Named`, or ""; those `Replaced`, **which have the data: do not destroy them**; and the new ones, `Waiting`. The message says what to do. |
+| `StatusPlaintextNeeded` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `StatusWrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `StatusNotVerified` | The signatures are not what was asked for. The field `Checks` is what each is; nil if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
+
+A migration has three kinds of problem more: `ProblemNotAsRecipe`,
+`ProblemNotLinked` and `ProblemOtherNames`
+([what to do with each](../agility.md#replacing-a-key)). With
+`ProblemNameNotMoved` it stopped before its end, as when `ctx` is done: call
+it again. If the request that makes the key fails without an answer, the
+server may have made it: the next call finds it and says so. A re-encryption
+and a verification change nothing on the server, and end with `ctx`.
+
+[`examples/policy_migrate`](../../bindings/go-agility/examples/policy_migrate/main.go)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#migrate -->
+```go
+migrated, err := guard.Migrate(ctx, client, "archive-dek", name)
+if err != nil {
+	return err
+}
+if migrated != nil {
+	*mine = append(*mine, migrated.Created.UniqueIdentifier)
+	// The new key was made all the same: with a problem that the name
+	// did not move, Migrate again goes on with it. %q escapes the
+	// server's text.
+	fmt.Printf("migrated, with %d problems\n", len(migrated.Problems))
+	for _, problem := range migrated.Problems {
+		fmt.Printf("problem: %s: %q\n", problem.Kind, problem.Message)
+	}
+}
+again, err := guard.Migrate(ctx, client, "archive-dek", name)
+if err != nil {
+	return err
+}
+fmt.Println("there is nothing more to migrate:", again == nil)
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#reencrypt -->
+```go
+// First without the plaintext leaving the server; if it cannot, this
+// program accepts that it comes and goes back.
+options := &agility.ReencryptOptions{CryptographicParameters: gcm}
+moved, err := guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
+var why *agility.Error
+if errors.As(err, &why) && why.Kind == agility.StatusPlaintextNeeded {
+	fmt.Println("the server needs the plaintext to come to the program")
+	options.ThroughTheClient = true
+	moved, err = guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
+}
+if err != nil {
+	return err
+}
+if moved != nil {
+	// Here a program stores all of moved, and only then drops kept.
+	decrypt := kmipkit.NewDecryptRequest(kmipkit.TextID(moved.UniqueIdentifier), moved.Data,
+		kmipkit.WithParameters(moved.CryptographicParameters),
+		kmipkit.WithIV(moved.IVCounterNonce), kmipkit.WithTag(moved.AuthenticatedEncryptionTag))
+	decrypt.AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData
+	read, err := client.Decrypt(ctx, decrypt)
+	if err != nil {
+		return err
+	}
+	fmt.Println("the letter is read with the new key:", bytes.Equal(read.Data, letter))
+}
+```
+
+Two signatures, and whether both are good:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#sign -->
+```go
+contract := []byte("contract 1")
+keys := [2]agility.SignWith{{Recipe: "archive-rsa", Name: rsa}, {Recipe: "archive-ed25519", Name: ed25519}}
+signed, err := guard.SignDual(ctx, client, keys, contract)
+if err != nil {
+	return err
+}
+// Without an error, and only then, both are good.
+checks, err := guard.VerifyDual(ctx, client, contract, signed, nil)
+if err != nil {
+	return err
+}
+fmt.Printf("the two signatures: %s, %s\n", checks[0].State, checks[1].State)
+```
+
+One that is not:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#altered -->
+```go
+// One that is not right is enough to refuse both, by default.
+altered := signed
+altered[0].Signature = bytes.Clone(signed[0].Signature)
+altered[0].Signature[0] ^= 1
+_, err = guard.VerifyDual(ctx, client, contract, altered, nil)
+var why *agility.Error
+if !errors.As(err, &why) || why.Checks == nil {
+	return fmt.Errorf("the altered signature was not refused: %w", err)
+}
+fmt.Printf("with one altered, refused: %s, %s\n", why.Checks[0].State, why.Checks[1].State)
+checks, err = guard.VerifyDual(ctx, client, contract, altered, &agility.VerifyOptions{OneIsEnough: true})
+if err != nil {
+	return err
+}
+fmt.Printf("if one is enough: %s, %s\n", checks[0].State, checks[1].State)
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: valid, valid
+with one altered, refused: invalid, valid
+if one is enough: invalid, valid
+```
+
+## Reporting what the policy found
+
+A listener sees every finding, in Enforce mode and in Warn mode, where
+nothing is refused and the program can see what would be:
+
+```go
+func report(guard *agility.Guard) error {
+	if err := guard.OnFinding(func(finding agility.Finding) {
+		applied := ""
+		if !finding.Enforced {
+			applied = " (only reported)"
+		}
+		fmt.Fprintf(os.Stderr, "%s/%s: %s%s\n", finding.Policy, finding.Rule, finding.Message, applied)
+	}); err != nil {
+		return err
+	}
+	return guard.SetMode(agility.ModeWarn)
+}
+```
+
+It is called on the goroutine that sends the request, maybe several at
+once: it must be quick, must not block, and must be safe to call from
+several goroutines. A panic of it is ignored. `OnFinding(nil)` stops it:
+once that returns, or once the guard is closed, it is called no more. It
+may use its guard (a request of its own is decided, and its findings
+told, on the same goroutine), but not change its own listener (an
+`*Error` of `StatusInvalidArgument`) nor close its guard.
+
+## Policies kept outside the program: the store
+
+A `Store` reads its policies from a `Source`, puts them in force in the
+guards it gives, and keeps them up to date:
+
+| Source | What it reads |
+|---|---|
+| `SourceFolder(path)` | Every policy of a folder, each the file that says its `name:`. |
+| `SourceKMIP(connection, names)` | The *Opaque Objects* of a KMS whose *Name* is each of `names`. |
+| `SourceCentral(connection)` | What a central server gives the program, by the Common Name of its certificate, and each version it pushes. |
+
+`NewStore(source, options)` takes the source, and `StoreOptions` says how:
+`Every` (a goroutine of the store's own; without it, the program calls
+`Refresh()`), `Floor`, `SignedBy`, `ReconnectShortest` and
+`ReconnectLongest`, `RememberSerials`, `WhenUnavailable`. A `Connection` is
+the store's own, apart from the program's clients: `Host`, `Port`,
+`CAFile`, `CertificateFile` and `KeyFile` (both required: mutual TLS),
+`Version`, `ProfileProduct` and `ProfileVersion`, `Timeout`.
+
+A folder, changed while the program runs
+([`examples/store`](../../bindings/go-agility/examples/store/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/store/main.go#store -->
+```go
+// 1. A store of the folder, and a guard that applies every policy in
+//    it. Without Every, no goroutine of its own: the program calls
+//    Refresh. The first guard reads every policy, and fails if one is
+//    invalid.
+source, err := agility.SourceFolder(folder)
+if err != nil {
+	return err
+}
+store, err := agility.NewStore(source, nil)
+if err != nil {
+	return err
+}
+defer store.Close()
+if err := store.OnChange(told); err != nil {
+	return err
+}
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+client, err := kmipkit.Connect(common.Options(guard.Hook()))
+if err != nil {
+	return err
+}
+defer client.Close()
+```
+
+<!-- go-example: bindings/go-agility/examples/store/main.go#told -->
+```go
+// told is what the store tells: on the goroutine that read the policy.
+func told(change agility.Change) {
+	if change.Kind == agility.ChangeApplied {
+		fmt.Println("the store put a new version of", change.Policy, "in force")
+	} else {
+		fmt.Printf("the store says of %s: %s\n", change.Policy, change.Message)
+	}
+}
+```
+
+The listener of `OnChange` is called on the goroutine that read the
+policy: the store's, the program's (`Refresh`, the first `Guard`), or the
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same goroutine), but not change its
+own listener (an `*Error` of `StatusInvalidArgument`) nor close the
+store. Closing the store stops its goroutine; its guards keep the policies
+they have.
+
+## A central server
+
+The [central server](../agility/central-server.md) serves the policies of
+its folder to the programs `clients.yaml` names, and pushes each new
+version. `StartCentral(options)` takes `CentralOptions`: the `Folder`,
+`CertificateFile`, `KeyFile` and `CAFile`, and `Address`, `Every`,
+`PingEvery`, `SignedBy`, `Clients`, `State`, `Handshakes`,
+`HandshakesPerAddress`, `HandshakeTimeout` and `MaxConnections`; it fails
+if the folder or `clients.yaml` cannot be published. The server has
+`Address()`, `Port()`, `Refresh()` (the names of the policies with a new
+version) and `Status()` (the JSON of its `status.json`). `Validate`,
+`Deprecate` and `Restore` are its commands.
+
+A central server and a program of the same process that listens to it
+([`examples/central`](../../bindings/go-agility/examples/central/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/central/main.go#server -->
+```go
+// 1. The central server: its certificate, the authority the programs'
+//    certificates are signed by, and its folder. Port 0 is any free port.
+central, err := agility.StartCentral(&agility.CentralOptions{
+	Folder:          folder,
+	CertificateFile: common.Required("CENTRAL_CERT"),
+	KeyFile:         common.Required("CENTRAL_KEY"),
+	CAFile:          common.Required("KMIP_CA"),
+	Address:         "127.0.0.1:0",
+})
+if err != nil {
+	return err
+}
+defer central.Close()
+// 2. The program: a store of the central server, which reads each
+//    policy from it and listens to what it pushes, on a connection of
+//    its own.
+source, err := agility.SourceCentral(agility.Connection{
+	Host:            "localhost",
+	Port:            central.Port(),
+	CAFile:          common.Required("KMIP_CA"),
+	CertificateFile: common.Required("KMIP_CERT"),
+	KeyFile:         common.Required("KMIP_KEY"),
+})
+if err != nil {
+	return err
+}
+store, err := agility.NewStore(source, nil)
+if err != nil {
+	return err
+}
+defer store.Close()
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+client, err := kmipkit.Connect(common.Options(guard.Hook()))
+if err != nil {
+	return err
+}
+defer client.Close()
+fmt.Println("the central server listens on", central.Address())
+```
+
+A new version, pushed:
+
+<!-- go-example: bindings/go-agility/examples/central/main.go#push -->
+```go
+// 3. Whoever administers the policies writes a new version, which also
+//    refuses ChaCha20, in the server's folder. The server reads it
+//    within a second and pushes it; here it is asked to now.
+path := filepath.Join(folder, "payments.yaml")
+text, err := os.ReadFile(path)
+if err != nil {
+	return err
+}
+next := strings.Replace(string(text), "serial: 1", "serial: 2", 1)
+next = strings.Replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]", 1)
+temporary := filepath.Join(folder, ".payments.yaml.new")
+if err := os.WriteFile(temporary, []byte(next), 0o600); err != nil {
+	return err
+}
+if err := os.Rename(temporary, path); err != nil {
+	return err
+}
+pushed, err := central.Refresh()
+if err != nil {
+	return err
+}
+fmt.Printf("the server pushed %d new version(s)\n", len(pushed))
+// The program takes it as it arrives; a refresh makes sure it has.
+if _, err := store.Refresh(); err != nil {
+	return err
+}
+```
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.Check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `*KMSReport`, or an `*Error` of one of the core's statuses if the KMS cannot be asked. |
+| `store.CheckWith(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
+| `central.Check(policy, cn, atMost)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `atMost` (an hour at most; 0 does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `StatusInvalidPolicy` if the text `policy` is not valid. |
+| `CheckWithServer(state, policy, cn, atMost)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `StatusFailed`, and why, if the policy is not valid or no server answers. |
+| `KMSReport` | What the server says it is (`VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion`, "" for what it does not say), the `Version` of KMIP, `Measured` (`MeasuredOn`: the `Product` and the `Version` whose verification it was compared with, or nil) and `Recipes`, in the policy's order. |
+| `RecipeCheck`, `Capability` | `Recipe` (its name), `Can` (`CapabilityYes`, `CapabilityNo` or `CapabilityUnknown`; an answer of a later library is `CapabilityUnknown`) and `Why`. |
+| `CheckAnswer` | `CN`, `Connection` (its number in the server's status, or 0), `Outcome` and `HasTrouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
+| `CheckOutcome`, `CheckState`, `KMSCheck` | `State` (`CheckDone`, `CheckNoConnections`, `CheckInvalid`, `CheckUnsupported`, `CheckNotConnected`, `CheckNoAnswer`, `CheckFailed`; `CheckOther`, one of a later library), `Connections` (with `CheckDone`, a `KMSCheck` for each: its `Name`, and its `Report` or the `Failure` that says why there is none) and `Why` (with `CheckInvalid` and `CheckFailed`). |
+
+The names, `Why` and the `Failure` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does with `%q`.
+The `Failure` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `Can`
+the server does not know is `CapabilityUnknown`, a state `CheckFailed`, and
+a report it cannot read a `Failure` of that KMS alone.
+
+The example checks its own KMS, and then has a central server ask
+([`examples/policy_check`](../../bindings/go-agility/examples/policy_check/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_check/main.go#alone -->
+```go
+policy, err := agility.PolicyFromYAML(next)
+if err != nil {
+	return err
+}
+defer policy.Close()
+report, err := policy.Check(kms)
+if err != nil {
+	return err
+}
+show("", report)
+```
+
+and the server:
+
+<!-- go-example: bindings/go-agility/examples/policy_check/main.go#ask -->
+```go
+// The program says which of its KMSs may be checked: here two names for
+// one KMS.
+for _, name := range []string{"main", "backup"} {
+	if err := store.CheckWith(name, kms); err != nil {
+		return err
+	}
+}
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+// The server asks every program, for 30 seconds at most. Just started,
+// the program may not listen yet: asked again, for 10 seconds.
+for range 100 {
+	answers, err := central.Check(next, "*", 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if len(answers) == 0 || answers[0].Outcome.State == agility.CheckNotConnected {
+		time.Sleep(100 * time.Millisecond)
+		continue
+	}
+	for _, answer := range answers {
+		fmt.Printf("%q: %s\n", answer.CN, answer.Outcome.State)
+		for _, checked := range answer.Outcome.Connections {
+			if checked.Report == nil {
+				fmt.Printf("  %q: not checked: %q\n", checked.Name, checked.Failure)
+				continue
+			}
+			fmt.Printf("  %q: KMIP %s\n", checked.Name, checked.Report.Version)
+			show("    ", checked.Report)
+		}
+	}
+	return nil
+}
+```
+
+## Running the examples
+
+From `bindings/go-agility`, after `make`, against any KMS named as for the
+core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`, `KMIP_CERT`,
+`KMIP_KEY`):
+
+```sh
+export PKG_CONFIG_PATH=$PWD/../go/.pkgconfig
+go run ./examples/policy ../../docs/agility/samples/payments.yaml
+```
+
+`examples/central` and `examples/policy_check` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
+central server's certificate for `localhost` and its key, signed by the
+authority of `KMIP_CA`, and the server's folder as its argument.

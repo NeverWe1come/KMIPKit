@@ -209,6 +209,9 @@ class ProbeTest {
             options -> options.connection(new ClientOptions().host("127.0.0.1").maskNames(MaskNames.NUMBER)));
         refused.put("connection.trace is not for a probe",
             options -> options.connection(new ClientOptions().host("127.0.0.1").trace(event -> {})));
+        refused.put("connection.request_hook is not for a probe",
+            options -> options.connection(new ClientOptions().host("127.0.0.1")
+                .requestHook(message -> Verdict.send())));
         refused.put("vendor acme", options -> options.vendor("acme"));
         refused.put("run a/b: letters and digits", options -> options.run("a/b"));
         refused.put("not a transcript", options -> options.replay("not a transcript"));

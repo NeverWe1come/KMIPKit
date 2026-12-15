@@ -34,7 +34,7 @@ public static class Operations
 
     // ---- What the checks of this file share
 
-    private static string Quoted(IReadOnlyList<string> list)
+    internal static string Quoted(IReadOnlyList<string> list)
     {
         var parts = new List<string>(list.Count);
         foreach (string text in list)
@@ -44,7 +44,7 @@ public static class Operations
         return "[" + string.Join(", ", parts) + "]";
     }
 
-    private static string IdsLine(IReadOnlyList<Id> ids)
+    internal static string IdsLine(IReadOnlyList<Id> ids)
     {
         var parts = new List<string>(ids.Count);
         foreach (Id id in ids)
@@ -56,7 +56,7 @@ public static class Operations
 
     internal static IReadOnlyList<T> ListOf<T>(IReadOnlyList<T>? list) => list ?? Array.Empty<T>();
 
-    private static bool OnlyId(IReadOnlyList<Id> ids, string id) =>
+    internal static bool OnlyId(IReadOnlyList<Id> ids, string id) =>
         ids.Count == 1 && ids[0].Text == id;
 
     private static string MaybeLine(Item? item) =>
@@ -740,7 +740,7 @@ public static class Operations
         }
     }
 
-    private static void AddAttribute(Session s, string id, Item attribute) =>
+    internal static void AddAttribute(Session s, string id, Item attribute) =>
         s.Go("Add Attribute", new AddAttributeRequest().WithUniqueIdentifier(id).WithNewAttribute(attribute));
 
     private static void SetAttribute(Session s, string id, Item attribute) =>
@@ -1746,7 +1746,7 @@ public static class Operations
         s.Go("Delegated Login", new DelegatedLoginRequest().WithRights(rights));
     }
 
-    private static void SetConstraints(Session s, string step, Item? constraints) =>
+    internal static void SetConstraints(Session s, string step, Item? constraints) =>
         s.Go(step, new SetConstraintsRequest().WithConstraints(constraints));
 
     private static Item? GetConstraints(Session s) =>

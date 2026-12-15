@@ -1,7 +1,7 @@
 # kmipkit-probe
 
 Measures what a KMIP server needs from its clients beyond the standard, and
-writes it as a [KMIPKit](https://github.com/NeverWe1come/KMIPKit) server
+writes it as a [KMIPKit](https://github.com/garaguv/KMIPKit) server
 profile, with a report of every request.
 
 KMIP servers differ in the forms of JSON and XML they read and in the
@@ -19,7 +19,7 @@ measured until you give them (`--product`, `--product-version`,
 `--product-vendor`): a profile is of one product at one version.
 
 It writes `<product>-<version>-profile.yaml`, which KMIPKit loads at run
-time in Rust, C, Java, Python and Go, and `<product>-<version>-report.md`.
+time in Rust, C, Java, C#, Python and Go, and `<product>-<version>-report.md`.
 
 The report also says what the server has and what departs from KMIP where no
 setting can help: each *Query Function*, the operations it lists and those it
@@ -33,7 +33,7 @@ It touches no other object: one that it finds by its name counts as its own
 only when the server says it has that name. `--read-only` makes none. KMIP
 cannot erase the record a server may keep of a destroyed object, nor its
 logs:
-[what that means](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md#what-it-leaves-on-the-server).
+[what that means](https://github.com/garaguv/KMIPKit/blob/main/docs/probe.md#what-it-leaves-on-the-server).
 
 | Exit code | Means |
 |---|---|
@@ -41,13 +41,13 @@ logs:
 | 2 | Something needs a person: no value of a setting works, two channels need different ones, or no profile could be written. |
 | 1 | The run could not be done (nothing says which product it is, no channel answers...) or was interrupted, or an object of its own may be left. |
 
-[The guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md)
+[The guide](https://github.com/garaguv/KMIPKit/blob/main/docs/probe.md)
 has every option, what the account needs, how each setting is measured and
 how to read the report. The crate is also a library: `kmipkit_probe::run`.
 
 The crate needs Rust 1.94 or later and OpenSSL with its headers, as
 `kmipkit` does; with the feature `vendored-openssl` it compiles an OpenSSL
 in. The programs of the
-[releases](https://github.com/NeverWe1come/KMIPKit/releases) need no Rust.
+[releases](https://github.com/garaguv/KMIPKit/releases) need no Rust.
 
 Licensed under the Apache License 2.0.

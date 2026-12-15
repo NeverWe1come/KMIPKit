@@ -99,6 +99,14 @@ public enum ErrorKind : uint
     ListenerClosed = 13u,
 
     /// <summary>
+    /// The request hook the program gave the client
+    /// (<c>ClientOptions.RequestHook</c>)
+    /// refused the request, or gave back one that changes what the program
+    /// wrote. Nothing was sent.
+    /// </summary>
+    Refused = 14u,
+
+    /// <summary>
     /// The caller gave something the ABI cannot use: a null pointer where one
     /// is required, text that is not UTF-8, a number that names nothing.
     /// </summary>
@@ -137,6 +145,7 @@ public static class ErrorKindExtensions
         11u => ErrorKind.NoCommonVersion,
         12u => ErrorKind.Http,
         13u => ErrorKind.ListenerClosed,
+        14u => ErrorKind.Refused,
         100u => ErrorKind.InvalidArgument,
         101u => ErrorKind.Internal,
         _ => ErrorKind.Internal,

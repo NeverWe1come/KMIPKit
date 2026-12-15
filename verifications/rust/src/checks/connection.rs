@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use kmipkit::spec::QueryFunction;
 use kmipkit::transport::tls::TlsVersion;
 
-use crate::harness::{Area, Checked, Reach, Session};
+use crate::harness::{Area, Checked, Reach, Session, ensure};
 use crate::options::option;
 
 const AREA: Area = Area::Connection;
@@ -40,6 +40,33 @@ pub fn run(s: &mut Session) {
             query(s)
         },
     );
+    if openssl::version::number() >= 0x3050_0000 {
+        s.check(
+            AREA,
+            "TLS 1.3 with X25519MLKEM768",
+            "the hybrid post-quantum group alone",
+            "Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only",
+            |s| {
+                s.reach(Reach {
+                    minimum_tls: Some(TlsVersion::Tls13),
+                    groups: Some("X25519MLKEM768".into()),
+                    ..Reach::default()
+                });
+                query(s)?;
+                let group = s.client()?.tls_details().and_then(|details| details.group);
+                ensure(group.as_deref() == Some("X25519MLKEM768"), || {
+                    format!("the connection agreed on {group:?}")
+                })
+            },
+        );
+    } else {
+        static SAID_PQ: AtomicBool = AtomicBool::new(false);
+        if option("only").is_none_or(|only| "TLS 1.3 with X25519MLKEM768".contains(&only))
+            && !SAID_PQ.swap(true, Ordering::Relaxed)
+        {
+            println!("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5");
+        }
+    }
     match ipv6_address() {
         Some(address) => s.check(
             AREA,

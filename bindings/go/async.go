@@ -35,19 +35,19 @@ type AsyncPool struct {
 	operations
 	mu      sync.RWMutex
 	pool    *C.kmip_async_pool
-	trace   cgo.Handle
+	handles optionHandles
 	version Version
 	cleanup runtime.Cleanup
 }
 
 type asyncHeld struct {
-	pool  *C.kmip_async_pool
-	trace cgo.Handle
+	pool    *C.kmip_async_pool
+	handles optionHandles
 }
 
 func (h asyncHeld) free() {
 	C.kmip_async_pool_free(h.pool)
-	deleteHandle(h.trace)
+	h.handles.delete()
 }
 
 // NewAsyncPool is an asynchronous pool of at most size connections, with
@@ -56,21 +56,21 @@ func (h asyncHeld) free() {
 func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 	a := newArena()
 	defer a.free()
-	c, trace := a.options(options)
+	c, handles := a.options(options)
 	cSize := a.count("the size of the pool", size)
 	if a.err != nil {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, a.err
 	}
 	var pool *C.kmip_async_pool
 	var failure *C.kmip_error
 	if status := C.kmip_async_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
-		deleteHandle(trace)
+		handles.delete()
 		return nil, newError(status, failure)
 	}
-	p := &AsyncPool{pool: pool, trace: trace, version: Version(C.kmip_async_pool_version(pool))}
+	p := &AsyncPool{pool: pool, handles: handles, version: Version(C.kmip_async_pool_version(pool))}
 	p.operations.send = p.SendWith
-	p.cleanup = runtime.AddCleanup(p, asyncHeld.free, asyncHeld{pool, trace})
+	p.cleanup = runtime.AddCleanup(p, asyncHeld.free, asyncHeld{pool, handles})
 	return p, nil
 }
 
@@ -84,7 +84,7 @@ func (p *AsyncPool) Close() error {
 		return nil
 	}
 	p.cleanup.Stop()
-	asyncHeld{p.pool, p.trace}.free()
+	asyncHeld{p.pool, p.handles}.free()
 	p.pool = nil
 	return nil
 }

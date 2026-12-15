@@ -301,7 +301,7 @@ version negotiation, and fluent calls such as
 - Everything the client decides (timeouts, retries, sizes, versions) is a
   setting of the builder with a default ([configuration.md](configuration.md),
   [decision 0017](decisions/0017-client-decisions-are-settings.md)).
-- Every error has one of thirteen kinds with a fixed number (`client/kind.rs`),
+- Every error has one of fourteen kinds with a fixed number (`client/kind.rs`),
   an origin (the server or the library) that the kind decides and, when the
   library can tell, a hint; `client/trace.rs` tells a program
   about every exchange without its secrets ([diagnostics.md](diagnostics.md),
@@ -354,7 +354,7 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `operation-pages` (a page for each operation in each language: [testing.md](testing.md#a-page-for-each-operation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `operation-pages` (a page for each operation in each language: [testing.md](testing.md#a-page-for-each-operation)), `measured` (what the pages of the servers say each product makes, as a table of `kmipkit-agility`), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
 | `profiles/` | The built-in server profiles, one YAML file per product, from which `codegen` writes their Rust ([profiles.md](profiles.md)). |
@@ -384,6 +384,6 @@ client.encrypt(&key, data).send()
     5.30.0, see [interop.md](interop.md); `verifications/` verifies any
     other server)*
 11. The C ABI, generated from the Rust source. *(done)*
-12. The Java, Python and Go bindings on the C ABI, each with its examples
+12. The Java, C#, Python and Go bindings on the C ABI, each with its examples
     and its verification of a server. *(done)*
 13. The profile probe, in every language. *(done)*

@@ -1,16 +1,19 @@
-"""The connection itself: the versions of TLS the server accepts, and
-whether it can be reached at an IPv6 address. The KMIP Profiles require TLS
-1.2 or later; the library offers nothing older.
+"""The connection itself: the versions of TLS the server accepts, the hybrid
+post-quantum key exchange, and whether the server can be reached at an IPv6
+address. The KMIP Profiles require TLS 1.2 or later; the library offers
+nothing older.
 
 The counterpart of verifications/c/checks_connection.c and
 verifications/rust/src/checks/connection.rs."""
 
 from __future__ import annotations
 
+import ctypes
 import ipaddress
 import socket
 from typing import Any
 
+from kmipkit import _library
 from kmipkit.constants import QueryFunction, TlsVersion
 from kmipkit.operations import QueryRequest
 
@@ -19,6 +22,7 @@ from ..harness import Reach, Session
 from ..options import option
 
 _said = False  # whether the line that the IPv6 check is not tried was printed
+_said_pq = False  # the same, for the check of X25519MLKEM768
 
 
 def _query(s: Session) -> bool:
@@ -57,6 +61,34 @@ def _tls_1_3(s: Session, argument: Any) -> bool:
     return _query(s)
 
 
+def openssl_number() -> int | None:
+    """OpenSSL_version_num() of the OpenSSL the KMIPKit library uses (0x30500000
+    is 3.5.0); None where it cannot be asked."""
+    # The library is loaded with the OpenSSL it was linked with, and a
+    # function looked up in it is looked up in what it depends on too
+    # (dlsym; not so on Windows).
+    function = getattr(_library.lib(), "OpenSSL_version_num", None)
+    if function is None:
+        return None
+    function.restype = ctypes.c_ulong
+    function.argtypes = []
+    return int(function())
+
+
+def _tls_1_3_x25519mlkem768(s: Session, argument: Any) -> bool:
+    s.reach(Reach(minimum_tls=TlsVersion.TLS_1_3, groups="X25519MLKEM768"))
+    if not _query(s):
+        return False
+    client = s.client()
+    if client is None:
+        return False
+    details = client.tls_details
+    group = details.group if details is not None else None
+    # As the Rust verifier prints an Option: Some("x25519") or None.
+    agreed = "None" if group is None else f'Some("{group}")'
+    return s.ensure(group == "X25519MLKEM768", f"the connection agreed on {agreed}")
+
+
 def _ipv6(s: Session, address: str) -> bool:
     s.reach(Reach(address=address))
     s.note(f"address: {address}")
@@ -64,7 +96,7 @@ def _ipv6(s: Session, address: str) -> bool:
 
 
 def run(s: Session) -> None:
-    global _said
+    global _said, _said_pq
     area = Area.CONNECTION
     s.check(
         area,
@@ -80,6 +112,23 @@ def run(s: Session) -> None:
         "Query (Server Information), accepting TLS 1.3 only",
         _tls_1_3,
     )
+    # Where the version cannot be asked the check is tried: an OpenSSL
+    # without the group fails it when connecting.
+    number = openssl_number()
+    if number is None or number >= 0x30500000:
+        s.check(
+            area,
+            "TLS 1.3 with X25519MLKEM768",
+            "the hybrid post-quantum group alone",
+            "Query (Server Information), offering TLS 1.3 and the key exchange group "
+            "X25519MLKEM768 only",
+            _tls_1_3_x25519mlkem768,
+        )
+    else:
+        only = option("only")
+        if (only is None or only in "TLS 1.3 with X25519MLKEM768") and not _said_pq:
+            _said_pq = True
+            print("TLS 1.3 with X25519MLKEM768: not tried: this OpenSSL is older than 3.5")
     address = ipv6_address()
     if address is None:
         only = option("only")

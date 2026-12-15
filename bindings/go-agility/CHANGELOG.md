@@ -1,0 +1,55 @@
+# Changelog: `kmipkit-agility` for Go
+
+All notable changes to the Go module of crypto-agility,
+`github.com/garaguv/KMIPKit/bindings/go-agility`, are written here.
+The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+the version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+by compatibility. While the version is 0.x, a MINOR version may break.
+
+A change to the module adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+### Added
+
+- Migration, re-encryption and two signatures (decision 0040):
+  `Guard.Migrate`, `Guard.Reencrypt`, `Guard.SignDual` and
+  `Guard.VerifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`
+  (`EncryptedOf`), `SignWith`, `KeySignature`, `SignatureCheck`,
+  `SignatureState` and `MigratingSuffix`; the statuses `StatusUnfinished`,
+  `StatusPlaintextNeeded`, `StatusWrongData` and `StatusNotVerified`, with
+  `Error.Unfinished` and `Error.Checks`; and the problems
+  `ProblemNotAsRecipe`, `ProblemNotLinked` and `ProblemOtherNames`. Nil data
+  is signed as empty; in an `Encrypted` it is an error. The example
+  `policy_migrate`.
+- Keys by name, their rotation and the inventory: `Guard.Key`,
+  `Guard.Rotate`, `Guard.RotateIfDue` and `Guard.Inventory`, with their
+  options (`RotateOptions`, `InventoryOptions`), their answers (`Rotated`,
+  `RotatedKey`, `RotationProblem`, `RotationProblemKind`, `Inventory`,
+  `InventoryKey`, `MadeUnder`, `MarkedPolicy`, `Rules`, `RulesToday`) and
+  the statuses `StatusNotFound`, `StatusSeveral`, `StatusNotAsRecipe`,
+  `StatusNotKnown` and `StatusExpired`. The example `policy_rotate`.
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published: `Policy.Check`, `Store.CheckWith`, `CentralServer.Check` and
+  `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,
+  `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `CheckState`,
+  `KMSCheck`). The example `policy_check`.
+- The module, on the C library `kmipkit_agility_c`: policies (`Policy`),
+  signing and trusted keys, the guard (`Guard`: the request hook of a
+  client, keys by recipe, findings, the mark), the store (`Store`,
+  `Source`, `Connection`, `Change`), the central server (`CentralServer`)
+  and its commands (`Validate`, `Deprecate`, `Restore`). The examples
+  `policy`, `store` and `central`.
+- `LoadProfileFile` and `LoadProfileText`: a server profile loaded into the
+  agility library, for `Connection`. `FindingNotMarked`: an object sent
+  unmarked because the program wrote the attribute the mark goes in.
+  `StatusInvalidRequest` (5) and `StatusInternal` (101).
+- Refused before C is called, with `StatusInvalidArgument`: a text with a
+  zero byte, a nil argument, a negative cap of `CentralOptions`, a
+  `Connection` without `CertificateFile` and `KeyFile` (mutual TLS).
+- A verdict, or a kind of key request, this package does not know is a
+  refusal (`StatusInternal` for the key request), never sent as written.
+  The message filled in is wiped once read. `Guard.Policies` takes the
+  policies in force at once (`kmip_agility_guard_policies`). A finding or
+  change is read only as far as the library's structure goes (`size`).
+  A listener may use its own guard or store.

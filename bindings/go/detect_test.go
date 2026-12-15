@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // A profile loaded is the library's until the program ends, and every

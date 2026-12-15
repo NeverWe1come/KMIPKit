@@ -5,7 +5,7 @@ management servers (KMS, HSM front ends) speak. A C or C++ program uses it
 to have a server create, store, hand out and use keys, certificates and
 secrets, without knowing how the protocol is written. It is the Rust library
 of this repository behind a C header, and the door every other language
-takes: the Java, Python and Go bindings are built on it.
+takes: the Java, C#, Python and Go bindings are built on it.
 
 ```c
 kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* a request starts from its macro, */
@@ -30,13 +30,13 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **State** | Version 0.4.0, the fourth release, ABI 1 (`KMIP_ABI_VERSION`). Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows on GitHub; no system package or C package manager has it. Each release has its section of the [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against three real servers so far ([what was tested](interop.md)). |
 | **License** | Apache-2.0. |
 
-Using it from Rust, Java, Python or Go: [rust.md](rust.md),
-[java.md](java.md), [python.md](python.md), [go.md](go.md).
+Using it from Rust, Java, C#, Python or Go: [rust.md](rust.md),
+[java.md](java.md), [csharp.md](csharp.md), [python.md](python.md), [go.md](go.md).
 
 ## Installation
 
 The GitHub release of the C library,
-[`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0),
+[`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 has a prebuilt archive per platform: `kmipkit_c-0.4.0-<platform>.tar.gz`
 for `linux-x86_64`, `linux-aarch64`, `macos-arm64` and `macos-x86_64`,
 and `kmipkit_c-0.4.0-windows-x86_64.zip`. Each holds the three headers,
@@ -46,8 +46,8 @@ on](releases.md#what-a-release-contains)). No Rust is needed. On Linux
 x86-64:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 KMIPKIT=$PWD/kmipkit_c-0.4.0-linux-x86_64
@@ -76,7 +76,7 @@ released yet, or a library that links the system's OpenSSL on macOS): on
 Linux and macOS, with Rust, OpenSSL's headers and a C compiler installed,
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
@@ -414,6 +414,10 @@ of it is needed to start.
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
 | Measure what a server needs beyond the standard, and write its profile | [The probe](c/probe.md) | [`probe.c`](../crates/kmipkit-ffi/examples/probe.c), [`kmipkit_probe.c`](../crates/kmipkit-ffi/examples/kmipkit_probe.c) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; ask the server which profile it needs; load a profile from a file; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility), [loading a profile, detecting the server's](c/options.md#loading-a-profile-and-detecting-the-servers); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](c/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.c`](../crates/kmipkit-ffi/examples/reencrypt.c) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](c/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.c`](../crates/kmipkit-ffi/examples/connect.c) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](c/request-hook.md) | [`request_hook.c`](../crates/kmipkit-ffi/examples/request_hook.c) |
+| Keep the cryptography in a policy file: make keys by recipe, refuse what the policy forbids; keep the policies in a folder, a KMIP server or a central server, up to date while the program runs; run the central server; ask whether a KMS can make the keys of a policy; find a key by its name, rotate it, and list the keys against the policy; move a key and its data to another algorithm; sign with two keys | [Crypto-agility](c/agility.md) | [`policy.c`](../crates/kmipkit-agility-ffi/examples/policy.c), [`store.c`](../crates/kmipkit-agility-ffi/examples/store.c), [`central.c`](../crates/kmipkit-agility-ffi/examples/central.c), [`policy_check.c`](../crates/kmipkit-agility-ffi/examples/policy_check.c), [`policy_rotate.c`](../crates/kmipkit-agility-ffi/examples/policy_rotate.c), [`policy_migrate.c`](../crates/kmipkit-agility-ffi/examples/policy_migrate.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
 

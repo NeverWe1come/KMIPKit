@@ -87,6 +87,7 @@ class Batch(BatchOperations):
         exchange_timeout_ms: int = 0,
     ) -> None:
         self.requests: list[Request[Any]] = []
+        self.ephemeral_requests: set[int] = set()
         self.error_continuation = error_continuation
         self.asynchronous = asynchronous
         self.tag_names = tag_names
@@ -115,6 +116,24 @@ class Batch(BatchOperations):
             raise TypeError(f"expected a request, not {type(request).__name__}")
         self.requests.append(request)
         return Receipt(len(self.requests) - 1, request)
+
+    def ephemeral(self, receipt: Receipt[Any]) -> None:
+        """Asks the server not to return the *Data* output of the request
+        `receipt` was given for (*Ephemeral*): what it makes stays on the
+        server, for a later request of the batch to name
+        (`DataSource.output_of(Data.DECRYPT)`). So a key can be changed under encrypted
+        data without the plaintext reaching the program: *Decrypt* with the
+        old key, ephemeral, then *Encrypt* with the new one of the output of
+        that *Decrypt*. Its response then has `data` None.
+
+        KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the
+        *Ephemeral* enumeration *Data*. Raises `ValueError` if `receipt` is
+        not of a request of this batch."""
+        if not 0 <= receipt.index < len(self.requests) or (
+            self.requests[receipt.index] is not receipt.request
+        ):
+            raise ValueError("the receipt is not of a request of this batch")
+        self.ephemeral_requests.add(receipt.index)
 
     def __len__(self) -> int:
         return len(self.requests)
@@ -178,7 +197,7 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         )
         error = c_void_p()
         check(c.kmip_batch_set_call(handle, byref(call), byref(error)), error)
-    for request in batch.requests:
+    for index, request in enumerate(batch.requests):
         keep = _convert.Keep()
         c_request = _convert.request_to_c(request, keep)
         receipt = c_size_t()
@@ -190,6 +209,9 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         finally:
             keep.wipe()
         check(status, error)
+        if index in batch.ephemeral_requests:
+            error = c_void_p()
+            check(c.kmip_batch_set_ephemeral(handle, receipt.value, byref(error)), error)
         receipts.append((receipt.value, request))
     return receipts
 

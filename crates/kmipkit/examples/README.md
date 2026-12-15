@@ -8,7 +8,7 @@ any knowledge of the protocol. The guide that explains them is
 | Example | What it shows |
 |---|---|
 | [`quickstart.rs`](quickstart.rs) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the `src/main.rs` of a new project. |
-| [`connect.rs`](connect.rs) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
+| [`connect.rs`](connect.rs) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first against a real server.** |
 | [`key_lifecycle.rs`](key_lifecycle.rs) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`encrypt.rs`](encrypt.rs) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.rs`](sign.rs) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -17,8 +17,10 @@ any knowledge of the protocol. The guide that explains them is
 | [`pool.rs`](pool.rs) | Share a pool of connections between threads; retries. |
 | [`async_pool.rs`](async_pool.rs) | The asynchronous client (tokio): tasks that share a pool of connections. Run it with `--features tokio`. |
 | [`batch.rs`](batch.rs) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
+| [`reencrypt.rs`](reencrypt.rs) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`profiles.rs`](profiles.rs) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`). |
+| [`request_hook.rs`](request_hook.rs) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group ([the guide](../../../docs/rust/request-hook.md)). |
 | [`listener.rs`](listener.rs) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
 ## Running them
@@ -60,8 +62,8 @@ The server the tests of this repository use answers *Create*, *Register*,
 four attribute operations, *Encrypt* and *Decrypt* (a XOR with the key),
 *Discover Versions* and *Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)). That is enough for
-`quickstart`, `connect`, `batch`, `profiles`, `pool`, `async_pool` and
-`diagnostics`. The others are written for a real server and stop
+`quickstart`, `connect`, `batch`, `profiles`, `pool`, `async_pool`,
+`diagnostics`, `request_hook` and `reencrypt`. The others are written for a real server and stop
 against this one: `sign` and `certificate` at
 *Create Key Pair*, `key_lifecycle` at the *Short Unique Identifier* it
 sends as a Text String on purpose, `encrypt` because it returns no IV,

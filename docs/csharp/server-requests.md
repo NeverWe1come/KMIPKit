@@ -89,7 +89,8 @@ connection or restores roles. `listener.Accept()` waits up to `AcceptTimeout`
 `ErrorKind.Timeout` — the listener remains usable, so simply call `Accept()`
 again. An untrusted peer throws `ErrorKind.Tls`, and disposing the listener from
 another thread causes `Accept()` to throw `ErrorKind.ListenerClosed`
-([stopping](#stopping)).
+([stopping](#stopping)). A peer that connected has `ListenerOptions.Timeout`, or
+`HandshakeTimeout` if it is set, for its whole TLS handshake.
 
 ### What a handler's function does
 
@@ -112,6 +113,11 @@ managed copies valid even after the callback returns. An object delivered by
 *Put* contains key material in .NET memory ([secrets](safety.md#secrets)); extract
 key bytes with `Kmip.ObjectKeyBytes(put.Object!, version)` or
 `put.Object!.Find(Tag.KeyMaterial)`.
+
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the whole
+message is refused with *Unknown Message Extension*, as KMIP asks, and nothing
+of it is performed.
 
 `OnMessage` (`Action<KmipVersion>`) fires when each server message arrives,
 before its items are dispatched, so your `OnPut` callback knows the message's

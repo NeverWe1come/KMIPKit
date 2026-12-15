@@ -7,7 +7,7 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 | Example | What it shows |
 |---|---|
 | [`Quickstart.cs`](Quickstart.cs) | First request: connect, create a key, read it back, destroy it. |
-| [`Connect.cs`](Connect.cs) | Mutual TLS connection; query supported KMIP versions, operations, and object types. |
+| [`Connect.cs`](Connect.cs) | Mutual TLS connection; query supported KMIP versions, operations, and object types; print the TLS version, cipher suite and key exchange group agreed on. |
 | [`KeyLifecycle.cs`](KeyLifecycle.cs) | Create, locate by name, activate, rotate (Re-key), and retire with `client.Retire`. |
 | [`Encrypt.cs`](Encrypt.cs) | Server-side AES-GCM encryption and decryption with AAD. |
 | [`Sign.cs`](Sign.cs) | Create an RSA key pair, sign with RSASSA-PSS on the server, and verify. |
@@ -16,9 +16,11 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 | [`PoolExample.cs`](PoolExample.cs) | Share a synchronous `Pool` across threads with retries. |
 | [`AsyncPoolExample.cs`](AsyncPoolExample.cs) | Non-blocking `AsyncPool` with concurrent `Task<T>` requests. |
 | [`BatchExample.cs`](BatchExample.cs) | Multiple operations in one message with `Id.Placeholder()` and error continuation. |
+| [`ReencryptExample.cs`](ReencryptExample.cs) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`Profiles.cs`](Profiles.cs) | Standard KMIP vs a server profile (`Cosmian KMS 5.30.0`), profile detection, and per-call overrides. |
 | [`Diagnostics.cs`](Diagnostics.cs) | Tracing, `ValidateRequest`, `PreviewRequest`, server vs library exceptions, hints, details, and native logs. |
 | [`ProbeExample.cs`](ProbeExample.cs) | Measure a server with `Probe.Run` and clean up automatically on cancellation or exit. |
+| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program makes: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
 | [`ListenerExample.cs`](ListenerExample.cs) | Listen for inbound server-to-client connections (*Put*, *Notify*, *Query*). |
 
 ## Running them

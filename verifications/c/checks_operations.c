@@ -2693,8 +2693,7 @@ static bool delegated_login(session *s, const void *argument)
     return GO(s, "Delegated Login", kmip_delegated_login, &request, &answer);
 }
 
-/* Set Constraints; NULL clears them. */
-static bool set_constraints(session *s, const char *step, const kmip_item *constraints)
+bool set_constraints(session *s, const char *step, const kmip_item *constraints)
 {
     kmip_set_constraints_request request = KMIP_SET_CONSTRAINTS_REQUEST_INIT;
     request.constraints = constraints;

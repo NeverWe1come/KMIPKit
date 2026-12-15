@@ -90,6 +90,20 @@ public sealed class Session : IDisposable
         }
     }
 
+    /// <summary>
+    /// The error of a request a check sent on the client itself, to read the
+    /// server's refusal: as the other requests, a failure of the transport
+    /// makes the next request open another connection.
+    /// </summary>
+    public KmipException Keep(KmipException e)
+    {
+        if (Outcome.IsTransportFailure(e.Kind))
+        {
+            DropClient();
+        }
+        return e;
+    }
+
     /// <summary>Forgets the connection, so that the next request opens a clean one.</summary>
     public void Reconnect() => DropClient();
 
@@ -165,19 +179,12 @@ public sealed class Session : IDisposable
         }
     }
 
-    private Fail Settle(string step, KmipException e)
-    {
-        if (Outcome.IsTransportFailure(e.Kind))
-        {
-            DropClient();
-        }
-        return FailFrom(step, e);
-    }
+    private Fail Settle(string step, KmipException e) => FailFrom(step, Keep(e));
 
     /// <summary>
     /// What a failed call means, for the checks that talk to the client
-    /// themselves (batches). It does not drop the connection: call
-    /// <see cref="Reconnect"/> if <c>e.IsConnectionFailure</c>.
+    /// themselves (batches). It does not drop the connection:
+    /// <see cref="Keep"/> does, after a failure of the transport.
     /// </summary>
     public static Fail FailFrom(string step, KmipException e) => new(Outcome.Of(step, e));
 

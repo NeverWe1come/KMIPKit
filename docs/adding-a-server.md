@@ -87,7 +87,7 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
 Give `--transports` those the probe found. It takes a few minutes for each
 version and transport.
 
-**To contribute the server, run the five languages.** One command builds
+**To contribute the server, run the six languages.** One command builds
 them all (so that none is left from before a change), runs them one after
 another and says whether they agree:
 
@@ -100,7 +100,7 @@ cargo xtask verify --host kms.example.com \
 ```
 
 It needs the tools of each language
-([what each one needs](../verifications/README.md#the-five-at-once)); with
+([what each one needs](../verifications/README.md#the-six-at-once)); with
 `--languages rust,c` it runs only those. The reports are in `reports/rust/`,
 `reports/c/`..., and `reports/comparison.md` says in which checks they
 differ. **They must not differ**: run the row again by itself
@@ -149,6 +149,7 @@ as its default ([profiles.md](profiles.md#adding-a-profile)).
 | The profile | `profiles/<product>/`, and `cargo xtask codegen` builds it in ([how](profiles.md#adding-a-profile)) |
 | The page of the server: the run, what it says about the library, its profile, between two marks the tables of the report, then the analysis, then two marks for the list of every check | `docs/interop/<product>-<version>.md`, like [that of Cosmian KMS](interop/cosmian-kms-5.30.0.md), and its entry in the menu (`docs/website/SUMMARY.md`) |
 | The tables and the checks, from the report of the Rust program | `cargo xtask server-pages --report <product>-<version>-results.md`. Then `cargo xtask server-pages --check` fails on any row with a wrong result, a library error or a transport error that the analysis does not explain |
+| What the product makes and refuses, for the check of a policy ([crypto-agility](agility.md#can-the-kms-do-it)) | `cargo xtask measured`, from sections 8 and 9 of the page. A row it does not know is added to its map, in `crates/xtask/src/measured.rs` |
 | The analysis: each difference a heading `### X1. Title`, and under it `*Whose:* the server. *Rows:* 1 Locate; 16 Comment.`: whose it is (the server, KMIPKit, the verification, neither, the server's design) and the rows of the tables it explains, which get a comment that links to it. Then what KMIP says with its section, and how to see it again | The same page |
 | The server, in the record | [interop.md](interop.md#servers-tested) and the table of [the tested KMS servers](interop/README.md) |
 | The new page, on the website | `docs/website/SUMMARY.md`, and the page in `book.toml` ([why](website/README.md)) |

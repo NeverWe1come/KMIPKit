@@ -89,9 +89,9 @@ So:
   exception's or error's own in each binding.
 - The library's copy is **erased** with the error, as a `Secret` is.
 - What a binding copies into its language is the program's, like any
-  other secret it reads: Java and Go offer to erase their copy
-  (`UnreadAnswer.erase()`, `UnreadAnswer.Wipe()`), and a `String` or `str`
-  made from it (Java, Python, Go) cannot be erased; Python's `bytes`
+  other secret it reads: Java, C# and Go offer to erase their
+  copy (`UnreadAnswer.erase()`, `Erase()`, `Wipe()`), and a `String` or `str`
+  made from it (Java, C#, Python, Go) cannot be erased; Python's `bytes`
   cannot either. Each language's safety page says what it has.
 - It is **capped**: the limit the program gives, and never more than
   1 MiB.

@@ -1,11 +1,11 @@
 name: Release
 
-# The tags and GitHub releases of the six packages: the Rust crate, the C
-# library, Java, Python, Go and the profile probe, each with its own version
+# The tags and GitHub releases of the seven packages: the Rust crate, the C
+# library, Java, C#, Python, Go and the profile probe, each with its own version
 # (docs/releases.md; decisions 0021 and 0033).
 #
 # By itself: when a workflow it waits for finishes on a push to main, to a
-# release/ or to a hotfix/ branch, and all of them (CI, Java, Python, Go,
+# release/ or to a hotfix/ branch, and all of them (CI, Java, C#, Python, Go,
 # Dependencies) have succeeded on that commit, each package whose version
 # has no tag yet, and which has been released before, is built, tagged and
 # released. From main, and from a release/ branch of any other name than
@@ -1342,7 +1342,7 @@ jobs:
     permissions: {}
     env:
       VERSION: ${{ fromJSON(needs.plan.outputs.versions).go }}
-      MODULE: github.com/NeverWe1come/KMIPKit/bindings/go
+      MODULE: github.com/garaguv/KMIPKit/bindings/go
     steps:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

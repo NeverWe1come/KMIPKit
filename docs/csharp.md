@@ -61,7 +61,7 @@ release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `runtimes/<rid>/native/` next to the application:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 export KMIPKIT_LIBRARY=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so
 dotnet run
@@ -74,7 +74,7 @@ carry OpenSSL inside.
 Rust, OpenSSL 3 with its headers, and the .NET 8 SDK installed,
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release --all-features
 dotnet build bindings/csharp/src/KmipKit/KmipKit.csproj -c Release
@@ -335,6 +335,9 @@ is needed to start.
 | To | Read | Program |
 |---|---|---|
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](csharp/batches.md) | [`BatchExample.cs`](../bindings/csharp/examples/BatchExample.cs) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](csharp/batches.md#keeping-an-output-on-the-server-ephemeral) | [`ReencryptExample.cs`](../bindings/csharp/examples/ReencryptExample.cs) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](csharp/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`Connect.cs`](../bindings/csharp/examples/Connect.cs) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](csharp/request-hook.md) | [`RequestHookExample.cs`](../bindings/csharp/examples/RequestHookExample.cs) |
 | Use the server from several threads | [Threads, pools and tasks](csharp/concurrency.md) | [`PoolExample.cs`](../bindings/csharp/examples/PoolExample.cs) |
 | Send requests without blocking a thread: `Task<T>` and `async`/`await` | [Threads, pools and tasks](csharp/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.cs`](../bindings/csharp/examples/AsyncPoolExample.cs) |
 | Measure what a server needs beyond the standard, and write its profile: `Probe.Run` and `Probe.Command` | [The probe](csharp/probe.md) | [`ProbeExample.cs`](../bindings/csharp/examples/ProbeExample.cs) |

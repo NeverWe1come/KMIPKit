@@ -89,6 +89,7 @@ get after destroy: refused (KMIP server: Get refused (Item Not Found): "no objec
 | Build, send and read a batch | [Several requests in one message](#several-requests-in-one-message) |
 | Know what a failed request does to the others | [Each request has its own outcome](#each-request-has-its-own-outcome) |
 | Use what one request made in the next | [Chaining requests in a batch](#chaining-requests-in-a-batch) |
+| Keep that output on the server: change the key under data without seeing it | [Keeping an output on the server](#keeping-an-output-on-the-server-ephemeral) |
 | Let the server answer later | [Asynchronous operations](#asynchronous-operations) |
 
 ## Several requests in one message
@@ -113,7 +114,7 @@ print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
 
 <!-- python-output: guide#batch-placeholder -->
 ```text
-fake-30 fake-30
+fake-31 fake-31
 2 results; 264 bytes of TTLV
 ```
 
@@ -122,6 +123,7 @@ fake-30 fake-30
 | `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, checked when it is sent: a number that is not of 32 bits is a `ValueError`, `True` a `TypeError`. `batch.requests` is the list. |
 | `Batch(mask_names=MaskNames.NUMBER, ...)` | The settings of the message of the batch, before those of the connection and its profile: the twelve of a [`Call`](settings.md#call) (`tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check`), keyword arguments and attributes, 0 to leave it to the connection ([profiles.md](../profiles.md)). A batch has no `extensions` of its own: give them to the requests. |
 | `batch.add(request)` and the methods of the operations | Add one request; give its `Receipt`, which knows its index and its type. |
+| `batch.ephemeral(receipt)` | Ask the server to keep the *Data* output of that request instead of returning it ([below](#keeping-an-output-on-the-server-ephemeral)). |
 | `len(batch)` | How many requests it has. |
 | `client.send_batch(batch)`, `await async_pool.send_batch(batch)` | Send it; a request the library cannot write is an error of `send_batch`, before anything is sent. The batch can be sent again. |
 | `results.get(receipt)` | That request's response, typed (`Receipt[CreateResponse]` gives a `CreateResponse`), or raises the error it had. |
@@ -180,6 +182,61 @@ A `DataSource` is not bytes: outside a batch it is refused before it is
 sent. Not every server implements these references; the
 [verification battery](../../verifications/python/README.md) says which
 does.
+
+### Keeping an output on the server (Ephemeral)
+
+Program: [`reencrypt.py`](../../bindings/python/examples/reencrypt.py).
+
+<!-- python-output: reencrypt -->
+```text
+the plaintext came back: false
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+Each request of a batch answers with its output, so in `encrypt_twice`
+above the first ciphertext comes back too. A request can ask the server to
+keep its *Data* instead (*Ephemeral*), and a later request names it with
+`DataSource.output_of`. So data moves to a new key, or to a new algorithm,
+without the plaintext ever reaching the program:
+
+<!-- python-example: bindings/python/examples/reencrypt.py#batch -->
+```python
+batch = Batch()
+decrypted = batch.decrypt(
+    old,
+    stored.data,
+    iv_counter_nonce=stored.iv_counter_nonce,
+    authenticated_encryption_tag=stored.authenticated_encryption_tag,
+)
+encrypted = batch.encrypt(new, DataSource.output_of(Data.DECRYPT))
+# The plaintext stays on the server: the answer to the decrypt has no
+# data.
+batch.ephemeral(decrypted)
+results = client.send_batch(batch)
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
+
+- **`batch.ephemeral(receipt)`** marks a request already added; a receipt
+  of another batch is a `ValueError`. KMIP 2.0 and 2.1 write it as the
+  Boolean true, KMIP 3.0 as the *Ephemeral* enumeration *Data*; both mean
+  "the Data output of the operation is not returned". The response of that
+  request has `data` None. `batch.ephemeral_requests` is the set of the
+  indexes marked.
+- **Whether a server does it** is its own matter: one that ignores
+  *Ephemeral* returns the plaintext anyway, one that does not keep outputs
+  may refuse the *Encrypt*, and one may encrypt something else, as Cosmian
+  KMS 5.30.0 does
+  ([D27](../interop/cosmian-kms-5.30.0.md#d27-data-naming-an-earlier-output-is-encrypted-as-bytes)).
+  Try it once against each server with a test key before relying on it. The
+  [verification of a server](../interop.md) measures all three, in its table
+  *Crypto-agility*.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*,
+  *Encapsulate*, *Decapsulate*) cannot be read without it: their result is
+  an error. Use it with those whose output another request takes.
 
 ## Asynchronous operations
 

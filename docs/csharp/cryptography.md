@@ -157,6 +157,7 @@ The maximum single message size defaults to 16 MiB
 ## Chaining operations in a batch
 
 In a [batch](batches.md), a cryptographic request can consume the output of an
-earlier operation without transferring intermediate bytes back to the client:
-pass `OperationData.OutputOf(Data.Encrypt)` or `OperationData.Index(n)` instead
-of raw bytes.
+earlier operation without the program sending it again: pass
+`OperationData.OutputOf(Data.Encrypt)` or `OperationData.Index(n)` instead of raw
+bytes. Each request still answers with its output, unless it is marked ephemeral
+([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).

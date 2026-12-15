@@ -15,8 +15,8 @@ Four rules hold for every structure on this page:
   `keep_unread_answer`, a number of bytes, where a negative number keeps
   nothing ([below](#keeping-an-answer-that-cannot-be-read)).
 - The library copies what it needs during the call
-  ([memory](memory.md#what-you-give)). The exception is `trace` and
-  `trace_user`.
+  ([memory](memory.md#what-you-give)). The exceptions are `trace` and
+  `trace_user`, and `request_hook` and `request_hook_user`.
 
 The library reads no file of its own, and no environment variable but
 `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, which turn
@@ -142,6 +142,7 @@ What is sent again and what is not:
 | `minimum_tls_version` | `KMIP_TLS_1_2` | `TlsConfig::minimum_version`. The other is `KMIP_TLS_1_3`. |
 | `maximum_tls_version` | the newest | `TlsConfig::maximum_version` |
 | `cipher_list`, `cipher_suites` | OpenSSL's | `TlsConfig::cipher_list`, `cipher_suites` |
+| `groups` | OpenSSL's | `TlsConfig::groups` |
 
 ### Server compatibility
 
@@ -355,6 +356,8 @@ if (kmip_profile_detect(client, &detected, &error) == KMIP_STATUS_OK) {
 |---|---|---|
 | `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#tracing-every-exchange)). Also `kmip_client_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
+| `request_hook` | Null: nothing | A `kmip_request_hook` asked about every request before it leaves: send it, refuse it (`KMIP_STATUS_REFUSED`) or send it with fields added ([checking requests](request-hook.md)). Also `kmip_client_set_request_hook`. |
+| `request_hook_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
 | `keep_unread_answer` | 0: nothing is kept | The start of an answer that cannot be read, kept in the error for `kmip_error_unread_answer` ([above](#keeping-an-answer-that-cannot-be-read)). Never in a trace. |
 
 ### A product: `kmip_vendor`
@@ -426,6 +429,7 @@ Given to `kmip_listener_bind`
 | `https`, `https_path` | `false`; `/kmip` |
 | `timeout_ms` | 30 seconds |
 | `accept_timeout_ms` | 0: `kmip_listener_accept` waits 5 minutes, then returns `KMIP_STATUS_TIMEOUT` (accept again); negative: for as long as it takes. `kmip_listener_close` interrupts it either way |
+| `handshake_timeout_ms` | 0: the whole TLS handshake with a server may take `timeout_ms`; negative: no bound beyond `timeout_ms` for each read and write |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels; the depth is at most 128 |
 | `naming` | null: the forms of the standard, KMIP's names only. A `kmip_naming`: how the answers are written, how the requests are read |
 

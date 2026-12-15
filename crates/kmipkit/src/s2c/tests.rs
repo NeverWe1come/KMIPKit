@@ -51,7 +51,13 @@ fn put(id: &str) -> PutRequest {
     }
 }
 
-fn message(version: Version, items: Vec<RequestBatchItem>) -> Vec<u8> {
+fn message(version: Version, mut items: Vec<RequestBatchItem>) -> Vec<u8> {
+    // Two requests of a message need a number each, which 3.0 took away.
+    if items.len() > 1 && version < Version::V3_0 {
+        for (number, item) in (1u8..).zip(&mut items) {
+            item.unique_batch_item_id.get_or_insert(vec![number]);
+        }
+    }
     let message = RequestMessage::new(version, items);
     ttlv::encode(&message.encode().unwrap()).unwrap()
 }
@@ -380,4 +386,123 @@ fn requests_are_read_within_the_limits_of_the_connection() {
         role: EndpointRole::Server,
     };
     assert!(invalid(&reply));
+}
+
+/// `request` with one extension of the vendor `vendor`.
+fn extended(mut request: RequestBatchItem, vendor: &str, critical: bool) -> RequestBatchItem {
+    request.message_extensions.push(MessageExtension {
+        vendor_identification: vendor.into(),
+        criticality_indicator: critical,
+        vendor_extension: Vec::new(),
+    });
+    request
+}
+
+fn items(reply: &Reply) -> Vec<ResponseBatchItem> {
+    ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap())
+        .unwrap()
+        .batch_items
+}
+
+#[test]
+fn a_critical_extension_not_understood_rejects_the_whole_message() {
+    for version in Version::ALL {
+        let mut handler = Recorder::default();
+        // The first request has no extension: it is not performed either.
+        let request = message(
+            version,
+            vec![
+                item(&put("key-1"), version),
+                extended(item(&put("key-2"), version), "example", true),
+            ],
+        );
+        let answers = items(&respond(&mut handler, &request, NOW));
+        assert_eq!(answers.len(), 2);
+        for answer in &answers {
+            assert_eq!(answer.operation, Some(Operation::Put.into()));
+            assert_eq!(
+                answer.result_reason,
+                Some(ResultReason::UnknownMessageExtension.into())
+            );
+            let why = answer.result_message.as_deref().unwrap();
+            assert!(why.contains("\"example\""), "{why}");
+        }
+        if version < Version::V3_0 {
+            assert_eq!(answers[0].unique_batch_item_id, Some(vec![1]));
+            assert_eq!(answers[1].unique_batch_item_id, Some(vec![2]));
+        }
+        assert!(handler.puts.is_empty());
+
+        // Not critical: as if it were not there.
+        let request = message(
+            version,
+            vec![extended(item(&put("key-1"), version), "example", false)],
+        );
+        let answers = items(&respond(&mut handler, &request, NOW));
+        assert!(answers[0].is_success());
+        assert!(answers[0].message_extensions.is_empty());
+        assert_eq!(handler.puts.len(), 1);
+    }
+}
+
+#[test]
+fn a_critical_set_endpoint_role_not_understood_leaves_the_roles() {
+    let version = Version::V2_1;
+    let request = SetEndpointRoleRequest {
+        endpoint_role: EndpointRole::Client.into(),
+    };
+    let request = message(
+        version,
+        vec![extended(item(&request, version), "example", true)],
+    );
+    let reply = respond(&mut Recorder::default(), &request, NOW);
+    assert_eq!(reply.role, EndpointRole::Server);
+}
+
+#[test]
+fn a_handler_that_knows_an_extension_answers_it() {
+    /// Answers the extensions of the vendor `known` with themselves.
+    #[derive(Default)]
+    struct Knows(Vec<Enumerated<Operation>>);
+    impl Handler for Knows {
+        fn on_put(&mut self, _: PutRequest) -> Result<(), Refusal> {
+            Ok(())
+        }
+        fn on_notify(&mut self, _: NotifyRequest) -> Result<(), Refusal> {
+            Ok(())
+        }
+        fn on_message_extensions(
+            &mut self,
+            operation: Enumerated<Operation>,
+            extensions: &[MessageExtension],
+            _: Version,
+        ) -> Result<Vec<MessageExtension>, Refusal> {
+            self.0.push(operation);
+            let (known, others): (Vec<_>, Vec<_>) = extensions
+                .iter()
+                .cloned()
+                .partition(|extension| extension.vendor_identification == "known");
+            default_message_extensions(&others)?;
+            Ok(known)
+        }
+    }
+    let version = Version::V2_1;
+    let mut handler = Knows::default();
+    let request = message(
+        version,
+        vec![
+            extended(item(&QueryRequest::default(), version), "known", true),
+            item(&put("key-1"), version),
+        ],
+    );
+    let answers = items(&respond(&mut handler, &request, NOW));
+    assert!(answers.iter().all(ResponseBatchItem::is_success));
+    assert_eq!(answers[0].message_extensions.len(), 1);
+    assert_eq!(
+        answers[0].message_extensions[0].vendor_identification,
+        "known"
+    );
+    assert!(answers[1].message_extensions.is_empty());
+    // Asked only of the request that has one.
+    assert_eq!(handler.0, [Operation::Query]);
 }

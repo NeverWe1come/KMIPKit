@@ -20,6 +20,8 @@ internal static class Program
         ["PoolExample"] = () => Task.FromResult(PoolExample.Run()),
         ["AsyncPoolExample"] = AsyncPoolExample.RunAsync,
         ["BatchExample"] = () => Task.FromResult(BatchExample.Run()),
+        ["ReencryptExample"] = () => Task.FromResult(ReencryptExample.Run()),
+        ["RequestHookExample"] = () => Task.FromResult(RequestHookExample.Run()),
         ["Profiles"] = () => Task.FromResult(Profiles.Run()),
         ["Diagnostics"] = () => Task.FromResult(Diagnostics.Run()),
         ["ProbeExample"] = () => Task.FromResult(ProbeExample.Run()),

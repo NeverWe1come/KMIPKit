@@ -82,7 +82,11 @@ public static class Kit
         return null;
     }
 
-    private static string? NameText(Item item)
+    /// <summary>
+    /// The text of a Name, as a structure or as the Text String of 3.0; null
+    /// if the item is not an uninterpreted one.
+    /// </summary>
+    public static string? NameText(Item item)
     {
         if (item.Tag != Tag.Name)
         {

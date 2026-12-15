@@ -63,6 +63,16 @@ public sealed class ItemsStructuresSafetyTest
         Assert.Equal("pub-1", parsed30.Value.LinkedObject);
     }
 
+    /// <summary>TTLV in memory has no limit of size: that of a connection is for what a server sends.</summary>
+    [Fact]
+    public void TtlvOfAnySizeIsDecoded()
+    {
+        TestServer.EnsureLibraryLoaded();
+        byte[] data = new byte[17 << 20];
+        byte[] read = Item.Decode(Encoding.Ttlv, Item.Bytes(Tag.Data, data).Encode(Encoding.Ttlv)).BytesValue!;
+        Assert.Equal(data.Length, read.Length);
+    }
+
     [Fact]
     public void StructuresAndCosmianAttributesBuildValidItems()
     {

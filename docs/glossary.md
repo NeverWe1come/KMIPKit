@@ -48,7 +48,7 @@ exactly as the specification writes them. For the ideas behind them, read
 | Term | Meaning |
 |---|---|
 | **Battery** | The whole set of checks of a verification: some 580 in each configuration. See *Verification*. |
-| **Binding** | The library in another language, built on the C ABI: [Java](java.md), [Python](python.md), [Go](go.md). |
+| **Binding** | The library in another language, built on the C ABI: [Java](java.md), [C#](csharp.md), [Python](python.md), [Go](go.md). |
 | **C ABI** | The library as a C header and a shared library, `kmipkit_c` ([c-abi.md](c-abi.md)). Everything every other language uses. |
 | **Call** | What a method of the client returns: a request being filled, sent with `send()`. `client.create_aes_key(256).name("k").send()`. |
 | **Claims** | What a server's documentation says it supports, written as data, so that a verification can compare it with what it measures ([`verifications/claims/`](../verifications/README.md#claims)). |
@@ -60,6 +60,7 @@ exactly as the specification writes them. For the ideas behind them, read
 | **`INTEROP` note** | The comment that marks code written because one server departs from the standard ([interop.md](interop.md#marking-code-written-for-a-server)). |
 | **Listener** | The part of a program that accepts the connections a server opens to send its own requests (*Put*, *Notify*): a TLS or HTTPS server for KMIP. It can be closed from another thread ([answering the server](rust/server-requests.md)). |
 | **Probe** | `kmipkit-probe`: what measures which settings a server needs and writes its server profile, a command and a function in every language ([probe.md](probe.md)). |
+| **Request hook** | A function given to a client that sees every request message before it leaves and says to send it, refuse it (kind `REFUSED`, nothing sent) or send it with fields added. Off by default ([request-hook.md](request-hook.md)). |
 | **Server profile** | Not a KMIP *Profile*: this library's name for the settings one server product at one version needs, each with why (`profiles::cosmian_kms("5.30.0")`). Chosen per connection; what the connection or a call says comes first ([profiles.md](profiles.md)). |
 | **Standard way**, **flexible way** | A verification tries each check with the library as it is by default (strictly KMIP), and only if that fails, with the options that adapt it to a server. The report says which one passed ([interop.md](interop.md#standard-first-flexible-on-request)). |
 | **Vendor tables** | What one vendor's product adds to KMIP, as data in `vendors/<vendor>/` ([vendors.md](vendors.md)). |

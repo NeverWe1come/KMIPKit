@@ -11,8 +11,11 @@ import io.github.kmipkit.TlsVersion;
  * @param address another address of the server; its certificate is still
  *     checked against --server-name or --host. Null: --host
  * @param noCredential no credential in the requests, even if --username gives one
+ * @param groups the TLS key exchange groups to offer, in OpenSSL's syntax;
+ *     null: as the run
  */
-public record Reach(TlsVersion minimumTls, TlsVersion maximumTls, String address, boolean noCredential) {
+public record Reach(TlsVersion minimumTls, TlsVersion maximumTls, String address, boolean noCredential,
+        String groups) {
     /** The options of the run, unchanged. */
-    public static final Reach RUN = new Reach(null, null, null, false);
+    public static final Reach RUN = new Reach(null, null, null, false, null);
 }

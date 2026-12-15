@@ -12,7 +12,7 @@ they print.
 | Example | What it shows |
 |---|---|
 | [`quickstart.c`](quickstart.c) | The first request: connect, create a key (with `kmip_create_request_set_aes_key`, Rust's `create_aes_key`: [shortcuts](../../../docs/c/shortcuts.md)), read it back, destroy it. A whole program that uses nothing of the others: copy it to start a project. |
-| [`connect.c`](connect.c) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a server you do not know. |
+| [`connect.c`](connect.c) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first** against a server you do not know. |
 | [`key_lifecycle.c`](key_lifecycle.c) | Create a key, find it by name, activate it, rotate it, and retire it with `kmip_retire` (revoked only if Active, then destroyed). |
 | [`encrypt.c`](encrypt.c) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.c`](sign.c) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -21,8 +21,10 @@ they print.
 | [`pool.c`](pool.c) | Share a pool of connections between threads; retries. |
 | [`async_pool.c`](async_pool.c) | The asynchronous pool: requests that do not block, answered through a function. |
 | [`batch.c`](batch.c) | Several requests in one message: create a key and read it back in one round trip; each request has its own outcome. |
+| [`reencrypt.c`](reencrypt.c) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one (`kmip_batch_set_ephemeral`, [the guide](../../../docs/c/batches.md#keeping-an-output-on-the-server-ephemeral)). |
 | [`profiles.c`](profiles.c) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `kmip_log_set` with `KMIP_LOG_TO_FUNCTION` set). |
+| [`request_hook.c`](request_hook.c) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`kmip_options.request_hook`, [the guide](../../../docs/c/request-hook.md)). |
 | [`listener.c`](listener.c) | The other direction: listen for a server, and answer the *Put* and *Notify* it sends. Uses nothing of the others. |
 | [`probe.c`](probe.c) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/c/probe.md)); stop it with Ctrl-C and leave nothing on the server. |
 | [`kmipkit_probe.c`](kmipkit_probe.c) | The command [`kmipkit-probe`](../../../docs/probe.md) in C: the library has all of it, the program adds the signals. Takes the options of the command, not the variables below. |
@@ -100,7 +102,8 @@ export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=cl
 repository (which has a few operations more:
 [which](../../../docs/testing.md#the-fake-server)) ([no KMIP server at hand](../../../docs/c-abi.md#without-a-kmip-server)),
 `profiles` with its HTTPS port as the second server
-(`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`).
+(`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`). So does
+`reencrypt`, which needs *Activate*, *Encrypt* and *Decrypt* as well.
 
 `listener` is the end a server connects to, so it is told where to listen
 and with which certificate, not where the server is:
@@ -144,8 +147,8 @@ it at work:
 
 ## Tested against
 
-`cargo test -p kmipkit-ffi` runs `quickstart`, `batch`, `profiles` and
-`listener` against the test server of the repository, under the sanitizers, and
+`cargo test -p kmipkit-ffi` runs `quickstart`, `batch`, `reencrypt`,
+`profiles` and `listener` against the test server of the repository, under the sanitizers, and
 compares what they print with the guide; the other examples are built by
 CI with `make` and CMake, and run only against a real server, by hand.
 

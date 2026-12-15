@@ -117,7 +117,7 @@ public final class Kit {
      * ({@link #makeName} builds the structure, and the library writes it as
      * the version has it): the same name is read back in either form.
      */
-    private static String nameText(Item item) {
+    public static String nameText(Item item) {
         if (item.tag() != Tag.NAME) {
             return null;
         }

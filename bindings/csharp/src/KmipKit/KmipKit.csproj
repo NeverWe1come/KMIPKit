@@ -16,8 +16,8 @@
     <Authors>The KMIPKit contributors</Authors>
     <Description>KMIP 2.0, 2.1 and 3.0 client library for .NET, over the KMIPKit C ABI.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/NeverWe1come/KMIPKit</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/NeverWe1come/KMIPKit</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/garaguv/KMIPKit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/garaguv/KMIPKit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>kmip;kms;hsm;cryptography;key-management;security</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>

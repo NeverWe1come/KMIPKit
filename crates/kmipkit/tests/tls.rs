@@ -86,6 +86,42 @@ fn create_get_destroy_over_tls() {
     }
 }
 
+/// The client offers the groups it is told, and says which one TLS agreed
+/// on, by its IANA name. A hybrid post-quantum group needs OpenSSL 3.5.
+#[test]
+fn the_client_says_which_group_tls_agreed_on() {
+    let certificates = Certificates::new();
+    let mut cases = vec![
+        (SslVersion::TLS1_3, "TLSv1.3", "x25519", "x25519"),
+        (SslVersion::TLS1_3, "TLSv1.3", "secp384r1", "secp384r1"),
+        (SslVersion::TLS1_2, "TLSv1.2", "P-256", "secp256r1"),
+    ];
+    if openssl::version::number() >= 0x3050_0000 {
+        cases.push((
+            SslVersion::TLS1_3,
+            "TLSv1.3",
+            "X25519MLKEM768",
+            "X25519MLKEM768",
+        ));
+    }
+    for (tls, version, asked, named) in cases {
+        let port = serve(&certificates, tls);
+        let config = certificates.config().groups(asked);
+        let transport = TlsTransport::connect("localhost", port, &config).unwrap();
+        assert_eq!(transport.details().group.as_deref(), Some(named), "{asked}");
+        drop(transport);
+        let client = Client::builder("localhost")
+            .port(port)
+            .tls(config)
+            .connect()
+            .unwrap();
+        let details = client.tls_details().unwrap();
+        assert_eq!(details.version, version, "{asked}");
+        assert!(details.cipher_suite.is_some(), "{asked}");
+        assert_eq!(details.group.as_deref(), Some(named), "{asked}");
+    }
+}
+
 #[test]
 fn the_client_identity_can_be_a_pkcs12_archive_or_files() {
     let certificates = Certificates::new();
@@ -457,6 +493,7 @@ fn invalid_settings_are_reported_before_connecting() {
         TlsConfig::new().ca_pem("not a certificate"),
         TlsConfig::new().ca_file("/nonexistent/ca.pem"),
         TlsConfig::new().cipher_list("NO-SUCH-CIPHER"),
+        TlsConfig::new().groups("NO-SUCH-GROUP"),
         TlsConfig::new().identity_pkcs12(vec![1, 2, 3], ""),
     ] {
         let result = connect(config);

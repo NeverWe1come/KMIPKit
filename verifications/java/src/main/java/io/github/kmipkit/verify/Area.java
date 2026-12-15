@@ -18,5 +18,6 @@ public enum Area {
     DERIVATION,
     WRAPPING,
     ATTRIBUTE,
-    VERSION
+    VERSION,
+    AGILITY
 }

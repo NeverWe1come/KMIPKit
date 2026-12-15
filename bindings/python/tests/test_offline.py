@@ -53,6 +53,10 @@ NOT_WRAPPED = {
     "kmip_create_request_set_aes_key": "Client.create_aes_key",
     "kmip_create_key_pair_request_set_algorithm": "Client.create_key_pair",
     "kmip_register_request_set_object": "Client.register",
+    # An Item read from another is a copy (Item.find, Item.child): a change is
+    # made by building the new item, so nothing is lent to be changed in place.
+    "kmip_item_at_mut": "items read from an Item are copies",
+    "kmip_item_find_mut": "items read from an Item are copies",
 }
 
 
@@ -296,6 +300,9 @@ def test_identifiers() -> None:
     placeholder = Id.placeholder()
     assert placeholder.number != 0
     assert Id.index(2).number == 2
+    # Its text, as a str identifier is, not the repr of the dataclass.
+    assert str(Id.reference("k1")) == "k1"
+    assert str(Id.index(2)) == "INDEX:2"
     assert Id.name("n").text == "n"
     assert Id.reference("r").text == "r"
 

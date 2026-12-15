@@ -187,6 +187,10 @@ public static class TransportExtensions
         {
             options.WithCipherList(cipherList);
         }
+        if (reach.Groups is not null)
+        {
+            options.WithGroups(reach.Groups);
+        }
         options.WithInsecureSkipVerification(Options.Option("insecure") is not null);
         if (Options.Option("timeout") is not null)
         {

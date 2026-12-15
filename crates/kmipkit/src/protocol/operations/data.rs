@@ -195,8 +195,10 @@ impl Item for KeyWrappingSpecification {
 /// *Data*: the input of a cryptographic operation.
 ///
 /// Besides the bytes themselves, a request can name data produced earlier in
-/// the same batch, so that it never leaves the server (for example, to
-/// decrypt with one key and encrypt with another).
+/// the same batch, so that the program does not send it again (for example,
+/// to decrypt with one key and encrypt with another). That earlier output
+/// still comes back in its own answer unless its request is marked
+/// ephemeral ([`Batch::ephemeral`](crate::client::Batch::ephemeral)).
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Data {

@@ -231,7 +231,7 @@ and never held across unrelated I/O, increase pool size, or switch to
 ## Re-entry and pool-thread disposal
 
 - Calling a method on or disposing a `Client`, `Batch`, or `Connection` from
-  inside its own callback (`Trace`, `ITransport`, `Handler`) throws
+  inside its own callback (`Trace`, `RequestHook`, `ITransport`, `Handler`) throws
   `InvalidOperationException` (guarded by `HandleLock`). So does disposing a
   `Pool` from a callback of a client it lent.
 - Calling `AsyncPool.Dispose()` or `DisposeAsync()` from inside a callback of the

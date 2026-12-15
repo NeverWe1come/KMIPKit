@@ -336,6 +336,12 @@ type Options struct {
 	CipherList string
 	// CipherSuites are the TLS 1.3 cipher suites, in OpenSSL's syntax.
 	CipherSuites string
+	// Groups are the key exchange groups to offer, in order of preference,
+	// in OpenSSL's syntax: "X25519MLKEM768:x25519". "": OpenSSL's list. A
+	// hybrid post-quantum group needs OpenSSL 3.5 or later; one this OpenSSL
+	// does not have fails with StatusConfiguration when connecting.
+	// Client.TLSDetails says which one TLS agreed on.
+	Groups string
 	// MinimumTLSVersion is the oldest TLS accepted. 0: TLS 1.2.
 	MinimumTLSVersion TLSVersion
 	// MaximumTLSVersion is the newest TLS offered, to see whether a server
@@ -446,6 +452,24 @@ type Options struct {
 	// asynchronous pool, the thread of the pool). It must not use the
 	// client.
 	Trace func(Event)
+	// RequestHook is asked about every request message before it leaves:
+	// to send it, refuse it (the call fails with StatusRefused and nothing
+	// is sent) or send it with fields added (docs/request-hook.md). Every
+	// client of a pool made with these options asks it. Nil, the default:
+	// nothing is asked, and what the program wrote is sent.
+	RequestHook RequestHook
+}
+
+// optionHandles are the handles of the functions of Options given to the
+// library: the trace and the request hook, 0 when there is none.
+type optionHandles struct {
+	trace cgo.Handle
+	hook  cgo.Handle
+}
+
+func (h optionHandles) delete() {
+	deleteHandle(h.trace)
+	deleteHandle(h.hook)
 }
 
 // milliseconds is a duration as the library takes it: 0 the default,
@@ -509,12 +533,12 @@ func (a *arena) vendor(vendor Vendor) C.kmip_vendor {
 // options writes the options into C memory. trace is the handle of the
 // trace function, made here if there is one: the caller keeps it as long as
 // what is made with the options lives, and deletes it then.
-func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
+func (a *arena) options(options *Options) (*C.kmip_options, optionHandles) {
 	c := (*C.kmip_options)(a.alloc(C.sizeof_kmip_options))
 	c.size = C.sizeof_kmip_options
 	if options == nil {
 		a.fail(argumentError("no options"))
-		return c, 0
+		return c, optionHandles{}
 	}
 	c.host = a.cTextOrNil(options.Host)
 	c.port = C.uint16_t(options.Port)
@@ -531,6 +555,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.insecure_skip_verification = C.bool(options.InsecureSkipVerification)
 	c.cipher_list = a.cTextOrNil(options.CipherList)
 	c.cipher_suites = a.cTextOrNil(options.CipherSuites)
+	c.groups = a.cTextOrNil(options.Groups)
 	c.minimum_tls_version = C.uint32_t(options.MinimumTLSVersion)
 	c.maximum_tls_version = C.uint32_t(options.MaximumTLSVersion)
 	c.https = C.bool(options.HTTPS)
@@ -572,12 +597,16 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.retry = a.retry("Retry", options.Retry)
 	c.connect_retry = a.retry("ConnectRetry", options.ConnectRetry)
 	c.connection = C.uint32_t(options.Connection)
-	var trace cgo.Handle
+	var handles optionHandles
 	if options.Trace != nil {
-		trace = cgo.NewHandle(options.Trace)
-		C.kmipkit_go_options_trace(c, C.uintptr_t(trace))
+		handles.trace = cgo.NewHandle(options.Trace)
+		C.kmipkit_go_options_trace(c, C.uintptr_t(handles.trace))
 	}
-	return c, trace
+	if options.RequestHook != nil {
+		handles.hook = cgo.NewHandle(options.RequestHook)
+		C.kmipkit_go_options_request_hook(c, C.uintptr_t(handles.hook))
+	}
+	return c, handles
 }
 
 // retry is a Retry as the library takes it, or nil for nil; name is the

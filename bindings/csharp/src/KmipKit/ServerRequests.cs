@@ -147,8 +147,18 @@ public sealed class ListenerOptions
     /// <summary>HTTPS path (default: <c>/kmip</c>).</summary>
     public string? HttpsPath { get; set; }
 
-    /// <summary>Read/write timeout on accepted connections (zero is refused).</summary>
+    /// <summary>
+    /// How long to wait for a server to speak, and for its whole TLS handshake. Null uses default (30 s); negative
+    /// waits forever; zero is refused.
+    /// </summary>
     public TimeSpan? Timeout { get; set; }
+
+    /// <summary>
+    /// How long the whole TLS handshake with a server that connected may take, however its reads and writes are
+    /// spread: past it, the handshake fails and the connection is closed. Null uses <see cref="Timeout"/>; negative:
+    /// no bound beyond <see cref="Timeout"/> for each read and write; zero is refused.
+    /// </summary>
+    public TimeSpan? HandshakeTimeout { get; set; }
 
     /// <summary>Timeout for <see cref="Listener.Accept"/> (default: 5 minutes; zero is refused).</summary>
     public TimeSpan? AcceptTimeout { get; set; }
@@ -174,6 +184,7 @@ public sealed class ListenerOptions
     public ListenerOptions WithEncoding(Encoding? encoding) { Encoding = encoding; return this; }
     public ListenerOptions WithHttps(string? path = null) { Https = true; HttpsPath = path; return this; }
     public ListenerOptions WithTimeout(TimeSpan? timeout) { Timeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
+    public ListenerOptions WithHandshakeTimeout(TimeSpan? timeout) { HandshakeTimeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
     public ListenerOptions WithAcceptTimeout(TimeSpan? timeout) { AcceptTimeout = ClientOptions.NotZero(timeout, nameof(timeout)); return this; }
     public ListenerOptions WithMaxMessageSize(nuint bytes) { MaxMessageSize = bytes; return this; }
     public ListenerOptions WithMaxDepth(nuint depth) { MaxDepth = depth; return this; }
@@ -183,6 +194,7 @@ public sealed class ListenerOptions
     {
         ClientOptions.NotZero(Timeout, nameof(Timeout));
         ClientOptions.NotZero(AcceptTimeout, nameof(AcceptTimeout));
+        ClientOptions.NotZero(HandshakeTimeout, nameof(HandshakeTimeout));
         var o = (KmipListenerOptions*)arena.Alloc((nuint)sizeof(KmipListenerOptions));
         o->Size = (nuint)sizeof(KmipListenerOptions);
         o->Address = arena.WriteText(Address, "ListenerOptions.Address");
@@ -204,6 +216,7 @@ public sealed class ListenerOptions
         o->MaxDepth = MaxDepth;
         o->AcceptTimeoutMs = ClientOptions.ToMillis(AcceptTimeout);
         o->Naming = arena.WriteNaming(Naming);
+        o->HandshakeTimeoutMs = ClientOptions.ToMillis(HandshakeTimeout);
         return (nint)o;
     }
 
@@ -225,6 +238,7 @@ public sealed class ListenerOptions
         "HttpsPath", HttpsPath,
         "Timeout", Timeout,
         "AcceptTimeout", AcceptTimeout,
+        "HandshakeTimeout", HandshakeTimeout,
         "MaxMessageSize", MaxMessageSize == 0 ? null : MaxMessageSize,
         "MaxDepth", MaxDepth == 0 ? null : MaxDepth,
         "Naming", Naming);

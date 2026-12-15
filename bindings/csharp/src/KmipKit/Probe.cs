@@ -236,7 +236,7 @@ public sealed class ProbeOptions
     public ProbeOptions WithReplay(string? transcript) { Replay = transcript; return this; }
     public ProbeOptions WithProgress(Action<ulong, string>? progress) { Progress = progress; return this; }
 
-    internal unsafe nint Write(MarshalArena arena, nint traceUser, nint progressUser, nint stop)
+    internal unsafe nint Write(MarshalArena arena, nint traceUser, nint hookUser, nint progressUser, nint stop)
     {
         if (Connection is null)
         {
@@ -244,7 +244,7 @@ public sealed class ProbeOptions
         }
         var o = (KmipProbeOptions*)arena.Alloc((nuint)sizeof(KmipProbeOptions));
         o->Size = (nuint)sizeof(KmipProbeOptions);
-        o->Connection = Connection.Write(arena, traceUser);
+        o->Connection = Connection.Write(arena, traceUser, hookUser);
         o->TlsPort = TlsPort;
         o->HttpsPort = HttpsPort;
         if (_transports.Count > 0)
@@ -319,7 +319,9 @@ public static class Probe
             throw KmipException.OfBinding(ErrorKind.InvalidArgument, "ProbeOptions.Connection is not set");
         }
 
-        nint traceUser = options.Connection.Trace is null ? 0 : Upcalls.Register(options.Connection.Trace);
+        nint traceUser = Upcalls.Register(options.Connection.Trace);
+        // Given to the library as the trace is, which refuses both: a probe sends its own requests.
+        nint hookUser = Upcalls.Register(options.Connection.RequestHook);
         nint progressUser = 0;
         try
         {
@@ -344,7 +346,7 @@ public static class Probe
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
             uint status = call(
-                options.Write(arena, traceUser, progressUser, running.StopHandle),
+                options.Write(arena, traceUser, hookUser, progressUser, running.StopHandle),
                 outPtr,
                 errPtr);
             KmipException.Check(status, errPtr);
@@ -361,6 +363,7 @@ public static class Probe
         finally
         {
             Upcalls.Unregister(traceUser);
+            Upcalls.Unregister(hookUser);
             Upcalls.Unregister(progressUser);
         }
     }

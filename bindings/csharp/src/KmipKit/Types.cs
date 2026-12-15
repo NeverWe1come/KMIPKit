@@ -686,3 +686,17 @@ public sealed class CryptographicParameters
         }
     }
 }
+
+/// <summary>
+/// What TLS agreed on for a connection (<see cref="Client.TlsDetails"/>): a program checks with it that a server
+/// accepted what was asked of it, such as a post-quantum group (<see cref="ClientOptions.Groups"/>).
+/// </summary>
+/// <param name="Version">The version, as OpenSSL names it: <c>"TLSv1.3"</c>, <c>"TLSv1.2"</c>.</param>
+/// <param name="CipherSuite">The cipher suite, by its OpenSSL name (<c>"TLS_AES_256_GCM_SHA384"</c>).</param>
+/// <param name="Group">
+/// The key exchange group, by its name in the IANA registry of TLS Supported Groups (<c>"X25519MLKEM768"</c>,
+/// <c>"x25519"</c>), the name <see cref="ClientOptions.Groups"/> takes; a group without a name there is its number
+/// (<c>"0x11ee"</c>). Null when the key exchange used no group (TLS 1.2 with RSA key transport or finite-field
+/// Diffie-Hellman).
+/// </param>
+public sealed record TlsDetails(string Version, string? CipherSuite, string? Group);

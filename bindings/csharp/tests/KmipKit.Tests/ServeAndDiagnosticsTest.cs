@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using KmipKit.Spec;
@@ -42,6 +43,45 @@ public sealed class ServeAndDiagnosticsTest
         var closedEx = Assert.Throws<KmipLibraryException>(() => listener2.Accept());
         Assert.Equal(ErrorKind.ListenerClosed, closedEx.Kind);
         await closeTask;
+    }
+
+    /// <summary>
+    /// Who connects and sends a byte of a TLS record now and then is closed in time: no read of it times out.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASlowHandshakeIsBounded(bool ownTimeout)
+    {
+        var server = TestServer.Get();
+        var bound = TimeSpan.FromSeconds(1);
+        var options = new ListenerOptions("127.0.0.1:0")
+            .WithCertificateFile(server.FilePath("client.pem"))
+            .WithKeyFile(server.FilePath("client.key"))
+            .WithCaFile(server.FilePath("ca.pem"));
+        // Without one of its own, the listener's timeout bounds the whole handshake.
+        options = ownTimeout ? options.WithHandshakeTimeout(bound) : options.WithTimeout(bound);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.WithHandshakeTimeout(TimeSpan.Zero));
+        using var listener = Listener.Bind(options);
+        using var peer = new TcpClient();
+        await peer.ConnectAsync("127.0.0.1", listener.Port);
+        using var stop = new CancellationTokenSource();
+        Task slow = Task.Run(async () =>
+        {
+            // A handshake record of 512 bytes, one byte at a time: more than a minute.
+            NetworkStream stream = peer.GetStream();
+            await stream.WriteAsync(new byte[] { 22, 3, 1, 2, 0, 1, 0, 1, 252 });
+            for (int i = 0; i < 400; i++)
+            {
+                await Task.Delay(200, stop.Token);
+                await stream.WriteAsync(new byte[] { 0 });
+            }
+        });
+        var accepting = Task.Run(() => Record.Exception(() => listener.Accept()));
+        Assert.IsType<KmipLibraryException>(await accepting.WaitAsync(TimeSpan.FromSeconds(20)));
+        await stop.CancelAsync();
+        // Cancelled, or the connection was closed under it.
+        Assert.NotNull(await Record.ExceptionAsync(() => slow));
     }
 
     [Fact]

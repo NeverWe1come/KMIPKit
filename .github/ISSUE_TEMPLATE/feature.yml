@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before asking: what KMIPKit will never do is in [decision 0002, scope](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0002-scope.md), and every setting that exists is in [configuration](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md).
+        Before asking: what KMIPKit will never do is in [decision 0002, scope](https://github.com/garaguv/KMIPKit/blob/main/docs/decisions/0002-scope.md), and every setting that exists is in [configuration](https://github.com/garaguv/KMIPKit/blob/main/docs/configuration.md).
 
-        Whatever is added is added in every language: Rust, C, Java, Python and Go ([CONTRIBUTING](https://github.com/NeverWe1come/KMIPKit/blob/main/CONTRIBUTING.md)).
+        Whatever is added is added in every language: Rust, C, Java, C#, Python and Go ([CONTRIBUTING](https://github.com/garaguv/KMIPKit/blob/main/CONTRIBUTING.md)).
   - type: textarea
     id: need
     attributes:

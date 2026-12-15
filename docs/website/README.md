@@ -1,7 +1,7 @@
 # The website
 
 The documentation is published at
-<https://neverwe1come.github.io/KMIPKit/>: every Markdown file of the
+<https://garaguv.github.io/KMIPKit/>: every Markdown file of the
 repository, with a sidebar by language and topic, a search box, and the
 diagrams drawn. The site is made from the same files GitHub shows, as they
 are: nothing is written for the site only, and a link that works on one

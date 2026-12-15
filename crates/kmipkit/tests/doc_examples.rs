@@ -148,6 +148,7 @@ mod docs_evaluating_adoption_1 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
         let error: kmipkit::Error = todo!();
         use kmipkit::{Client, Error};
@@ -364,6 +365,41 @@ mod docs_rust_batches_3 {
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
+        let old_key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let ciphertext: Vec<u8> = todo!();
+        let iv: Vec<u8> = todo!();
+        let tag: Vec<u8> = todo!();
+        use kmipkit::protocol::operations::Data;
+        use kmipkit::spec;
+
+        // The ciphertext, and the IV and the tag its Encrypt returned.
+        let decrypt = client.decrypt(&old_key, ciphertext).iv(iv).tag(tag).into_request();
+        let encrypt = client
+            .encrypt(&new_key, Data::OutputOf(spec::Data::Decrypt.into()))
+            .into_request();
+
+        let mut batch = client.batch();
+        let decrypted = batch.add(&decrypt)?;
+        let encrypted = batch.add(&encrypt)?;
+        batch.ephemeral(&decrypted)?;          // its output stays on the server
+        let results = batch.send()?;
+
+        assert!(results.get(&decrypted)?.data.is_none());
+        // Kept: data, iv_counter_nonce and authenticated_encryption_tag.
+        let rewrapped = results.get(&encrypted)?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/batches.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_batches_4 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
         let correlation_value: Vec<u8> = todo!();
         use std::time::Duration;
         use kmipkit::Error;
@@ -569,6 +605,23 @@ mod docs_rust_connecting_7 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
+        let tls = TlsConfig::new().groups("X25519MLKEM768:x25519"); // hybrid first, x25519 if not
+        if let Some(details) = client.tls_details() {               // None: no connection open
+            println!("{} {:?} {:?}", details.version, details.cipher_suite, details.group);
+            // TLSv1.3 Some("TLS_AES_256_GCM_SHA384") Some("X25519MLKEM768")
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_connecting_8 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
         use kmipkit::transport::Encoding;
 
         let mut client = Client::builder("kms.example.com")
@@ -581,9 +634,9 @@ mod docs_rust_connecting_7 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 8.
+/// `docs/rust/connecting.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_connecting_8 {
+mod docs_rust_connecting_9 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -610,9 +663,9 @@ mod docs_rust_connecting_8 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 9.
+/// `docs/rust/connecting.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_connecting_9 {
+mod docs_rust_connecting_10 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -631,9 +684,9 @@ mod docs_rust_connecting_9 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 10.
+/// `docs/rust/connecting.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_connecting_10 {
+mod docs_rust_connecting_11 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -647,9 +700,9 @@ mod docs_rust_connecting_10 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 11.
+/// `docs/rust/connecting.md`, example 12.
 #[rustfmt::skip]
-mod docs_rust_connecting_11 {
+mod docs_rust_connecting_12 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -666,9 +719,9 @@ mod docs_rust_connecting_11 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 12.
+/// `docs/rust/connecting.md`, example 13.
 #[rustfmt::skip]
-mod docs_rust_connecting_12 {
+mod docs_rust_connecting_13 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -680,9 +733,9 @@ mod docs_rust_connecting_12 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 13.
+/// `docs/rust/connecting.md`, example 14.
 #[rustfmt::skip]
-mod docs_rust_connecting_13 {
+mod docs_rust_connecting_14 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -699,9 +752,9 @@ mod docs_rust_connecting_13 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 14.
+/// `docs/rust/connecting.md`, example 15.
 #[rustfmt::skip]
-mod docs_rust_connecting_14 {
+mod docs_rust_connecting_15 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -717,9 +770,9 @@ mod docs_rust_connecting_14 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 15.
+/// `docs/rust/connecting.md`, example 16.
 #[rustfmt::skip]
-mod docs_rust_connecting_15 {
+mod docs_rust_connecting_16 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -730,9 +783,9 @@ mod docs_rust_connecting_15 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 16.
+/// `docs/rust/connecting.md`, example 17.
 #[rustfmt::skip]
-mod docs_rust_connecting_16 {
+mod docs_rust_connecting_17 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -750,9 +803,9 @@ mod docs_rust_connecting_16 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 17.
+/// `docs/rust/connecting.md`, example 18.
 #[rustfmt::skip]
-mod docs_rust_connecting_17 {
+mod docs_rust_connecting_18 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -5794,6 +5847,112 @@ mod docs_rust_operations_5 {
         client.set_endpoint_role(EndpointRole::Server);                   // Set Endpoint Role
         client.pkcs11(1);                                                 // PKCS#11; 1 is C_Initialize (spec::Pkcs11Function)
         client.interop(InteropFunction::Begin, "TC-1");                   // Interop
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_request_hook_1 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let item: Ttlv = todo!();
+        use kmipkit::client::Verdict;
+        use kmipkit::spec::Operation;
+
+        // No key may be destroyed through this connection.
+        let client = Client::builder("kms.example.com")
+            .request_hook(|message| {
+                let destroys = message
+                    .batch_items
+                    .iter()
+                    .any(|item| item.operation == Operation::Destroy);
+                if destroys {
+                    Verdict::Refuse("this program never destroys keys".into())
+                } else {
+                    Verdict::Send
+                }
+            })
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_request_hook_2 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let item: Ttlv = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::client::Verdict;
+        use kmipkit::protocol::attributes::Attribute;
+        use kmipkit::protocol::message::RequestMessage;
+        use kmipkit::protocol::operations::{CreateRequest, Payload};
+        use kmipkit::spec::Operation;
+
+        fn grouped(message: &RequestMessage) -> Verdict {
+            let version = message.header.version;
+            let mut filled = message.clone();
+            for item in &mut filled.batch_items {
+                if item.operation != Operation::Create {
+                    continue;
+                }
+                let Ok(mut create) = CreateRequest::decode(&item.payload, version) else {
+                    return Verdict::Refuse("a Create this hook cannot read".into());
+                };
+                create.attributes.push(Attribute::ObjectGroup("by-policy".into()));
+                match create.encode(version) {
+                    Ok(payload) => item.payload = payload,
+                    Err(error) => return Verdict::Refuse(error.to_string()),
+                }
+            }
+            Verdict::Fill(filled)
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_request_hook_3 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::client::Verdict;
+
+        // Nothing leaves while the program is told to stop writing.
+        client.set_request_hook(|_| Verdict::Refuse("this program is read-only for now".into()));
+        assert!(client.create_aes_key(256).send().is_err());
+        client.clear_request_hook();
+        client.create_aes_key(256).send()?; // as written
+        Ok(())
+    }
+}
+
+/// `docs/rust/request-hook.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_request_hook_4 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::{Error, ErrorKind};
+
+        match client.destroy(&key).send() {
+            Err(Error::Refused(reason)) => eprintln!("not sent: {reason}"),
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
         Ok(())
     }
 }

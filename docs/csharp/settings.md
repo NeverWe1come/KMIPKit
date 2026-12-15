@@ -113,6 +113,7 @@ Pool capacity is passed as the `size` argument to `Pool.Open(options, size)` and
 | `MaximumTlsVersion` / `WithMaximumTlsVersion(TlsVersion?)` | newest OpenSSL supports | Newest TLS version offered. |
 | `CipherList` / `WithCipherList(string?)` | OpenSSL default | OpenSSL TLS 1.2 cipher list. |
 | `CipherSuites` / `WithCipherSuites(string?)` | OpenSSL default | OpenSSL TLS 1.3 cipher suites. |
+| `Groups` / `WithGroups(string?)` | OpenSSL default | Key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `client.TlsDetails()` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 
 ## Server compatibility
 
@@ -184,6 +185,7 @@ options.WithSettings(merged);
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
 | `Trace` / `WithTrace(Action<Event>?)` | `null` | Callback invoked for every request, response, reconnection, retry, and failure ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `RequestHook` / `WithRequestHook(Func<Item, Verdict>?)` | `null` | Function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
 | `KeepUnreadAnswer` / `WithKeepUnreadAnswer(int?)` | `null` (off) | Maximum bytes kept of an unreadable response in `KmipException.UnreadAnswer` ([below](#an-answer-that-cannot-be-read)). `0` disables over a connection default; negative throws `ArgumentOutOfRangeException`. |
 
 ### An answer that cannot be read
@@ -221,6 +223,7 @@ calls (on a `Pool`-lent `Client`, changes revert when the client is disposed):
 | `AddVendor(Vendor)` | Enables a vendor extension product on this connection. |
 | `SetUnreadableAttributes(UnreadableAttributes)` | Shorthand for updating `UnreadableAttributes`. |
 | `SetTrace(Action<Event>?)` | Installs, replaces, or clears (`null`) the trace callback. |
+| `SetRequestHook(Func<Item, Verdict>?)` | Installs, replaces, or clears (`null`) the request hook ([checking requests](request-hook.md)). |
 
 `Pool` and `AsyncPool` settings are fixed at creation; override per request
 using a `Call`.
@@ -267,6 +270,7 @@ is reused ([batches](batches.md#the-settings-of-a-batch)).
 | `Encoding` / `WithEncoding(Encoding?)` | `Encoding.Ttlv` | Wire encoding over raw TLS. |
 | `Https`, `HttpsPath` / `WithHttps(string? path = null)` | raw TLS | Accept HTTPS `POST` requests (default path `"/kmip"`). |
 | `Timeout` / `WithTimeout(TimeSpan?)` | 30 seconds | Read/write timeout on accepted connections (`TimeSpan.Zero` refused). |
+| `HandshakeTimeout` / `WithHandshakeTimeout(TimeSpan?)` | `Timeout` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond the `Timeout` of each read and write; `TimeSpan.Zero` refused. |
 | `AcceptTimeout` / `WithAcceptTimeout(TimeSpan?)` | 5 minutes | Timeout for `Listener.Accept()` (`TimeSpan.Zero` refused). |
 | `MaxMessageSize` / `WithMaxMessageSize(nuint)` | 16 MiB | Largest accepted request. |
 | `MaxDepth` / `WithMaxDepth(nuint)` | 64 (max 128) | Maximum structure nesting depth. |

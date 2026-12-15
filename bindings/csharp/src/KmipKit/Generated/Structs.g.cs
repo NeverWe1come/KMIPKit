@@ -249,6 +249,9 @@ internal unsafe struct KmipOptions
     public long ExchangeTimeoutMs;
     public uint IdentifierCheck;
     public uint MaximumTlsVersion;
+    public nint RequestHook;
+    public nint RequestHookUser;
+    public nint Groups;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -360,6 +363,7 @@ internal unsafe struct KmipListenerOptions
     public nint KeyPassphrase;
     public long AcceptTimeoutMs;
     public nint Naming;
+    public long HandshakeTimeoutMs;
 }
 
 [StructLayout(LayoutKind.Sequential)]

@@ -1983,6 +1983,10 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
     if rest == "profile_detect" {
         candidates.push(("Client".to_string(), "DetectProfile".to_string()));
     }
+    // What TLS agreed on is read all at once (`client.TlsDetails()`).
+    if rest == "client_copy_tls_detail" {
+        candidates.push(("Client".to_string(), "TlsDetails".to_string()));
+    }
     if rest == "async_detect_profile" {
         candidates.push(("AsyncPool".to_string(), "DetectProfileAsync".to_string()));
     }

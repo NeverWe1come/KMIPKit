@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/kmipkit",
+    "crates/kmipkit-agility",
+    "crates/kmipkit-agility-ffi",
     "crates/kmipkit-bench",
     "crates/kmipkit-ffi",
     "crates/kmipkit-probe",
@@ -20,7 +22,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
 license = "Apache-2.0"
-repository = "https://github.com/NeverWe1come/KMIPKit"
+repository = "https://github.com/garaguv/KMIPKit"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

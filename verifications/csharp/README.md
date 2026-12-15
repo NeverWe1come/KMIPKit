@@ -72,11 +72,12 @@ In `KmipKit.Verify/`:
 | `Report.cs` | The report | `report.rs` |
 | `Checks/Operations.cs` | One check or more for every operation | `checks/operations.rs` |
 | `Checks/Messages.cs` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
-| `Checks/Connection.cs` | TLS 1.2, TLS 1.3 and IPv6 | `checks/connection.rs` |
+| `Checks/Connection.cs` | TLS 1.2, TLS 1.3, the key exchange X25519MLKEM768 and IPv6 | `checks/connection.rs` |
 | `Checks/Objects.cs` | Object types, key formats, transparent keys | `checks/objects.rs` |
 | `Checks/Algorithms.cs` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `Checks/Attributes.cs` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `Checks/Versions.cs` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
+| `Checks/Agility.cs` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept | `checks/agility.rs` |
 
 A check is a `Session.Body` given to `session.Check(area, row, variant, sent,
 body)`; the first `Fail` it throws is its outcome. The objects it creates are

@@ -96,7 +96,7 @@ fn serve_rewriting(
 pub fn read_message(stream: &mut SslStream<TcpStream>) -> Option<Vec<u8>> {
     let mut header = [0; ttlv::HEADER_LEN];
     stream.read_exact(&mut header).ok()?;
-    let length = ttlv::message_length(&header, &ttlv::Limits::default()).ok()?;
+    let length = ttlv::message_length(&header, &crate::fake::limits()).ok()?;
     let mut message = vec![0; length];
     message[..ttlv::HEADER_LEN].copy_from_slice(&header);
     stream.read_exact(&mut message[ttlv::HEADER_LEN..]).ok()?;

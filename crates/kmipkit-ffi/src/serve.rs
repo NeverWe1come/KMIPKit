@@ -313,8 +313,8 @@ pub struct kmip_listener_options {
     pub https: bool,
     /// The path of those requests; without `https`, nothing. Null: `/kmip`.
     pub https_path: *const c_char,
-    /// How long to wait for a server to speak, in milliseconds. 0: the
-    /// default, 30 seconds; negative: for ever.
+    /// How long to wait for a server to speak, in milliseconds, and for its
+    /// whole TLS handshake. 0: the default, 30 seconds; negative: for ever.
     pub timeout_ms: i64,
     /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
@@ -338,6 +338,12 @@ pub struct kmip_listener_options {
     /// (`kmip_naming`, from `KMIP_NAMING_INIT`). Null: the forms of the
     /// standard, as KMIP's names only.
     pub naming: *const kmip_naming,
+    /// How long the whole TLS handshake with a server that connected may
+    /// take, in milliseconds, however its reads and writes are spread: past
+    /// it, the handshake fails and the connection is closed. 0: the
+    /// default, `timeout_ms`; negative: no bound beyond `timeout_ms` for
+    /// each read and write.
+    pub handshake_timeout_ms: i64,
 }
 
 /// A port servers connect to. Can be used by several threads at once.
@@ -455,6 +461,13 @@ pub unsafe extern "C" fn kmip_listener_bind(
             0 => config,
             negative if negative < 0 => config.timeout(None),
             positive => config.timeout(Some(std::time::Duration::from_millis(positive as u64))),
+        };
+        config = match options.handshake_timeout_ms {
+            0 => config,
+            negative if negative < 0 => config.handshake_timeout(None),
+            positive => {
+                config.handshake_timeout(Some(std::time::Duration::from_millis(positive as u64)))
+            }
         };
         config = match options.accept_timeout_ms {
             0 => config,
@@ -665,4 +678,73 @@ pub unsafe extern "C" fn kmip_connection_free(connection: *mut kmip_connection) 
             drop(unsafe { Box::from_raw(connection) });
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use kmipkit::protocol::message::{
+        MessageExtension, RequestBatchItem, RequestMessage, ResponseMessage,
+    };
+    use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+    use kmipkit::protocol::operations::Payload;
+    use kmipkit::spec::{Operation, PutFunction};
+    use kmipkit::ttlv;
+
+    use super::*;
+
+    unsafe extern "C" fn count(
+        user: *mut c_void,
+        _: *const kmip_put_request,
+        _: *mut kmip_refusal,
+    ) -> u32 {
+        // SAFETY: the counter of the test, which outlives the handler.
+        unsafe { *user.cast::<u32>() += 1 };
+        0
+    }
+
+    #[test]
+    fn a_critical_extension_never_reaches_the_functions_of_c() {
+        let mut puts = 0u32;
+        let mut foreign = Foreign {
+            handler: kmip_handler {
+                size: size_of::<kmip_handler>(),
+                user: (&raw mut puts).cast(),
+                on_put: Some(count),
+                on_notify: None,
+                on_query: None,
+                on_message: None,
+            },
+            version: Version::V2_1,
+        };
+        let put = PutRequest {
+            unique_identifier: "key-1".into(),
+            put_function: PutFunction::New.into(),
+            replaced_unique_identifier: None,
+            object: ManagedObject::OpaqueObject(OpaqueObject {
+                opaque_data_type: 0x8000_0001,
+                opaque_data_value: kmipkit::Secret::new(vec![1]),
+            }),
+            attributes: None,
+        };
+        let mut reason = |critical: bool| {
+            let mut item =
+                RequestBatchItem::new(Operation::Put, put.encode(Version::V2_1).unwrap());
+            item.message_extensions.push(MessageExtension {
+                vendor_identification: "example".into(),
+                criticality_indicator: critical,
+                vendor_extension: Vec::new(),
+            });
+            let request = RequestMessage::new(Version::V2_1, vec![item]);
+            let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+            let reply = s2c::respond(&mut foreign, &request, 0);
+            let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+            response.batch_items[0].result_reason
+        };
+        assert_eq!(
+            reason(true),
+            Some(ResultReason::UnknownMessageExtension.into())
+        );
+        assert_eq!(reason(false), None);
+        assert_eq!(puts, 1, "only the one that is not critical");
+    }
 }

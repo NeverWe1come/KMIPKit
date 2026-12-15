@@ -75,7 +75,7 @@ public final class Attributes {
     private static final String CERTIFICATE_NAME = "kmipkit-interop-attributes";
 
     /** An extension value: the standard defines no Opaque Data Type. */
-    private static final int OPAQUE_DATA_TYPE = 0x80000001;
+    static final int OPAQUE_DATA_TYPE = 0x80000001;
 
     public static void run(Session s) {
         setByTheClient(s);
@@ -218,7 +218,7 @@ public final class Attributes {
         return rotateName(s, "kmipkit-interop-rotated");
     }
 
-    private static Item rotateName(Session s, String value) {
+    static Item rotateName(Session s, String value) {
         if (s.version() == KmipVersion.V3_0) {
             return Item.text(Tag.ROTATE_NAME, value);
         }

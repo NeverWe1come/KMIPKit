@@ -86,6 +86,11 @@ public sealed class ProfilesAndProbeTest
         var server = TestServer.Get();
         Assert.True(Kmip.HasProbe);
 
+        // A probe sends its own requests: no hook may judge them.
+        var refused = Assert.Throws<KmipLibraryException>(() => Probe.Run(new ProbeOptions()
+            .WithConnection(new ClientOptions("127.0.0.1").WithRequestHook(_ => Verdict.Send()))));
+        Assert.Contains("is not for a probe", refused.Message);
+
         int helpExit = Probe.Command(["--help"]);
         Assert.Equal(0, helpExit);
 

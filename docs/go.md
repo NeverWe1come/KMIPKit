@@ -1,6 +1,6 @@
 # KMIPKit for Go
 
-`github.com/NeverWe1come/KMIPKit/bindings/go` (package `kmipkit`) is
+`github.com/garaguv/KMIPKit/bindings/go` (package `kmipkit`) is
 a client library for [KMIP](kmip.md), the OASIS protocol that key
 management servers (KMS, HSM front ends) speak. A program uses it to have a
 server create, store, hand out and use keys, certificates and secrets,
@@ -55,7 +55,7 @@ library (`c-v0.4.0`). On Linux x86-64, with Go, a C compiler, pkg-config
 and OpenSSL 3 installed:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
 export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the program finds the library there
@@ -111,7 +111,7 @@ import (
 	"strconv"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 func main() {
@@ -414,6 +414,9 @@ of it is needed to start.
 | Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](go/server-requests.md), [stopping](go/server-requests.md#stopping) | [`listener`](../bindings/go/examples/listener/main.go) |
 | Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-connected-client); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Find out which server it is and which profile it needs (`client.DetectProfile()`, `kmipkit.IdentifyProfile`); load the profile of a server the library has none for, from a file (`kmipkit.LoadProfile`) | [Connecting: detecting the profile of a server](go/connecting.md#detecting-the-profile-of-a-server), [loading a profile at run time](go/connecting.md#loading-a-profile-at-run-time); for every language, [profiles.md](profiles.md#detecting-the-profile-of-a-server) | [`profiles`](../bindings/go/examples/profiles/main.go) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](go/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt`](../bindings/go/examples/reencrypt/main.go) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](go/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect`](../bindings/go/examples/connect/main.go) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](go/request-hook.md) | [`request_hook`](../bindings/go/examples/request_hook/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
 
 ## Reference
@@ -441,9 +444,9 @@ learns of it from there). `go doc` shows the same from the module, for
 any version, a commit not released included:
 
 ```bash
-go doc github.com/NeverWe1come/KMIPKit/bindings/go
-go doc github.com/NeverWe1come/KMIPKit/bindings/go.CreateRequest
-go doc -all github.com/NeverWe1come/KMIPKit/bindings/go | less
+go doc github.com/garaguv/KMIPKit/bindings/go
+go doc github.com/garaguv/KMIPKit/bindings/go.CreateRequest
+go doc -all github.com/garaguv/KMIPKit/bindings/go | less
 ```
 
 ## Switching to another library

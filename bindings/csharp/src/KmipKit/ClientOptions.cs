@@ -92,6 +92,14 @@ public sealed class ClientOptions
     /// <summary>OpenSSL TLS 1.3 cipher suites.</summary>
     public string? CipherSuites { get; set; }
 
+    /// <summary>
+    /// Key exchange groups to offer, in order of preference, in OpenSSL's syntax: <c>"X25519MLKEM768:x25519"</c>
+    /// (default: OpenSSL's list). A hybrid post-quantum group needs OpenSSL 3.5 or later; one this OpenSSL does not
+    /// have fails with <see cref="ErrorKind.Configuration"/> when connecting. <see cref="Client.TlsDetails"/> says
+    /// which one TLS agreed on.
+    /// </summary>
+    public string? Groups { get; set; }
+
     /// <summary>Minimum TLS version accepted (default: TLS 1.2).</summary>
     public TlsVersion? MinimumTlsVersion { get; set; }
 
@@ -191,6 +199,16 @@ public sealed class ClientOptions
     /// <summary>Callback invoked for trace events (requests, responses, retries, errors).</summary>
     public Action<Event>? Trace { get; set; }
 
+    /// <summary>
+    /// A function asked about every request message before it leaves, given without the credentials of its header:
+    /// to send it, refuse it (the call throws <see cref="ErrorKind.Refused"/> and nothing is sent) or send it with
+    /// fields added (docs/csharp/request-hook.md). What it throws, or a null it returns, refuses the request. Every
+    /// client of a pool made with these options asks it, perhaps several at once; an <see cref="AsyncPool"/> asks it
+    /// on the library's thread. It must be quick, must not block, and must not use the client it was given to.
+    /// Null, the default: nothing is asked.
+    /// </summary>
+    public Func<Item, Verdict>? RequestHook { get; set; }
+
     /// <summary>Sets <see cref="Host"/>.</summary>
     public ClientOptions WithHost(string host) { Host = host; return this; }
 
@@ -245,6 +263,9 @@ public sealed class ClientOptions
 
     /// <summary>Sets <see cref="CipherSuites"/>.</summary>
     public ClientOptions WithCipherSuites(string? suites) { CipherSuites = suites; return this; }
+
+    /// <summary>Sets <see cref="Groups"/>.</summary>
+    public ClientOptions WithGroups(string? groups) { Groups = groups; return this; }
 
     /// <summary>Sets <see cref="MinimumTlsVersion"/>.</summary>
     public ClientOptions WithMinimumTlsVersion(TlsVersion? version) { MinimumTlsVersion = version; return this; }
@@ -414,6 +435,9 @@ public sealed class ClientOptions
     /// <summary>Sets <see cref="Trace"/>.</summary>
     public ClientOptions WithTrace(Action<Event>? trace) { Trace = trace; return this; }
 
+    /// <summary>Sets <see cref="RequestHook"/>.</summary>
+    public ClientOptions WithRequestHook(Func<Item, Verdict>? hook) { RequestHook = hook; return this; }
+
     internal static TimeSpan? NotZero(TimeSpan? duration, string name)
     {
         if (duration.HasValue && duration.Value == TimeSpan.Zero)
@@ -444,7 +468,7 @@ public sealed class ClientOptions
         return ms < 1 ? 1 : ms;
     }
 
-    internal unsafe nint Write(MarshalArena arena, nint traceUser)
+    internal unsafe nint Write(MarshalArena arena, nint traceUser, nint hookUser)
     {
         if (Host is null)
         {
@@ -471,6 +495,7 @@ public sealed class ClientOptions
         o->InsecureSkipVerification = InsecureSkipVerification ? (byte)1 : (byte)0;
         o->CipherList = arena.WriteText(CipherList, "ClientOptions.CipherList");
         o->CipherSuites = arena.WriteText(CipherSuites, "ClientOptions.CipherSuites");
+        o->Groups = arena.WriteText(Groups, "ClientOptions.Groups");
         o->MinimumTlsVersion = (uint)(MinimumTlsVersion ?? 0);
         o->MaximumTlsVersion = (uint)(MaximumTlsVersion ?? 0);
         o->Https = Https ? (byte)1 : (byte)0;
@@ -520,6 +545,11 @@ public sealed class ClientOptions
             o->Trace = Upcalls.TracePtr;
             o->TraceUser = traceUser;
         }
+        if (hookUser != 0)
+        {
+            o->RequestHook = Upcalls.RequestHookPtr;
+            o->RequestHookUser = hookUser;
+        }
         return (nint)o;
     }
 
@@ -540,6 +570,7 @@ public sealed class ClientOptions
         "InsecureSkipVerification", InsecureSkipVerification ? true : null,
         "CipherList", CipherList,
         "CipherSuites", CipherSuites,
+        "Groups", Groups,
         "MinimumTlsVersion", MinimumTlsVersion,
         "MaximumTlsVersion", MaximumTlsVersion,
         "Https", Https ? true : null,

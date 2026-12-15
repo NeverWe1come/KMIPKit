@@ -35,6 +35,7 @@ public final class ListenerOptions {
     private static final long KEY_PASSPHRASE = offset("key_passphrase");
     private static final long ACCEPT_TIMEOUT = offset("accept_timeout_ms");
     private static final long NAMING = offset("naming");
+    private static final long HANDSHAKE_TIMEOUT = offset("handshake_timeout_ms");
 
     private static long offset(String field) {
         return Layouts.offset(Structs.KMIP_LISTENER_OPTIONS, field);
@@ -56,6 +57,7 @@ public final class ListenerOptions {
     private String httpsPath;
     private Duration timeout;
     private Duration acceptTimeout;
+    private Duration handshakeTimeout;
     private long maxMessageSize;
     private long maxDepth;
     private Naming naming;
@@ -231,6 +233,22 @@ public final class ListenerOptions {
     }
 
     /**
+     * How long the whole TLS handshake with a server that connected may
+     * take, however its reads and writes are spread: past it, the handshake
+     * fails and the connection is closed. Null, the default: the
+     * {@link #timeout}. Negative: no bound beyond the timeout of each read
+     * and write. Zero is refused.
+     *
+     * @param timeout the time
+     * @return these options
+     * @throws IllegalArgumentException if it is zero
+     */
+    public ListenerOptions handshakeTimeout(Duration timeout) {
+        this.handshakeTimeout = ClientOptions.notZero(timeout, "handshakeTimeout");
+        return this;
+    }
+
+    /**
      * The largest message accepted, in bytes. 0: the default, 16 MiB.
      *
      * @param bytes the size
@@ -299,6 +317,7 @@ public final class ListenerOptions {
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
         o.set(JAVA_LONG, ACCEPT_TIMEOUT, millis(acceptTimeout));
         o.set(ADDRESS, NAMING, naming == null ? MemorySegment.NULL : naming.write(marshal));
+        o.set(JAVA_LONG, HANDSHAKE_TIMEOUT, millis(handshakeTimeout));
         return o;
     }
 
@@ -320,6 +339,7 @@ public final class ListenerOptions {
             "httpsPath", httpsPath,
             "timeout", timeout,
             "acceptTimeout", acceptTimeout,
+            "handshakeTimeout", handshakeTimeout,
             "maxMessageSize", maxMessageSize == 0 ? null : maxMessageSize,
             "maxDepth", maxDepth == 0 ? null : maxDepth,
             "naming", naming);
