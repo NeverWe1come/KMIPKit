@@ -1,6 +1,9 @@
 package io.github.kmipkit.agility;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * What went wrong in a call of kmipkit-agility: its status (the numbers of
@@ -55,6 +58,21 @@ public final class AgilityException extends RuntimeException {
     public static final int EXPIRED = 129;
     /** The failure of a request, told to the library, ends the task: that failure is thrown. */
     static final int SENDING = 130;
+    /** There are keys of a migration that did not end: {@link #unfinished()} says which. */
+    public static final int UNFINISHED = 131;
+    /**
+     * The server does not re-encrypt without giving the plaintext to the
+     * program, which did not allow it
+     * ({@link ReencryptOptions#throughTheClient(boolean)}).
+     */
+    public static final int PLAINTEXT_NEEDED = 132;
+    /**
+     * What the server encrypted again is not the data, or cannot be
+     * decrypted: keep the old data.
+     */
+    public static final int WRONG_DATA = 133;
+    /** The two signatures are not what was asked for: {@link #checks()} says what each is. */
+    public static final int NOT_VERIFIED = 134;
 
     /** The status. */
     private final int status;
@@ -64,6 +82,10 @@ public final class AgilityException extends RuntimeException {
     private final long column;
     /** The key of the policy it is in ({@code rules[2].allow}), or "". */
     private final String key;
+    /** The keys, with UNFINISHED; or null. */
+    private Unfinished unfinished;
+    /** What each signature is, if they were looked at; or null. */
+    private SignatureCheck[] checks;
 
     AgilityException(int status, String message, long line, long column, String key) {
         super(message);
@@ -79,15 +101,43 @@ public final class AgilityException extends RuntimeException {
             return new AgilityException(status, "kmipkit-agility: status " + status, 0, 0, "");
         }
         try {
-            return new AgilityException(
+            AgilityException told = new AgilityException(
                 status,
                 Native.text((MemorySegment) Native.get(Native.ERROR_MESSAGE, error)),
                 (long) Native.get(Native.ERROR_LINE, error),
                 (long) Native.get(Native.ERROR_COLUMN, error),
                 Native.text((MemorySegment) Native.get(Native.ERROR_KEY, error)));
+            if (status == UNFINISHED) {
+                told.unfinished = new Unfinished(
+                    Native.text((MemorySegment) Native.get(Native.ERROR_NAMED, error)),
+                    keys(Native.ERROR_REPLACED, error), keys(Native.ERROR_WAITING, error));
+            }
+            int one = (int) Native.get(Native.ERROR_CHECK, error, 0L);
+            int other = (int) Native.get(Native.ERROR_CHECK, error, 1L);
+            if (one != 0 || other != 0) {
+                told.checks = new SignatureCheck[] {
+                    SignatureCheck.of(one, why(error, 0)), SignatureCheck.of(other, why(error, 1))};
+            }
+            return told;
         } finally {
             Native.run(Native.ERROR_FREE, error);
         }
+    }
+
+    /** The identifiers {@code function} gives of {@code error}, up to its NULL. */
+    private static List<String> keys(MethodHandle function, MemorySegment error) {
+        List<String> keys = new ArrayList<>();
+        for (long index = 0;; index++) {
+            String key = Native.text((MemorySegment) Native.get(function, error, index));
+            if (key == null) {
+                return List.copyOf(keys);
+            }
+            keys.add(key);
+        }
+    }
+
+    private static String why(MemorySegment error, long index) {
+        return Native.text((MemorySegment) Native.get(Native.ERROR_CHECK_WHY, error, index));
     }
 
     /**
@@ -125,5 +175,24 @@ public final class AgilityException extends RuntimeException {
      */
     public String key() {
         return key;
+    }
+
+    /**
+     * The keys of the migration that did not end.
+     *
+     * @return the keys, or null if the status is not {@link #UNFINISHED}
+     */
+    public Unfinished unfinished() {
+        return unfinished;
+    }
+
+    /**
+     * What each of the two signatures is, with {@link #NOT_VERIFIED}.
+     *
+     * @return the two, in their order, or null if they were not looked at:
+     *     one key, or one signature, twice
+     */
+    public List<SignatureCheck> checks() {
+        return checks == null ? null : List.of(checks);
     }
 }

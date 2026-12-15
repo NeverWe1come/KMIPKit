@@ -44,6 +44,11 @@ class ExamplesTest {
 
     /** Runs the example {@code name} from the root of the repository: what it printed. */
     static List<String> run(String name, String... arguments) throws Exception {
+        return runOn(TestServer.get().port, name, arguments);
+    }
+
+    /** The same, with the server at {@code port}. */
+    private static List<String> runOn(int port, String name, String... arguments) throws Exception {
         TestServer server = TestServer.get();
         List<String> command = new ArrayList<>(List.of(
             ProcessHandle.current().info().command().orElse("java"),
@@ -55,7 +60,7 @@ class ExamplesTest {
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(TestServer.repository().toFile());
         builder.environment().put("KMIP_HOST", "localhost");
-        builder.environment().put("KMIP_PORT", Integer.toString(server.port));
+        builder.environment().put("KMIP_PORT", Integer.toString(port));
         builder.environment().put("KMIP_CA", server.file("ca.pem").toString());
         builder.environment().put("KMIP_CERT", server.file("client.pem").toString());
         builder.environment().put("KMIP_KEY", server.file("client.key").toString());
@@ -125,6 +130,18 @@ class ExamplesTest {
             "the new key, Active: made under IN_FORCE, allowed today, due: false",
             "the old key, Active: made under IN_FORCE, allowed today, due: false"),
             lines.subList(5, lines.size()).stream().sorted().toList());
+    }
+
+    @Test
+    void theMigration() throws Exception {
+        assertEquals(List.of(
+            "migrated, with 0 problems",
+            "there is nothing more to migrate: true",
+            "the server needs the plaintext to come to the program",
+            "the letter is read with the new key: true",
+            "the two signatures: VALID, VALID",
+            "with one altered, refused: INVALID, VALID",
+            "if one is enough: INVALID, VALID"), runOn(TestServer.get().forgets, "PolicyMigrateExample"));
     }
 
     /** The helper of the examples: what they print of others cannot act on a terminal. */

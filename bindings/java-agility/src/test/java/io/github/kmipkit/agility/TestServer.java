@@ -23,13 +23,19 @@ final class TestServer {
     private static String unavailable;
 
     final int port;
-    /** The port of another one, which makes key pairs. */
+    /** The port of another one, which makes key pairs, signs, and authenticates what it encrypts. */
     final int pairs;
+    /**
+     * The same, but it does not keep the output of one request for another
+     * of its message, as Cosmian KMS.
+     */
+    final int forgets;
     final Path directory;
 
-    private TestServer(int port, int pairs, Path directory) {
+    private TestServer(int port, int pairs, int forgets, Path directory) {
         this.port = port;
         this.pairs = pairs;
+        this.forgets = forgets;
         this.directory = directory;
     }
 
@@ -65,7 +71,8 @@ final class TestServer {
                 "kmipkit-test-server" + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : ""));
         }
         Path directory = Files.createTempDirectory("kmipkit-agility-java-test");
-        Process process = new ProcessBuilder(program.toString(), directory.toString(), "--identity", "a vendor||")
+        Process process = new ProcessBuilder(program.toString(), directory.toString(), "--identity", "a vendor||",
+                "--forgets-output")
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         BufferedReader out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         String ready = out.readLine();
@@ -74,7 +81,8 @@ final class TestServer {
         }
         Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
         int pairs = Integer.parseInt(out.readLine().substring("identity ".length()));
-        return new TestServer(Integer.parseInt(ready.split(" ")[1]), pairs, directory);
+        int forgets = Integer.parseInt(out.readLine().substring("forgets-output ".length()));
+        return new TestServer(Integer.parseInt(ready.split(" ")[1]), pairs, forgets, directory);
     }
 
     Path file(String name) {

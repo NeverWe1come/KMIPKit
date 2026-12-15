@@ -296,6 +296,160 @@ the old key, Deactivated: made under "in force", allowed today, due: false
 These methods, like `CreateKey`, take a `*kmipkit.Client`, and wait. A client
 lent by a `Pool` (`Acquire`) is one; a `Pool` itself or an `AsyncPool` is not.
 
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.Migrate(ctx, client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `*Rotated`, as a rotation, or nil without an error if there was nothing to do. The new key is named with `MigratingSuffix` until it gets the name. |
+| `guard.Reencrypt(ctx, client, recipe, name, data, options)` | Encrypts under the key in use what an old key encrypted: an `*Encrypted`, or nil without an error if that key had encrypted it already. |
+| `guard.SignDual(ctx, client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. |
+| `guard.VerifyDual(ctx, client, data, signatures, options)` | No error if the two are what was asked for, and only then, with what each is: two `SignatureCheck`. With an error, both it returns are `SignatureUnknown`. |
+| `Encrypted` | All that *Decrypt* needs: `UniqueIdentifier` of the key, `Data`, `IVCounterNonce`, `AuthenticatedEncryptionTag`, `AuthenticatedEncryptionAdditionalData` and `CryptographicParameters` (an `*Item`). `EncryptedOf(answer)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `Recipe`, a `Name`, and `CryptographicParameters` if needed. |
+| `KeySignature` | `PublicKey`, `Signature` and `CryptographicParameters`. |
+| `SignatureCheck`, `SignatureState` | The `State` (`SignatureValid`, `SignatureInvalid`, `SignatureDenied`, `SignatureUnknown`) and, of the last two, `Why`. The zero value, and what a later library says and this module does not know, is `SignatureUnknown`. |
+
+`options` may be nil, and then each is as safe as it can be:
+
+| Option | What it is |
+|---|---|
+| `ReencryptOptions.ThroughTheClient` | Lets the plaintext come to this program and go back. It is never given nor logged, and the memory of the C libraries and the slices of this module are wiped; but **those of the core's module, and what the Go runtime copied, are not**: they stay in the memory of the process until it is used again. |
+| `ReencryptOptions.CryptographicParameters` | Those of the new data (with GCM, CCM or CTR, with *Random IV*); nil for the key's own. |
+| `VerifyOptions.OneIsEnough` | Accepts one valid signature. |
+| `VerifyOptions.AcceptDenied` | Accepts one whose key or parameters the policies in force refuse, or when none is in force. |
+| `VerifyOptions.WithoutPrivateKey` | Accepts one whose private key the server does not say. |
+
+They fail as a rotation does, and with four more kinds of `*agility.Error`:
+
+| `Kind` | What it is |
+|---|---|
+| `StatusUnfinished` | Of a migration: there are keys of an earlier one it does not go on with. The field `Unfinished` has them: the key `Named`, or ""; those `Replaced`, **which have the data: do not destroy them**; and the new ones, `Waiting`. The message says what to do. |
+| `StatusPlaintextNeeded` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `StatusWrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `StatusNotVerified` | The signatures are not what was asked for. The field `Checks` is what each is; nil if they were not looked at, being one key or one signature twice. |
+
+A migration has three kinds of problem more: `ProblemNotAsRecipe`,
+`ProblemNotLinked` and `ProblemOtherNames`
+([what to do with each](../agility.md#replacing-a-key)). With
+`ProblemNameNotMoved` it stopped before its end, as when `ctx` is done: call
+it again. If the request that makes the key fails without an answer, the
+server may have made it: the next call finds it and says so. A re-encryption
+and a verification change nothing on the server, and end with `ctx`.
+
+[`examples/policy_migrate`](../../bindings/go-agility/examples/policy_migrate/main.go)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#migrate -->
+```go
+migrated, err := guard.Migrate(ctx, client, "archive-dek", name)
+if err != nil {
+	return err
+}
+if migrated != nil {
+	*mine = append(*mine, migrated.Created.UniqueIdentifier)
+	// The new key was made all the same: with a problem that the name
+	// did not move, Migrate again goes on with it. %q escapes the
+	// server's text.
+	fmt.Printf("migrated, with %d problems\n", len(migrated.Problems))
+	for _, problem := range migrated.Problems {
+		fmt.Printf("problem: %s: %q\n", problem.Kind, problem.Message)
+	}
+}
+again, err := guard.Migrate(ctx, client, "archive-dek", name)
+if err != nil {
+	return err
+}
+fmt.Println("there is nothing more to migrate:", again == nil)
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#reencrypt -->
+```go
+// First without the plaintext leaving the server; if it cannot, this
+// program accepts that it comes and goes back.
+options := &agility.ReencryptOptions{CryptographicParameters: gcm}
+moved, err := guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
+var why *agility.Error
+if errors.As(err, &why) && why.Kind == agility.StatusPlaintextNeeded {
+	fmt.Println("the server needs the plaintext to come to the program")
+	options.ThroughTheClient = true
+	moved, err = guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
+}
+if err != nil {
+	return err
+}
+if moved != nil {
+	// Here a program stores all of moved, and only then drops kept.
+	decrypt := kmipkit.NewDecryptRequest(kmipkit.TextID(moved.UniqueIdentifier), moved.Data,
+		kmipkit.WithParameters(moved.CryptographicParameters),
+		kmipkit.WithIV(moved.IVCounterNonce), kmipkit.WithTag(moved.AuthenticatedEncryptionTag))
+	decrypt.AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData
+	read, err := client.Decrypt(ctx, decrypt)
+	if err != nil {
+		return err
+	}
+	fmt.Println("the letter is read with the new key:", bytes.Equal(read.Data, letter))
+}
+```
+
+Two signatures, and whether both are good:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#sign -->
+```go
+contract := []byte("contract 1")
+keys := [2]agility.SignWith{{Recipe: "archive-rsa", Name: rsa}, {Recipe: "archive-ed25519", Name: ed25519}}
+signed, err := guard.SignDual(ctx, client, keys, contract)
+if err != nil {
+	return err
+}
+// Without an error, and only then, both are good.
+checks, err := guard.VerifyDual(ctx, client, contract, signed, nil)
+if err != nil {
+	return err
+}
+fmt.Printf("the two signatures: %s, %s\n", checks[0].State, checks[1].State)
+```
+
+One that is not:
+
+<!-- go-example: bindings/go-agility/examples/policy_migrate/main.go#altered -->
+```go
+// One that is not right is enough to refuse both, by default.
+altered := signed
+altered[0].Signature = bytes.Clone(signed[0].Signature)
+altered[0].Signature[0] ^= 1
+_, err = guard.VerifyDual(ctx, client, contract, altered, nil)
+var why *agility.Error
+if !errors.As(err, &why) || why.Checks == nil {
+	return fmt.Errorf("the altered signature was not refused: %w", err)
+}
+fmt.Printf("with one altered, refused: %s, %s\n", why.Checks[0].State, why.Checks[1].State)
+checks, err = guard.VerifyDual(ctx, client, contract, altered, &agility.VerifyOptions{OneIsEnough: true})
+if err != nil {
+	return err
+}
+fmt.Printf("if one is enough: %s, %s\n", checks[0].State, checks[1].State)
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: valid, valid
+with one altered, refused: invalid, valid
+if one is enough: invalid, valid
+```
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where

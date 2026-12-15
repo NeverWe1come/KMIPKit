@@ -75,6 +75,19 @@ const (
 	// statusSending: the failure of a request, told to the library, ends
 	// the task: that failure is returned.
 	statusSending Status = 130
+	// StatusUnfinished: there are keys of a migration that did not end:
+	// Error.Unfinished says which.
+	StatusUnfinished Status = 131
+	// StatusPlaintextNeeded: the server does not re-encrypt without giving
+	// the plaintext to the program, which did not allow it
+	// (ReencryptOptions.ThroughTheClient).
+	StatusPlaintextNeeded Status = 132
+	// StatusWrongData: what the server encrypted again is not the data, or
+	// cannot be decrypted: keep the old data.
+	StatusWrongData Status = 133
+	// StatusNotVerified: the two signatures are not what was asked for:
+	// Error.Checks says what each is.
+	StatusNotVerified Status = 134
 )
 
 // Error is what went wrong: its Kind and, for a policy that cannot be read,
@@ -87,6 +100,11 @@ type Error struct {
 	Line    int
 	Column  int
 	Key     string
+	// Unfinished are the keys, with StatusUnfinished; nil with any other.
+	Unfinished *Unfinished
+	// Checks is what each signature is, with StatusNotVerified; nil if they
+	// were not looked at: one key, or one signature, twice.
+	Checks *[2]SignatureCheck
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -106,13 +124,15 @@ func call(f func(**C.kmip_agility_error) C.kmip_status) error {
 		return &Error{Kind: Status(status), Message: fmt.Sprintf("kmipkit-agility: status %d", status)}
 	}
 	defer C.kmip_agility_error_free(failure)
-	return &Error{
+	told := &Error{
 		Kind:    Status(status),
 		Message: C.GoString(C.kmip_agility_error_message(failure)),
 		Line:    int(C.kmip_agility_error_line(failure)),
 		Column:  int(C.kmip_agility_error_column(failure)),
 		Key:     C.GoString(C.kmip_agility_error_key(failure)),
 	}
+	told.dataOf(failure)
+	return told
 }
 
 // argument is the *Error of an argument that cannot be used.
@@ -120,11 +140,12 @@ func argument(format string, values ...any) error {
 	return &Error{Kind: StatusInvalidArgument, Message: "kmipkit-agility: " + fmt.Sprintf(format, values...)}
 }
 
-// cstrings holds the C strings of a call, freed by free, and the first
-// text that could not be one.
+// cstrings holds the C strings and the other C memory of a call, freed by
+// free, and the first text that could not be one.
 type cstrings struct {
-	list []*C.char
-	err  error
+	list   []*C.char
+	blocks [][]byte
+	err    error
 }
 
 // of is text as a C string; "" is NULL.
@@ -152,6 +173,10 @@ func (s *cstrings) text(text string) *C.char {
 func (s *cstrings) free() {
 	for _, c := range s.list {
 		C.free(unsafe.Pointer(c))
+	}
+	for _, block := range s.blocks {
+		clear(block)
+		C.free(unsafe.Pointer(unsafe.SliceData(block)))
 	}
 }
 

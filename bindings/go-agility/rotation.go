@@ -22,7 +22,8 @@ type RotationProblemKind string
 
 const (
 	// ProblemNameNotMoved: a new key does not have the name: another
-	// program rotated the key first, or the server does not move names.
+	// program rotated the key first, or the server does not move names. A
+	// Migrate that stopped before its end always has it: call it again.
 	ProblemNameNotMoved RotationProblemKind = "name not moved"
 	// ProblemNotActive: a new key is not Active, and does not wait for an
 	// Offset.
@@ -39,6 +40,16 @@ const (
 	// ProblemUnread: something could not be read, so it is not known to be
 	// right.
 	ProblemUnread RotationProblemKind = "unread"
+	// ProblemNotAsRecipe, of a migration: the server made a key that is not
+	// what the recipe says. The name was not moved to it.
+	ProblemNotAsRecipe RotationProblemKind = "not as recipe"
+	// ProblemNotLinked, of a migration: the links between the two keys could
+	// not be written, or one has another: another program replaces the key
+	// too. The name was not moved.
+	ProblemNotLinked RotationProblemKind = "not linked"
+	// ProblemOtherNames, of a migration: the replaced key has other names,
+	// which lead to it.
+	ProblemOtherNames RotationProblemKind = "other names"
 	// ProblemOther: a kind of a newer library that this package does not
 	// know.
 	ProblemOther RotationProblemKind = "other"
@@ -48,7 +59,8 @@ const (
 func (k *RotationProblemKind) UnmarshalText(text []byte) error {
 	switch read := RotationProblemKind(text); read {
 	case ProblemNameNotMoved, ProblemNotActive, ProblemDates,
-		ProblemReplacedNotActive, ProblemNotMarked, ProblemUnread:
+		ProblemReplacedNotActive, ProblemNotMarked, ProblemUnread,
+		ProblemNotAsRecipe, ProblemNotLinked, ProblemOtherNames:
 		*k = read
 	default:
 		*k = ProblemOther
@@ -56,8 +68,8 @@ func (k *RotationProblemKind) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// RotationProblem is something that is not as it should be after a Rotate,
-// although the new key was made.
+// RotationProblem is something that is not as it should be after a Rotate or a
+// Migrate, although the new key was made.
 type RotationProblem struct {
 	Kind RotationProblemKind `json:"kind"`
 	// Message is the same in words, with the identifier of the key; it may
@@ -75,7 +87,7 @@ type RotatedKey struct {
 	PublicState      *kmipkit.State `json:"public_state"`
 }
 
-// Rotated is what Rotate did.
+// Rotated is what Rotate or Migrate did.
 type Rotated struct {
 	// Created is the new key, which has the name now.
 	Created RotatedKey `json:"created"`
@@ -202,8 +214,8 @@ type InventoryOptions struct {
 // StatusNotFound or StatusSeveral if it is not one key, and of
 // StatusNotKnown if the server did not look at the name.
 func (g *Guard) Key(ctx context.Context, client *kmipkit.Client, name string) (string, error) {
-	key, _, err := g.steps(ctx, client, C.KMIP_AGILITY_TASK_KEY, "", name, nil, 0)
-	return key, err
+	done, err := g.steps(ctx, client, C.KMIP_AGILITY_TASK_KEY, "", name, nil)
+	return done.key, err
 }
 
 // Rotate gives the key named name, made as recipe says, new material with
@@ -230,20 +242,26 @@ func (g *Guard) RotateIfDue(ctx context.Context, client *kmipkit.Client, recipe,
 }
 
 func (g *Guard) rotate(ctx context.Context, client *kmipkit.Client, kind C.uint32_t, recipe, name string, options *RotateOptions) (*Rotated, error) {
-	var offset *uint32
-	if options != nil && options.Offset != nil {
-		seconds := *options.Offset / time.Second
-		if *options.Offset < 0 || int64(seconds) > math.MaxUint32 {
-			return nil, argument("the offset is negative or too long (%v)", *options.Offset)
-		}
-		whole := uint32(seconds)
-		offset = &whole
+	if options == nil || options.Offset == nil {
+		return g.rotated(ctx, client, kind, recipe, name, nil)
 	}
-	_, text, err := g.steps(ctx, client, kind, recipe, name, offset, 0)
-	if err != nil || text == "" {
+	seconds := *options.Offset / time.Second
+	if *options.Offset < 0 || int64(seconds) > math.MaxUint32 {
+		return nil, argument("the offset is negative or too long (%v)", *options.Offset)
+	}
+	return g.rotated(ctx, client, kind, recipe, name, func(task *C.kmip_agility_task, texts *cstrings) {
+		task.offset = lent[C.uint32_t](texts, C.sizeof_uint32_t)
+		*task.offset = C.uint32_t(seconds)
+	})
+}
+
+// rotated does a task that makes a key: nil if there was nothing to do.
+func (g *Guard) rotated(ctx context.Context, client *kmipkit.Client, kind C.uint32_t, recipe, name string, fill func(*C.kmip_agility_task, *cstrings)) (*Rotated, error) {
+	done, err := g.steps(ctx, client, kind, recipe, name, fill)
+	if err != nil || done.json == "" {
 		return nil, err
 	}
-	return readCheck[*Rotated](text)
+	return readCheck[*Rotated](done.json)
 }
 
 // Inventory is the keys client sees and, of each, which policies it was
@@ -259,40 +277,38 @@ func (g *Guard) Inventory(ctx context.Context, client *kmipkit.Client, options *
 	if size < 0 || int64(size) > math.MaxInt32 {
 		return nil, argument("the page size is negative or too large (%d)", size)
 	}
-	_, text, err := g.steps(ctx, client, C.KMIP_AGILITY_TASK_INVENTORY, "", "", nil, uint32(size))
+	done, err := g.steps(ctx, client, C.KMIP_AGILITY_TASK_INVENTORY, "", "", func(task *C.kmip_agility_task, _ *cstrings) {
+		task.page_size = C.uint32_t(size)
+	})
 	if err != nil {
 		return nil, err
 	}
-	return readCheck[*Inventory](text)
+	return readCheck[*Inventory](done.json)
 }
 
-// steps does a task of kind: the library says each request and what the
-// answers mean, and client sends it (decision 0039). It gives the key found,
-// or the JSON of the rotation or the inventory. What a request fails with is
-// told to the library, which knows whether a new key was made: only then
-// does it not end the task.
-func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32_t, recipe, name string, offset *uint32, pageSize uint32) (string, string, error) {
+// steps does a task of kind, whose other fields fill writes if there are:
+// the library says each request and what the answers mean, and client sends
+// it (decision 0039). What a request fails with is told to the library,
+// which knows whether a new key was made: only then does it not end the
+// task.
+func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32_t, recipe, name string, fill func(*C.kmip_agility_task, *cstrings)) (result, error) {
 	if client == nil {
-		return "", "", argument("the client is nil")
+		return result{}, argument("the client is nil")
 	}
 	pointer, err := g.get()
 	if err != nil {
-		return "", "", err
+		return result{}, err
 	}
 	var texts cstrings
 	defer texts.free()
-	task := (*C.kmip_agility_task)(C.calloc(1, C.sizeof_kmip_agility_task))
-	defer C.free(unsafe.Pointer(task))
-	task.size, task.kind, task.page_size = C.sizeof_kmip_agility_task, kind, C.uint32_t(pageSize)
+	task := lent[C.kmip_agility_task](&texts, C.sizeof_kmip_agility_task)
+	task.size, task.kind = C.sizeof_kmip_agility_task, kind
 	task.recipe, task.name = texts.of(recipe), texts.of(name)
-	if texts.err != nil {
-		return "", "", texts.err
+	if fill != nil {
+		fill(task, &texts)
 	}
-	if offset != nil {
-		held := (*C.uint32_t)(C.malloc(C.sizeof_uint32_t))
-		defer C.free(unsafe.Pointer(held))
-		*held = C.uint32_t(*offset)
-		task.offset = held
+	if texts.err != nil {
+		return result{}, texts.err
 	}
 	var steps *C.kmip_agility_steps
 	err = call(func(e **C.kmip_agility_error) C.kmip_status {
@@ -302,43 +318,118 @@ func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32
 	// listener is told every finding.
 	defer runtime.KeepAlive(g)
 	if err != nil {
-		return "", "", err
+		return result{}, err
 	}
 	defer C.kmip_agility_steps_free(steps)
 
-	var payload []byte
+	makes := kind == C.KMIP_AGILITY_TASK_ROTATE || kind == C.KMIP_AGILITY_TASK_ROTATE_IF_DUE ||
+		kind == C.KMIP_AGILITY_TASK_MIGRATE
 	var failure, stopped error
 	for {
 		step := C.kmip_agility_step{size: C.sizeof_kmip_agility_step}
-		if err := next(steps, payload, failure, &step); err != nil {
+		err := call(func(e **C.kmip_agility_error) C.kmip_status {
+			return C.kmip_agility_steps_next(steps, &step, e)
+		})
+		if err != nil {
 			if stopped != nil {
-				return "", "", stopped
+				return result{}, stopped
 			}
 			var ended *Error
 			if failure != nil && errors.As(err, &ended) && ended.Kind == statusSending {
-				return "", "", failure
+				return result{}, failure
 			}
-			return "", "", err
+			return result{}, err
 		}
 		if step.operation == 0 {
 			defer C.kmip_agility_step_free(&step)
-			return C.GoString(step.unique_identifier), C.GoString(step.json), nil
+			return resultOf(&step)
 		}
-		payload, failure = send(ctx, client, &step)
+		failure = exchange(ctx, client, steps, &step)
 		if failure != nil && ctx != nil && ctx.Err() != nil && errors.Is(failure, ctx.Err()) {
-			// A rotation goes on to its end, which knows whether there is a
-			// new key to tell; the library may take the failure for less.
+			// What makes a key goes on to its end, which knows whether there
+			// is one to tell; the library may take the failure for less.
 			stopped = failure
-			if kind == C.KMIP_AGILITY_TASK_KEY || kind == C.KMIP_AGILITY_TASK_INVENTORY {
-				return "", "", stopped
+			if !makes {
+				return result{}, stopped
 			}
 		}
 	}
 }
 
-// next tells the library how the last request went, if there was one, and
-// writes in step what comes now.
-func next(steps *C.kmip_agility_steps, payload []byte, failure error, step *C.kmip_agility_step) error {
+// exchange sends the request of step, which it frees, or all in one message
+// if there are several, and tells the library their answers, or what was
+// wrong instead: the first failure is returned.
+func exchange(ctx context.Context, client *kmipkit.Client, steps *C.kmip_agility_steps, step *C.kmip_agility_step) error {
+	defer C.kmip_agility_step_free(step)
+	if step.next == nil && !bool(step.ephemeral) {
+		payload, err := send(ctx, client, step)
+		tell(steps, payload, err)
+		return err
+	}
+	batch := kmipkit.NewBatch()
+	var receipts []kmipkit.Receipt
+	var responses []kmipkit.Response
+	for part := step; part != nil; part = part.next {
+		request, wipe, err := requestOf(part)
+		defer wipe()
+		response := kmipkit.NewResponse(kmipkit.Operation(part.operation))
+		if err == nil {
+			receipts, responses = append(receipts, batch.Add(request, response)), append(responses, response)
+			if part.ephemeral {
+				err = batch.Ephemeral(receipts[len(receipts)-1])
+			}
+		}
+		if err != nil {
+			tell(steps, nil, err)
+			return err
+		}
+	}
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		tell(steps, nil, err)
+		return err
+	}
+	defer results.Wipe()
+	var first error
+	for index, receipt := range receipts {
+		payload, err := payloadOf(responses[index], results.Err(receipt))
+		if first == nil {
+			first = err
+		}
+		tell(steps, payload, err)
+	}
+	return first
+}
+
+// payloadOf is the answer of a Decrypt or an Encrypt of a batch as a
+// payload: what the library reads of it, which is all but the identifier it
+// asked with. failure is how the request failed, or nil.
+func payloadOf(response kmipkit.Response, failure error) ([]byte, error) {
+	if failure != nil {
+		return nil, failure
+	}
+	payload := kmipkit.Structure(kmipkit.TagResponsePayload)
+	add := func(tag kmipkit.Tag, data []byte) {
+		if data != nil {
+			payload.Add(kmipkit.Bytes(tag, data))
+		}
+	}
+	switch answer := response.(type) {
+	case *kmipkit.DecryptResponse:
+		add(kmipkit.TagData, answer.Data)
+	case *kmipkit.EncryptResponse:
+		add(kmipkit.TagData, answer.Data)
+		add(kmipkit.TagIVCounterNonce, answer.IVCounterNonce)
+		add(kmipkit.TagAuthenticatedEncryptionTag, answer.AuthenticatedEncryptionTag)
+	}
+	defer payload.Wipe()
+	return kmipkit.Encode(payload, kmipkit.EncodingTTLV)
+}
+
+// tell gives the library the answer of a request, which is wiped, or why
+// there is none.
+func tell(steps *C.kmip_agility_steps, payload []byte, failure error) {
+	defer clear(payload)
 	var texts cstrings
 	defer texts.free()
 	var why *C.char
@@ -348,17 +439,13 @@ func next(steps *C.kmip_agility_steps, payload []byte, failure error, step *C.km
 		var core *kmipkit.Error
 		lost = errors.As(failure, &core) && core.ConnectionFailure
 	}
-	return call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_steps_next(steps, (*C.uint8_t)(unsafe.SliceData(payload)),
-			C.size_t(len(payload)), why, C.bool(lost), step, e)
-	})
+	C.kmip_agility_steps_answer(steps, (*C.uint8_t)(unsafe.SliceData(payload)), C.size_t(len(payload)), why, C.bool(lost))
 }
 
-// send sends the request of step, which it frees, and gives the payload of
-// the answer.
+// send sends the request of step, and gives the payload of the answer.
 func send(ctx context.Context, client *kmipkit.Client, step *C.kmip_agility_step) ([]byte, error) {
-	defer C.kmip_agility_step_free(step)
-	request, err := requestOf(step)
+	request, wipe, err := requestOf(step)
+	defer wipe()
 	if err != nil {
 		return nil, err
 	}
@@ -366,47 +453,151 @@ func send(ctx context.Context, client *kmipkit.Client, step *C.kmip_agility_step
 	if err != nil {
 		return nil, err
 	}
+	defer answer.Wipe()
 	return kmipkit.Encode(answer, kmipkit.EncodingTTLV)
 }
 
-// requestOf is the request of step, typed.
-func requestOf(step *C.kmip_agility_step) (kmipkit.Request, error) {
-	held, err := kmipkit.Decode(kmipkit.EncodingTTLV, C.GoBytes(unsafe.Pointer(step.items), C.int(step.items_len)))
+// decoded is a structure of a step, to wipe: it may have the plaintext.
+func decoded(data *C.uint8_t, length C.size_t) (*kmipkit.Item, error) {
+	// The memory of the step, which lives until it is freed.
+	item, err := kmipkit.Decode(kmipkit.EncodingTTLV, unsafe.Slice((*byte)(data), int(length)))
 	if err != nil {
-		return nil, fmt.Errorf("kmipkit-agility: %w", err)
+		return kmipkit.Structure(0), fmt.Errorf("kmipkit-agility: %w", err)
 	}
-	items := held.Items
-	id := kmipkit.TextID(C.GoString(step.unique_identifier))
-	var offset *uint32
+	return item, nil
+}
+
+// requestOf is the request of step, typed, and what wipes it once sent.
+func requestOf(step *C.kmip_agility_step) (kmipkit.Request, func(), error) {
+	listed, err := decoded(step.items, step.items_len)
+	held, wrong := decoded(step.fields, step.fields_len)
+	wipe := func() {
+		listed.Wipe()
+		held.Wipe()
+	}
+	if err = errors.Join(err, wrong); err != nil {
+		return nil, wipe, err
+	}
+	asked := asked{
+		operation: kmipkit.Operation(step.operation), id: kmipkit.TextID(C.GoString(step.unique_identifier)),
+		most: int32(step.maximum_items), past: int32(step.offset_items), items: listed.Items,
+	}
 	if step.has_offset {
 		seconds := uint32(step.offset)
-		offset = &seconds
+		asked.offset = &seconds
 	}
-	switch operation := kmipkit.Operation(step.operation); operation {
-	case kmipkit.OperationLocate:
-		most := int32(step.maximum_items)
-		request := &kmipkit.LocateRequest{MaximumItems: &most, Attributes: kmipkit.NewAttributes().Add(items...)}
-		if past := int32(step.offset_items); past != 0 {
-			request.OffsetItems = &past
+	request, err := asked.request(held.Items)
+	return request, wipe, err
+}
+
+// asked is what a step asks for, without its fields.
+type asked struct {
+	operation  kmipkit.Operation
+	id         kmipkit.ID
+	offset     *uint32
+	most, past int32
+	items      []*kmipkit.Item
+}
+
+// request is the request, typed, with the fields held. One this package does
+// not know is an error: without it the request would ask for something else.
+func (a asked) request(held []*kmipkit.Item) (kmipkit.Request, error) {
+	id, items, fields := a.id, a.items, map[kmipkit.Tag]*kmipkit.Item{}
+	for _, field := range held {
+		fields[field.Tag] = field
+	}
+	take := func(tag kmipkit.Tag) *kmipkit.Item {
+		field := fields[tag]
+		delete(fields, tag)
+		return field
+	}
+	bytes := func(tag kmipkit.Tag) []byte {
+		if field := take(tag); field != nil {
+			return field.Bytes
 		}
-		return request, nil
+		return nil
+	}
+	list := func(tag kmipkit.Tag) *kmipkit.Attributes {
+		if field := take(tag); field != nil {
+			return kmipkit.NewAttributes().Add(field.Items...)
+		}
+		return nil
+	}
+	data := func() kmipkit.OperationData {
+		field := take(kmipkit.TagData)
+		if field == nil {
+			return kmipkit.OperationData{}
+		}
+		if of, ok := field.AsEnumeration(); ok {
+			return kmipkit.DataOutputOf(kmipkit.Data(of))
+		}
+		return kmipkit.DataBytes(field.Bytes)
+	}
+	var request kmipkit.Request
+	switch a.operation {
+	case kmipkit.OperationLocate:
+		locate := &kmipkit.LocateRequest{MaximumItems: &a.most, Attributes: kmipkit.NewAttributes().Add(items...)}
+		if a.past != 0 {
+			locate.OffsetItems = &a.past
+		}
+		request = locate
 	case kmipkit.OperationGetAttributes:
-		return &kmipkit.GetAttributesRequest{UniqueIdentifier: id, AttributeReferences: items}, nil
+		request = &kmipkit.GetAttributesRequest{UniqueIdentifier: id, AttributeReferences: items}
 	case kmipkit.OperationActivate:
-		return &kmipkit.ActivateRequest{UniqueIdentifier: id}, nil
+		request = &kmipkit.ActivateRequest{UniqueIdentifier: id}
 	case kmipkit.OperationReKey:
-		return &kmipkit.ReKeyRequest{UniqueIdentifier: id, Offset: offset}, nil
+		request = &kmipkit.ReKeyRequest{UniqueIdentifier: id, Offset: a.offset}
 	case kmipkit.OperationReKeyKeyPair:
-		return &kmipkit.ReKeyKeyPairRequest{PrivateKeyUniqueIdentifier: id, Offset: offset}, nil
+		request = &kmipkit.ReKeyKeyPairRequest{PrivateKeyUniqueIdentifier: id, Offset: a.offset}
 	case kmipkit.OperationAddAttribute:
 		if len(items) == 1 {
-			return &kmipkit.AddAttributeRequest{UniqueIdentifier: id, NewAttribute: items[0]}, nil
+			request = &kmipkit.AddAttributeRequest{UniqueIdentifier: id, NewAttribute: items[0]}
 		}
 	case kmipkit.OperationModifyAttribute:
 		if len(items) == 2 {
-			return &kmipkit.ModifyAttributeRequest{UniqueIdentifier: id, NewAttribute: items[0], CurrentAttribute: items[1]}, nil
+			request = &kmipkit.ModifyAttributeRequest{UniqueIdentifier: id, NewAttribute: items[0], CurrentAttribute: items[1]}
+		}
+	case kmipkit.OperationDeleteAttribute:
+		if len(items) == 1 {
+			request = &kmipkit.DeleteAttributeRequest{UniqueIdentifier: id, CurrentAttribute: items[0]}
+		}
+	case kmipkit.OperationCreate:
+		if kind := take(kmipkit.TagObjectType); kind != nil {
+			number, _ := kind.AsEnumeration()
+			request = &kmipkit.CreateRequest{ObjectType: kmipkit.ObjectType(number), Attributes: kmipkit.NewAttributes().Add(items...)}
+		}
+	case kmipkit.OperationCreateKeyPair:
+		request = &kmipkit.CreateKeyPairRequest{
+			CommonAttributes:     list(kmipkit.TagCommonAttributes),
+			PrivateKeyAttributes: list(kmipkit.TagPrivateKeyAttributes),
+			PublicKeyAttributes:  list(kmipkit.TagPublicKeyAttributes),
+		}
+	case kmipkit.OperationEncrypt:
+		request = &kmipkit.EncryptRequest{
+			UniqueIdentifier: id, CryptographicParameters: take(kmipkit.TagCryptographicParameters),
+			Data: data(), IVCounterNonce: bytes(kmipkit.TagIVCounterNonce),
+			AuthenticatedEncryptionAdditionalData: bytes(kmipkit.TagAuthenticatedEncryptionAdditionalData),
+		}
+	case kmipkit.OperationDecrypt:
+		request = &kmipkit.DecryptRequest{
+			UniqueIdentifier: id, CryptographicParameters: take(kmipkit.TagCryptographicParameters),
+			Data: data(), IVCounterNonce: bytes(kmipkit.TagIVCounterNonce),
+			AuthenticatedEncryptionAdditionalData: bytes(kmipkit.TagAuthenticatedEncryptionAdditionalData),
+			AuthenticatedEncryptionTag:            bytes(kmipkit.TagAuthenticatedEncryptionTag),
+		}
+	case kmipkit.OperationSign:
+		request = &kmipkit.SignRequest{
+			UniqueIdentifier: id, CryptographicParameters: take(kmipkit.TagCryptographicParameters), Data: data(),
+		}
+	case kmipkit.OperationSignatureVerify:
+		request = &kmipkit.SignatureVerifyRequest{
+			UniqueIdentifier: id, CryptographicParameters: take(kmipkit.TagCryptographicParameters),
+			Data: data(), SignatureData: bytes(kmipkit.TagSignatureData),
 		}
 	}
-	return nil, &Error{Kind: StatusInternal, Message: fmt.Sprintf(
-		"kmipkit-agility: a request this package does not know (%d)", uint32(step.operation))}
+	if request == nil || len(fields) != 0 {
+		return nil, &Error{Kind: StatusInternal, Message: fmt.Sprintf(
+			"kmipkit-agility: a request this package does not know (%d)", uint32(a.operation))}
+	}
+	return request, nil
 }

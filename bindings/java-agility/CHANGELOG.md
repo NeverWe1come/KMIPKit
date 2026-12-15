@@ -13,6 +13,14 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Migration, re-encryption and two signatures (decision 0040):
+  `Guard.migrate`, `Guard.reencrypt`, `Guard.signDual` and
+  `Guard.verifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`,
+  `SignWith`, `KeySignature`, `SignatureCheck` and `Guard.MIGRATING_SUFFIX`;
+  the statuses `UNFINISHED`, `PLAINTEXT_NEEDED`, `WRONG_DATA` and
+  `NOT_VERIFIED`, with `AgilityException.unfinished()` (`Unfinished`) and
+  `AgilityException.checks()`; and the problems `NOT_AS_RECIPE`, `NOT_LINKED`
+  and `OTHER_NAMES`. The example `PolicyMigrateExample`.
 - Keys by name, their rotation and the inventory: `Guard.key`,
   `Guard.rotate`, `Guard.rotateIfDue` and `Guard.inventory`, with their
   answers (`Rotated`, `RotationProblem`, `Inventory`, `InventoryKey`,

@@ -21,6 +21,12 @@ import (
 // what it printed.
 func run(t *testing.T, name string, arguments ...string) []string {
 	t.Helper()
+	return runOn(t, needServer(t).port, name, arguments...)
+}
+
+// runOn is run with the server at port.
+func runOn(t *testing.T, port uint16, name string, arguments ...string) []string {
+	t.Helper()
 	s := needServer(t)
 	program := filepath.Join(t.TempDir(), name)
 	if runtime.GOOS == "windows" {
@@ -34,7 +40,7 @@ func run(t *testing.T, name string, arguments ...string) []string {
 	command.Dir = repository
 	command.Env = append(os.Environ(),
 		"KMIP_HOST=localhost",
-		"KMIP_PORT="+strconv.Itoa(int(s.port)),
+		"KMIP_PORT="+strconv.Itoa(int(port)),
 		"KMIP_CA="+s.file("ca.pem"),
 		"KMIP_CERT="+s.file("client.pem"),
 		"KMIP_KEY="+s.file("client.key"),
@@ -72,6 +78,21 @@ func TestTheExampleOfARotation(t *testing.T) {
 		`the new key, Active: made under "in force", allowed today, due: false`,
 		`the old key, Active: made under "in force", allowed today, due: false`,
 	}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfAMigration(t *testing.T) {
+	want := []string{
+		"migrated, with 0 problems",
+		"there is nothing more to migrate: true",
+		"the server needs the plaintext to come to the program",
+		"the letter is read with the new key: true",
+		"the two signatures: valid, valid",
+		"with one altered, refused: invalid, valid",
+		"if one is enough: invalid, valid",
+	}
+	if lines := runOn(t, needServer(t).forgets, "policy_migrate"); !reflect.DeepEqual(lines, want) {
 		t.Fatalf("printed %q", lines)
 	}
 }

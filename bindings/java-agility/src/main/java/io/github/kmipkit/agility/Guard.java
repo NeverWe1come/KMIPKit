@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -59,6 +60,8 @@ public final class Guard extends Owned {
     public static final String TAG_ATTRIBUTE = "agility-policy";
     /** What the name of the public key of a pair ends with. */
     public static final String PUBLIC_SUFFIX = "-public";
+    /** What is added to a name while {@link #migrate} makes the new key. */
+    public static final String MIGRATING_SUFFIX = "-migrating";
 
     /** The listeners of the guards, by the number given to the library as {@code user}. */
     private static final Map<Long, Consumer<Finding>> LISTENERS = new ConcurrentHashMap<>();
@@ -432,7 +435,7 @@ public final class Guard extends Owned {
      *     {@link AgilityException#NOT_KNOWN} if the server did not look at the name
      */
     public String key(Client client, String name) {
-        return Steps.run(this, client, Steps.KEY, null, name, null, 0).key();
+        return Steps.run(this, client, Steps.KEY, null, name, null).key();
     }
 
     /**
@@ -473,7 +476,7 @@ public final class Guard extends Owned {
      *     {@link AgilityException#REFUSED} if no policy in force has the recipe
      */
     public Rotated rotate(Client client, String recipe, String name, Duration offset) {
-        return Rotated.of(Steps.run(this, client, Steps.ROTATE, recipe, name, seconds(offset), 0).json());
+        return Rotated.of(Steps.run(this, client, Steps.ROTATE, recipe, name, offset(offset)).json());
     }
 
     /**
@@ -502,19 +505,21 @@ public final class Guard extends Owned {
      *     no {@code rotate_every}
      */
     public Rotated rotateIfDue(Client client, String recipe, String name, Duration offset) {
-        Map<?, ?> json = Steps.run(this, client, Steps.ROTATE_IF_DUE, recipe, name, seconds(offset), 0).json();
+        Map<?, ?> json = Steps.run(this, client, Steps.ROTATE_IF_DUE, recipe, name, offset(offset)).json();
         return json == null ? null : Rotated.of(json);
     }
 
-    /** The seconds of an <em>Offset</em>, as the bits of an unsigned number; null for null. */
-    private static Integer seconds(Duration offset) {
+    /** What gives a task its <em>Offset</em>, in seconds as an unsigned number; null for null. */
+    private static BiConsumer<Arena, MemorySegment> offset(Duration offset) {
         if (offset == null) {
             return null;
         }
         if (offset.isNegative() || offset.toSeconds() >>> 32 != 0) {
             throw new IllegalArgumentException("offset is negative or too long: " + offset);
         }
-        return (int) offset.toSeconds();
+        int seconds = (int) offset.toSeconds();
+        return (arena, task) ->
+            task.set(ADDRESS, Native.offset(Native.TASK, "offset"), arena.allocateFrom(JAVA_INT, seconds));
     }
 
     /**
@@ -539,6 +544,150 @@ public final class Guard extends Owned {
      */
     public Inventory inventory(Client client, int pageSize) {
         int size = (int) Native.count(pageSize, "pageSize");
-        return Inventory.of(Steps.run(this, client, Steps.INVENTORY, null, null, null, size).json());
+        return Inventory.of(Steps.run(this, client, Steps.INVENTORY, null, null, (arena, task) ->
+            task.set(JAVA_INT, Native.offset(Native.TASK, "page_size"), size)).json());
+    }
+
+    /**
+     * Replaces the <em>Active</em> key named {@code name} with a new one,
+     * made as the recipe says now, if it is not what the recipe says (its
+     * algorithm, length or usage mask, of either key of a pair). The old key
+     * is left <em>Active</em> and without the name, for the data under it
+     * ({@link #reencrypt}); nothing here revokes or destroys a key.
+     *
+     * <p>Look at {@link Rotated#problems()}: once the server made the new key
+     * this does not fail. With {@link RotationProblem.Kind#NAME_NOT_MOVED} it
+     * stopped before its end: call it again, and it goes on with the same
+     * key. While the name moves, for a moment no key has it.
+     *
+     * <p>If the request that makes the key fails without an answer, the
+     * server may have made it: the next call finds it and says so.
+     *
+     * @param client the client
+     * @param recipe the recipe, as it is now
+     * @param name the key's name
+     * @return what was done; null if the key is already what the recipe says
+     * @throws AgilityException as {@link #rotate(Client, String, String)},
+     *     and {@link AgilityException#UNFINISHED} if there are keys of an
+     *     earlier migration it cannot go on with
+     *     ({@link AgilityException#unfinished()})
+     */
+    public Rotated migrate(Client client, String recipe, String name) {
+        Map<?, ?> json = Steps.run(this, client, Steps.MIGRATE, recipe, name, null).json();
+        return json == null ? null : Rotated.of(json);
+    }
+
+    /**
+     * {@link #reencrypt(Client, String, String, Encrypted, ReencryptOptions)}
+     * inside the server, with the key's own <em>Cryptographic
+     * Parameters</em>.
+     *
+     * @param client the client
+     * @param recipe the recipe, as it is now
+     * @param name the name of the key in use
+     * @param data what an old key encrypted
+     * @return what to store instead, or null if that key encrypted it already
+     */
+    public Encrypted reencrypt(Client client, String recipe, String name, Encrypted data) {
+        return reencrypt(client, recipe, name, data, new ReencryptOptions());
+    }
+
+    /**
+     * Encrypts {@code data}, which an old key did, under the key in use named
+     * {@code name}, which has to be what the recipe says now. Store what it
+     * gives whole before letting go of {@code data}: nothing is given that
+     * was not checked, and if it fails {@code data} is as good as before.
+     *
+     * <p>The plaintext does not leave the server, and the exception is
+     * {@link AgilityException#PLAINTEXT_NEEDED} if it cannot do it, as Cosmian
+     * KMS 5.30.0. With {@link ReencryptOptions#throughTheClient()} it comes to
+     * this program and goes back. It is never given nor logged; the memory of
+     * the C libraries is wiped, but not every array of Java it was in, which
+     * stay until the garbage collector uses that memory again.
+     *
+     * @param client the client
+     * @param recipe the recipe, as it is now
+     * @param name the name of the key in use
+     * @param data what an old key encrypted
+     * @param options the options
+     * @return what to store instead, or null if that key encrypted it already
+     * @throws AgilityException {@link AgilityException#PLAINTEXT_NEEDED};
+     *     {@link AgilityException#WRONG_DATA} if what the server encrypted is
+     *     not the same data; or as {@link #rotate(Client, String, String)}
+     */
+    public Encrypted reencrypt(Client client, String recipe, String name, Encrypted data, ReencryptOptions options) {
+        return Steps.run(this, client, Steps.REENCRYPT, recipe, name, (arena, task) -> {
+            task.set(ADDRESS, Native.offset(Native.TASK, "encrypted"), Steps.c(arena, data));
+            Steps.put(arena, task, Native.TASK, "cryptographic_parameters", options.cryptographicParameters());
+            task.set(JAVA_INT, Native.offset(Native.TASK, "options"), options.throughTheClient() ? 1 : 0);
+        }).encrypted();
+    }
+
+    /**
+     * Signs {@code data} with the keys in use of two recipes, of different
+     * kinds (algorithm or length), for the program to keep both signatures.
+     * If either fails it fails, and gives none.
+     *
+     * @param client the client
+     * @param keys the two keys
+     * @param data what to sign
+     * @return the two signatures, in the order of {@code keys}
+     * @throws AgilityException {@link AgilityException#REFUSED} if the two are
+     *     of one kind; or as {@link #rotate(Client, String, String)}
+     */
+    public List<KeySignature> signDual(Client client, List<SignWith> keys, byte[] data) {
+        return Steps.run(this, client, Steps.SIGN_DUAL, null, null, (arena, task) -> {
+            Steps.put(arena, task, Native.TASK, "data", data);
+            two(task, "keys", keys.stream().map(key -> Steps.c(arena, key)).toList());
+        }).signatures();
+    }
+
+    /**
+     * {@link #verifyDual(Client, byte[], List, VerifyOptions)} that asks for
+     * both signatures to be valid.
+     *
+     * @param client the client
+     * @param data what was signed
+     * @param signatures the two signatures
+     * @return what each is
+     */
+    public List<SignatureCheck> verifyDual(Client client, byte[] data, List<KeySignature> signatures) {
+        return verifyDual(client, data, signatures, new VerifyOptions());
+    }
+
+    /**
+     * Verifies the two signatures of {@code data}. It returns only if they
+     * are what was asked for, by default both valid.
+     *
+     * <p>Whose the keys are is the program's to know: identifiers that came
+     * with the data from somebody else prove nothing.
+     *
+     * @param client the client
+     * @param data what was signed
+     * @param signatures the two signatures
+     * @param options the options
+     * @return what each is: with {@link VerifyOptions#oneIsEnough()}, which is valid
+     * @throws AgilityException {@link AgilityException#NOT_VERIFIED}, with
+     *     what each is in {@link AgilityException#checks()}
+     */
+    public List<SignatureCheck> verifyDual(Client client, byte[] data, List<KeySignature> signatures,
+            VerifyOptions options) {
+        int bits = (options.oneIsEnough() ? 2 : 0) | (options.acceptDenied() ? 4 : 0)
+            | (options.withoutPrivateKey() ? 8 : 0);
+        return Steps.run(this, client, Steps.VERIFY_DUAL, null, null, (arena, task) -> {
+            Steps.put(arena, task, Native.TASK, "data", data);
+            two(task, "signatures", signatures.stream().map(signature -> Steps.c(arena, signature)).toList());
+            task.set(JAVA_INT, Native.offset(Native.TASK, "options"), bits);
+        }).checks();
+    }
+
+    /** Writes in a task the two pointers of its field {@code name}. */
+    private static void two(MemorySegment task, String name, List<MemorySegment> pointers) {
+        if (pointers.size() != 2) {
+            throw new IllegalArgumentException(name + " are two, not " + pointers.size());
+        }
+        long at = Native.offset(Native.TASK, name);
+        task.set(ADDRESS, at, pointers.get(0));
+        task.set(ADDRESS, at + ADDRESS.byteSize(), pointers.get(1));
     }
 }

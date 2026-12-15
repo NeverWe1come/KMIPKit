@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from kmipkit import Client, Item, KmipError, Refuse, Request, Verdict
+from kmipkit import Batch, BatchResults, Client, Item, KmipError, Refuse, Request, Verdict
 from kmipkit.constants import CryptographicAlgorithm, ObjectType, Operation, State, Tag
 
 import kmipkit_agility as agility
@@ -65,6 +65,12 @@ class Between:
         self._before(request)
         self.sent.append(request.OPERATION)
         return self._after(self._client.send_raw(request))
+
+    def send_batch(self, batch: Batch) -> BatchResults:
+        for request in batch.requests:
+            self._before(request)
+            self.sent.append(request.OPERATION)
+        return self._client.send_batch(batch)
 
 
 def make(guard: Guard, client: Client, recipe: str, name: str) -> str:
@@ -442,6 +448,28 @@ def test_a_request_this_package_does_not_know() -> None:
     items = Item.structure(Tag.ATTRIBUTES).encode()
     buffer = create_string_buffer(items, len(items))
     step = _ffi.Step(operation=0x7F, items=addressof(buffer), items_len=len(items))
+    (step.fields, step.fields_len) = (step.items, step.items_len)
     with pytest.raises(AgilityError) as unknown:
         _request(step)
     assert unknown.value.status == agility.INTERNAL
+    # A request it knows, with a field it does not.
+    fields = Item.structure(
+        Tag.REQUEST_PAYLOAD,
+        Item.bytes(Tag.DATA, b"data"),
+        Item.enumeration(Tag.OBJECT_TYPE, 2),
+        Item.text(Tag.COMMENT, "new"),
+    ).encode()
+    held = create_string_buffer(fields, len(fields))
+    (step.fields, step.fields_len) = (addressof(held), len(fields))
+    for operation in (
+        Operation.CREATE,
+        Operation.CREATE_KEY_PAIR,
+        Operation.ENCRYPT,
+        Operation.DECRYPT,
+        Operation.SIGN,
+        Operation.SIGNATURE_VERIFY,
+    ):
+        step.operation = operation
+        with pytest.raises(AgilityError) as unknown:
+            _request(step)
+        assert unknown.value.status == agility.INTERNAL

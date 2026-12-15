@@ -13,12 +13,12 @@ from .conftest import ROOT, Server
 EXAMPLES = ROOT / "bindings" / "python-agility" / "examples"
 
 
-def run(server: Server, name: str, *arguments: str) -> list[str]:
+def run(server: Server, name: str, *arguments: str, port: int = 0) -> list[str]:
     """Runs the example `name` from the root of the repository: what it printed."""
     environment = dict(os.environ)
     environment.update(
         KMIP_HOST="localhost",
-        KMIP_PORT=str(server.port),
+        KMIP_PORT=str(port or server.port),
         KMIP_CA=str(server.file("ca.pem")),
         KMIP_CERT=str(server.file("client.pem")),
         KMIP_KEY=str(server.file("client.key")),
@@ -81,6 +81,20 @@ def test_the_rotation(server: Server) -> None:
         "the new key, ACTIVE: made under 'in force', allowed today, due: False",
         "the old key, ACTIVE: made under 'in force', allowed today, due: False",
     ]
+
+
+def test_the_migration(server: Server) -> None:
+    common = [
+        "migrated, with 0 problems",
+        "there is nothing more to migrate: True",
+        "the letter is read with the new key: True",
+        "the two signatures: valid, valid",
+        "with one altered, refused: invalid, valid",
+        "if one is enough: invalid, valid",
+    ]
+    assert run(server, "policy_migrate.py", port=server.pairs) == common
+    needs = ["the server needs the plaintext to come to the program"]
+    assert run(server, "policy_migrate.py", port=server.forgets) == common[:2] + needs + common[2:]
 
 
 def test_the_central_server(server: Server) -> None:

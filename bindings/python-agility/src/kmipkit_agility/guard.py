@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from ctypes import byref, c_void_p, sizeof, string_at
+from ctypes import addressof, byref, c_void_p, sizeof, string_at
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
@@ -14,15 +14,33 @@ from kmipkit.operations import CreateKeyPairRequest, CreateRequest
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, c_text, known, made
-from .errors import INTERNAL, AgilityError, check
+from ._owned import Owned, c_bytes, c_text, known, made, wipe
+from .errors import INTERNAL, AgilityError, SignatureCheck, check
+from .migration import (
+    ACCEPT_DENIED,
+    ONE_IS_ENOUGH,
+    THROUGH_THE_CLIENT,
+    WITHOUT_PRIVATE_KEY,
+    Encrypted,
+    KeySignature,
+    SignWith,
+    encrypted_to_c,
+    parameters,
+    sign_with_to_c,
+    signature_to_c,
+)
 from .policy import Policy
 from .rotation import (
     INVENTORY,
     KEY,
+    MIGRATE,
+    REENCRYPT,
     ROTATE,
     ROTATE_IF_DUE,
+    SIGN_DUAL,
+    VERIFY_DUAL,
     Created,
+    Done,
     Inventory,
     Rotated,
     inventory_of,
@@ -38,6 +56,8 @@ TAG_VENDOR = "kmipkit"
 TAG_ATTRIBUTE = "agility-policy"
 #: What the name of the public key of a pair ends with.
 PUBLIC_SUFFIX = "-public"
+#: What is added to a name while `Guard.migrate` makes the new key.
+MIGRATING_SUFFIX = "-migrating"
 
 
 class Mode(IntEnum):
@@ -293,7 +313,7 @@ class Guard(Owned):
         one key, and `NOT_KNOWN` if the server did not look at the name. It
         asks the server each time, so it follows a rotation. `client` sends
         each request, and its hook sees it, as in the methods that follow."""
-        return run(self._handle, client, KEY, name=name)[0] or ""
+        return run(self._handle, client, KEY, name=name).key or ""
 
     def rotate(self, client: Client, recipe: str, name: str, offset: int | None = None) -> Rotated:
         """Gives the key named `name`, made as the recipe `recipe` says, new
@@ -314,8 +334,8 @@ class Guard(Owned):
         the timeouts of the client, and nothing is sent after it. If the
         server had made the new key, its attribute `rotated` has what this
         would return."""
-        _, answer = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
-        return rotated_of(answer)
+        done = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
+        return rotated_of(done.answer)
 
     def rotate_if_due(
         self, client: Client, recipe: str, name: str, offset: int | None = None
@@ -323,17 +343,130 @@ class Guard(Owned):
         """`rotate` if the key is older than the `rotate_every` of its
         recipe; None if it is not, or the recipe has none. Nothing calls it
         by itself: call it from one program, or one scheduled task."""
-        _, answer = run(
-            self._handle, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset
+        done = run(self._handle, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset)
+        return None if done.answer is None else rotated_of(done.answer)
+
+    def migrate(self, client: Client, recipe: str, name: str) -> Rotated | None:
+        """Replaces the *Active* key named `name` with a new one, made as the
+        recipe `recipe` says now, if it is not what the recipe says (its
+        algorithm, length or usage mask, of either key of a pair); None if it
+        is. The old key is left *Active* and without the name, for the data
+        under it (`reencrypt`); nothing here revokes or destroys a key.
+
+        Look at `Rotated.problems`: once the server made the new key this
+        does not fail. With `NAME_NOT_MOVED` it stopped before its end: call
+        it again, and it goes on with the same key. While the name moves, for
+        a moment no key has it.
+
+        Before the new key, it fails as `rotate` does, and with `UNFINISHED`
+        if there are keys of an earlier migration it cannot go on with
+        (`AgilityError.unfinished`). If the request that makes the key fails
+        without an answer, the server may have made it: the next call finds
+        it and says so. What a signal raises is as in `rotate`: its attribute
+        `rotated` has the new key, if it was made, and no key may have the
+        name until this is called again."""
+        done = run(self._handle, client, MIGRATE, recipe=recipe, name=name)
+        return None if done.answer is None else rotated_of(done.answer)
+
+    def reencrypt(
+        self,
+        client: Client,
+        recipe: str,
+        name: str,
+        data: Encrypted,
+        *,
+        cryptographic_parameters: Item | None = None,
+        through_the_client: bool = False,
+    ) -> Encrypted | None:
+        """Encrypts `data`, which an old key did, under the key in use named
+        `name`, which has to be what the recipe says now; None if that key
+        encrypted it already. Store what it gives whole before letting go of
+        `data`: nothing is given that was not checked, and if it fails `data`
+        is as good as before.
+
+        `cryptographic_parameters` are those of the new data, None for the
+        key's own; for a mode with an IV, with `random_iv`. The plaintext does
+        not leave the server, and `AgilityError` is `PLAINTEXT_NEEDED` if it
+        cannot do it, as Cosmian KMS 5.30.0. With `through_the_client` it
+        comes to this program and goes back. It is never given nor logged;
+        the memory of the C libraries is wiped, but Python cannot wipe the
+        `bytes` it was in, which stay until that memory is used again.
+
+        `WRONG_DATA` if what the server encrypted is not the same data."""
+        keep: list[Any] = []
+        return run(
+            self._handle,
+            client,
+            REENCRYPT,
+            recipe=recipe,
+            name=name,
+            encrypted=encrypted_to_c(data, keep),
+            cryptographic_parameters=parameters(cryptographic_parameters, keep),
+            options=THROUGH_THE_CLIENT if through_the_client else 0,
+        ).encrypted
+
+    def sign_dual(
+        self, client: Client, keys: tuple[SignWith, SignWith], data: bytes
+    ) -> tuple[KeySignature, KeySignature]:
+        """Signs `data` with the keys in use of two recipes, of different
+        kinds (algorithm or length): two signatures, in the order of `keys`,
+        for the program to keep both. If either fails it fails, and gives
+        none."""
+        keep: list[Any] = []
+        one, other = (sign_with_to_c(key, keep) for key in keys)
+        done = self._of_data(client, SIGN_DUAL, data, keys=(one, other))
+        assert done.signatures is not None
+        return done.signatures
+
+    def verify_dual(
+        self,
+        client: Client,
+        data: bytes,
+        signatures: tuple[KeySignature, KeySignature],
+        *,
+        one_is_enough: bool = False,
+        accept_denied: bool = False,
+        without_private_key: bool = False,
+    ) -> tuple[SignatureCheck, SignatureCheck]:
+        """Verifies the two signatures of `data`. It returns only if they are
+        what was asked for, by default both valid; otherwise `AgilityError`
+        with `NOT_VERIFIED`, and what each is in `AgilityError.checks`. What it
+        returns says, with `one_is_enough`, which is valid.
+
+        `one_is_enough`: for a verifier that does not know one of the
+        algorithms; who can forge either can forge the whole. `accept_denied`:
+        a signature counts although the policies refuse its key or its
+        parameters today, or none is in force. `without_private_key`: also if
+        the server does not say the private key, as of a public key imported
+        alone; then nobody says that it is *Compromised*.
+
+        Whose the keys are is the program's to know: identifiers that came
+        with the data from somebody else prove nothing."""
+        keep: list[Any] = []
+        one, other = (signature_to_c(signature, keep) for signature in signatures)
+        options = (
+            (ONE_IS_ENOUGH if one_is_enough else 0)
+            | (ACCEPT_DENIED if accept_denied else 0)
+            | (WITHOUT_PRIVATE_KEY if without_private_key else 0)
         )
-        return None if answer is None else rotated_of(answer)
+        signed = (one, other)
+        return self._of_data(client, VERIFY_DUAL, data, signatures=signed, options=options).checks
+
+    def _of_data(self, client: Client, kind: int, data: bytes, **fields: Any) -> Done:
+        """A task with `data`, whose copy for C is wiped."""
+        held, length = c_bytes(data)
+        try:
+            lent = _ffi.Bytes(addressof(held), length)
+            return run(self._handle, client, kind, data=lent, **fields)
+        finally:
+            wipe(held)
 
     def inventory(self, client: Client, page_size: int = 500) -> Inventory:
         """The keys `client` sees, and of each, which policies it was made
         under, whether the rules would allow it today and whether it is due
         to rotate. It only reads: `page_size` keys in each *Locate*, then a
         request for each key. It fails only if the keys cannot be listed."""
-        return inventory_of(run(self._handle, client, INVENTORY, page_size=page_size)[1])
+        return inventory_of(run(self._handle, client, INVENTORY, page_size=page_size).answer)
 
     def close(self) -> None:
         """Frees it; its listener is called no more."""

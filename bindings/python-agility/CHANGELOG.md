@@ -12,6 +12,14 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Migration, re-encryption and two signatures (decision 0040):
+  `Guard.migrate`, `Guard.reencrypt`, `Guard.sign_dual` and
+  `Guard.verify_dual`, with `Encrypted`, `SignWith`, `KeySignature`,
+  `SignatureCheck`, `SignatureState` and `MIGRATING_SUFFIX`; the statuses
+  `UNFINISHED`, `PLAINTEXT_NEEDED`, `WRONG_DATA` and `NOT_VERIFIED`, with
+  `AgilityError.unfinished` (`Unfinished`) and `AgilityError.checks`; and the
+  problems `NOT_AS_RECIPE`, `NOT_LINKED` and `OTHER_NAMES`. The example
+  `policy_migrate.py`.
 - Keys by name, their rotation and the inventory: `Guard.key`,
   `Guard.rotate`, `Guard.rotate_if_due` and `Guard.inventory`, with their
   answers (`Rotated`, `RotationProblem`, `RotationProblemKind`, `Inventory`,

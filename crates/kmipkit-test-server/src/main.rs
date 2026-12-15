@@ -53,8 +53,16 @@
 //! its own, `identity <port>`, last, in the order they were given: what
 //! the tests of detecting a server's profile send to. The first server
 //! answers *Query* without saying who it is. These also answer Create Key
-//! Pair, with keys that are not real ones, which the first refuses: what the
-//! tests of rotating a pair send to.
+//! Pair, with keys that are not real ones, Sign and Signature Verify, which
+//! the first refuses, and their Encrypt gives an IV and a tag: what the
+//! tests of rotating and migrating a key, and of two signatures, send to.
+//!
+//! `kmipkit-test-server <directory> --forgets-output` (with or without the
+//! others) also starts a server like those, which does not say who it is and
+//! encrypts the name of the output of another request in place of it, as
+//! Cosmian KMS 5.30.0 does, and prints its port on a line of its own,
+//! `forgets-output <port>`, last: what the tests of re-encrypting through
+//! the client send to.
 //!
 //! The line `deep <levels>` on its standard input starts a server over
 //! HTTPS whose every answer has `levels` levels of structures, in the
@@ -95,16 +103,19 @@ use kmipkit_probe::options;
 
 fn main() {
     const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo] [--unreadable] \
-                         [--other-identifier] [--identity 'VENDOR|NAME|VERSION']...";
+                         [--other-identifier] [--identity 'VENDOR|NAME|VERSION']... \
+                         [--forgets-output]";
     let mut arguments = env::args().skip(1);
     let directory = PathBuf::from(arguments.next().expect(USAGE));
     let (mut echo, mut unreadable, mut other) = (false, false, false);
+    let mut forgets = false;
     let mut identities: Vec<[String; 3]> = Vec::new();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--echo" => echo = true,
             "--unreadable" => unreadable = true,
             "--other-identifier" => other = true,
+            "--forgets-output" => forgets = true,
             "--identity" => {
                 let identity = arguments.next().expect(USAGE);
                 let parts: Vec<String> = identity.split('|').map(str::to_string).collect();
@@ -142,20 +153,31 @@ fn main() {
     if let Some(other) = &other {
         writeln!(out, "other-identifier {}", other.port).unwrap();
     }
+    let complete = || {
+        let server = servers::serve(&certificates, 0);
+        let mut state = server.state.lock().unwrap();
+        (state.certifies, state.signs, state.authenticates) = (true, true, true);
+        drop(state);
+        server
+    };
     // Kept until the end, as above.
     let identified: Vec<servers::Server> = identities
         .iter()
         .map(|[vendor, name, version]| {
-            let server = servers::serve(&certificates, 0);
+            let server = complete();
             let mut state = server.state.lock().unwrap();
             state.identity(vendor, name, version);
-            state.certifies = true;
             drop(state);
             server
         })
         .collect();
     for server in &identified {
         writeln!(out, "identity {}", server.port).unwrap();
+    }
+    let forgetful = forgets.then(complete);
+    if let Some(server) = &forgetful {
+        server.state.lock().unwrap().encrypts_names = true;
+        writeln!(out, "forgets-output {}", server.port).unwrap();
     }
     let mut scenarios: Vec<deviant::Scenario> = Vec::new();
     out.flush().unwrap();

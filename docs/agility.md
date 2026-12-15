@@ -117,7 +117,7 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation; in Rust, a migration too) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation, a migration) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Keys by name, rotation and the inventory
@@ -254,9 +254,11 @@ request for each key.
 
 ## Another algorithm: migration
 
-In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures) and
-[C](c/agility.md#migration-re-encryption-and-two-signatures); the other
-languages come next. Why it is so:
+In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures),
+[C](c/agility.md#migration-re-encryption-and-two-signatures),
+[Java](java/agility.md#migration-re-encryption-and-two-signatures),
+[Python](python/agility.md#migration-re-encryption-and-two-signatures) and
+[Go](go/agility.md#migration-re-encryption-and-two-signatures). Why it is so:
 [decision 0040](decisions/0040-migration-and-dual-signatures.md).
 
 ### Replacing a key
@@ -556,18 +558,12 @@ registers no KMS answers that it has none to check.
 |---|---|---|
 | Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
-| Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
-| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
-| Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: module `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
+| Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
+| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
+| Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: module `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
 
-The engine is written once, in Rust; the other languages will reach it
-through a C ABI of its own, as they reach the library.
-
-## What comes next
-
-[Migration, re-encryption and two signatures](#another-algorithm-migration)
-in Java, Python and Go. They are the last part of
-[decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md).
+The engine is written once, in Rust; the other languages reach it through a
+C ABI of its own, as they reach the library.
 
 ## What it is not
 

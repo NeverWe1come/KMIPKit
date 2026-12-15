@@ -147,16 +147,40 @@ final class Native {
         ADDRESS.withName("private_key_attributes"), JAVA_LONG.withName("private_key_attributes_len"),
         ADDRESS.withName("public_key_attributes"), JAVA_LONG.withName("public_key_attributes_len"));
 
+    /** The core's {@code kmip_bytes}. */
+    static final StructLayout BYTES = MemoryLayout.structLayout(ADDRESS.withName("data"), JAVA_LONG.withName("len"));
+
+    static final StructLayout ENCRYPTED = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("unique_identifier"), BYTES.withName("data"),
+        BYTES.withName("iv_counter_nonce"), BYTES.withName("authenticated_encryption_tag"),
+        BYTES.withName("authenticated_encryption_additional_data"), BYTES.withName("cryptographic_parameters"));
+
+    static final StructLayout SIGN_WITH = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("recipe"), ADDRESS.withName("name"),
+        BYTES.withName("cryptographic_parameters"));
+
+    static final StructLayout SIGNATURE = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), ADDRESS.withName("public_key"), BYTES.withName("signature"),
+        BYTES.withName("cryptographic_parameters"));
+
     static final StructLayout TASK = MemoryLayout.structLayout(
         JAVA_LONG.withName("size"), JAVA_INT.withName("kind"), JAVA_INT.withName("page_size"),
-        ADDRESS.withName("recipe"), ADDRESS.withName("name"), ADDRESS.withName("offset"));
+        ADDRESS.withName("recipe"), ADDRESS.withName("name"), ADDRESS.withName("offset"),
+        JAVA_INT.withName("options"), MemoryLayout.paddingLayout(4), ADDRESS.withName("encrypted"),
+        BYTES.withName("cryptographic_parameters"), BYTES.withName("data"),
+        MemoryLayout.sequenceLayout(2, ADDRESS).withName("keys"),
+        MemoryLayout.sequenceLayout(2, ADDRESS).withName("signatures"));
 
     static final StructLayout STEP = MemoryLayout.structLayout(
         JAVA_LONG.withName("size"), JAVA_INT.withName("operation"), JAVA_INT.withName("maximum_items"),
         JAVA_INT.withName("offset_items"), JAVA_INT.withName("offset"), JAVA_BOOLEAN.withName("has_offset"),
         MemoryLayout.paddingLayout(3), JAVA_INT.withName("problems"), ADDRESS.withName("unique_identifier"),
         ADDRESS.withName("public_key"), ADDRESS.withName("items"), JAVA_LONG.withName("items_len"),
-        ADDRESS.withName("json"));
+        ADDRESS.withName("json"), ADDRESS.withName("fields"), JAVA_LONG.withName("fields_len"),
+        JAVA_BOOLEAN.withName("ephemeral"), MemoryLayout.paddingLayout(7), ADDRESS.withName("next"),
+        ADDRESS.withName("encrypted"), MemoryLayout.sequenceLayout(2, ADDRESS).withName("signatures"),
+        MemoryLayout.sequenceLayout(2, JAVA_INT).withName("checks"),
+        MemoryLayout.sequenceLayout(2, ADDRESS).withName("check_whys"), ADDRESS.withName("owner"));
 
     static final StructLayout CONNECTION = MemoryLayout.structLayout(
         JAVA_LONG.withName("size"), ADDRESS.withName("host"), JAVA_SHORT.withName("port"),
@@ -245,6 +269,11 @@ final class Native {
         } finally {
             string_free(pointer);
         }
+    }
+
+    /** The {@code length} bytes at a {@code pointer} of the library, without a copy. */
+    static MemorySegment at(MemorySegment pointer, long length) {
+        return pointer.reinterpret(length);
     }
 
     /** {@code length} bytes at {@code pointer}; empty for NULL. */
@@ -371,6 +400,14 @@ final class Native {
     static final MethodHandle ERROR_LINE = function("kmip_agility_error_line", of(JAVA_LONG, ADDRESS));
     static final MethodHandle ERROR_COLUMN = function("kmip_agility_error_column", of(JAVA_LONG, ADDRESS));
     static final MethodHandle ERROR_KEY = function("kmip_agility_error_key", of(ADDRESS, ADDRESS));
+    static final MethodHandle ERROR_NAMED = function("kmip_agility_error_named", of(ADDRESS, ADDRESS));
+    static final MethodHandle ERROR_REPLACED =
+        function("kmip_agility_error_replaced", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle ERROR_WAITING =
+        function("kmip_agility_error_waiting", of(ADDRESS, ADDRESS, JAVA_LONG));
+    static final MethodHandle ERROR_CHECK = function("kmip_agility_error_check", of(JAVA_INT, ADDRESS, JAVA_LONG));
+    static final MethodHandle ERROR_CHECK_WHY =
+        function("kmip_agility_error_check_why", of(ADDRESS, ADDRESS, JAVA_LONG));
     static final MethodHandle ERROR_FREE = function("kmip_agility_error_free", ofVoid(ADDRESS));
     private static final MethodHandle STRING_FREE = function("kmip_agility_string_free", ofVoid(ADDRESS));
 
@@ -430,7 +467,9 @@ final class Native {
     static final MethodHandle GUARD_START = function(
         "kmip_agility_guard_start", of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
     static final MethodHandle STEPS_NEXT = function("kmip_agility_steps_next",
-        of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_BOOLEAN, ADDRESS, ADDRESS));
+        of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle STEPS_ANSWER = function("kmip_agility_steps_answer",
+        ofVoid(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_BOOLEAN));
     static final MethodHandle STEP_FREE = function("kmip_agility_step_free", ofVoid(ADDRESS));
     static final MethodHandle STEPS_FREE = function("kmip_agility_steps_free", ofVoid(ADDRESS));
 

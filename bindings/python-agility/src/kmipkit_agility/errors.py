@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import byref, c_void_p
+from dataclasses import dataclass
+from enum import Enum
+from itertools import count
 
 from ._ffi import lib
 
@@ -44,13 +47,71 @@ NOT_KNOWN = 128
 EXPIRED = 129
 #: Inside the package: the failure of a request it told the library ends the task.
 SENDING = 130
+#: There are keys of a migration that did not end: `AgilityError.unfinished`
+#: says which.
+UNFINISHED = 131
+#: The server does not re-encrypt without giving the plaintext to the program,
+#: which did not allow it (`through_the_client`).
+PLAINTEXT_NEEDED = 132
+#: What the server encrypted again is not the data, or cannot be decrypted:
+#: keep the old data.
+WRONG_DATA = 133
+#: The two signatures are not what was asked for: `AgilityError.checks` says
+#: what each is.
+NOT_VERIFIED = 134
+
+
+@dataclass(frozen=True)
+class Unfinished:
+    """The keys of a migration `Guard.migrate` does not go on with: the one
+    `named`, *Active* (None if no key has the name); those `replaced`, which
+    **have the data and are not to be destroyed** (empty if they are not
+    known); and the new ones, `waiting` for the name."""
+
+    named: str | None
+    replaced: list[str]
+    waiting: list[str]
+
+
+class SignatureState(Enum):
+    """What a signature is. Only `VALID` is good."""
+
+    #: The server says it is valid.
+    VALID = 1
+    #: The server says it is not.
+    INVALID = 2
+    #: The policies refuse its key or its parameters; the server was not asked.
+    DENIED = 3
+    #: Not known: the server did not say, no policy is in force, a key of the
+    #: pair is *Compromised*; or an answer of a newer library that this
+    #: package does not know.
+    UNKNOWN = 4
+
+    @classmethod
+    def _missing_(cls, value: object) -> SignatureState:
+        del value
+        return cls.UNKNOWN
+
+
+@dataclass(frozen=True)
+class SignatureCheck:
+    """What `Guard.verify_dual` found of one signature: its `state` and, if
+    it is denied or unknown, `why`."""
+
+    state: SignatureState
+    why: str = ""
 
 
 class AgilityError(Exception):
     """What went wrong: its `status` (one of the constants of this module,
     or another of the core's), and for a policy that cannot be read, where in
     its text: `line` and `column` (from 1; 0 if none) and `key`
-    (`rules[2].allow`, or "")."""
+    (`rules[2].allow`, or ""). With `UNFINISHED`, the keys are in
+    `unfinished`; with `NOT_VERIFIED`, what each signature is in `checks`,
+    None if they were not looked at (one key or one signature twice)."""
+
+    unfinished: Unfinished | None = None
+    checks: tuple[SignatureCheck, SignatureCheck] | None = None
 
     def __init__(self, status: int, message: str, line: int = 0, column: int = 0, key: str = ""):
         super().__init__(message)
@@ -74,12 +135,44 @@ def check(call: Callable[[c_void_p], int]) -> None:
     if not error.value:
         raise AgilityError(status, f"kmipkit-agility: status {status}")
     try:
-        raise AgilityError(
+        failure = AgilityError(
             status,
             _text(lib().kmip_agility_error_message(error)),
             int(lib().kmip_agility_error_line(error)),
             int(lib().kmip_agility_error_column(error)),
             _text(lib().kmip_agility_error_key(error)),
         )
+        if status == UNFINISHED:
+            failure.unfinished = _unfinished(error)
+        numbers = [lib().kmip_agility_error_check(error, index) for index in range(2)]
+        if any(numbers):
+            whys = [lib().kmip_agility_error_check_why(error, index) for index in range(2)]
+            failure.checks = checks_of(numbers, whys)
+        raise failure
     finally:
         lib().kmip_agility_error_free(error)
+
+
+def _unfinished(error: c_void_p) -> Unfinished:
+    def keys(function: Callable[[c_void_p, int], bytes | None]) -> list[str]:
+        found = (function(error, index) for index in count())
+        return [_text(key) for key in iter(lambda: next(found), None)]
+
+    named = lib().kmip_agility_error_named(error)
+    return Unfinished(
+        None if named is None else _text(named),
+        keys(lib().kmip_agility_error_replaced),
+        keys(lib().kmip_agility_error_waiting),
+    )
+
+
+def checks_of(
+    numbers: Sequence[int], whys: Sequence[bytes | None]
+) -> tuple[SignatureCheck, SignatureCheck]:
+    """What the library says of each signature: any number this package does
+    not know, also that of one nobody looked at, is `UNKNOWN`."""
+    one, other = (
+        SignatureCheck(SignatureState(number), _text(why))
+        for number, why in zip(numbers, whys, strict=True)
+    )
+    return one, other

@@ -310,7 +310,7 @@ class RotationTest {
                 sent.clear();
                 int during = kind == Steps.INVENTORY ? Operation.GET_ATTRIBUTES : Operation.LOCATE;
                 assertSame(error, assertThrows(AssertionError.class, () -> Steps.run(on.guard, version,
-                    second.apply(during), kind, "dek", "java-error-nobody", null, 0)));
+                    second.apply(during), on.client::batch, kind, "dek", "java-error-nobody", null)));
                 assertEquals(during, sent.get(sent.size() - 1));
             }
             // After the Re-key, the new key is told.
@@ -321,8 +321,8 @@ class RotationTest {
                 return on.client.sendRaw(request);
             };
             on.sent.clear();
-            Rotated rotated = Rotated.of(Steps.run(on.guard, version, after, Steps.ROTATE, "dek", "java-error-one",
-                null, 0).json());
+            Rotated rotated = Rotated.of(Steps.run(on.guard, version, after, on.client::batch, Steps.ROTATE, "dek",
+                "java-error-one", null).json());
             assertNotNull(rotated.created().uniqueIdentifier());
             assertTrue(rotated.problems().get(0).message().contains("of the machine"));
         }
@@ -396,16 +396,30 @@ class RotationTest {
         assertEquals("18446744073709551615", Long.toUnsignedString(key.policies().get(0).serial()));
     }
 
+    private static void set(Arena arena, MemorySegment step, String field, byte[] value) {
+        step.set(ValueLayout.ADDRESS, Native.offset(Native.STEP, field),
+            arena.allocateFrom(ValueLayout.JAVA_BYTE, value));
+        step.set(ValueLayout.JAVA_LONG, Native.offset(Native.STEP, field + "_len"), value.length);
+    }
+
     @Test
     void aRequestThisPackageDoesNotKnow() {
         try (Arena arena = Arena.ofConfined()) {
             byte[] items = Item.structure(Tag.ATTRIBUTES).encode(io.github.kmipkit.Encoding.TTLV);
             MemorySegment step = arena.allocate(Native.STEP);
             step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), 0x7f);
-            step.set(ValueLayout.ADDRESS, Native.offset(Native.STEP, "items"),
-                arena.allocateFrom(ValueLayout.JAVA_BYTE, items));
-            step.set(ValueLayout.JAVA_LONG, Native.offset(Native.STEP, "items_len"), items.length);
+            set(arena, step, "items", items);
+            set(arena, step, "fields", items);
             fails(AgilityException.INTERNAL, () -> Steps.request(step));
+            // A request it knows, with a field it does not.
+            set(arena, step, "fields", Item.structure(Tag.REQUEST_PAYLOAD, Item.bytes(Tag.DATA, new byte[1]),
+                Item.enumeration(Tag.OBJECT_TYPE, 2), Item.text(Tag.COMMENT, "new"))
+                .encode(io.github.kmipkit.Encoding.TTLV));
+            for (int operation : List.of(Operation.CREATE, Operation.CREATE_KEY_PAIR, Operation.ENCRYPT,
+                    Operation.DECRYPT, Operation.SIGN, Operation.SIGNATURE_VERIFY)) {
+                step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), operation);
+                fails(AgilityException.INTERNAL, () -> Steps.request(step));
+            }
         }
     }
 }

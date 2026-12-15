@@ -52,7 +52,7 @@ def test_the_python_of_the_page_compiles_and_names_the_package() -> None:
     for name in re.findall(r"`([A-Z][A-Za-z]+)`", page):
         if name in {"Refused", "KmipError", "CreateRequest", "CreateKeyPairRequest"}:
             continue  # The core's.
-        if name in {"Client", "Pool", "AsyncPool", "ValueError"}:
+        if name in {"Client", "Pool", "AsyncPool", "Item", "ValueError"}:
             continue  # The core's too, and Python's.
         if name.isupper():
             continue

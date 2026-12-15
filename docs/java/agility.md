@@ -59,7 +59,7 @@ name where the system's loader looks, then in `java.library.path`.
 | `Profiles` | `load(path)` and `loadText(text)`: a [server profile](../profiles/format.md) loaded into the agility library, for `Connection.profile`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
 | `CentralServer`, `Admin` | The central server, and the commands validate, deprecate, restore and check. |
 | `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
-| `AgilityException` | What went wrong: its `status()` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`, [those of a rotation](#keys-by-name-rotation-and-the-inventory)...), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is the core's `KmipException`. |
+| `AgilityException` | What went wrong: its `status()` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is the core's `KmipException`. |
 
 Each class that holds something of the library (`Policy`, `Guard`,
 `Store`...) is `AutoCloseable`: close it when done, or the library frees it
@@ -252,6 +252,148 @@ the old key, Deactivated: made under IN_FORCE, allowed today, due: false
 These methods, like `createKey`, take a `Client`, and wait. A client lent by
 a `Pool` is one; an `AsyncPool` is not: call them on a thread of the
 program's, with a client of its own.
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.migrate(client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `Rotated`, as a rotation, or null if there was nothing to do. The new key is named with `Guard.MIGRATING_SUFFIX` until it gets the name. |
+| `guard.reencrypt(client, recipe, name, data)`, with a `ReencryptOptions` too | Encrypts under the key in use what an old key encrypted: an `Encrypted`, or null if that key had encrypted it already. |
+| `guard.signDual(client, keys, data)` | Two signatures of `data`, with the keys of a list of two `SignWith`: two `KeySignature`, in the same order. |
+| `guard.verifyDual(client, data, signatures)`, with a `VerifyOptions` too | Returns if the two are what was asked for, and only then, what each is: two `SignatureCheck`. |
+| `Encrypted` | All that *Decrypt* needs: `uniqueIdentifier()` of the key, `data()`, `ivCounterNonce()`, `authenticatedEncryptionTag()`, `authenticatedEncryptionAdditionalData()` and `cryptographicParameters()` (an `Item`). `Encrypted.of(answer, additionalData, parameters)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `recipe()`, a `name()`, and `cryptographicParameters()` if needed. |
+| `KeySignature` | `publicKey()`, `signature()` and `cryptographicParameters()`. |
+| `SignatureCheck` | The `state()` (`VALID`, `INVALID`, `DENIED`, `UNKNOWN`) and, of the last two, `why()`. What a later library says and this package does not know is `UNKNOWN`. |
+
+Without options each is as safe as it can be:
+
+| Option | What it is |
+|---|---|
+| `new ReencryptOptions().throughTheClient(true)` | Lets the plaintext come to this program and go back. It is never given nor logged, and the memory of the C libraries is wiped, but **not every `byte[]` it was in**: the core's package makes some, and the garbage collector may have copied any. They stay in the heap until it is used again. |
+| `.cryptographicParameters(item)` | Those of the new data (with GCM, CCM or CTR, with *Random IV*); without them, the key's own. |
+| `new VerifyOptions().oneIsEnough(true)` | Accepts one valid signature. |
+| `.acceptDenied(true)` | Accepts one whose key or parameters the policies in force refuse, or when none is in force. |
+| `.withoutPrivateKey(true)` | Accepts one whose private key the server does not say. |
+
+They fail as a rotation does, and with four statuses more of
+`AgilityException`:
+
+| `status()` | What it is |
+|---|---|
+| `UNFINISHED` | Of a migration: there are keys of an earlier one it does not go on with. `unfinished()` is an `Unfinished`: the key `named()`, or null; those `replaced()`, **which have the data: do not destroy them**; and the new ones, `waiting()`. The message says what to do. |
+| `PLAINTEXT_NEEDED` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `NOT_VERIFIED` | The signatures are not what was asked for. `checks()` is what each is; null if they were not looked at, being one key or one signature twice. |
+
+A migration has three kinds of problem more: `NOT_AS_RECIPE`, `NOT_LINKED`
+and `OTHER_NAMES` ([what to do with each](../agility.md#replacing-a-key)).
+With `NAME_NOT_MOVED` it stopped before its end: call it again. If the request
+that makes the key fails without an answer, the server may have made it: the
+next call finds it and says so. After it made the key, a migration does not
+throw, not even for an `Error`. A re-encryption and a verification change
+nothing on the server, and throw it as it is.
+
+[`PolicyMigrateExample.java`](../../bindings/java-agility/examples/PolicyMigrateExample.java)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- java-example: bindings/java-agility/examples/PolicyMigrateExample.java#migrate -->
+```java
+Rotated migrated = guard.migrate(client, "archive-dek", name);
+if (migrated != null) {
+    mine.add(migrated.created().uniqueIdentifier());
+    // The new key was made all the same: with a problem that the name
+    // did not move, migrate again goes on with it.
+    System.out.println("migrated, with " + migrated.problems().size() + " problems");
+    for (RotationProblem problem : migrated.problems()) {
+        System.out.println("problem: " + problem.kind() + ": " + Common.escaped(problem.message()));
+    }
+}
+Rotated again = guard.migrate(client, "archive-dek", name);
+System.out.println("there is nothing more to migrate: " + (again == null));
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- java-example: bindings/java-agility/examples/PolicyMigrateExample.java#reencrypt -->
+```java
+// First without the plaintext leaving the server; if it cannot, this
+// program accepts that it comes and goes back.
+ReencryptOptions options = new ReencryptOptions().cryptographicParameters(gcm);
+Encrypted moved;
+try {
+    moved = guard.reencrypt(client, "archive-dek", name, kept, options);
+} catch (AgilityException why) {
+    if (why.status() != AgilityException.PLAINTEXT_NEEDED) {
+        throw why;
+    }
+    System.out.println("the server needs the plaintext to come to the program");
+    moved = guard.reencrypt(client, "archive-dek", name, kept, options.throughTheClient(true));
+}
+if (moved != null) {
+    // Here a program stores all of `moved`, and only then drops `kept`.
+    byte[] read = client.send(new DecryptRequest()
+        .uniqueIdentifier(moved.uniqueIdentifier())
+        .data(moved.data())
+        .cryptographicParameters(moved.cryptographicParameters())
+        .ivCounterNonce(moved.ivCounterNonce())
+        .authenticatedEncryptionTag(moved.authenticatedEncryptionTag())
+        .authenticatedEncryptionAdditionalData(moved.authenticatedEncryptionAdditionalData())).data();
+    System.out.println("the letter is read with the new key: " + Arrays.equals(read, letter));
+}
+```
+
+Two signatures, and whether both are good:
+
+<!-- java-example: bindings/java-agility/examples/PolicyMigrateExample.java#sign -->
+```java
+byte[] contract = bytes("contract 1");
+List<SignWith> keys = List.of(new SignWith("archive-rsa", rsa), new SignWith("archive-ed25519", ed25519));
+List<KeySignature> signed = guard.signDual(client, keys, contract);
+// It returns only if both are good.
+List<SignatureCheck> checks = guard.verifyDual(client, contract, signed);
+System.out.println("the two signatures: " + shown(checks));
+```
+
+One that is not:
+
+<!-- java-example: bindings/java-agility/examples/PolicyMigrateExample.java#altered -->
+```java
+// One that is not right is enough to refuse both, by default.
+KeySignature first = signed.get(0);
+byte[] wrong = first.signature().clone();
+wrong[0] ^= 1;
+List<KeySignature> altered = List.of(
+    new KeySignature(first.publicKey(), wrong, first.cryptographicParameters()), signed.get(1));
+try {
+    guard.verifyDual(client, contract, altered);
+} catch (AgilityException why) {
+    if (why.checks() == null) {
+        throw why;
+    }
+    System.out.println("with one altered, refused: " + shown(why.checks()));
+}
+checks = guard.verifyDual(client, contract, altered, new VerifyOptions().oneIsEnough(true));
+System.out.println("if one is enough: " + shown(checks));
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: VALID, VALID
+with one altered, refused: INVALID, VALID
+if one is enough: INVALID, VALID
+```
 
 ## Reporting what the policy found
 

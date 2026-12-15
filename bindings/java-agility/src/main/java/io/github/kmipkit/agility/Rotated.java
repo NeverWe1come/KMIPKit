@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What {@link Guard#rotate} did. A state is one of the numbers of
+ * What {@link Guard#rotate} or {@link Guard#migrate} did. A state is one of the numbers of
  * {@link io.github.kmipkit.spec.State}, read afterwards; null if it could not
  * be read, and those of the public keys if it is not a pair.
  *

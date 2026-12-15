@@ -4,6 +4,7 @@ package agility
 // on the functions that read it.
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"testing"
@@ -108,5 +109,50 @@ func TestARotationOfANewerLibraryIsRead(t *testing.T) {
 		key.Today.Rules != RulesUnknown || key.Due != nil || key.State != nil || key.Failure != "why" ||
 		key.Policies[0].Serial != 1<<64-1 || inventory.Complete {
 		t.Fatalf("%+v", inventory)
+	}
+}
+
+func TestACheckOfANewerLibraryIsNotValid(t *testing.T) {
+	for number, want := range map[uint32]SignatureState{
+		0: SignatureUnknown, 1: SignatureValid, 2: SignatureInvalid, 3: SignatureDenied, 4: SignatureUnknown, 99: SignatureUnknown,
+	} {
+		if got := checkOf(number, "why"); got != (SignatureCheck{State: want, Why: "why"}) {
+			t.Errorf("%d: %v", number, got)
+		}
+	}
+}
+
+func TestThePlaintextOfABatchIsWiped(t *testing.T) {
+	data := kmipkit.Secret("a secret")
+	payload, err := payloadOf(&kmipkit.DecryptResponse{Data: data}, nil)
+	if err != nil || !bytes.Contains(payload, []byte("a secret")) {
+		t.Fatalf("payload %x, %v", payload, err)
+	}
+	if !bytes.Equal(data, make([]byte, len(data))) {
+		t.Fatal("not wiped")
+	}
+}
+
+func TestARequestThisPackageDoesNotKnow(t *testing.T) {
+	known := []*kmipkit.Item{
+		kmipkit.Bytes(kmipkit.TagData, []byte("data")), kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey),
+	}
+	refused := func(operation kmipkit.Operation, fields []*kmipkit.Item) {
+		t.Helper()
+		var failed *Error
+		if _, err := (asked{operation: operation}).request(fields); !errors.As(err, &failed) || failed.Kind != StatusInternal {
+			t.Errorf("operation %v: %v", operation, err)
+		}
+	}
+	refused(0x7F, nil)
+	refused(kmipkit.OperationAddAttribute, nil) // without its attribute
+	for _, operation := range []kmipkit.Operation{
+		kmipkit.OperationCreate, kmipkit.OperationCreateKeyPair, kmipkit.OperationEncrypt,
+		kmipkit.OperationDecrypt, kmipkit.OperationSign, kmipkit.OperationSignatureVerify,
+	} {
+		refused(operation, append(known, kmipkit.Text(kmipkit.TagComment, "new")))
+	}
+	if _, err := (asked{operation: kmipkit.OperationEncrypt}).request(known[:1]); err != nil {
+		t.Errorf("a request it knows: %v", err)
 	}
 }

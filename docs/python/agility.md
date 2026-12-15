@@ -48,7 +48,7 @@ looks.
 | `CentralServer`, `validate`, `deprecate`, `restore`, `check_with_server` | The central server, and its commands. |
 | `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `load_profile(path)`, `load_profile_text(text)` | Load a [server profile](../profiles/format.md) into the agility library, for `profile` of `Connection`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
-| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`, [those of a rotation](#keys-by-name-rotation-and-the-inventory)...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
+| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
 
 Each object that holds something of the library (`Policy`, `Guard`,
 `Store`...) is a context manager: close it when done (`close()` or the end
@@ -255,6 +255,145 @@ async def rotated_whole(client: Client, guard: Guard) -> Rotated:
         print(f"cancelled, and the new key is {rotated.created.unique_identifier}")
         raise
 ```
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.migrate(client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `Rotated`, as a rotation, or None if there was nothing to do. The new key is named with `MIGRATING_SUFFIX` until it gets the name. |
+| `guard.reencrypt(client, recipe, name, data, *, cryptographic_parameters=None, through_the_client=False)` | Encrypts under the key in use what an old key encrypted: an `Encrypted`, or None if that key had encrypted it already. The parameters are for the new data (with GCM, CCM or CTR, with *Random IV*); None for the key's own. |
+| `guard.sign_dual(client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. |
+| `guard.verify_dual(client, data, signatures, *, one_is_enough=False, accept_denied=False, without_private_key=False)` | Returns if the two are what was asked for, and only then, what each is: two `SignatureCheck`. |
+| `Encrypted` | All that *Decrypt* needs: `unique_identifier` of the key, `data`, `iv_counter_nonce`, `authenticated_encryption_tag`, `authenticated_encryption_additional_data` and `cryptographic_parameters` (an `Item`). `Encrypted.of(answer)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `recipe`, a `name`, and `cryptographic_parameters` if needed. |
+| `KeySignature` | `public_key`, `signature` and `cryptographic_parameters`. |
+| `SignatureCheck`, `SignatureState` | The `state` (`VALID`, `INVALID`, `DENIED`, `UNKNOWN`) and, of the last two, `why`. What a later library says and this package does not know is `UNKNOWN`. |
+
+By default each is as safe as it can be. `through_the_client` lets the
+plaintext come to this program and go back: it is never given nor logged, and
+the memory of the C libraries is wiped, but **Python cannot wipe the `bytes`
+it was in**, which stay in the memory of the process until it is used again.
+`one_is_enough` accepts one valid signature; `accept_denied`, one whose key or
+parameters the policies in force refuse, or when none is in force;
+`without_private_key`, one whose private key the server does not say.
+
+They fail as a rotation does, and with four statuses more of `AgilityError`:
+
+| `status` | What it is |
+|---|---|
+| `UNFINISHED` | Of a migration: there are keys of an earlier one it does not go on with. The attribute `unfinished` is an `Unfinished`: the key `named`, or None; those `replaced`, **which have the data: do not destroy them**; and the new ones, `waiting`. The message says what to do. |
+| `PLAINTEXT_NEEDED` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `NOT_VERIFIED` | The signatures are not what was asked for. The attribute `checks` is what each is; None if they were not looked at, being one key or one signature twice. |
+
+A migration has three kinds of problem more: `NOT_AS_RECIPE`, `NOT_LINKED`
+and `OTHER_NAMES` ([what to do with each](../agility.md#replacing-a-key)).
+With `NAME_NOT_MOVED` it stopped before its end: call it again. If the request
+that makes the key fails without an answer, the server may have made it: the
+next call finds it and says so. What a signal raises waits as in a rotation,
+and after a migration its attribute `rotated` has the new key. A re-encryption
+and a verification change nothing on the server, and end with it.
+
+[`policy_migrate.py`](../../bindings/python-agility/examples/policy_migrate.py)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- python-example: bindings/python-agility/examples/policy_migrate.py#migrate -->
+```python
+migrated = guard.migrate(client, "archive-dek", name)
+if migrated is not None:
+    mine.append(migrated.created.unique_identifier)
+    # The new key was made all the same: with a problem that the name did
+    # not move, migrate again goes on with it. !r escapes the server's text.
+    print(f"migrated, with {len(migrated.problems)} problems")
+    for problem in migrated.problems:
+        print(f"problem: {problem.kind.value}: {problem.message!r}")
+again = guard.migrate(client, "archive-dek", name)
+print(f"there is nothing more to migrate: {again is None}")
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- python-example: bindings/python-agility/examples/policy_migrate.py#reencrypt -->
+```python
+# First without the plaintext leaving the server; if it cannot, this
+# program accepts that it comes and goes back.
+try:
+    moved = guard.reencrypt(client, "archive-dek", name, kept, cryptographic_parameters=gcm)
+except AgilityError as why:
+    if why.status != PLAINTEXT_NEEDED:
+        raise
+    print("the server needs the plaintext to come to the program")
+    moved = guard.reencrypt(
+        client,
+        "archive-dek",
+        name,
+        kept,
+        cryptographic_parameters=gcm,
+        through_the_client=True,
+    )
+if moved is not None:
+    # Here a program stores all of `moved`, and only then drops `kept`.
+    read = client.decrypt(
+        moved.unique_identifier,
+        moved.data,
+        cryptographic_parameters=moved.cryptographic_parameters,
+        iv_counter_nonce=moved.iv_counter_nonce,
+        authenticated_encryption_tag=moved.authenticated_encryption_tag,
+        authenticated_encryption_additional_data=moved.authenticated_encryption_additional_data,
+    )
+    print(f"the letter is read with the new key: {read.data == letter}")
+```
+
+Two signatures, and whether both are good:
+
+<!-- python-example: bindings/python-agility/examples/policy_migrate.py#sign -->
+```python
+contract = b"contract 1"
+keys = (SignWith("archive-rsa", rsa), SignWith("archive-ed25519", ed25519))
+signed = guard.sign_dual(client, keys, contract)
+# It returns only if both are good.
+checks = guard.verify_dual(client, contract, signed)
+print(f"the two signatures: {shown(checks)}")
+```
+
+One that is not:
+
+<!-- python-example: bindings/python-agility/examples/policy_migrate.py#altered -->
+```python
+# One that is not right is enough to refuse both, by default.
+wrong = bytes([signed[0].signature[0] ^ 1]) + signed[0].signature[1:]
+altered = (replace(signed[0], signature=wrong), signed[1])
+try:
+    guard.verify_dual(client, contract, altered)
+except AgilityError as why:
+    if why.status != NOT_VERIFIED or why.checks is None:
+        raise
+    print(f"with one altered, refused: {shown(why.checks)}")
+checks = guard.verify_dual(client, contract, altered, one_is_enough=True)
+print(f"if one is enough: {shown(checks)}")
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: True
+the server needs the plaintext to come to the program
+the letter is read with the new key: True
+the two signatures: valid, valid
+with one altered, refused: invalid, valid
+if one is enough: invalid, valid
+```
+
+With an `AsyncPool`, or in a task that may be cancelled, what
+[a rotation needs](#keys-by-name-rotation-and-the-inventory) a migration needs
+too.
 
 ## Reporting what the policy found
 

@@ -51,8 +51,11 @@ class Server:
 
     port: int
     folder: Path
-    #: Another one, which makes key pairs.
+    #: Another one, which makes key pairs, signs, and authenticates what it encrypts.
     pairs: int
+    #: The same, but it does not keep the output of one request for another of
+    #: its message, as Cosmian KMS.
+    forgets: int
 
     def file(self, name: str) -> Path:
         """One of its files: ca.pem, client.pem, client.key, server.pem, server.key."""
@@ -76,7 +79,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         program = DEBUG / ("kmipkit-test-server" + (".exe" if sys.platform == "win32" else ""))
     folder = tmp_path_factory.mktemp("server")
     process = subprocess.Popen(
-        [str(program), str(folder), "--identity", "a vendor||"],
+        [str(program), str(folder), "--identity", "a vendor||", "--forgets-output"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -85,8 +88,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     ready, tls, _https = process.stdout.readline().split()
     assert ready == "ready"
     pairs = int(process.stdout.readline().removeprefix("identity "))
+    forgets = int(process.stdout.readline().removeprefix("forgets-output "))
     try:
-        yield Server(int(tls), folder, pairs)
+        yield Server(int(tls), folder, pairs, forgets)
     finally:
         assert process.stdin is not None
         process.stdin.close()

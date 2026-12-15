@@ -21,7 +21,8 @@ EXAMPLES = policy store central policy_check policy_rotate policy_migrate
 
 all: $(EXAMPLES)
 
-$(EXAMPLES): %: %.c
+# The headers too: part of the library is written in them.
+$(EXAMPLES): %: %.c $(KMIPKIT_INCLUDE)/kmipkit.h $(KMIPKIT_AGILITY_INCLUDE)/kmipkit_agility.h $(KMIPKIT_EXAMPLES)/common.h
 	$(CC) $(WARNINGS) $(CFLAGS) -I$(KMIPKIT_INCLUDE) -I$(KMIPKIT_AGILITY_INCLUDE) \
 	    -I$(KMIPKIT_EXAMPLES) $< -o $@ \
 	    -L$(KMIPKIT_LIB) -lkmipkit_agility_c -lkmipkit_c -Wl,-rpath,$(KMIPKIT_LIB) -lpthread $(LDFLAGS)

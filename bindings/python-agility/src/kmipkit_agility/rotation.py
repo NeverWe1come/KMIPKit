@@ -1,6 +1,6 @@
-"""Keys by name, their rotation and the inventory (docs/agility.md): the
-library says each request and what the answers mean, and the program's client
-sends it (decision 0039)."""
+"""Keys by name, their rotation, the inventory and the migration
+(docs/agility.md): the library says each request and what the answers mean,
+and the program's client sends it (decisions 0039 and 0040)."""
 
 from __future__ import annotations
 
@@ -13,22 +13,30 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from kmipkit import Attributes, Client, Item, KmipError, Request
-from kmipkit.constants import CryptographicAlgorithm, ObjectType, Operation, State
+from kmipkit import Attributes, Batch, Client, DataSource, Item, KmipError, Request
+from kmipkit.constants import CryptographicAlgorithm, ObjectType, Operation, State, Tag
 from kmipkit.operations import (
     ActivateRequest,
     AddAttributeRequest,
+    CreateKeyPairRequest,
+    CreateRequest,
+    DecryptRequest,
+    DeleteAttributeRequest,
+    EncryptRequest,
     GetAttributesRequest,
     LocateRequest,
     ModifyAttributeRequest,
     ReKeyKeyPairRequest,
     ReKeyRequest,
+    SignatureVerifyRequest,
+    SignRequest,
 )
 
 from . import _ffi
 from ._ffi import lib
 from ._owned import c_text, known, made
-from .errors import INTERNAL, SENDING, AgilityError, check
+from .errors import INTERNAL, SENDING, AgilityError, SignatureCheck, check, checks_of
+from .migration import Encrypted, KeySignature, encrypted_of, signature_of
 
 
 @dataclass(frozen=True)
@@ -46,7 +54,8 @@ class RotationProblemKind(Enum):
     (docs/agility.md, "Rotating a key")."""
 
     #: A new key does not have the name: another program rotated the key
-    #: first, or the server does not move names.
+    #: first, or the server does not move names. A migration that stopped
+    #: before its end always has it: call it again.
     NAME_NOT_MOVED = "name not moved"
     #: A new key is not *Active*, and does not wait for an *Offset*.
     NOT_ACTIVE = "not active"
@@ -59,6 +68,15 @@ class RotationProblemKind(Enum):
     NOT_MARKED = "not marked"
     #: Something could not be read, so it is not known to be right.
     UNREAD = "unread"
+    #: Of a migration: the server made a key that is not what the recipe
+    #: says. The name was not moved to it.
+    NOT_AS_RECIPE = "not as recipe"
+    #: Of a migration: the links between the two keys could not be written,
+    #: or one has another: another program replaces the key too. The name was
+    #: not moved.
+    NOT_LINKED = "not linked"
+    #: Of a migration: the replaced key has other names, which lead to it.
+    OTHER_NAMES = "other names"
     #: A kind of a newer library that this package does not know.
     OTHER = "other"
 
@@ -79,7 +97,7 @@ class RotationProblem:
 
 @dataclass(frozen=True)
 class Rotated:
-    """What `Guard.rotate` did: the key `created` and the one it `replaced`,
+    """What `Guard.rotate` or `Guard.migrate` did: the key `created` and the one it `replaced`,
     the state of each, and of their public keys in a pair, read afterwards
     (None if it could not be read; a number for a state KMIP does not have),
     and the `problems`, empty if all is as it should be."""
@@ -182,6 +200,20 @@ class Inventory:
 
 
 KEY, ROTATE, ROTATE_IF_DUE, INVENTORY = 1, 2, 3, 4
+MIGRATE, REENCRYPT, SIGN_DUAL, VERIFY_DUAL = 5, 6, 7, 8
+#: The tasks that make a key, whose identifier no failure may lose.
+_MAKE = (ROTATE, ROTATE_IF_DUE, MIGRATE)
+
+
+@dataclass(frozen=True)
+class Done:
+    """What a task gave: each field, of the tasks that have it."""
+
+    key: str | None
+    answer: Any
+    encrypted: Encrypted | None
+    signatures: tuple[KeySignature, KeySignature] | None
+    checks: tuple[SignatureCheck, SignatureCheck]
 
 
 def run(
@@ -193,10 +225,12 @@ def run(
     name: str | None = None,
     offset: int | None = None,
     page_size: int = 0,
-) -> tuple[str | None, Any]:
-    """Does a task of the library with `client`: the identifier it gave, and
-    its JSON. An order to stop is raised once the request under way has its
-    answer, with the rotation, if it was done, in its attribute `rotated`."""
+    **fields: Any,
+) -> Done:
+    """Does a task of the library with `client`; `fields` are those of the C
+    task that only some have. An order to stop is raised once the request
+    under way has its answer, with the rotation or the migration, if the new
+    key was made, in its attribute `rotated`."""
     for number in (offset or 0, page_size):
         if not 0 <= number < 1 << 32:
             raise ValueError(f"not a number from 0 to 2^32 - 1: {number}")
@@ -207,30 +241,33 @@ def run(
         recipe=c_text(recipe),
         name=c_text(name),
         offset=None if offset is None else pointer(c_uint32(offset)),
+        **fields,
     )
-    key, answer, ended = None, None, None
+    done: Done | None = None
+    ended: Exception | None = None
     with _stops_held() as stops:
         try:
-            key, answer = _run(guard, client, task, stops)
+            done = _run(guard, client, task, stops)
         except Exception as why:  # noqa: BLE001 - raised below, or the cause of a stop
             ended = why
     if stops:
         stop = stops[0]
-        if answer is not None and kind in (ROTATE, ROTATE_IF_DUE):
-            stop.rotated = rotated_of(answer)  # type: ignore[attr-defined]
+        if done is not None and done.answer is not None and kind in _MAKE:
+            stop.rotated = rotated_of(done.answer)  # type: ignore[attr-defined]
         if ended is not stop:
             stop.__cause__ = ended
         raise stop
     if ended is not None:
         raise ended
-    return key, answer
+    assert done is not None
+    return done
 
 
 @contextmanager
 def _stops_held() -> Iterator[list[BaseException]]:
     """The handlers of the signals run as ever, but what they raise, as Ctrl+C
     does, is left in the list: raised where Python raises it, after any line,
-    it would lose the answer of a *Re-key*. In a thread where Python raises
+    it would lose the answer of the request that makes a key. In a thread where Python raises
     none of them, it does nothing."""
     stops: list[BaseException] = []
 
@@ -261,58 +298,107 @@ def _stops_held() -> Iterator[list[BaseException]]:
                 signal.signal(held_number, handler)
 
 
-def _run(
-    guard: int, client: Client, task: _ffi.Task, stops: list[BaseException]
-) -> tuple[str | None, Any]:
+def _run(guard: int, client: Client, task: _ffi.Task, stops: list[BaseException]) -> Done | None:
     """The task, a request at a time. Every failure of one is told to the
     library, which knows whether a new key was made: only then does it not
     end the task. Nothing is sent once there is something in `stops`."""
     version = int(client.version)
     steps = c_void_p(made(lib().kmip_agility_guard_start, guard, byref(task), version))
-    payload: bytes | None = None
     failure: BaseException | None = None
     try:
         while True:
-            step = _next(steps, payload, failure)
+            step = _next(steps, failure)
             try:
                 if step.operation == 0:
-                    text = _text(step.json)
-                    return _text(step.unique_identifier), None if text is None else json.loads(text)
+                    return _done(step)
                 if not stops:
-                    payload, failure = _send(client, step)
+                    failure = _exchange(client, steps, step)
                     if failure is not None and not isinstance(failure, Exception):
                         stops.append(failure)
-                elif task.kind in (ROTATE, ROTATE_IF_DUE):
-                    payload, failure = None, stops[0]
+                elif task.kind in _MAKE:
+                    failure = stops[0]
+                    _tell(steps, None, failure)
                 else:
-                    return None, None
+                    return None
             finally:
                 lib().kmip_agility_step_free(byref(step))
     finally:
         lib().kmip_agility_steps_free(steps)
 
 
-def _send(client: Client, step: _ffi.Step) -> tuple[bytes | None, BaseException | None]:
-    """The answer to the request of `step`, or what was raised instead."""
+def _done(step: _ffi.Step) -> Done:
+    """What a task gave, copied: the step is freed."""
+    text = _text(step.json)
+    one, other = step.signatures
+    return Done(
+        _text(step.unique_identifier),
+        None if text is None else json.loads(text),
+        encrypted_of(step.encrypted),
+        (signature_of(one), signature_of(other)) if one and other else None,
+        checks_of(step.checks, step.check_whys),
+    )
+
+
+def _exchange(client: Client, steps: c_void_p, step: _ffi.Step) -> BaseException | None:
+    """Sends the request of `step`, or all in one message if there are
+    several, and tells the library their answers, or what was raised instead:
+    that of the first that failed is returned."""
     try:
-        return client.send_raw(_request(step)).encode(), None
+        if not step.next and not step.ephemeral:
+            _tell(steps, client.send_raw(_request(step)).encode(), None)
+            return None
+        batch = Batch()
+        receipts = []
+        part = pointer(step)
+        while part:
+            receipts.append(batch.add(_request(part.contents)))
+            if part.contents.ephemeral:
+                batch.ephemeral(receipts[-1])
+            part = part.contents.next
+        results = client.send_batch(batch)
+        failures = [results.error(receipt) for receipt in receipts]
+        payloads = [
+            None if failure is not None else _payload(results.get(receipt))
+            for receipt, failure in zip(receipts, failures, strict=True)
+        ]
     except BaseException as why:  # noqa: BLE001 - told to the library, and raised by `run`
-        return None, why
+        _tell(steps, None, why)
+        return why
+    for payload, failure in zip(payloads, failures, strict=True):
+        _tell(steps, payload, failure)
+    return next(filter(None, failures), None)
 
 
-def _next(steps: c_void_p, payload: bytes | None, failure: BaseException | None) -> _ffi.Step:
-    """The next request, or the end; `failure` itself if the task ends with it."""
-    step = _ffi.Step(size=sizeof(_ffi.Step))
+def _payload(response: Any) -> bytes:
+    """The answer of a *Decrypt* or an *Encrypt* of a batch as a payload: what
+    the library reads of it, which is all but the identifier it asked with."""
+    fields = (
+        (Tag.DATA, response.data),
+        (Tag.IV_COUNTER_NONCE, getattr(response, "iv_counter_nonce", None)),
+        (
+            Tag.AUTHENTICATED_ENCRYPTION_TAG,
+            getattr(response, "authenticated_encryption_tag", None),
+        ),
+    )
+    items = [Item.bytes(tag, value) for tag, value in fields if value is not None]
+    return Item.structure(Tag.RESPONSE_PAYLOAD, *items).encode()
+
+
+def _tell(steps: c_void_p, payload: bytes | None, failure: BaseException | None) -> None:
+    """Gives the library an answer, or why there is none."""
     told = None
     if failure is not None:
         told = (str(failure) or type(failure).__name__).replace("\0", "").encode("utf-8", "replace")
     lost = isinstance(failure, KmipError) and failure.is_connection_failure
+    lib().kmip_agility_steps_answer(steps, payload, len(payload or b""), told, lost)
+
+
+def _next(steps: c_void_p, failure: BaseException | None) -> _ffi.Step:
+    """The next request, or the end; `failure` itself, that of the last
+    request, if the task ends with it."""
+    step = _ffi.Step(size=sizeof(_ffi.Step))
     try:
-        check(
-            lambda error: lib().kmip_agility_steps_next(
-                steps, payload, len(payload or b""), told, lost, byref(step), error
-            )
-        )
+        check(lambda error: lib().kmip_agility_steps_next(steps, byref(step), error))
     except AgilityError as error:
         if error.status == SENDING and failure is not None:
             raise failure from None
@@ -321,33 +407,87 @@ def _next(steps: c_void_p, payload: bytes | None, failure: BaseException | None)
 
 
 def _request(step: _ffi.Step) -> Request[Any]:
-    """The request of `step`, typed."""
+    """The request of `step`, typed. A field this package does not know is an
+    error: without it the request would ask for something else."""
     operation, key = step.operation, _text(step.unique_identifier)
     offset = step.offset if step.has_offset else None
     items = list(Item.decode(string_at(step.items, step.items_len)))
+    fields = {field.tag: field for field in Item.decode(string_at(step.fields, step.fields_len))}
+
+    def taken(tag: Tag) -> bytes | None:
+        field = fields.pop(tag, None)
+        return None if field is None else field.get_bytes()
+
+    def listed(tag: Tag) -> Attributes | None:
+        field = fields.pop(tag, None)
+        return None if field is None else Attributes(*field)
+
+    request: Request[Any] | None = None
     if operation == Operation.LOCATE:
-        return LocateRequest(
+        request = LocateRequest(
             maximum_items=step.maximum_items,
             offset_items=step.offset_items or None,
             attributes=Attributes(*items),
         )
-    if operation == Operation.GET_ATTRIBUTES:
-        return GetAttributesRequest(unique_identifier=key, attribute_references=items)
-    if operation == Operation.ACTIVATE:
-        return ActivateRequest(unique_identifier=key)
-    if operation == Operation.RE_KEY:
-        return ReKeyRequest(unique_identifier=key, offset=offset)
-    if operation == Operation.RE_KEY_KEY_PAIR:
-        return ReKeyKeyPairRequest(private_key_unique_identifier=key, offset=offset)
-    if operation == Operation.ADD_ATTRIBUTE:
-        return AddAttributeRequest(unique_identifier=key, new_attribute=items[0])
-    if operation == Operation.MODIFY_ATTRIBUTE:
-        return ModifyAttributeRequest(
+    elif operation == Operation.GET_ATTRIBUTES:
+        request = GetAttributesRequest(unique_identifier=key, attribute_references=items)
+    elif operation == Operation.ACTIVATE:
+        request = ActivateRequest(unique_identifier=key)
+    elif operation == Operation.RE_KEY:
+        request = ReKeyRequest(unique_identifier=key, offset=offset)
+    elif operation == Operation.RE_KEY_KEY_PAIR:
+        request = ReKeyKeyPairRequest(private_key_unique_identifier=key, offset=offset)
+    elif operation == Operation.ADD_ATTRIBUTE:
+        request = AddAttributeRequest(unique_identifier=key, new_attribute=items[0])
+    elif operation == Operation.MODIFY_ATTRIBUTE:
+        request = ModifyAttributeRequest(
             unique_identifier=key, new_attribute=items[0], current_attribute=items[1]
         )
-    raise AgilityError(
-        INTERNAL, f"kmipkit-agility: a request this package does not know ({operation})"
-    )
+    elif operation == Operation.DELETE_ATTRIBUTE:
+        request = DeleteAttributeRequest(unique_identifier=key, current_attribute=items[0])
+    elif operation == Operation.CREATE and Tag.OBJECT_TYPE in fields:
+        kind = fields.pop(Tag.OBJECT_TYPE).get_enumeration() or 0
+        request = CreateRequest(object_type=kind, attributes=Attributes(*items))
+    elif operation == Operation.CREATE_KEY_PAIR:
+        request = CreateKeyPairRequest(
+            common_attributes=listed(Tag.COMMON_ATTRIBUTES),
+            private_key_attributes=listed(Tag.PRIVATE_KEY_ATTRIBUTES),
+            public_key_attributes=listed(Tag.PUBLIC_KEY_ATTRIBUTES),
+        )
+    elif operation in _WITH_DATA and Tag.DATA in fields:
+        of = fields[Tag.DATA].get_enumeration()
+        data = taken(Tag.DATA)
+        kind_of, names = _WITH_DATA[operation]
+        request = kind_of(
+            unique_identifier=key,
+            cryptographic_parameters=fields.pop(Tag.CRYPTOGRAPHIC_PARAMETERS, None),
+            data=data if of is None else DataSource.output_of(of),
+            **{name: taken(Tag[name.upper()]) for name in names},
+        )
+    if request is None or fields:
+        raise AgilityError(
+            INTERNAL, f"kmipkit-agility: a request this package does not know ({operation})"
+        )
+    return request
+
+
+#: The requests that have data, and what else each may have.
+_WITH_DATA: dict[int, tuple[Any, tuple[str, ...]]] = {
+    Operation.ENCRYPT: (
+        EncryptRequest,
+        ("iv_counter_nonce", "authenticated_encryption_additional_data"),
+    ),
+    Operation.DECRYPT: (
+        DecryptRequest,
+        (
+            "iv_counter_nonce",
+            "authenticated_encryption_additional_data",
+            "authenticated_encryption_tag",
+        ),
+    ),
+    Operation.SIGN: (SignRequest, ()),
+    Operation.SIGNATURE_VERIFY: (SignatureVerifyRequest, ("signature_data",)),
+}
 
 
 def _text(address: int | None) -> str | None:

@@ -12,6 +12,15 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Migration, re-encryption and two signatures (decision 0040):
+  `Guard.Migrate`, `Guard.Reencrypt`, `Guard.SignDual` and
+  `Guard.VerifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`
+  (`EncryptedOf`), `SignWith`, `KeySignature`, `SignatureCheck`,
+  `SignatureState` and `MigratingSuffix`; the statuses `StatusUnfinished`,
+  `StatusPlaintextNeeded`, `StatusWrongData` and `StatusNotVerified`, with
+  `Error.Unfinished` and `Error.Checks`; and the problems
+  `ProblemNotAsRecipe`, `ProblemNotLinked` and `ProblemOtherNames`. The
+  example `policy_migrate`.
 - Keys by name, their rotation and the inventory: `Guard.Key`,
   `Guard.Rotate`, `Guard.RotateIfDue` and `Guard.Inventory`, with their
   options (`RotateOptions`, `InventoryOptions`), their answers (`Rotated`,

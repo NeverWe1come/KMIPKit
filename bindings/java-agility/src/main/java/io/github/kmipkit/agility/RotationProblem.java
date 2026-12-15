@@ -1,8 +1,8 @@
 package io.github.kmipkit.agility;
 
 /**
- * Something that is not as it should be after a {@link Guard#rotate},
- * although the new key was made.
+ * Something that is not as it should be after a {@link Guard#rotate}
+ * or a {@link Guard#migrate}, although the new key was made.
  *
  * @param kind what it is, for a program to decide by
  * @param message the same in words, with the identifier of the key; text of
@@ -13,7 +13,8 @@ public record RotationProblem(Kind kind, String message) {
     public enum Kind {
         /**
          * A new key does not have the name: another program rotated the key
-         * first, or the server does not move names.
+         * first, or the server does not move names. A migration that
+         * stopped before its end always has it: call it again.
          */
         NAME_NOT_MOVED,
         /** A new key is not <em>Active</em>, and does not wait for an <em>Offset</em>. */
@@ -29,6 +30,19 @@ public record RotationProblem(Kind kind, String message) {
         NOT_MARKED,
         /** Something could not be read, so it is not known to be right. */
         UNREAD,
+        /**
+         * Of a migration: the server made a key that is not what the recipe
+         * says. The name was not moved to it.
+         */
+        NOT_AS_RECIPE,
+        /**
+         * Of a migration: the links between the two keys could not be
+         * written, or one has another: another program replaces the key too.
+         * The name was not moved.
+         */
+        NOT_LINKED,
+        /** Of a migration: the replaced key has other names, which lead to it. */
+        OTHER_NAMES,
         /** A kind of a newer library that this package does not know. */
         OTHER;
 
@@ -40,6 +54,9 @@ public record RotationProblem(Kind kind, String message) {
                 case "replaced not active" -> REPLACED_NOT_ACTIVE;
                 case "not marked" -> NOT_MARKED;
                 case "unread" -> UNREAD;
+                case "not as recipe" -> NOT_AS_RECIPE;
+                case "not linked" -> NOT_LINKED;
+                case "other names" -> OTHER_NAMES;
                 default -> OTHER;
             };
         }

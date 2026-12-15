@@ -26,11 +26,15 @@ var repository, _ = filepath.Abs(filepath.Join("..", ".."))
 
 type testServer struct {
 	port uint16
-	// pairs is the port of another one, which makes key pairs.
+	// pairs is the port of another one, which makes key pairs, signs, and
+	// authenticates what it encrypts.
 	pairs uint16
-	dir   string
-	in    io.WriteCloser
-	cmd   *exec.Cmd
+	// forgets is the same, but it does not keep the output of one request
+	// for another of its message, as Cosmian KMS.
+	forgets uint16
+	dir     string
+	in      io.WriteCloser
+	cmd     *exec.Cmd
 }
 
 var (
@@ -85,7 +89,7 @@ func startServer() (*testServer, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	cmd := exec.Command(program, dir, "--identity", "a vendor||")
+	cmd := exec.Command(program, dir, "--identity", "a vendor||", "--forgets-output")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -108,7 +112,9 @@ func startServer() (*testServer, string) {
 	port, _ := strconv.Atoi(fields[1])
 	line, _ = lines.ReadString('\n')
 	pairs, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "identity ")))
-	return &testServer{port: uint16(port), pairs: uint16(pairs), dir: dir, in: in, cmd: cmd}, ""
+	line, _ = lines.ReadString('\n')
+	forgets, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "forgets-output ")))
+	return &testServer{port: uint16(port), pairs: uint16(pairs), forgets: uint16(forgets), dir: dir, in: in, cmd: cmd}, ""
 }
 
 func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }

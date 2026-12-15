@@ -68,6 +68,42 @@ class KeyRequest(Structure):
     ]
 
 
+class Bytes(Structure):
+    """The core's `kmip_bytes`."""
+
+    _fields_ = [("data", c_void_p), ("len", c_size_t)]
+
+
+class Encrypted(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("unique_identifier", c_char_p),
+        ("data", Bytes),
+        ("iv_counter_nonce", Bytes),
+        ("authenticated_encryption_tag", Bytes),
+        ("authenticated_encryption_additional_data", Bytes),
+        ("cryptographic_parameters", Bytes),
+    ]
+
+
+class SignWith(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("recipe", c_char_p),
+        ("name", c_char_p),
+        ("cryptographic_parameters", Bytes),
+    ]
+
+
+class Signature(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("public_key", c_char_p),
+        ("signature", Bytes),
+        ("cryptographic_parameters", Bytes),
+    ]
+
+
 class Task(Structure):
     _fields_ = [
         ("size", c_size_t),
@@ -76,24 +112,42 @@ class Task(Structure):
         ("recipe", c_char_p),
         ("name", c_char_p),
         ("offset", POINTER(c_uint32)),
+        ("options", c_uint32),
+        ("encrypted", POINTER(Encrypted)),
+        ("cryptographic_parameters", Bytes),
+        ("data", Bytes),
+        ("keys", POINTER(SignWith) * 2),
+        ("signatures", POINTER(Signature) * 2),
     ]
 
 
 class Step(Structure):
-    _fields_ = [
-        ("size", c_size_t),
-        ("operation", c_uint32),
-        ("maximum_items", c_int32),
-        ("offset_items", c_int32),
-        ("offset", c_uint32),
-        ("has_offset", c_bool),
-        ("problems", c_uint32),
-        ("unique_identifier", c_void_p),
-        ("public_key", c_void_p),
-        ("items", c_void_p),
-        ("items_len", c_size_t),
-        ("json", c_void_p),
-    ]
+    pass
+
+
+Step._fields_ = [
+    ("size", c_size_t),
+    ("operation", c_uint32),
+    ("maximum_items", c_int32),
+    ("offset_items", c_int32),
+    ("offset", c_uint32),
+    ("has_offset", c_bool),
+    ("problems", c_uint32),
+    ("unique_identifier", c_void_p),
+    ("public_key", c_void_p),
+    ("items", c_void_p),
+    ("items_len", c_size_t),
+    ("json", c_void_p),
+    ("fields", c_void_p),
+    ("fields_len", c_size_t),
+    ("ephemeral", c_bool),
+    ("next", POINTER(Step)),
+    ("encrypted", POINTER(Encrypted)),
+    ("signatures", POINTER(Signature) * 2),
+    ("checks", c_uint32 * 2),
+    ("check_whys", c_char_p * 2),
+    ("owner", c_void_p),
+]
 
 
 class Connection(Structure):
@@ -169,6 +223,11 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_agility_error_line": (c_size_t, (_P,)),
     "kmip_agility_error_column": (c_size_t, (_P,)),
     "kmip_agility_error_key": (c_char_p, (_P,)),
+    "kmip_agility_error_named": (c_char_p, (_P,)),
+    "kmip_agility_error_replaced": (c_char_p, (_P, c_size_t)),
+    "kmip_agility_error_waiting": (c_char_p, (_P, c_size_t)),
+    "kmip_agility_error_check": (c_uint32, (_P, c_size_t)),
+    "kmip_agility_error_check_why": (c_char_p, (_P, c_size_t)),
     "kmip_agility_error_free": (None, (_P,)),
     "kmip_agility_string_free": (None, (_P,)),
     "kmip_agility_policy_from_yaml": (_S, (c_char_p, _PP, _PP)),
@@ -204,10 +263,8 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     ),
     "kmip_agility_key_request_free": (None, (POINTER(KeyRequest),)),
     "kmip_agility_guard_start": (_S, (_P, POINTER(Task), c_uint32, _PP, _PP)),
-    "kmip_agility_steps_next": (
-        _S,
-        (_P, c_char_p, c_size_t, c_char_p, c_bool, POINTER(Step), _PP),
-    ),
+    "kmip_agility_steps_answer": (None, (_P, c_char_p, c_size_t, c_char_p, c_bool)),
+    "kmip_agility_steps_next": (_S, (_P, POINTER(Step), _PP)),
     "kmip_agility_step_free": (None, (POINTER(Step),)),
     "kmip_agility_steps_free": (None, (_P,)),
     "kmip_agility_profile_load_file": (_S, (c_char_p, _PP)),
