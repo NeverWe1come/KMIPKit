@@ -33,6 +33,9 @@
 //! Decrypt earlier in the batch (`Data::OutputOf`), and a request marked
 //! *Ephemeral* is answered without what it asked to leave out: the *Data*,
 //! everything (*Empty*) or all but the *Unique Identifier*.
+//! [`FakeServer::authenticates`] makes it an authenticated encryption, with
+//! an IV and a tag; and told to ([`FakeServer::signs`]), it answers Sign and
+//! Signature Verify, with a signature that anybody could make.
 //!
 //! Its answer to Get Attributes does not follow KMIP on purpose: beside the
 //! *Cryptographic Length* of the key, it has a *Short Unique Identifier*
@@ -81,7 +84,8 @@ use kmipkit::protocol::operations::{
     ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion, QueryRequest,
     QueryResponse, ReKeyKeyPairRequest, ReKeyKeyPairResponse, ReKeyRequest, ReKeyResponse,
     RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse, ServerInformation,
-    SetAttributeRequest, SetAttributeResponse,
+    SetAttributeRequest, SetAttributeResponse, SignRequest, SignResponse, SignatureVerifyRequest,
+    SignatureVerifyResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec;
@@ -138,6 +142,30 @@ pub struct FakeServer {
     /// Whether the *Name* of a certificate is kept. True by default; Cosmian
     /// KMS 5.30.0 keeps none.
     pub names_certificates: bool,
+    /// Whether it answers Sign and Signature Verify. False by default.
+    pub signs: bool,
+    /// Whether Encrypt gives an IV and a tag, and Decrypt refuses what does
+    /// not come with them, or with other additional data. False by default.
+    pub authenticates: bool,
+    /// Whether the output of an earlier request named as *Data* is encrypted
+    /// as the byte of the name, as Cosmian KMS 5.30.0 does.
+    pub encrypts_names: bool,
+    /// Whether it returns the *Data* of an *Ephemeral* request.
+    pub ignores_ephemeral: bool,
+    /// Whether what Encrypt answers is not the data, nor opens if it has a
+    /// tag.
+    pub spoils: bool,
+    /// The operations it says it did, and does not do, of those on an
+    /// attribute and Activate.
+    pub ignores: Vec<Operation>,
+    /// The length of the keys Create makes, whatever it is asked.
+    pub makes_length: Option<i32>,
+    /// Whether it refuses a name another object has, as KMIP says. False by
+    /// default, as Cosmian KMS 5.30.0.
+    pub unique_names: bool,
+    /// Whether an object without a name is said to have one with nothing in
+    /// it, as Cosmian KMS 5.30.0 says of one whose name was deleted.
+    pub empty_names: bool,
     /// The operations it refuses (*Permission Denied*), whatever the object.
     pub refuses: Vec<Operation>,
     /// The operations it refuses as well once it has done a Re-key.
@@ -167,6 +195,8 @@ pub struct FakeServer {
     /// How many objects were made (created or registered): each one's
     /// identifier, and the byte the key of a created one repeats.
     created: u64,
+    /// How many IVs it has given.
+    ivs: u32,
     /// The ID Placeholder: the object of the last request of the batch that
     /// had one.
     placeholder: Option<String>,
@@ -265,6 +295,15 @@ impl FakeServer {
             certifies: false,
             misnames: None,
             names_certificates: true,
+            signs: false,
+            authenticates: false,
+            encrypts_names: false,
+            ignores_ephemeral: false,
+            spoils: false,
+            ignores: Vec::new(),
+            makes_length: None,
+            unique_names: false,
+            empty_names: false,
             refuses: Vec::new(),
             refuses_once_rekeyed: Vec::new(),
             deactivates_rekeyed: false,
@@ -278,6 +317,7 @@ impl FakeServer {
             says_states: true,
             objects: HashMap::new(),
             created: 0,
+            ivs: 0,
             placeholder: None,
             outputs: HashMap::new(),
         }
@@ -339,6 +379,7 @@ impl FakeServer {
                 for item in &request.batch_items {
                     let mut result = self.result(item, version);
                     if let (Some(ephemeral), Some(payload)) = (item.ephemeral, &mut result.payload)
+                        && !self.ignores_ephemeral
                     {
                         omit(ephemeral, payload);
                     }
@@ -382,6 +423,15 @@ impl FakeServer {
                 ResultReason::PermissionDenied,
                 format!("{operation:?} is not for you"),
             )),
+            Some(operation) if self.ignores.contains(&operation) => Ok(fields
+                .iter()
+                .filter(|field| field.tag == Tag::UniqueIdentifier)
+                .cloned()
+                .collect()),
+            Some(Operation::Sign) if self.signs => self.sign(fields, version),
+            Some(Operation::SignatureVerify) if self.signs => {
+                self.signature_verify(fields, version)
+            }
             Some(Operation::Create) => self.create(fields, version),
             Some(Operation::CreateKeyPair) if self.certifies => {
                 self.create_key_pair(fields, version)
@@ -418,19 +468,16 @@ impl FakeServer {
 
     fn create(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = CreateRequest::decode(fields, version).map_err(invalid)?;
-        let length = request
-            .attributes
-            .iter()
-            .find_map(|attribute| match attribute {
-                Attribute::CryptographicLength(length) => Some(*length),
-                _ => None,
-            });
-        let Some(length) = length.filter(|length| length % 8 == 0 && *length > 0) else {
+        let Some(length) =
+            length_of(&request.attributes).filter(|length| length % 8 == 0 && *length > 0)
+        else {
             return Err((
                 ResultReason::InvalidField,
                 "Create needs a Cryptographic Length".into(),
             ));
         };
+        self.free(&request.attributes)?;
+        let length = self.makes_length.unwrap_or(length);
         let key = vec![(self.created + 1).to_le_bytes()[0]; length as usize / 8];
         let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
         let id = self.store(ManagedObject::SymmetricKey(key), request.attributes);
@@ -457,10 +504,35 @@ impl FakeServer {
         oldest.map_or(id, |(oldest, _)| oldest.clone())
     }
 
+    /// Refuses the names among `attributes` that an object has, if names are
+    /// unique.
+    fn free(&self, attributes: &[Attribute]) -> Result<(), Failure> {
+        let taken = |wanted: &&Attribute| {
+            matches!(wanted, Attribute::Name(_))
+                && self
+                    .objects
+                    .values()
+                    .any(|stored| stored.attributes.contains(wanted))
+        };
+        match attributes.iter().find(taken) {
+            Some(name) if self.unique_names => Err((
+                ResultReason::NonUniqueNameAttribute,
+                format!("{name:?} is of another object"),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// Two keys that are not a pair nor of any algorithm: what a test looks
     /// at is their attributes.
     fn create_key_pair(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = CreateKeyPairRequest::decode(fields, version).map_err(invalid)?;
+        for own in [
+            &request.private_key_attributes,
+            &request.public_key_attributes,
+        ] {
+            self.free(own.as_deref().unwrap_or_default())?;
+        }
         let mut ids = Vec::new();
         for (own, private) in [
             (request.private_key_attributes, true),
@@ -468,7 +540,9 @@ impl FakeServer {
         ] {
             let mut attributes = request.common_attributes.clone().unwrap_or_default();
             attributes.extend(own.unwrap_or_default());
-            let key = KeyBlock::raw(vec![9; 32], CryptographicAlgorithm::Rsa, 2048);
+            let length = length_of(&attributes).unwrap_or(256);
+            let key = vec![9; length as usize / 8];
+            let key = KeyBlock::raw(key, CryptographicAlgorithm::Rsa, 2048);
             let object = if private {
                 ManagedObject::PrivateKey(key)
             } else {
@@ -740,6 +814,13 @@ impl FakeServer {
         if !self.says_states {
             all.retain(|attribute| !matches!(attribute, Attribute::State(_)));
         }
+        let has_name = |attribute: &Attribute| matches!(attribute, Attribute::Name(_));
+        if self.empty_names
+            && request.attribute_references.contains(&name)
+            && !all.iter().any(has_name)
+        {
+            attributes.push(Attribute::Other(Ttlv::structure(Tag::Name, Vec::new())));
+        }
         for reference in &request.attribute_references {
             if let AttributeReference::Standard(tag) = reference
                 && tag.known() == Some(Tag::CryptographicLength)
@@ -915,6 +996,7 @@ impl FakeServer {
     fn add_attribute(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = AddAttributeRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
+        self.free(std::slice::from_ref(&request.new_attribute))?;
         self.object_mut(&id)?.attributes.push(request.new_attribute);
         let response = AddAttributeResponse {
             unique_identifier: id.into(),
@@ -955,6 +1037,7 @@ impl FakeServer {
     ) -> Result<Vec<Ttlv>, Failure> {
         let request = ModifyAttributeRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
+        self.free(std::slice::from_ref(&request.new_attribute))?;
         let attributes = &mut self.object_mut(&id)?.attributes;
         let tag = request.new_attribute.tag();
         let position = match &request.current_attribute {
@@ -1024,11 +1107,31 @@ impl FakeServer {
     fn encrypt(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = EncryptRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        let data = self.transform(&id, request.data)?;
+        let data = match request.data {
+            _ if self.spoils => Some(vec![1].into()),
+            Some(Data::OutputOf(name)) if self.encrypts_names => {
+                Some(vec![name.value().to_le_bytes()[0]].into())
+            }
+            data => data,
+        };
+        let data = self.transform(&id, data)?;
         self.outputs.insert(spec::Data::Encrypt, data.clone());
+        let iv = self.authenticates.then(|| {
+            self.ivs += 1;
+            request
+                .iv_counter_nonce
+                .unwrap_or_else(|| self.ivs.to_be_bytes().to_vec())
+        });
+        let additional = request.authenticated_encryption_additional_data;
+        let tag = iv.as_ref().map(|iv| match self.spoils {
+            true => vec![0],
+            false => tag_of(&id, iv, additional.as_deref(), &data),
+        });
         let response = EncryptResponse {
             unique_identifier: Some(id.into()),
             data: Some(Secret::new(data)),
+            iv_counter_nonce: iv,
+            authenticated_encryption_tag: tag,
             ..Default::default()
         };
         response.encode(version).map_err(invalid)
@@ -1037,11 +1140,68 @@ impl FakeServer {
     fn decrypt(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = DecryptRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
+        if let (true, Some(Data::Bytes(data))) = (self.authenticates, &request.data) {
+            let additional = request.authenticated_encryption_additional_data.as_deref();
+            let iv = request.iv_counter_nonce.unwrap_or_default();
+            let tag = tag_of(&id, &iv, additional, data);
+            if request.authenticated_encryption_tag != Some(tag) {
+                return Err((
+                    ResultReason::CryptographicFailure,
+                    "the tag is not of this data".into(),
+                ));
+            }
+        }
         let data = self.transform(&id, request.data)?;
         self.outputs.insert(spec::Data::Decrypt, data.clone());
         let response = DecryptResponse {
             unique_identifier: Some(id.into()),
             data: Some(Secret::new(data)),
+            ..Default::default()
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn sign(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = SignRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        if !matches!(self.object(&id)?.object, ManagedObject::PrivateKey(_)) {
+            return Err((
+                ResultReason::InvalidObjectType,
+                format!("{id} does not sign"),
+            ));
+        }
+        let response = SignResponse {
+            signature_data: Some(signature_of(&id, request.data)),
+            unique_identifier: Some(id.into()),
+            ..Default::default()
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn signature_verify(
+        &mut self,
+        fields: &[Ttlv],
+        version: Version,
+    ) -> Result<Vec<Ttlv>, Failure> {
+        let request = SignatureVerifyRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let linked = |attribute: &Attribute| match attribute {
+            Attribute::Link(link) if link.link_type == LinkType::PrivateKeyLink => {
+                Some(link.linked_object.to_string())
+            }
+            Attribute::PrivateKeyLink(id) => Some(id.to_string()),
+            _ => None,
+        };
+        let private = self.object(&id)?.attributes.iter().find_map(linked);
+        let private = private.ok_or_else(|| not_found("that signed"))?;
+        let valid = request.signature_data == Some(signature_of(&private, request.data));
+        let validity = match valid {
+            true => spec::ValidityIndicator::Valid,
+            false => spec::ValidityIndicator::Invalid,
+        };
+        let response = SignatureVerifyResponse {
+            unique_identifier: Some(id.into()),
+            validity_indicator: Some(validity.into()),
             ..Default::default()
         };
         response.encode(version).map_err(invalid)
@@ -1278,6 +1438,28 @@ fn refers_to(reference: &AttributeReference, attribute: &Attribute) -> bool {
         }
         (AttributeReference::Vendor { .. }, _) => false,
     }
+}
+
+fn length_of(attributes: &[Attribute]) -> Option<i32> {
+    attributes.iter().find_map(|attribute| match attribute {
+        Attribute::CryptographicLength(length) => Some(*length),
+        _ => None,
+    })
+}
+
+/// What [`FakeServer::authenticates`] binds an encryption to.
+fn tag_of(id: &str, iv: &[u8], additional: Option<&[u8]>, data: &[u8]) -> Vec<u8> {
+    let bound = format!("{id}|{iv:?}|{additional:?}|{data:?}");
+    openssl::sha::sha256(bound.as_bytes())[..16].to_vec()
+}
+
+/// The signature of `data` by the private key `id`.
+fn signature_of(id: &str, data: Option<Data>) -> Vec<u8> {
+    let data = match data {
+        Some(Data::Bytes(data)) => data.to_vec(),
+        _ => Vec::new(),
+    };
+    openssl::sha::sha256(format!("{id}|{data:?}").as_bytes()).to_vec()
 }
 
 /// The time of this machine: the *Initial Date* of an object just made.

@@ -243,7 +243,7 @@ async fn locate(
 }
 
 /// What the keys are compared with: one picture for all of them.
-struct Against {
+pub(crate) struct Against {
     policy: Arc<Policy>,
     members: Vec<Arc<Policy>>,
     tag: PolicyTag,
@@ -253,7 +253,7 @@ struct Against {
 }
 
 impl Against {
-    fn new(guard: &Guard, version: Version) -> Against {
+    pub(crate) fn new(guard: &Guard, version: Version) -> Against {
         let state = guard.read();
         let mut judged = vec![
             Tag::Name,
@@ -286,7 +286,7 @@ impl Against {
     }
 
     /// What each key is asked for.
-    fn wanted(&self) -> Vec<AttributeReference> {
+    pub(crate) fn wanted(&self) -> Vec<AttributeReference> {
         let mut wanted: Vec<AttributeReference> = Vec::new();
         let tags = TO_ROTATE.into_iter().chain(self.judged.iter().copied());
         for one in tags
@@ -338,11 +338,14 @@ impl Against {
 
     /// Puts the request that would make the key through the rules, as any
     /// request is. The rules that look at something the server did not say
-    /// are left out, and then no answer but a refusal is certain.
-    fn rules(&self, kind: ObjectType, read: &GetAttributesResponse) -> RulesToday {
-        if self.members.is_empty() {
-            return RulesToday::Unknown("no policy is in force".to_string());
-        }
+    /// are left out, and then no answer but a refusal is certain. Only the
+    /// rules `looked_at` are.
+    pub(crate) fn rules(
+        &self,
+        kind: ObjectType,
+        read: &GetAttributesResponse,
+        looked_at: impl Fn(&Rule) -> bool,
+    ) -> RulesToday {
         let mut unread: Vec<Tag> = read
             .unread_attributes
             .iter()
@@ -400,7 +403,7 @@ impl Against {
         };
         let message = engine::creation(self.version, makes, attributes, private, public);
         let outcome = engine::evaluate(&self.policy, &message, false, |rule| {
-            own(rule) && missing(rule).is_none()
+            looked_at(rule) && own(rule) && missing(rule).is_none()
         });
         if let Some(refused) = outcome.refused.into_iter().next() {
             return RulesToday::Refused {
@@ -410,10 +413,11 @@ impl Against {
             };
         }
         let refuses = |rule: &&Rule| {
-            matches!(
-                rule.effect,
-                Effect::Allow(_) | Effect::Deny(_) | Effect::Require
-            )
+            looked_at(rule)
+                && matches!(
+                    rule.effect,
+                    Effect::Allow(_) | Effect::Deny(_) | Effect::Require
+                )
         };
         self.policy
             .rules
@@ -472,7 +476,11 @@ impl Against {
         }
         key.state = state(&read.attributes);
         (key.made_under, key.policies, key.recipe) = self.mark(&read);
-        key.today = self.rules(key.object_type, &read);
+        key.today = if self.members.is_empty() {
+            RulesToday::Unknown("no policy is in force".to_string())
+        } else {
+            self.rules(key.object_type, &read, |_| true)
+        };
         // KMIP leaves a replaced key Active, without its name.
         let unnamed = key.names.is_empty();
         let name_unread = read

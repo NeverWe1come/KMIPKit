@@ -2,18 +2,18 @@
 //! (decision 0039): the requests and the result are those of the functions
 //! of the guard, and no failure after the *Re-key* loses the new key.
 
-#[path = "../../kmipkit/tests/fake/mod.rs"]
-mod fake;
+mod keys;
 
-use fake::Shared;
+use keys::fake::Shared;
 use kmipkit::client::CallOptions;
 use kmipkit::protocol::operations::{self, Payload};
 use kmipkit::spec::{Operation, State, Tag};
 use kmipkit::ttlv::{self, Ttlv, Value};
-use kmipkit::{Client, Error, Version};
+use kmipkit::{Client, Error, Secret, Version};
 use kmipkit_agility::{
-    Asked, Done, Guard, InventoryOptions, KeyError, Mode, Next, Policy, RotateOptions, SendAnswer,
-    Step, StepsError,
+    Asked, Done, Encrypted, Guard, InventoryOptions, KeyError, Mode, Next, Policy,
+    ReencryptOptions, RotateOptions, SendAnswer, SignWith, SignatureCheck, Step, StepsError,
+    VerifyOptions,
 };
 
 const POLICY: &str = "format: 1
@@ -62,7 +62,62 @@ fn rotation(recipe: &str, if_due: bool) -> Asked {
 
 /// Sends `step` as another language does: its typed request, with its client.
 fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
+    assert!(!step.ephemeral, "only in a batch");
     let version = client.version();
+    let fields = payload(step, version);
+    macro_rules! send {
+        ($($operation:ident: $request:ident),*) => {
+            match step.operation {
+                $(Operation::$operation => {
+                    let request = operations::$request::decode(&fields, version).unwrap();
+                    client.send_raw(&request, &CallOptions::default())?
+                })*
+                other => panic!("{other:?}"),
+            }
+        };
+    }
+    let payload = send!(
+        Locate: LocateRequest,
+        GetAttributes: GetAttributesRequest,
+        Activate: ActivateRequest,
+        ReKey: ReKeyRequest,
+        ReKeyKeyPair: ReKeyKeyPairRequest,
+        AddAttribute: AddAttributeRequest,
+        ModifyAttribute: ModifyAttributeRequest,
+        DeleteAttribute: DeleteAttributeRequest,
+        Create: CreateRequest,
+        CreateKeyPair: CreateKeyPairRequest,
+        Encrypt: EncryptRequest,
+        Decrypt: DecryptRequest,
+        Sign: SignRequest,
+        SignatureVerify: SignatureVerifyRequest
+    );
+    Ok(ttlv::encode(&payload).unwrap())
+}
+
+/// Sends the two steps of a [`Next::SendTogether`].
+fn send_both(client: &mut Client, steps: &[Step]) -> Result<Vec<Vec<u8>>, Error> {
+    let version = client.version();
+    let [first, second] = steps else {
+        panic!("{steps:?}")
+    };
+    assert!(first.ephemeral && !second.ephemeral);
+    let decrypt = operations::DecryptRequest::decode(&payload(first, version), version).unwrap();
+    let encrypt = operations::EncryptRequest::decode(&payload(second, version), version).unwrap();
+    let mut batch = client.batch();
+    let first = batch.add(&decrypt).unwrap();
+    let second = batch.add(&encrypt).unwrap();
+    batch.ephemeral(&first).unwrap();
+    let results = batch.send()?;
+    let encoded = |fields| ttlv::encode(&Ttlv::structure(Tag::ResponsePayload, fields)).unwrap();
+    Ok(vec![
+        encoded(results.get(&first)?.encode(version).unwrap()),
+        encoded(results.get(&second)?.encode(version).unwrap()),
+    ])
+}
+
+/// The *Request Payload* of `step`, as another language puts it together.
+fn payload(step: &Step, version: Version) -> Vec<Ttlv> {
     let id = |tag| {
         let id = step.unique_identifier.clone().unwrap();
         let value = match version {
@@ -71,14 +126,8 @@ fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
         };
         Ttlv::new(tag, value)
     };
-    macro_rules! send {
-        ($request:ident, $fields:expr) => {{
-            let request = operations::$request::decode(&$fields, version).unwrap();
-            client.send_raw(&request, &CallOptions::default())?
-        }};
-    }
     let mut fields = match step.operation {
-        Operation::Locate => Vec::new(),
+        Operation::Locate | Operation::Create | Operation::CreateKeyPair => Vec::new(),
         Operation::ReKeyKeyPair if version < Version::V3_0 => {
             vec![id(Tag::PrivateKeyUniqueIdentifier)]
         }
@@ -88,7 +137,7 @@ fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
         fields.push(Ttlv::new(Tag::Offset, Value::Interval(offset)));
     }
     let one = |tag, index: usize| Ttlv::structure(tag, vec![step.items[index].clone()]);
-    let payload = match step.operation {
+    match step.operation {
         Operation::Locate => {
             let numbers = [
                 (Tag::MaximumItems, step.maximum_items),
@@ -98,27 +147,24 @@ fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
                 fields.extend(number.map(|number| Ttlv::new(tag, Value::Integer(number))));
             }
             fields.push(Ttlv::structure(Tag::Attributes, step.items.clone()));
-            send!(LocateRequest, fields)
         }
-        Operation::GetAttributes => {
-            fields.extend(step.items.clone());
-            send!(GetAttributesRequest, fields)
-        }
-        Operation::Activate => send!(ActivateRequest, fields),
-        Operation::ReKey => send!(ReKeyRequest, fields),
-        Operation::ReKeyKeyPair => send!(ReKeyKeyPairRequest, fields),
-        Operation::AddAttribute => {
-            fields.push(one(Tag::NewAttribute, 0));
-            send!(AddAttributeRequest, fields)
-        }
+        Operation::GetAttributes => fields.extend(step.items.clone()),
+        Operation::AddAttribute => fields.push(one(Tag::NewAttribute, 0)),
         Operation::ModifyAttribute => {
             fields.push(one(Tag::CurrentAttribute, 1));
             fields.push(one(Tag::NewAttribute, 0));
-            send!(ModifyAttributeRequest, fields)
         }
-        other => panic!("{other:?}"),
-    };
-    Ok(ttlv::encode(&payload).unwrap())
+        Operation::DeleteAttribute => fields.push(one(Tag::CurrentAttribute, 0)),
+        Operation::Create => {
+            fields.extend(step.fields.clone()); // the Object Type goes first
+            fields.push(Ttlv::structure(Tag::Attributes, step.items.clone()));
+        }
+        _ => {
+            assert_eq!(step.items, []);
+            fields.extend(step.fields.clone());
+        }
+    }
+    fields
 }
 
 /// Runs `asked`, with a failure of the client in place of each request from
@@ -135,7 +181,26 @@ fn run(
     loop {
         let step = match next {
             Ok(Next::Send(step)) => step,
-            Ok(Next::Done(done)) => return (Ok(done), sent),
+            Ok(Next::SendTogether(both)) => {
+                let answers = if sent.len() < fails {
+                    send_both(client, &both).map_err(|error| error.to_string())
+                } else {
+                    Err("the connection dropped".to_string())
+                };
+                sent.extend(both.iter().map(|step| step.operation));
+                next = match &answers {
+                    Ok(answers) => {
+                        let all = answers.iter().map(|answer| SendAnswer::Payload(answer));
+                        steps.next(Some(SendAnswer::Together(&all.collect::<Vec<_>>())))
+                    }
+                    Err(message) => steps.next(Some(SendAnswer::Failed {
+                        message,
+                        connection_lost: true,
+                    })),
+                };
+                continue;
+            }
+            Ok(Next::Done(done)) => return (Ok(*done), sent),
             Ok(other) => panic!("{other:?}"),
             Err(error) => return (Err(error), sent),
         };
@@ -263,6 +328,133 @@ fn an_error_of_the_procedure_is_its_own() {
     let done = done.unwrap();
     assert_eq!((done.key, done.json), (None, None));
     assert!(!received(&shared).contains(&Operation::ReKey));
+}
+
+/// The procedures of decision 0040, against the functions of the guard.
+#[test]
+fn a_migration_its_data_and_two_signatures_are_run_a_request_at_a_time() {
+    let data = b"what is kept";
+    for version in Version::ALL {
+        let (mut client, shared, guard) = keys::connected(version);
+        let old = keys::active(&mut client, &guard, "dek", "k");
+        keys::active(&mut client, &guard, "signing", "one");
+        let encrypted = client.encrypt(&old.unique_identifier, data.to_vec());
+        let encrypted = Encrypted::try_from(encrypted.send().unwrap()).unwrap();
+        guard.set_policy(keys::after());
+        let mut done = |asked| run(&guard, &mut client, asked, usize::MAX).0.unwrap();
+
+        for (recipe, name) in [("dek", "k"), ("signing", "one")] {
+            let migrate = || Asked::Migrate {
+                recipe: recipe.into(),
+                name: name.into(),
+            };
+            let migrated = done(migrate());
+            assert_eq!(migrated.problems, []);
+            assert!(migrated.json.unwrap().contains("replaced"));
+            assert_ne!(migrated.key.unwrap(), old);
+            let again = done(migrate());
+            assert_eq!((again.key, again.json), (None, None));
+        }
+        for through in [false, true] {
+            shared.0.lock().unwrap().received.clear();
+            let done = done(Asked::Reencrypt {
+                recipe: "dek".into(),
+                name: "k".into(),
+                data: encrypted.clone(),
+                options: ReencryptOptions::default().through_the_client(through),
+            });
+            assert!(done.encrypted.is_some());
+        }
+        let policy = "format: 1
+name: payments
+recipes:
+  signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: Ed25519, Cryptographic Length: 256}
+    private_key_attributes: {Cryptographic Usage Mask: [Sign]}
+    public_key_attributes: {Cryptographic Usage Mask: [Verify]}
+  rsa:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+";
+        guard.set_policy(Policy::from_yaml(policy).unwrap());
+        keys::active(&mut client, &guard, "rsa", "two");
+        let keys = [SignWith::new("signing", "one"), SignWith::new("rsa", "two")];
+        let mut run = |asked| run(&guard, &mut client, asked, usize::MAX).0;
+        let data: Secret<Vec<u8>> = data.to_vec().into();
+        let signed = run(Asked::SignDual {
+            keys,
+            data: data.clone(),
+        });
+        let signatures = signed.unwrap().signatures.unwrap();
+        let verify = |data, signatures| Asked::VerifyDual {
+            data,
+            signatures,
+            options: VerifyOptions::default(),
+        };
+        let done = run(verify(data, signatures.clone())).unwrap();
+        assert_eq!(
+            done.checks,
+            Some([SignatureCheck::Valid, SignatureCheck::Valid])
+        );
+        let done = run(verify(b"another".to_vec().into(), signatures));
+        assert!(matches!(
+            done,
+            Err(StepsError::Key(KeyError::NotVerified(_)))
+        ));
+    }
+}
+
+/// A refusal the program was told is still of its kind.
+#[test]
+fn a_batch_refused_is_told_as_the_plaintext_being_needed() {
+    let (mut client, shared, guard) = keys::connected(Version::V2_1);
+    let old = keys::active(&mut client, &guard, "dek", "k").unique_identifier;
+    let encrypted = client.encrypt(&old, vec![1]).send().unwrap();
+    guard.set_policy(keys::after());
+    guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+    shared.0.lock().unwrap().encrypts_names = true;
+    let (done, _) = run(
+        &guard,
+        &mut client,
+        Asked::Reencrypt {
+            recipe: "dek".into(),
+            name: "k".into(),
+            data: Encrypted::try_from(encrypted).unwrap(),
+            options: ReencryptOptions::default(),
+        },
+        usize::MAX,
+    );
+    assert!(matches!(
+        done,
+        Err(StepsError::Key(KeyError::PlaintextNeeded(_)))
+    ));
+}
+
+/// What a request says to a log is not what it has inside.
+#[test]
+fn a_step_does_not_show_its_fields() {
+    let (mut client, _, guard) = keys::connected(Version::V2_1);
+    keys::active(&mut client, &guard, "dek", "k");
+    let asked = Asked::Reencrypt {
+        recipe: "dek".into(),
+        name: "k".into(),
+        data: Encrypted::new("other", b"hush".to_vec()),
+        options: ReencryptOptions::default().through_the_client(true),
+    };
+    let mut steps = guard.steps(asked, Version::V2_1);
+    let mut next = steps.next(None).unwrap();
+    while let Next::Send(step) = &next {
+        if step.operation == Operation::Decrypt {
+            let shown = format!("{step:?}");
+            assert!(shown.contains("Data"), "{shown}");
+            assert!(!shown.contains("104"), "{shown}");
+            return;
+        }
+        let answer = send(&mut client, step).unwrap();
+        next = steps.next(Some(SendAnswer::Payload(&answer))).unwrap();
+    }
+    panic!("no Decrypt");
 }
 
 #[test]

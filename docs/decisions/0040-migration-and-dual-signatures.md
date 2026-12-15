@@ -1,0 +1,120 @@
+# 0040. Migration: another algorithm, re-encryption and two signatures
+
+Date: 2026-12-15. Status: proposed, pending the owner's OK.
+
+Phase 3 of [0036](0036-crypto-agility-a-package-of-its-own.md).
+
+## Context
+
+*Re-key* gives new material, not another algorithm: the specification does
+not promise it, and Cosmian KMS 5.30.0 refuses even another length. Data
+encrypted under the old key stays under it. And KMIP has no signature made
+with two keys. Measured on Cosmian KMS 5.30.0:
+
+- Links written by the client (*Replacement Object Link*, *Replaced Object
+  Link*) are kept and read back.
+- *Delete Attribute* with the *Name* to delete fails if the object does not
+  have it, so of two programs only one takes a name. Two keys may have the
+  same name there, although KMIP says a *Name* is unique.
+- *Decrypt* with *Ephemeral* and *Encrypt* of its output in one batch, which
+  keeps the plaintext in the server, does not work there. Worse than a
+  refusal: the server encrypts the name of the data, not the data, and says
+  it went well.
+
+## Decision
+
+1. **`migrate(client, recipe, name)`** is for a key that is not what its
+   recipe says now: its algorithm, its length or its usage mask. If it is,
+   there is nothing to do. It does not change the type of an object, nor
+   replace a key whose mark names another recipe in force: those are other
+   keys, and it refuses.
+2. **The new key waits with another name**: the key's, and `-migrating`. The
+   old key has the name until the end, and a server refuses a second one.
+   The waiting name is also how a migration that stopped is found, also when
+   the answer of *Create* was lost. The rules of the policies are asked
+   about the request with the name the key will have.
+3. **The order**: make the key; read it and compare it with the recipe;
+   write the links, the one of the old key last; activate the new one; read
+   both again; only then move the name. Of a pair, both keys are made ready
+   before any name moves, and the name of the private key moves last, since
+   the migration is found by it.
+4. **Moving a name takes two requests**: *Delete Attribute* on the old key,
+   then *Modify Attribute* on the new one. For a moment no key has it. If
+   the second fails, the new key is read, and if it does not have the name
+   the old one gets it back.
+5. **Calling it again goes on, but only to a key that is proved to be the
+   replacement**: one key waits, it is what the recipe says now, and the
+   links of both keys lead to each other and to nothing else. Anything else
+   is an error, `Unfinished`, that names every key found and what to do. It
+   never makes a third key while one waits.
+6. **Once the new key exists nothing is only an error**: the answer is that
+   of a rotation ([0039](0039-keys-by-name-rotation-inventory.md)), with
+   both keys, their states and problems with a kind. When it stopped, one of
+   the problems is always that the name did not move.
+7. **Nothing is destroyed, revoked or deactivated.** The old key stays
+   *Active*, without the name.
+8. **`reencrypt(client, recipe, name, data, options)`** takes what *Encrypt*
+   returned (the identifier of the key, the data, the IV, the tag) with the
+   additional data and the parameters, and gives the same for the key in
+   use, which has to be what its recipe says. The additional data is kept.
+   The parameters of the old data are not: they may be of another algorithm.
+   Those of the new are an option.
+9. **The plaintext does not come to the program unless it says so.** If the
+   server cannot do it, `reencrypt` fails with `PlaintextNeeded`; the option
+   `through_the_client` allows *Decrypt* and *Encrypt* apart, and the
+   plaintext is wiped after.
+10. **Nothing is given that was not checked.** Through the client, the new
+    data is decrypted and compared. Inside the server it cannot be compared
+    without the plaintext, so each call first does it with random data of
+    the library's own, with the same keys and parameters, and reads that
+    back; then the server is asked to open the program's new data. Additional
+    data, or a mode that authenticates, without a tag in the answer is an
+    error.
+11. **The program keeps its data.** The library does not walk a database: the
+    inventory says which keys are old, and the program re-encrypts what it
+    keeps under them. Nothing says that the old data or the old key may go.
+12. **`sign_dual` and `verify_dual`**: two *Sign* requests, with the keys in
+    use of two recipes, and two signatures apart, each with the identifier
+    of its public key. No format of our own joins them: a composite
+    signature belongs to the standards that define one.
+13. **Verifying asks for both**, unless the program says that one is enough.
+    The same key or signature twice is refused, and so are two keys of the
+    same algorithm and length: a server may keep one key under two
+    identifiers, and does not say so. A key the policies in force would not
+    let be made today (algorithm, length, curve) does not count unless the
+    program accepts it; a *Compromised* one never does. What the server does
+    not say is unknown, and unknown is not valid.
+14. **The same procedures a request at a time**, for the C library and the
+    languages on it, as in 0039. Two things are new there: two requests that
+    go in one message, and the rest of the fields of a request, which may
+    have a plaintext and are not shown in a log.
+
+## What was considered and left out
+
+- *Making the new key with `create_key` and its name.* The name is taken.
+- *Taking the name from the old key first.* If the new key could then not be
+  made, nobody would have the name.
+- *Trying the server once for each connection* (the first draft). A client
+  connects again by itself, perhaps to another server behind the same
+  address. Trying in each call costs four requests and remembers nothing.
+- *Deleting what an unfinished migration left.* It would destroy a key that
+  perhaps another program is using.
+
+## Consequences
+
+- Old data needs the old key until the last piece is re-encrypted.
+- A program that reads by name during the moment of point 4 gets a clear
+  error and may try again. A program that keeps the identifier does not
+  notice.
+- If the connection is lost while the new key is being made, or before both
+  links are written, calling again does not go on by itself: it says which
+  keys there are, and a person destroys the one nobody uses. Nothing is in
+  use by then but the old key.
+- Two programs at once: on a server that keeps names unique, the second
+  cannot make its key. On one that does not, both may make one. At
+  most one gets the name. If both wrote their links, both stop, the old key
+  stays in use, and the next call is `Unfinished`.
+- *Cryptographic Parameters* cannot be written in a recipe, so a program
+  that uses GCM gives them to `reencrypt`.
+- A pair of post-quantum signatures needs KMIP 3.0, the first version that
+  names ML-DSA.

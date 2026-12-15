@@ -57,6 +57,9 @@
 //! [`Guard::key`] finds the key in use by its name, [`Guard::rotate`] and
 //! [`Guard::rotate_if_due`] give it new material, and [`Guard::inventory`]
 //! compares the keys of the server with the policies in force.
+//! [`Guard::migrate`] replaces a key that is not what its recipe says any
+//! more, [`Guard::reencrypt`] moves its data, and [`Guard::sign_dual`] and
+//! [`Guard::verify_dual`] work with two algorithms at once.
 //!
 //! [`Policy::check`] says whether a KMS can make the keys a policy asks for,
 //! and [`CentralServer::check`] asks it of the KMSs each program registered
@@ -71,12 +74,15 @@ mod central;
 mod channel;
 mod check;
 mod clients;
+mod dual;
 mod engine;
 mod folder;
 mod generated;
 mod inventory;
+mod migration;
 mod names;
 mod policy;
+mod reencryption;
 mod rotation;
 mod signature;
 mod steps;
@@ -105,8 +111,11 @@ pub use central::{
     PolicyStatus, STATE_FOLDER, STATUS_FILE, Status, check_with_server,
 };
 pub use check::{Capability, CheckOutcome, KmsCheck, KmsReport, MeasuredOn, RecipeCheck};
+pub use dual::{KeySignature, SignWith, SignatureCheck, VerifyOptions};
 pub use inventory::{Inventory, InventoryKey, InventoryOptions, MadeUnder, RulesToday};
+pub use migration::MIGRATING_SUFFIX;
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
+pub use reencryption::{Encrypted, ReencryptOptions};
 pub use rotation::{KeyError, RotateOptions, Rotated, RotationProblem, RotationProblemKind};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use steps::{Asked, Done, Next, SendAnswer, Step, Steps, StepsError};
@@ -181,7 +190,8 @@ pub enum FindingKind {
     /// The object was not marked with its policies ([`Guard::set_tag`]):
     /// the program wrote the attribute the mark goes in itself, and the
     /// hook may only add fields the program did not write. The request is
-    /// sent all the same. Or the new key of a [`Guard::rotate`] could not be
+    /// sent all the same. Or the new key of a [`Guard::rotate`] or a
+    /// [`Guard::migrate`] could not be
     /// marked with the policies in force; it is in use all the same. The
     /// finding's `rule` is empty.
     NotMarked,

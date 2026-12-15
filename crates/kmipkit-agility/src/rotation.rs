@@ -1,5 +1,5 @@
-//! Keys by name, and their rotation (decision 0039). Nothing here destroys,
-//! revokes or renames a key; and once *Re-key* is done, no later failure
+//! Keys by name, and their rotation (decision 0039). Nothing here destroys or
+//! revokes a key; and once *Re-key* is done, no later failure
 //! hides the identifier of the new key.
 
 use std::fmt;
@@ -11,9 +11,9 @@ use kmipkit::client::{CallOptions, UnreadableAttributes};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, Link, Name};
 use kmipkit::protocol::operations::{
-    ActivateRequest, AddAttributeRequest, AttributeReference, GetAttributesRequest,
-    GetAttributesResponse, LocateRequest, ModifyAttributeRequest, Operation, ReKeyKeyPairRequest,
-    ReKeyRequest,
+    ActivateRequest, AddAttributeRequest, AttributeReference, DecryptRequest, DecryptResponse,
+    EncryptRequest, EncryptResponse, GetAttributesRequest, GetAttributesResponse, LocateRequest,
+    ModifyAttributeRequest, Operation, ReKeyKeyPairRequest, ReKeyRequest,
 };
 use kmipkit::spec::{
     self, CryptographicUsageMask, Enumeration, LinkType, Mask, ObjectType, State, Tag,
@@ -49,12 +49,13 @@ impl RotateOptions {
     }
 }
 
-/// What a [`Guard::rotate`] did: the server has the new key, whatever
-/// [`problems`](Rotated::problems) says.
+/// What a [`Guard::rotate`] or a [`Guard::migrate`] did: the server has the
+/// new key, whatever [`problems`](Rotated::problems) says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Rotated {
-    /// The new key, which has the name now.
+    /// The new key, which has the name now, unless a problem says it does
+    /// not ([`RotationProblemKind::NameNotMoved`]).
     pub created: Created,
     /// The state of the new key (of a pair, the private one); `None` if it
     /// could not be read.
@@ -75,7 +76,8 @@ pub struct Rotated {
     pub problems: Vec<RotationProblem>,
 }
 
-/// Something that is not as it should be after a [`Guard::rotate`].
+/// Something that is not as it should be after a [`Guard::rotate`] or a
+/// [`Guard::migrate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RotationProblem {
@@ -95,9 +97,10 @@ impl fmt::Display for RotationProblem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RotationProblemKind {
-    /// A new key does not have the name of the key it replaces: another
-    /// program rotated that one first, or the server does not move names.
-    /// [`Guard::key`] gives another key, or none.
+    /// A new key does not have the name of the key it replaces, or not
+    /// alone: another program rotated that one first, or the server does
+    /// not move names. [`Guard::key`] gives another key, or none. A
+    /// migration always has it when it stopped before its end.
     NameNotMoved,
     /// A new key is not *Active*, and does not wait for an *Offset*.
     NotActive,
@@ -112,10 +115,20 @@ pub enum RotationProblemKind {
     NotMarked,
     /// Something could not be read, so it is not known to be right.
     Unread,
+    /// Of a migration: the server made a key that is not what the recipe
+    /// says. The name was not moved to it.
+    NotAsRecipe,
+    /// Of a migration: the links between the old key and the new one could
+    /// not be written, or one of the two has another: another program
+    /// replaces the key too. The name was not moved.
+    NotLinked,
+    /// Of a migration: the replaced key has other names, which still lead
+    /// to it.
+    OtherNames,
 }
 
-/// Why [`Guard::key`] gave no key, or [`Guard::rotate`] did nothing. Each
-/// text names the key and says what was found. It becomes an [`Error`]
+/// Why a function of the [`Guard`] that takes the name of a key gave
+/// nothing. Each text names the key and says what was found. It becomes an [`Error`]
 /// with `?`: [`KeyError::Client`] the one it has, any other an
 /// [`Error::Refused`] with its text.
 #[derive(Debug)]
@@ -127,7 +140,8 @@ pub enum KeyError {
     /// More than one *Active* key has the name.
     Several(String),
     /// The key in use is not what the recipe says (its type, algorithm,
-    /// length or usage mask), or its mark names another recipe.
+    /// length or usage mask), or its mark names another recipe. If it is
+    /// what the recipe said before, [`Guard::migrate`] replaces it.
     NotAsRecipe(String),
     /// The server did not say something that has to be known, or what it
     /// says cannot be: it did not look at the name it was asked for, it
@@ -135,8 +149,25 @@ pub enum KeyError {
     NotKnown(String),
     /// The new key could not protect data: its *Protect Stop Date* or its
     /// *Deactivation Date*, which *Re-key* takes from the old one, would
-    /// have passed.
+    /// have passed. Or, for [`Guard::reencrypt`], that of the key in use has.
     Expired(String),
+    /// There are keys of a migration that did not end, or that another
+    /// program is doing, and they are not proved to be one the replacement
+    /// of the other: [`Guard::migrate`] does not go on from them. The text
+    /// has their identifiers.
+    Unfinished(String),
+    /// The server does not re-encrypt without giving the plaintext to the
+    /// program, which did not allow it
+    /// ([`ReencryptOptions::through_the_client`](crate::ReencryptOptions)).
+    /// The data was not touched.
+    PlaintextNeeded(String),
+    /// What the server gave for the data under the new key is not that
+    /// data, or cannot be decrypted: it is not given to the program, which
+    /// keeps the data it has.
+    WrongData(String),
+    /// [`Guard::verify_dual`]: the signatures asked for are not both valid.
+    /// The text says what each is.
+    NotVerified(String),
     /// A request failed, the policies refused it, or no policy in force has
     /// the recipe.
     Client(Error),
@@ -149,7 +180,11 @@ impl fmt::Display for KeyError {
             | KeyError::Several(text)
             | KeyError::NotAsRecipe(text)
             | KeyError::NotKnown(text)
-            | KeyError::Expired(text) => f.write_str(text),
+            | KeyError::Expired(text)
+            | KeyError::Unfinished(text)
+            | KeyError::PlaintextNeeded(text)
+            | KeyError::WrongData(text)
+            | KeyError::NotVerified(text) => f.write_str(text),
             KeyError::Client(error) => error.fmt(f),
         }
     }
@@ -288,11 +323,53 @@ impl AnyClient<'_> {
             }
             _ => true,
         };
-        self.send(&GetAttributesRequest {
+        let request = GetAttributesRequest {
             unique_identifier: Some(id.clone()),
             attribute_references: wanted.into_iter().filter(exists).collect(),
-        })
-        .await
+        };
+        let mut read = self.send(&request).await?;
+        // INTEROP
+        // Date:     2026-12-15
+        // Server:   Cosmian KMS 5.30.0
+        // Change:   a Name that is a structure with nothing in it is no
+        //           name, instead of one that cannot be read.
+        // Reason:   it answers so for a key whose last Name was deleted:
+        //           whether the old key of a migration still has its name
+        //           could not be known.
+        // Standard: KMIP 2.1, Get Attributes: an attribute that "has no
+        //           value" "SHALL NOT be present in the returned response".
+        // Tested:   `a_name_with_nothing_in_it_is_no_name`.
+        read.unread_attributes.retain(|item| {
+            item.tag != Tag::Name
+                || !matches!(&item.value, Value::Structure(fields) if fields.is_empty())
+        });
+        Ok(read)
+    }
+
+    /// In one message, a *Decrypt* whose *Data* the server is asked not to
+    /// return (*Ephemeral*), and an *Encrypt*. The first failure, if either
+    /// fails.
+    pub(crate) async fn decrypt_then_encrypt(
+        &mut self,
+        decrypt: &DecryptRequest,
+        encrypt: &EncryptRequest,
+    ) -> Result<(DecryptResponse, EncryptResponse), Failed> {
+        macro_rules! batch {
+            ($client:expr, $($wait:tt)*) => {{
+                let mut batch = $client.batch();
+                let decrypted = batch.add(decrypt)?;
+                let encrypted = batch.add(encrypt)?;
+                batch.ephemeral(&decrypted)?;
+                let results = batch.send()$($wait)*?;
+                Ok((results.get(&decrypted)?, results.get(&encrypted)?))
+            }};
+        }
+        match self {
+            AnyClient::Sync(client) => batch!(client,),
+            #[cfg(feature = "tokio")]
+            AnyClient::Async(client) => batch!(client, .await),
+            AnyClient::Steps(version, mail) => mail.exchange_both(decrypt, encrypt, *version).await,
+        }
     }
 }
 
@@ -316,7 +393,7 @@ pub(crate) fn state(attributes: &[Attribute]) -> Option<State> {
 const CLOCKS_APART: i64 = 300;
 
 /// The time of this machine, in seconds since 1970.
-fn today() -> i64 {
+pub(crate) fn today() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -338,7 +415,7 @@ fn date(read: &GetAttributesResponse, wanted: Tag) -> Option<i64> {
 }
 
 /// Which of `tags` the server gave in a way that cannot be read.
-fn unread(read: &GetAttributesResponse, tags: &[Tag]) -> Option<Tag> {
+pub(crate) fn unread(read: &GetAttributesResponse, tags: &[Tag]) -> Option<Tag> {
     let unread = |tag: &&Tag| read.unread_attributes.iter().any(|item| item.tag == **tag);
     tags.iter().find(unread).copied()
 }
@@ -371,7 +448,7 @@ fn after(date: i64, time: Duration) -> i64 {
 /// The dates that end the protection a key gives, of those in `read`. The
 /// *Protect Stop Date* is nothing to a key that only reads what others
 /// protected, as a public key that verifies.
-fn ends(read: &GetAttributesResponse) -> Vec<(Tag, i64)> {
+pub(crate) fn ends(read: &GetAttributesResponse) -> Vec<(Tag, i64)> {
     let only_reads = CryptographicUsageMask::DECRYPT
         | CryptographicUsageMask::VERIFY
         | CryptographicUsageMask::UNWRAP_KEY
@@ -386,7 +463,7 @@ fn ends(read: &GetAttributesResponse) -> Vec<(Tag, i64)> {
         .collect()
 }
 
-const ENDS: [Tag; 2] = [Tag::ProtectStopDate, Tag::DeactivationDate];
+pub(crate) const ENDS: [Tag; 2] = [Tag::ProtectStopDate, Tag::DeactivationDate];
 
 /// Whether the key *Re-key* makes of `who`, with the attributes `read`,
 /// could protect data, by the dates KMIP says it gets (2.1 §6.1.46 and
@@ -424,34 +501,32 @@ fn lasts(
 }
 
 /// Whether the key `who`, with the attributes `read`, is what `recipe` says:
-/// its type, algorithm, length and usage mask, as far as the recipe says
-/// them, and the recipe its mark names, if it has one (`place`: where the
-/// guard writes it). *Re-key* changes none of them.
-fn as_recipe(
+/// its type (`wanted`: of a pair, which of the two keys), algorithm, length
+/// and usage mask, as far as the recipe says them, and the recipe its mark
+/// names, if it has one (`place`: where the guard writes it). *Re-key*
+/// changes none of them.
+pub(crate) fn as_recipe(
     read: &GetAttributesResponse,
     recipe: &Recipe,
+    wanted: ObjectType,
     place: PolicyTag,
     version: Version,
     who: &str,
 ) -> Result<(), KeyError> {
-    let wanted = match recipe.makes() {
-        Makes::Object(object_type) => object_type,
-        Makes::KeyPair => ObjectType::PrivateKey,
-    };
     let object_type = Ttlv::new(Tag::ObjectType, Value::Enumeration(wanted.value()));
-    let of_recipe = recipe
-        .attributes()
+    let own = match wanted {
+        ObjectType::PublicKey => recipe.public_key_attributes(),
+        _ => recipe.private_key_attributes(),
+    };
+    let of_recipe = recipe.attributes().iter().chain(own).filter(|item| {
+        [
+            Tag::CryptographicAlgorithm,
+            Tag::CryptographicLength,
+            Tag::CryptographicUsageMask,
+        ]
         .iter()
-        .chain(recipe.private_key_attributes())
-        .filter(|item| {
-            [
-                Tag::CryptographicAlgorithm,
-                Tag::CryptographicLength,
-                Tag::CryptographicUsageMask,
-            ]
-            .iter()
-            .any(|tag| item.tag == *tag)
-        });
+        .any(|tag| item.tag == *tag)
+    });
     for item in std::iter::once(&object_type).chain(of_recipe) {
         let tag = item.tag.known().expect("a tag of the specification");
         let found = read
@@ -461,14 +536,14 @@ fn as_recipe(
             .and_then(|attribute| attribute.encode(version).ok());
         let Some(found) = found else {
             return Err(KeyError::NotKnown(format!(
-                "the server does not say the {} of {who}: it is not rotated without knowing that it is what the recipe {:?} says",
+                "the server does not say the {} of {who}: nothing is done without knowing that it is what the recipe {:?} says",
                 tag.name(),
                 recipe.name()
             )));
         };
         if found.value != item.value {
             return Err(KeyError::NotAsRecipe(format!(
-                "the {} of {who} is {}, and the recipe {:?} says {}: a rotation does not change it",
+                "the {} of {who} is {}, and the recipe {:?} says {}",
                 tag.name(),
                 names::show(tag, &found.value),
                 recipe.name(),
@@ -476,15 +551,27 @@ fn as_recipe(
             )));
         }
     }
-    let marked = tag::of(&read.attributes, place)
-        .and_then(tag::parse)
-        .and_then(|(_, recipe)| recipe);
-    match marked {
+    match marked(read, place) {
         Some(other) if other != recipe.name() => Err(KeyError::NotAsRecipe(format!(
             "the mark of {who} says it was made by the recipe {other:?}, not {:?}",
             recipe.name()
         ))),
         _ => Ok(()),
+    }
+}
+
+/// The recipe the mark in `read` names.
+pub(crate) fn marked(read: &GetAttributesResponse, place: PolicyTag) -> Option<String> {
+    let (_, recipe) = tag::of(&read.attributes, place).and_then(tag::parse)?;
+    recipe
+}
+
+/// The type of the keys a recipe makes that have their name moved: of a
+/// pair, that of the private key.
+pub(crate) fn kind_of(recipe: &Recipe) -> ObjectType {
+    match recipe.makes() {
+        Makes::Object(object_type) => object_type,
+        Makes::KeyPair => ObjectType::PrivateKey,
     }
 }
 
@@ -499,8 +586,8 @@ pub(crate) fn would_rotate(
     version: Version,
 ) -> Option<bool> {
     let pair = recipe.makes() == Makes::KeyPair;
-    match as_recipe(read, recipe, place, version, "it").and_then(|()| lasts(read, pair, None, "it"))
-    {
+    let same = as_recipe(read, recipe, kind_of(recipe), place, version, "it");
+    match same.and_then(|()| lasts(read, pair, None, "it")) {
         Ok(()) => is_due(read, every),
         Err(KeyError::NotKnown(_)) => None,
         Err(_) => Some(false),
@@ -523,7 +610,7 @@ pub(crate) const TO_ROTATE: [Tag; 10] = [
 ];
 
 /// The identifier of the public key of the private key with `attributes`.
-fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
+pub(crate) fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
     attributes.iter().find_map(|attribute| match attribute {
         Attribute::Link(Link {
             link_type,
@@ -536,7 +623,7 @@ fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
 }
 
 /// Its names.
-fn names_in(attributes: &[Attribute]) -> Vec<String> {
+pub(crate) fn names_in(attributes: &[Attribute]) -> Vec<String> {
     attributes
         .iter()
         .filter_map(|attribute| match attribute {
@@ -549,7 +636,7 @@ fn names_in(attributes: &[Attribute]) -> Vec<String> {
 /// The keys named `name` in the state `wanted`, at most two, each with
 /// `also` of its attributes, and whether the server says there are more. A
 /// server may ignore what a *Locate* asks for, so each is looked at itself.
-async fn search(
+pub(crate) async fn search(
     client: &mut AnyClient<'_>,
     name: &str,
     wanted: State,
@@ -597,7 +684,7 @@ async fn search(
 }
 
 /// The one *Active* key named `name`, and `also` of its attributes.
-async fn find(
+pub(crate) async fn find(
     client: &mut AnyClient<'_>,
     name: &str,
     also: &[AttributeReference],
@@ -637,6 +724,36 @@ struct InUse {
     public_names: Vec<String>,
 }
 
+/// Whether `recipe` makes a key pair; an error, with `why`, if it makes
+/// neither that nor a symmetric key.
+pub(crate) fn is_pair(recipe: &Recipe, why: &str) -> Result<bool, KeyError> {
+    match recipe.makes() {
+        Makes::Object(ObjectType::SymmetricKey) => Ok(false),
+        Makes::KeyPair => Ok(true),
+        Makes::Object(other) => Err(KeyError::Client(Error::Refused(format!(
+            "the recipe {:?} makes a {}, {why}",
+            recipe.name(),
+            other.name()
+        )))),
+    }
+}
+
+/// What is read of a key to compare it with a recipe: its mark and its links
+/// too.
+pub(crate) fn to_compare() -> Vec<AttributeReference> {
+    TO_ROTATE
+        .into_iter()
+        .chain([
+            Tag::Link,
+            Tag::PublicKeyLink,
+            Tag::ReplacementObjectLink,
+            Tag::ReplacedObjectLink,
+        ])
+        .map(Into::into)
+        .chain(tag::PLACES.into_iter().filter_map(tag::reference))
+        .collect()
+}
+
 /// The key named `name`, if *Re-key* can make of it what `recipe` says.
 async fn in_use(
     client: &mut AnyClient<'_>,
@@ -645,26 +762,11 @@ async fn in_use(
     place: PolicyTag,
     offset: Option<u32>,
 ) -> Result<InUse, KeyError> {
-    let pair = match recipe.makes() {
-        Makes::Object(ObjectType::SymmetricKey) => false,
-        Makes::KeyPair => true,
-        Makes::Object(other) => {
-            return Err(KeyError::Client(Error::Refused(format!(
-                "the recipe {:?} makes a {}, which KMIP has no operation to rotate",
-                recipe.name(),
-                other.name()
-            ))));
-        }
-    };
-    let wanted: Vec<AttributeReference> = TO_ROTATE
-        .into_iter()
-        .chain([Tag::Link, Tag::PublicKeyLink])
-        .map(Into::into)
-        .chain(tag::PLACES.into_iter().filter_map(tag::reference))
-        .collect();
-    let (id, read) = find(client, name, &wanted).await?;
+    let pair = is_pair(recipe, "which KMIP has no operation to rotate")?;
+    let (id, read) = find(client, name, &to_compare()).await?;
     let who = format!("{id}, named {name:?},");
-    as_recipe(&read, recipe, place, client.version(), &who)?;
+    let kind = kind_of(recipe);
+    as_recipe(&read, recipe, kind, place, client.version(), &who)?;
     lasts(&read, pair, offset, &who)?;
     let key = Created {
         public_key: public_key(&read.attributes).filter(|_| pair),
@@ -686,11 +788,11 @@ async fn in_use(
 }
 
 /// What a new key has to be.
-struct Wanted {
-    mark: Option<(PolicyTag, Attribute)>,
+pub(crate) struct Wanted {
+    pub(crate) mark: Option<(PolicyTag, Attribute)>,
     /// Whether it waits for its *Offset* to be *Active*.
-    waits: bool,
-    every: Option<Duration>,
+    pub(crate) waits: bool,
+    pub(crate) every: Option<Duration>,
 }
 
 impl Guard {
@@ -911,10 +1013,10 @@ impl Guard {
             rotated.public_state = self.finish(client, id, names, &wanted, problems).await;
         }
         let id = &rotated.replaced.unique_identifier;
-        rotated.replaced_state = left(client, id, wanted.waits, problems).await;
+        rotated.replaced_state = left(client, id, wanted.waits, None, problems).await;
         match &rotated.replaced.public_key {
             Some(id) => {
-                rotated.replaced_public_state = left(client, id, wanted.waits, problems).await;
+                rotated.replaced_public_state = left(client, id, wanted.waits, None, problems).await;
             }
             None if pair => problems.push(RotationProblem {
                 kind: RotationProblemKind::Unread,
@@ -930,7 +1032,7 @@ impl Guard {
     /// Leaves the new key `id` *Active*, unless it waits for its *Offset*,
     /// and with the mark; and looks at whether it has the `names` of the old
     /// one, and dates that let it be used. Its state.
-    async fn finish(
+    pub(crate) async fn finish(
         &self,
         client: &mut AnyClient<'_>,
         id: &Identifier,
@@ -1071,14 +1173,35 @@ impl Guard {
 }
 
 /// The state the server left the replaced key `id` in. With an *Offset*
-/// (`waits`) it has to be *Active*.
-async fn left(
+/// (`waits`) it has to be *Active*. It must not have the name `taken` from
+/// it.
+pub(crate) async fn left(
     client: &mut AnyClient<'_>,
     id: &Identifier,
     waits: bool,
+    taken: Option<&str>,
     problems: &mut Vec<RotationProblem>,
 ) -> Option<State> {
-    let read = client.attributes(id, [Tag::State.into()]).await;
+    let asked = [Tag::State.into()].into_iter();
+    let asked = asked.chain(taken.map(|_| Tag::Name.into()));
+    let read = client.attributes(id, asked).await;
+    if let (Ok(read), Some(name)) = (&read, taken) {
+        if names_in(&read.attributes).iter().any(|has| has == name) {
+            problems.push(RotationProblem {
+                kind: RotationProblemKind::NameNotMoved,
+                message: format!(
+                    "the replaced key {id} is still named {name:?}: the server did not take the name from it"
+                ),
+            });
+        } else if unread(read, &[Tag::Name]).is_some() {
+            problems.push(RotationProblem {
+                kind: RotationProblemKind::Unread,
+                message: format!(
+                    "the names of the replaced key {id} cannot be read: it may still be named {name:?}"
+                ),
+            });
+        }
+    }
     let found = read.as_ref().ok().and_then(|read| state(&read.attributes));
     let (kind, message) = match (read, found) {
         (Err(error), _) => (

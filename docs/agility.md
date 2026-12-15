@@ -117,7 +117,7 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation; in Rust, a migration too) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Keys by name, rotation and the inventory
@@ -247,6 +247,108 @@ it has, or the same page again and again. A key others destroy between two
 pages may hide another: on a server that does not say how many keys it has,
 that is not seen. Archived keys are not listed. A large server takes one
 request for each key.
+
+## Another algorithm: migration
+
+In Rust ([how](rust/agility.md#migration-re-encryption-and-two-signatures));
+the other languages come next. Why it is so:
+[decision 0040](decisions/0040-migration-and-dual-signatures.md).
+
+### Replacing a key
+
+A rotation does not change the algorithm of a key, nor its length. When the
+recipe changes, a migration replaces the key:
+
+1. It makes a new key by the recipe, with the name of the key and
+   `-migrating`, links it to the old one both ways and activates it.
+2. It reads both keys again. If anything is not as it should be, it stops,
+   and the old key is still the one in use.
+3. It takes the name from the old key and gives it to the new one.
+
+If the key is what the recipe says already, nothing is done. Both keys of a
+pair are replaced. An object of another type, or a key whose mark names
+another recipe in force, is refused.
+
+**Look at the problems of the answer**, as after a rotation. The kinds are
+the same, and three more:
+
+| The problem | What the program does |
+|---|---|
+| A new key does not have the name | The migration stopped: the text says where. Migrate again: it goes on with the same key. |
+| A new key is not as the recipe says | The server made another key than it was asked for. Nothing uses it. |
+| The keys are not linked | The server did not keep the link, or another program rotated or migrated the key. Ask for the key by name. |
+| The replaced key has other names | They still lead to the old key. Move them if a program asks by them. |
+
+Things to know:
+
+- **For a moment no key has the name**: KMIP moves a name in two requests.
+  A program that asks by name then gets the error that there is none, and
+  tries again. One that keeps identifiers does not notice.
+- **Calling it again is safe.** It goes on only with a key that is proved to
+  be the replacement: what the recipe says, and linked both ways. If not, it
+  fails as *unfinished*, changes nothing, and names the keys there are. That
+  is so if the connection was lost while the new key was being made: check
+  that no other program is at it, destroy the key with `-migrating`, which
+  nobody uses, and migrate again.
+- **The old key is left as it was**, *Active* and without the name. What it
+  encrypted needs it. Nothing is destroyed, revoked or deactivated.
+- **Migrate from one place**, as with a rotation. Two programs at once do not
+  lose the key, but one of them is told to stop, or both: then the old key
+  is still in use, and the next call says which keys there are.
+
+### Re-encrypting what the old key encrypted
+
+The program gives what it keeps (the data, the identifier of its key, the
+IV, the tag, the additional data and the parameters) and gets the same under
+the key in use. The library does not know where the data is: the program
+goes through it, and the inventory says which keys are old.
+
+**The plaintext stays in the server** by default: *Decrypt* and *Encrypt* go
+in one message, and the server gives only the second answer. Some servers
+cannot, and Cosmian KMS 5.30.0 says it did and encrypts something else
+([D27](interop/cosmian-kms-5.30.0.md)). So each call first tries it with
+random data and reads that back. If it is not the same, the call fails with
+an error of its own kind, and the program's data was not sent.
+
+**Or it comes to the program, if the program allows it**: it is decrypted,
+encrypted again, decrypted once more and compared, and wiped. It is the only
+way with Cosmian KMS 5.30.0.
+
+- What is given was opened by the server with the new key. If it could not
+  be, the call fails, and the old data is as good as before.
+- **Store the new data whole before letting go of the old**, and keep the
+  old key while any data is under it.
+- Additional data is kept, and needs a mode that authenticates: if the
+  server gives no tag, it is an error.
+- A mode that does not authenticate (CBC, CTR) decrypts to something also
+  with a wrong IV, and nobody can tell. Give the data whole.
+- The parameters of the new data are the program's to say, or the key's own.
+  With a mode that has an IV, KMIP asks for *Random IV* for the server to
+  make it.
+
+### Two signatures
+
+While some verifiers do not know a new algorithm yet, a program signs with
+two keys, of two recipes, and keeps both signatures, each with the
+identifier of its public key.
+
+Verifying asks for both by default. It can be told that one is enough, for a
+verifier that knows only one of the algorithms: then whoever can forge one
+can forge the whole.
+
+| What is refused | Why |
+|---|---|
+| The same key, or the same signature, twice | It is one signature. |
+| Two keys of the same algorithm and length | They may be the same key under two identifiers: the server does not say. |
+| A key with an algorithm, length or curve the policies refuse now | Unless the program accepts it, for what was signed before. |
+| A *Compromised* key | Anybody may have signed. |
+| What the server does not say | Unknown is not valid. |
+
+**Whose the keys are, the program has to know.** Identifiers that come with
+the document from somebody else prove nothing.
+
+A recipe in KMIP 2.0 and 2.1 cannot name ML-DSA, the post-quantum signature:
+it is of 3.0. Until then, two signatures can be RSA and Ed25519.
 
 ## Where policies are kept: the store
 
@@ -415,7 +517,7 @@ registers no KMS answers that it has none to check.
 
 | Language | Status | Page |
 |---|---|---|
-| Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, and keys by name, rotation and the inventory: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
+| Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
 | C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
 | Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
@@ -426,11 +528,9 @@ through a C ABI of its own, as they reach the library.
 
 ## What comes next
 
-The next part of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md):
-
-- **Migration**: re-encrypting data under new keys, of another algorithm or
-  length too, without the plaintext leaving the server where the server
-  allows it.
+[Migration, re-encryption and two signatures](#another-algorithm-migration)
+in C, Java, Python and Go. They are the last part of
+[decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md).
 
 ## What it is not
 

@@ -80,7 +80,7 @@ today. It is a guard rail for the program, not a security boundary.
 - [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
   the API, and the examples `policy`, `policy_rollout`, `policy_async`,
   `policy_store`, `policy_from_kmip`, `policy_signed`, `policy_central`,
-  `policy_check` and `policy_rotate`.
+  `policy_check`, `policy_rotate` and `policy_migrate`.
 - [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 

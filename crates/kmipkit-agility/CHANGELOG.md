@@ -12,6 +12,23 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Migration, re-encryption and two signatures (decision 0040).
+  `Guard::migrate` replaces a key that is not what its recipe says any more,
+  with another algorithm, length or usage mask: a new key, named with
+  `MIGRATING_SUFFIX`, linked to the old one, activated and read again before
+  it gets the name; calling it again goes on with it. It gives a `Rotated`,
+  with the new kinds `NotAsRecipe`, `NotLinked` and `OtherNames`, and never
+  destroys, revokes or deactivates a key. `Guard::reencrypt` (`Encrypted`,
+  `ReencryptOptions`) encrypts data of an old key under the one in use, in
+  the server or, only if the program allows it, through the program, and
+  gives nothing it did not check. `Guard::sign_dual` and
+  `Guard::verify_dual` (`SignWith`, `KeySignature`, `VerifyOptions`,
+  `SignatureCheck`) work with two signatures of two algorithms. New
+  `KeyError`s: `Unfinished`, `PlaintextNeeded`, `WrongData`, `NotVerified`.
+  With the feature `tokio`, each has its `_async`; for another language's
+  client, `Asked` has the four, `Next::SendTogether` and
+  `SendAnswer::Together` two requests of one message, and `Step` the
+  `fields` and `ephemeral`. Example `policy_migrate`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
   published (decision 0038): *yes*, *no* or *unknown*, and why, from its
   *Query* and from what the verification measured on its product; nothing

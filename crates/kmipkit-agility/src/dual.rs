@@ -1,0 +1,446 @@
+//! Two signatures of the same data, with keys of two recipes (decision
+//! 0040): a verifier that trusts only one of the two algorithms still has
+//! one, and one that asks for both is safe while either holds.
+
+use std::fmt;
+
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
+use kmipkit::protocol::operations::{GetAttributesResponse, SignRequest, SignatureVerifyRequest};
+use kmipkit::protocol::{Enumerated, Identifier};
+use kmipkit::spec::{CryptographicAlgorithm, ObjectType, State, Tag, ValidityIndicator};
+use kmipkit::{Client, Error};
+
+use crate::inventory::Against;
+use crate::policy::{Effect, Rule};
+use crate::rotation::{
+    AnyClient, as_recipe, find, is_pair, kind_of, now, public_key, state, to_compare,
+};
+use crate::{Guard, KeyError, RulesToday};
+
+/// One of the two keys of a [`Guard::sign_dual`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignWith {
+    /// The recipe of the key: one that makes a key pair.
+    pub recipe: String,
+    /// The name of the key.
+    pub name: String,
+    /// The *Cryptographic Parameters* to sign with; `None`: the key's own.
+    pub cryptographic_parameters: Option<CryptographicParameters>,
+}
+
+impl SignWith {
+    /// The key in use named `name`, of the recipe `recipe`.
+    pub fn new(recipe: impl Into<String>, name: impl Into<String>) -> SignWith {
+        SignWith {
+            recipe: recipe.into(),
+            name: name.into(),
+            cryptographic_parameters: None,
+        }
+    }
+
+    /// Sets [`cryptographic_parameters`](SignWith::cryptographic_parameters).
+    pub fn parameters(mut self, parameters: CryptographicParameters) -> SignWith {
+        self.cryptographic_parameters = Some(parameters);
+        self
+    }
+}
+
+/// A signature, with what verifies it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeySignature {
+    /// The public key of the one that signed: its identifier and not its
+    /// name, which leads to another key after a rotation or a migration.
+    pub public_key: Identifier,
+    /// The signature.
+    pub signature: Vec<u8>,
+    /// The *Cryptographic Parameters* it was made with; `None`: the key's
+    /// own.
+    pub cryptographic_parameters: Option<CryptographicParameters>,
+}
+
+impl KeySignature {
+    /// A `signature` that `public_key` verifies.
+    pub fn new(public_key: impl Into<Identifier>, signature: impl Into<Vec<u8>>) -> KeySignature {
+        KeySignature {
+            public_key: public_key.into(),
+            signature: signature.into(),
+            cryptographic_parameters: None,
+        }
+    }
+
+    /// Sets [`cryptographic_parameters`](KeySignature::cryptographic_parameters).
+    pub fn parameters(mut self, parameters: CryptographicParameters) -> KeySignature {
+        self.cryptographic_parameters = Some(parameters);
+        self
+    }
+}
+
+/// What a [`Guard::verify_dual`] asks for: by default, both signatures valid
+/// and of algorithms the policies allow now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct VerifyOptions {
+    /// Whether one valid signature is enough: for a verifier that does not
+    /// know one of the two algorithms. Whoever can forge either of them can
+    /// then forge the whole.
+    pub one_is_enough: bool,
+    /// Whether a signature counts although the policies in force would not
+    /// let its key be made today: for what was signed before they said so.
+    pub accept_denied: bool,
+}
+
+impl VerifyOptions {
+    /// Sets [`one_is_enough`](VerifyOptions::one_is_enough).
+    pub fn one_is_enough(mut self, enough: bool) -> VerifyOptions {
+        self.one_is_enough = enough;
+        self
+    }
+
+    /// Sets [`accept_denied`](VerifyOptions::accept_denied).
+    pub fn accept_denied(mut self, accept: bool) -> VerifyOptions {
+        self.accept_denied = accept;
+        self
+    }
+}
+
+/// What [`Guard::verify_dual`] found of one signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SignatureCheck {
+    /// The server says it is valid.
+    Valid,
+    /// The server says it is not.
+    Invalid,
+    /// A rule of the policies refuses the algorithm, the length or the curve
+    /// of its key now, and why: the server was not asked.
+    Denied(String),
+    /// Not known, and why: the server did not say, or says the key is
+    /// *Compromised*, so anybody may have signed.
+    Unknown(String),
+}
+
+impl fmt::Display for SignatureCheck {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SignatureCheck::Valid => f.write_str("valid"),
+            SignatureCheck::Invalid => f.write_str("not valid"),
+            SignatureCheck::Denied(why) => write!(f, "denied ({why})"),
+            SignatureCheck::Unknown(why) => write!(f, "not known ({why})"),
+        }
+    }
+}
+
+/// The algorithm and the length of a key, if the server says them.
+type Kind = (Enumerated<CryptographicAlgorithm>, i32);
+
+fn kind(read: &GetAttributesResponse) -> Option<Kind> {
+    let algorithm = read.attributes.iter().find_map(|item| match item {
+        Attribute::CryptographicAlgorithm(algorithm) => Some(*algorithm),
+        _ => None,
+    });
+    let length = read.attributes.iter().find_map(|item| match item {
+        Attribute::CryptographicLength(length) => Some(*length),
+        _ => None,
+    });
+    algorithm.zip(length)
+}
+
+/// Whether two keys of these kinds cannot be the same one, kept twice under
+/// two identifiers: the server does not say whether it is.
+fn differ(one: Kind, other: Kind) -> bool {
+    use CryptographicAlgorithm::{Ec, Ecdh, Ecdsa, Ecmqv, Ed448, Ed25519};
+    // Names that one elliptic curve key may have.
+    let curve = |algorithm: Enumerated<_>| match algorithm.known() {
+        Some(Ec | Ecdh | Ecmqv) => Some(None),
+        Some(named @ (Ecdsa | Ed25519 | Ed448)) => Some(Some(named)),
+        _ => None,
+    };
+    one.1 != other.1
+        || match (curve(one.0), curve(other.0)) {
+            (Some(one), Some(other)) => one.is_some() && other.is_some() && one != other,
+            _ => one.0 != other.0,
+        }
+}
+
+/// Whether `rule` refuses a kind of key, and not a way of making it.
+fn of_the_kind(rule: &Rule) -> bool {
+    let fields = [
+        Tag::CryptographicAlgorithm,
+        Tag::CryptographicLength,
+        Tag::RecommendedCurve,
+        Tag::Qlength,
+    ];
+    fields.contains(&rule.field) && matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_))
+}
+
+impl Guard {
+    /// Signs `data` with the keys in use of two recipes: two *Sign*, and two
+    /// signatures, in the order of `keys`. No format joins them: the program
+    /// keeps both, each with the identifier of its public key. Both keys
+    /// have to be what their recipes say, and of different kinds (algorithm
+    /// or length): two signatures of one kind are as weak as one.
+    ///
+    /// If either fails, it fails: one signature alone is not given.
+    pub fn sign_dual(
+        &self,
+        client: &mut Client,
+        keys: &[SignWith; 2],
+        data: &[u8],
+    ) -> Result<[KeySignature; 2], KeyError> {
+        now(self.signed_dual(&mut AnyClient::Sync(client), keys, data))
+    }
+
+    /// [`sign_dual`](Guard::sign_dual), with the asynchronous client.
+    #[cfg(feature = "tokio")]
+    pub async fn sign_dual_async(
+        &self,
+        client: &mut kmipkit::aio::Client,
+        keys: &[SignWith; 2],
+        data: &[u8],
+    ) -> Result<[KeySignature; 2], KeyError> {
+        self.signed_dual(&mut AnyClient::Async(client), keys, data)
+            .await
+    }
+
+    pub(crate) async fn signed_dual(
+        &self,
+        client: &mut AnyClient<'_>,
+        keys: &[SignWith; 2],
+        data: &[u8],
+    ) -> Result<[KeySignature; 2], KeyError> {
+        let one = self.signer(client, &keys[0]).await?;
+        let other = self.signer(client, &keys[1]).await?;
+        if !differ(one.2, other.2) {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "{} and {} are keys of one kind, or the same key: two signatures of them are worth one",
+                one.0, other.0
+            ))));
+        }
+        let one = sign(client, one, &keys[0], data).await?;
+        Ok([one, sign(client, other, &keys[1], data).await?])
+    }
+
+    /// The private key in use of `with`, its public key and its kind.
+    async fn signer(
+        &self,
+        client: &mut AnyClient<'_>,
+        with: &SignWith,
+    ) -> Result<(Identifier, Identifier, Kind), KeyError> {
+        let (recipe, _) = self.recipe(&with.recipe)?;
+        let only = "and a signature is made with a key pair";
+        if !is_pair(&recipe, only)? {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "the recipe {:?} makes a Symmetric Key, {only}",
+                recipe.name()
+            ))));
+        }
+        let (id, read) = find(client, &with.name, &to_compare()).await?;
+        let who = format!("{id}, named {:?},", with.name);
+        let version = client.version();
+        as_recipe(&read, &recipe, kind_of(&recipe), self.tag(), version, &who)?;
+        match public_key(&read.attributes).zip(kind(&read)) {
+            Some((public, kind)) => Ok((id, public, kind)),
+            None => Err(KeyError::NotKnown(format!(
+                "the server does not say the public key of {who} its algorithm or its length"
+            ))),
+        }
+    }
+
+    /// Verifies the two signatures of `data` a [`sign_dual`](Guard::sign_dual)
+    /// gave. `Ok` means that they are what `options` asks for, by default
+    /// both valid; [`KeyError::NotVerified`] that they are not, and says
+    /// what each is. With
+    /// [`one_is_enough`](VerifyOptions::one_is_enough) the answer says which.
+    ///
+    /// The same key or the same signature twice is refused, also if the key
+    /// is on the server under two identifiers: the two have to be of
+    /// different kinds. A signature whose key has an algorithm, a length or
+    /// a curve the policies in force refuse does not count, unless
+    /// [`accept_denied`](VerifyOptions::accept_denied) says so, whatever the
+    /// [mode](Guard::mode) of the guard; nor does that of a *Compromised*
+    /// key, ever.
+    ///
+    /// **Whose the keys are is the program's to know**: it says that these
+    /// keys signed, so identifiers that came with the data from somebody
+    /// else prove nothing.
+    pub fn verify_dual(
+        &self,
+        client: &mut Client,
+        data: &[u8],
+        signatures: &[KeySignature; 2],
+        options: VerifyOptions,
+    ) -> Result<[SignatureCheck; 2], KeyError> {
+        now(self.verified_dual(&mut AnyClient::Sync(client), data, signatures, options))
+    }
+
+    /// [`verify_dual`](Guard::verify_dual), with the asynchronous client.
+    #[cfg(feature = "tokio")]
+    pub async fn verify_dual_async(
+        &self,
+        client: &mut kmipkit::aio::Client,
+        data: &[u8],
+        signatures: &[KeySignature; 2],
+        options: VerifyOptions,
+    ) -> Result<[SignatureCheck; 2], KeyError> {
+        self.verified_dual(&mut AnyClient::Async(client), data, signatures, options)
+            .await
+    }
+
+    pub(crate) async fn verified_dual(
+        &self,
+        client: &mut AnyClient<'_>,
+        data: &[u8],
+        signatures: &[KeySignature; 2],
+        options: VerifyOptions,
+    ) -> Result<[SignatureCheck; 2], KeyError> {
+        let [one, other] = signatures;
+        let twice = || {
+            KeyError::NotVerified(format!(
+                "{} and {} are keys of one kind, or the same key or signature twice: they are worth one",
+                one.public_key, other.public_key
+            ))
+        };
+        if one.public_key.to_string() == other.public_key.to_string()
+            || one.signature == other.signature
+        {
+            return Err(twice());
+        }
+        let against = Against::new(self, client.version());
+        let mut wanted = against.wanted();
+        for tag in [Tag::CryptographicDomainParameters, Tag::CryptographicLength] {
+            if !wanted.contains(&tag.into()) {
+                wanted.push(tag.into());
+            }
+        }
+        let mut read = Vec::new();
+        for signature in signatures {
+            let found = client
+                .attributes(&signature.public_key, wanted.clone())
+                .await;
+            read.push(match found {
+                Err(why) if why.lost() => return Err(why.into()),
+                found => found.map_err(|why| why.to_string()),
+            });
+        }
+        // What is not known is told of each below.
+        if let [Ok(one), Ok(other)] = &read[..]
+            && let (Some(one), Some(other)) = (kind(one), kind(other))
+            && !differ(one, other)
+        {
+            return Err(twice());
+        }
+        let mut checks = Vec::new();
+        for (signature, read) in signatures.iter().zip(read) {
+            let before = match read {
+                Ok(read) => counts(&against, &read, options),
+                Err(why) => Some(SignatureCheck::Unknown(why)),
+            };
+            checks.push(match before {
+                Some(check) => check,
+                None => verify(client, signature, data).await?,
+            });
+        }
+        let valid = checks.iter().filter(|it| **it == SignatureCheck::Valid);
+        let enough = if options.one_is_enough { 1 } else { 2 };
+        if valid.count() < enough {
+            return Err(KeyError::NotVerified(format!(
+                "the signature of {} is {}, and that of {} is {}",
+                one.public_key, checks[0], other.public_key, checks[1]
+            )));
+        }
+        Ok(checks.try_into().expect("one of each of two"))
+    }
+}
+
+/// Why a signature of the key with the attributes `read` does not count,
+/// whatever it is, if it does not.
+fn counts(
+    against: &Against,
+    read: &GetAttributesResponse,
+    options: VerifyOptions,
+) -> Option<SignatureCheck> {
+    let unknown = |why: &str| Some(SignatureCheck::Unknown(why.to_string()));
+    if kind(read).is_none() {
+        return unknown("the server does not say the algorithm and the length of its key");
+    }
+    match state(&read.attributes) {
+        None => return unknown("the server does not say the state of its key"),
+        Some(State::Compromised | State::DestroyedCompromised) => {
+            return unknown("its key is Compromised");
+        }
+        Some(_) => {}
+    }
+    if options.accept_denied {
+        return None;
+    }
+    // A rule may be about either key of the pair.
+    for key in [ObjectType::PublicKey, ObjectType::PrivateKey] {
+        match against.rules(key, read, of_the_kind) {
+            RulesToday::Allowed => {}
+            RulesToday::Refused {
+                policy,
+                rule,
+                message,
+            } => {
+                return Some(SignatureCheck::Denied(format!(
+                    "policy {policy:?}, rule {rule:?}: {message}"
+                )));
+            }
+            RulesToday::Unknown(why) => return Some(SignatureCheck::Unknown(why)),
+        }
+    }
+    None
+}
+
+async fn sign(
+    client: &mut AnyClient<'_>,
+    (id, public_key, _): (Identifier, Identifier, Kind),
+    with: &SignWith,
+    data: &[u8],
+) -> Result<KeySignature, KeyError> {
+    let request = SignRequest {
+        unique_identifier: Some(id.clone()),
+        cryptographic_parameters: with.cryptographic_parameters.clone(),
+        data: Some(data.into()),
+        ..SignRequest::default()
+    };
+    let signature = client.send(&request).await?.signature_data;
+    match signature.filter(|signature| !signature.is_empty()) {
+        Some(signature) => Ok(KeySignature {
+            public_key,
+            signature,
+            cryptographic_parameters: with.cryptographic_parameters.clone(),
+        }),
+        None => Err(KeyError::NotKnown(format!(
+            "the server did not give the signature of {id}"
+        ))),
+    }
+}
+
+/// Fails only if the connection is lost: any other failure is of this
+/// signature, and the other may be enough.
+async fn verify(
+    client: &mut AnyClient<'_>,
+    signature: &KeySignature,
+    data: &[u8],
+) -> Result<SignatureCheck, KeyError> {
+    let request = SignatureVerifyRequest {
+        unique_identifier: Some(signature.public_key.clone()),
+        cryptographic_parameters: signature.cryptographic_parameters.clone(),
+        data: Some(data.into()),
+        signature_data: Some(signature.signature.clone()),
+        ..SignatureVerifyRequest::default()
+    };
+    let says = match client.send(&request).await {
+        Ok(answer) => answer.validity_indicator.and_then(|says| says.known()),
+        Err(why) if why.lost() => return Err(why.into()),
+        Err(why) => return Ok(SignatureCheck::Unknown(why.to_string())),
+    };
+    Ok(match says {
+        Some(ValidityIndicator::Valid) => SignatureCheck::Valid,
+        Some(ValidityIndicator::Invalid) => SignatureCheck::Invalid,
+        _ => SignatureCheck::Unknown("the server does not say whether it is valid".to_string()),
+    })
+}
