@@ -29,7 +29,7 @@ public sealed class ProcessTest
         }
         var (code, output) = ChildProgram.Run("other-library", "libc.so.6");
         Assert.True(code == 0, output);
-        string[] lines = output.Trim().Split('\n');
+        string[] lines = output.ReplaceLineEndings("\n").Trim().Split('\n');
         Assert.Equal(2, lines.Length);
         Assert.Contains("it has no kmip_abi_version", lines[0]);
         TestServer.EnsureLibraryLoaded();
@@ -53,7 +53,7 @@ public sealed class ProcessTest
         string port = server.Ask("deep 64")["deep ".Length..];
         var (code, output) = ChildProgram.Run("deep", port, server.DirectoryPath);
         Assert.True(code == 0, output);
-        string[] lines = output.Trim().Split('\n');
+        string[] lines = output.ReplaceLineEndings("\n").Trim().Split('\n');
         Assert.Equal(3, lines.Length);
         Assert.All(lines, line => Assert.Matches(@"^\w+ [56]\d True True$", line));
     }
