@@ -27,7 +27,12 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   and that the tag depends on the additional data. `Guard::sign_dual` and
   `Guard::verify_dual` (`SignWith`, `KeySignature`, `VerifyOptions`,
   `SignatureCheck`) work with two signatures of two algorithms; a pair with
-  either key *Compromised* never counts. New `KeyError`s: `Unfinished`, with
+  either key *Compromised* never counts. The rules are applied to how it was
+  signed with the real key and with what the parameters mean (the hash of
+  *SHA-1 with RSA Encryption*); what a rule looks at and nobody says is
+  `Unknown`, but for the hash of Ed25519, Ed448, ML-DSA and SLH-DSA, which have
+  none apart. `sign_dual` and `reencrypt` ask the same before they use the key.
+  New `KeyError`s: `Unfinished`, with
   the identifiers of the keys (`Unfinished`), `PlaintextNeeded`, `WrongData`
   and `NotVerified`, with the check of each signature.
   With the feature `tokio`, each has its `_async`; for another language's

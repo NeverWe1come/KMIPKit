@@ -102,7 +102,17 @@ with two keys. Measured on Cosmian KMS 5.30.0:
     policies in force would not let be made today (algorithm, length, curve,
     each key of the pair by its own attributes), or parameters they refuse
     in a *Sign* or a *Signature Verify*, do not count unless the program
-    accepts it. What the server does not say is unknown, so is a rule on
+    accepts it. Those two requests name a key and no more, so the rules are
+    given also what is known of the key (type, names, algorithm, length) and
+    what the parameters mean without saying it (the hash in a *Digital
+    Signature Algorithm*, the defaults KMIP gives for PSS); two that
+    contradict each other are both looked at. A rule on a field the algorithm
+    uses and nobody says gives "unknown": taking it for right would let
+    whoever sends the signature leave the weak hash out. Ed25519, Ed448,
+    ML-DSA and SLH-DSA have no hash of their own to say, so a rule on the hash
+    is not about them. `sign_dual` asks the same before it signs, and
+    `reencrypt` before it encrypts, if the guard enforces: the hook alone
+    would see the parameters and not the key. What the server does not say is unknown, so is a rule on
     names for a key that has lost its own, so is any key when no policy is in
     force, and unknown is not valid.
 14. **The same procedures a request at a time**, for the C library and the

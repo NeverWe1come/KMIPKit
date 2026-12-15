@@ -708,6 +708,9 @@ impl Guard {
         for state in [State::Active, State::PreActive] {
             made.extend(search(client, &waiting, state, &wanted).await?.0);
         }
+        // The key in use may have both names, if the server added the one and
+        // kept the other: nobody waits then.
+        made.retain(|(id, _)| old.as_ref().is_none_or(|(old, _)| old != id));
         let unfinished = |why: String| {
             let mut waiting: Vec<Identifier> = made.iter().map(|(id, _)| id.clone()).collect();
             let mut replaced = Vec::new();

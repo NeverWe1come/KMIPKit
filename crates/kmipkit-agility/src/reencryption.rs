@@ -7,13 +7,14 @@
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::operations::{Data, DecryptRequest, EncryptRequest, EncryptResponse};
-use kmipkit::spec::{self, BlockCipherMode, Enumeration, Tag};
+use kmipkit::spec::{self, BlockCipherMode, Enumeration, Operation, Tag};
 use kmipkit::{Client, Error, Secret};
 
+use crate::inventory::Against;
 use crate::rotation::{
-    AnyClient, Failed, as_recipe, ends, find, is_pair, kind_of, now, to_compare, today, unread,
+    AnyClient, Failed, as_recipe, ends, find, is_pair, kind_of, now, today, unread,
 };
-use crate::{Guard, KeyError};
+use crate::{Guard, KeyError, Mode, RulesToday};
 
 /// Data encrypted by a server, with all that *Decrypt* needs to read it:
 /// what a program keeps.
@@ -77,6 +78,20 @@ impl Encrypted {
 
     fn mode(&self) -> Option<BlockCipherMode> {
         mode(self.cryptographic_parameters.as_ref())
+    }
+
+    /// The same, with no field that is there and empty: a program, or a
+    /// server, may say so that it has none.
+    fn without_empty(&self) -> Encrypted {
+        let mut data = self.clone();
+        for field in [
+            &mut data.iv_counter_nonce,
+            &mut data.authenticated_encryption_tag,
+            &mut data.authenticated_encryption_additional_data,
+        ] {
+            field.take_if(|bytes| bytes.is_empty());
+        }
+        data
     }
 
     /// The fewest bytes its plaintext can have, and so what encrypts it
@@ -147,6 +162,8 @@ pub struct ReencryptOptions {
     /// taken: they may be of another algorithm. For a mode with an IV, KMIP
     /// asks for *Random IV* here, or among the key's own, for the server to
     /// make it. GCM, CCM or CTR without the IV in the answer is an error.
+    /// Those a rule refuses for this key are too, if the guard
+    /// [enforces](Mode::Enforce), also if they are the key's own.
     pub cryptographic_parameters: Option<CryptographicParameters>,
 }
 
@@ -193,7 +210,9 @@ impl Target<'_> {
             mode,
             Some(BlockCipherMode::Gcm | BlockCipherMode::Ccm | BlockCipherMode::Aead)
         );
-        let tag = answer.authenticated_encryption_tag;
+        let tag = answer
+            .authenticated_encryption_tag
+            .filter(|tag| !tag.is_empty());
         if tag.is_none() && (self.additional_data.is_some() || authenticates) {
             return Err(wrong(
                 "has no Authenticated Encryption Tag: the mode does not authenticate it, nor its additional data",
@@ -378,7 +397,8 @@ impl Guard {
                 recipe.name()
             ))));
         }
-        let (key, read) = find(client, name, &to_compare()).await?;
+        let against = Against::new(self, client.version());
+        let (key, read) = find(client, name, &against.to_compare_and_use()).await?;
         let who = format!("{key}, named {name:?},");
         let kind = kind_of(&recipe);
         as_recipe(&read, &recipe, kind, self.tag(), client.version(), &who)?;
@@ -401,6 +421,21 @@ impl Guard {
         {
             return Ok(None);
         }
+        // The hook sees what an Encrypt writes, which is not the key's type,
+        // its name nor its own parameters. As there, what nobody says is not
+        // refused.
+        if let RulesToday::Refused {
+            policy,
+            rule,
+            message,
+        } = against.rules_to_use(Operation::Encrypt, kind, &read, parameters)
+            && self.mode() == Mode::Enforce
+        {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "{who} does not encrypt so: policy {policy:?}, rule {rule:?}: {message}"
+            ))));
+        }
+        let data = &data.without_empty();
         let target = Target {
             key,
             parameters,

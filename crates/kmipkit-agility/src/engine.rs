@@ -144,7 +144,7 @@ fn one_key(rule: &Rule, operation: Option<Operation>) -> Option<(Tag, Tag)> {
 /// (no *Object Type*, no *Name*) does not apply, nor a rule on a field the
 /// version of the message does not have: it can be neither required nor
 /// filled in.
-fn in_scope(rule: &Rule, item: &Item<'_>) -> bool {
+pub(crate) fn in_scope(rule: &Rule, item: &Item<'_>) -> bool {
     if item
         .version
         .is_some_and(|version| !rule.field.is_defined_in(version))
@@ -436,7 +436,7 @@ pub(crate) fn evaluate(
     }
 }
 
-fn with_reason(message: String, rule: &Rule) -> String {
+pub(crate) fn with_reason(message: String, rule: &Rule) -> String {
     match &rule.reason {
         Some(reason) => format!("{message}: {reason}"),
         None => message,

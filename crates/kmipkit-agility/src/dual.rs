@@ -8,17 +8,16 @@ use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name};
 use kmipkit::protocol::operations::{GetAttributesResponse, SignRequest, SignatureVerifyRequest};
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::spec::{
-    CryptographicAlgorithm, Enumeration, ObjectType, State, Tag, ValidityIndicator,
+    CryptographicAlgorithm, Enumeration, ObjectType, Operation, State, Tag, ValidityIndicator,
 };
+use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error};
 
-use crate::inventory::Against;
-use crate::policy::{Effect, Rule};
+use crate::inventory::{Against, of_the_kind};
 use crate::rotation::{
     AnyClient, as_recipe, find, is_pair, kind_of, names_in, now, private_key, public_key, state,
-    to_compare,
 };
-use crate::{Guard, KeyError, RulesToday};
+use crate::{Guard, KeyError, Mode, RulesToday};
 
 /// One of the two keys of a [`Guard::sign_dual`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,17 +182,6 @@ fn differ(one: Kind, other: Kind) -> bool {
         }
 }
 
-/// Whether `rule` refuses a kind of key, and not a way of making it.
-fn of_the_kind(rule: &Rule) -> bool {
-    let fields = [
-        Tag::CryptographicAlgorithm,
-        Tag::CryptographicLength,
-        Tag::RecommendedCurve,
-        Tag::Qlength,
-    ];
-    fields.contains(&rule.field) && matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_))
-}
-
 impl Guard {
     /// Signs `data` with the keys in use of two recipes: two *Sign*, and two
     /// signatures, in the order of `keys`. No format joins them: the program
@@ -201,7 +189,10 @@ impl Guard {
     /// have to be what their recipes say, and of different kinds (algorithm
     /// or length): two signatures of one kind are as weak as one.
     ///
-    /// If either fails, it fails: one signature alone is not given.
+    /// If either fails, it fails: one signature alone is not given. If the
+    /// guard [enforces](Mode::Enforce), nothing is signed when the rules would
+    /// not take a signature made so, or cannot tell: with a rule on the hash,
+    /// write it in the parameters of a key that uses one (RSA, ECDSA).
     pub fn sign_dual(
         &self,
         client: &mut Client,
@@ -255,10 +246,20 @@ impl Guard {
                 recipe.name()
             ))));
         }
-        let (id, read) = find(client, &with.name, &to_compare()).await?;
-        let who = format!("{id}, named {:?},", with.name);
         let version = client.version();
+        let against = Against::new(self, version);
+        let (id, read) = find(client, &with.name, &against.to_compare_and_use()).await?;
+        let who = format!("{id}, named {:?},", with.name);
         as_recipe(&read, &recipe, kind_of(&recipe), self.tag(), version, &who)?;
+        // The hook sees what a Sign writes, which is not the key's type, its
+        // name, its algorithm nor its own parameters.
+        let parameters = with.cryptographic_parameters.as_ref();
+        let rules = against.rules_to_use(Operation::Sign, kind_of(&recipe), &read, parameters);
+        if let Some(why) = check(rules).filter(|_| self.mode() == Mode::Enforce) {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "a signature of {who} would not count: {why}. Say how to sign in its Cryptographic Parameters"
+            ))));
+        }
         match public_key(&read.attributes).zip(kind(&read)) {
             Some((public, kind)) => Ok((id, public, kind)),
             None => Err(KeyError::NotKnown(format!(
@@ -279,10 +280,14 @@ impl Guard {
     /// a curve the policies in force refuse does not count, unless
     /// [`accept_denied`](VerifyOptions::accept_denied) says so, whatever the
     /// [mode](Guard::mode) of the guard; nor, without a policy in force, does
-    /// any. That of a pair with a *Compromised* key never does: the private
-    /// key is found by the link of the public one, and if the server does not
-    /// say it the signature does not count either, unless
-    /// [`without_private_key`](VerifyOptions::without_private_key) says so.
+    /// any. The same of its parameters, with the key's type, names and
+    /// algorithm: if a rule looks at a field the algorithm uses and nobody
+    /// says (the hash of RSA), it is [`Unknown`](SignatureCheck::Unknown).
+    /// Ed25519, Ed448, ML-DSA and SLH-DSA have no hash apart, and a rule on it
+    /// is not about them. The signature of a pair with a *Compromised* key
+    /// never counts: the private key is found by the link of the public one,
+    /// and if the server does not say it the signature does not count either,
+    /// unless [`without_private_key`](VerifyOptions::without_private_key) says so.
     ///
     /// **Whose the keys are is the program's to know**: it says that these
     /// keys signed, so identifiers that came with the data from somebody
@@ -334,12 +339,11 @@ impl Guard {
         }
         let against = Against::new(self, client.version());
         let mut wanted = against.wanted();
-        for tag in [
-            Tag::CryptographicDomainParameters,
+        for tag in against.to_use().into_iter().chain([
             Tag::CryptographicParameters,
             Tag::Link,
             Tag::PrivateKeyLink,
-        ] {
+        ]) {
             if !wanted.contains(&tag.into()) {
                 wanted.push(tag.into());
             }
@@ -452,6 +456,13 @@ fn counts(
                         | Attribute::CryptographicDomainParameters(_)
                 )
             });
+            // But its names, which are looked at below.
+            let missing = against.to_use().into_iter().filter(|tag| {
+                ![Tag::Name, Tag::CryptographicDomainParameters].contains(tag)
+                    && !alike.attributes.iter().any(|item| item.tag() == *tag)
+            });
+            let missing = missing.map(|tag| Ttlv::structure(tag, Vec::new()));
+            alike.unread_attributes = missing.collect();
             alike
         }
     };
@@ -466,24 +477,14 @@ fn counts(
         _ => None,
     });
     let parameters = signature.cryptographic_parameters.as_ref().or(own);
-    if let Some(why) = parameters.and_then(|parameters| against.refuses_to_use(parameters)) {
-        return Some(SignatureCheck::Denied(why));
-    }
-    // A rule may be about either key of the pair.
-    for (key, read) in [
-        (ObjectType::PublicKey, public),
-        (ObjectType::PrivateKey, &private),
+    // A rule may be about either key of the pair, its kind or its use.
+    for (key, operation, read) in [
+        (ObjectType::PublicKey, Operation::SignatureVerify, public),
+        (ObjectType::PrivateKey, Operation::Sign, &private),
     ] {
-        let refused = |read: &GetAttributesResponse| match against.rules(key, read, of_the_kind) {
-            RulesToday::Allowed => None,
-            RulesToday::Refused {
-                policy,
-                rule,
-                message,
-            } => Some(SignatureCheck::Denied(format!(
-                "policy {policy:?}, rule {rule:?}: {message}"
-            ))),
-            RulesToday::Unknown(why) => Some(SignatureCheck::Unknown(why)),
+        let refused = |read: &GetAttributesResponse| {
+            check(against.rules(key, read, of_the_kind))
+                .or_else(|| check(against.rules_to_use(operation, key, read, parameters)))
         };
         if let Some(check) = refused(read) {
             return Some(check);
@@ -503,6 +504,21 @@ fn counts(
         }
     }
     None
+}
+
+/// What the rules say of a key, if it is not that it is allowed.
+fn check(rules: RulesToday) -> Option<SignatureCheck> {
+    match rules {
+        RulesToday::Allowed => None,
+        RulesToday::Refused {
+            policy,
+            rule,
+            message,
+        } => Some(SignatureCheck::Denied(format!(
+            "policy {policy:?}, rule {rule:?}: {message}"
+        ))),
+        RulesToday::Unknown(why) => Some(SignatureCheck::Unknown(why)),
+    }
 }
 
 async fn sign(

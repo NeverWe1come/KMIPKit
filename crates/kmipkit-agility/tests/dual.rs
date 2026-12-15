@@ -3,12 +3,15 @@
 
 mod keys;
 
-use keys::{Lost, active, connected, names, over, sent, set};
+use keys::{Answers, Lost, active, connected, names, over, sent, set};
+use kmipkit::client::UnreadableAttributes;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, RevocationReason};
 use kmipkit::protocol::operations::DeleteAttributeRequest;
 use kmipkit::spec::{
-    CryptographicAlgorithm, HashingAlgorithm, Operation, RevocationReasonCode, Tag,
+    CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm, MaskGenerator, Operation,
+    PaddingMethod, RevocationReasonCode, Tag,
 };
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
     Guard, KeyError, KeySignature, Mode, Policy, SignWith, SignatureCheck, VerifyOptions,
@@ -376,6 +379,384 @@ fn parameters_the_policies_refuse_do_not_weaken_a_signature() {
             let options = options.accept_denied(true);
             let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
             assert_eq!(checks.unwrap(), [Valid, Valid]);
+        }
+    }
+}
+
+fn later(rule: &str) -> Policy {
+    Policy::from_yaml(&format!(
+        "format: 1\nname: later\nrules:\n  - rule: use\n    {rule}\n"
+    ))
+    .unwrap()
+}
+
+type Parameters = CryptographicParameters;
+
+fn hash(hash: HashingAlgorithm) -> Parameters {
+    Parameters {
+        hashing_algorithm: Some(hash.into()),
+        ..Default::default()
+    }
+}
+
+fn named(algorithm: DigitalSignatureAlgorithm) -> Parameters {
+    Parameters {
+        digital_signature_algorithm: Some(algorithm.into()),
+        ..Default::default()
+    }
+}
+
+fn padded(padding: PaddingMethod) -> Parameters {
+    Parameters {
+        padding_method: Some(padding.into()),
+        ..Default::default()
+    }
+}
+
+/// What is each signature, whatever the answer is.
+fn checks(
+    guard: &Guard,
+    client: &mut Client,
+    signatures: &[KeySignature; 2],
+    options: VerifyOptions,
+) -> [SignatureCheck; 2] {
+    match guard.verify_dual(client, DATA, signatures, options) {
+        Ok(checks) => checks,
+        Err(KeyError::NotVerified {
+            checks: Some(checks),
+            ..
+        }) => checks,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Is {
+    Good,
+    Refused,
+    NotSaid,
+}
+use Is::{Good, NotSaid, Refused};
+
+fn is(check: &SignatureCheck) -> Is {
+    match check {
+        Valid => Good,
+        Denied(why) if why.contains("\"use\"") => Refused,
+        Unknown(why) if why.contains("\"use\"") => NotSaid,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A rule on how a signature is made, the parameters that came with an RSA
+/// one, and what it is worth. The Ed25519 one beside it, which has no such
+/// parameters, counts.
+#[test]
+fn a_rule_on_how_it_is_signed_is_never_passed_over() {
+    use DigitalSignatureAlgorithm::{
+        EcdsaWithSha256, RsassaPss, Sha1WithRsaEncryption, Sha3_256WithRsaEncryption,
+        Sha256WithRsaEncryption,
+    };
+    use HashingAlgorithm::{Sha1, Sha256};
+    use PaddingMethod::{Pkcs1V1_5, Pss};
+    const NO_SHA1: &str = "field: Hashing Algorithm\n    deny: [SHA-1]";
+    const SHA256: &str = "field: Hashing Algorithm\n    allow: [SHA-256]";
+    let scoped = |scope: &str| format!("{scope}\n    {NO_SHA1}");
+    let rule = |field: &str, effect: &str| format!("field: {field}\n    {effect}");
+    let contradiction = Parameters {
+        digital_signature_algorithm: Some(Sha1WithRsaEncryption.into()),
+        ..hash(Sha256)
+    };
+    let pss = Parameters {
+        padding_method: Some(Pss.into()),
+        ..hash(Sha256)
+    };
+    let whole = Parameters {
+        mask_generator: Some(MaskGenerator::Mgf1.into()),
+        mask_generator_hashing_algorithm: Some(Sha256.into()),
+        salt_length: Some(32),
+        ..pss.clone()
+    };
+    let salt = rule("Salt Length", "allow: {at_least: 32}");
+    let mask = rule("Mask Generator Hashing Algorithm", "deny: SHA-1");
+    let no_pkcs1 = rule("Padding Method", "deny: PKCS1 v1.5");
+    let cases = [
+        // The hash is in the name of the algorithm.
+        (NO_SHA1.into(), Some(named(Sha1WithRsaEncryption)), Refused),
+        (SHA256.into(), Some(named(Sha1WithRsaEncryption)), Refused),
+        (SHA256.into(), Some(named(Sha3_256WithRsaEncryption)), Refused),
+        (NO_SHA1.into(), Some(named(Sha256WithRsaEncryption)), Good),
+        (SHA256.into(), Some(named(Sha256WithRsaEncryption)), Good),
+        (SHA256.into(), Some(named(EcdsaWithSha256)), Good),
+        (SHA256.into(), Some(hash(Sha256)), Good),
+        // Nobody says it.
+        (SHA256.into(), None, NotSaid),
+        (NO_SHA1.into(), None, NotSaid),
+        (SHA256.into(), Some(padded(Pss)), NotSaid),
+        (NO_SHA1.into(), Some(padded(Pkcs1V1_5)), NotSaid),
+        (NO_SHA1.into(), Some(named(RsassaPss)), NotSaid),
+        // The scope is of the key, which a request does not show.
+        (scoped("object_types: [Private Key, Public Key]"), Some(hash(Sha1)), Refused),
+        (scoped("object_types: [Private Key]"), Some(hash(Sha1)), Refused),
+        (scoped("object_types: [Public Key]"), Some(hash(Sha1)), Refused),
+        (scoped("object_types: [Symmetric Key]"), Some(hash(Sha1)), Good),
+        (scoped("names: [\"on*\"]"), Some(hash(Sha1)), Refused),
+        (scoped("names: [one-public]"), Some(hash(Sha1)), Refused),
+        (scoped("names: [another]"), Some(hash(Sha1)), Good),
+        (scoped("names: [\"on*\"]"), None, NotSaid),
+        (scoped("when: {Cryptographic Algorithm: RSA}"), Some(hash(Sha1)), Refused),
+        (scoped("when: {Cryptographic Algorithm: ECDSA}"), Some(hash(Sha1)), Good),
+        (scoped("when: {Cryptographic Usage Mask: [Sign]}"), Some(hash(Sha1)), Refused),
+        (scoped("operations: [Encrypt]"), Some(hash(Sha1)), Good),
+        // A scope in the parameters that nobody says.
+        (scoped("when: {Padding Method: PSS}"), Some(hash(Sha1)), NotSaid),
+        (scoped("when: {Padding Method: PSS}"), Some(hash(Sha256)), Good),
+        (scoped("when: {Padding Method: PKCS1 v1.5}"), Some(named(Sha1WithRsaEncryption)), Refused),
+        // Two that contradict each other: both are looked at.
+        (NO_SHA1.into(), Some(contradiction.clone()), Refused),
+        (SHA256.into(), Some(contradiction), Refused),
+        // The other fields.
+        (no_pkcs1.clone(), Some(named(Sha256WithRsaEncryption)), Refused),
+        (no_pkcs1.clone(), Some(named(RsassaPss)), Good),
+        (no_pkcs1.clone(), Some(hash(Sha256)), NotSaid),
+        (no_pkcs1, None, NotSaid),
+        (rule("Digital Signature Algorithm", "deny: SHA-1 with RSA Encryption"), Some(hash(Sha1)), NotSaid),
+        (salt.clone(), Some(pss.clone()), NotSaid),
+        (salt.clone(), Some(hash(Sha256)), NotSaid),
+        (salt.clone(), Some(padded(Pkcs1V1_5)), Good),
+        (salt, Some(whole.clone()), Good),
+        // KMIP: SHA-1 and MGF1 if they are not said.
+        (mask.clone(), Some(pss.clone()), Refused),
+        (mask.clone(), Some(padded(Pkcs1V1_5)), Good),
+        (mask, Some(whole), Good),
+        (rule("Mask Generator", "allow: MGF1"), Some(pss), Good),
+        // The key itself, in an operation that uses it.
+        (
+            "operations: [Sign]\n    field: Cryptographic Length\n    allow: {at_least: 4096}\n    when: {Cryptographic Algorithm: RSA}".into(),
+            None,
+            Refused,
+        ),
+        // Not of a signature.
+        (rule("Block Cipher Mode", "deny: ECB"), None, Good),
+        (rule("Cryptographic Usage Mask", "allow: Encrypt"), None, Good),
+    ];
+    for (rule, parameters, expected) in cases {
+        let rule: String = rule;
+        // With the signature, or as the key's own when it has none.
+        for of_the_key in [false, true] {
+            let (mut client, _, guard, mut signatures) = signed(Version::V2_1);
+            match (&parameters, of_the_key) {
+                (Some(parameters), true) => {
+                    let own = Attribute::CryptographicParameters(parameters.clone());
+                    for id in [
+                        &signatures[0].public_key,
+                        &guard.key(&mut client, "one").unwrap(),
+                    ] {
+                        set(&mut client, id, own.clone());
+                    }
+                }
+                (parameters, _) => signatures[0].cryptographic_parameters = (*parameters).clone(),
+            }
+            guard.set_policy(later(&rule));
+            guard.set_mode(Mode::Off);
+            let options = VerifyOptions::default();
+            let found = checks(&guard, &mut client, &signatures, options);
+            let what = format!("{rule}\n{parameters:?}, of the key: {of_the_key}: {found:?}");
+            assert_eq!([is(&found[0]), is(&found[1])], [expected, Good], "{what}");
+            let accepted = checks(
+                &guard,
+                &mut client,
+                &signatures,
+                options.accept_denied(true),
+            );
+            assert_eq!(accepted, [Valid, Valid], "{what}");
+        }
+    }
+}
+
+#[test]
+fn what_is_not_read_of_a_key_is_not_known_to_pass_the_rule() {
+    let no_sha1 = "field: Hashing Algorithm\n    deny: SHA-1";
+    // Its own parameters, and nothing else says the hash.
+    let (mut client, _, guard, signatures) = signed(Version::V2_1);
+    let own = Attribute::CryptographicParameters(hash(HashingAlgorithm::Sha1));
+    set(&mut client, &signatures[0].public_key, own);
+    guard.set_policy(later(no_sha1));
+    let options = VerifyOptions::default();
+    let found = checks(&guard, &mut client, &signatures, options);
+    assert_eq!([is(&found[0]), is(&found[1])], [Refused, Good]);
+    // The private key is not known, and the rule is about what only it says.
+    let (mut client, shared, guard, mut signatures) = signed(Version::V2_1);
+    signatures[0].cryptographic_parameters = Some(hash(HashingAlgorithm::Sha1));
+    shared.0.lock().unwrap().hides = vec![Tag::Link];
+    let options = options.without_private_key(true);
+    for scope in [
+        "names: [one]",
+        "when: {Cryptographic Usage Mask: [Sign]}",
+        "when: {Object Group: contracts}",
+    ] {
+        guard.set_policy(later(&format!("{scope}\n    {no_sha1}")));
+        let found = checks(&guard, &mut client, &signatures, options);
+        assert_eq!([is(&found[0]), is(&found[1])], [NotSaid, Good], "{scope}");
+    }
+    // A rule that would not refuse it, whatever the rest is.
+    for rule in [
+        "names: [one]\n    field: Hashing Algorithm\n    deny: MD5",
+        "names: [one]\n    field: Cryptographic Algorithm\n    deny: DES",
+        "field: Recommended Curve\n    deny: P-192",
+    ] {
+        guard.set_policy(later(rule));
+        let found = checks(&guard, &mut client, &signatures, options);
+        assert_eq!(found[0], Valid, "{rule}");
+    }
+    // Its own parameters, that cannot be read: there may be a hash in them.
+    let (_, shared, guard, signatures) = signed(Version::V2_1);
+    guard.set_policy(later(no_sha1));
+    let unreadable = |_, _, payload: &mut Vec<Ttlv>| {
+        for field in payload {
+            if let (true, Value::Structure(read)) = (field.tag == Tag::Attributes, &mut field.value)
+            {
+                let wrong = Ttlv::new(Tag::HashingAlgorithm, Value::Boolean(true));
+                read.push(Ttlv::structure(Tag::CryptographicParameters, vec![wrong]));
+            }
+        }
+    };
+    let mut client = over(&guard, Answers(shared, unreadable), Version::V2_1);
+    client.set_unreadable_attributes(UnreadableAttributes::Keep);
+    let found = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+    assert_eq!([is(&found[0]), is(&found[1])], [NotSaid, NotSaid]);
+    // A key that lost its names.
+    let (mut client, _, guard, mut signatures) = signed(Version::V2_1);
+    signatures[0].cryptographic_parameters = Some(hash(HashingAlgorithm::Sha1));
+    for name in ["one", "one-public"] {
+        let id = guard.key(&mut client, name).unwrap();
+        let request = DeleteAttributeRequest {
+            unique_identifier: Some(id),
+            current_attribute: Some(Attribute::Name(Name::new(name))),
+            attribute_reference: None,
+        };
+        client.send(&request).unwrap();
+    }
+    guard.set_policy(later(&format!("names: [one]\n    {no_sha1}")));
+    let found = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+    assert!(
+        matches!(&found, [Unknown(why), Valid] if why.contains("no name now")),
+        "{found:?}"
+    );
+}
+
+/// A rule on the hash is not about an algorithm that has none of its own,
+/// unless somebody writes one; a *Hash-ML-DSA* has it in its name.
+#[test]
+fn an_algorithm_without_a_separate_hash_is_not_refused_for_it() {
+    use CryptographicAlgorithm as A;
+    let only_sha256 = "field: Hashing Algorithm\n    allow: SHA-256";
+    let hedged = "field: Deterministic\n    allow: true";
+    let no_name = "field: Digital Signature Algorithm\n    deny: SHA-1 with RSA Encryption";
+    for (algorithm, rule, parameters, expected) in [
+        (A::Ed25519, only_sha256, None, Good),
+        (A::Ed448, only_sha256, None, Good),
+        (A::MlDsa65, only_sha256, None, Good),
+        (A::SlhDsaSha2_128s, only_sha256, None, Good),
+        (A::MlDsa65, no_name, None, Good),
+        (
+            A::MlDsa65,
+            "field: Padding Method\n    deny: PKCS1 v1.5",
+            None,
+            Good,
+        ),
+        (A::MlDsa65, "field: Salt Length\n    deny: 0", None, Good),
+        (
+            A::MlDsa65,
+            only_sha256,
+            Some(hash(HashingAlgorithm::Sha512)),
+            Refused,
+        ),
+        (
+            A::Ed25519,
+            only_sha256,
+            Some(hash(HashingAlgorithm::Sha1)),
+            Refused,
+        ),
+        (A::HashMlDsa65WithSha512, only_sha256, None, Refused),
+        (A::HashSlhDsaSha2_128sWithSha256, only_sha256, None, Good),
+        (
+            A::HashSlhDsaShake128sWithShake128,
+            only_sha256,
+            None,
+            NotSaid,
+        ),
+        (A::MlDsa65, hedged, None, Refused),
+        (A::Ed25519, hedged, None, Good),
+        (A::Ecdsa, only_sha256, None, NotSaid),
+        (
+            A::Ecdsa,
+            "field: Padding Method\n    deny: PKCS1 v1.5",
+            None,
+            Good,
+        ),
+        (
+            A::Ecdsa,
+            "operations: [Sign]\n    field: Recommended Curve\n    deny: P-192",
+            None,
+            NotSaid,
+        ),
+        (A::Ecdsa, "field: Salt Length\n    deny: 0", None, Good),
+    ] {
+        let (mut client, _, guard, mut signatures) = signed(Version::V3_0);
+        for id in [
+            &guard.key(&mut client, "other").unwrap(),
+            &signatures[1].public_key,
+        ] {
+            set(
+                &mut client,
+                id,
+                Attribute::CryptographicAlgorithm(algorithm.into()),
+            );
+        }
+        signatures[1].cryptographic_parameters = parameters;
+        guard.set_policy(later(rule));
+        let found = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+        assert_eq!(is(&found[1]), expected, "{algorithm:?}, {rule}: {found:?}");
+    }
+}
+
+/// Nor does it give a signature its own *Verify* would not take.
+#[test]
+fn it_does_not_sign_what_would_not_count() {
+    for (rule, parameters, expected) in [
+        (
+            "when: {Cryptographic Algorithm: RSA}\n    deny: SHA-1",
+            Some(hash(HashingAlgorithm::Sha1)),
+            Refused,
+        ),
+        (
+            "names: [one]\n    deny: SHA-1",
+            Some(named(DigitalSignatureAlgorithm::Sha1WithRsaEncryption)),
+            Refused,
+        ),
+        ("allow: SHA-256", None, NotSaid),
+        ("allow: SHA-256", Some(hash(HashingAlgorithm::Sha256)), Good),
+    ] {
+        let (mut client, shared, guard, _) = signed(Version::V2_1);
+        let rule = format!("rules:\n  - rule: use\n    field: Hashing Algorithm\n    {rule}\n");
+        guard.set_policy(policy(&rule));
+        let mut keys = both();
+        keys[0].cryptographic_parameters = parameters;
+        let signed = guard.sign_dual(&mut client, &keys, DATA);
+        if expected == Good {
+            let options = VerifyOptions::default();
+            let found = guard.verify_dual(&mut client, DATA, &signed.unwrap(), options);
+            assert_eq!(found.unwrap(), [Valid, Valid]);
+            continue;
+        }
+        assert!(
+            matches!(&signed, Err(KeyError::Client(Error::Refused(why))) if why.contains("\"use\"")),
+            "{signed:?}"
+        );
+        assert!(!sent(&shared).contains(&Operation::Sign));
+        for mode in [Mode::Warn, Mode::Off] {
+            guard.set_mode(mode);
+            guard.sign_dual(&mut client, &keys, DATA).unwrap();
         }
     }
 }
