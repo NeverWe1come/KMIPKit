@@ -39,7 +39,7 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
 The same in C, with the same options:
 
 ```bash
-cargo build -p kmipkit-ffi
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
 ```
 
 ```bash
@@ -94,7 +94,7 @@ cargo xtask verify --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-Builds the C library and the seven programs, runs them one after another with
+Builds the C libraries and the seven programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
 It ends with an error if one cannot be built, does not end well, or says
@@ -106,7 +106,7 @@ time, because some checks change what the whole server does for a moment.
 
 | Language | What it needs | Says another |
 |---|---|---|
-| Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
+| Rust, and the C libraries | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
 | Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
 | C# | .NET 8 SDK | `DOTNET` |
@@ -177,6 +177,33 @@ its result, not a server out of reach: it does not make the run end with 1.
 Two checks of the *Credential* row change the credential of the run: one
 sends a *Device* credential, one sends none even if `--username` gives one,
 as servers that let *Query* through without authentication allow.
+
+## The package of crypto-agility
+
+The last rows of the table *Crypto-agility*, those that start with
+`Policy:`, use the package of crypto-agility of each language
+([agility.md](../docs/agility.md)). The other rows of that table measure
+what the server does by itself; in these the package does the work, with a
+policy of their own: keys made by recipe, requests that rules refuse, fill
+in or report, the mark in a key, the inventory, a policy that changes while
+the program runs, rotation, migration, data encrypted again, and two
+signatures. One that does not pass says what a program with policies cannot
+do on that server: *server refuses* if a request was refused, and *wrong
+result* for what the package says by itself.
+
+*Policy: whether the server can make its keys* compares what the package
+says before making a key with what happens. Outside Rust that question goes
+on a connection of its own, always TTLV over TLS (`--tls-port`), with
+`--ca`, `--cert` and `--key` (PEM), to the host `--server-name` says if it
+is given, for the package takes no other name for the certificate. A server
+that cannot be reached that way gives *wrong result* there and not in Rust.
+
+The central server of policies is not tried here: it needs the certificate
+of a server, which a verification is not given. It is in the examples that
+[`cosmian/agility-examples.sh`](cosmian/README.md) runs.
+
+`--only "Policy:"` runs these rows alone. The C++ and C# programs do not
+try them yet.
 
 ## What is tested in each version
 

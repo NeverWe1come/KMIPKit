@@ -1,0 +1,626 @@
+package io.github.kmipkit.verify.checks;
+
+import io.github.kmipkit.Attributes;
+import io.github.kmipkit.Client;
+import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.DecryptRequest;
+import io.github.kmipkit.EncryptRequest;
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.Id;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.agility.AgilityException;
+import io.github.kmipkit.agility.Capability;
+import io.github.kmipkit.agility.Change;
+import io.github.kmipkit.agility.Connection;
+import io.github.kmipkit.agility.Created;
+import io.github.kmipkit.agility.Encrypted;
+import io.github.kmipkit.agility.Finding;
+import io.github.kmipkit.agility.Guard;
+import io.github.kmipkit.agility.Inventory;
+import io.github.kmipkit.agility.InventoryKey;
+import io.github.kmipkit.agility.KeySignature;
+import io.github.kmipkit.agility.KmsReport;
+import io.github.kmipkit.agility.Mode;
+import io.github.kmipkit.agility.Policy;
+import io.github.kmipkit.agility.RecipeCheck;
+import io.github.kmipkit.agility.ReencryptOptions;
+import io.github.kmipkit.agility.Rotated;
+import io.github.kmipkit.agility.RotationProblem;
+import io.github.kmipkit.agility.RulesToday;
+import io.github.kmipkit.agility.SignWith;
+import io.github.kmipkit.agility.SignatureCheck;
+import io.github.kmipkit.agility.Source;
+import io.github.kmipkit.agility.Store;
+import io.github.kmipkit.agility.VerifyOptions;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.HashingAlgorithm;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.PaddingMethod;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.verify.Area;
+import io.github.kmipkit.verify.Fail;
+import io.github.kmipkit.verify.Kit;
+import io.github.kmipkit.verify.Options;
+import io.github.kmipkit.verify.Session;
+import io.github.kmipkit.verify.Transport;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The package of crypto-agility, {@code io.github.kmipkit.agility}, against
+ * the server: the keys its recipes make, the requests its rules refuse, fill
+ * in or report, and what it does over time (rotation, migration, encrypting
+ * again, two signatures). {@link Agility} measures what the server does by
+ * itself; here the package does the work, and a check that does not pass
+ * says what a program with policies cannot do on this server.
+ *
+ * <p>The central server is not here: it needs a certificate of a server,
+ * which a verification is not given
+ * (verifications/cosmian/agility-examples.sh runs it).
+ *
+ * <p>The counterpart of verifications/rust/src/checks/policies.rs: the same
+ * checks, in the same order, with the same rows, variants and texts.
+ */
+public final class Policies {
+    private Policies() {}
+
+    private static final Area AREA = Area.AGILITY;
+
+    /** The plaintext the checks encrypt and sign. */
+    private static final byte[] PLAINTEXT = Kit.text("kmipkit crypto-agility");
+
+    private static final String CONTACT = "kmipkit-interop@example.com";
+
+    /**
+     * The policy of the checks, with the length of its data keys. Its rules
+     * are of <em>Create</em> only, so that what a check cleans up is never
+     * refused.
+     */
+    private static String policyText(int length) {
+        return """
+            format: 1
+            name: interop
+            recipes:
+              dek:
+                object_type: Symmetric Key
+                rotate_every: 90 days
+                attributes:
+                  Cryptographic Algorithm: AES
+                  Cryptographic Length: %1$d
+                  Cryptographic Usage Mask: [Encrypt, Decrypt]
+              signing:
+                object_type: Key Pair
+                attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 2048}
+                private_key_attributes: {Cryptographic Usage Mask: [Sign]}
+                public_key_attributes: {Cryptographic Usage Mask: [Verify]}
+              signing-long:
+                object_type: Key Pair
+                attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+                private_key_attributes: {Cryptographic Usage Mask: [Sign]}
+                public_key_attributes: {Cryptographic Usage Mask: [Verify]}
+            rules:
+              - rule: length
+                operations: [Create]
+                object_types: [Symmetric Key]
+                field: Cryptographic Length
+                allow: {at_least: %1$d}
+              - rule: contact
+                operations: [Create]
+                field: Contact Information
+                fill: %2$s
+            """.formatted(length, CONTACT);
+    }
+
+    /** What a check does under a guard. */
+    @FunctionalInterface
+    private interface Guarded {
+        void run(Session s, Guard guard) throws Fail;
+    }
+
+    /**
+     * Runs {@code body} with every request of the connection under
+     * {@code guard}. The connection is dropped afterwards, so that no other
+     * check has the guard.
+     */
+    private static void guarded(Session s, Guard guard, Guarded body) throws Fail {
+        s.client().setRequestHook(guard.hook());
+        try {
+            body.run(s, guard);
+        } finally {
+            s.reconnect();
+        }
+    }
+
+    /** The same, under a guard of its own with the policy. */
+    private static Session.Body underPolicy(int length, Mode mode, Guarded body) {
+        return s -> {
+            try (Policy policy = Policy.fromYaml(policyText(length)); Guard guard = Guard.of(policy, mode)) {
+                guarded(s, guard, body);
+            } catch (AgilityException e) {
+                throw Fail.wrong("the policy: " + e.getMessage());
+            }
+        };
+    }
+
+    private static Session.Body underPolicy(Guarded body) {
+        return underPolicy(256, Mode.ENFORCE, body);
+    }
+
+    /** A call of the package that sends requests. */
+    @FunctionalInterface
+    private interface Step<T> {
+        T run(Client client);
+    }
+
+    /**
+     * What a step of the package gave. What it says by itself, and is no
+     * failure of a request, is a wrong result.
+     */
+    private static <T> T step(Session s, String step, Step<T> call) throws Fail {
+        Client client = s.client();
+        try {
+            return call.run(client);
+        } catch (KmipException e) {
+            throw Session.fail(step, s.keep(e));
+        } catch (AgilityException e) {
+            throw Fail.wrong(step + ": " + e.getMessage());
+        }
+    }
+
+    private static void track(Session s, Created key) {
+        s.track(key.uniqueIdentifier());
+        s.track(key.publicKey());
+    }
+
+    /** A key made by a recipe. */
+    private static Created make(Session s, Guard guard, String recipe, String name) throws Fail {
+        Created made = step(s, "Create by recipe", c -> guard.createKey(c, recipe, name));
+        track(s, made);
+        return made;
+    }
+
+    /** The same, <em>Active</em>. */
+    private static Created makeActive(Session s, Guard guard, String recipe, String name) throws Fail {
+        Created made = make(s, guard, recipe, name);
+        Kit.activate(s, made.uniqueIdentifier());
+        if (made.publicKey() != null) {
+            Kit.activate(s, made.publicKey());
+        }
+        return made;
+    }
+
+    private static void expectName(Session s, Guard guard, String name, String key) throws Fail {
+        String found = step(s, "the key by its name", c -> guard.key(c, name));
+        Session.ensure(found.equals(key), name + " leads to " + found + ", not " + key);
+    }
+
+    /** What a rotation or a migration made, with nothing left to look at. */
+    private static String replaced(Session s, Guard guard, String name, Rotated done) throws Fail {
+        track(s, done.created());
+        for (RotationProblem problem : done.problems()) {
+            s.note(problem.kind() + ": " + problem.message());
+        }
+        Session.ensure(done.problems().isEmpty(), () -> "the new key was made, with problems: "
+            + done.problems().stream().map(RotationProblem::kind).toList());
+        String key = done.created().uniqueIdentifier();
+        expectName(s, guard, name, key);
+        return key;
+    }
+
+    private static void expectLength(Session s, String key, int length) throws Fail {
+        Item read = Kit.attribute(s, key, Tag.CRYPTOGRAPHIC_LENGTH);
+        Session.ensure(Kit.itemEqual(read, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, length)),
+            () -> "the key has " + Kit.itemLine(read) + ", not " + length);
+    }
+
+    private static Encrypted encrypt(Session s, String key) throws Fail {
+        var answer = s.go("Encrypt", new EncryptRequest().uniqueIdentifier(key).data(PLAINTEXT)
+            .cryptographicParameters(Operations.gcm()));
+        Session.ensure(answer.data() != null, "Encrypt returned no data");
+        return Encrypted.of(answer, null, Operations.gcm());
+    }
+
+    private static void expectDecrypts(Session s, Encrypted encrypted) throws Fail {
+        var answer = s.go("Decrypt", new DecryptRequest().uniqueIdentifier(encrypted.uniqueIdentifier())
+            .data(encrypted.data()).cryptographicParameters(Operations.gcm())
+            .ivCounterNonce(encrypted.ivCounterNonce())
+            .authenticatedEncryptionTag(encrypted.authenticatedEncryptionTag()));
+        Session.ensure(Arrays.equals(answer.data(), PLAINTEXT),
+            "Decrypt gave something else than what was encrypted");
+    }
+
+    private static List<Id> locateByName(Session s, String name) throws Fail {
+        return Operations.locate(s, new Attributes().addName(name));
+    }
+
+    public static void run(Session s) {
+        recipes(s);
+        rules(s);
+        marks(s);
+        newVersions(s);
+        rotation(s);
+        migration(s);
+        encryptingAgain(s);
+        signatures(s);
+    }
+
+    // ---- Recipes
+
+    private static void keyByRecipe(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        String key = make(s, guard, "dek", name).uniqueIdentifier();
+        List<Item> read = Kit.attributes(s, key, Tag.CRYPTOGRAPHIC_ALGORITHM, Tag.CRYPTOGRAPHIC_LENGTH);
+        for (Item expected : List.of(
+                Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+                Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))) {
+            Session.ensure(Kit.itemsContain(read, expected),
+                () -> "the key does not have " + Kit.itemLine(expected));
+        }
+        Session.ensure(Operations.onlyId(locateByName(s, name), key),
+            "Locate by its Name does not give the key alone");
+    }
+
+    private static void pairByRecipe(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        Created made = makeActive(s, guard, "signing", name);
+        Session.ensure(made.publicKey() != null, "no public key was given");
+        expectName(s, guard, name, made.uniqueIdentifier());
+        expectName(s, guard, name + Guard.PUBLIC_SUFFIX, made.publicKey());
+    }
+
+    /**
+     * The server as {@link Policy#check} reaches it: on a connection of its
+     * own, over TTLV on TLS whatever the transport of the check, with PEM
+     * files. It has no server name apart: the host is the name in the
+     * certificate.
+     */
+    private static Connection kmsConnection(Session s) throws Fail {
+        String certificate = Options.option("cert");
+        String key = Options.option("key");
+        Session.ensure(certificate != null && key != null, "the check of the package needs --cert and --key");
+        String name = Options.option("server-name");
+        Connection connection = new Connection(name != null ? name : Options.option("host"))
+            .port(Transport.port("tls-port", 5696))
+            .identityFiles(Path.of(certificate), Path.of(key))
+            .version(s.version());
+        String authority = Options.option("ca");
+        return authority != null ? connection.caFile(Path.of(authority)) : connection;
+    }
+
+    private static void whetherItCan(Session s, Guard guard) throws Fail {
+        Connection connection = kmsConnection(s);
+        KmsReport report;
+        try (Policy policy = guard.policies().get(0)) {
+            report = step(s, "Query", c -> policy.check(connection));
+        }
+        for (RecipeCheck recipe : report.recipes()) {
+            String can = recipe.can().name().toLowerCase(Locale.ROOT);
+            s.note(recipe.recipe() + ": " + can + " (" + recipe.why() + ")");
+            boolean made;
+            try {
+                make(s, guard, recipe.recipe(), s.name());
+                made = true;
+            } catch (Fail refused) {
+                made = false;
+            }
+            Session.ensure(recipe.can() == Capability.UNKNOWN || (recipe.can() == Capability.YES) == made,
+                "the check says " + can + " of " + recipe.recipe() + ", and the server "
+                    + (made ? "made" : "did not make") + " it");
+        }
+    }
+
+    private static void recipes(Session s) {
+        s.check(AREA, "Policy: a key by recipe", "AES-256, named by the program",
+            "Create (as the recipe says); Get Attributes (Cryptographic Algorithm, Cryptographic Length); "
+                + "Locate (Name)",
+            underPolicy(Policies::keyByRecipe));
+        s.check(AREA, "Policy: a key pair by recipe", "RSA-2048, each key with its Name",
+            "Create Key Pair (as the recipe says); Activate both; the key by its name, of each",
+            underPolicy(Policies::pairByRecipe));
+        s.check(AREA, "Policy: whether the server can make its keys",
+            "what the check says, and what the server does",
+            "Query; Create and Create Key Pair (as each recipe says)",
+            underPolicy(Policies::whetherItCan));
+    }
+
+    // ---- Rules
+
+    private static void refusedBeforeSent(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        CreateRequest request = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 128)
+            .addName(name)
+            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, Kit.CIPHER_USAGE));
+        Client client = s.client();
+        try {
+            s.track(client.send(request).uniqueIdentifier());
+            throw Fail.wrong("the AES-128 key was made");
+        } catch (KmipException e) {
+            if (e.kind() != ErrorKind.REFUSED) {
+                throw Session.fail("Create", s.keep(e));
+            }
+            Session.ensure(e.getMessage().contains("length"),
+                "the refusal does not name the rule: " + e.getMessage());
+        }
+        Session.ensure(locateByName(s, name).isEmpty(), "the server has the refused key");
+    }
+
+    /** The <em>Contact Information</em> of a new AES-256 key. */
+    private static Item contact(Session s) throws Fail {
+        return Kit.attribute(s, Kit.createAes(s, 256, Kit.CIPHER_USAGE), Tag.CONTACT_INFORMATION);
+    }
+
+    private static void filledIn(Session s, Guard guard) throws Fail {
+        Item read = contact(s);
+        Session.ensure(Kit.itemEqual(read, Item.text(Tag.CONTACT_INFORMATION, CONTACT)),
+            () -> "the key has " + Kit.itemLine(read));
+    }
+
+    private static void warned(Session s, Guard guard) throws Fail {
+        List<Finding> seen = new ArrayList<>();
+        guard.onFinding(seen::add);
+        Item read = contact(s);
+        Session.ensure(read == null, () -> "the key has " + Kit.itemLine(read));
+        Session.ensure(seen.stream().anyMatch(f -> f.kind() == Finding.Kind.FILLED && !f.enforced()),
+            () -> "the rule was not reported: " + seen);
+    }
+
+    private static void rules(Session s) {
+        s.check(AREA, "Policy: what a rule refuses is not sent",
+            "an AES-128 key, where the policy asks for 256 bits",
+            "Create (AES-128, refused before it is sent); Locate (Name)",
+            underPolicy(Policies::refusedBeforeSent));
+        s.check(AREA, "Policy: a field a rule fills in", "Contact Information",
+            "Create (AES-256, the rule adds the attribute); Get Attributes (Contact Information)",
+            underPolicy(Policies::filledIn));
+        s.check(AREA, "Policy: warn mode sends and reports", "a field it would fill in",
+            "Create (AES-256, sent as it is); Get Attributes (Contact Information)",
+            underPolicy(256, Mode.WARN, Policies::warned));
+    }
+
+    // ---- What the keys say
+
+    private static void mark(Session s, Guard guard) throws Fail {
+        String key = make(s, guard, "dek", s.name()).uniqueIdentifier();
+        String mark = null;
+        for (Item item : Kit.attributes(s, key, Tag.APPLICATION_SPECIFIC_INFORMATION)) {
+            if (mark == null && Guard.TAG_NAMESPACE.equals(Kit.childText(item, Tag.APPLICATION_NAMESPACE))) {
+                mark = Kit.childText(item, Tag.APPLICATION_DATA);
+            }
+        }
+        Session.ensure(mark != null, "the key has no mark");
+        Session.ensure(mark.contains("\"recipe\":\"dek\""), "the mark does not name the recipe: " + mark);
+        List<Id> found = Operations.locate(s, new Attributes().addItem(Item.structure(
+            Tag.APPLICATION_SPECIFIC_INFORMATION,
+            Item.text(Tag.APPLICATION_NAMESPACE, Guard.TAG_NAMESPACE),
+            Item.text(Tag.APPLICATION_DATA, mark))));
+        Session.ensure(found.stream().anyMatch(id -> key.equals(id.text())),
+            () -> "Locate by the mark does not find the key: " + Operations.idsLine(found));
+    }
+
+    private static InventoryKey in(Inventory inventory, String id) throws Fail {
+        for (InventoryKey key : inventory.keys()) {
+            if (id.equals(key.uniqueIdentifier())) {
+                return key;
+            }
+        }
+        throw Fail.wrong(id + " is not in the inventory");
+    }
+
+    private static void inventory(Session s) throws Fail {
+        String old = Operations.createAes(s, 128, null, null);
+        underPolicy((session, guard) -> {
+            String made = make(s, guard, "dek", s.name()).uniqueIdentifier();
+            Inventory inventory = step(s, "the inventory", guard::inventory);
+            Session.ensure(inventory.complete(), "the inventory is not complete");
+            InventoryKey key = in(inventory, made);
+            InventoryKey unmarked = in(inventory, old);
+            Session.ensure(key.madeUnder() == InventoryKey.MadeUnder.IN_FORCE
+                    && key.today().answer() == RulesToday.Answer.ALLOWED,
+                "the new key: " + key.madeUnder() + ", " + key.today());
+            Session.ensure(unmarked.madeUnder() == InventoryKey.MadeUnder.UNMARKED
+                    && unmarked.today().answer() == RulesToday.Answer.REFUSED
+                    && "length".equals(unmarked.today().rule()),
+                "the AES-128 key: " + unmarked.madeUnder() + ", " + unmarked.today());
+        }).run(s);
+    }
+
+    private static void marks(Session s) {
+        s.check(AREA, "Policy: the mark of the policies in a key", "Application Specific Information",
+            "Create (as the recipe says, marked); Get Attributes (Application Specific Information); "
+                + "Locate (by it)",
+            underPolicy(Policies::mark));
+        s.check(AREA, "Policy: the inventory",
+            "a key made under the policy, and one the policy would refuse today",
+            "Create (as the recipe says); Create (AES-128, without the policy); Locate and Get Attributes of "
+                + "every key",
+            Policies::inventory);
+    }
+
+    // ---- A new version
+
+    private static void fromFolder(Session s) throws Fail {
+        try {
+            Path folder = Files.createTempDirectory("kmipkit-interop-");
+            Path file = folder.resolve("interop.yaml");
+            try {
+                Files.writeString(file, policyText(128));
+                follow(s, folder, file);
+            } finally {
+                Files.deleteIfExists(file);
+                Files.delete(folder);
+            }
+        } catch (IOException e) {
+            throw Fail.wrong("the folder of policies: " + e);
+        }
+    }
+
+    private static void follow(Session s, Path folder, Path file) throws Fail, IOException {
+        // Without a time to read again, it is read when the check says.
+        try (Store store = Store.of(Source.folder(folder)); Guard guard = store.guard(Mode.ENFORCE)) {
+            guarded(s, guard, (session, g) ->
+                expectLength(s, make(s, g, "dek", s.name()).uniqueIdentifier(), 128));
+            Files.writeString(file, policyText(256));
+            List<Change> changes = store.refresh();
+            Session.ensure(changes.stream().anyMatch(change -> change.kind() == Change.Kind.APPLIED),
+                () -> "the new version was not applied: " + changes);
+            guarded(s, guard, (session, g) ->
+                expectLength(s, make(s, g, "dek", s.name()).uniqueIdentifier(), 256));
+        } catch (AgilityException e) {
+            throw Fail.wrong("the store: " + e.getMessage());
+        }
+    }
+
+    private static void newVersions(Session s) {
+        s.check(AREA, "Policy: a new version while the program runs", "from a folder",
+            "Create (as the recipe says: AES-128); the policy changes; Create (as the recipe says: AES-256); "
+                + "Get Attributes (Cryptographic Length)",
+            Policies::fromFolder);
+    }
+
+    // ---- Rotation and migration
+
+    private static void rotated(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        String old = makeActive(s, guard, "dek", name).uniqueIdentifier();
+        Encrypted before = encrypt(s, old);
+        Rotated rotated = step(s, "Re-key by policy", c -> guard.rotate(c, "dek", name));
+        String key = replaced(s, guard, name, rotated);
+        expectDecrypts(s, before);
+        expectDecrypts(s, encrypt(s, key));
+    }
+
+    private static void pairRotated(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        makeActive(s, guard, "signing", name);
+        Rotated rotated = step(s, "Re-key Key Pair by policy", c -> guard.rotate(c, "signing", name));
+        replaced(s, guard, name, rotated);
+    }
+
+    private static void notDue(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        makeActive(s, guard, "dek", name);
+        Rotated due = step(s, "Re-key if due", c -> guard.rotateIfDue(c, "dek", name));
+        if (due != null) {
+            track(s, due.created());
+            throw Fail.wrong("a key just made was rotated");
+        }
+    }
+
+    private static void rotation(Session s) {
+        s.check(AREA, "Policy: a key rotated by its name", "AES-256, with what the old key encrypted",
+            "Create (as the recipe says); Activate; Encrypt; Re-key; the key by its name; Decrypt with the old "
+                + "key; Encrypt and Decrypt with the new one",
+            underPolicy(Policies::rotated));
+        s.check(AREA, "Policy: a key pair rotated by its name", "RSA-2048",
+            "Create Key Pair (as the recipe says); Activate both; Re-key Key Pair; the key by its name",
+            underPolicy(Policies::pairRotated));
+        s.check(AREA, "Policy: a key that is not due is not rotated", "just made, with rotate_every 90 days",
+            "Create (as the recipe says); Activate; Get Attributes (its dates)",
+            underPolicy(Policies::notDue));
+    }
+
+    private static void migrated(Session s, Guard guard) throws Fail {
+        String name = s.name();
+        String old = makeActive(s, guard, "dek", name).uniqueIdentifier();
+        Encrypted before = encrypt(s, old);
+        try (Policy policy = Policy.fromYaml(policyText(256))) {
+            guard.setPolicy(policy);
+        }
+        Rotated migrated = step(s, "the migration", c -> guard.migrate(c, "dek", name));
+        Session.ensure(migrated != null, "the AES-128 key was not migrated");
+        String key = replaced(s, guard, name, migrated);
+        expectLength(s, key, 256);
+        expectDecrypts(s, before);
+        Rotated again = step(s, "the migration, again", c -> guard.migrate(c, "dek", name));
+        if (again != null) {
+            track(s, again.created());
+            throw Fail.wrong("it was migrated twice");
+        }
+    }
+
+    private static void migration(Session s) {
+        s.check(AREA, "Policy: a key migrated to what the recipe says now",
+            "AES-128 to AES-256, with what the old key encrypted",
+            "Create (as the recipe says: AES-128); Activate; Encrypt; the policy changes; Create (AES-256); "
+                + "the links, the Name and Activate; the key by its name; Decrypt with the old key",
+            underPolicy(128, Mode.ENFORCE, Policies::migrated));
+    }
+
+    // ---- Encrypting again
+
+    private static void encryptedAgain(Session s, Guard guard, boolean throughTheClient) throws Fail {
+        String name = s.name();
+        String old = makeActive(s, guard, "dek", name).uniqueIdentifier();
+        Encrypted before = encrypt(s, old);
+        Created key = step(s, "Re-key by policy", c -> guard.rotate(c, "dek", name)).created();
+        track(s, key);
+        ReencryptOptions options = new ReencryptOptions().throughTheClient(throughTheClient)
+            .cryptographicParameters(Operations.gcm());
+        Encrypted moved = step(s, "encrypting again", c -> guard.reencrypt(c, "dek", name, before, options));
+        Session.ensure(moved != null, "the data was taken for encrypted already");
+        Session.ensure(moved.uniqueIdentifier().equals(key.uniqueIdentifier()),
+            "it is under " + moved.uniqueIdentifier() + ", not " + key.uniqueIdentifier());
+        expectDecrypts(s, moved);
+    }
+
+    private static void encryptingAgain(Session s) {
+        String sent = "Create (as the recipe says); Activate; Encrypt; Re-key; Decrypt with the old key and "
+            + "Encrypt with the new one; Decrypt";
+        s.check(AREA, "Policy: data encrypted again inside the server",
+            "in one batch, without giving the plaintext", sent,
+            underPolicy((session, guard) -> encryptedAgain(session, guard, false)));
+        s.check(AREA, "Policy: data encrypted again through the program",
+            "the plaintext comes and goes back", sent,
+            underPolicy((session, guard) -> encryptedAgain(session, guard, true)));
+    }
+
+    // ---- Two signatures
+
+    private static void twoSignatures(Session s, Guard guard) throws Fail {
+        Item parameters = Kit.padded(CryptographicAlgorithm.RSA, PaddingMethod.PSS, HashingAlgorithm.SHA_256);
+        List<SignWith> keys = List.of(new SignWith("signing", s.name(), parameters),
+            new SignWith("signing-long", s.name(), parameters));
+        for (SignWith key : keys) {
+            makeActive(s, guard, key.recipe(), key.name());
+        }
+        List<KeySignature> signed = step(s, "two signatures", c -> guard.signDual(c, keys, PLAINTEXT));
+        step(s, "verifying the two", c -> guard.verifyDual(c, PLAINTEXT, signed));
+
+        KeySignature first = signed.get(0);
+        byte[] wrong = first.signature().clone();
+        wrong[0] ^= 1;
+        List<KeySignature> altered =
+            List.of(new KeySignature(first.publicKey(), wrong, first.cryptographicParameters()), signed.get(1));
+        boolean taken = step(s, "verifying one altered", c -> {
+            try {
+                guard.verifyDual(c, PLAINTEXT, altered);
+                return true;
+            } catch (AgilityException e) {
+                if (e.status() != AgilityException.NOT_VERIFIED) {
+                    throw e;
+                }
+                return false;
+            }
+        });
+        Session.ensure(!taken, "an altered signature was taken for valid");
+        List<SignatureCheck> checks = step(s, "verifying one altered, if one is enough",
+            c -> guard.verifyDual(c, PLAINTEXT, altered, new VerifyOptions().oneIsEnough(true)));
+        Session.ensure(checks.get(0).state() != SignatureCheck.State.VALID
+            && checks.get(1).state() == SignatureCheck.State.VALID, () -> "the checks are " + checks);
+    }
+
+    private static void signatures(Session s) {
+        s.check(AREA, "Policy: two signatures of a document", "RSA-2048 and RSA-3072, PSS with SHA-256",
+            "Create Key Pair (as two recipes say); Activate; Sign with both; Signature Verify of both; the same "
+                + "with one altered",
+            underPolicy(Policies::twoSignatures));
+    }
+}

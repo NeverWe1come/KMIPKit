@@ -251,7 +251,7 @@ reported, and the reason is written down:
 |---|---|---|
 | `githubactions:S7631`, untrusted code from a fork | `.github/workflows/release.yml`, its checkouts | The workflow runs on `workflow_run` only after a push to `main`, `release/` or `hotfix/` of this repository: the `if` of `plan` checks it, and every other job needs `plan`. A pull request, from a fork or not, starts nothing. The comment at the trigger says so; it cannot go on the checkout lines, whose comment Dependabot rewrites. |
 | `text:S8565`, no lock file | `bindings/python/pyproject.toml` | The package has no dependency (`dependencies = []`). What builds and tests it is locked, with SHA-256, in `requirements-build.txt` and `requirements-dev.txt`, which the rule does not count. |
-| `text:S8566`, no `go.sum` | `verifications/go/go.mod` | Its one requirement is the binding, replaced by a directory of this repository. Go keeps no checksum for a directory, so `go.sum` would be empty. |
+| `text:S8566`, no `go.sum` | `verifications/go/go.mod` | Its requirements are the binding and its package of crypto-agility, replaced by directories of this repository. Go keeps no checksum for a directory, so `go.sum` would be empty. |
 
 What is not checked: CodeQL analyses Rust and the workflows, and
 SonarCloud analyses Rust, Python, Go and the workflows. Neither analyses

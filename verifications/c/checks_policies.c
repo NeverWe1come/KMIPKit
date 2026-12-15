@@ -1,0 +1,1044 @@
+/*
+ * The package of crypto-agility, kmipkit_agility.h, against the server: the
+ * keys its recipes make, the requests its rules refuse, fill in or report,
+ * and what it does over time (rotation, migration, encrypting again, two
+ * signatures). checks_agility.c measures what the server does by itself;
+ * here the library does the work, and a check that does not pass says what a
+ * program with policies cannot do on this server.
+ *
+ * The central server is not here: it needs a certificate of a server, which
+ * a verification is not given (verifications/cosmian/agility-examples.sh
+ * runs it).
+ *
+ * The counterpart of verifications/rust/src/checks/policies.rs: the same
+ * checks, in the same order, with the same rows, variants and texts.
+ */
+
+/* mkdtemp */
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "checks.h"
+#include "kmipkit_agility.h"
+
+#define AREA AREA_AGILITY
+
+/* The plaintext the checks encrypt and sign. */
+static const char PLAINTEXT[] = "kmipkit crypto-agility";
+
+#define CONTACT "kmipkit-interop@example.com"
+
+/* The policy of the checks, with the length of its data keys. Its rules are
+ * of Create only, so that what a check cleans up is never refused. Kept. */
+static const char *policy_text(session *s, int length)
+{
+    return keep_format(
+        s,
+        "format: 1\n"
+        "name: interop\n"
+        "recipes:\n"
+        "  dek:\n"
+        "    object_type: Symmetric Key\n"
+        "    rotate_every: 90 days\n"
+        "    attributes:\n"
+        "      Cryptographic Algorithm: AES\n"
+        "      Cryptographic Length: %d\n"
+        "      Cryptographic Usage Mask: [Encrypt, Decrypt]\n"
+        "  signing:\n"
+        "    object_type: Key Pair\n"
+        "    attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 2048}\n"
+        "    private_key_attributes: {Cryptographic Usage Mask: [Sign]}\n"
+        "    public_key_attributes: {Cryptographic Usage Mask: [Verify]}\n"
+        "  signing-long:\n"
+        "    object_type: Key Pair\n"
+        "    attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}\n"
+        "    private_key_attributes: {Cryptographic Usage Mask: [Sign]}\n"
+        "    public_key_attributes: {Cryptographic Usage Mask: [Verify]}\n"
+        "rules:\n"
+        "  - rule: length\n"
+        "    operations: [Create]\n"
+        "    object_types: [Symmetric Key]\n"
+        "    field: Cryptographic Length\n"
+        "    allow: {at_least: %d}\n"
+        "  - rule: contact\n"
+        "    operations: [Create]\n"
+        "    field: Contact Information\n"
+        "    fill: " CONTACT "\n",
+        length, length);
+}
+
+/* ---- What the package gives ------------------------------------------------- */
+
+static void release_policy(void *policy)
+{
+    kmip_agility_policy_free(policy);
+}
+
+static void release_guard(void *guard)
+{
+    kmip_agility_guard_free(guard);
+}
+
+static void release_step(void *step)
+{
+    kmip_agility_step_free(step);
+    free(step);
+}
+
+static void release_created(void *created)
+{
+    kmip_agility_created_free(created);
+    free(created);
+}
+
+static void release_string(void *string)
+{
+    kmip_agility_string_free(string);
+}
+
+/* An empty result of a task; kept. */
+static kmip_agility_step *new_step(session *s)
+{
+    static const kmip_agility_step empty = KMIP_AGILITY_STEP_INIT;
+    kmip_agility_step *step = calloc(1, sizeof *step);
+    if (step == NULL) {
+        abort();
+    }
+    *step = empty;
+    keep_other(s, step, release_step);
+    return step;
+}
+
+/* What a step of the package gave. What it says by itself (`said`, which is
+ * freed), and is no failure of a request (s->error), is a wrong result. */
+static bool settle(session *s, const char *step, kmip_status status, kmip_agility_error *said)
+{
+    if (said == NULL) {
+        return session_settle(s, step, status, NULL);
+    }
+    fail_wrong(s, "%s: %s", step, kmip_agility_error_message(said));
+    kmip_agility_error_free(said);
+    return false;
+}
+
+static bool read_policy(session *s, int length, kmip_agility_policy **policy)
+{
+    kmip_agility_error *said = NULL;
+    const kmip_status status =
+        kmip_agility_policy_from_yaml(policy_text(s, length), policy, &said);
+    if (!settle(s, "the policy cannot be read", status, said)) {
+        return false;
+    }
+    keep_other(s, *policy, release_policy);
+    return true;
+}
+
+/* ---- Under a guard ------------------------------------------------------------ */
+
+typedef bool guarded_body(session *s, kmip_agility_guard *guard, const void *argument);
+
+/* Runs `body` with every request of the connection under `guard`. The
+ * connection is dropped afterwards, so that no other check has the guard,
+ * and the guard may be freed. */
+static bool guarded(session *s, kmip_agility_guard *guard, guarded_body *body,
+                    const void *argument)
+{
+    const bool passed =
+        session_client(s) != NULL &&
+        session_settle(s, "the request hook",
+                       kmip_client_set_request_hook(s->client, kmip_agility_hook, guard,
+                                                    &s->error),
+                       NULL) &&
+        body(s, guard, argument);
+    session_reconnect(s);
+    return passed;
+}
+
+/* A check that runs under a guard of its own with the policy. */
+typedef struct policy_check {
+    guarded_body *body;
+    int length; /* of the data keys of the policy */
+    uint32_t mode;
+    const void *argument;
+} policy_check;
+
+static bool under_policy(session *s, const void *argument)
+{
+    const policy_check *of = argument;
+    kmip_agility_policy *policy = NULL;
+    if (!read_policy(s, of->length, &policy)) {
+        return false;
+    }
+    kmip_agility_guard *guard = NULL;
+    kmip_agility_error *said = NULL;
+    if (!settle(s, "the guard", kmip_agility_guard_new(policy, of->mode, &guard, &said), said)) {
+        return false;
+    }
+    keep_other(s, guard, release_guard);
+    return guarded(s, guard, of->body, of->argument);
+}
+
+/* A key made by a recipe. */
+static bool make(session *s, const kmip_agility_guard *guard, const char *recipe,
+                 const char *name, const kmip_agility_created **made)
+{
+    kmip_agility_created *created = calloc(1, sizeof *created);
+    if (created == NULL) {
+        abort();
+    }
+    keep_other(s, created, release_created);
+    kmip_agility_error *said = NULL;
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    const kmip_status status =
+        kmip_agility_create_key(s->client, guard, recipe, name, created, &said, &s->error);
+    if (!settle(s, "Create by recipe", status, said)) {
+        return false;
+    }
+    track(s, created->unique_identifier);
+    if (created->public_key != NULL) {
+        track(s, created->public_key);
+    }
+    *made = created;
+    return true;
+}
+
+/* The same, Active. */
+static bool make_active(session *s, const kmip_agility_guard *guard, const char *recipe,
+                        const char *name, const kmip_agility_created **made)
+{
+    return make(s, guard, recipe, name, made) && kit_activate(s, (*made)->unique_identifier) &&
+           ((*made)->public_key == NULL || kit_activate(s, (*made)->public_key));
+}
+
+static bool expect_name(session *s, const kmip_agility_guard *guard, const char *name,
+                        const char *key)
+{
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    char *found = NULL;
+    const kmip_status status =
+        kmip_agility_key(s->client, guard, name, &found, &said, &s->error);
+    if (!settle(s, "the key by its name", status, said)) {
+        return false;
+    }
+    keep_other(s, found, release_string);
+    return ensure(s, strcmp(found, key) == 0, "%s leads to %s, not %s", name, found, key);
+}
+
+/* The new key of a rotation, for the clean-up. */
+static void track_new(session *s, const kmip_agility_step *done)
+{
+    if (done->unique_identifier != NULL) {
+        track(s, done->unique_identifier);
+    }
+    if (done->public_key != NULL) {
+        track(s, done->public_key);
+    }
+}
+
+/* What a rotation or a migration made, with nothing left to look at. */
+static bool replaced(session *s, const kmip_agility_guard *guard, const char *name,
+                     const kmip_agility_step *done)
+{
+    track_new(s, done);
+    return ensure(s, done->problems == 0, "the new key was made, with problems: %s",
+                  done->json) &&
+           expect_name(s, guard, name, done->unique_identifier);
+}
+
+static bool rotate(session *s, const kmip_agility_guard *guard, const char *step,
+                   const char *recipe, const char *name, const kmip_agility_step **rotated)
+{
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    kmip_agility_step *done = new_step(s);
+    *rotated = done;
+    const kmip_status status =
+        kmip_agility_rotate(s->client, guard, recipe, name, NULL, done, &said, &s->error);
+    return settle(s, step, status, said);
+}
+
+static bool expect_length(session *s, const char *id, int length)
+{
+    const kmip_item *read = NULL;
+    int32_t found = 0;
+    return kit_attribute(s, id, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, &read) &&
+           ensure(s, kmip_item_get_integer(read, &found) && found == length,
+                  "the key has %s, not %d", item_line(s, read), length);
+}
+
+/* ---- Data ------------------------------------------------------------------------ */
+
+static kmip_data data_of(kmip_bytes bytes)
+{
+    const kmip_data data = {bytes.data, bytes.len, KMIP_DATA_BYTES, 0};
+    return data;
+}
+
+/* An item in TTLV, as the package takes Cryptographic Parameters; kept. */
+static bool in_ttlv(session *s, const kmip_item *item, kmip_bytes *encoded)
+{
+    kmip_buffer buffer = KMIP_BUFFER_INIT;
+    if (!session_settle(s, "Cryptographic Parameters",
+                        kmip_item_encode(item, KMIP_ENCODING_TTLV, &buffer, &s->error), NULL)) {
+        return false;
+    }
+    *encoded = keep_buffer(s, buffer);
+    return true;
+}
+
+static bool encrypt(session *s, const char *id, kmip_agility_encrypted *encrypted)
+{
+    const kmip_item *parameters = gcm(s);
+    kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = parameters;
+    request.data = data_of(text_bytes(PLAINTEXT));
+    kmip_encrypt_response answer = KMIP_ENCRYPT_RESPONSE_INIT;
+    if (!GO(s, "Encrypt", kmip_encrypt, &request, &answer) ||
+        !ensure(s, answer.data.data != NULL, "Encrypt returned no data")) {
+        return false;
+    }
+    encrypted->unique_identifier = id;
+    encrypted->data = answer.data;
+    encrypted->iv_counter_nonce = answer.iv_counter_nonce;
+    encrypted->authenticated_encryption_tag = answer.authenticated_encryption_tag;
+    return in_ttlv(s, parameters, &encrypted->cryptographic_parameters);
+}
+
+static bool expect_decrypts(session *s, const kmip_agility_encrypted *encrypted)
+{
+    kmip_decrypt_request request = KMIP_DECRYPT_REQUEST_INIT;
+    request.unique_identifier.text = encrypted->unique_identifier;
+    request.cryptographic_parameters = gcm(s);
+    request.data = data_of(encrypted->data);
+    request.iv_counter_nonce = encrypted->iv_counter_nonce;
+    request.authenticated_encryption_tag = encrypted->authenticated_encryption_tag;
+    kmip_decrypt_response answer = KMIP_DECRYPT_RESPONSE_INIT;
+    return GO(s, "Decrypt", kmip_decrypt, &request, &answer) &&
+           ensure(s, bytes_equal(answer.data, text_bytes(PLAINTEXT)),
+                  "Decrypt gave something else than what was encrypted");
+}
+
+/* ---- The answers in JSON ----------------------------------------------------- */
+
+/* Where the value (or the name) that starts at `at` ends: at the comma, the
+ * colon or the bracket after it. */
+static const char *json_end(const char *at)
+{
+    int depth = 0;
+    while (*at != '\0' && (depth > 0 || strchr(",:]}", *at) == NULL)) {
+        if (*at == '"') {
+            for (at++; *at != '"' && *at != '\0'; at++) {
+                if (*at == '\\' && at[1] != '\0') {
+                    at++;
+                }
+            }
+            if (*at == '\0') {
+                break;
+            }
+        } else if (*at == '{' || *at == '[') {
+            depth++;
+        } else if (*at == '}' || *at == ']') {
+            depth--;
+        }
+        at++;
+    }
+    return at;
+}
+
+static const char *json_start(const char *at)
+{
+    return at + strspn(at, " \t\r\n");
+}
+
+/* The value of the member `name` of the object at `object`, or "" if it has
+ * none. */
+static const char *json_member(const char *object, const char *name)
+{
+    const size_t length = strlen(name);
+    const char *at = object;
+    while (*at == '{' || *at == ',') {
+        at = json_start(at + 1);
+        const char *value = json_end(at);
+        if (*value != ':') {
+            break;
+        }
+        const bool found = *at == '"' && strncmp(at + 1, name, length) == 0 && at[length + 1] == '"';
+        value = json_start(value + 1);
+        if (found) {
+            return value;
+        }
+        at = json_end(value);
+    }
+    return "";
+}
+
+/* The first object of an array, or the one after `object`; NULL: no more. */
+static const char *json_first(const char *array)
+{
+    const char *at = *array == '[' ? json_start(array + 1) : "";
+    return *at == '{' ? at : NULL;
+}
+
+static const char *json_next(const char *object)
+{
+    const char *at = json_end(object);
+    return *at == ',' ? json_start(at + 1) : NULL;
+}
+
+/* The value as JSON writes it, a text without its quotes; kept. No text
+ * these checks compare has anything JSON escapes. */
+static const char *json_text(session *s, const char *value)
+{
+    const char *end = json_end(value);
+    if (*value == '"') {
+        value++;
+        while (end > value && *--end != '"') {
+        }
+    }
+    return keep_format(s, "%.*s", (int)(end - value), value);
+}
+
+/* ---- Recipes --------------------------------------------------------------------- */
+
+static bool is_id(kmip_id id, const char *expected)
+{
+    return id.text != NULL && strcmp(id.text, expected) == 0;
+}
+
+static bool locate_by_name(session *s, const char *name, kmip_locate_response *found)
+{
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_name(attributes, name, 0);
+    return locate(s, attributes, NULL, NULL, found);
+}
+
+static bool key_by_recipe(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    static const uint32_t TAGS[] = {KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_TAG_CRYPTOGRAPHIC_LENGTH};
+    const char *name = new_name(s);
+    const kmip_agility_created *key = NULL;
+    item_array read = {0};
+    if (!make(s, guard, "dek", name, &key) ||
+        !kit_attributes(s, key->unique_identifier, TAGS, 2, &read)) {
+        return false;
+    }
+    const kmip_item *expected[] = {
+        keep_item(s, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                           KMIP_CRYPTOGRAPHIC_ALGORITHM_AES)),
+        keep_item(s, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256)),
+    };
+    for (size_t i = 0; i < 2; i++) {
+        if (!ensure(s, items_contain(read, expected[i]), "the key does not have %s",
+                    item_line(s, expected[i]))) {
+            return false;
+        }
+    }
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
+    return locate_by_name(s, name, &found) &&
+           ensure(s,
+                  found.unique_identifiers.count == 1 &&
+                      is_id(found.unique_identifiers.items[0], key->unique_identifier),
+                  "Locate by its Name does not give the key alone");
+}
+
+static bool pair_by_recipe(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const kmip_agility_created *made = NULL;
+    return make_active(s, guard, "signing", name, &made) &&
+           ensure(s, made->public_key != NULL, "no public key was given") &&
+           expect_name(s, guard, name, made->unique_identifier) &&
+           expect_name(s, guard, keep_format(s, "%s" KMIP_AGILITY_PUBLIC_SUFFIX, name),
+                       made->public_key);
+}
+
+static bool whether_it_can(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    /* The package reaches the server on a connection of its own, over TTLV
+     * on TLS whatever the transport of the check, with PEM files. It has no
+     * server name apart: the host is the name in the certificate. */
+    kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
+    connection.host = option("server-name") != NULL ? option("server-name") : option("host");
+    connection.port = port_option("tls-port", 5696);
+    connection.ca_file = option("ca");
+    connection.certificate_file = option("cert");
+    connection.key_file = option("key");
+    connection.version = session_version(s);
+    if (!ensure(s, connection.certificate_file != NULL && connection.key_file != NULL,
+                "the check of the package needs --cert and --key")) {
+        return false;
+    }
+    kmip_agility_policy *policy = NULL;
+    if (!read_policy(s, 256, &policy)) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    char *report = NULL;
+    const kmip_status status = kmip_agility_policy_check(policy, &connection, &report, &said);
+    if (!settle(s, "Query", status, said)) {
+        return false;
+    }
+    keep_other(s, report, release_string);
+    const char *recipe = json_first(json_member(report, "recipes"));
+    if (!ensure(s, recipe != NULL, "the check says nothing of any recipe: %s", report)) {
+        return false;
+    }
+    for (; recipe != NULL; recipe = json_next(recipe)) {
+        const char *name = json_text(s, json_member(recipe, "recipe"));
+        const char *can = json_text(s, json_member(recipe, "can"));
+        note(s, "%s: %s (%s)", name, can, json_text(s, json_member(recipe, "why")));
+        const kmip_agility_created *key = NULL;
+        const bool made = make(s, guard, name, new_name(s), &key);
+        forgive(s);
+        const bool right = strcmp(can, "yes") == 0 ? made : strcmp(can, "no") != 0 || !made;
+        if (!ensure(s, right, "the check says %s of %s, and the server %s it", can, name,
+                    made ? "made" : "did not make")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* ---- Rules ------------------------------------------------------------------------ */
+
+static bool refused_before_sent(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)guard;
+    (void)argument;
+    const char *name = new_name(s);
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 128);
+    kmip_attributes_add_name(attributes, name, 0);
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_create_response made = KMIP_CREATE_RESPONSE_INIT;
+    const kmip_status status = kmip_create(s->client, &request, &made, &s->error);
+    if (status != KMIP_STATUS_REFUSED) {
+        if (session_settle(s, "Create", status, &made)) {
+            track(s, made.unique_identifier.text);
+            fail_wrong(s, "the AES-128 key was made");
+        }
+        return false;
+    }
+    const char *reason = keep_text(s, kmip_error_message(s->error));
+    kmip_error_free(s->error);
+    s->error = NULL;
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
+    return ensure(s, strstr(reason, "length") != NULL, "the refusal does not name the rule: %s",
+                  reason) &&
+           locate_by_name(s, name, &found) &&
+           ensure(s, found.unique_identifiers.count == 0, "the server has the refused key");
+}
+
+/* The Contact Information of a new AES-256 key. */
+static bool contact(session *s, const kmip_item **read)
+{
+    const char *key = NULL;
+    return kit_create_aes(s, 256, CIPHER_USAGE, &key) &&
+           kit_attribute(s, key, KMIP_TAG_CONTACT_INFORMATION, read);
+}
+
+static bool filled_in(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)guard;
+    (void)argument;
+    const kmip_item *read = NULL;
+    if (!contact(s, &read)) {
+        return false;
+    }
+    const char *found = item_text(s, read);
+    return ensure(s, found != NULL && strcmp(found, CONTACT) == 0, "the key has %s",
+                  item_line(s, read));
+}
+
+static void on_finding(void *user, const kmip_agility_finding *finding)
+{
+    if (finding->kind == KMIP_AGILITY_FINDING_FILLED && !finding->enforced) {
+        *(bool *)user = true;
+    }
+}
+
+static bool warned(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    /* Kept: the guard is freed after this returns. */
+    bool *reported = keep_new(s, sizeof *reported);
+    kmip_agility_error *said = NULL;
+    const kmip_item *read = NULL;
+    const bool listening = settle(
+        s, "the listener", kmip_agility_guard_on_finding(guard, on_finding, reported, &said), said);
+    const bool read_it = listening && contact(s, &read);
+    kmip_agility_guard_on_finding(guard, NULL, NULL, NULL);
+    return read_it && ensure(s, read == NULL, "the key has %s", item_line(s, read)) &&
+           ensure(s, *reported, "the rule was not reported");
+}
+
+/* ---- What the keys say --------------------------------------------------------- */
+
+static bool mark(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    static const uint32_t TAG = KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION;
+    const kmip_agility_created *key = NULL;
+    item_array read = {0};
+    if (!make(s, guard, "dek", new_name(s), &key) ||
+        !kit_attributes(s, key->unique_identifier, &TAG, 1, &read)) {
+        return false;
+    }
+    const char *written = NULL;
+    for (size_t i = 0; i < read.count && written == NULL; i++) {
+        const char *space = child_text(s, read.items[i], KMIP_TAG_APPLICATION_NAMESPACE);
+        if (space != NULL && strcmp(space, KMIP_AGILITY_TAG_NAMESPACE) == 0) {
+            written = child_text(s, read.items[i], KMIP_TAG_APPLICATION_DATA);
+        }
+    }
+    if (!ensure(s, written != NULL, "the key has no mark") ||
+        !ensure(s, strstr(written, "\"recipe\":\"dek\"") != NULL,
+                "the mark does not name the recipe: %s", written)) {
+        return false;
+    }
+    kmip_item *information = kmip_item_structure(TAG);
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_NAMESPACE,
+                                              KMIP_AGILITY_TAG_NAMESPACE));
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_DATA, written));
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_item(attributes, information);
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
+    if (!locate(s, attributes, NULL, NULL, &found)) {
+        return false;
+    }
+    for (size_t i = 0; i < found.unique_identifiers.count; i++) {
+        if (is_id(found.unique_identifiers.items[i], key->unique_identifier)) {
+            return true;
+        }
+    }
+    return fail_wrong(s, "Locate by the mark does not find the key");
+}
+
+/* A key of the inventory, or NULL with the failure recorded. */
+static const char *of_inventory(session *s, const char *inventory, const char *id)
+{
+    for (const char *key = json_first(json_member(inventory, "keys")); key != NULL;
+         key = json_next(key)) {
+        if (strcmp(json_text(s, json_member(key, "unique_identifier")), id) == 0) {
+            return key;
+        }
+    }
+    fail_wrong(s, "%s is not in the inventory", id);
+    return NULL;
+}
+
+/* `argument`: the identifier of a key made without the policy. */
+static bool with_inventory(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    const kmip_agility_created *made = NULL;
+    if (!make(s, guard, "dek", new_name(s), &made) || session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    char *inventory = NULL;
+    const kmip_status status =
+        kmip_agility_inventory(s->client, guard, 0, &inventory, &said, &s->error);
+    if (!settle(s, "the inventory", status, said)) {
+        return false;
+    }
+    keep_other(s, inventory, release_string);
+    if (!ensure(s, strcmp(json_text(s, json_member(inventory, "complete")), "true") == 0,
+                "the inventory is not complete")) {
+        return false;
+    }
+    const char *key = of_inventory(s, inventory, made->unique_identifier);
+    const char *old = key != NULL ? of_inventory(s, inventory, argument) : NULL;
+    if (old == NULL) {
+        return false;
+    }
+    const char *today = json_member(key, "today");
+    const char *under = json_text(s, json_member(key, "made_under"));
+    if (!ensure(s,
+                strcmp(under, "in force") == 0 &&
+                    strcmp(json_text(s, json_member(today, "rules")), "allowed") == 0,
+                "the new key: %s, %s", under, json_text(s, today))) {
+        return false;
+    }
+    today = json_member(old, "today");
+    under = json_text(s, json_member(old, "made_under"));
+    return ensure(s,
+                  strcmp(under, "unmarked") == 0 &&
+                      strcmp(json_text(s, json_member(today, "rules")), "refused") == 0 &&
+                      strcmp(json_text(s, json_member(today, "rule")), "length") == 0,
+                  "the AES-128 key: %s, %s", under, json_text(s, today));
+}
+
+static bool inventory(session *s, const void *argument)
+{
+    (void)argument;
+    const char *old = NULL;
+    if (!create_aes(s, 128, NULL, NULL, &old)) {
+        return false;
+    }
+    const policy_check of = {with_inventory, 256, KMIP_AGILITY_MODE_ENFORCE, old};
+    return under_policy(s, &of);
+}
+
+/* ---- A new version --------------------------------------------------------------- */
+
+typedef struct followed {
+    const kmip_agility_store *store;
+    const char *file;
+} followed;
+
+static bool write_policy(session *s, const char *path, int length)
+{
+    FILE *file = fopen(path, "w");
+    bool written = file != NULL && fputs(policy_text(s, length), file) >= 0;
+    if (file != NULL) {
+        written = fclose(file) == 0 && written;
+    }
+    return ensure(s, written, "the folder of policies: %s cannot be written", path);
+}
+
+static bool refresh(session *s, const kmip_agility_store *store)
+{
+    kmip_agility_error *said = NULL;
+    kmip_agility_changes *changes = NULL;
+    if (!settle(s, "the store", kmip_agility_store_refresh(store, &changes, &said), said)) {
+        return false;
+    }
+    bool applied = false;
+    for (size_t i = 0; i < kmip_agility_changes_count(changes); i++) {
+        applied = applied || kmip_agility_changes_at(changes, i)->kind == KMIP_AGILITY_CHANGE_APPLIED;
+    }
+    kmip_agility_changes_free(changes);
+    return ensure(s, applied, "the new version was not applied");
+}
+
+static bool follows(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    const followed *of = argument;
+    const kmip_agility_created *first = NULL, *second = NULL;
+    return make(s, guard, "dek", new_name(s), &first) &&
+           expect_length(s, first->unique_identifier, 128) && write_policy(s, of->file, 256) &&
+           refresh(s, of->store) && make(s, guard, "dek", new_name(s), &second) &&
+           expect_length(s, second->unique_identifier, 256);
+}
+
+static bool from_store(session *s, const char *folder, const char *file)
+{
+    kmip_agility_error *said = NULL;
+    kmip_agility_source *source = NULL;
+    kmip_agility_store *store = NULL;
+    kmip_agility_guard *guard = NULL;
+    /* Without every_ms it is read again when the check says. */
+    const bool passed =
+        write_policy(s, file, 128) &&
+        settle(s, "the store", kmip_agility_source_folder(folder, &source, &said), said) &&
+        settle(s, "the store", kmip_agility_store_new(source, NULL, &store, &said), said) &&
+        settle(s, "the store",
+               kmip_agility_store_guard(store, KMIP_AGILITY_MODE_ENFORCE, &guard, &said), said) &&
+        guarded(s, guard, follows, &(const followed){store, file});
+    kmip_agility_guard_free(guard);
+    kmip_agility_store_free(store);
+    return passed;
+}
+
+static bool from_folder(session *s, const void *argument)
+{
+    (void)argument;
+    const char *temporary = getenv("TMPDIR");
+    char *folder = keep_format(s, "%s/kmipkit-interop-XXXXXX",
+                               temporary != NULL && *temporary != '\0' ? temporary : "/tmp");
+    if (!ensure(s, mkdtemp(folder) != NULL, "the folder of policies: %s cannot be made", folder)) {
+        return false;
+    }
+    const char *file = keep_format(s, "%s/interop.yaml", folder);
+    const bool passed = from_store(s, folder, file);
+    unlink(file);
+    rmdir(folder);
+    return passed;
+}
+
+/* ---- Rotation, migration, encrypting again ------------------------------------- */
+
+static bool rotated(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const kmip_agility_created *old = NULL;
+    const kmip_agility_step *done = NULL;
+    kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
+    kmip_agility_encrypted after = KMIP_AGILITY_ENCRYPTED_INIT;
+    return make_active(s, guard, "dek", name, &old) &&
+           encrypt(s, old->unique_identifier, &before) &&
+           rotate(s, guard, "Re-key by policy", "dek", name, &done) &&
+           replaced(s, guard, name, done) && expect_decrypts(s, &before) &&
+           encrypt(s, done->unique_identifier, &after) && expect_decrypts(s, &after);
+}
+
+static bool pair_rotated(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const kmip_agility_created *old = NULL;
+    const kmip_agility_step *done = NULL;
+    return make_active(s, guard, "signing", name, &old) &&
+           rotate(s, guard, "Re-key Key Pair by policy", "signing", name, &done) &&
+           replaced(s, guard, name, done);
+}
+
+static bool not_due(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const kmip_agility_created *key = NULL;
+    if (!make_active(s, guard, "dek", name, &key) || session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    kmip_agility_step *due = new_step(s);
+    const kmip_status status =
+        kmip_agility_rotate_if_due(s->client, guard, "dek", name, NULL, due, &said, &s->error);
+    if (!settle(s, "Re-key if due", status, said)) {
+        return false;
+    }
+    track_new(s, due);
+    return ensure(s, due->unique_identifier == NULL, "a key just made was rotated");
+}
+
+static bool migrate(session *s, const kmip_agility_guard *guard, const char *step,
+                    const char *name, const kmip_agility_step **migrated)
+{
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    kmip_agility_step *done = new_step(s);
+    *migrated = done;
+    const kmip_status status =
+        kmip_agility_migrate(s->client, guard, "dek", name, done, &said, &s->error);
+    return settle(s, step, status, said);
+}
+
+static bool migrated(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const kmip_agility_created *old = NULL;
+    kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
+    kmip_agility_policy *policy = NULL;
+    if (!make_active(s, guard, "dek", name, &old) ||
+        !encrypt(s, old->unique_identifier, &before) || !read_policy(s, 256, &policy)) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    const kmip_agility_step *done = NULL, *again = NULL;
+    if (!settle(s, "the policy", kmip_agility_guard_set_policy(guard, policy, &said), said) ||
+        !migrate(s, guard, "the migration", name, &done) ||
+        !ensure(s, done->unique_identifier != NULL, "the AES-128 key was not migrated") ||
+        !replaced(s, guard, name, done) || !expect_length(s, done->unique_identifier, 256) ||
+        !expect_decrypts(s, &before) ||
+        !migrate(s, guard, "the migration, again", name, &again)) {
+        return false;
+    }
+    track_new(s, again);
+    return ensure(s, again->unique_identifier == NULL, "it was migrated twice");
+}
+
+/* `argument`: the options of the package (KMIP_AGILITY_OPTION_*). */
+static bool encrypted_again(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    const char *name = new_name(s);
+    const kmip_agility_created *old = NULL;
+    const kmip_agility_step *done = NULL;
+    kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
+    if (!make_active(s, guard, "dek", name, &old) ||
+        !encrypt(s, old->unique_identifier, &before) ||
+        !rotate(s, guard, "Re-key by policy", "dek", name, &done)) {
+        return false;
+    }
+    track_new(s, done);
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_agility_error *said = NULL;
+    kmip_agility_step *moved = new_step(s);
+    const kmip_status status =
+        kmip_agility_reencrypt(s->client, guard, "dek", name, &before, gcm(s),
+                               *(const uint32_t *)argument, moved, &said, &s->error);
+    return settle(s, "encrypting again", status, said) &&
+           ensure(s, moved->encrypted != NULL, "the data was taken for encrypted already") &&
+           ensure(s, strcmp(moved->encrypted->unique_identifier, done->unique_identifier) == 0,
+                  "it is under %s, not %s", moved->encrypted->unique_identifier,
+                  done->unique_identifier) &&
+           expect_decrypts(s, moved->encrypted);
+}
+
+/* ---- Two signatures --------------------------------------------------------------- */
+
+static bool two_signatures(session *s, kmip_agility_guard *guard, const void *argument)
+{
+    (void)argument;
+    kmip_agility_sign_with keys[2] = {KMIP_AGILITY_SIGN_WITH_INIT, KMIP_AGILITY_SIGN_WITH_INIT};
+    keys[0].recipe = "signing";
+    keys[1].recipe = "signing-long";
+    const kmip_item *parameters =
+        kit_padded(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, KMIP_PADDING_METHOD_PSS,
+                   KMIP_HASHING_ALGORITHM_SHA_256);
+    for (size_t i = 0; i < 2; i++) {
+        const kmip_agility_created *made = NULL;
+        keys[i].name = new_name(s);
+        if (!in_ttlv(s, parameters, &keys[i].cryptographic_parameters) ||
+            !make_active(s, guard, keys[i].recipe, keys[i].name, &made)) {
+            return false;
+        }
+    }
+    const kmip_bytes document = text_bytes(PLAINTEXT);
+    kmip_agility_error *said = NULL;
+    kmip_agility_step *signed_ = new_step(s);
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_status status = kmip_agility_sign_dual(s->client, guard, &keys[0], &keys[1], document,
+                                                signed_, &said, &s->error);
+    if (!settle(s, "two signatures", status, said)) {
+        return false;
+    }
+    const kmip_agility_signature *const one = signed_->signatures[0];
+    const kmip_agility_signature *const other = signed_->signatures[1];
+    said = NULL;
+    status = kmip_agility_verify_dual(s->client, guard, document, one, other, 0, new_step(s),
+                                      &said, &s->error);
+    if (!settle(s, "verifying the two", status, said)) {
+        return false;
+    }
+
+    kmip_agility_signature altered = *one;
+    uint8_t *wrong = keep_new(s, one->signature.len);
+    memcpy(wrong, one->signature.data, one->signature.len);
+    wrong[0] ^= 1;
+    altered.signature.data = wrong;
+    said = NULL;
+    status = kmip_agility_verify_dual(s->client, guard, document, &altered, other, 0, new_step(s),
+                                      &said, &s->error);
+    if (status != KMIP_AGILITY_STATUS_NOT_VERIFIED) {
+        return settle(s, "verifying one altered", status, said) &&
+               fail_wrong(s, "an altered signature was taken for valid");
+    }
+    kmip_agility_error_free(said);
+    said = NULL;
+    kmip_agility_step *checked = new_step(s);
+    status = kmip_agility_verify_dual(s->client, guard, document, &altered, other,
+                                      KMIP_AGILITY_OPTION_ONE_IS_ENOUGH, checked, &said,
+                                      &s->error);
+    return settle(s, "verifying one altered, if one is enough", status, said) &&
+           ensure(s,
+                  checked->checks[0] != KMIP_AGILITY_CHECK_VALID &&
+                      checked->checks[1] == KMIP_AGILITY_CHECK_VALID,
+                  "the checks are %u and %u", checked->checks[0], checked->checks[1]);
+}
+
+/* A check under the policy that asks for keys of 256 bits. */
+static void check_policy(session *s, const char *row, const char *variant, const char *sent,
+                         guarded_body *body, const void *argument)
+{
+    const policy_check of = {body, 256, KMIP_AGILITY_MODE_ENFORCE, argument};
+    check(s, AREA, row, variant, sent, under_policy, &of);
+}
+
+void checks_policies(session *s)
+{
+    static const policy_check WARNED = {warned, 256, KMIP_AGILITY_MODE_WARN, NULL};
+    static const policy_check MIGRATED = {migrated, 128, KMIP_AGILITY_MODE_ENFORCE, NULL};
+    static const uint32_t INSIDE = 0;
+    static const uint32_t THROUGH = KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT;
+
+    check_policy(s, "Policy: a key by recipe", "AES-256, named by the program",
+                 "Create (as the recipe says); Get Attributes (Cryptographic Algorithm, "
+                 "Cryptographic Length); Locate (Name)",
+                 key_by_recipe, NULL);
+    check_policy(s, "Policy: a key pair by recipe", "RSA-2048, each key with its Name",
+                 "Create Key Pair (as the recipe says); Activate both; the key by its name, of "
+                 "each",
+                 pair_by_recipe, NULL);
+    check_policy(s, "Policy: whether the server can make its keys",
+                 "what the check says, and what the server does",
+                 "Query; Create and Create Key Pair (as each recipe says)", whether_it_can, NULL);
+    check_policy(s, "Policy: what a rule refuses is not sent",
+                 "an AES-128 key, where the policy asks for 256 bits",
+                 "Create (AES-128, refused before it is sent); Locate (Name)",
+                 refused_before_sent, NULL);
+    check_policy(s, "Policy: a field a rule fills in", "Contact Information",
+                 "Create (AES-256, the rule adds the attribute); Get Attributes (Contact "
+                 "Information)",
+                 filled_in, NULL);
+    check(s, AREA, "Policy: warn mode sends and reports", "a field it would fill in",
+          "Create (AES-256, sent as it is); Get Attributes (Contact Information)", under_policy,
+          &WARNED);
+    check_policy(s, "Policy: the mark of the policies in a key",
+                 "Application Specific Information",
+                 "Create (as the recipe says, marked); Get Attributes (Application Specific "
+                 "Information); Locate (by it)",
+                 mark, NULL);
+    check(s, AREA, "Policy: the inventory",
+          "a key made under the policy, and one the policy would refuse today",
+          "Create (as the recipe says); Create (AES-128, without the policy); Locate and Get "
+          "Attributes of every key",
+          inventory, NULL);
+    check(s, AREA, "Policy: a new version while the program runs", "from a folder",
+          "Create (as the recipe says: AES-128); the policy changes; Create (as the recipe "
+          "says: AES-256); Get Attributes (Cryptographic Length)",
+          from_folder, NULL);
+    check_policy(s, "Policy: a key rotated by its name",
+                 "AES-256, with what the old key encrypted",
+                 "Create (as the recipe says); Activate; Encrypt; Re-key; the key by its name; "
+                 "Decrypt with the old key; Encrypt and Decrypt with the new one",
+                 rotated, NULL);
+    check_policy(s, "Policy: a key pair rotated by its name", "RSA-2048",
+                 "Create Key Pair (as the recipe says); Activate both; Re-key Key Pair; the key "
+                 "by its name",
+                 pair_rotated, NULL);
+    check_policy(s, "Policy: a key that is not due is not rotated",
+                 "just made, with rotate_every 90 days",
+                 "Create (as the recipe says); Activate; Get Attributes (its dates)", not_due,
+                 NULL);
+    check(s, AREA, "Policy: a key migrated to what the recipe says now",
+          "AES-128 to AES-256, with what the old key encrypted",
+          "Create (as the recipe says: AES-128); Activate; Encrypt; the policy changes; Create "
+          "(AES-256); the links, the Name and Activate; the key by its name; Decrypt with the "
+          "old key",
+          under_policy, &MIGRATED);
+    static const char AGAIN[] =
+        "Create (as the recipe says); Activate; Encrypt; Re-key; Decrypt with the old key and "
+        "Encrypt with the new one; Decrypt";
+    check_policy(s, "Policy: data encrypted again inside the server",
+                 "in one batch, without giving the plaintext", AGAIN, encrypted_again, &INSIDE);
+    check_policy(s, "Policy: data encrypted again through the program",
+                 "the plaintext comes and goes back", AGAIN, encrypted_again, &THROUGH);
+    check_policy(s, "Policy: two signatures of a document",
+                 "RSA-2048 and RSA-3072, PSS with SHA-256",
+                 "Create Key Pair (as two recipes say); Activate; Sign with both; Signature "
+                 "Verify of both; the same with one altered",
+                 two_signatures, NULL);
+}

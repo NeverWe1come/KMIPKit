@@ -1,7 +1,7 @@
 //! `cargo xtask verify`: the verification of a server with the programs of
 //! every language, one after another, and whether they say the same.
 //!
-//! The seven programs of `verifications/` are built each time, the library
+//! The seven programs of `verifications/` are built each time, the libraries
 //! they load first: a program or a library left from before a change would
 //! measure something else, and the report would not say it. What is built
 //! already takes seconds.
@@ -118,8 +118,8 @@ pub fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
 
     let mut programs = Vec::new();
     if asked.languages.iter().any(|l| *l != Language::Rust) {
-        println!("building the library");
-        tools.library()?;
+        println!("building the libraries");
+        tools.libraries()?;
     }
     for language in &asked.languages {
         println!("building the program in {}", language.key());
@@ -224,18 +224,27 @@ struct Tools<'a> {
 }
 
 impl Tools<'_> {
-    /// The C library the programs that are not Rust load.
-    fn library(&self) -> Result<(), String> {
+    /// The C libraries the programs that are not Rust load: the core's and
+    /// the one of crypto-agility.
+    fn libraries(&self) -> Result<(), String> {
         build(
             Command::new(tool("CARGO", "cargo"))
                 .current_dir(self.root)
-                .args(["build", "-p", "kmipkit-ffi"]),
+                .args(["build", "-p", "kmipkit-ffi", "-p", "kmipkit-agility-ffi"]),
         )
     }
 
     fn library_file(&self) -> PathBuf {
+        self.library_named("kmipkit_c")
+    }
+
+    fn agility_library_file(&self) -> PathBuf {
+        self.library_named("kmipkit_agility_c")
+    }
+
+    fn library_named(&self, name: &str) -> PathBuf {
         let name = format!(
-            "{}kmipkit_c{}",
+            "{}{name}{}",
             env::consts::DLL_PREFIX,
             env::consts::DLL_SUFFIX
         );
@@ -301,11 +310,12 @@ impl Tools<'_> {
                 Ok(command)
             }
             Language::Go => {
-                let binding = root.join("bindings/go");
+                // It writes the .pc files of both libraries, in the folder
+                // of the core's package.
                 build(
                     Command::new("make")
                         .arg("-C")
-                        .arg(&binding)
+                        .arg(root.join("bindings/go-agility"))
                         .arg("pkgconfig")
                         .arg(format!("KMIPKIT_LIB={}", debug.display())),
                 )?;
@@ -315,7 +325,7 @@ impl Tools<'_> {
                 build(
                     Command::new(tool("GO", "go"))
                         .current_dir(&project)
-                        .env("PKG_CONFIG_PATH", binding.join(".pkgconfig"))
+                        .env("PKG_CONFIG_PATH", root.join("bindings/go/.pkgconfig"))
                         .args(["build", "-o"])
                         .arg(&program)
                         .arg("."),
@@ -326,6 +336,10 @@ impl Tools<'_> {
                 let maven = tool("MVN", "mvn");
                 for (pom, goals) in [
                     ("bindings/java/pom.xml", &["install", "-DskipTests"][..]),
+                    (
+                        "bindings/java-agility/pom.xml",
+                        &["install", "-DskipTests"][..],
+                    ),
                     ("verifications/java/pom.xml", &["package"][..]),
                 ] {
                     build(
@@ -344,6 +358,10 @@ impl Tools<'_> {
                     .arg(format!(
                         "-Dkmipkit.library.path={}",
                         self.library_file().display()
+                    ))
+                    .arg(format!(
+                        "-Dkmipkit.agility.library.path={}",
+                        self.agility_library_file().display()
                     ))
                     .arg("--enable-native-access=ALL-UNNAMED")
                     .arg("-jar")
@@ -365,7 +383,7 @@ impl Tools<'_> {
                 Ok(command)
             }
             Language::Python => {
-                // Both packages are installed from their folders (`-e`):
+                // The packages are installed from their folders (`-e`):
                 // what runs is the source, and there is nothing to build.
                 let program = if cfg!(windows) {
                     project.join(".venv/Scripts/kmipkit-verify-python.exe")
@@ -380,7 +398,9 @@ impl Tools<'_> {
                     ));
                 }
                 let mut command = Command::new(program);
-                command.env("KMIPKIT_LIBRARY", self.library_file());
+                command
+                    .env("KMIPKIT_LIBRARY", self.library_file())
+                    .env("KMIPKIT_AGILITY_LIBRARY", self.agility_library_file());
                 Ok(command)
             }
         }

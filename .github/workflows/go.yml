@@ -201,7 +201,7 @@ jobs:
       # with pkg-config); on macOS it is Homebrew's.
       - name: Build the battery
         run: |
-          make -C bindings/go
+          make -C bindings/go-agility
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
           if [ "$RUNNER_OS" = macOS ]; then
             PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$(brew --prefix openssl@3)/lib/pkgconfig"

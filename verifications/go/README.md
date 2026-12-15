@@ -13,12 +13,13 @@ makes with the Rust API is made here with the package's types and methods.
 ## Building
 
 It is a module of its own, which uses the package of this repository
-(`replace ... => ../../bindings/go` in `go.mod`), so the package is found
-as `bindings/go` finds the C library: with the `kmipkit.pc` that `make` in
-`bindings/go` writes ([installing and building](../../docs/go/install.md#how-the-native-library-is-found)).
+and the one of crypto-agility (`replace ... => ../../bindings/go` and
+`../../bindings/go-agility` in `go.mod`), so the C libraries are found as they
+find them: with the `kmipkit.pc` and the `kmipkit_agility.pc` that `make` in
+`bindings/go-agility` writes ([installing and building](../../docs/go/install.md#how-the-native-library-is-found)).
 
 ```sh
-make -C bindings/go                                   # the library and .pkgconfig/kmipkit.pc
+make -C bindings/go-agility                           # the libraries, and their .pc in bindings/go/.pkgconfig
 export PKG_CONFIG_PATH=$PWD/bindings/go/.pkgconfig
 cd verifications/go && go build -o kmipkit-verify-go .
 ```
@@ -29,8 +30,8 @@ On macOS, with OpenSSL 3 from Homebrew, its `.pc` files are added:
 export PKG_CONFIG_PATH=$PWD/bindings/go/.pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig
 ```
 
-It needs Go 1.24 or later, a C compiler (cgo), the KMIPKit library and its
-header, and OpenSSL 3 (`libcrypto` and its headers, found with pkg-config).
+It needs Go 1.24 or later, a C compiler (cgo), the two KMIPKit libraries and
+their headers, and OpenSSL 3 (`libcrypto` and its headers, found with pkg-config).
 Linux and macOS are the targets; Windows, where the C battery does not build
 either, has not been tried.
 
@@ -100,6 +101,7 @@ verifications/go/kmipkit-verify-go \
 | `checks_attributes.go` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks_versions.go` | What each KMIP version defines of its own: what the server lists in each, links and groups, what 2.1 and 3.0 add | `checks/versions.rs` |
 | `checks_agility.go` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept (two instances, a long text, the common attributes of a key pair, *Register*, *Re-key*) | `checks/agility.rs` |
+| `checks_policies.go` | The package of crypto-agility, `bindings/go-agility`, against the server: keys by recipe, what rules refuse, fill in and report, the mark, the inventory, a new version from a folder, rotation, migration, encrypting again and two signatures ([what these rows are](../README.md#the-package-of-crypto-agility)) | `checks/policies.rs` |
 
 A check is a function `func(s *session) bool` given to `s.check`. A step
 that fails records why and returns false, and the check returns false in

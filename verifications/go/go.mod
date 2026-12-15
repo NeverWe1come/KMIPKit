@@ -1,11 +1,18 @@
 // kmipkit-verify-go: the verification battery of KMIPKit on the Go binding.
 // A module of its own so that the binding's module keeps no dependency
-// beyond the standard library; the binding is taken from this repository.
+// beyond the standard library; the binding and its package of
+// crypto-agility are taken from this repository.
 module github.com/garaguv/KMIPKit/verifications/go
 
 // The binding's minimum (runtime.AddCleanup).
 go 1.24
 
-require github.com/garaguv/KMIPKit/bindings/go v0.0.0
+require (
+	github.com/garaguv/KMIPKit/bindings/go v0.0.0
+	github.com/garaguv/KMIPKit/bindings/go-agility v0.0.0
+)
 
-replace github.com/garaguv/KMIPKit/bindings/go => ../../bindings/go
+replace (
+	github.com/garaguv/KMIPKit/bindings/go => ../../bindings/go
+	github.com/garaguv/KMIPKit/bindings/go-agility => ../../bindings/go-agility
+)

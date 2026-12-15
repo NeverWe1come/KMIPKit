@@ -263,7 +263,7 @@ cargo run -p kmipkit-verify -- --host 127.0.0.1 --server-name localhost \
 
 The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c`
-(built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
+(built with `cargo build -p kmipkit-ffi -p kmipkit-agility-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
 both give the same numbers in each of the six configurations (of 3618
 checks, 1772 pass the standard way and 773 more only the flexible way: over
