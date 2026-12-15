@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The examples of crypto-agility of the six languages that have it (a policy, a
-# store of a folder, a central server, a check of what the KMS can do, a rotation,
+# The examples of crypto-agility of every language (a policy, a store of
+# a folder, a central server, a check of what the KMS can do, a rotation,
 # a migration) against the KMS that verifications/cosmian/start.sh started:
 # that each package makes its keys there as the policy says, refuses what it
 # forbids, and follows a new version, against a real server and not only the
@@ -10,8 +10,9 @@
 #
 # From the root of the repository, after building: cargo build -p
 # kmipkit-ffi -p kmipkit-agility-ffi; mvn install of bindings/java and
-# bindings/java-agility; make -C bindings/go-agility; cmake of
-# bindings/cpp-agility into bindings/cpp-agility/build; the venv of
+# bindings/java-agility; dotnet build of
+# bindings/csharp-agility/examples; cmake of bindings/cpp-agility into
+# bindings/cpp-agility/build; make -C bindings/go-agility; the venv of
 # bindings/python-agility with both packages (its README). The central
 # server's certificate is the KMS's, for localhost, signed by the same
 # authority as the client's.
@@ -75,6 +76,15 @@ run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-check)"
 run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 run "java: PolicyMigrateExample" "${java[@]}" PolicyMigrateExample
+
+# C#.
+csharp=(dotnet bindings/csharp-agility/examples/bin/Debug/net8.0/KmipKit.Agility.Examples.dll)
+run "csharp: PolicyExample" "${csharp[@]}" PolicyExample
+run "csharp: StoreExample" "${csharp[@]}" StoreExample
+run "csharp: CentralExample" "${csharp[@]}" CentralExample "$(central csharp)"
+run "csharp: PolicyCheckExample" "${csharp[@]}" PolicyCheckExample "$(central csharp-check)"
+run "csharp: PolicyRotateExample" "${csharp[@]}" PolicyRotateExample
+run "csharp: PolicyMigrateExample" "${csharp[@]}" PolicyMigrateExample
 
 # C++.
 cpp=bindings/cpp-agility/build/examples
