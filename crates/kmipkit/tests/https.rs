@@ -101,6 +101,11 @@ fn the_connection_is_reopened_when_the_server_closes_it() {
     use_a_key(&mut client, Encoding::Ttlv);
     let connections: Vec<_> = seen.lock().unwrap().iter().map(|(c, _)| *c).collect();
     assert_eq!(connections, [0, 1, 2, 3, 4]);
+    // What TLS agreed on is that of the last connection, though it is
+    // closed.
+    let details = client.tls_details().unwrap();
+    assert_eq!(details.version, "TLSv1.3");
+    assert!(details.group.is_some());
 }
 
 #[test]

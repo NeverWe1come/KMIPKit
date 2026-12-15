@@ -24,9 +24,11 @@ use kmipkit::ttlv::{self, Limits};
 use kmipkit::vendors::{self, Product, ProductVersion, Vendor};
 use kmipkit::{Client, Secret, Version};
 
-use crate::item::{self, kmip_item};
+use crate::item::{self, decode_whole, kmip_item};
 use crate::memory::{self, kmip_bytes, kmip_list};
-use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_status};
+use crate::status::{
+    Failure, guard, guard_pointer, guard_value, guard_void, kmip_error, kmip_status,
+};
 
 /// A connection to a server (or one lent by a pool). Used by one thread at
 /// a time.
@@ -321,6 +323,13 @@ pub struct kmip_options {
     pub request_hook: kmip_request_hook,
     /// What that function is given as its first argument.
     pub request_hook_user: *mut c_void,
+    /// The key exchange groups to offer, in order of preference, in
+    /// OpenSSL's syntax: `"X25519MLKEM768:x25519"`. Null: OpenSSL's list.
+    /// A hybrid post-quantum group needs OpenSSL 3.5 or later; one this
+    /// OpenSSL does not have fails with `KMIP_STATUS_CONFIGURATION` when
+    /// connecting. `kmip_client_copy_tls_detail` says which one TLS agreed
+    /// on.
+    pub groups: *const c_char,
 }
 
 /// KMIP 2.0.
@@ -691,11 +700,7 @@ pub unsafe extern "C" fn kmip_verdict_fill(
         let bytes = unsafe { (kmip_bytes { data: message, len }).read() }
             .map(Zeroizing::new)
             .ok_or_else(|| Failure::argument("message is required"))?;
-        // The program's own message, however large: only the depth keeps
-        // its limit, which protects the stack.
-        let mut limits = ttlv::Limits::default();
-        limits.max_message_size = limits.max_message_size.max(bytes.len());
-        let read = ttlv::decode_with(&bytes, &limits)
+        let read = decode_whole(&bytes)
             .map_err(|e| e.to_string())
             .and_then(|tree| RequestMessage::decode(&tree).map_err(|e| e.to_string()));
         match read {
@@ -1553,6 +1558,9 @@ pub(crate) unsafe fn tls_of(options: &kmip_options) -> Result<TlsConfig, Failure
     if let Some(suites) = text(options.cipher_suites)? {
         tls = tls.cipher_suites(suites);
     }
+    if let Some(groups) = text(options.groups)? {
+        tls = tls.groups(groups);
+    }
     tls = match options.minimum_tls_version {
         0 => tls,
         KMIP_TLS_1_2 => tls.minimum_version(TlsVersion::Tls12),
@@ -1797,6 +1805,42 @@ pub unsafe extern "C" fn kmip_client_version(client: *mut kmip_client) -> u32 {
     guard_value(0, || {
         // SAFETY: the caller's promise (kmipkit.h).
         unsafe { kmip_client::of(client) }.map_or(0, |client| version_number(client.version()))
+    })
+}
+
+/// The TLS version of the connection, as OpenSSL names it (`"TLSv1.3"`):
+/// for `kmip_client_copy_tls_detail`.
+pub const KMIP_TLS_DETAIL_VERSION: u32 = 1;
+/// The cipher suite, by its OpenSSL name (`"TLS_AES_256_GCM_SHA384"`).
+pub const KMIP_TLS_DETAIL_CIPHER_SUITE: u32 = 2;
+/// The key exchange group, by its name in the IANA registry of TLS
+/// Supported Groups (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`), the
+/// name `kmip_options.groups` takes; a group without a name there is its
+/// number (`"0x11ee"`).
+pub const KMIP_TLS_DETAIL_GROUP: u32 = 3;
+
+/// What TLS agreed on for the connection the client has open, as text for
+/// the caller to free with `kmip_string_free`: `detail` is one of
+/// `KMIP_TLS_DETAIL_*`. Over HTTPS, that of the last connection opened.
+/// Null when no connection is open (after a failure, until the next request
+/// opens another), when the transport is not TLS, when the key exchange used
+/// no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+/// or when `detail` is not one of those.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_copy_tls_detail(
+    client: *mut kmip_client,
+    detail: u32,
+) -> *mut c_char {
+    guard_pointer(|| {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let details = unsafe { kmip_client::of(client) }.ok()?.tls_details()?;
+        let text = match detail {
+            KMIP_TLS_DETAIL_VERSION => details.version,
+            KMIP_TLS_DETAIL_CIPHER_SUITE => details.cipher_suite?,
+            KMIP_TLS_DETAIL_GROUP => details.group?,
+            _ => return None,
+        };
+        Some(memory::owned_text(&text))
     })
 }
 

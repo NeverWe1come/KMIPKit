@@ -106,6 +106,7 @@ __all__ = [
     "TagNames",
     "TextReading",
     "TicketType",
+    "TlsDetail",
     "TlsVersion",
     "UniqueIdentifier",
     "UnreadableAttributes",
@@ -307,6 +308,21 @@ class TlsVersion(IntEnum):
     TLS_1_2 = 0xc
     #: TLS 1.3.
     TLS_1_3 = 0xd
+
+class TlsDetail(IntEnum):
+    """Which detail of what TLS agreed on `kmip_client_copy_tls_detail` gives:
+    what `Client.tls_details` reads."""
+
+    #: The TLS version of the connection, as OpenSSL names it (`"TLSv1.3"`):
+    #: for `Client.tls_details`.
+    VERSION = 0x1
+    #: The cipher suite, by its OpenSSL name (`"TLS_AES_256_GCM_SHA384"`).
+    CIPHER_SUITE = 0x2
+    #: The key exchange group, by its name in the IANA registry of TLS
+    #: Supported Groups (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`), the
+    #: name `Options.groups` takes; a group without a name there is its
+    #: number (`"0x11ee"`).
+    GROUP = 0x3
 
 class ExtensionNames(IntEnum):
     """How a vendor's tags and values are written in JSON and XML."""

@@ -1,0 +1,58 @@
+# Changelog: `kmipkit-agility` for Java
+
+All notable changes to the Java package of crypto-agility,
+`io.github.kmipkit:kmipkit-agility` (`bindings/java-agility`), are written
+here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility. While the version is 0.x, a MINOR version may break.
+
+A change to the package adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+### Added
+
+- Migration, re-encryption and two signatures (decision 0040):
+  `Guard.migrate`, `Guard.reencrypt`, `Guard.signDual` and
+  `Guard.verifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`,
+  `SignWith`, `KeySignature`, `SignatureCheck` and `Guard.MIGRATING_SUFFIX`;
+  the statuses `UNFINISHED`, `PLAINTEXT_NEEDED`, `WRONG_DATA` and
+  `NOT_VERIFIED`, with `AgilityException.unfinished()` (`Unfinished`) and
+  `AgilityException.checks()`; and the problems `NOT_AS_RECIPE`, `NOT_LINKED`
+  and `OTHER_NAMES`. Null data is an error; empty data is signed. The example
+  `PolicyMigrateExample`.
+- Keys by name, their rotation and the inventory: `Guard.key`,
+  `Guard.rotate`, `Guard.rotateIfDue` and `Guard.inventory`, with their
+  answers (`Rotated`, `RotationProblem`, `Inventory`, `InventoryKey`,
+  `MarkedPolicy`, `RulesToday`) and the statuses `NOT_FOUND`, `SEVERAL`,
+  `NOT_AS_RECIPE`, `NOT_KNOWN` and `EXPIRED` of `AgilityException`. The
+  example `PolicyRotateExample`.
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published: `Policy.check`, `Store.checkWith`, `CentralServer.check` and
+  `Admin.checkWithServer`, with their answers (`KmsReport`, `RecipeCheck`,
+  `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `KmsCheck`). The
+  example `PolicyCheckExample`.
+- The package, on the C library `kmipkit_agility_c`: policies (`Policy`),
+  signing and trusted keys, the guard (`Guard`: the request hook of a
+  client, keys by recipe, findings, the mark), the store (`Store`, `Source`,
+  `Connection`, `Change`), the central server (`CentralServer`) and its
+  commands (`Admin`). The examples `PolicyExample`, `StoreExample` and
+  `CentralExample`.
+- `Profiles.load` and `Profiles.loadText`: a server profile loaded into the
+  agility library, for `Connection`. `Finding.Kind.NOT_MARKED`: an object
+  sent unmarked because the program wrote the attribute the mark goes in.
+  `OTHER` in `Finding.Kind`, `Change.Kind`, `Mode` and `PolicyTag` for a
+  value of a later library. `AgilityException.INVALID_REQUEST` (5) and
+  `INTERNAL` (101).
+- Refused before C is called: a text with a zero byte, a port out of
+  0-65535, a negative duration or cap (a duration under a millisecond is
+  one, not the default), a `Connection` without `identityFiles` (mutual
+  TLS). The package needs a 64-bit system, as the core's.
+- A verdict, or a kind of key request, this package does not know is a
+  refusal (`INTERNAL` for the key request), never sent as written. The
+  message filled in is wiped once read. `onFinding` and `onChange` change
+  the listener one call at a time. `Guard.policies` takes the policies in
+  force at once (`kmip_agility_guard_policies`). A finding or change is
+  read only as far as the library's structure goes (`size`). A listener
+  may use its own guard or store.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // The shortcuts through the asynchronous pool: its methods, Go with a

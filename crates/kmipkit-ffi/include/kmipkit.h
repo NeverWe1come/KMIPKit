@@ -1009,7 +1009,8 @@ kmip_status kmip_item_encode(
 
 /**
  * Reads an item from one of the three encodings. `out` receives an item
- * for the caller to free.
+ * for the caller to free. TTLV may have any size, and JSON and XML up to
+ * 16 MiB.
  */
 kmip_status kmip_item_decode(
     uint32_t encoding_number,
@@ -2171,6 +2172,15 @@ typedef struct kmip_options {
      * What that function is given as its first argument.
      */
     void *request_hook_user;
+    /**
+     * The key exchange groups to offer, in order of preference, in
+     * OpenSSL's syntax: `"X25519MLKEM768:x25519"`. Null: OpenSSL's list.
+     * A hybrid post-quantum group needs OpenSSL 3.5 or later; one this
+     * OpenSSL does not have fails with `KMIP_STATUS_CONFIGURATION` when
+     * connecting. `kmip_client_copy_tls_detail` says which one TLS agreed
+     * on.
+     */
+    const char *groups;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -2761,6 +2771,36 @@ void kmip_client_free(kmip_client *client);
  * is null.
  */
 uint32_t kmip_client_version(kmip_client *client);
+
+/**
+ * The TLS version of the connection, as OpenSSL names it (`"TLSv1.3"`):
+ * for `kmip_client_copy_tls_detail`.
+ */
+#define KMIP_TLS_DETAIL_VERSION 1u
+
+/**
+ * The cipher suite, by its OpenSSL name (`"TLS_AES_256_GCM_SHA384"`).
+ */
+#define KMIP_TLS_DETAIL_CIPHER_SUITE 2u
+
+/**
+ * The key exchange group, by its name in the IANA registry of TLS
+ * Supported Groups (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`), the
+ * name `kmip_options.groups` takes; a group without a name there is its
+ * number (`"0x11ee"`).
+ */
+#define KMIP_TLS_DETAIL_GROUP 3u
+
+/**
+ * What TLS agreed on for the connection the client has open, as text for
+ * the caller to free with `kmip_string_free`: `detail` is one of
+ * `KMIP_TLS_DETAIL_*`. Over HTTPS, that of the last connection opened.
+ * Null when no connection is open (after a failure, until the next request
+ * opens another), when the transport is not TLS, when the key exchange used
+ * no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+ * or when `detail` is not one of those.
+ */
+char *kmip_client_copy_tls_detail(kmip_client *client, uint32_t detail);
 
 /**
  * Adds a credential sent with every request from now on: a *Credential*
@@ -3685,8 +3725,8 @@ typedef struct kmip_listener_options {
      */
     const char *https_path;
     /**
-     * How long to wait for a server to speak, in milliseconds. 0: the
-     * default, 30 seconds; negative: for ever.
+     * How long to wait for a server to speak, in milliseconds, and for its
+     * whole TLS handshake. 0: the default, 30 seconds; negative: for ever.
      */
     int64_t timeout_ms;
     /**
@@ -3721,6 +3761,14 @@ typedef struct kmip_listener_options {
      * standard, as KMIP's names only.
      */
     const kmip_naming *naming;
+    /**
+     * How long the whole TLS handshake with a server that connected may
+     * take, in milliseconds, however its reads and writes are spread: past
+     * it, the handshake fails and the connection is closed. 0: the
+     * default, `timeout_ms`; negative: no bound beyond `timeout_ms` for
+     * each read and write.
+     */
+    int64_t handshake_timeout_ms;
 } kmip_listener_options;
 
 /** A `kmip_listener_options` with nothing set. */

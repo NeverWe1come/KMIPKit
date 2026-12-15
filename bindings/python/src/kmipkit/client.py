@@ -29,8 +29,8 @@ from ._core import _given as _given_settings
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
-from .constants import EventKind, Negotiation, ServeEnd, Version, VersionFrom
-from .errors import check, in_python
+from .constants import EventKind, Negotiation, ServeEnd, TlsDetail, Version, VersionFrom
+from .errors import check, in_python, stopped
 from .item import Item, _take_string
 from .operations import DestroyResponse, Operations, QueryResponse
 
@@ -113,6 +113,29 @@ class Event:
 
 
 Trace = Callable[[Event], None]
+
+
+@dataclass(frozen=True)
+class TlsDetails:
+    """What TLS agreed on for a connection (`Client.tls_details`): a program
+    checks with it that a server accepted what was asked of it, such as a
+    post-quantum group (`Options.groups`).
+
+    Attributes:
+        version: The version, as OpenSSL names it: `"TLSv1.3"`, `"TLSv1.2"`.
+        cipher_suite: The cipher suite, by its OpenSSL name
+            (`"TLS_AES_256_GCM_SHA384"`).
+        group: The key exchange group, by its name in the IANA registry of
+            TLS Supported Groups (`"X25519MLKEM768"`, `"x25519"`,
+            `"secp256r1"`), the name `Options.groups` takes; a group without
+            a name there is its number (`"0x11ee"`). None when the key
+            exchange used no group (TLS 1.2 with RSA key transport or
+            finite-field Diffie-Hellman).
+    """
+
+    version: str
+    cipher_suite: str | None
+    group: str | None
 
 
 @dataclass(frozen=True)
@@ -611,6 +634,11 @@ class Options:
             For tests only.
         cipher_list: The TLS 1.2 ciphers, in OpenSSL's syntax.
         cipher_suites: The TLS 1.3 cipher suites, in OpenSSL's syntax.
+        groups: The key exchange groups to offer, in order of preference, in
+            OpenSSL's syntax: `"X25519MLKEM768:x25519"`. None: OpenSSL's
+            list. A hybrid post-quantum group needs OpenSSL 3.5 or later;
+            one this OpenSSL does not have is a `ConfigurationError` when
+            connecting. `Client.tls_details` says which one TLS agreed on.
         minimum_tls_version: `TlsVersion.TLS_1_2` or `TLS_1_3`. 0: TLS 1.2.
         maximum_tls_version: The newest TLS offered, to see whether a server
             accepts an older one. 0: the newest OpenSSL has. Older than
@@ -712,6 +740,7 @@ class Options:
     insecure_skip_verification: bool = False
     cipher_list: str | None = None
     cipher_suites: str | None = None
+    groups: str | None = None
     minimum_tls_version: int = 0
     maximum_tls_version: int = 0
     https: bool = False
@@ -879,6 +908,8 @@ def _request_hook_function(hook: RequestHook | None) -> Any:
                     returned = type(said).__name__
                     refuse(verdict, f"the request hook returned {returned}, not a Verdict")
             except BaseException as error:  # noqa: BLE001
+                if not isinstance(error, Exception):
+                    stopped.by = error
                 refuse(verdict, f"the request hook failed: {reason_of(error).decode()}")
         except BaseException:  # noqa: BLE001
             _lib().kmip_verdict_refuse(verdict, b"the request hook failed", None)
@@ -919,6 +950,7 @@ def options_to_c(
         "server_name",
         "cipher_list",
         "cipher_suites",
+        "groups",
     ):
         value = getattr(options, name)
         if value is not None:
@@ -1111,6 +1143,8 @@ class Client(Operations):
         # past the free of the handle. It is held here, not by the finalizer:
         # a trace that refers to its client does not keep it for ever.
         self._keep_alive = keep_alive
+        self._set_trace_function: object = None
+        self._set_request_hook_function: object = None
         self._finalizer = weakref.finalize(self, self._life.finalize)
 
     @classmethod
@@ -1166,6 +1200,21 @@ class Client(Operations):
         with self._life.call() as handle:
             version: int = _lib().kmip_client_version(handle)
         return Version(version)
+
+    @property
+    def tls_details(self) -> TlsDetails | None:
+        """What TLS agreed on for the connection this client has open: the
+        version, the cipher suite and the key exchange group. Over HTTPS,
+        those of the last connection opened. None when no connection is open
+        (after a failure, until the next request opens another)."""
+        with self._life.call() as handle:
+            version, suite, group = (
+                _take_string(_lib().kmip_client_copy_tls_detail(handle, detail))
+                for detail in (TlsDetail.VERSION, TlsDetail.CIPHER_SUITE, TlsDetail.GROUP)
+            )
+        if version is None:
+            return None
+        return TlsDetails(version=version, cipher_suite=suite, group=group)
 
     # ---- Sending ---------------------------------------------------------
 
@@ -1444,9 +1493,9 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_set_trace(handle, function, None, byref(error))
             check(status, error)
-            # The functions given before are kept too, until the client is
-            # freed: the library may be in one of them.
-            self._keep_alive.append(function)
+            # The one before may go: the client is used one call at a time,
+            # so the library is not in it, and no longer has it.
+            self._set_trace_function = function
 
     def set_request_hook(self, hook: RequestHook | None) -> None:
         """Sets the function asked about every request message from now on
@@ -1458,9 +1507,9 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_set_request_hook(handle, function, None, byref(error))
             check(status, error)
-            # The functions given before are kept too, until the client is
-            # freed: the library may be in one of them.
-            self._keep_alive.append(function)
+            # The one before may go: the client is used one call at a time,
+            # so the library is not in it, and no longer has it.
+            self._set_request_hook_function = function
 
     # ---- Serving ---------------------------------------------------------
 

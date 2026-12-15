@@ -1,6 +1,6 @@
 /*
  * What the examples need from the system besides the C library: the number
- * of the process, a clock and threads. On Linux and macOS it is POSIX; on
+ * of the process, a clock, threads and folders. On Linux and macOS it is POSIX; on
  * Windows this file gives the same names over the Windows API, so that the
  * examples are written once. Not an example itself, and nothing a program
  * that uses KMIPKit needs: the library has no such requirement.
@@ -26,6 +26,18 @@
 #include <windows.h>
 
 #define strdup _strdup
+
+#include <direct.h>
+
+static inline int portable_mkdir(const char *path)
+{
+    return _mkdir(path);
+}
+
+static inline int portable_rmdir(const char *path)
+{
+    return _rmdir(path);
+}
 
 static inline long portable_process(void)
 {
@@ -142,8 +154,19 @@ static inline int pthread_cond_wait(pthread_cond_t *condition, pthread_mutex_t *
 #endif
 
 #include <pthread.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+static inline int portable_mkdir(const char *path)
+{
+    return mkdir(path, 0700);
+}
+
+static inline int portable_rmdir(const char *path)
+{
+    return rmdir(path);
+}
 
 static inline long portable_process(void)
 {

@@ -1,0 +1,196 @@
+"""The central server of policies, and the commands of whoever runs it."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Sequence
+from ctypes import byref, c_void_p, sizeof
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+from . import _ffi
+from ._ffi import lib
+from ._owned import Owned, made, owned_text, strings
+from ._owned import c_text as _c
+from .checks import CheckAnswer, answers_of, asked, wait_ms
+from .errors import check
+from .policy import SigningKey, TrustedKey, keys_array
+from .store import _ms
+
+
+class CentralServer(Owned):
+    """A central server of policies (docs/agility/central-server.md): it
+    reads a folder, and gives each client, known by the CN of its
+    certificate, the policies `clients.yaml` assigns it, over KMIP with
+    mutual TLS, pushing each new version. It runs until `close()`."""
+
+    def __init__(
+        self,
+        folder: str | os.PathLike[str],
+        certificate_file: str | os.PathLike[str],
+        key_file: str | os.PathLike[str],
+        ca_file: str | os.PathLike[str],
+        *,
+        address: str | None = None,
+        every: timedelta | None = None,
+        ping_every: timedelta | None = None,
+        signed_by: Sequence[TrustedKey] = (),
+        clients: str | os.PathLike[str] | None = None,
+        state: str | os.PathLike[str] | None = None,
+        handshakes: tuple[int, int] | None = None,
+        handshake_timeout: timedelta | None = None,
+        max_connections: int = 0,
+    ) -> None:
+        """Starts a server of the policies of `folder`, with its certificate
+        and key, accepting the clients `ca_file` signs. `address`: where it
+        listens (None: `0.0.0.0:5696`; port 0: any free port); `every`: how
+        often it reads the folder (None: every second); `ping_every`: how
+        often it asks each client something (None: every 10 seconds); `signed_by`: the keys every
+        policy must be signed by; `clients`: the assignments (None:
+        `clients.yaml` in the folder); `state`: the folder where it keeps the
+        serials it published (None: `.state` in the folder); `handshakes`:
+        TLS handshakes at once, in all and from one address (None: 64 and
+        8); `handshake_timeout` (None: 5 seconds); `max_connections`, open
+        at once (0: 2048)."""
+        keys = keys_array(signed_by)
+        total, per_address = handshakes if handshakes is not None else (0, 0)
+        # A negative cap would become a huge one.
+        for what, value in (
+            ("handshakes", total),
+            ("handshakes per address", per_address),
+            ("max_connections", max_connections),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
+            if value < 0:
+                raise ValueError(f"{what} is negative: {value}")
+        options = _ffi.CentralOptions(
+            size=sizeof(_ffi.CentralOptions),
+            folder=_c(folder),
+            certificate_file=_c(certificate_file),
+            key_file=_c(key_file),
+            ca_file=_c(ca_file),
+            address=_c(address),
+            every_ms=_ms(every),
+            ping_ms=_ms(ping_every),
+            signed_by=keys,
+            signed_by_count=len(signed_by),
+            clients_file=_c(clients),
+            state_folder=_c(state),
+            handshakes=total,
+            handshakes_per_address=per_address,
+            handshake_timeout_ms=_ms(handshake_timeout),
+            max_connections=max_connections,
+        )
+        super().__init__(
+            made(lib().kmip_agility_central_start, byref(options)), "kmip_agility_central_free"
+        )
+
+    @property
+    def address(self) -> str:
+        """The address it listens on, as `host:port`."""
+        return str(lib().kmip_agility_central_address(self._handle).decode("utf-8"))
+
+    @property
+    def port(self) -> int:
+        """The port it listens on."""
+        return int(lib().kmip_agility_central_port(self._handle))
+
+    def refresh(self) -> list[str]:
+        """Reads the folder now, as it does every `every`, and pushes what
+        changed: the names of the policies it pushed."""
+        return strings(c_void_p(made(lib().kmip_agility_central_refresh, self._handle)))
+
+    def status(self) -> dict[str, Any]:
+        """What it publishes and who is connected, as `kmip_agility_central_status`
+        says it (docs/c/agility.md)."""
+        out = c_void_p()
+        check(lambda error: lib().kmip_agility_central_status(self._handle, byref(out), error))
+        result: dict[str, Any] = json.loads(owned_text(out))
+        return result
+
+    def check(self, policy: str, cn: str, wait: timedelta) -> list[CheckAnswer]:
+        """Asks the programs that listen, and whose Common Name matches `cn`
+        (where `*` stands for any text), whether the KMSs they registered
+        with `Store.check_with` can make the keys of `policy`: the text of a
+        policy, which need not be published nor signed, and which no program
+        applies. It waits for the answers at most `wait`, an hour at most;
+        zero does not wait. One answer for each program, in the order of the
+        names. `AgilityError` with `INVALID_POLICY` if the policy is not
+        valid."""
+        return answers_of(
+            asked(
+                lib().kmip_agility_central_check,
+                self._handle,
+                _c(policy),
+                _c(cn),
+                wait_ms(wait),
+            )
+        )
+
+    def close(self) -> None:
+        """Stops it: it closes its connections and stops reading."""
+        super().close()
+
+
+def validate(
+    folder: str | os.PathLike[str],
+    clients: str | os.PathLike[str] | None = None,
+    keys: Sequence[TrustedKey] = (),
+    state: str | os.PathLike[str] | None = None,
+) -> list[str]:
+    """Checks a folder as a central server would publish it, without
+    starting anything: each file (with `keys`, its signature), that no two
+    say the same name, the assignments (`clients`, or `clients.yaml` in the
+    folder), and with the server's `state` folder, that no serial goes down.
+    One line per mistake, as a compiler writes them; none if it can be
+    published."""
+    return strings(
+        c_void_p(
+            made(
+                lib().kmip_agility_validate,
+                _c(folder),
+                _c(clients),
+                keys_array(keys),
+                len(keys),
+                _c(state),
+            )
+        )
+    )
+
+
+def _mark(
+    function: str, folder: str | os.PathLike[str], name: str, signing: SigningKey | None
+) -> Path:
+    out = c_void_p()
+    key = None if signing is None else signing._handle
+    check(lambda error: getattr(lib(), function)(_c(folder), _c(name), key, byref(out), error))
+    return Path(owned_text(out))
+
+
+def deprecate(folder: str | os.PathLike[str], name: str, signing: SigningKey | None = None) -> Path:
+    """Deprecates the policy `name` of `folder`: a new version of its file,
+    with `deprecated: true` and its serial raised by one; a signed one is
+    signed again with `signing`. The file written. A policy is never
+    deleted: deprecated, it is no longer applied."""
+    return _mark("kmip_agility_deprecate", folder, name, signing)
+
+
+def restore(folder: str | os.PathLike[str], name: str, signing: SigningKey | None = None) -> Path:
+    """Restores the deprecated policy `name` of `folder`. The file written."""
+    return _mark("kmip_agility_restore", folder, name, signing)
+
+
+def check_with_server(
+    state: str | os.PathLike[str], policy: str, cn: str, wait: timedelta
+) -> list[CheckAnswer]:
+    """Has the central server that runs with the state folder `state`, in
+    this process or another, do what `CentralServer.check` does, as the
+    command `kmipkit-agility-server check`: the question is left in that
+    folder, where the caller must be able to write. `AgilityError` with
+    `FAILED` if the policy is not valid or no server answers."""
+    return answers_of(
+        asked(lib().kmip_agility_check_with_server, _c(state), _c(policy), _c(cn), wait_ms(wait))
+    )

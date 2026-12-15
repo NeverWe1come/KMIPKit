@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // operationsOf are the operations of the batch items of a request message.

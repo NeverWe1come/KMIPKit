@@ -3,7 +3,7 @@
 Everything written about KMIPKit, by who reads it. The
 [README](../README.md) at the root is the one-minute version. The same
 pages, with a sidebar and search, are on the website:
-<https://neverwe1come.github.io/KMIPKit/> ([how it is made](website/README.md)).
+<https://garaguv.github.io/KMIPKit/> ([how it is made](website/README.md)).
 
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not

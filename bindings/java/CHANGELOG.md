@@ -20,6 +20,9 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- `ClientOptions.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.tlsDetails()` says
+  what TLS agreed on (`TlsDetails`: version, cipher suite, group).
 - `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
   server keeps its *Data* output instead of returning it, for a later
   request of the batch to name (`OperationData.outputOf`). The example
@@ -28,6 +31,14 @@ native library alone is a release of the C library, not of the jar.
   `Client.setRequestHook` take a `RequestHook`, which answers each request
   message with a `Verdict` (`send`, `refuse`, `fill`). A refused request
   throws `ErrorKind.REFUSED` (docs/java/request-hook.md).
+- `ListenerOptions.handshakeTimeout`: how long a server's whole TLS
+  handshake may take. Unset, the listener's `timeout` now bounds it, not
+  only each read and write of it.
+
+### Fixed
+
+- `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
+  server sends keeps the limit of its connection.
 
 ## [0.4.0] - 2026-12-12
 
@@ -391,7 +402,7 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   take a tag. A vendor's attribute named by its vendor and name (Rust's
   `AttributeReference::Vendor`) is asked for and deleted with the
   shortcuts, as in Rust and Python
-  ([docs/java/vendors.md](https://github.com/NeverWe1come/KMIPKit/blob/java-v0.1.0/docs/java/vendors.md#vendor-attributes-by-vendor-and-name)).
+  ([docs/java/vendors.md](https://github.com/garaguv/KMIPKit/blob/java-v0.1.0/docs/java/vendors.md#vendor-attributes-by-vendor-and-name)).
 - `client.retire(id, reason)`, a `RetireCall` with `.state(..)` and
   `send()`: Rust's `client.retire`, over `kmip_retire`.
 - `asyncPool.retire(id, reason)`: the same without waiting, over
@@ -493,8 +504,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   one, and otherwise build it with cargo; they delete the directories they
   make in the system's temporary directory.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/java-v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/java-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.1.0

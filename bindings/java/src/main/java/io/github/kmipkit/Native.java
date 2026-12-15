@@ -996,7 +996,8 @@ final class Native {
 
     /**
      * Reads an item from one of the three encodings. {@code out} receives an item
-     * for the caller to free.
+     * for the caller to free. TTLV may have any size, and JSON and XML up to
+     * 16 MiB.
      */
     static int kmip_item_decode(int encodingNumber, MemorySegment data, long len, MemorySegment out, MemorySegment error) {
         try {
@@ -2165,6 +2166,26 @@ final class Native {
     static int kmip_client_version(MemorySegment client) {
         try {
             return (int) KMIP_CLIENT_VERSION.invokeExact(client);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CLIENT_COPY_TLS_DETAIL =
+        Library.function("kmip_client_copy_tls_detail", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+
+    /**
+     * What TLS agreed on for the connection the client has open, as text for
+     * the caller to free with {@code kmip_string_free}: {@code detail} is one of
+     * {@code KMIP_TLS_DETAIL_*}. Over HTTPS, that of the last connection opened.
+     * Null when no connection is open (after a failure, until the next request
+     * opens another), when the transport is not TLS, when the key exchange used
+     * no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+     * or when {@code detail} is not one of those.
+     */
+    static MemorySegment kmip_client_copy_tls_detail(MemorySegment client, int detail) {
+        try {
+            return (MemorySegment) KMIP_CLIENT_COPY_TLS_DETAIL.invokeExact(client, detail);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -4447,6 +4468,7 @@ final class Native {
         "kmip_connect",
         "kmip_client_free",
         "kmip_client_version",
+        "kmip_client_copy_tls_detail",
         "kmip_client_add_credential",
         "kmip_client_remove_credential",
         "kmip_client_add_vendor",

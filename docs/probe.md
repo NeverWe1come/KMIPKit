@@ -47,7 +47,7 @@ It is in every release from 0.3.0 on of Python, Java, Go and C. From a clone,
 `cargo run -p kmipkit-probe --` takes the place of `kmipkit-probe`.
 
 `kmipkit-probe` is also a [package of its own](releases.md#each-package-has-its-own-version),
-from 0.1.0 on. Its [releases](https://github.com/NeverWe1come/KMIPKit/releases)
+from 0.1.0 on. Its [releases](https://github.com/garaguv/KMIPKit/releases)
 have the program ready to run for Linux (x86-64 and arm64, with the system's
 OpenSSL 3), macOS and Windows (OpenSSL inside), for whoever has none of those
 languages.
@@ -435,7 +435,7 @@ decided.
   request*: perhaps it does not support the operation or the attribute, and
   no form would help. If it supports it and reads no form of it, this is a
   deviation KMIPKit has no setting for:
-  [open an issue](https://github.com/NeverWe1come/KMIPKit/issues) with the
+  [open an issue](https://github.com/garaguv/KMIPKit/issues) with the
   report.
 - **Conflict.** A profile has one value for each setting. Put in it the one
   of the channel you use and give the other on the connection that needs it

@@ -261,6 +261,20 @@ class ClientTest {
         }
     }
 
+    /** The client offers the groups it is told, and says which one TLS agreed on. */
+    @Test
+    void tlsDetails() {
+        try (Client client = Client.connect(TestServer.get().options().groups("secp384r1"))) {
+            TlsDetails details = client.tlsDetails().orElseThrow();
+            assertEquals("TLSv1.3", details.version());
+            assertTrue(details.cipherSuite().isPresent());
+            assertEquals(java.util.Optional.of("secp384r1"), details.group());
+        }
+        KmipException refused = assertThrows(KmipException.class,
+            () -> Client.connect(TestServer.get().options().groups("NO-SUCH-GROUP")));
+        assertEquals(ErrorKind.CONFIGURATION, refused.kind());
+    }
+
     /** An ephemeral Decrypt keeps its output on the server for the Encrypt after it. */
     @Test
     void ephemeral() {

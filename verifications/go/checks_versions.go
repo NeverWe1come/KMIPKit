@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 func checksVersions(s *session) {

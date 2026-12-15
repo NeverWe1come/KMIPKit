@@ -104,6 +104,13 @@ pub trait Transport: Send {
     fn encoding(&self) -> Option<Encoding> {
         None
     }
+
+    /// What TLS agreed on for the connection, if the transport has one
+    /// open ([`TlsDetails`](tls::TlsDetails)). `None`, the default: not
+    /// TLS, or not known.
+    fn tls_details(&self) -> Option<tls::TlsDetails> {
+        None
+    }
 }
 
 /// A response, as [`Transport::exchange_keeping_text`] returns it. Both
@@ -162,6 +169,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn encoding(&self) -> Option<Encoding> {
         (**self).encoding()
+    }
+
+    fn tls_details(&self) -> Option<tls::TlsDetails> {
+        (**self).tls_details()
     }
 }
 

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // What the default (by name) and the other form (numbers) of the forms

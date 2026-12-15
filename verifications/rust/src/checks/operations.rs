@@ -1535,7 +1535,11 @@ pub fn register_password(s: &mut Session, password: &[u8]) -> Checked<Identifier
 
 /// The attribute that says `linked` is linked so: 2.x has one *Link* with its
 /// type inside; 3.0, an attribute for each type.
-fn link_attribute(version: Version, link_type: LinkType, linked: &Identifier) -> (Tag, Attribute) {
+pub fn link_attribute(
+    version: Version,
+    link_type: LinkType,
+    linked: &Identifier,
+) -> (Tag, Attribute) {
     if version >= Version::V3_0 {
         let linked = Identifier::Reference(linked.to_string());
         match link_type {

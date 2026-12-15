@@ -112,6 +112,47 @@ options.minimum_tls_version = KMIP_TLS_1_3;
 options.cipher_suites = "TLS_AES_256_GCM_SHA384";
 ```
 
+### Key exchange groups and post-quantum TLS
+
+The key exchange group decides how the two ends agree on the keys of the
+connection. A hybrid post-quantum group, such as `X25519MLKEM768`, mixes a
+classical curve with ML-KEM. A connection recorded today then stays safe
+even if a quantum computer can later break the curve. The library offers
+the groups OpenSSL offers by default (with OpenSSL 3.5 or later, that
+includes `X25519MLKEM768`). Telling it which groups to offer, and checking
+which one was agreed on, is a setting:
+
+| Field or function | Default | Meaning |
+|---|---|---|
+| `groups` | OpenSSL's | The groups to offer, in OpenSSL's syntax. |
+| `kmip_client_copy_tls_detail(client, detail)` | | What was agreed on, as text to free with `kmip_string_free`: `KMIP_TLS_DETAIL_VERSION` (`"TLSv1.3"`), `KMIP_TLS_DETAIL_CIPHER_SUITE` (`"TLS_AES_256_GCM_SHA384"`) or `KMIP_TLS_DETAIL_GROUP` (`"X25519MLKEM768"`). Null when no connection is open, or there is no group. |
+
+```c
+options.groups = "X25519MLKEM768:x25519";  /* hybrid first, x25519 if not */
+char *group = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_GROUP);
+if (group != NULL) {                       /* "X25519MLKEM768" */
+    kmip_string_free(group);
+}
+```
+
+- **The names** are those of the IANA registry of TLS Supported Groups
+  (`X25519MLKEM768`, `SecP256r1MLKEM768`, `x25519`, `secp256r1`), or
+  OpenSSL's aliases (`P-256`), separated by colons, the first preferred.
+- **A hybrid group needs OpenSSL 3.5 or later**, on this side, and a server
+  whose TLS has the ML-KEM hybrids. A name this OpenSSL does not have is an
+  error of the kind `KMIP_STATUS_CONFIGURATION` when connecting. With only
+  hybrid groups, a server that has none of them refuses TLS 1.3; but TLS
+  1.2, allowed by default, can still agree on a key exchange without any
+  group (RSA, finite-field Diffie-Hellman), which is not post-quantum. To
+  require a hybrid group, set the minimum to TLS 1.3 as well
+  (`minimum_tls_version = KMIP_TLS_1_3`), and check the group agreed on
+  (`kmip_client_copy_tls_detail`).
+- **The group agreed on** is read from the connection, with the version and
+  the cipher suite. It has the same names, and a group with none is its
+  number (`0x11ee`). There is no group when TLS 1.2 used RSA key transport
+  or finite-field Diffie-Hellman. Over HTTPS, the details are those of the
+  last connection opened.
+
 ## HTTPS, JSON and XML
 
 KMIP travels in two ways, each usually on its own port of the server:

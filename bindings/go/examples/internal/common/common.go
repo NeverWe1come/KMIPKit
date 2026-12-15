@@ -25,7 +25,7 @@ import (
 	"strconv"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // Variable is a variable of the environment, or "" if it is not set.

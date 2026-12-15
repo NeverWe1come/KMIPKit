@@ -50,7 +50,7 @@ binding, its language: Java 22 with Maven, Python 3.10 with
 
 ## Building and testing, per language
 
-From a clone (`git clone https://github.com/NeverWe1come/KMIPKit`), at
+From a clone (`git clone https://github.com/garaguv/KMIPKit`), at
 its root. Every binding's tests build the C library and the fake server
 (`kmipkit-test-server`) with cargo when they need them; nothing needs a
 real KMIP server ([testing](docs/testing.md)).
@@ -213,6 +213,7 @@ cargo xtask ffi --check
 cargo xtask doc-examples --check
 cargo xtask operation-pages --check
 cargo xtask server-pages --check
+cargo xtask measured --check
 ```
 
 If the change reaches the C ABI, also the generated part of each binding,

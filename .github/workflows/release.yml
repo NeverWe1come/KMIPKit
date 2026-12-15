@@ -1314,7 +1314,7 @@ jobs:
     permissions: {}
     env:
       VERSION: ${{ fromJSON(needs.plan.outputs.versions).go }}
-      MODULE: github.com/NeverWe1come/KMIPKit/bindings/go
+      MODULE: github.com/garaguv/KMIPKit/bindings/go
     steps:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

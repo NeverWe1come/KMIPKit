@@ -104,7 +104,7 @@ public final class Versions {
     }
 
     /** Ends the check in a version before {@code first}, which does not have {@code what}. */
-    private static void since(Session s, KmipVersion first, String what) throws Fail {
+    static void since(Session s, KmipVersion first, String what) throws Fail {
         if (s.version().compareTo(first) < 0) {
             throw new Fail(Outcome.notInVersion(what + " does not exist in KMIP " + s.version()));
         }

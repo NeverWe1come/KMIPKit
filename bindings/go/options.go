@@ -336,6 +336,12 @@ type Options struct {
 	CipherList string
 	// CipherSuites are the TLS 1.3 cipher suites, in OpenSSL's syntax.
 	CipherSuites string
+	// Groups are the key exchange groups to offer, in order of preference,
+	// in OpenSSL's syntax: "X25519MLKEM768:x25519". "": OpenSSL's list. A
+	// hybrid post-quantum group needs OpenSSL 3.5 or later; one this OpenSSL
+	// does not have fails with StatusConfiguration when connecting.
+	// Client.TLSDetails says which one TLS agreed on.
+	Groups string
 	// MinimumTLSVersion is the oldest TLS accepted. 0: TLS 1.2.
 	MinimumTLSVersion TLSVersion
 	// MaximumTLSVersion is the newest TLS offered, to see whether a server
@@ -549,6 +555,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, optionHandles) {
 	c.insecure_skip_verification = C.bool(options.InsecureSkipVerification)
 	c.cipher_list = a.cTextOrNil(options.CipherList)
 	c.cipher_suites = a.cTextOrNil(options.CipherSuites)
+	c.groups = a.cTextOrNil(options.Groups)
 	c.minimum_tls_version = C.uint32_t(options.MinimumTLSVersion)
 	c.maximum_tls_version = C.uint32_t(options.MaximumTLSVersion)
 	c.https = C.bool(options.HTTPS)

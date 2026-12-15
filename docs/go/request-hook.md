@@ -6,10 +6,10 @@ this page is how it is written and given in Go.
 
 > **A building block, not where policies are written.** To allow only some
 > algorithms, or to say how every key is made, write a policy file for
-> [`kmipkit-agility`](../decisions/0036-crypto-agility-a-package-of-its-own.md)
-> (being built): it reads the file, keeps it up to date and gives the client
-> its hook, with no code of yours. Write a hook yourself for what a policy
-> does not cover: a rule of your own program, or a log of what it sends.
+> [`kmipkit-agility`](../agility.md) ([in Go](agility.md)): it reads the
+> file and gives the client its hook, `guard.Hook()`, with no code of
+> yours. Write a hook yourself for what a policy does not cover: a
+> rule of your own program, or a log of what it sends.
 
 ## The function
 
@@ -153,8 +153,8 @@ import (
 	"os"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // group is the group the rule puts new keys in.

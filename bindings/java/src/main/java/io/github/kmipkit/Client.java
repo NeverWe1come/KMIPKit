@@ -308,6 +308,30 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     }
 
     /**
+     * What TLS agreed on for the connection this client has open: the
+     * version, the cipher suite and the key exchange group. Over HTTPS,
+     * those of the last connection opened.
+     *
+     * @return the details; empty when no connection is open (after a
+     *     failure, until the next request opens another)
+     */
+    public java.util.Optional<TlsDetails> tlsDetails() {
+        return with(() -> {
+            String version = detail(Abi.TLS_DETAIL_VERSION);
+            if (version == null) {
+                return java.util.Optional.<TlsDetails>empty();
+            }
+            return java.util.Optional.of(new TlsDetails(version,
+                    java.util.Optional.ofNullable(detail(Abi.TLS_DETAIL_CIPHER_SUITE)),
+                    java.util.Optional.ofNullable(detail(Abi.TLS_DETAIL_GROUP))));
+        });
+    }
+
+    private String detail(int which) {
+        return Read.ownedText(Native.kmip_client_copy_tls_detail(pointer(), which));
+    }
+
+    /**
      * Asks the server what it is (<em>Query</em> with <em>Query Server
      * Information</em>) and which profile there is for it, built in or
      * loaded. Only a suggestion: the connection goes on exactly as it was,

@@ -1704,6 +1704,7 @@ kmip_check_request	CheckRequest
 kmip_check_response	CheckResponse
 kmip_client_add_credential	Client.addCredential
 kmip_client_add_vendor	Client.addVendor
+kmip_client_copy_tls_detail	Client.tlsDetails()
 kmip_client_over	Client.over
 kmip_client_remove_credential	Client.removeCredential
 kmip_client_serve	Client.serve
@@ -1891,6 +1892,7 @@ kmip_listener_options.ca_pem	ListenerOptions.caPem
 kmip_listener_options.certificate_file	ListenerOptions.certificateFile
 kmip_listener_options.certificate_pem	ListenerOptions.certificatePem
 kmip_listener_options.encoding	ListenerOptions.encoding
+kmip_listener_options.handshake_timeout_ms	ListenerOptions.handshakeTimeout
 kmip_listener_options.https	ListenerOptions.https
 kmip_listener_options.insecure_accept_anyone	ListenerOptions.insecureAcceptAnyone
 kmip_listener_options.key_file	ListenerOptions.keyFile
@@ -1959,6 +1961,7 @@ kmip_options.encoding	ClientOptions.encoding
 kmip_options.enumeration_names	ClientOptions.enumerationNames
 kmip_options.exchange_timeout_ms	ClientOptions.exchangeTimeout
 kmip_options.extension_names	ClientOptions.extensionNames
+kmip_options.groups	ClientOptions.groups
 kmip_options.host	ClientOptions.host
 kmip_options.https	ClientOptions.https
 kmip_options.https_path	ClientOptions.httpsPath

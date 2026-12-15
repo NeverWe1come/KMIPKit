@@ -21,6 +21,10 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- `kmip_options.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and
+  `kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_*)` says what TLS
+  agreed on: the version, the cipher suite or the group.
 - `kmip_batch_set_ephemeral(batch, receipt, &error)` marks a request of a
   batch *Ephemeral*: the server keeps its *Data* output instead of
   returning it, for a later request of the batch to name
@@ -33,6 +37,23 @@ says so, and the heading of the release gives the new number.
   (docs/c/request-hook.md).
 - `kmip_item_at_mut` and `kmip_item_find_mut`: an item of a tree the
   program owns, to change in place.
+
+### Changed
+
+- A message of a server with a critical *Message Extension* is refused
+  (*Unknown Message Extension*), as KMIP says, and no function of the
+  `kmip_handler` that performs it is called: before, the extension was
+  ignored.
+- `kmip_listener_options.timeout_ms` bounds a server's whole TLS
+  handshake too, not only each read and write of it, unless
+  `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
+
+### Fixed
+
+- `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size, as
+  `kmip_verdict_fill` did: it is in memory already. They refused more than
+  16 MiB, such as the request of a large *Sign*. What a server sends keeps
+  the limit of its connection (`max_message_size`), and the depth its own.
 
 ## [0.4.0] - 2026-12-12
 
@@ -542,8 +563,8 @@ server, Cosmian KMS 5.30.0.
   rpath, so the program is linked with `-Wl,-rpath,<archive>/lib`
   (docs/c/building.md).
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/c-v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.1.0

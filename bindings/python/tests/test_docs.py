@@ -58,7 +58,16 @@ from .conftest import ROOT
 from .conftest import test_server as server_program
 
 PYTHON = ROOT / "bindings" / "python"
-GUIDE = [ROOT / "docs" / "python.md", *sorted((ROOT / "docs" / "python").rglob("*.md"))]
+# docs/python/agility.md is the page of another package, kmipkit-agility:
+# its own tests read it.
+GUIDE = [
+    ROOT / "docs" / "python.md",
+    *sorted(
+        page
+        for page in (ROOT / "docs" / "python").rglob("*.md")
+        if page.name != "agility.md" or page.parent.name != "python"
+    ),
+]
 READMES = [
     PYTHON / "README.md",
     PYTHON / "examples" / "README.md",

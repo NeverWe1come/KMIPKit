@@ -74,7 +74,8 @@ enum Framing {
 /// How to accept connections from servers: who we are, whom to accept.
 ///
 /// The defaults are: messages in TTLV straight over TLS (1.2 or later), a
-/// 30 second wait for each read and write on a connection, and
+/// 30 second wait for each read and write on a connection and for its
+/// whole TLS handshake, and
 /// [`Listener::accept`] waiting at most 5 minutes
 /// ([`DEFAULT_ACCEPT_TIMEOUT`]) for a server to connect.
 #[derive(Clone)]
@@ -85,6 +86,8 @@ pub struct ListenerConfig {
     verify: bool,
     framing: Framing,
     timeout: Option<Duration>,
+    /// `None`: the same as `timeout`.
+    handshake_timeout: Option<Option<Duration>>,
     accept_timeout: Option<Duration>,
     limits: Limits,
     names: Naming,
@@ -106,6 +109,7 @@ impl ListenerConfig {
             verify: true,
             framing: Framing::Tls(Encoding::Ttlv),
             timeout: Some(Duration::from_secs(30)),
+            handshake_timeout: None,
             accept_timeout: Some(DEFAULT_ACCEPT_TIMEOUT),
             limits: Limits::default(),
             names: Naming::default(),
@@ -182,6 +186,13 @@ impl ListenerConfig {
         self
     }
 
+    /// Whether a client must show a certificate the authorities sign: true
+    /// unless [`insecure_accept_anyone`](ListenerConfig::insecure_accept_anyone)
+    /// was called.
+    pub fn verifies_clients(&self) -> bool {
+        self.verify
+    }
+
     /// Expects messages in `encoding` instead of TTLV, straight over TLS.
     pub fn encoding(mut self, encoding: Encoding) -> ListenerConfig {
         self.framing = Framing::Tls(encoding);
@@ -207,6 +218,17 @@ impl ListenerConfig {
         self
     }
 
+    /// How long the whole TLS handshake with a server that connected may
+    /// take, however its reads and writes are spread: past it, the
+    /// handshake fails ([`Error::Handshake`]) and the connection is closed,
+    /// so that whoever sends a byte now and then cannot hold it. Unless
+    /// set, it is the [`timeout`](ListenerConfig::timeout); `None` waits
+    /// for as long as each read and write is within that timeout.
+    pub fn handshake_timeout(mut self, timeout: Option<Duration>) -> ListenerConfig {
+        self.handshake_timeout = Some(timeout);
+        self
+    }
+
     /// How long [`Listener::accept`] waits for a server to connect before
     /// it fails with a timeout ([`is_accept_timeout`]): 5 minutes by
     /// default ([`DEFAULT_ACCEPT_TIMEOUT`]); `None` waits for as long as it
@@ -217,8 +239,8 @@ impl ListenerConfig {
     /// not need it ([`Listener::close`]).
     ///
     /// The handshake with a server that connected is not part of this
-    /// time: it has the [`timeout`](ListenerConfig::timeout) of the reads
-    /// and writes.
+    /// time: it has its own
+    /// ([`handshake_timeout`](ListenerConfig::handshake_timeout)).
     pub fn accept_timeout(mut self, timeout: Option<Duration>) -> ListenerConfig {
         self.accept_timeout = timeout;
         self
@@ -278,6 +300,7 @@ impl fmt::Debug for ListenerConfig {
             .field("authorities", &self.authorities.len())
             .field("verify", &self.verify)
             .field("timeout", &self.timeout)
+            .field("handshake_timeout", &self.handshake_timeout)
             .field("accept_timeout", &self.accept_timeout)
             .field("limits", &self.limits)
             .field("names", &self.names)
@@ -331,8 +354,9 @@ impl Listener {
     /// that waits for a server returns [`Error::ListenerClosed`] within a
     /// few milliseconds, and every `accept` after it returns that at once.
     /// Closing twice does nothing. A handshake already under way is
-    /// finished first (it has the [`timeout`](ListenerConfig::timeout) of
-    /// the reads and writes), and the connections already accepted are not
+    /// finished first (it has its
+    /// [`handshake_timeout`](ListenerConfig::handshake_timeout)), and the
+    /// connections already accepted are not
     /// touched. The port is released when the listener is dropped.
     ///
     /// ```no_run
@@ -385,38 +409,26 @@ impl Listener {
     /// [closed](Listener::close), before or while this waits, is
     /// [`Error::ListenerClosed`]: the end of accepting.
     pub fn accept(&self) -> Result<Connection, Error> {
+        self.incoming()?.handshake()
+    }
+
+    /// Waits for a server to connect, as [`accept`](Listener::accept)
+    /// does, and returns it before the TLS handshake: a program that serves
+    /// many may look at who connected
+    /// ([`peer_addr`](Incoming::peer_addr)) and make the handshake on a
+    /// thread of the connection's own, so that a slow one holds no other.
+    pub fn incoming(&self) -> Result<Incoming, Error> {
         let tcp = self.accept_within(self.config.accept_timeout)?;
         tcp.set_read_timeout(self.config.timeout)?;
         tcp.set_write_timeout(self.config.timeout)?;
         tcp.set_nodelay(true)?;
-        let stream = self
-            .acceptor
-            .accept(super::tls::Socket::new(tcp))
-            .map_err(|e| {
-                // Not the timeout of `accept`: a server did connect.
-                Error::Handshake(match handshake_timed_out(&e) {
-                    true => HANDSHAKE_IN_TIME.into(),
-                    false => handshake_failure(&e),
-                })
-            })?;
-        crate::logging::log_line_of!(
-            debug,
-            crate::logging::LISTENER,
-            crate::logging::Ids::NONE,
-            "a server connected from {}: {}",
-            stream.get_ref().peer_addr().map_or_else(
-                |_| "an unknown address".to_string(),
-                |address| address.to_string()
-            ),
-            stream.ssl().version_str()
-        );
-        Ok(Connection {
-            stream,
+        Ok(Incoming {
+            tcp,
+            acceptor: self.acceptor.clone(),
+            handshake_timeout: self.config.handshake_timeout.unwrap_or(self.config.timeout),
             framing: self.config.framing.clone(),
             limits: self.config.limits,
             names: self.config.names.clone(),
-            pending: None,
-            open: true,
         })
     }
 
@@ -508,6 +520,68 @@ impl fmt::Debug for Listener {
         f.debug_struct("Listener")
             .field("address", &self.tcp.local_addr().ok())
             .field("closed", &self.is_closed())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A server that connected to a [`Listener`], before the TLS handshake
+/// ([`Listener::incoming`]). Dropping it closes the connection.
+pub struct Incoming {
+    tcp: TcpStream,
+    acceptor: SslAcceptor,
+    handshake_timeout: Option<Duration>,
+    framing: Framing,
+    limits: Limits,
+    names: Naming,
+}
+
+impl Incoming {
+    /// Where the server connected from.
+    pub fn peer_addr(&self) -> Option<SocketAddr> {
+        self.tcp.peer_addr().ok()
+    }
+
+    /// Makes the TLS handshake, within the
+    /// [`handshake_timeout`](ListenerConfig::handshake_timeout) all told. A
+    /// server that is not accepted, or not in time, is
+    /// [`Error::Handshake`].
+    pub fn handshake(self) -> Result<Connection, Error> {
+        let mut socket = super::tls::Socket::new(self.tcp);
+        socket.set_deadline(super::tls::deadline(self.handshake_timeout))?;
+        let mut stream = self.acceptor.accept(socket).map_err(|e| {
+            // Not the timeout of `accept`: a server did connect.
+            Error::Handshake(match handshake_timed_out(&e) {
+                true => HANDSHAKE_IN_TIME.into(),
+                false => handshake_failure(&e),
+            })
+        })?;
+        stream.get_mut().set_deadline(None)?;
+        crate::logging::log_line_of!(
+            debug,
+            crate::logging::LISTENER,
+            crate::logging::Ids::NONE,
+            "a server connected from {}: {}",
+            stream.get_ref().peer_addr().map_or_else(
+                |_| "an unknown address".to_string(),
+                |address| address.to_string()
+            ),
+            stream.ssl().version_str()
+        );
+        Ok(Connection {
+            stream,
+            framing: self.framing,
+            limits: self.limits,
+            names: self.names,
+            pending: None,
+            open: true,
+        })
+    }
+}
+
+impl fmt::Debug for Incoming {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Incoming")
+            .field("peer", &self.peer_addr())
             .finish_non_exhaustive()
     }
 }

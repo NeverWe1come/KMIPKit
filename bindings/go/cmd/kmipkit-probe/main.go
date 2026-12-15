@@ -22,7 +22,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 func main() {

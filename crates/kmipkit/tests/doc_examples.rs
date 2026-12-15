@@ -605,6 +605,23 @@ mod docs_rust_connecting_7 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
+        let tls = TlsConfig::new().groups("X25519MLKEM768:x25519"); // hybrid first, x25519 if not
+        if let Some(details) = client.tls_details() {               // None: no connection open
+            println!("{} {:?} {:?}", details.version, details.cipher_suite, details.group);
+            // TLSv1.3 Some("TLS_AES_256_GCM_SHA384") Some("X25519MLKEM768")
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_connecting_8 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
         use kmipkit::transport::Encoding;
 
         let mut client = Client::builder("kms.example.com")
@@ -617,9 +634,9 @@ mod docs_rust_connecting_7 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 8.
+/// `docs/rust/connecting.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_connecting_8 {
+mod docs_rust_connecting_9 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -646,9 +663,9 @@ mod docs_rust_connecting_8 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 9.
+/// `docs/rust/connecting.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_connecting_9 {
+mod docs_rust_connecting_10 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -667,9 +684,9 @@ mod docs_rust_connecting_9 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 10.
+/// `docs/rust/connecting.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_connecting_10 {
+mod docs_rust_connecting_11 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -683,9 +700,9 @@ mod docs_rust_connecting_10 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 11.
+/// `docs/rust/connecting.md`, example 12.
 #[rustfmt::skip]
-mod docs_rust_connecting_11 {
+mod docs_rust_connecting_12 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -702,9 +719,9 @@ mod docs_rust_connecting_11 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 12.
+/// `docs/rust/connecting.md`, example 13.
 #[rustfmt::skip]
-mod docs_rust_connecting_12 {
+mod docs_rust_connecting_13 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -716,9 +733,9 @@ mod docs_rust_connecting_12 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 13.
+/// `docs/rust/connecting.md`, example 14.
 #[rustfmt::skip]
-mod docs_rust_connecting_13 {
+mod docs_rust_connecting_14 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -735,9 +752,9 @@ mod docs_rust_connecting_13 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 14.
+/// `docs/rust/connecting.md`, example 15.
 #[rustfmt::skip]
-mod docs_rust_connecting_14 {
+mod docs_rust_connecting_15 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -753,9 +770,9 @@ mod docs_rust_connecting_14 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 15.
+/// `docs/rust/connecting.md`, example 16.
 #[rustfmt::skip]
-mod docs_rust_connecting_15 {
+mod docs_rust_connecting_16 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -766,9 +783,9 @@ mod docs_rust_connecting_15 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 16.
+/// `docs/rust/connecting.md`, example 17.
 #[rustfmt::skip]
-mod docs_rust_connecting_16 {
+mod docs_rust_connecting_17 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -786,9 +803,9 @@ mod docs_rust_connecting_16 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 17.
+/// `docs/rust/connecting.md`, example 18.
 #[rustfmt::skip]
-mod docs_rust_connecting_17 {
+mod docs_rust_connecting_18 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {

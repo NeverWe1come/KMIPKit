@@ -29,8 +29,8 @@ import (
 	"errors"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 func example(ctx context.Context, client *kmipkit.Client) error {
@@ -265,9 +265,14 @@ kept with its own: without them neither opens.
   *Ephemeral* enumeration *Data*; both mean "the Data output of the
   operation is not returned". The response of that request has a nil
   `Data`.
-- **Whether a server does it** is its own matter: a server that ignores
-  *Ephemeral* returns the plaintext anyway, and one that does not keep
-  outputs refuses the *Encrypt*. The verification battery measures both.
+- **Whether a server does it** is its own matter: one that ignores
+  *Ephemeral* returns the plaintext anyway, one that does not keep outputs
+  may refuse the *Encrypt*, and one may encrypt something else, as Cosmian
+  KMS 5.30.0 does
+  ([D27](../interop/cosmian-kms-5.30.0.md#d27-data-naming-an-earlier-output-is-encrypted-as-bytes)).
+  Try it once against each server with a test key before relying on it. The
+  [verification of a server](../interop.md) measures all three, in its table
+  *Crypto-agility*.
 - **Operations whose answer must have *Data*** (*RNG Retrieve*,
   *Encapsulate*, *Decapsulate*) cannot be read without it: `results.Err`
   is an error for them. Use it with those whose output another request

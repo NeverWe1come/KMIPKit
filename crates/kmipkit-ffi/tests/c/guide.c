@@ -1041,6 +1041,33 @@ static void without_waiting(kmip_options options)
 
 #endif
 
+/* The groups offered and the one agreed on (docs/c/connecting.md). */
+static void the_groups(kmip_options options)
+{
+    options.groups = "secp384r1";
+    kmip_client *client = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_connect(&options, &client, &error) == KMIP_STATUS_OK);
+    char *version = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_VERSION);
+    char *suite = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_CIPHER_SUITE);
+    char *group = kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_GROUP);
+    CHECK(version != NULL && strcmp(version, "TLSv1.3") == 0);
+    CHECK(suite != NULL);
+    CHECK(group != NULL && strcmp(group, "secp384r1") == 0);
+    CHECK(kmip_client_copy_tls_detail(client, 99) == NULL);
+    CHECK(kmip_client_copy_tls_detail(NULL, KMIP_TLS_DETAIL_GROUP) == NULL);
+    kmip_string_free(version);
+    kmip_string_free(suite);
+    kmip_string_free(group);
+    kmip_client_free(client);
+
+    options.groups = "NO-SUCH-GROUP";
+    client = NULL;
+    CHECK(kmip_connect(&options, &client, &error) == KMIP_STATUS_CONFIGURATION);
+    CHECK(client == NULL);
+    kmip_error_free(error);
+}
+
 int main(void)
 {
     kmip_client *client = connect_with_mutual_tls();
@@ -1080,6 +1107,7 @@ int main(void)
     what_goes_wrong(options);
     seeing_what_happens(options);
     checking_requests(options);
+    the_groups(options);
     several_threads(options);
 #ifndef KMIP_NO_ASYNC
     without_waiting(options);

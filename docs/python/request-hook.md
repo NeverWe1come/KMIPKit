@@ -6,10 +6,10 @@ this page is how it is written and given in Python.
 
 > **A building block, not where policies are written.** To allow only some
 > algorithms, or to say how every key is made, write a policy file for
-> [`kmipkit-agility`](../decisions/0036-crypto-agility-a-package-of-its-own.md)
-> (being built): it reads the file, keeps it up to date and gives the client
-> its hook, with no code of yours. Write a hook yourself for what a policy
-> does not cover: a rule of your own program, or a log of what it sends.
+> [`kmipkit-agility`](../agility.md) ([in Python](agility.md)): it reads the
+> file and gives the client its hook, `guard.hook`, with no code of
+> yours. Write a hook yourself for what a policy does not cover: a
+> rule of your own program, or a log of what it sends.
 
 ## The function
 
@@ -26,7 +26,9 @@ header, and returns a `Verdict` (`Send | Refuse | Fill`):
 An exception raised in the hook, or anything else returned, refuses the
 request too, with what went wrong as its reason: `None` as well, so a hook
 that forgets its `return` sends nothing. A request the rule could not judge
-is not sent.
+is not sent. An order to stop raised in the hook (`KeyboardInterrupt`, with
+Ctrl+C, or `SystemExit`) refuses it too, and the call raises it instead of
+`Refused`.
 
 ## Refusing
 

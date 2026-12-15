@@ -136,6 +136,47 @@ def test_a_hook_that_changes_what_was_written_or_fails_refuses(servers: Servers)
                 client.create_aes_key(256)
 
 
+def test_an_order_to_stop_in_the_hook_is_raised_by_the_call(servers: Servers) -> None:
+    orders: list[BaseException] = [KeyboardInterrupt(), SystemExit(3)]
+
+    def stops(message: Item) -> Verdict:
+        del message
+        raise orders[0]
+
+    with Client(options(servers)) as client:
+        while orders:
+            client.set_request_hook(stops)
+            with pytest.raises(type(orders[0])) as raised:
+                client.create_aes_key(256)
+            assert raised.value is orders.pop(0)
+            assert isinstance(raised.value.__cause__, kmipkit.Refused)
+        # Once: the next refusal is its own.
+        client.set_request_hook(lambda message: Refuse("no more"))
+        with pytest.raises(kmipkit.Refused, match="no more"):
+            client.create_aes_key(256)
+
+
+def test_a_hook_or_trace_replaced_is_not_kept(servers: Servers) -> None:
+    class Listener:
+        def hook(self, message: Item) -> Verdict:
+            return Send()
+
+        def trace(self, event: kmipkit.Event) -> None: ...
+
+    with Client(options(servers)) as client:
+        listener = Listener()
+        kept = weakref.ref(listener)
+        client.set_request_hook(listener.hook)
+        client.set_trace(listener.trace)
+        del listener
+        client.destroy(client.create_aes_key(256).unique_identifier)
+        assert kept() is not None
+        client.set_request_hook(None)
+        client.set_trace(None)
+        gc.collect()
+        assert kept() is None
+
+
 def test_every_client_of_a_pool_asks_the_hook(servers: Servers) -> None:
     errors: list[BaseException] = []
 

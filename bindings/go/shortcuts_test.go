@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 const (
@@ -434,13 +434,22 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 	_, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(registered.UniqueIdentifier))
 	expect(t, err == nil, fmt.Sprint("destroy the registered key: ", err))
 
+	// re_key(id) and re_key_key_pair(id), which is of no pair here.
+	var rekeyed kmipkit.ReKeyResponse
+	err = client.Send(ctx, kmipkit.NewReKeyRequest(id, kmipkit.WithName("go-rekeyed")), &rekeyed)
+	expect(t, err == nil && rekeyed.UniqueIdentifier != id, fmt.Sprint("re-key: ", err))
+	_, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(rekeyed.UniqueIdentifier))
+	expect(t, err == nil, fmt.Sprint("destroy the new key: ", err))
+	var noPair *kmipkit.Error
+	err = client.Send(ctx, kmipkit.NewReKeyKeyPairRequest(id), nil)
+	expect(t, errors.As(err, &noPair) && noPair.ResultReason == kmipkit.ResultReasonInvalidObjectType,
+		fmt.Sprint("re-key of no pair: ", err))
+
 	// The operations the test server does not carry out: it read each
 	// message, and says so.
 	for _, request := range []kmipkit.Request{
 		kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.WithName("go-pair"),
 			kmipkit.WithKeyPairUsage(signOnly, verifyOnly)),
-		kmipkit.NewReKeyRequest(id, kmipkit.WithName("go-rekeyed")),
-		kmipkit.NewReKeyKeyPairRequest(id),
 		kmipkit.NewCertifyRequest(id, kmipkit.WithName("go-certificate")),
 		kmipkit.NewSignRequest(id, []byte("data"), kmipkit.WithFirstPart()),
 		kmipkit.NewSignatureVerifyRequest(id, []byte("data"), []byte("signature"), kmipkit.WithLastPart()),
@@ -628,14 +637,14 @@ func TestShortcutsOptionsAreTyped(t *testing.T) {
 		`kmipkit.NewRevokeRequest(id, nil, kmipkit.WithName("x"))`,
 		`kmipkit.NewDeleteAttributeRequest(id, "Name")`,
 	}
-	program := "package main\n\nimport kmipkit \"github.com/NeverWe1come/KMIPKit/bindings/go\"\n\nfunc main() {\n\tid := kmipkit.TextID(\"k\")\n"
+	program := "package main\n\nimport kmipkit \"github.com/garaguv/KMIPKit/bindings/go\"\n\nfunc main() {\n\tid := kmipkit.TextID(\"k\")\n"
 	for _, line := range wrong {
 		program += "\t_ = " + line + "\n"
 	}
 	program += "}\n"
 	files := map[string]string{
-		"go.mod": "module wrong\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\n" +
-			"replace github.com/NeverWe1come/KMIPKit/bindings/go => " + filepath.ToSlash(binding) + "\n",
+		"go.mod": "module wrong\n\ngo 1.24\n\nrequire github.com/garaguv/KMIPKit/bindings/go v0.0.0\n\n" +
+			"replace github.com/garaguv/KMIPKit/bindings/go => " + filepath.ToSlash(binding) + "\n",
 		"main.go": program,
 	}
 	for name, text := range files {

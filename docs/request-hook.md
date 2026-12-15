@@ -17,9 +17,8 @@ whole program, and no call can forget it.
 
 **It is a building block, not where policies are written.** A policy of
 algorithms (only AES, how each key is made) is a file that
-[`kmipkit-agility`](decisions/0036-crypto-agility-a-package-of-its-own.md)
-reads, keeps up to date and applies through this hook, with no code of
-the program's; that package is being built. A program writes a hook of its
+[`kmipkit-agility`](agility.md) reads and applies through this hook, with
+no code of the program's, in every language. A program writes a hook of its
 own for what a policy does not cover: to refuse an operation it must never
 make, or to measure or log in a way of its own. The examples on these pages
 write a small rule by hand only to show what a hook can answer.

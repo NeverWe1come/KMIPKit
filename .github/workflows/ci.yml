@@ -75,6 +75,8 @@ jobs:
         run: cargo xtask ffi --check
       - name: The pages of the tested servers have the tables of their reports
         run: cargo xtask server-pages --check
+      - name: The table of the keys each tested server makes is the one of its page
+        run: cargo xtask measured --check
       - name: The examples of the documentation are the ones compiled
         run: cargo xtask doc-examples --check
       - name: Every operation has its page, with its examples, in every language
@@ -208,12 +210,14 @@ jobs:
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
       - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
       # With the warnings as errors, as a program that uses the header
       # would be built.
       - name: Build the examples (make)
         if: runner.os != 'Windows'
-        run: make -C crates/kmipkit-ffi/examples
+        run: |
+          make -C crates/kmipkit-ffi/examples
+          make -C crates/kmipkit-agility-ffi/examples
       - name: Build the examples (CMake)
         run: |
           cmake -S crates/kmipkit-ffi/examples -B build/examples

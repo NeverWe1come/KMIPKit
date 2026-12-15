@@ -318,6 +318,7 @@ class kmip_options(Structure):
         ("maximum_tls_version", c_uint32),
         ("request_hook", kmip_request_hook),
         ("request_hook_user", c_void_p),
+        ("groups", c_char_p),
     ]
 
 
@@ -1946,6 +1947,7 @@ class kmip_listener_options(Structure):
         ("key_passphrase", c_char_p),
         ("accept_timeout_ms", c_int64),
         ("naming", POINTER(kmip_naming)),
+        ("handshake_timeout_ms", c_int64),
     ]
 
 kmip_probe_progress = CFUNCTYPE(None, c_void_p, c_uint64, c_char_p)
@@ -2154,6 +2156,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_connect": (c_uint32, (POINTER(kmip_options), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_client_free": (None, (c_void_p,)),
     "kmip_client_version": (c_uint32, (c_void_p,)),
+    "kmip_client_copy_tls_detail": (c_void_p, (c_void_p, c_uint32)),
     "kmip_client_add_credential": (c_uint32, (c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_client_remove_credential": (c_uint32, (c_void_p, c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_client_add_vendor": (c_uint32, (c_void_p, POINTER(kmip_vendor), POINTER(c_void_p))),
@@ -2393,6 +2396,9 @@ KMIP_EVENT_RECONNECTING = 0x3
 KMIP_EVENT_RETRYING = 0x4
 KMIP_EVENT_FAILED = 0x5
 KMIP_VERSION_FROM_SERVER_VERSION = 0x1
+KMIP_TLS_DETAIL_VERSION = 0x1
+KMIP_TLS_DETAIL_CIPHER_SUITE = 0x2
+KMIP_TLS_DETAIL_GROUP = 0x3
 KMIP_SERVE_END_CLOSED = 0x1
 KMIP_SERVE_END_ROLES_RESTORED = 0x2
 KMIP_PROBE_TRANSPORT_TTLV_TLS = 0x1

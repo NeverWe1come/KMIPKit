@@ -55,7 +55,7 @@ fits: with Rust, OpenSSL's headers and a C compiler installed
 ([what that is on each system](python/install.md#requirements)),
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release       # target/release/libkmipkit_c.so (.dylib on macOS, kmipkit_c.dll on Windows)
 python -m pip install ./bindings/python    # into the virtual environment of your project
@@ -84,7 +84,7 @@ The package alone can also be installed from the repository at a commit,
 without a clone, with pip or uv:
 
 ```bash
-python -m pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"
+python -m pip install "kmipkit @ git+https://github.com/garaguv/KMIPKit#subdirectory=bindings/python"
 ```
 
 That brings only the Python package: `import kmipkit` works, and the first
@@ -351,6 +351,7 @@ of it is needed to start.
 | Measure what a server needs beyond the standard, and write its profile: `kmipkit.probe` and the command `kmipkit-probe` | [The probe](python/probe.md) | [`probe.py`](../bindings/python/examples/probe.py) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, serve several servers, stop a listener | [Answering the server](python/server-requests.md), [stopping](python/server-requests.md#more-than-one-server-and-stopping) | [`listener.py`](../bindings/python/examples/listener.py) |
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](python/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.py`](../bindings/python/examples/reencrypt.py) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](python/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.py`](../bindings/python/examples/connect.py) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](python/request-hook.md) | [`request_hook.py`](../bindings/python/examples/request_hook.py) |
 | Use what a product adds to KMIP | [Vendor extensions](python/vendors.md) | [`certificate.py`](../bindings/python/examples/certificate.py) |
 

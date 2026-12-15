@@ -7,10 +7,10 @@ given from C.
 
 > **A building block, not where policies are written.** To allow only some
 > algorithms, or to say how every key is made, write a policy file for
-> [`kmipkit-agility`](../decisions/0036-crypto-agility-a-package-of-its-own.md)
-> (being built): it reads the file, keeps it up to date and gives the client
-> its hook, with no code of yours. Write a hook yourself for what a policy
-> does not cover: a rule of your own program, or a log of what it sends.
+> [`kmipkit-agility`](../agility.md) ([in C](agility.md)): it reads the
+> file and gives the client its hook, `kmip_agility_hook`, with no code of
+> yours. Write a hook yourself for what a policy does not cover: a
+> rule of your own program, or a log of what it sends.
 
 ## The function
 

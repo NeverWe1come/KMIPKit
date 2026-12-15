@@ -204,6 +204,13 @@ impl Client {
         self.core.version
     }
 
+    /// What TLS agreed on for the connection this client has open: what
+    /// [`Client::tls_details`](crate::Client::tls_details) is for the
+    /// synchronous client.
+    pub fn tls_details(&self) -> Option<crate::transport::tls::TlsDetails> {
+        self.transport.as_ref()?.tls_details()
+    }
+
     /// Starts a batch: several requests sent in one message and performed
     /// in order. See [`Batch`].
     pub fn batch(&mut self) -> Batch<'_, Client> {

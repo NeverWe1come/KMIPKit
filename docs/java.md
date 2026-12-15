@@ -56,12 +56,12 @@ Gradle: `implementation("io.github.kmipkit:kmipkit:0.4.0")`, with
 
 The jar has no native code. The library is one file of the archive
 `kmipkit_c-0.4.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
-release [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0),
+release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
 `windows-x86_64`; the JVM is given that file and allowed native access:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so \
@@ -75,7 +75,7 @@ ones carry OpenSSL inside.
 with Rust, a JDK (22 or later) and Maven (3.9 or later) installed,
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.4.0.jar, and into ~/.m2
@@ -426,6 +426,7 @@ of it is needed to start.
 | Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](java/connecting.md#detecting-a-servers-profile), [loading one](java/connecting.md#loading-a-profile-from-a-file) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](java/batches.md#keeping-an-output-on-the-server-ephemeral) | [`ReencryptExample.java`](../bindings/java/examples/ReencryptExample.java) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](java/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`Connect.java`](../bindings/java/examples/Connect.java) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](java/request-hook.md) | [`RequestHookExample.java`](../bindings/java/examples/RequestHookExample.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 
