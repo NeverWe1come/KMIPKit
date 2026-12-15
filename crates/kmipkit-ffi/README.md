@@ -23,7 +23,7 @@ request structure in, a response structure out, a `kmip_status` back.
 
 ## Status
 
-Version 0.3.0, the third release, ABI 1 (`KMIP_ABI_VERSION`,
+Version 0.4.0, the fourth release, ABI 1 (`KMIP_ABI_VERSION`,
 `kmip_abi_version()`). Releases are tagged `c-vX.Y.Z` and carry an archive
 per platform, built by CI, on GitHub
 ([releases](../../docs/releases.md)); no system package has it. What each
@@ -42,7 +42,7 @@ maintainer.
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 by OpenSSL. |
 | Connections | A client per connection; a pool for threads; an asynchronous pool whose answers come to a function of the program. |
 | Servers that differ | Pure KMIP by default; a server profile per connection (Cosmian KMS 5.30.0 built in, or loaded from a file), the server asked which one it needs (`kmip_profile_detect`), and settings of a connection and of a single request ([profiles](../../docs/profiles.md), [in C](../../docs/c/connecting.md#a-servers-profile)). |
-| A server with no profile | The probe (`kmip_probe_run`, or the whole command `kmip_probe_command`) measures what it needs and writes its profile ([the probe](../../docs/c/probe.md)). In every release after 0.3.0. |
+| A server with no profile | The probe (`kmip_probe_run`, or the whole command `kmip_probe_command`) measures what it needs and writes its profile ([the probe](../../docs/c/probe.md)). In every release from 0.3.0 on. |
 | When it fails | Whether the server refused or the library had no answer to act on (`kmip_error_origin`), a status, a message, a hint, and a technical detail apart; the library's logs, to a function of the program (`kmip_log_set`) or without changing it (`KMIPKIT_LOG=debug`) ([diagnostics](../../docs/c/diagnostics.md)). |
 | Everything else | Batches, traces, previews of a request, vendors' extensions, a transport of the program's own, a listener that can be closed from another thread: everything the Rust library has. |
 | Headers | `include/kmipkit.h`, which includes `kmipkit_operations.h` and `kmipkit_constants.h`. C99 and C++11. Generated from the Rust source by `cargo xtask ffi`: never edited by hand. |
@@ -50,19 +50,19 @@ maintainer.
 ## Installing
 
 The GitHub release
-[`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0)
+[`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0)
 has a prebuilt archive for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
-`macos-x86_64` (`kmipkit_c-0.3.0-<platform>.tar.gz`) and `windows-x86_64`
-(`kmipkit_c-0.3.0-windows-x86_64.zip`): the headers, the shared and the
+`macos-x86_64` (`kmipkit_c-0.4.0-<platform>.tar.gz`) and `windows-x86_64`
+(`kmipkit_c-0.4.0-windows-x86_64.zip`): the headers, the shared and the
 static library and, but on Windows, a `kmipkit.pc` that works wherever the
 archive is unpacked. The Linux ones use the system's OpenSSL 3; the
 others have it built in. No Rust is needed
 ([from a release archive](../../docs/c/building.md#from-a-release-archive)):
 
 ```bash
-tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.3.0-linux-x86_64/lib/pkgconfig
-cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$PWD/kmipkit_c-0.3.0-linux-x86_64/lib
+tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
+cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib
 ```
 
 ## Building

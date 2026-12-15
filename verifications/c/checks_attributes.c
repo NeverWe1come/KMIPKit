@@ -74,6 +74,23 @@ static bool read_attribute(session *s, const char *id, const kmip_item *referenc
  * The server may add what it computes (the count of Usage Limits). */
 static bool has(item_array found, const kmip_item *expected)
 {
+    if (kmip_item_tag(expected) == KMIP_TAG_PROTECTION_STORAGE_MASK) {
+        /* KMIP 3.0, 4.50: the attribute records which of the requested
+         * values were used, so any of them, and only them. */
+        int32_t asked = 0;
+        if (!kmip_item_get_integer(expected, &asked)) {
+            return items_contain(found, expected);
+        }
+        for (size_t i = 0; i < found.count; i++) {
+            int32_t mask = 0;
+            if (kmip_item_tag(found.items[i]) == KMIP_TAG_PROTECTION_STORAGE_MASK &&
+                kmip_item_get_integer(found.items[i], &mask) && mask != 0 &&
+                (mask & asked) == mask) {
+                return true;
+            }
+        }
+        return false;
+    }
     if (kmip_item_tag(expected) != KMIP_TAG_USAGE_LIMITS) {
         return items_contain(found, expected);
     }
@@ -664,6 +681,9 @@ typedef enum fixture {
                          * generated */
     CERTIFICATE,        /* a registered X.509 certificate */
     ISSUED_CERTIFICATE, /* a certificate the server issued with Certify */
+    KEY_CERTIFICATE,    /* a certificate the server issued with Certify of a
+                         * public key it holds, which the certificate links
+                         * to */
     OPAQUE_OBJECT,      /* a registered opaque object */
     KEY_WITHOUT_VALUE   /* a symmetric key registered without its Key Value,
                          * which is kept elsewhere: the only object KMIP says
@@ -702,6 +722,8 @@ static const char *fixture_sent(fixture f)
         return "Register (Certificate, X.509, self-signed here)";
     case ISSUED_CERTIFICATE:
         return "Certify (a certificate the server issues)";
+    case KEY_CERTIFICATE:
+        return "Certify (of a public key the server holds)";
     case OPAQUE_OBJECT:
         return "Register (Opaque Object)";
     case KEY_WITHOUT_VALUE:
@@ -782,6 +804,13 @@ static bool fixture_make(session *s, fixture f, const char **id)
     }
     case ISSUED_CERTIFICATE: {
         return issued(s, CERTIFICATE_NAME, id);
+    }
+    case KEY_CERTIFICATE: {
+        /* KMIP links the certificate to the public key it certifies (2.1,
+         * 6.1.7): only if the server holds that key. A PKCS#10 request has
+         * its key in it, which is no object of the server. */
+        const char *private_id = NULL, *public_id = NULL;
+        return self_signed(s, CERTIFICATE_NAME, id, &private_id, &public_id);
     }
     case OPAQUE_OBJECT: {
         kmip_bytes data = kit_bytes(s, 95, 64);
@@ -958,7 +987,7 @@ static const server_attribute SERVER_ATTRIBUTES[] = {
      NULL},
     {"X.509 Certificate Issuer", KMIP_TAG_X_509_CERTIFICATE_ISSUER, ISSUED_CERTIFICATE, NULL},
     {"X.509 Certificate Subject", KMIP_TAG_X_509_CERTIFICATE_SUBJECT, ISSUED_CERTIFICATE, NULL},
-    {"Link", KMIP_TAG_LINK, ISSUED_CERTIFICATE, NULL},
+    {"Link", KMIP_TAG_LINK, KEY_CERTIFICATE, NULL},
     {"Certificate Type", KMIP_TAG_CERTIFICATE_TYPE, CERTIFICATE, is_x509},
     {"Compromise Date", KMIP_TAG_COMPROMISE_DATE, COMPROMISED_KEY, NULL},
     {"Compromise Occurrence Date", KMIP_TAG_COMPROMISE_OCCURRENCE_DATE, COMPROMISED_KEY,

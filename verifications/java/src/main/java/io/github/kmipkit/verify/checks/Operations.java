@@ -1883,8 +1883,12 @@ public final class Operations {
     }
 
     private static void getNoConstraints(Session s) throws Fail {
-        Item none = getConstraints(s);
-        Session.ensure(noConstraints(none), () -> "Get Constraints returned " + maybeLine(none));
+        // KMIP 3.0, 6.1.28: the constraints being applied, which may be the
+        // server's own: any it says.
+        Item answer = getConstraints(s);
+        if (answer != null) {
+            s.note(answer.count() + " constraints of the server");
+        }
     }
 
     private static void setDefaultLength(Session s) throws Fail {
@@ -1912,7 +1916,8 @@ public final class Operations {
         s.check(OP, "Set Constraints", "a constraint every object of this suite satisfies, then none",
             "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
             Operations::setConstraintsAndClear);
-        s.check(OP, "Get Constraints", "with no constraints set", "Get Constraints", Operations::getNoConstraints);
+        s.check(OP, "Get Constraints", "with no constraints set by the client", "Get Constraints",
+            Operations::getNoConstraints);
 
         s.check(OP, "Set Defaults", "a default Cryptographic Length for symmetric keys",
             "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults (none)",

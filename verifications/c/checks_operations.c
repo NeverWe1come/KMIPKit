@@ -2765,11 +2765,16 @@ static bool set_constraints_and_clear(session *s, const void *argument)
 static bool get_no_constraints(session *s, const void *argument)
 {
     (void)argument;
-    const kmip_item *none = NULL;
-    if (!get_constraints(s, &none)) {
+    /* KMIP 3.0, 6.1.28: the constraints being applied, which may be the
+     * server's own: any it says. */
+    const kmip_item *constraints = NULL;
+    if (!get_constraints(s, &constraints)) {
         return false;
     }
-    return ensure(s, no_constraints(none), "Get Constraints returned %s", maybe_line(s, none));
+    if (constraints != NULL) {
+        note(s, "%zu constraints of the server", kmip_item_count(constraints));
+    }
+    return true;
 }
 
 bool set_defaults(session *s, const char *step, const kmip_item *defaults)
@@ -2822,7 +2827,7 @@ static void sessions(session *s)
           "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "
           "Get Constraints",
           set_constraints_and_clear, NULL);
-    check(s, OP, "Get Constraints", "with no constraints set", "Get Constraints",
+    check(s, OP, "Get Constraints", "with no constraints set by the client", "Get Constraints",
           get_no_constraints, NULL);
 
     check(s, OP, "Set Defaults", "a default Cryptographic Length for symmetric keys",

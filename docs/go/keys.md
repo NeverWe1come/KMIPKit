@@ -37,7 +37,7 @@ Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
 after every Re-key: *Permission Denied*, `DENIED`. It is the server's
 policy, not the client's identity, and the error's hint says both;
 `client.Export` gives the key
-([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
+([D17](../interop/cosmian-kms-5.30.0.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```go
 func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error {
@@ -386,5 +386,5 @@ same pair: self-signed. The DER is what `crypto/x509` reads and
 `pem.Encode` writes as PEM, as the example does. *Re-certify* renews one.
 How the subject is given differs between servers: KMIP 2.x has an attribute
 per field, as above; Cosmian KMS 5.30.0 reads it from a structure of its
-own ([discrepancy D13](../interop/cosmian-kms-5.30.0-discrepancies.md),
+own ([discrepancy D13](../interop/cosmian-kms-5.30.0.md#the-differences),
 [vendor extensions](vendors.md)); `examples/certificate` does either.

@@ -711,10 +711,14 @@ public final class Algorithms {
                 x -> rsaEncryptBothWays(x, scheme));
         }
 
-        s.check(Area.ENCRYPTION, "RSA-OAEP with AES-128-GCM (hybrid)", "an RSA key, Cryptographic Algorithm AES",
-            "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); "
-                + "Decrypt with the private key",
-            Algorithms::rsaHybrid);
+        // KMIP has no hybrid encryption with an RSA key: the scheme is one
+        // Cosmian KMS adds, tried only against it (--vendor cosmian).
+        if (s.serverIs("cosmian")) {
+            s.check(Area.ENCRYPTION, "RSA-OAEP with AES-128-GCM (hybrid)", "an RSA key, Cryptographic Algorithm AES",
+                "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); "
+                    + "Decrypt with the private key",
+                Algorithms::rsaHybrid);
+        }
 
         for (EncryptionPair pair : ECIES_PAIRS) {
             s.check(Area.ENCRYPTION, "ECIES (NIST curves)", pair.variant(),

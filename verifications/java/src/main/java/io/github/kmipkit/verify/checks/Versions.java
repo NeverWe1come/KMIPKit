@@ -682,8 +682,9 @@ public final class Versions {
 
     private static void certifyCounter(Session s) throws Fail {
         since(s, KmipVersion.V3_0, "Certify Counter");
+        // KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
         Kit.Pair pair = Kit.createKeyPair(s, CryptographicAlgorithm.RSA, 2048, 0, SIGN, VERIFY);
-        expectCount(s, pair.privateId(), Tag.CERTIFY_COUNTER, 0);
+        expectCount(s, pair.publicId(), Tag.CERTIFY_COUNTER, 0);
     }
 
     private static void nistSecurityCategory(Session s) throws Fail {
@@ -710,7 +711,7 @@ public final class Versions {
                 + "Counter)",
             Versions::signatureVerifyCounter);
         s.check(Area.ATTRIBUTE, "Certify Counter", "0 for a key never used",
-            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
             Versions::certifyCounter);
         s.check(Area.ATTRIBUTE, "NIST Security Category", "3, for ML-DSA-65",
             "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",

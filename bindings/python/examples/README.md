@@ -50,7 +50,7 @@ its own and then asks the system loader
 With the package from PyPI instead (`pip install kmipkit`, a wheel with the
 library inside), no cargo and no `KMIPKIT_LIBRARY` are needed: the files of
 this directory run as they are, the examples of the release from the tag
-`python-v0.3.0`.
+`python-v0.4.0`.
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:

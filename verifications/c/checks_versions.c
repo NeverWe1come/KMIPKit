@@ -976,10 +976,11 @@ static bool certify_counter(session *s, const void *argument)
 {
     (void)argument;
     const char *private_id = NULL, *public_id = NULL;
+    /* KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request. */
     return since(s, KMIP_VERSION_3_0, "Certify Counter") &&
            kit_create_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, 0, SIGN, VERIFY,
                                &private_id, &public_id) &&
-           expect_count(s, private_id, KMIP_TAG_CERTIFY_COUNTER, 0);
+           expect_count(s, public_id, KMIP_TAG_CERTIFY_COUNTER, 0);
 }
 
 static bool nist_security_category(session *s, const void *argument)
@@ -1014,7 +1015,7 @@ static void attributes(session *s)
           "(Signature Verify Counter)",
           signature_verify_counter, NULL);
     check(s, AREA_ATTRIBUTE, "Certify Counter", "0 for a key never used",
-          "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+          "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
           certify_counter, NULL);
     check(s, AREA_ATTRIBUTE, "NIST Security Category", "3, for ML-DSA-65",
           "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private "

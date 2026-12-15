@@ -60,7 +60,7 @@ from .. import kit, local
 from ..catalogue import Area
 from ..harness import Session, Way
 from ..kit import CIPHER_USAGE
-from .operations import issued
+from .operations import issued, self_signed
 
 AREA = Area.ATTRIBUTE
 
@@ -106,6 +106,15 @@ def _read_attribute(s: Session, identifier: str, reference: Item) -> list[Item] 
 def _has(found: Sequence[Item], expected: Item) -> bool:
     """Whether the object has the attribute with the value the client gave
     it. The server may add what it computes (the count of Usage Limits)."""
+    if expected.tag == Tag.PROTECTION_STORAGE_MASK:
+        # KMIP 3.0, 4.50: the attribute records which of the requested
+        # values were used, so any of them, and only them.
+        asked = expected.get_integer() or 0
+        for mask in found:
+            value = mask.get_integer() if mask.tag == Tag.PROTECTION_STORAGE_MASK else None
+            if value and (value & asked) == value:
+                return True
+        return False
     if expected.tag != Tag.USAGE_LIMITS:
         return kit.items_contain(found, expected)
     for limits in found:
@@ -687,6 +696,9 @@ class Fixture(Enum):
     CERTIFICATE = "Register (Certificate, X.509, self-signed here)"
     # a certificate the server issued with Certify
     ISSUED_CERTIFICATE = "Certify (a certificate the server issues)"
+    # a certificate the server issued with Certify of a public key it holds,
+    # which the certificate links to
+    KEY_CERTIFICATE = "Certify (of a public key the server holds)"
     # a registered opaque object
     OPAQUE_OBJECT = "Register (Opaque Object)"
     # a symmetric key registered without its Key Value, which is kept
@@ -775,6 +787,12 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         return kit.register(s, certificate)
     if fixture is Fixture.ISSUED_CERTIFICATE:
         return issued(s, CERTIFICATE_NAME)
+    if fixture is Fixture.KEY_CERTIFICATE:
+        # KMIP links the certificate to the public key it certifies (2.1,
+        # 6.1.7): only if the server holds that key. A PKCS#10 request has its
+        # key in it, which is no object of the server.
+        made = self_signed(s, CERTIFICATE_NAME)
+        return made[0] if made is not None else None
     if fixture is Fixture.KEY_WITHOUT_VALUE:
         # A key block with no Key Value: the format, the algorithm and the
         # length, and nothing else.
@@ -959,7 +977,7 @@ SERVER_ATTRIBUTES = (
         Fixture.ISSUED_CERTIFICATE,
         None,
     ),
-    ServerAttribute("Link", Tag.LINK, Fixture.ISSUED_CERTIFICATE, None),
+    ServerAttribute("Link", Tag.LINK, Fixture.KEY_CERTIFICATE, None),
     ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.CERTIFICATE, _is_x509),
     ServerAttribute("Compromise Date", Tag.COMPROMISE_DATE, Fixture.COMPROMISED_KEY, None),
     ServerAttribute(

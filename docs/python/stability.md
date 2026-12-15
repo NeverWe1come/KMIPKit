@@ -11,8 +11,8 @@ interface the package is built on has its own page,
 
 | | Today |
 |---|---|
-| Version | `0.3.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.3.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
-| Releases | 0.1.0, 0.3.0 and 0.3.0, tagged `python-v0.3.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
+| Version | `0.4.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.4.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
+| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tagged `python-v0.4.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
 | Classifier | `Development Status :: 3 - Alpha`. |
 | Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the names, signatures and behaviour of `main` can change from one commit to the next. |
@@ -35,7 +35,7 @@ library is the release the package was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). A wheel of a
 release carries such a library inside it. With the sdist, or from a
 clone, **install the package and build the library from the same
-checkout** (for the sdist of 0.3.0, the tag `c-v0.3.0`), and rebuild both
+checkout** (for the sdist of 0.4.0, the tag `c-v0.4.0`), and rebuild both
 together. A library that claims
 the package's ABI and lays out a structure otherwise (built apart from a
 modified source, or loaded with the check turned off) loads and then
@@ -117,20 +117,19 @@ def advice(error: KmipError) -> str:
 
 ## Upgrading from one release to another
 
-From 0.2.0 to 0.3.0 one function changed how it is called:
-`kmipkit.errors.in_python(text)` takes only the text. The rest of a
-program written for 0.2.0 runs with 0.3.0 as it is. A wheel carries the
-library it needs; with the sdist, build the library 0.3.0 (`c-v0.3.0`) or
-newer, as the package refuses a library that lacks one of its functions,
-and the older ones lack the new ones. What changed in behaviour is under
-*Changed* in the [changelog](../../bindings/python/CHANGELOG.md), and one
-change may need work: **the text of every error is new**, so a program
-that looks for words in it has to decide by the class, `kind` and
-`result_reason` instead. Also, a TLS handshake that takes too long is a
-`TimeoutFailure`, where it was a `TlsError`, and an error that a program
-makes without a `kind` has that of its class. From one release to the
-next, its section of the changelog says what a MINOR changed or removed,
-and how to move.
+From 0.3.0 to 0.4.0 nothing was removed or renamed: a program written
+for 0.3.0 runs with 0.4.0 as it is. A wheel carries the library it needs;
+with the sdist, build the library 0.4.0 (`c-v0.4.0`) or newer, as the
+package refuses a library that lacks one of its functions, and the older
+ones lack the new ones. What changed in behaviour is under *Changed* and
+*Fixed* in the [changelog](../../bindings/python/CHANGELOG.md), and two
+changes may need work: `unique_identifier` of a `CheckResponse` is `None`
+when the server denies the use; and retiring an Active object over KMIP
+3.0 deactivates it, where it marked it Compromised, and revokes it only if
+the reason is a compromise. The probe now stops at once when the server
+does not say its product, its version or its vendor, until they are
+given. From one release to the next, its section of the changelog says
+what a MINOR changed or removed, and how to move.
 
 1. Read the changelog of the package between the two versions.
 2. Install the new version (`pip install kmipkit==X.Y.Z`, or the new pin in
@@ -144,7 +143,7 @@ and how to move.
    sdist, the library is built again from the C release the notes of
    `python-vX.Y.Z` name, or a newer release of the same ABI.
 4. Run the program against your server before trusting it. The library is
-   tested against two real servers
+   tested against three real servers
    ([what was tested](../interop.md#servers-tested)); yours may be another.
 
 **A program that installs commits of `main`** stays at one commit and

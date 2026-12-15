@@ -75,7 +75,7 @@ a whole program that sends a vendor's attribute (`KMIP_PROFILE="Cosmian KMS 5.30
 The standard way, one attribute per field
 (`AddText(kmipkit.TagCertificateSubjectCN, ...)`), is what KMIP says and
 what other servers read; Cosmian KMS 5.30.0 refuses it
-([discrepancy D13](../interop/cosmian-kms-5.30.0-discrepancies.md)).
+([discrepancy D13](../interop/cosmian-kms-5.30.0.md#the-differences)).
 
 A vendor's field of a request (not an attribute) goes in
 `CallOptions.Extensions`, and is sent after the request's own fields:

@@ -147,11 +147,11 @@ as its default ([profiles.md](profiles.md#adding-a-profile)).
 | What | Where |
 |---|---|
 | The profile | `profiles/<product>/`, and `cargo xtask codegen` builds it in ([how](profiles.md#adding-a-profile)) |
-| The report of the Rust program | `docs/interop/<product>-<version>-results.md`, as it came |
-| The analysis: each difference, what KMIP says with its section, how to see it again | `docs/interop/<product>-<version>-discrepancies.md`, like [that of Cosmian KMS](interop/cosmian-kms-5.30.0-discrepancies.md) |
-| The page of the server: the run, what it says about the library, its profile, and the two marks between which `cargo xtask server-pages` copies the tables of the report | `docs/interop/<product>-<version>.md`, like [that of Cosmian KMS](interop/cosmian-kms-5.30.0.md), and its entry in the menu (`docs/website/SUMMARY.md`) |
+| The page of the server: the run, what it says about the library, its profile, between two marks the tables of the report, then the analysis, then two marks for the list of every check | `docs/interop/<product>-<version>.md`, like [that of Cosmian KMS](interop/cosmian-kms-5.30.0.md), and its entry in the menu (`docs/website/SUMMARY.md`) |
+| The tables and the checks, from the report of the Rust program | `cargo xtask server-pages --report <product>-<version>-results.md`. Then `cargo xtask server-pages --check` fails on any row with a wrong result, a library error or a transport error that the analysis does not explain |
+| The analysis: each difference a heading `### X1. Title`, and under it `*Whose:* the server. *Rows:* 1 Locate; 16 Comment.`: whose it is (the server, KMIPKit, the verification, neither, the server's design) and the rows of the tables it explains, which get a comment that links to it. Then what KMIP says with its section, and how to see it again | The same page |
 | The server, in the record | [interop.md](interop.md#servers-tested) and the table of [the tested KMS servers](interop/README.md) |
-| The new pages, on the website | `docs/website/SUMMARY.md`, and the results in `book.toml` ([why](website/README.md)) |
+| The new page, on the website | `docs/website/SUMMARY.md`, and the page in `book.toml` ([why](website/README.md)) |
 
 **Read the reports before you share them.** They have the name of the host,
 the messages of the server and the names of what the programs made; no keys

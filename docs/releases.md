@@ -12,9 +12,9 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.3.0` but the [profile probe](probe.md), the sixth, `0.1.0`. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Three so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`) and the third, 0.3.0 of each (the same tags with `v0.3.0`), started by themselves from their release commits, as later ones do. The probe has one, 0.1.0 (`probe-v0.1.0`), started by hand as every first one is. |
-| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.3.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0)). |
+| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), the sixth, `0.2.0`. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. |
+| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
@@ -32,8 +32,8 @@ library handles the versions *of KMIP* is another page:
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
-`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0` looks
-for the tag `bindings/go/v0.3.0`. The other crates of the workspace
+`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` looks
+for the tag `bindings/go/v0.4.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
 
@@ -61,7 +61,7 @@ Which KMIP versions a release speaks is not in its number. It is here:
 
 | Release | KMIP |
 |---|---|
-| Every package, 0.1.x to 0.3.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
+| Every package, 0.1.x to 0.4.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
 
 ## The ABI of the C library
 
@@ -252,7 +252,7 @@ GitHub releases (whose files have GitHub's attestations), not commits.
 ```sh
 gpg --import docs/release-signing-key.asc           # from a clone, or the file's raw URL
 gpg --fingerprint 29C3530694DB050589F354BCB1B080DFFD2C1A70
-gpg --verify kmipkit-0.3.0.jar.asc kmipkit-0.3.0.jar
+gpg --verify kmipkit-0.4.0.jar.asc kmipkit-0.4.0.jar
 ```
 
 `gpg --verify` says `Good signature from "KMIPKit releases"`, with the
@@ -462,18 +462,18 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-11, after the third release (0.3.0 of the
-first five packages, run
-[48734909338](https://github.com/NeverWe1come/KMIPKit/actions/runs/48734909338),
-and 0.1.0 of the probe on GitHub, run
-[48736262356](https://github.com/NeverWe1come/KMIPKit/actions/runs/48736262356)):
+As last checked, on 2026-12-12, after the fourth release (0.4.0 of the
+first five packages and 0.2.0 of the probe, run
+[48992733955](https://github.com/NeverWe1come/KMIPKit/actions/runs/48992733955),
+and its crates to crates.io, run
+[48996692511](https://github.com/NeverWe1come/KMIPKit/actions/runs/48996692511)):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published, with a token that was deleted and revoked on 2026-12-11; `kmipkit-probe` 0.1.0 published by hand that day; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`), set up that day and not used by a release yet. | Nothing. |
-| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0, 0.2.0 and 0.3.0 published (each a sdist and five wheels). | Nothing. |
-| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0, 0.2.0 and 0.3.0 uploaded and validated, published by Central. | Nothing. |
-| Go | Nothing is needed; proxy.golang.org serves `v0.1.0`, `v0.2.0` and `v0.3.0`. | |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | Nothing. |
+| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | Nothing. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
+| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
 The release tags of the six packages, `probe-v*` included since 2026-12-11,
 are protected: none can be moved or deleted
@@ -495,6 +495,20 @@ publishing. Then `cargo publish --locked`, one crate after the other, and it
 downloads what crates.io serves and puts both SHA-256 in its summary. docs.rs builds the documentation of
 every crate published on crates.io, with the settings of
 `[package.metadata.docs.rs]` in `crates/kmipkit/Cargo.toml`.
+
+**A release from `main` publishes the crates in a second run, started by
+hand.** crates.io's trusted publishing refuses a run that another workflow
+started (`workflow_run`), as a release from `main` is: there the job
+publishes nothing and its summary says to start
+
+```sh
+gh workflow run release.yml --ref main -f package=crates -f publish=true
+```
+
+That run takes `kmipkit` and `kmipkit-probe` as they are tagged: it fails
+if either crate changed since its tag, makes no tag or GitHub release
+again, and publishes what crates.io has not got, after the same approval.
+(Found with 0.4.0, the first release with trusted publishing.)
 
 **How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
 environment when it is set; with crates.io's trusted publishing when it is

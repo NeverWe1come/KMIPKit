@@ -754,8 +754,9 @@ func certifyCounter(s *session) bool {
 	if !s.since(kmipkit.Version30, "Certify Counter") {
 		return false
 	}
-	private, _, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0, signUsage, verifyUsage)
-	return ok && s.expectCount(private, kmipkit.TagCertifyCounter, 0)
+	// KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
+	_, public, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0, signUsage, verifyUsage)
+	return ok && s.expectCount(public, kmipkit.TagCertifyCounter, 0)
 }
 
 func nistSecurityCategory(s *session) bool {
@@ -790,7 +791,7 @@ func versionsAttributes(s *session) {
 			"Verify Counter)",
 		signatureVerifyCounter)
 	s.check(areaAttribute, "Certify Counter", "0 for a key never used",
-		"Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key", certifyCounter)
+		"Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key", certifyCounter)
 	s.check(areaAttribute, "NIST Security Category", "3, for ML-DSA-65",
 		"Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",
 		nistSecurityCategory)

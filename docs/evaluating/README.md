@@ -27,9 +27,9 @@ reading; nothing is a plan.
   Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
-  cases; young in every other way. Version 0.3.0, the third release
-  (0.1.0 and 0.2.0 were the day before), history since 2026-12-07, one
-  real server tested (Cosmian KMS 5.30.0).
+  cases; young in every other way. Version 0.4.0, the fourth release
+  (0.1.0 to 0.3.0 were of the two days before), history since 2026-12-07,
+  three real servers tested ([interop](../interop/README.md)).
   While the version is 0.x, a MINOR release may change the interface
   ([stability](governance.md#stability)).
 - **Cost to learn.** One call shape for every operation, a guide per
@@ -131,8 +131,9 @@ reading; nothing is a plan.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
 - **Releases.** Six packages, each with its own version, changelog and
-  tag, built and published by CI; three releases of five of them so far,
-  0.1.0, 0.2.0 and 0.3.0, and one, 0.1.0, of the sixth, the profile probe
+  tag, built and published by CI; four releases of five of them so far,
+  0.1.0, 0.2.0, 0.3.0 and 0.4.0, and two, 0.1.0 and 0.2.0, of the sixth,
+  the profile probe
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
@@ -150,7 +151,7 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag | Three of each of the first five packages: 0.1.0, 0.2.0 and 0.3.0, tags `rust-v0.3.0`, `c-v0.3.0`, `java-v0.3.0`, `python-v0.3.0`, `bindings/go/v0.3.0` for the latest; one of the profile probe, `probe-v0.1.0`. No release history beyond those, all of 2026-12-10 and 2026-12-11. [Governance](governance.md#releases-and-versions) |
+| A release, a tag | Four of each of the first five packages: 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tags `rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`, `bindings/go/v0.4.0` for the latest; two of the profile probe, 0.1.0 and 0.2.0, `probe-v0.2.0` the latest. No release history beyond those, all of 2026-12-10 to 2026-12-12. [Governance](governance.md#releases-and-versions) |
 | Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
 | Signed artifacts, checksums, an SBOM, SLSA provenance | Every release has `SHA256SUMS`, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. No SLSA level is claimed. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
@@ -163,7 +164,7 @@ the current state is described.
 | FIPS validation, or tests with OpenSSL's FIPS provider | None. |
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
 | More than two real servers tested | Three: Cosmian KMS 5.30.0, Utimaco ESKM 8.54.9 and the PQCToday KMIP server 0.17.0, a laboratory server of KMIP 3.0 only. [Interop](../interop/README.md) |
-| Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met one server, over TTLV; no server tested offers XML. |
+| Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met two servers (Utimaco ESKM and PQCToday), over TTLV; no server tested offers XML. |
 | Benchmarks | On two small machines of AWS (2 processors each): the library's own time, and the transports, profiles, batches, connections and concurrency against a server that answers at once and against Cosmian KMS 5.30.0. Not yet for the C, Java, Python and Go bindings, nor on machines big enough to find the library's own limit with many connections. [Performance](../performance.md) |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |

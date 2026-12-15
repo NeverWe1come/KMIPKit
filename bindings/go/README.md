@@ -80,7 +80,7 @@ reference of every type and function.
 
 Two parts: the Go package, which `go get` fetches, and the native library
 `kmipkit_c`, of ABI 1: the archive of a release of the C library
-(`c-v0.3.0`, for Linux x86-64 and arm64, macOS arm64 and x86-64, and
+(`c-v0.4.0`, for Linux x86-64 and arm64, macOS arm64 and x86-64, and
 Windows x86-64), or built from a clone of the repository (Rust 1.94 and
 OpenSSL 3 with its headers). It is found with pkg-config (`kmipkit.pc`),
 or with the build tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`. A C
@@ -91,14 +91,14 @@ a C compiler`.
 On Linux x86-64, with the archive of the C release:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/kmipkit_c-0.3.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.3.0-linux-x86_64/lib/pkgconfig
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.3.0-linux-x86_64/lib"   # the program finds the library there
-go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.3.0
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the program finds the library there
+go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0
 ```
 
-`go get` fetches the tag `bindings/go/v0.3.0`, through the default module
+`go get` fetches the tag `bindings/go/v0.4.0`, through the default module
 proxy or from Git itself (`GOPROXY=direct`), with Go 1.24 and later. It
 brings only the Go package: `go build` needs the native library above,
 found with pkg-config. The library built from source, and a clone with a
@@ -128,11 +128,11 @@ workspace's `crates/kmipkit-test-server`, which they build with cargo.
 ## Versions
 
 The module has its own version, `ModuleVersion` in
-[`version.go`](version.go) (0.3.0), released as a tag `bindings/go/vX.Y.Z`
+[`version.go`](version.go) (0.4.0), released as a tag `bindings/go/vX.Y.Z`
 (the form Go requires of a module in a subdirectory of the repository) by
 CI ([releases](../../docs/releases.md)); what changes is in the
 [changelog](CHANGELOG.md). The first release was 0.1.0, the latest is
-0.3.0. The C library has its own version; what must match is its ABI (`kmipkit.ABI`, 1): a program
+0.4.0. The C library has its own version; what must match is its ABI (`kmipkit.ABI`, 1): a program
 run with a library of another ABI stops when it starts
 ([stability](../../docs/go/stability.md)). Apache-2.0, by the KMIPKit
 contributors ([`LICENSE`](LICENSE)).

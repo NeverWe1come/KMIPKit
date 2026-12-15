@@ -2244,16 +2244,19 @@ fn sessions(s: &mut Session) {
     s.check(
         OP,
         "Get Constraints",
-        "with no constraints set",
+        "with no constraints set by the client",
         "Get Constraints",
         |s| {
-            let none = s.go("Get Constraints", |c| c.get_constraints())?;
-            ensure(
-                none.constraints
-                    .as_ref()
-                    .is_none_or(|c| c.constraints.is_empty()),
-                || format!("Get Constraints returned {:?}", none.constraints),
-            )
+            // KMIP 3.0, 6.1.28: the constraints being applied, which may be
+            // the server's own: any it says.
+            let answer = s.go("Get Constraints", |c| c.get_constraints())?;
+            if let Some(constraints) = &answer.constraints {
+                s.note(format!(
+                    "{} constraints of the server",
+                    constraints.constraints.len()
+                ));
+            }
+            Ok(())
         },
     );
 

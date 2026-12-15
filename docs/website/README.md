@@ -70,10 +70,10 @@ hyphens, `-1` after a heading's second use). mdBook gives headings the same
 anchors, so a link that works on GitHub works on the site, and the check
 of the site finds an anchor that works on neither.
 
-The search leaves out the tables of results of a server's verification
-(`docs/interop/<server>-results.md`, each named in `book.toml`): thousands
+The search leaves out the page of each verified server
+(`docs/interop/<server>.md`, each named in `book.toml`): thousands
 of lines that would fill every search with hits, read by browsing from
-[the servers verified](../interop/README.md). A new report of results gets
+[the servers verified](../interop/README.md). A new server's page gets
 its own line there. Everything else is searched.
 
 ## The order of the menu

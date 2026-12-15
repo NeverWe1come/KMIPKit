@@ -67,6 +67,21 @@ func (s *session) readAttribute(id string, reference *kmipkit.Item) ([]*kmipkit.
 // the client gave it. The server may add what it computes (the count of
 // Usage Limits).
 func hasAttribute(found []*kmipkit.Item, expected *kmipkit.Item) bool {
+	if expected.Tag == kmipkit.TagProtectionStorageMask {
+		// KMIP 3.0, 4.50: the attribute records which of the requested
+		// values were used, so any of them, and only them.
+		asked, ok := expected.AsInteger()
+		if !ok {
+			return itemsContain(found, expected)
+		}
+		for _, mask := range found {
+			value, ok := mask.AsInteger()
+			if mask.Tag == kmipkit.TagProtectionStorageMask && ok && value != 0 && value&asked == value {
+				return true
+			}
+		}
+		return false
+	}
 	if expected.Tag != kmipkit.TagUsageLimits {
 		return itemsContain(found, expected)
 	}
@@ -604,6 +619,9 @@ const (
 	fixtureCertificate                      // a registered X.509 certificate
 	fixtureIssuedCertificate                // a certificate the server issued with Certify
 	fixtureOpaqueObject                     // a registered opaque object
+	// A certificate the server issued with Certify of a public key it
+	// holds, which the certificate links to.
+	fixtureKeyCertificate
 	// A symmetric key registered without its Key Value, which is kept
 	// elsewhere: the only object KMIP says has Key Value Present, and the
 	// one a client gives a Key Value Location (4.28 and 4.27 of KMIP 2.1).
@@ -636,6 +654,8 @@ func (f fixture) sent() string {
 		return "Register (Certificate, X.509, self-signed here)"
 	case fixtureIssuedCertificate:
 		return "Certify (a certificate the server issues)"
+	case fixtureKeyCertificate:
+		return "Certify (of a public key the server holds)"
 	case fixtureOpaqueObject:
 		return "Register (Opaque Object)"
 	case fixtureKeyWithoutValue:
@@ -699,6 +719,12 @@ func (f fixture) make(s *session) (string, bool) {
 			kmipkit.Bytes(kmipkit.TagCertificateValue, der)), nil)
 	case fixtureIssuedCertificate:
 		return s.issued(attributeCertificateName)
+	case fixtureKeyCertificate:
+		// KMIP links the certificate to the public key it certifies (2.1,
+		// 6.1.7): only if the server holds that key. A PKCS#10 request has
+		// its key in it, which is no object of the server.
+		certificate, _, _, ok := s.selfSigned(attributeCertificateName)
+		return certificate, ok
 	case fixtureOpaqueObject:
 		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
 			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),
@@ -829,7 +855,7 @@ var serverAttributes = []serverAttribute{
 	{"X.509 Certificate Identifier", kmipkit.TagX509CertificateIdentifier, fixtureIssuedCertificate, nil},
 	{"X.509 Certificate Issuer", kmipkit.TagX509CertificateIssuer, fixtureIssuedCertificate, nil},
 	{"X.509 Certificate Subject", kmipkit.TagX509CertificateSubject, fixtureIssuedCertificate, nil},
-	{"Link", kmipkit.TagLink, fixtureIssuedCertificate, nil},
+	{"Link", kmipkit.TagLink, fixtureKeyCertificate, nil},
 	{"Certificate Type", kmipkit.TagCertificateType, fixtureCertificate, isX509},
 	{"Compromise Date", kmipkit.TagCompromiseDate, fixtureCompromisedKey, nil},
 	{"Compromise Occurrence Date", kmipkit.TagCompromiseOccurrenceDate, fixtureCompromisedKey, isTheDateGiven},

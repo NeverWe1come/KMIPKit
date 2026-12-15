@@ -674,15 +674,8 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
 
 - [The servers, at a glance](../interop/README.md)
 - [Cosmian KMS 5.30.0](../interop/cosmian-kms-5.30.0.md)
-  - [Discrepancies](../interop/cosmian-kms-5.30.0-discrepancies.md)
-  - [What to change, and where](../interop/cosmian-kms-5.30.0-interop-changes.md)
-  - [The whole report](../interop/cosmian-kms-5.30.0-results.md)
 - [Utimaco ESKM 8.54.9](../interop/utimaco-eskm-8.54.9.md)
-  - [Discrepancies](../interop/utimaco-eskm-8.54.9-discrepancies.md)
-  - [The whole report](../interop/utimaco-eskm-8.54.9-results.md)
 - [PQCToday KMIP server 0.17.0](../interop/pqctoday-kmip-0.17.0.md)
-  - [Discrepancies](../interop/pqctoday-kmip-0.17.0-discrepancies.md)
-  - [The whole report](../interop/pqctoday-kmip-0.17.0-results.md)
 
 # Others
 
@@ -764,3 +757,4 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [0033. The profile probe: what it measures, and no trace on the server](../decisions/0033-the-profile-probe.md)
   - [0034. The stack of the caller's thread is made ready, on Windows](../decisions/0034-the-stack-of-the-callers-thread.md)
   - [0035. The documentation: by language, then by level, with a page for each operation](../decisions/0035-the-documentation-by-language-and-level.md)
+  - [0036. Crypto-agility: a package of its own, driven by policies kept outside the application](../decisions/0036-crypto-agility-a-package-of-its-own.md)

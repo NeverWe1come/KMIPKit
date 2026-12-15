@@ -1,7 +1,7 @@
 # Building, installing and linking
 
 Part of the [C guide](../c-abi.md). Each release of the C library
-(`c-vX.Y.Z`, the latest `c-v0.3.0`) carries a prebuilt archive per platform
+(`c-vX.Y.Z`, the latest `c-v0.4.0`) carries a prebuilt archive per platform
 with what `make dist` makes: unpacked, it needs no build
 ([from a release archive](#from-a-release-archive)). This page is also how
 to build the library from a clone of the repository, with cargo, and how a
@@ -13,7 +13,7 @@ package manager has it ([releases](../releases.md#c)).
 | | Needed | For |
 |---|---|---|
 | Rust | 1.94 or later, with cargo | Building the library. Not needed with a release archive, nor afterwards: a program that uses the library needs no Rust. |
-| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). |
+| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). The macOS and Windows archives of a release carry it; the Linux ones use the system's ([why](../platforms.md#openssl-installed-apart-or-inside)). |
 | A C compiler | `cc`, `gcc`, `clang` or MSVC | Your program, and the build of the `openssl-sys` crate. |
 | pkg-config | On Linux and macOS | The build finds OpenSSL with it; your program can find KMIPKit with it. |
 | make, or CMake 3.21 or later | Optional | `make install`, and building the examples. |
@@ -143,17 +143,17 @@ differs, in [OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-pr
 Unpack it anywhere and point pkg-config at it:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/kmipkit_c-0.3.0-linux-x86_64.tar.gz
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/SHA256SUMS
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS      # on macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
-tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz       # into kmipkit_c-0.3.0-linux-x86_64/
-KMIPKIT=$PWD/kmipkit_c-0.3.0-linux-x86_64
+tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz       # into kmipkit_c-0.4.0-linux-x86_64/
+KMIPKIT=$PWD/kmipkit_c-0.4.0-linux-x86_64
 export PKG_CONFIG_PATH=$KMIPKIT/lib/pkgconfig
 cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o program
 ```
 
-`gh release download c-v0.3.0 --repo NeverWe1come/KMIPKit --pattern
-'kmipkit_c-0.3.0-linux-x86_64.tar.gz' --pattern SHA256SUMS` fetches the
+`gh release download c-v0.4.0 --repo NeverWe1come/KMIPKit --pattern
+'kmipkit_c-0.4.0-linux-x86_64.tar.gz' --pattern SHA256SUMS` fetches the
 same two files; `gh attestation verify` says which workflow run built the
 archive ([checking a download](../releases.md#checking-a-download)).
 
@@ -350,7 +350,7 @@ deleter.
 printf("KMIPKit %s\n", kmip_library_version());
 ```
 
-prints `KMIPKit 0.3.0`. The version is the C library's own
+prints `KMIPKit 0.4.0`. The version is the C library's own
 (`crates/kmipkit-ffi/Cargo.toml`, released as `c-vX.Y.Z`);
 `kmip_abi_version()` gives the number of its binary interface, `1`, which
 a program can compare with `KMIP_ABI_VERSION` of the header it was

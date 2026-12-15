@@ -61,9 +61,9 @@ release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `runtimes/<rid>/native/` next to the application:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.3.0/kmipkit_c-0.3.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.3.0-linux-x86_64.tar.gz
-export KMIPKIT_LIBRARY=$PWD/kmipkit_c-0.3.0-linux-x86_64/lib/libkmipkit_c.so
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
+export KMIPKIT_LIBRARY=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so
 dotnet run
 ```
 
