@@ -38,12 +38,16 @@ public final class Connection {
     }
 
     /**
-     * The port; 5696 by default.
+     * The port; 5696 by default (or 0).
      *
-     * @param port the port
+     * @param port the port, from 0 to 65535
      * @return this connection
+     * @throws IllegalArgumentException if it is not one
      */
     public Connection port(int port) {
+        if (port < 0 || port > 65535) {
+            throw new IllegalArgumentException("a port is from 0 to 65535, not " + port);
+        }
         this.port = port;
         return this;
     }
@@ -60,7 +64,8 @@ public final class Connection {
     }
 
     /**
-     * The client's certificate and key.
+     * The client's certificate and key: required, every connection is
+     * mutual TLS.
      *
      * @param certificate a PEM file with the certificate
      * @param key a PEM file with its key
@@ -98,18 +103,25 @@ public final class Connection {
     }
 
     /**
-     * How long a request may take; 30 seconds by default.
+     * How long a request may take; 30 seconds by default (or zero). Less
+     * than a millisecond is one.
      *
      * @param timeout the time
      * @return this connection
+     * @throws IllegalArgumentException if it is negative
      */
     public Connection timeout(Duration timeout) {
+        Native.millis(timeout, "the timeout");
         this.timeout = timeout;
         return this;
     }
 
     /** The kmip_agility_connection of it, in {@code arena}. */
     MemorySegment toNative(Arena arena) {
+        if (certificateFile == null || keyFile == null) {
+            throw new IllegalStateException(
+                "a Connection needs identityFiles(certificate, key): every connection is mutual TLS");
+        }
         MemorySegment connection = arena.allocate(Native.CONNECTION);
         connection.set(JAVA_LONG, 0, Native.CONNECTION.byteSize());
         connection.set(ADDRESS, Native.offset(Native.CONNECTION, "host"), Native.c(arena, host));
@@ -125,7 +137,7 @@ public final class Connection {
         connection.set(ADDRESS, Native.offset(Native.CONNECTION, "profile_version"),
             Native.c(arena, profileVersion));
         connection.set(JAVA_LONG, Native.offset(Native.CONNECTION, "timeout_ms"),
-            timeout == null ? 0 : timeout.toMillis());
+            Native.millis(timeout, "the timeout"));
         return connection;
     }
 }

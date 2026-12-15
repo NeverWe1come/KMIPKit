@@ -18,3 +18,16 @@ A change to the module adds a line under **Unreleased** in the same commit.
   `Source`, `Connection`, `Change`), the central server (`CentralServer`)
   and its commands (`Validate`, `Deprecate`, `Restore`). The examples
   `policy`, `store` and `central`.
+- `LoadProfileFile` and `LoadProfileText`: a server profile loaded into the
+  agility library, for `Connection`. `FindingNotMarked`: an object sent
+  unmarked because the program wrote the attribute the mark goes in.
+  `StatusInvalidRequest` (5) and `StatusInternal` (101).
+- Refused before C is called, with `StatusInvalidArgument`: a text with a
+  zero byte, a nil argument, a negative cap of `CentralOptions`, a
+  `Connection` without `CertificateFile` and `KeyFile` (mutual TLS).
+- A verdict, or a kind of key request, this package does not know is a
+  refusal (`StatusInternal` for the key request), never sent as written.
+  The message filled in is wiped once read. `Guard.Policies` takes the
+  policies in force at once (`kmip_agility_guard_policies`). A finding or
+  change is read only as far as the library's structure goes (`size`).
+  A listener may use its own guard or store.

@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Policies applied to every request of the clients it is the request hook
@@ -90,7 +91,11 @@ public final class Guard extends Owned {
 
     // Collected without close(), it forgets its listener too.
     private Guard(MemorySegment pointer, AtomicLong listener, Store store) {
-        super(pointer, Native.GUARD_FREE, () -> LISTENERS.remove(listener.getAndSet(0)));
+        super(pointer, Native.GUARD_FREE, () -> {
+            synchronized (listener) {
+                LISTENERS.remove(listener.getAndSet(0));
+            }
+        });
         this.listener = listener;
         this.store = store;
     }
@@ -107,7 +112,7 @@ public final class Guard extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.GUARD_NEW.invokeExact(
-                policy.pointer(), mode.ordinal(), out, error), policy);
+                policy.pointer(), mode.number(), out, error), policy);
             return new Guard(out.get(ADDRESS, 0));
         }
     }
@@ -132,7 +137,7 @@ public final class Guard extends Owned {
     public void setMode(Mode mode) {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(arena, error -> (int) Native.GUARD_SET_MODE.invokeExact(
-                pointer(), mode.ordinal(), error), this);
+                pointer(), mode.number(), error), this);
         }
     }
 
@@ -158,7 +163,7 @@ public final class Guard extends Owned {
     public void setTag(PolicyTag tag) {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(arena, error -> (int) Native.GUARD_SET_TAG.invokeExact(
-                pointer(), tag.ordinal(), error), this);
+                pointer(), tag.number(), error), this);
         }
     }
 
@@ -181,41 +186,52 @@ public final class Guard extends Owned {
      * @return copies of them, for the caller to close
      */
     public List<Policy> policies() {
-        long count = (long) Native.get(Native.GUARD_POLICY_COUNT, pointer());
-        List<Policy> policies = new ArrayList<>();
+        // Taken at once: a store may change them between two calls.
         try (Arena arena = Arena.ofConfined()) {
-            for (long index = 0; index < count; index++) {
-                MemorySegment out = arena.allocate(ADDRESS);
-                long at = index;
-                Native.check(arena, error -> (int) Native.GUARD_POLICY.invokeExact(
-                    pointer(), at, out, error), this);
-                policies.add(new Policy(out.get(ADDRESS, 0)));
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.GUARD_POLICIES.invokeExact(pointer(), out, error), this);
+            MemorySegment stored = out.get(ADDRESS, 0);
+            try {
+                long count = (long) Native.get(Native.STORED_COUNT, stored);
+                List<Policy> policies = new ArrayList<>();
+                for (long index = 0; index < count; index++) {
+                    policies.add(Policy.copy((MemorySegment) Native.get(Native.STORED_POLICY, stored, index)));
+                }
+                return List.copyOf(policies);
+            } finally {
+                Native.run(Native.STORED_FREE, stored);
             }
         }
-        return List.copyOf(policies);
     }
 
     /**
      * Calls {@code listener} with every finding from now on, on the thread
-     * that sends the request, before it is sent; null stops it. It must be
-     * quick and must not block; what it throws is ignored.
+     * that sends the request, before it is sent; null stops it, and once
+     * that returns, or once the guard is closed, the old listener is called
+     * no more. It must be quick and must not block; what it throws is
+     * ignored. It may use its guard (a request of its own is decided, and
+     * its findings told, on the same thread), but not change its own
+     * listener ({@link AgilityException#INVALID_ARGUMENT}) nor close it.
      *
      * @param listener the listener, or null
      */
     public void onFinding(Consumer<Finding> listener) {
         long number = listener == null ? 0 : NEXT.getAndIncrement();
-        if (listener != null) {
-            LISTENERS.put(number, listener);
+        // One change at a time: the number the library has is the one kept.
+        synchronized (this.listener) {
+            if (listener != null) {
+                LISTENERS.put(number, listener);
+            }
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
+                Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
+                    pointer(), function, MemorySegment.ofAddress(number), error), this);
+            } catch (RuntimeException | Error failed) {
+                LISTENERS.remove(number);
+                throw failed;
+            }
+            LISTENERS.remove(this.listener.getAndSet(number));
         }
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-            Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
-                pointer(), function, MemorySegment.ofAddress(number), error), this);
-        } catch (RuntimeException failed) {
-            LISTENERS.remove(number);
-            throw failed;
-        }
-        LISTENERS.remove(this.listener.getAndSet(number));
     }
 
     /** The upcall: a finding for the listener {@code user}. */
@@ -226,16 +242,26 @@ public final class Guard extends Owned {
                 return;
             }
             MemorySegment finding = pointer.reinterpret(Native.FINDING.byteSize());
+            // Only the fields that fit in the library's structure are there.
             listener.accept(new Finding(
-                Native.text(finding.get(ADDRESS, Native.offset(Native.FINDING, "policy"))),
-                Native.text(finding.get(ADDRESS, Native.offset(Native.FINDING, "rule"))),
-                Finding.Kind.of(finding.get(JAVA_INT, Native.offset(Native.FINDING, "kind"))),
-                finding.get(JAVA_INT, Native.offset(Native.FINDING, "operation")),
-                Native.text(finding.get(ADDRESS, Native.offset(Native.FINDING, "message"))),
-                finding.get(JAVA_BOOLEAN, Native.offset(Native.FINDING, "enforced"))));
+                text(finding, "policy"),
+                text(finding, "rule"),
+                Finding.Kind.of(Native.fits(finding, Native.FINDING, "kind")
+                    ? finding.get(JAVA_INT, Native.offset(Native.FINDING, "kind")) : 0),
+                Native.fits(finding, Native.FINDING, "operation")
+                    ? finding.get(JAVA_INT, Native.offset(Native.FINDING, "operation")) : 0,
+                text(finding, "message"),
+                Native.fits(finding, Native.FINDING, "enforced")
+                    && finding.get(JAVA_BOOLEAN, Native.offset(Native.FINDING, "enforced"))));
         } catch (Throwable ignored) {
             // An exception must not cross into the library.
         }
+    }
+
+    /** The text field {@code field} of a finding, or null if it does not fit. */
+    private static String text(MemorySegment finding, String field) {
+        return Native.fits(finding, Native.FINDING, field)
+            ? Native.text(finding.get(ADDRESS, Native.offset(Native.FINDING, field))) : null;
     }
 
     /**
@@ -246,6 +272,7 @@ public final class Guard extends Owned {
      */
     public Verdict decide(Item message) {
         byte[] bytes = message.encode(Encoding.TTLV);
+        // The request may carry key material: wiped however this ends.
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment decision = arena.allocate(Native.DECISION);
             decision.set(JAVA_LONG, 0, Native.DECISION.byteSize());
@@ -254,26 +281,52 @@ public final class Guard extends Owned {
                 Native.check(arena, error -> (int) Native.GUARD_DECIDE.invokeExact(
                     pointer(), data, (long) bytes.length, decision, error), this);
             } finally {
-                // The request may carry key material.
                 data.fill((byte) 0);
-                Arrays.fill(bytes, (byte) 0);
             }
             try {
-                int verdict = decision.get(JAVA_INT, Native.offset(Native.DECISION, "verdict"));
-                if (verdict == 1) {
-                    return Verdict.refuse(Native.text(
-                        decision.get(ADDRESS, Native.offset(Native.DECISION, "reason"))));
-                }
-                if (verdict == 2) {
-                    return Verdict.fill(Item.decode(Encoding.TTLV, Native.bytes(
+                return verdict(
+                    decision.get(JAVA_INT, Native.offset(Native.DECISION, "verdict")),
+                    Native.text(decision.get(ADDRESS, Native.offset(Native.DECISION, "reason"))),
+                    () -> Native.bytes(
                         decision.get(ADDRESS, Native.offset(Native.DECISION, "message")),
-                        decision.get(JAVA_LONG, Native.offset(Native.DECISION, "message_len")))));
-                }
-                return Verdict.send();
+                        decision.get(JAVA_LONG, Native.offset(Native.DECISION, "message_len"))));
             } finally {
                 Native.run(Native.DECISION_FREE, decision);
             }
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
         }
+    }
+
+    /** Whether a key request of {@code kind} is of a key (1), not of a pair (2); any other is refused. */
+    static boolean isKey(int kind) {
+        if (kind != 1 && kind != 2) {
+            throw new AgilityException(AgilityException.INTERNAL,
+                "kmipkit-agility: a kind of key request this package does not know (" + kind + ")", 0, 0, "");
+        }
+        return kind == 1;
+    }
+
+    /**
+     * The verdict of the guard's: sent as written only when it says so (0),
+     * filled (2) with {@code message}; any other is refused, one this
+     * package does not know too.
+     */
+    static Verdict verdict(int verdict, String reason, Supplier<byte[]> message) {
+        if (verdict == 0) {
+            return Verdict.send();
+        }
+        if (verdict == 2) {
+            byte[] filled = message.get();
+            try {
+                return Verdict.fill(Item.decode(Encoding.TTLV, filled));
+            } finally {
+                // The message to send may carry a key.
+                Arrays.fill(filled, (byte) 0);
+            }
+        }
+        return Verdict.refuse(reason != null
+            ? reason : "kmipkit-agility: a verdict this package does not know (" + verdict + ")");
     }
 
     /**
@@ -308,7 +361,7 @@ public final class Guard extends Owned {
                 pointer(), Native.c(arena, recipe), Native.c(arena, name), version.number(), made, error), this);
             try {
                 Attributes attributes = attributes(made, "attributes");
-                if (made.get(JAVA_INT, Native.offset(Native.KEY_REQUEST, "kind")) == 1) {
+                if (isKey(made.get(JAVA_INT, Native.offset(Native.KEY_REQUEST, "kind")))) {
                     return new KeyRequest.Key(new CreateRequest()
                         .objectType(made.get(JAVA_INT, Native.offset(Native.KEY_REQUEST, "object_type")))
                         .attributes(attributes));

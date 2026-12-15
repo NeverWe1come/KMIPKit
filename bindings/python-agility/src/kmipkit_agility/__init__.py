@@ -3,7 +3,8 @@ every request a client sends, and keys made as their recipes say
 (docs/agility.md; the guide: docs/python/agility.md).
 
 A package of its own, next to `kmipkit`, on the C library
-`kmipkit_agility_c`. Everything here may be used from any thread.
+`kmipkit_agility_c`. Everything here may be used from any thread, but an
+object's `close()` must not run while another call on it does.
 """
 
 from ._ffi import load_library
@@ -11,8 +12,10 @@ from .central import CentralServer, deprecate, restore, validate
 from .errors import (
     CONFIGURATION,
     FAILED,
+    INTERNAL,
     INVALID_ARGUMENT,
     INVALID_POLICY,
+    INVALID_REQUEST,
     IO,
     REFUSED,
     SIGNATURE,
@@ -32,13 +35,25 @@ from .guard import (
     PolicyTag,
 )
 from .policy import Policy, SigningKey, TrustedKey
-from .store import Change, ChangeKind, Connection, Source, Store, Stored, Unavailable
+from .store import (
+    Change,
+    ChangeKind,
+    Connection,
+    Source,
+    Store,
+    Stored,
+    Unavailable,
+    load_profile,
+    load_profile_text,
+)
 
 __all__ = [
     "CONFIGURATION",
     "FAILED",
+    "INTERNAL",
     "INVALID_ARGUMENT",
     "INVALID_POLICY",
+    "INVALID_REQUEST",
     "IO",
     "PUBLIC_SUFFIX",
     "REFUSED",
@@ -67,6 +82,8 @@ __all__ = [
     "Unavailable",
     "deprecate",
     "load_library",
+    "load_profile",
+    "load_profile_text",
     "restore",
     "validate",
 ]

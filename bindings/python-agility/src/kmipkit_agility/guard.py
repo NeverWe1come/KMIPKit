@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import threading
-from ctypes import byref, sizeof, string_at
+from ctypes import byref, c_void_p, sizeof, string_at
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
-from kmipkit import Attributes, Client, Fill, Item, Refuse, Send, Verdict
+from kmipkit import Attributes, Client, Fill, Id, Item, Refuse, Send, Verdict
 from kmipkit.constants import Version
 from kmipkit.operations import CreateKeyPairRequest, CreateRequest
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, made
-from .errors import check
+from ._owned import Owned, c_text, made
+from .errors import INTERNAL, AgilityError, check
 from .policy import Policy
 
 #: The namespace of the mark in an *Application Specific Information*.
@@ -64,18 +64,38 @@ class FindingKind(IntEnum):
     FILLED = 3
     #: The policy could not be had, and the store refuses.
     UNAVAILABLE = 4
+    #: The object was sent unmarked: the program wrote the attribute the mark
+    #: goes in (`Guard.tag`) itself. The rule is "".
+    NOT_MARKED = 5
+
+
+def known(kind: type[IntEnum], number: int) -> Any:
+    """`number` as one of `kind`, or the number itself: a newer library may
+    say a value this package has no name for."""
+    try:
+        return kind(number)
+    except ValueError:
+        return int(number)
+
+
+def fits(structure: Any, name: str) -> bool:
+    """Whether the field `name` is in the structure the library lent, whose
+    `size` says how much of it there is: an older library's is smaller."""
+    field = getattr(type(structure), name)
+    return bool(field.offset + field.size <= structure.size)
 
 
 @dataclass(frozen=True)
 class Finding:
     """What a rule of a policy did or found in a request: the policy's
-    `name`, the rule's `rule` ("" for `UNAVAILABLE`), what it is, the
-    operation (an `Operation`, or 0), a message, and whether it was applied
-    (false in `Mode.WARN` for a refusal or a field filled in)."""
+    `name`, the rule's `rule` ("" for `UNAVAILABLE` and `NOT_MARKED`), what
+    it is (a number for a kind of a later library), the operation (an
+    `Operation`, or 0), a message, and whether it was applied (false in
+    `Mode.WARN` for a refusal or a field filled in)."""
 
     policy: str
     rule: str
-    kind: FindingKind
+    kind: FindingKind | int
     operation: int
     message: str
     enforced: bool
@@ -129,18 +149,20 @@ class Guard(Owned):
         )
 
     @property
-    def mode(self) -> Mode:
-        """The mode; setting it changes it for the requests from now on."""
-        return Mode(lib().kmip_agility_guard_mode(self._handle))
+    def mode(self) -> Mode | int:
+        """The mode; setting it changes it for the requests from now on. A
+        number for one of a later library."""
+        return known(Mode, lib().kmip_agility_guard_mode(self._handle))  # type: ignore[no-any-return]
 
     @mode.setter
     def mode(self, mode: Mode) -> None:
         check(lambda error: lib().kmip_agility_guard_set_mode(self._handle, int(mode), error))
 
     @property
-    def tag(self) -> PolicyTag:
-        """Where the guard writes the mark of the policies."""
-        return PolicyTag(lib().kmip_agility_guard_tag(self._handle))
+    def tag(self) -> PolicyTag | int:
+        """Where the guard writes the mark of the policies; a number for a
+        place of a later library."""
+        return known(PolicyTag, lib().kmip_agility_guard_tag(self._handle))  # type: ignore[no-any-return]
 
     @tag.setter
     def tag(self, tag: PolicyTag) -> None:
@@ -148,17 +170,24 @@ class Guard(Owned):
 
     def policies(self) -> list[Policy]:
         """The policies in force, by name: copies, for the caller to close."""
-        count = lib().kmip_agility_guard_policy_count(self._handle)
-        return [
-            Policy(made(lib().kmip_agility_guard_policy, self._handle, index))
-            for index in range(count)
-        ]
+        # Taken at once: a store may change them between two calls.
+        stored = c_void_p(made(lib().kmip_agility_guard_policies, self._handle))
+        try:
+            return [
+                Policy._copy(lib().kmip_agility_stored_policy(stored, index))
+                for index in range(lib().kmip_agility_stored_count(stored))
+            ]
+        finally:
+            lib().kmip_agility_stored_free(stored)
 
     def on_finding(self, listener: Any) -> None:
         """Calls `listener(finding)` with every finding from now on, on the
         thread that sends the request, before it is sent; None stops it, and
         once that returns it is called no more. It must be quick and must not
-        block; what it raises is ignored."""
+        block; what it raises is ignored. It may use its guard (a request of
+        its own is decided, and its findings told, on the same thread), but
+        not change its own listener (`AgilityError` with `INVALID_ARGUMENT`)
+        nor close it."""
         if listener is None:
             function = _ffi.FindingListener()
         else:
@@ -167,14 +196,15 @@ class Guard(Owned):
                 del user
                 try:
                     finding = pointer.contents
+                    # Only the fields that fit in the library's structure are there.
                     listener(
                         Finding(
-                            _text(finding.policy),
-                            _text(finding.rule),
-                            FindingKind(finding.kind),
-                            int(finding.operation),
-                            _text(finding.message),
-                            bool(finding.enforced),
+                            _text(finding.policy if fits(finding, "policy") else None),
+                            _text(finding.rule if fits(finding, "rule") else None),
+                            known(FindingKind, finding.kind if fits(finding, "kind") else 0),
+                            int(finding.operation) if fits(finding, "operation") else 0,
+                            _text(finding.message if fits(finding, "message") else None),
+                            bool(finding.enforced) if fits(finding, "enforced") else False,
                         )
                     )
                 except Exception:  # noqa: BLE001 - nothing may cross into the library
@@ -200,11 +230,11 @@ class Guard(Owned):
             )
         )
         try:
-            if decision.verdict == 1:
-                return Refuse(string_at(decision.reason).decode("utf-8", "replace"))
-            if decision.verdict == 2:
-                return Fill(Item.decode(string_at(decision.message, decision.message_len)))
-            return Send()
+            return _verdict(
+                decision.verdict,
+                None if not decision.reason else string_at(decision.reason),
+                lambda: string_at(decision.message, decision.message_len),
+            )
         finally:
             lib().kmip_agility_decision_free(byref(decision))
 
@@ -226,8 +256,8 @@ class Guard(Owned):
         check(
             lambda error: lib().kmip_agility_guard_key_request(
                 self._handle,
-                recipe.encode("utf-8"),
-                name.encode("utf-8"),
+                c_text(recipe),
+                c_text(name),
                 int(version),
                 byref(made_request),
                 error,
@@ -235,7 +265,7 @@ class Guard(Owned):
         )
         try:
             attributes = _attributes(made_request.attributes, made_request.attributes_len)
-            if made_request.kind == 1:
+            if _is_key(made_request.kind):
                 return CreateRequest(object_type=made_request.object_type, attributes=attributes)
             return CreateKeyPairRequest(
                 common_attributes=attributes,
@@ -255,16 +285,47 @@ class Guard(Owned):
         `PUBLIC_SUFFIX`), with `client`, whose hook this guard should be."""
         request = self.key_request(recipe, name, client.version)
         if isinstance(request, CreateRequest):
-            return Created(str(client.send(request).unique_identifier))
+            return Created(_id_text(client.send(request).unique_identifier))
         response = client.send(request)
         return Created(
-            str(response.private_key_unique_identifier), str(response.public_key_unique_identifier)
+            _id_text(response.private_key_unique_identifier),
+            _id_text(response.public_key_unique_identifier),
         )
 
     def close(self) -> None:
         """Frees it; its listener is called no more."""
         super().close()
         self._listener = None
+
+
+def _is_key(kind: int) -> bool:
+    """Whether a key request of `kind` is of a key (1), not of a pair (2);
+    any other is an error."""
+    if kind not in (1, 2):
+        raise AgilityError(
+            INTERNAL, f"kmipkit-agility: a kind of key request this package does not know ({kind})"
+        )
+    return kind == 1
+
+
+def _verdict(verdict: int, reason: bytes | None, message: Any) -> Verdict:
+    """The verdict of the guard's: sent as written only when it says so (0),
+    filled (2) with `message()`; any other is refused, one this package does
+    not know too."""
+    if verdict == 0:
+        return Send()
+    if verdict == 2:
+        return Fill(Item.decode(message()))
+    if reason is not None:
+        return Refuse(reason.decode("utf-8", "replace"))
+    return Refuse(f"kmipkit-agility: a verdict this package does not know ({verdict})")
+
+
+def _id_text(identifier: str | Id | None) -> str:
+    """The text of a *Unique Identifier*: "" for one of a form without text."""
+    if identifier is None or isinstance(identifier, str):
+        return identifier or ""
+    return identifier.text or ""
 
 
 def _attributes(data: int | None, length: int) -> Attributes | None:

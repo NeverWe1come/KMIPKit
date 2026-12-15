@@ -13,9 +13,10 @@ from typing import Any
 from . import _ffi
 from ._ffi import lib
 from ._owned import Owned, made, owned_text, strings
+from ._owned import c_text as _c
 from .errors import check
 from .policy import SigningKey, TrustedKey, keys_array
-from .store import _c, _ms
+from .store import _ms
 
 
 class CentralServer(Owned):
@@ -54,6 +55,16 @@ class CentralServer(Owned):
         at once (0: 2048)."""
         keys = keys_array(signed_by)
         total, per_address = handshakes if handshakes is not None else (0, 0)
+        # A negative cap would become a huge one.
+        for what, value in (
+            ("handshakes", total),
+            ("handshakes per address", per_address),
+            ("max_connections", max_connections),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
+            if value < 0:
+                raise ValueError(f"{what} is negative: {value}")
         options = _ffi.CentralOptions(
             size=sizeof(_ffi.CentralOptions),
             folder=_c(folder),

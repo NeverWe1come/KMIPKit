@@ -3,25 +3,31 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from ctypes import byref, c_void_p
 
 from ._ffi import lib
-from ._owned import Owned, made, owned_text
+from ._owned import Owned, c_bytes, made, owned_text, wipe
+from ._owned import c_text as _c
 from .errors import check
 
 
-def _c(text: str | os.PathLike[str] | None) -> bytes | None:
-    return None if text is None else os.fspath(text).encode("utf-8")
+def _from_pem(function: Callable[..., int], pem: bytes | bytearray | memoryview) -> int:
+    """`function` called with a C copy of `pem`, wiped once it returns."""
+    array, length = c_bytes(pem)
+    try:
+        return made(function, array, length)
+    finally:
+        wipe(array)
 
 
 class TrustedKey(Owned):
     """A public key that signed policies are checked with."""
 
-    def __init__(self, pem: bytes) -> None:
+    def __init__(self, pem: bytes | bytearray | memoryview) -> None:
         """The public key in `pem`."""
         super().__init__(
-            made(lib().kmip_agility_trusted_key_from_pem, pem, len(pem)),
+            _from_pem(lib().kmip_agility_trusted_key_from_pem, pem),
             "kmip_agility_trusted_key_free",
         )
 
@@ -29,10 +35,11 @@ class TrustedKey(Owned):
 class SigningKey(Owned):
     """A private key that signs policies, of any algorithm OpenSSL signs with."""
 
-    def __init__(self, pem: bytes) -> None:
-        """The private key in `pem`."""
+    def __init__(self, pem: bytes | bytearray | memoryview) -> None:
+        """The private key in `pem`: a `bytearray` the program wipes once
+        this returns leaves no copy behind (the library wipes its own)."""
         super().__init__(
-            made(lib().kmip_agility_signing_key_from_pem, pem, len(pem)),
+            _from_pem(lib().kmip_agility_signing_key_from_pem, pem),
             "kmip_agility_signing_key_free",
         )
 

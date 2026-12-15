@@ -6,7 +6,10 @@
 // (github.com/NeverWe1come/KMIPKit/bindings/go), on the C library
 // kmipkit_agility_c, as the core runs on kmipkit_c: the two libraries pass
 // each other only the request message, in TTLV, and what the policies say
-// of it. Everything here may be used from any goroutine.
+// of it. Everything here may be used from any goroutine, but a value's Close
+// must not run while another call on the same value does: a Guard, a Store,
+// a CentralServer or a key closed under a call in progress is freed under
+// it.
 package agility
 
 // #include <stdlib.h>
@@ -17,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -29,11 +33,18 @@ const (
 	// StatusConfiguration: a server profile that does not exist, or a
 	// setting that cannot be used.
 	StatusConfiguration Status = 1
+	// StatusInvalidRequest: a request that cannot be made in the KMIP
+	// version asked for, such as a recipe's attribute that version does
+	// not have.
+	StatusInvalidRequest Status = 5
 	// StatusRefused: the guard refused: no policy in force has the recipe,
 	// or its policy is deprecated.
 	StatusRefused Status = 14
 	// StatusInvalidArgument: an argument that cannot be used.
 	StatusInvalidArgument Status = 100
+	// StatusInternal: what the library, or this package, did not expect,
+	// such as an answer of a newer library it does not know.
+	StatusInternal Status = 101
 	// StatusInvalidPolicy: a policy that cannot be read or is not valid; a
 	// signed policy whose signature is missing, of a key not trusted, or
 	// wrong.
@@ -88,21 +99,42 @@ func call(f func(**C.kmip_agility_error) C.kmip_status) error {
 	}
 }
 
-// strings holds the C strings of a call, freed by free.
-type cstrings []*C.char
+// argument is the *Error of an argument that cannot be used.
+func argument(format string, values ...any) error {
+	return &Error{Kind: StatusInvalidArgument, Message: "kmipkit-agility: " + fmt.Sprintf(format, values...)}
+}
+
+// cstrings holds the C strings of a call, freed by free, and the first
+// text that could not be one.
+type cstrings struct {
+	list []*C.char
+	err  error
+}
 
 // of is text as a C string; "" is NULL.
 func (s *cstrings) of(text string) *C.char {
 	if text == "" {
 		return nil
 	}
+	return s.text(text)
+}
+
+// text is text as a C string, "" too. A text with a zero byte, which C
+// would cut short there, is NULL, and err says so.
+func (s *cstrings) text(text string) *C.char {
+	if strings.ContainsRune(text, 0) {
+		if s.err == nil {
+			s.err = argument("a text holds a zero byte, which C cannot carry")
+		}
+		return nil
+	}
 	c := C.CString(text)
-	*s = append(*s, c)
+	s.list = append(s.list, c)
 	return c
 }
 
 func (s *cstrings) free() {
-	for _, c := range *s {
+	for _, c := range s.list {
 		C.free(unsafe.Pointer(c))
 	}
 }
@@ -121,6 +153,15 @@ func listOf(list *C.kmip_agility_strings) []string {
 		texts = append(texts, C.GoString(C.kmip_agility_strings_at(list, index)))
 	}
 	return texts
+}
+
+// count is a number the library takes as a size_t: a negative one is
+// refused instead of becoming a huge one.
+func count(name string, n int) (C.size_t, error) {
+	if n < 0 {
+		return 0, argument("%s is negative (%d)", name, n)
+	}
+	return C.size_t(n), nil
 }
 
 func milliseconds(d time.Duration) C.uint64_t {

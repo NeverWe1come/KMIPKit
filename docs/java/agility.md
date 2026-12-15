@@ -49,13 +49,14 @@ name where the system's loader looks, then in `java.library.path`.
 | `Policy` | A policy, read and checked: `Policy.fromYaml(text)`, `fromFile(path)`, `fromSignedYaml(text, keys)`; its `name()`, `version()`, `serial()`, `deprecated()` and `recipes()`. |
 | `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM, of any algorithm. |
 | `Guard` | Policies applied to every request: `Guard.of(policy, mode)` or `store.guard(mode)`; `hook()` for the client, `createKey`, `keyRequest`, `onFinding`, `setPolicy`, `setMode`, `setTag`, `policies()`. Its methods may be called from any thread, but `close()` must not run while another call on it does, nor while a client may still send through it; closed, it refuses every request. A guard of a store keeps the store alive. |
-| `Mode` | `OFF`, `WARN` (only report), `ENFORCE`. |
-| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
-| `Finding` | What a rule did or found: the policy, the rule, its kind (`REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`), the operation, a message, and whether it was applied. |
+| `Mode` | `OFF`, `WARN` (only report), `ENFORCE`; `OTHER`, one of a later library this package does not know (a guard refuses it). |
+| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)); `OTHER`, as for `Mode`. |
+| `Finding` | What a rule did or found: the policy, the rule, its kind (`REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`, `NOT_MARKED`: the program wrote the attribute the mark goes in, and the object was sent unmarked; `OTHER`, a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created`, `KeyRequest` | The key `createKey` made; the request it sends, to send another way. |
-| `Source`, `Connection`, `Store`, `Change`, `Stored` | Policies kept outside the program, kept up to date. |
+| `Source`, `Connection`, `Store`, `Change` (its kind; `OTHER` for one of a later library), `Stored` | Policies kept outside the program, kept up to date. |
+| `Profiles` | `load(path)` and `loadText(text)`: a [server profile](../profiles/format.md) loaded into the agility library, for `Connection.profile`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
 | `CentralServer`, `Admin` | The central server, and the commands validate, deprecate and restore. |
-| `AgilityException` | What went wrong: its `status()` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`...), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is the core's `KmipException`. |
+| `AgilityException` | What went wrong: its `status()` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`...), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is the core's `KmipException`. |
 
 Each class that holds something of the library (`Policy`, `Guard`,
 `Store`...) is `AutoCloseable`: close it when done, or the library frees it
@@ -63,6 +64,15 @@ once it is no longer reachable. `close()` must not run while another call
 on the same object does, and a `Guard` must not be closed while a client
 may still send through it; a closed guard refuses every request. A guard
 of a store keeps the store alive, so that it keeps following it.
+
+What C cannot be given is refused before anything is called: a text with
+a zero byte (C would cut it short there), a port out of 0-65535, a
+negative duration or cap (`IllegalArgumentException`; a duration under a
+millisecond is one), a `Connection` without `identityFiles`
+(`IllegalStateException`). A verdict, or a kind of key request, of a
+later library that this package does not know is a refusal
+(`AgilityException.INTERNAL` for the key request), never a request sent
+as written.
 
 ## Making keys by recipe, and a refusal
 
@@ -135,7 +145,10 @@ guard.setMode(Mode.WARN);
 It is called on the thread that sends the request, maybe several at once:
 it must be quick, must not block, and must be safe to call from several
 threads. What it throws is ignored. `onFinding(null)` stops it: once that
-returns, or once the guard is closed, it is called no more.
+returns, or once the guard is closed, it is called no more. It may use its
+guard (a request of its own is decided, and its findings told, on the same
+thread), but not change its own listener (`AgilityException` of status
+`INVALID_ARGUMENT`) nor close its guard.
 
 ## Policies kept outside the program: the store
 
@@ -152,8 +165,8 @@ guards it gives, and keeps them up to date:
 store's own; without it, the program calls `refresh()`), `floor(policy)`,
 `signedBy(keys)`, `reconnect(shortest, longest)`, `rememberSerials(file)`,
 `whenUnavailable(KEEP_LAST | REFUSE)`. A `Connection` is the store's own,
-apart from the program's clients: host, port, `caFile`, `identityFiles`,
-`version`, `profile`, `timeout`.
+apart from the program's clients: host, port, `caFile`, `identityFiles`
+(required: mutual TLS), `version`, `profile`, `timeout`.
 
 A folder, changed while the program runs
 ([`StoreExample.java`](../../bindings/java-agility/examples/StoreExample.java)):
@@ -184,8 +197,9 @@ static void told(Change change) {
 
 The listener of `onChange` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
-connection to a central server, maybe two at once. It must not close the
-store. Closing the store stops its thread; its guards keep the policies
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same thread), but not change its own
+listener (`INVALID_ARGUMENT`) nor close the store. Closing the store stops its thread; its guards keep the policies
 they have.
 
 ## A central server

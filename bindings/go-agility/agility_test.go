@@ -538,3 +538,151 @@ func TestTheOptionsOfACentralServerArrive(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWhatCannotCrossIsRefused(t *testing.T) {
+	s := needServer(t)
+	refused := func(what string, err error) {
+		t.Helper()
+		if kindOf(err) != agility.StatusInvalidArgument {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	// A zero byte, which C would cut the text short at.
+	_, err := agility.PolicyFromYAML(policyText + "\x00# more")
+	refused("a policy with a zero byte", err)
+	_, err = agility.SourceFolder("policies\x00/elsewhere")
+	refused("a folder with a zero byte", err)
+	_, err = agility.Deprecate(t.TempDir(), "payments\x00-staging", nil)
+	refused("a name with a zero byte", err)
+
+	// Every connection is mutual TLS.
+	_, err = agility.SourceCentral(agility.Connection{Host: "localhost", CAFile: s.file("ca.pem")})
+	refused("a connection without a certificate", err)
+	if !strings.Contains(err.Error(), "CertificateFile") {
+		t.Fatalf("not said before C: %v", err)
+	}
+	_, err = agility.SourceKMIP(agility.Connection{Host: "localhost", CertificateFile: s.file("client.pem")},
+		[]string{"payments"})
+	refused("a connection without a key", err)
+
+	// A negative cap is not a huge one.
+	_, err = agility.StartCentral(&agility.CentralOptions{
+		Folder: t.TempDir(), CertificateFile: s.file("server.pem"), KeyFile: s.file("server.key"),
+		CAFile: s.file("ca.pem"), Address: "127.0.0.1:0", MaxConnections: -1,
+	})
+	refused("a negative MaxConnections", err)
+
+	// Nil is an error, not a panic.
+	_, err = agility.NewGuard(nil, agility.ModeEnforce)
+	refused("NewGuard(nil)", err)
+	_, err = agility.NewStore(nil, nil)
+	refused("NewStore(nil)", err)
+	_, err = agility.StartCentral(nil)
+	refused("StartCentral(nil)", err)
+	_, err = agility.PolicyFromSignedYAML(policyText, []*agility.TrustedKey{nil})
+	refused("a nil key", err)
+	policy := must(agility.PolicyFromYAML(policyText))
+	defer policy.Close()
+	guard := must(agility.NewGuard(policy, agility.ModeEnforce))
+	defer guard.Close()
+	refused("SetPolicy(nil)", guard.SetPolicy(nil))
+	_, err = guard.CreateKey(context.Background(), nil, "payments-dek", "k")
+	refused("CreateKey with no client", err)
+	if guard.Decide(nil) == kmipkit.Send() {
+		t.Fatal("a nil message is sent")
+	}
+}
+
+func TestAnObjectTheProgramMarkedItselfIsFoundNotMarked(t *testing.T) {
+	s := needServer(t)
+	policy := must(agility.PolicyFromYAML(policyText))
+	defer policy.Close()
+	guard := must(agility.NewGuard(policy, agility.ModeEnforce))
+	defer guard.Close()
+	var mu sync.Mutex
+	var kinds []agility.FindingKind
+	check(t, guard.OnFinding(func(finding agility.Finding) {
+		mu.Lock()
+		defer mu.Unlock()
+		kinds = append(kinds, finding.Kind)
+	}))
+	client := must(kmipkit.Connect(s.options(guard.Hook())))
+	defer client.Close()
+	request := aes(256)
+	request.Attributes.Add(kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
+		kmipkit.Text(kmipkit.TagApplicationNamespace, "billing"),
+		kmipkit.Text(kmipkit.TagApplicationData, "acct-42")))
+	check(t, client.Send(context.Background(), request, &kmipkit.CreateResponse{}))
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(kinds, []agility.FindingKind{agility.FindingNotMarked}) {
+		t.Fatalf("kinds %v", kinds)
+	}
+}
+
+func TestAProfileIsLoadedIntoTheAgilityLibrary(t *testing.T) {
+	s := needServer(t)
+	file := filepath.Join(repository, "crates", "kmipkit", "tests", "profile-files", "example-kms.yaml")
+	connection := agility.Connection{
+		Host: "localhost", CertificateFile: s.file("client.pem"), KeyFile: s.file("client.key"),
+		ProfileProduct: "Example KMS", ProfileVersion: "1.2.0",
+	}
+	if _, err := agility.SourceCentral(connection); kindOf(err) != agility.StatusConfiguration {
+		t.Fatalf("a profile not loaded: %v", err)
+	}
+	check(t, agility.LoadProfileFile(file))
+	check(t, must(agility.SourceCentral(connection)).Close())
+	check(t, agility.LoadProfileText(string(must(os.ReadFile(file)))))
+	if err := agility.LoadProfileText("format: 1\nnothing: here\n"); kindOf(err) != agility.StatusInvalidArgument {
+		t.Fatalf("an invalid profile: %v", err)
+	}
+	if err := agility.LoadProfileFile(file + "\x00.yaml"); kindOf(err) != agility.StatusInvalidArgument {
+		t.Fatalf("a path with a zero byte: %v", err)
+	}
+}
+
+func TestAListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(t *testing.T) {
+	s := needServer(t)
+	policy := must(agility.PolicyFromYAML(policyText))
+	defer policy.Close()
+	guard := must(agility.NewGuard(policy, agility.ModeWarn))
+	defer guard.Close()
+	client := must(kmipkit.Connect(s.options(guard.Hook())))
+	defer client.Close()
+	called := 0
+	check(t, guard.OnFinding(func(agility.Finding) {
+		called++
+		policies, err := guard.Policies()
+		if err != nil || len(policies) != 1 {
+			t.Errorf("its guard: %v, %v", policies, err)
+		}
+		if err := guard.OnFinding(nil); kindOf(err) != agility.StatusInvalidArgument {
+			t.Errorf("its own listener: %v", err)
+		}
+	}))
+	for range 2 {
+		check(t, client.Send(context.Background(), aes(128), &kmipkit.CreateResponse{}))
+	}
+	if called != 2 {
+		t.Fatalf("called %d times", called)
+	}
+
+	folder := t.TempDir()
+	check(t, os.WriteFile(filepath.Join(folder, "payments.yaml"), []byte(policyText), 0o600))
+	store := must(agility.NewStore(must(agility.SourceFolder(folder)), nil))
+	defer store.Close()
+	called = 0
+	check(t, store.OnChange(func(agility.Change) {
+		called++
+		if changes, err := store.Refresh(); err != nil || len(changes) != 0 {
+			t.Errorf("its store: %v, %v", changes, err)
+		}
+		if err := store.OnChange(nil); kindOf(err) != agility.StatusInvalidArgument {
+			t.Errorf("its own listener: %v", err)
+		}
+	}))
+	check(t, must(store.Guard(agility.ModeEnforce)).Close())
+	if called != 1 {
+		t.Fatalf("called %d times", called)
+	}
+}

@@ -66,7 +66,11 @@ public final class Store extends Owned {
 
     // Collected without close(), it forgets its listener too.
     private Store(MemorySegment pointer, AtomicLong listener) {
-        super(pointer, Native.STORE_FREE, () -> LISTENERS.remove(listener.getAndSet(0)));
+        super(pointer, Native.STORE_FREE, () -> {
+            synchronized (listener) {
+                LISTENERS.remove(listener.getAndSet(0));
+            }
+        });
         this.listener = listener;
     }
 
@@ -188,16 +192,16 @@ public final class Store extends Owned {
                 MemorySegment options = arena.allocate(Native.STORE_OPTIONS);
                 options.set(JAVA_LONG, 0, Native.STORE_OPTIONS.byteSize());
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "every_ms"),
-                    every == null || every.isZero() ? 0 : Math.max(1, every.toMillis()));
+                    Native.millis(every, "every"));
                 options.set(ADDRESS, Native.offset(Native.STORE_OPTIONS, "floor"),
                     floor == null ? MemorySegment.NULL : floor.pointer());
                 options.set(ADDRESS, Native.offset(Native.STORE_OPTIONS, "signed_by"),
                     Native.pointers(arena, signedBy));
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "signed_by_count"), signedBy.size());
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "reconnect_shortest_ms"),
-                    reconnectShortest == null ? 0 : reconnectShortest.toMillis());
+                    Native.millis(reconnectShortest, "the shortest wait"));
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "reconnect_longest_ms"),
-                    reconnectLongest == null ? 0 : reconnectLongest.toMillis());
+                    Native.millis(reconnectLongest, "the longest wait"));
                 options.set(ADDRESS, Native.offset(Native.STORE_OPTIONS, "remember_serials"),
                     Native.c(arena, rememberSerials));
                 options.set(JAVA_INT, Native.offset(Native.STORE_OPTIONS, "when_unavailable"),
@@ -224,7 +228,7 @@ public final class Store extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.STORE_GUARD.invokeExact(
-                pointer(), mode.ordinal(), out, error), this);
+                pointer(), mode.number(), out, error), this);
             return new Guard(out.get(ADDRESS, 0), this);
         }
     }
@@ -279,10 +283,14 @@ public final class Store extends Owned {
 
     private static Change change(MemorySegment pointer) {
         MemorySegment change = pointer.reinterpret(Native.CHANGE.byteSize());
+        // Only the fields that fit in the library's structure are there.
         return new Change(
-            Native.text(change.get(ADDRESS, Native.offset(Native.CHANGE, "policy"))),
-            Change.Kind.of(change.get(JAVA_INT, Native.offset(Native.CHANGE, "kind"))),
-            Native.text(change.get(ADDRESS, Native.offset(Native.CHANGE, "message"))));
+            Native.fits(change, Native.CHANGE, "policy")
+                ? Native.text(change.get(ADDRESS, Native.offset(Native.CHANGE, "policy"))) : null,
+            Change.Kind.of(Native.fits(change, Native.CHANGE, "kind")
+                ? change.get(JAVA_INT, Native.offset(Native.CHANGE, "kind")) : 0),
+            Native.fits(change, Native.CHANGE, "message")
+                ? Native.text(change.get(ADDRESS, Native.offset(Native.CHANGE, "message"))) : null);
     }
 
     /**
@@ -290,25 +298,30 @@ public final class Store extends Owned {
      * that read the policy: the store's, the program's ({@link #refresh},
      * the first {@link #guard}), or the connection to a central server,
      * maybe two at once. Null stops it; once this returns, or once the store
-     * is closed, the old listener is called no more. It must not close the
-     * store; what it throws is ignored.
+     * is closed, the old listener is called no more. It may use its store
+     * (a refresh tells its changes on the same thread), but not change its
+     * own listener ({@link AgilityException#INVALID_ARGUMENT}) nor close
+     * the store; what it throws is ignored.
      *
      * @param listener the listener, or null
      */
     public void onChange(Consumer<Change> listener) {
         long number = listener == null ? 0 : NEXT.getAndIncrement();
-        if (listener != null) {
-            LISTENERS.put(number, listener);
+        // One change at a time: the number the library has is the one kept.
+        synchronized (this.listener) {
+            if (listener != null) {
+                LISTENERS.put(number, listener);
+            }
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
+                Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
+                    pointer(), function, MemorySegment.ofAddress(number), error), this);
+            } catch (RuntimeException | Error failed) {
+                LISTENERS.remove(number);
+                throw failed;
+            }
+            LISTENERS.remove(this.listener.getAndSet(number));
         }
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-            Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
-                pointer(), function, MemorySegment.ofAddress(number), error), this);
-        } catch (RuntimeException failed) {
-            LISTENERS.remove(number);
-            throw failed;
-        }
-        LISTENERS.remove(this.listener.getAndSet(number));
     }
 
     private static void told(MemorySegment user, MemorySegment pointer) {

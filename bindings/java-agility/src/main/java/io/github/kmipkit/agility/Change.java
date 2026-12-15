@@ -23,10 +23,15 @@ public record Change(String policy, Kind kind, String message) {
         /** The source no longer gives it, and it is no longer applied. */
         WITHDRAWN,
         /** The source no longer gives it, and with signatures it stays in force. */
-        KEPT;
+        KEPT,
+        /**
+         * A kind of a newer library that this package does not know yet:
+         * the message says what happened. Never a number of the C ABI.
+         */
+        OTHER;
 
         static Kind of(int number) {
-            return values()[number - 1];
+            return number >= 1 && number <= KEPT.ordinal() + 1 ? values()[number - 1] : OTHER;
         }
     }
 }

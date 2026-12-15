@@ -40,6 +40,13 @@ of the package (docs/releases.md).
   not only each read and write of it, unless `handshake_timeout_ms`
   (new) says otherwise.
 
+### Fixed
+
+- `str()` of an `Id` is its text (`INDEX:2` of a form without one), not
+  the repr of the dataclass.
+- `Client.set_trace` and `Client.set_request_hook` let the function they
+  replace go, instead of keeping every one until the client is freed.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

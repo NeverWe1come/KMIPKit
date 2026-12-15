@@ -12,10 +12,17 @@ public final class AgilityException extends RuntimeException {
 
     /** A server profile that does not exist, or a setting that cannot be used. */
     public static final int CONFIGURATION = 1;
+    /**
+     * A request that cannot be made in the KMIP version asked for, such as
+     * a recipe's attribute that version does not have.
+     */
+    public static final int INVALID_REQUEST = 5;
     /** The guard refused: no policy in force has the recipe, or its policy is deprecated. */
     public static final int REFUSED = 14;
     /** An argument that cannot be used. */
     public static final int INVALID_ARGUMENT = 100;
+    /** What the library, or this package, did not expect, such as an answer of a newer library. */
+    public static final int INTERNAL = 101;
     /** A policy that cannot be read or is not valid. */
     public static final int INVALID_POLICY = 120;
     /** A file that cannot be read or written. */
