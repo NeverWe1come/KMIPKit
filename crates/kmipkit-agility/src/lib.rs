@@ -79,6 +79,7 @@ mod names;
 mod policy;
 mod rotation;
 mod signature;
+mod steps;
 mod store;
 mod tag;
 mod yaml;
@@ -108,6 +109,7 @@ pub use inventory::{Inventory, InventoryKey, InventoryOptions, MadeUnder, RulesT
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use rotation::{KeyError, RotateOptions, Rotated, RotationProblem, RotationProblemKind};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
+pub use steps::{Asked, Done, Next, SendAnswer, Step, Steps, StepsError};
 pub use store::{
     Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,
     StoreError, StoredPolicy, WhenUnavailable,

@@ -3,10 +3,10 @@
  * the program (docs/agility.md; the guide for C is docs/c/agility.md).
  *
  * A library of its own, libkmipkit_agility_c, next to the core's
- * libkmipkit_c: a program links both. What passes between them is a
- * request message in TTLV and a verdict (decision 0036), and the two
- * functions that join them, kmip_agility_hook and kmip_agility_create_key,
- * are written here with the functions of kmipkit.h.
+ * libkmipkit_c: a program links both. What passes between them is TTLV
+ * and values of C (decision 0036), and the functions that join them,
+ * kmip_agility_hook and those that take a kmip_client, are written here
+ * with the functions of kmipkit.h.
  *
  * Rules of every function, as in kmipkit.h: a pointer is null only where
  * this header says it may be; text is UTF-8 and ends with a zero byte; an
@@ -60,6 +60,21 @@ extern "C" {
  * not valid, or no server answered.
  */
 #define KMIP_AGILITY_STATUS_FAILED 124u
+/** No Active key has the name. */
+#define KMIP_AGILITY_STATUS_NOT_FOUND 125u
+/** Several Active keys have the name: none is chosen. */
+#define KMIP_AGILITY_STATUS_SEVERAL 126u
+/** The key is not what the recipe says, or its mark names another recipe. */
+#define KMIP_AGILITY_STATUS_NOT_AS_RECIPE 127u
+/** The server did not say something that has to be known. */
+#define KMIP_AGILITY_STATUS_NOT_KNOWN 128u
+/** The new key could not protect data, for the dates it takes from the old. */
+#define KMIP_AGILITY_STATUS_EXPIRED 129u
+/**
+ * kmip_agility_steps_next: the last request was not answered, and nothing
+ * can be given without it. Its error is the one the caller has.
+ */
+#define KMIP_AGILITY_STATUS_SENDING 130u
 
 /* ---- constants ---- */
 
@@ -113,6 +128,31 @@ extern "C" {
 #define KMIP_AGILITY_KEY_OBJECT 1u
 /** A recipe that makes a key pair: a Create Key Pair. */
 #define KMIP_AGILITY_KEY_PAIR 2u
+
+/*
+ * The problems of a rotation that was done (`problems` of a
+ * kmip_agility_step), one bit for each kind.
+ */
+
+/**
+ * A new key does not have the name: another program rotated the key first,
+ * or the server does not move names.
+ */
+#define KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED 1u
+/** A new key is not Active, and does not wait for an Offset. */
+#define KMIP_AGILITY_PROBLEM_NOT_ACTIVE 2u
+/** A date of a new key ends its use, or will before its next rotation. */
+#define KMIP_AGILITY_PROBLEM_DATES 4u
+/**
+ * With an Offset, a replaced key was not left Active: no key protects data
+ * until it passes.
+ */
+#define KMIP_AGILITY_PROBLEM_REPLACED_NOT_ACTIVE 8u
+/** A new key does not have the mark of the policies in force. */
+#define KMIP_AGILITY_PROBLEM_NOT_MARKED 16u
+/** Something could not be read, so it is not known to be right. */
+#define KMIP_AGILITY_PROBLEM_UNREAD 32u
+/* Any other bit: a kind of a later library. */
 
 /* ---- errors ---- */
 
@@ -609,6 +649,451 @@ static inline kmip_status kmip_agility_create_key(
         kmip_attributes_free(lists[index]);
     }
     kmip_agility_key_request_free(&made);
+    return status;
+}
+
+/* ---- keys by name, rotation and the inventory ---- */
+
+/*
+ * The key in use is found by its name, and a rotation (Re-key, or Re-key
+ * Key Pair) moves the name to the new key (docs/agility.md, "Keys by
+ * name"). A program calls kmip_agility_key, kmip_agility_rotate,
+ * kmip_agility_rotate_if_due and kmip_agility_inventory.
+ *
+ * The answers are JSON (UTF-8). A later version of the library may add a
+ * key, or a word where this says which there are: ignore a key you do not
+ * know, and take such a word as one you do not know. The order of the keys
+ * says nothing. States, types and algorithms are the numbers of KMIP
+ * (KMIP_STATE_*, KMIP_OBJECT_TYPE_*, KMIP_CRYPTOGRAPHIC_ALGORITHM_*); null:
+ * the server did not say it.
+ *
+ * A rotation is an object:
+ *
+ *     "created", "replaced"   the new key and the one it replaced:
+ *                             {"unique_identifier": text (of a pair, the
+ *                              private key), "public_key": text or null,
+ *                              "state", "public_state": number or null}
+ *     "problems"              an array of what is not as it should be after
+ *                             it, empty if all is well: {"kind": "name not
+ *                             moved", "not active", "dates", "replaced not
+ *                             active", "not marked" or "unread", "message":
+ *                             text}
+ *
+ * An inventory is an object:
+ *
+ *     "complete"              false if the server did not give every key it
+ *                             says it has
+ *     "keys"                  an array of objects:
+ *       "unique_identifier"   text
+ *       "object_type"         number
+ *       "names"               an array of texts
+ *       "state"               number or null
+ *       "algorithm"           number or null
+ *       "length"              number or null
+ *       "made_under"          "in force", "other", "unmarked" or "unknown"
+ *       "policies"            the mark: an array of {"name", "version":
+ *                             texts, "serial": a whole number up to 2^64 - 1}
+ *       "recipe"              text or null
+ *       "today"               {"rules": "allowed"}, {"rules": "refused",
+ *                             "policy", "rule", "why": texts}, or {"rules":
+ *                             "unknown", "why": text}
+ *       "due"                 whether rotate_every says to rotate it; null:
+ *                             not known
+ *       "error"               why it could not be read, or null
+ *
+ * The texts come from the server: do not trust them, and escape their
+ * control characters before a terminal sees them.
+ */
+
+/** Find the key in use with a name. */
+#define KMIP_AGILITY_TASK_KEY 1u
+/** Rotate it. */
+#define KMIP_AGILITY_TASK_ROTATE 2u
+/** Rotate it if it is older than the rotate_every of its recipe. */
+#define KMIP_AGILITY_TASK_ROTATE_IF_DUE 3u
+/** The inventory. */
+#define KMIP_AGILITY_TASK_INVENTORY 4u
+
+/** What kmip_agility_run does. A field the task does not use is ignored. */
+typedef struct kmip_agility_task {
+    /** sizeof(kmip_agility_task): set by its _INIT macro. */
+    size_t size;
+    /** KMIP_AGILITY_TASK_*. */
+    uint32_t kind;
+    /** Keys asked for in each Locate of an inventory; 0: 500. */
+    uint32_t page_size;
+    /** The recipe of a rotation. */
+    const char *recipe;
+    /** The name of the key. */
+    const char *name;
+    /**
+     * The Offset of a rotation: the seconds until the new key is Active.
+     * Null: none, and it is Active at once.
+     */
+    const uint32_t *offset;
+} kmip_agility_task;
+
+/** A kmip_agility_task ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_TASK_INIT \
+    ([] { kmip_agility_task value = kmip_agility_task(); value.size = sizeof(kmip_agility_task); return value; }())
+#else
+#define KMIP_AGILITY_TASK_INIT { .size = sizeof(kmip_agility_task) }
+#endif
+
+/**
+ * What a task gave or, for who sends the requests itself, its next request.
+ * Freed with kmip_agility_step_free.
+ */
+typedef struct kmip_agility_step {
+    /** sizeof(kmip_agility_step): set by its _INIT macro. */
+    size_t size;
+    /**
+     * 0: the task is done. Otherwise the operation to send
+     * (KMIP_OPERATION_*): Locate, Get Attributes, Activate, Re-key, Re-key
+     * Key Pair, Add Attribute or Modify Attribute.
+     */
+    uint32_t operation;
+    /** Maximum Items, of a Locate. */
+    int32_t maximum_items;
+    /** Offset Items, of a Locate; 0: absent. */
+    int32_t offset_items;
+    /** Offset, of a Re-key or a Re-key Key Pair, if `has_offset`. */
+    uint32_t offset;
+    bool has_offset;
+    /** Done, of a rotation: KMIP_AGILITY_PROBLEM_*, together; 0: none. */
+    uint32_t problems;
+    /**
+     * Done: the key with the name, or the new one (of a pair, the private
+     * key); null for an inventory, and for a rotation that was not due.
+     * Otherwise the object of the request; null for a Locate.
+     */
+    char *unique_identifier;
+    /** Done: the public key of the new pair; null otherwise. */
+    char *public_key;
+    /**
+     * An Attributes structure in TTLV, for kmip_item_decode: the attributes
+     * of a Locate; the references of a Get Attributes; the new attribute of
+     * an Add Attribute; the new one and then the current one of a Modify
+     * Attribute. Null when done.
+     */
+    uint8_t *items;
+    size_t items_len;
+    /** Done: the rotation or the inventory (above); null otherwise. */
+    char *json;
+} kmip_agility_step;
+
+/** A kmip_agility_step ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_STEP_INIT \
+    ([] { kmip_agility_step value = kmip_agility_step(); value.size = sizeof(kmip_agility_step); return value; }())
+#else
+#define KMIP_AGILITY_STEP_INIT { .size = sizeof(kmip_agility_step) }
+#endif
+
+/** Frees what a step points to, and empties it. Null is accepted. */
+void kmip_agility_step_free(kmip_agility_step *step);
+
+/**
+ * A task under way. The procedure and its checks are this library's; the
+ * requests are sent by the caller with its client, which this library
+ * cannot use (decision 0039): kmip_agility_run does it. One thread at a
+ * time uses it.
+ */
+typedef struct kmip_agility_steps kmip_agility_steps;
+
+/**
+ * Begins `task` for a client that speaks the KMIP version `version`
+ * (KMIP_VERSION_*); nothing is sent. `out` receives it, to be freed with
+ * kmip_agility_steps_free; `guard` may be freed before it.
+ */
+kmip_status kmip_agility_guard_start(
+    const kmip_agility_guard *guard,
+    const kmip_agility_task *task,
+    uint32_t version,
+    kmip_agility_steps **out,
+    kmip_agility_error **error);
+
+/**
+ * The next request in `out`, or what the task gave. The first time without
+ * an answer: `payload` and `failure` null. Then with the answer of the
+ * request given last: its Response Payload as the server sent it, in TTLV
+ * (kmip_send_raw), or else `failure`, why there is none, and whether the
+ * connection failed (kmip_error_is_connection_failure).
+ *
+ * A failure must be given too, whatever it is: after a Re-key it does not
+ * end the task, it is one of the problems, and the new key is told.
+ * KMIP_AGILITY_STATUS_SENDING is a failure that ends it. `out` starts as
+ * KMIP_AGILITY_STEP_INIT and is emptied first, without freeing what it
+ * pointed to. Once it fails or is done, the task has ended.
+ */
+kmip_status kmip_agility_steps_next(
+    kmip_agility_steps *steps,
+    const uint8_t *payload,
+    size_t payload_len,
+    const char *failure,
+    bool connection_lost,
+    kmip_agility_step *out,
+    kmip_agility_error **error);
+
+/** Frees a task under way, done or not. Null is accepted. */
+void kmip_agility_steps_free(kmip_agility_steps *steps);
+
+/** Sends the request of `step`, whose items are in `items`. */
+static inline kmip_status kmip_agility_send_(
+    kmip_client *client,
+    const kmip_agility_step *step,
+    const kmip_item *items,
+    kmip_item **payload,
+    kmip_error **error)
+{
+    kmip_id id = {step->unique_identifier, KMIP_ID_TEXT, 0};
+    const uint32_t *offset = step->has_offset ? &step->offset : NULL;
+    switch (step->operation) {
+    case KMIP_OPERATION_LOCATE: {
+        kmip_attributes *attributes = kmip_attributes_new();
+        for (size_t index = 0; index < kmip_item_count(items); index++) {
+            kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(items, index)));
+        }
+        kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+        request.maximum_items = &step->maximum_items;
+        request.offset_items = step->offset_items != 0 ? &step->offset_items : NULL;
+        request.attributes = attributes;
+        kmip_status status =
+            kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        kmip_attributes_free(attributes);
+        return status;
+    }
+    case KMIP_OPERATION_GET_ATTRIBUTES: {
+        size_t count = kmip_item_count(items);
+        const kmip_item **references =
+            (const kmip_item **)malloc((count + 1) * sizeof(const kmip_item *));
+        if (references == NULL) {
+            return KMIP_STATUS_INTERNAL;
+        }
+        for (size_t index = 0; index < count; index++) {
+            references[index] = kmip_item_at(items, index);
+        }
+        kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.attribute_references.items = references;
+        request.attribute_references.count = count;
+        kmip_status status =
+            kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        free((void *)references);
+        return status;
+    }
+    case KMIP_OPERATION_ACTIVATE: {
+        kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
+        request.unique_identifier = id;
+        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+    }
+    case KMIP_OPERATION_RE_KEY: {
+        kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.offset = offset;
+        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+    }
+    case KMIP_OPERATION_RE_KEY_KEY_PAIR: {
+        kmip_re_key_key_pair_request request = KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT;
+        request.private_key_unique_identifier = id;
+        request.offset = offset;
+        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+    }
+    case KMIP_OPERATION_ADD_ATTRIBUTE: {
+        kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.new_attribute = kmip_item_at(items, 0);
+        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+    }
+    case KMIP_OPERATION_MODIFY_ATTRIBUTE: {
+        kmip_modify_attribute_request request = KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.new_attribute = kmip_item_at(items, 0);
+        request.current_attribute = kmip_item_at(items, 1);
+        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+    }
+    default:
+        /* Of a library later than this header. */
+        return KMIP_STATUS_INTERNAL;
+    }
+}
+
+/**
+ * Does `task` with `client`, and fills `done`, to be freed with
+ * kmip_agility_step_free; it starts as KMIP_AGILITY_STEP_INIT. Each request
+ * passes the hook of the client once, as any other. On failure one of the
+ * two errors is set: `error` if sending failed, with its status, and
+ * otherwise `agility_error` (KMIP_AGILITY_STATUS_NOT_FOUND and those after
+ * it; KMIP_STATUS_REFUSED if no policy in force has the recipe). Either may
+ * be null. KMIP_STATUS_INTERNAL with neither set: out of memory. If it
+ * fails, no key was made, unless the Re-key itself failed without an answer
+ * (KMIP_STATUS_CONNECTION): the server may have done it. From the Re-key on
+ * it succeeds, and what failed is in `problems`.
+ */
+static inline kmip_status kmip_agility_run(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const kmip_agility_task *task,
+    kmip_agility_step *done,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_steps *steps = NULL;
+    kmip_status status = kmip_agility_guard_start(
+        guard, task, kmip_client_version(client), &steps, agility_error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    kmip_status sending = KMIP_STATUS_OK;
+    kmip_error *why = NULL;
+    status = kmip_agility_steps_next(steps, NULL, 0, NULL, false, done, agility_error);
+    while (status == KMIP_STATUS_OK && done->operation != 0) {
+        kmip_error_free(why);
+        why = NULL;
+        kmip_item *items = NULL;
+        kmip_item *payload = NULL;
+        kmip_buffer answer = KMIP_BUFFER_INIT;
+        sending = kmip_item_decode(KMIP_ENCODING_TTLV, done->items, done->items_len, &items, &why);
+        if (sending == KMIP_STATUS_OK) {
+            sending = kmip_agility_send_(client, done, items, &payload, &why);
+        }
+        if (sending == KMIP_STATUS_OK) {
+            sending = kmip_item_encode(payload, KMIP_ENCODING_TTLV, &answer, &why);
+        }
+        const char *failure = NULL;
+        if (sending != KMIP_STATUS_OK) {
+            failure = why != NULL ? kmip_error_message(why) : "the request could not be made";
+        }
+        kmip_agility_step_free(done);
+        status = kmip_agility_steps_next(steps, answer.data, answer.len, failure,
+                                         kmip_error_is_connection_failure(why), done,
+                                         agility_error);
+        kmip_buffer_free(&answer);
+        kmip_item_free(payload);
+        kmip_item_free(items);
+    }
+    kmip_agility_steps_free(steps);
+    if (status == KMIP_AGILITY_STATUS_SENDING) {
+        if (agility_error != NULL) {
+            kmip_agility_error_free(*agility_error);
+            *agility_error = NULL;
+        }
+        status = sending;
+        if (error != NULL) {
+            *error = why;
+            why = NULL;
+        }
+    }
+    kmip_error_free(why);
+    return status;
+}
+
+/**
+ * The Unique Identifier of the Active key named `name`; of a pair, the
+ * private key. `unique_identifier` receives it, to be freed with
+ * kmip_agility_string_free. It asks the server each time: keep it as long
+ * as a rotation may take to be noticed. No recipe is needed. Fails as
+ * kmip_agility_run.
+ */
+static inline kmip_status kmip_agility_key(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *name,
+    char **unique_identifier,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    if (unique_identifier == NULL) {
+        return KMIP_STATUS_INVALID_ARGUMENT;
+    }
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_KEY;
+    task.name = name;
+    kmip_agility_step done = KMIP_AGILITY_STEP_INIT;
+    kmip_status status = kmip_agility_run(client, guard, &task, &done, agility_error, error);
+    *unique_identifier = done.unique_identifier;
+    done.unique_identifier = NULL;
+    kmip_agility_step_free(&done);
+    return status;
+}
+
+/**
+ * Replaces the Active key named `name`, made as the recipe `recipe` says,
+ * with a new one that takes its name. `offset` is the seconds until the
+ * new key is Active, or null. `rotated` starts as KMIP_AGILITY_STEP_INIT
+ * and receives the identifiers of the new key, the `problems` and the
+ * `json`: look at `problems`, for the rotation is done even if there are.
+ * Freed with kmip_agility_step_free. Fails as kmip_agility_run.
+ */
+static inline kmip_status kmip_agility_rotate(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    const uint32_t *offset,
+    kmip_agility_step *rotated,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_ROTATE;
+    task.recipe = recipe;
+    task.name = name;
+    task.offset = offset;
+    return kmip_agility_run(client, guard, &task, rotated, agility_error, error);
+}
+
+/**
+ * kmip_agility_rotate only if the key is older than the rotate_every of
+ * its recipe: otherwise KMIP_STATUS_OK and a `rotated` whose
+ * `unique_identifier` is null.
+ */
+static inline kmip_status kmip_agility_rotate_if_due(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    const uint32_t *offset,
+    kmip_agility_step *rotated,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_ROTATE_IF_DUE;
+    task.recipe = recipe;
+    task.name = name;
+    task.offset = offset;
+    return kmip_agility_run(client, guard, &task, rotated, agility_error, error);
+}
+
+/**
+ * The keys of the server this client sees, compared with the policies in
+ * force: `json` receives an inventory (above), to be freed with
+ * kmip_agility_string_free. `page_size` is how many keys each Locate asks
+ * for; 0: 500. Nothing is changed on the server. Fails as kmip_agility_run,
+ * and only if the keys cannot be listed: a key that cannot be read has its
+ * "error".
+ */
+static inline kmip_status kmip_agility_inventory(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    uint32_t page_size,
+    char **json,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    if (json == NULL) {
+        return KMIP_STATUS_INVALID_ARGUMENT;
+    }
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_INVENTORY;
+    task.page_size = page_size;
+    kmip_agility_step done = KMIP_AGILITY_STEP_INIT;
+    kmip_status status = kmip_agility_run(client, guard, &task, &done, agility_error, error);
+    *json = done.json;
+    done.json = NULL;
+    kmip_agility_step_free(&done);
     return status;
 }
 

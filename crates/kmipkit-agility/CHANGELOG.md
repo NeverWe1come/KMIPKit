@@ -23,6 +23,10 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `check_with_server`, asks a server that runs, through its state folder.
   `KmsReport::to_json` and `CheckAnswer::to_json` give what the C library
   gives. Example `policy_check`.
+- `Guard::steps` (`Asked`, `Steps`, `Step`, `SendAnswer`, `Next`, `Done`,
+  `StepsError`): a key by name, a rotation or an inventory a request at a
+  time, for the client of another language. It is how the C library does
+  them; a program in Rust calls `Guard::rotate` and the others.
 - Keys by name, rotation and an inventory (decision 0039). `Guard::key`
   gives the one *Active* key with a name. `Guard::rotate` (`RotateOptions`,
   `Rotated`) gives it new material with *Re-key* or *Re-key Key Pair*, if it

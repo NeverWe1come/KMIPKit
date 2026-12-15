@@ -12,7 +12,7 @@ use kmipkit::{Client, Error, Version};
 
 use crate::engine;
 use crate::policy::{Effect, Rule, SET_BY_THE_SERVER};
-use crate::rotation::{AnyClient, TO_ROTATE, now, state, would_rotate};
+use crate::rotation::{AnyClient, Failed, TO_ROTATE, now, state, would_rotate};
 use crate::{Guard, Makes, MarkedPolicy, Policy, PolicyTag, names, tag};
 
 /// How a [`Guard::inventory`] is read.
@@ -192,7 +192,7 @@ pub enum RulesToday {
 async fn locate(
     client: &mut AnyClient<'_>,
     options: InventoryOptions,
-) -> Result<(Vec<(ObjectType, Identifier)>, bool), Error> {
+) -> Result<(Vec<(ObjectType, Identifier)>, bool), Failed> {
     let page_size = i32::try_from(options.page_size.max(1)).unwrap_or(i32::MAX);
     let mut found = Vec::new();
     let mut known = HashSet::new();
@@ -543,7 +543,7 @@ impl Guard {
             .await
     }
 
-    async fn inventory_of(
+    pub(crate) async fn inventory_of(
         &self,
         client: &mut AnyClient<'_>,
         options: InventoryOptions,
@@ -563,7 +563,7 @@ impl Guard {
                     .await
                     .map_err(|error| {
                         let text = error.to_string();
-                        if error.is_connection_failure() {
+                        if error.lost() {
                             lost = Some(text.clone());
                         }
                         text

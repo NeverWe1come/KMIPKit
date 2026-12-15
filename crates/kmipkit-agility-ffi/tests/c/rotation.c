@@ -1,0 +1,353 @@
+/*
+ * Keys by name, rotation and the inventory from C, with the client of the
+ * core's library: run by tests/c.rs, which counts what the server received.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The malloc of the header's inline functions, which can be made to fail. */
+static int out_of_memory = 0;
+static void *test_malloc(size_t size)
+{
+    return out_of_memory ? NULL : malloc(size);
+}
+#define malloc(size) test_malloc(size)
+
+#include "kmipkit_agility.h"
+
+static int failures = 0;
+
+#define CHECK(condition)                                                      \
+    do {                                                                      \
+        if (!(condition)) {                                                   \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__,  \
+                    #condition);                                              \
+            failures++;                                                       \
+        }                                                                     \
+    } while (0)
+
+static const char *POLICY =
+    "format: 1\n"
+    "name: payments\n"
+    "recipes:\n"
+    "  dek:\n"
+    "    object_type: Symmetric Key\n"
+    "    rotate_every: 90 days\n"
+    "    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}\n"
+    "  short:\n"
+    "    object_type: Symmetric Key\n"
+    "    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 128}\n"
+    "  signing:\n"
+    "    object_type: Key Pair\n"
+    "    attributes: {Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}\n";
+
+/* The guard's hook, counted, which refuses from a request on. */
+static int requests = 0;
+static int refuse_from = -1;
+
+static void hook(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    if (refuse_from >= 0 && requests >= refuse_from) {
+        kmip_verdict_refuse(verdict, "stopped by the program", NULL);
+        return;
+    }
+    requests++;
+    kmip_agility_hook(user, message, len, verdict);
+}
+
+static void activate(kmip_client *client, const char *id)
+{
+    kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_activate_response response = KMIP_ACTIVATE_RESPONSE_INIT;
+    CHECK(kmip_activate(client, &request, &response, NULL) == KMIP_STATUS_OK);
+    kmip_response_free(&response);
+}
+
+/* An Active key, or a pair, of `recipe` named `name`. */
+static void make(kmip_client *client, const kmip_agility_guard *guard, const char *recipe,
+                 const char *name)
+{
+    kmip_agility_created created = {0};
+    CHECK(kmip_agility_create_key(client, guard, recipe, name, &created, NULL, NULL)
+          == KMIP_STATUS_OK);
+    activate(client, created.unique_identifier);
+    if (created.public_key != NULL) {
+        activate(client, created.public_key);
+    }
+    kmip_agility_created_free(&created);
+}
+
+/* Fails as the procedure does: its error, and none of the client. */
+static void refused(kmip_status status, kmip_status expected, kmip_agility_error *why,
+                    kmip_error *error)
+{
+    CHECK(status == expected);
+    CHECK(kmip_agility_error_status(why) == expected);
+    CHECK(error == NULL);
+    kmip_agility_error_free(why);
+    kmip_error_free(error);
+}
+
+/* Another version of the policy in force: the mark is written again. */
+static void next_version(const kmip_agility_guard *guard)
+{
+    static int serial = 1;
+    char text[1024];
+    kmip_agility_policy *policy = NULL;
+    snprintf(text, sizeof text, "%sserial: %d\n", POLICY, ++serial);
+    CHECK(kmip_agility_policy_from_yaml(text, &policy, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_set_policy(guard, policy, NULL) == KMIP_STATUS_OK);
+    kmip_agility_policy_free(policy);
+}
+
+/* The keys of the inventory marked with the version in force. */
+static int in_force(kmip_client *client, const kmip_agility_guard *guard)
+{
+    char *json = NULL;
+    CHECK(kmip_agility_inventory(client, guard, 0, &json, NULL, NULL) == KMIP_STATUS_OK);
+    int found = 0;
+    for (const char *at = json; at != NULL && (at = strstr(at, "\"in force\"")) != NULL; at++) {
+        found++;
+    }
+    kmip_agility_string_free(json);
+    return found;
+}
+
+static void keys(kmip_client *client, const kmip_agility_guard *guard)
+{
+    char *before = NULL;
+    char *after = NULL;
+    kmip_agility_error *why = NULL;
+    kmip_error *error = NULL;
+    make(client, guard, "dek", "orders");
+    CHECK(kmip_agility_key(client, guard, "orders", &before, &why, &error) == KMIP_STATUS_OK);
+
+    /* Just made, it is not due. */
+    kmip_agility_step rotated = KMIP_AGILITY_STEP_INIT;
+    CHECK(kmip_agility_rotate_if_due(client, guard, "dek", "orders", NULL, &rotated, &why, &error)
+          == KMIP_STATUS_OK);
+    CHECK(rotated.unique_identifier == NULL && rotated.json == NULL);
+    kmip_agility_step_free(&rotated);
+
+    next_version(guard);
+    CHECK(in_force(client, guard) == 0);
+    CHECK(kmip_agility_rotate(client, guard, "dek", "orders", NULL, &rotated, &why, &error)
+          == KMIP_STATUS_OK);
+    CHECK(in_force(client, guard) == 1);
+    CHECK(rotated.problems == 0 && rotated.public_key == NULL);
+    CHECK(strcmp(rotated.unique_identifier, before) != 0);
+    CHECK(strstr(rotated.json, before) != NULL);
+    CHECK(strstr(rotated.json, "\"problems\":[]") != NULL);
+    CHECK(kmip_agility_key(client, guard, "orders", &after, &why, &error) == KMIP_STATUS_OK);
+    CHECK(strcmp(rotated.unique_identifier, after) == 0);
+    kmip_agility_step_free(&rotated);
+    CHECK(rotated.json == NULL && rotated.size == sizeof rotated);
+
+    /* With an Offset the new key waits: that is no problem. */
+    const uint32_t later = 3600;
+    CHECK(kmip_agility_rotate(client, guard, "dek", "orders", &later, &rotated, &why, &error)
+          == KMIP_STATUS_OK);
+    CHECK(rotated.unique_identifier != NULL);
+    CHECK(strstr(rotated.json, "\"state\":1") != NULL);
+    kmip_agility_step_free(&rotated);
+    kmip_agility_string_free(before);
+    kmip_agility_string_free(after);
+
+    /* A pair: both keys, made without a mark, which is added. */
+    CHECK(kmip_agility_guard_set_tag(guard, KMIP_AGILITY_TAG_OFF, NULL) == KMIP_STATUS_OK);
+    make(client, guard, "signing", "signer");
+    CHECK(kmip_agility_guard_set_tag(guard, KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION,
+                                     NULL) == KMIP_STATUS_OK);
+    const int marked = in_force(client, guard);
+    CHECK(kmip_agility_rotate(client, guard, "signing", "signer", NULL, &rotated, &why, &error)
+          == KMIP_STATUS_OK);
+    CHECK(rotated.unique_identifier != NULL && rotated.public_key != NULL);
+    CHECK(rotated.problems == 0);
+    CHECK(in_force(client, guard) == marked + 2);
+    kmip_agility_step_free(&rotated);
+}
+
+static void errors(kmip_client *client, const kmip_agility_guard *guard)
+{
+    char *id = NULL;
+    kmip_agility_error *why = NULL;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_agility_key(client, guard, "nobody", &id, &why, &error);
+    refused(status, KMIP_AGILITY_STATUS_NOT_FOUND, why, error);
+    CHECK(id == NULL);
+    make(client, guard, "dek", "twice");
+    make(client, guard, "dek", "twice");
+    status = kmip_agility_key(client, guard, "twice", &id, &why, &error);
+    refused(status, KMIP_AGILITY_STATUS_SEVERAL, why, error);
+
+    kmip_agility_step rotated = KMIP_AGILITY_STEP_INIT;
+    make(client, guard, "short", "small");
+    status = kmip_agility_rotate(client, guard, "dek", "small", NULL, &rotated, &why, &error);
+    refused(status, KMIP_AGILITY_STATUS_NOT_AS_RECIPE, why, error);
+    status = kmip_agility_rotate(client, guard, "nothing", "small", NULL, &rotated, &why, &error);
+    refused(status, KMIP_STATUS_REFUSED, why, error);
+    CHECK(rotated.unique_identifier == NULL);
+
+    /* No memory for a request before the Re-key: neither error, no key. */
+    out_of_memory = 1;
+    CHECK(kmip_agility_rotate(client, guard, "short", "small", NULL, &rotated, &why, &error)
+          == KMIP_STATUS_INTERNAL);
+    out_of_memory = 0;
+    CHECK(rotated.unique_identifier == NULL && why == NULL && error == NULL);
+
+    /* What the caller got wrong. */
+    CHECK(kmip_agility_key(client, guard, "small", NULL, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_key(client, guard, NULL, &id, NULL, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_key(NULL, guard, "small", &id, NULL, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_rotate(client, guard, "short", "small", NULL, NULL, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    CHECK(kmip_agility_run(client, guard, &task, &rotated, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+}
+
+/*
+ * The program stops its requests from each one of a rotation on: before the
+ * Re-key is answered its own error comes back, and after it the new key.
+ */
+static void stopped(kmip_client *client, const kmip_agility_guard *guard, const char *recipe)
+{
+    int before = 0;
+    int after = 0;
+    for (int at = 0;; at++) {
+        char name[32];
+        snprintf(name, sizeof name, "%s-%d", recipe, at);
+        make(client, guard, recipe, name);
+        kmip_agility_step rotated = KMIP_AGILITY_STEP_INIT;
+        kmip_agility_error *why = NULL;
+        kmip_error *error = NULL;
+        refuse_from = requests + at;
+        kmip_status status =
+            kmip_agility_rotate(client, guard, recipe, name, NULL, &rotated, &why, &error);
+        refuse_from = -1;
+        CHECK(why == NULL);
+        if (status != KMIP_STATUS_OK) {
+            before++;
+            CHECK(status == KMIP_STATUS_REFUSED && kmip_error_status(error) == status);
+            CHECK(error != NULL && strstr(kmip_error_message(error), "stopped by") != NULL);
+            CHECK(rotated.unique_identifier == NULL);
+            kmip_error_free(error);
+            continue;
+        }
+        CHECK(error == NULL && rotated.unique_identifier != NULL);
+        const uint32_t problems = rotated.problems;
+        if (problems != 0) {
+            after++;
+            CHECK((problems & KMIP_AGILITY_PROBLEM_UNREAD) != 0);
+            CHECK(strstr(rotated.json, "stopped by the program") != NULL);
+        }
+        kmip_agility_step_free(&rotated);
+        if (problems == 0) {
+            break;
+        }
+    }
+    CHECK(before >= 3 && after >= 2);
+}
+
+static void inventory(kmip_client *client, const kmip_agility_guard *guard)
+{
+    char *whole = NULL;
+    char *paged = NULL;
+    kmip_agility_error *why = NULL;
+    kmip_error *error = NULL;
+    const int begun = requests;
+    CHECK(kmip_agility_inventory(client, guard, 0, &whole, &why, &error) == KMIP_STATUS_OK);
+    const int at_once = requests - begun;
+    CHECK(kmip_agility_inventory(client, guard, 2, &paged, &why, &error) == KMIP_STATUS_OK);
+    CHECK(requests - begun - at_once > at_once); /* more pages */
+    CHECK(strstr(whole, "\"complete\":true") != NULL);
+    CHECK(strstr(whole, "\"made_under\":\"in force\"") != NULL);
+    CHECK(strstr(whole, "\"rules\":\"allowed\"") != NULL);
+    CHECK(strlen(whole) == strlen(paged));
+    kmip_agility_string_free(whole);
+    kmip_agility_string_free(paged);
+
+    refuse_from = requests;
+    CHECK(kmip_agility_inventory(client, guard, 0, &whole, &why, &error) == KMIP_STATUS_REFUSED);
+    refuse_from = -1;
+    CHECK(whole == NULL && why == NULL && error != NULL);
+    kmip_error_free(error);
+}
+
+/* The steps by themselves: the guard freed under way, and what is misused. */
+static void steps(void)
+{
+    kmip_agility_policy *policy = NULL;
+    kmip_agility_guard *guard = NULL;
+    CHECK(kmip_agility_policy_from_yaml(POLICY, &policy, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, NULL)
+          == KMIP_STATUS_OK);
+    kmip_agility_policy_free(policy);
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_ROTATE;
+    task.recipe = "dek";
+    task.name = "k";
+    kmip_agility_steps *rotation = NULL;
+    CHECK(kmip_agility_guard_start(guard, &task, KMIP_VERSION_2_1, &rotation, NULL)
+          == KMIP_STATUS_OK);
+    kmip_agility_guard_free(guard);
+    kmip_agility_step step = KMIP_AGILITY_STEP_INIT;
+    CHECK(kmip_agility_steps_next(rotation, NULL, 0, NULL, false, &step, NULL) == KMIP_STATUS_OK);
+    CHECK(step.operation == KMIP_OPERATION_LOCATE && step.items != NULL && step.json == NULL);
+    kmip_agility_step_free(&step);
+    /* Without its answer it still waits. */
+    CHECK(kmip_agility_steps_next(rotation, NULL, 0, NULL, false, &step, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_steps_next(rotation, NULL, 0, "no\xff", true, &step, NULL)
+          == KMIP_AGILITY_STATUS_SENDING);
+    CHECK(kmip_agility_steps_next(rotation, NULL, 0, "no", true, &step, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(step.operation == 0 && step.unique_identifier == NULL);
+    kmip_agility_steps_free(rotation);
+    kmip_agility_steps_free(NULL);
+    kmip_agility_step_free(NULL);
+    CHECK(kmip_agility_steps_next(NULL, NULL, 0, NULL, false, &step, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+}
+
+int main(void)
+{
+    kmip_agility_policy *policy = NULL;
+    kmip_agility_guard *guard = NULL;
+    CHECK(kmip_agility_policy_from_yaml(POLICY, &policy, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, NULL)
+          == KMIP_STATUS_OK);
+    kmip_agility_policy_free(policy);
+    kmip_options options = KMIP_OPTIONS_INIT;
+    options.host = "localhost";
+    options.port = (uint16_t)atoi(getenv("KMIP_TEST_PORT"));
+    options.ca_file = getenv("KMIP_TEST_CA");
+    options.certificate_file = getenv("KMIP_TEST_CERT");
+    options.key_file = getenv("KMIP_TEST_KEY");
+    options.request_hook = hook;
+    options.request_hook_user = guard;
+    kmip_client *client = NULL;
+    if (kmip_connect(&options, &client, NULL) != KMIP_STATUS_OK) {
+        fprintf(stderr, "cannot connect\n");
+        return 1;
+    }
+    requests = 0; /* those of the connection itself */
+    steps();
+    keys(client, guard);
+    errors(client, guard);
+    stopped(client, guard, "short");
+    stopped(client, guard, "signing");
+    inventory(client, guard);
+    kmip_client_free(client);
+    kmip_agility_guard_free(guard);
+    if (failures != 0) {
+        fprintf(stderr, "%d checks failed\n", failures);
+        return 1;
+    }
+    printf("%d requests\n", requests);
+    return 0;
+}

@@ -4,8 +4,8 @@
 //! A library of its own, next to the core's (`kmipkit_c`): what passes
 //! between them is a request message in TTLV and a verdict, never a type of
 //! either (decision 0036). A C program links both; the hook that joins them
-//! (`kmip_agility_hook`) and `kmip_agility_create_key` are `static inline`
-//! in the header, written with the core's functions.
+//! (`kmip_agility_hook`), `kmip_agility_create_key` and `kmip_agility_run`
+//! are `static inline` in the header, written with the core's functions.
 //!
 //! # Safety
 //!
@@ -24,6 +24,7 @@ pub mod central;
 #[doc(hidden)]
 #[path = "../../kmipkit-ffi/src/stack.rs"]
 pub mod stack;
+pub mod steps;
 pub mod store;
 
 /// `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, read when the library is first
@@ -1199,8 +1200,7 @@ pub unsafe extern "C" fn kmip_agility_guard_key_request(
                 str_at(name, "name")?,
             )
         };
-        let version = Version::from_parts((version >> 8) as i32, (version & 0xff) as i32)
-            .ok_or_else(|| Failure::argument(format!("{version:#06x} is not a KMIP_VERSION_*")))?;
+        let version = steps::version_of(version)?;
         // Everything is encoded before anything is given: a failure leaves
         // nothing in `out` to free.
         let (kind, object_type, lists) = match guard.key_request(recipe, name, version)? {

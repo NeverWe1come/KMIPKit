@@ -12,6 +12,16 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Keys by name, rotation and the inventory (decision 0039), with the
+  program's client: `kmip_agility_key`, `kmip_agility_rotate`,
+  `kmip_agility_rotate_if_due` and `kmip_agility_inventory`, written in the
+  header over `kmip_agility_run`. A rotation gives a `kmip_agility_step` with
+  the identifiers of the new key, its problems (`KMIP_AGILITY_PROBLEM_*`)
+  and the whole answer as JSON; the inventory is JSON. New statuses, 125 to
+  130: `KMIP_AGILITY_STATUS_NOT_FOUND`, `_SEVERAL`, `_NOT_AS_RECIPE`,
+  `_NOT_KNOWN`, `_EXPIRED` and `_SENDING`. `kmip_agility_guard_start` and
+  `kmip_agility_steps_next` run the procedure a request at a time, for a
+  binding or an asynchronous client. The example `policy_rotate.c`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
   published (decision 0038): `kmip_agility_policy_check` checks the KMS of a
   `kmip_agility_connection`; `kmip_agility_central_check` asks the programs

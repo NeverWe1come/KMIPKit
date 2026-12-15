@@ -21,6 +21,7 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 
+use crate::steps::Mail;
 use crate::{Created, Finding, FindingKind, Guard, Makes, PolicyTag, Recipe, names, report, tag};
 
 /// How a [`Guard::rotate`] is done.
@@ -179,12 +180,66 @@ impl From<KeyError> for Error {
     }
 }
 
-/// A client of either kind, so that each procedure is written once, as
+/// Why a request of a procedure has no answer.
+pub(crate) enum Failed {
+    Here(Error),
+    /// A failure of another language's client, which keeps its own error
+    /// ([`Steps`](crate::Steps)).
+    There {
+        message: String,
+        /// Whether the connection failed.
+        lost: bool,
+    },
+}
+
+impl Failed {
+    /// Whether the connection failed.
+    pub(crate) fn lost(&self) -> bool {
+        match self {
+            Failed::Here(error) => error.is_connection_failure(),
+            Failed::There { lost, .. } => *lost,
+        }
+    }
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Failed::Here(error) => error.fmt(f),
+            Failed::There { message, .. } => f.write_str(message),
+        }
+    }
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Failed {
+        Failed::Here(error)
+    }
+}
+
+impl From<Failed> for Error {
+    fn from(failed: Failed) -> Error {
+        match failed {
+            Failed::Here(error) => error,
+            Failed::There { message, .. } => Error::Refused(message),
+        }
+    }
+}
+
+impl From<Failed> for KeyError {
+    fn from(failed: Failed) -> KeyError {
+        KeyError::Client(failed.into())
+    }
+}
+
+/// A client of any kind, so that each procedure is written once, as
 /// asynchronous; with the synchronous client it never waits ([`now`]).
 pub(crate) enum AnyClient<'a> {
     Sync(&'a mut Client),
     #[cfg(feature = "tokio")]
     Async(&'a mut kmipkit::aio::Client),
+    /// The client of another language, on the other side of the C ABI.
+    Steps(Version, &'a Mail),
 }
 
 impl AnyClient<'_> {
@@ -193,10 +248,11 @@ impl AnyClient<'_> {
             AnyClient::Sync(client) => client.version(),
             #[cfg(feature = "tokio")]
             AnyClient::Async(client) => client.version(),
+            AnyClient::Steps(version, _) => *version,
         }
     }
 
-    pub(crate) async fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
+    pub(crate) async fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Failed> {
         // INTEROP
         // Date:     2026-12-15
         // Server:   Cosmian KMS 5.30.0
@@ -211,9 +267,10 @@ impl AnyClient<'_> {
         // Tested:   `an_attribute_that_cannot_be_read_hides_no_other`.
         let options = CallOptions::new().unreadable_attributes(UnreadableAttributes::Keep);
         match self {
-            AnyClient::Sync(client) => client.send_with(request, &options),
+            AnyClient::Sync(client) => Ok(client.send_with(request, &options)?),
             #[cfg(feature = "tokio")]
-            AnyClient::Async(client) => client.send_with(request, &options).await,
+            AnyClient::Async(client) => Ok(client.send_with(request, &options).await?),
+            AnyClient::Steps(version, mail) => mail.exchange(request, *version).await,
         }
     }
 
@@ -223,7 +280,7 @@ impl AnyClient<'_> {
         &mut self,
         id: &Identifier,
         wanted: impl IntoIterator<Item = AttributeReference>,
-    ) -> Result<GetAttributesResponse, Error> {
+    ) -> Result<GetAttributesResponse, Failed> {
         let version = self.version();
         let exists = |reference: &AttributeReference| match reference {
             AttributeReference::Standard(tag) => {
@@ -567,6 +624,11 @@ async fn find(
     }))
 }
 
+/// What [`Guard::key`] gives.
+pub(crate) async fn key(client: &mut AnyClient<'_>, name: &str) -> Result<Identifier, KeyError> {
+    find(client, name, &[]).await.map(|(id, _)| id)
+}
+
 /// A key that *Re-key* can make a new one of.
 struct InUse {
     key: Created,
@@ -648,7 +710,7 @@ impl Guard {
     /// [`create_key`](Guard::create_key) does not activate what it makes:
     /// the program does, with `Client::activate`.
     pub fn key(&self, client: &mut Client, name: &str) -> Result<Identifier, KeyError> {
-        now(find(&mut AnyClient::Sync(client), name, &[])).map(|(id, _)| id)
+        now(key(&mut AnyClient::Sync(client), name))
     }
 
     /// [`key`](Guard::key), with the asynchronous client.
@@ -658,8 +720,7 @@ impl Guard {
         client: &mut kmipkit::aio::Client,
         name: &str,
     ) -> Result<Identifier, KeyError> {
-        let (id, _) = find(&mut AnyClient::Async(client), name, &[]).await?;
-        Ok(id)
+        key(&mut AnyClient::Async(client), name).await
     }
 
     /// Replaces the key in use named `name`, made by the recipe `recipe`,
@@ -750,7 +811,7 @@ impl Guard {
             .await
     }
 
-    async fn rotated(
+    pub(crate) async fn rotated(
         &self,
         client: &mut AnyClient<'_>,
         recipe: &str,
@@ -763,7 +824,7 @@ impl Guard {
             .await
     }
 
-    async fn rotated_if_due(
+    pub(crate) async fn rotated_if_due(
         &self,
         client: &mut AnyClient<'_>,
         recipe: &str,

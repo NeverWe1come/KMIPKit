@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use certificates::Certificates;
-use kmipkit::spec::Operation;
+use kmipkit::spec::{Operation, State};
 use openssl::pkey::PKey;
 use openssl::rsa::Rsa;
 
@@ -85,11 +85,16 @@ fn compile(source: &Path, program: &Path, link: &[String]) {
     );
 }
 
-/// The program, linked one way, run against a fresh server: what it
-/// printed, and the *Create* requests the server received.
-fn run(name: &str, link: &[String]) -> Vec<String> {
+/// `tests/c/<source>.c`, linked one way, run against a fresh server: what
+/// it printed, and the server.
+fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
     let certificates = Certificates::new();
     let server = servers::serve(&certificates, 0);
+    {
+        let mut state = server.state.lock().unwrap();
+        state.certifies = true; // answers Create Key Pair
+        state.rekeyed_state = Some(State::PreActive); // the library activates it
+    }
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-{name}"));
     fs::create_dir_all(&directory).unwrap();
     let write = |file: &str, contents: Vec<u8>| {
@@ -98,8 +103,8 @@ fn run(name: &str, link: &[String]) -> Vec<String> {
         path
     };
     let signing = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/agility.c");
-    let program = directory.join("agility");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/c/{source}.c"));
+    let program = directory.join(name);
     compile(&source, &program, link);
     let output = Command::new(&program)
         .env("KMIP_TEST_PORT", server.port.to_string())
@@ -135,11 +140,19 @@ fn run(name: &str, link: &[String]) -> Vec<String> {
         .unwrap();
     assert!(
         output.status.success(),
-        "{name}: agility.c failed:\n{}{}",
+        "{name}: {} failed:\n{}{}",
+        source.display(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "agility: ok\n");
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    (printed, server)
+}
+
+/// `tests/c/agility.c`, and the *Create* requests the server received.
+fn creates(name: &str, link: &[String]) -> Vec<String> {
+    let (printed, server) = run("agility", name, link);
+    assert_eq!(printed, "agility: ok\n");
     let state = server.state.lock().unwrap();
     state
         .received
@@ -172,8 +185,58 @@ fn check(creates: &[String]) {
 
 #[test]
 fn the_two_shared_libraries_in_one_program() {
-    let creates = run("shared", &shared(&library_dir()));
+    let creates = creates("shared", &shared(&library_dir()));
     check(&creates);
+}
+
+/// `tests/c/rotation.c`: keys by name, rotation and the inventory. Each
+/// request passed the hook of the client once: the server received as many.
+#[test]
+fn a_rotation_with_the_client_of_the_other_library() {
+    let (printed, server) = run("rotation", "rotation", &shared(&library_dir()));
+    let received = &server.state.lock().unwrap().received;
+    let of_the_client = [Operation::Query, Operation::DiscoverVersions];
+    let sent = received
+        .iter()
+        .filter(|message| {
+            let operation = message.batch_items[0].operation.known().unwrap();
+            !of_the_client.contains(&operation)
+        })
+        .count();
+    assert_eq!(printed, format!("{sent} requests\n"));
+}
+
+/// The header is also one a C++ program includes without a warning: the
+/// `_INIT` macros and the functions written in it.
+#[test]
+fn the_header_is_accepted_by_a_c_plus_plus_compiler() {
+    let compiler = env::var("CXX").unwrap_or_else(|_| "c++".into());
+    if Command::new(&compiler).arg("--version").output().is_err() {
+        eprintln!("no C++ compiler (`{compiler}`): not checked");
+        return;
+    }
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-header.cpp");
+    let program = "#include \"kmipkit_agility.h\"\n\nint main()\n{\n    \
+                   kmip_agility_task task = KMIP_AGILITY_TASK_INIT;\n    \
+                   kmip_agility_step step = KMIP_AGILITY_STEP_INIT;\n    \
+                   kmip_agility_run(nullptr, nullptr, &task, &step, nullptr, nullptr);\n    \
+                   kmip_agility_step_free(&step);\n}\n";
+    fs::write(&source, program).unwrap();
+    for standard in ["-std=c++11", "-std=c++17"] {
+        let output = Command::new(&compiler)
+            .args([standard, "-Wall", "-Wextra", "-Wpedantic", "-Werror"])
+            .arg("-fsyntax-only")
+            .arg("-I")
+            .arg(crate_dir.join("include"))
+            .arg("-I")
+            .arg(crate_dir.join("../kmipkit-ffi/include"))
+            .arg(&source)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{standard}:\n{errors}");
+    }
 }
 
 /// The two static libraries carry each a copy of Rust's standard library:
@@ -184,7 +247,7 @@ fn the_two_shared_libraries_in_one_program() {
 #[test]
 fn the_two_static_libraries_in_one_program() {
     let library = library_dir();
-    let creates = run(
+    let creates = creates(
         "static",
         &[
             library.join("libkmipkit_agility_c.a").display().to_string(),
@@ -361,6 +424,21 @@ fn the_example_of_a_check_runs() {
         "{printed}"
     );
     assert_eq!(lines[2], "trouble: yes");
+}
+
+/// `examples/policy_rotate.c`: a key found by its name, rotated; what the
+/// old one encrypted is still read, and both are in the inventory.
+#[test]
+fn the_example_of_a_rotation_runs() {
+    let printed = run_example("policy_rotate");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 7, "{printed}");
+    assert_eq!(lines[0], "rotated because it was due: no");
+    assert_eq!(lines[1], "rotated, with problems: no");
+    assert!(lines[2].contains(r#""problems":[]"#), "{printed}");
+    for line in &lines[3..] {
+        assert!(line.ends_with(": yes"), "{printed}");
+    }
 }
 
 /// `examples/central.c`: a central server and a store of the same program,

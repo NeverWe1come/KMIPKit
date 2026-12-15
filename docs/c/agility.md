@@ -7,16 +7,17 @@ applied, in every language: [Crypto-agility](../agility.md). The format of
 a policy: [its reference](../agility/policy-format.md).
 
 It is a library of its own, next to the core's `kmipkit_c`, and a program
-links both. What passes between them is a request message in TTLV and a
-verdict, never a type of either
+links both. What passes between them is TTLV and values of C, never a type
+of either
 ([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md)).
-The two functions that join them, `kmip_agility_hook` and
-`kmip_agility_create_key`, are `static inline` in the header
-`kmipkit_agility.h`, written with the functions of `kmipkit.h`.
+The functions that join them, `kmip_agility_hook` and those that take a
+`kmip_client`, are `static inline` in the header `kmipkit_agility.h`,
+written with the functions of `kmipkit.h`.
 
 It has what a program uses of the Rust crate: policies, signatures, the
-guard, keys by recipe, the store, the central server with its commands,
-and whether a KMS can make the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
+guard, keys by recipe, keys by name with their rotation and the inventory,
+the store, the central server with its commands, and whether a KMS can make
+the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
 
@@ -161,6 +162,155 @@ crates/kmipkit-agility-ffi/examples/policy
 
 The server is named as for every C example (`KMIP_HOST`, `KMIP_PORT`,
 `KMIP_CA`, `KMIP_CERT`, `KMIP_KEY`: [`common.h`](../../crates/kmipkit-ffi/examples/common.h)).
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_key(client, guard, name, &id, &agility_error, &error)` | The identifier of the *Active* key named `name`, freed with `kmip_agility_string_free`. |
+| `kmip_agility_rotate(client, guard, recipe, name, offset, &rotated, &agility_error, &error)` | Gives it new material. `offset` is null, or the seconds until the new key is *Active*. `rotated` is a `kmip_agility_step` from `KMIP_AGILITY_STEP_INIT`, freed with `kmip_agility_step_free`: the `unique_identifier` of the new key and, for a pair, its `public_key`; the `problems`; and the `json`, with the key replaced and the states. |
+| `kmip_agility_rotate_if_due(...)`, with the same arguments | The same if the key is older than the `rotate_every` of its recipe. If not, `KMIP_STATUS_OK` and `rotated.unique_identifier` is null. |
+| `kmip_agility_inventory(client, guard, page_size, &json, &agility_error, &error)` | Every key the client sees, as JSON, freed with `kmip_agility_string_free`. `page_size` is the *Maximum Items* of each *Locate*; 0 is 500. |
+
+They send with the program's client, so each request goes through its hook
+once. One of the two errors is set when they fail: `error` if sending failed,
+with its status, and `agility_error` otherwise:
+
+| Status | What it is |
+|---|---|
+| `KMIP_AGILITY_STATUS_NOT_FOUND` | No *Active* key has the name. If a *Pre-Active* one has, the message has its identifier. |
+| `KMIP_AGILITY_STATUS_SEVERAL` | More than one has it. |
+| `KMIP_AGILITY_STATUS_NOT_AS_RECIPE` | The key is not what the recipe says, or its mark names another recipe. |
+| `KMIP_AGILITY_STATUS_NOT_KNOWN` | The server did not say something that has to be known, or says what cannot be. |
+| `KMIP_AGILITY_STATUS_EXPIRED` | The new key could not protect data, for the dates of the old one. |
+| `KMIP_STATUS_REFUSED` | No policy in force has the recipe, or the policies refuse the request (`error`). |
+
+Once the server has made the new key, a rotation succeeds whatever fails
+afterwards, and `problems` says it, a bit for each kind:
+`KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED`, `_NOT_ACTIVE`, `_DATES`,
+`_REPLACED_NOT_ACTIVE`, `_NOT_MARKED`, `_UNREAD`
+([what to do with each](../agility.md#rotating-a-key)). Any other bit is a
+kind of a later library. The same in words is in the JSON:
+
+```json
+{
+  "created": {"unique_identifier": "e1aa5671", "public_key": null, "state": 2, "public_state": null},
+  "replaced": {"unique_identifier": "39c237f5", "public_key": null, "state": 3, "public_state": null},
+  "problems": [{"kind": "not marked", "message": "why, with the identifier of the key"}]
+}
+```
+
+The inventory:
+
+```json
+{
+  "complete": true,
+  "keys": [
+    {
+      "unique_identifier": "e1aa5671",
+      "object_type": 2,
+      "names": ["orders"],
+      "state": 2,
+      "algorithm": 3,
+      "length": 256,
+      "made_under": "in force",
+      "policies": [{"name": "orders", "version": "4f0c9a1e22b7d310", "serial": 1}],
+      "recipe": "orders-dek",
+      "today": {"rules": "allowed"},
+      "due": false,
+      "error": null
+    }
+  ]
+}
+```
+
+| Key | What it is |
+|---|---|
+| `complete` | `false` if the server did not give every key it says it has |
+| `state`, `object_type`, `algorithm` | The numbers of KMIP (`KMIP_STATE_*`, `KMIP_OBJECT_TYPE_*`, `KMIP_CRYPTOGRAPHIC_ALGORITHM_*`); `null` if the server does not say it |
+| `made_under` | `in force`, `other`, `unmarked` or `unknown` |
+| `policies`, `recipe` | What its mark says |
+| `today.rules` | `allowed`, `refused` (with `policy`, `rule` and `why`) or `unknown` (with `why`) |
+| `due` | Whether it is time to rotate it; `null` if it is not known |
+| `error` | Why the key could not be read, or `null` |
+
+A later library may add a key or a word. The texts come from the server:
+escape them before printing them.
+
+[`policy_rotate.c`](../../crates/kmipkit-agility-ffi/examples/policy_rotate.c)
+does it all: it makes a key, encrypts, rotates it, reads what the old key
+encrypted and looks at the inventory. The rotation:
+
+```c
+/* Just made, it is not due: nothing happens. */
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_rotate_if_due(client, guard, "orders-dek", name, NULL, rotated,
+                                        refused, error);
+}
+if (status == KMIP_STATUS_OK) {
+    const bool due = rotated->unique_identifier != NULL;
+    printf("rotated because it was due: %s\n", due ? "yes" : "no");
+    /* New material now, whatever its age. */
+    if (!due) {
+        status = kmip_agility_rotate(client, guard, "orders-dek", name, NULL, rotated,
+                                     refused, error);
+    }
+}
+if (status == KMIP_STATUS_OK) {
+    /* The new key was made all the same: whether the program can go on
+     * with it depends on the kind of each problem, a bit. */
+    printf("rotated, with problems: %s\n", rotated->problems != 0 ? "yes" : "no");
+    if ((rotated->problems & KMIP_AGILITY_PROBLEM_NOT_ACTIVE) != 0) {
+        printf("the program has to activate the new key\n");
+    }
+    printf("the states of both keys, and the problems in words: ");
+    print_escaped(rotated->json);
+}
+```
+
+The inventory:
+
+```c
+/* Every key this client can see: a program reads it with a JSON
+ * library. */
+char *inventory = NULL;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_inventory(client, guard, 0, &inventory, refused, error);
+}
+if (status == KMIP_STATUS_OK) {
+    printf("every page was read: %s\n",
+           strstr(inventory, "\"complete\":true") != NULL ? "yes" : "no");
+    printf("both keys are in the inventory: %s\n",
+           strstr(inventory, key) != NULL && strstr(inventory, in_use) != NULL ? "yes" : "no");
+}
+kmip_agility_string_free(inventory);
+```
+
+What it prints against Cosmian KMS 5.30.0, which deactivates the key it
+replaces (state 3):
+
+```text
+rotated because it was due: no
+rotated, with problems: no
+the states of both keys, and the problems in words: {"created":{"public_key":null,"public_state":null,"state":2,"unique_identifier":"217ee926-78f1-4091-b770-522709346e0b"},"problems":[],"replaced":{"public_key":null,"public_state":null,"state":3,"unique_identifier":"a17884e1-283b-4e83-bc1c-497160fde8c7"}}
+the name leads to the new key: yes
+the old order is read: yes
+every page was read: yes
+both keys are in the inventory: yes
+```
+
+These functions use one client, and wait. With an asynchronous pool, or a
+client of your own, drive the procedure yourself, as the header's
+`kmip_agility_run` does: `kmip_agility_guard_start` begins a
+`kmip_agility_task`, and `kmip_agility_steps_next` takes the answer of the
+last request, or why there is none, and gives the next one, until its
+`operation` is 0. Give it every failure: after a *Re-key* it does not end
+the rotation, and the identifier of the new key is not lost.
 
 ## Reporting what the policy found
 

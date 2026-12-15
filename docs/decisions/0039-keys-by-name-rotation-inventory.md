@@ -93,6 +93,19 @@ server, and *Re-key* moves it to the new key. What we measured:
    a number in every language
    ([0018](0018-errors-have-a-kind-with-a-number.md)), and the library knows
    nothing of recipes. A `KeyError` becomes an `Error` where one is wanted.
+10. **In the other languages the procedure runs a request at a time.** The
+   client of C, Java, Python and Go belongs to the core's library, which has
+   its own copy of the Rust code: this one cannot use it. So this library
+   gives the next request as values of C (`kmip_agility_steps_next`), the
+   caller sends it with its client (`kmip_send_raw`) and gives back the
+   payload, or why there is none. It is the same Rust code as in Rust, with a
+   third way of sending: no check is written twice, and each request passes
+   the client's hook once. A failure of the caller is an answer too, so
+   after a *Re-key* it is a problem and the new key is told. A connection of
+   this library's own, as the check of a policy opens, was not chosen: it
+   would not be the program's, nor have its hook. Neither was a callback: it
+   would cross each language's boundary twice, with an exception of the
+   program in between.
 
 ## Consequences
 

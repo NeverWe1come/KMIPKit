@@ -1,0 +1,287 @@
+//! The procedures a request at a time, as the C library runs them
+//! (decision 0039): the requests and the result are those of the functions
+//! of the guard, and no failure after the *Re-key* loses the new key.
+
+#[path = "../../kmipkit/tests/fake/mod.rs"]
+mod fake;
+
+use fake::Shared;
+use kmipkit::client::CallOptions;
+use kmipkit::protocol::operations::{self, Payload};
+use kmipkit::spec::{Operation, State, Tag};
+use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::{Client, Error, Version};
+use kmipkit_agility::{
+    Asked, Done, Guard, InventoryOptions, KeyError, Mode, Next, Policy, RotateOptions, SendAnswer,
+    Step, StepsError,
+};
+
+const POLICY: &str = "format: 1
+name: payments
+recipes:
+  dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+  signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}
+";
+
+/// A client, its server and a guard, with an Active key `k` of `recipe`.
+fn with_key(recipe: &str, version: Version) -> (Client, Shared, Guard) {
+    let guard = Guard::new(Policy::from_yaml(POLICY).unwrap(), Mode::Enforce);
+    let shared = Shared::new(&[version]);
+    shared.0.lock().unwrap().certifies = true; // answers Create Key Pair
+    let mut client = Client::over(shared.clone(), version);
+    client.set_request_hook(guard.hook());
+    let made = guard.create_key(&mut client, recipe, "k").unwrap();
+    for id in std::iter::once(&made.unique_identifier).chain(&made.public_key) {
+        client.activate(id).send().unwrap();
+    }
+    // From here on a rotation uses every operation it has: another version
+    // is in force, so the mark is written again, and the new key is left
+    // Pre-Active.
+    let next = format!("{POLICY}serial: 2\n");
+    guard.set_policy(Policy::from_yaml(&next).unwrap());
+    let mut server = shared.0.lock().unwrap();
+    server.rekeyed_state = Some(State::PreActive);
+    server.received.clear();
+    drop(server);
+    (client, shared, guard)
+}
+
+fn rotation(recipe: &str, if_due: bool) -> Asked {
+    Asked::Rotate {
+        recipe: recipe.to_string(),
+        name: "k".to_string(),
+        options: RotateOptions::default(),
+        if_due,
+    }
+}
+
+/// Sends `step` as another language does: its typed request, with its client.
+fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
+    let version = client.version();
+    let id = |tag| {
+        let id = step.unique_identifier.clone().unwrap();
+        let value = match version {
+            Version::V3_0 => Value::Identifier(id),
+            _ => Value::TextString(id),
+        };
+        Ttlv::new(tag, value)
+    };
+    macro_rules! send {
+        ($request:ident, $fields:expr) => {{
+            let request = operations::$request::decode(&$fields, version).unwrap();
+            client.send_raw(&request, &CallOptions::default())?
+        }};
+    }
+    let mut fields = match step.operation {
+        Operation::Locate => Vec::new(),
+        Operation::ReKeyKeyPair if version < Version::V3_0 => {
+            vec![id(Tag::PrivateKeyUniqueIdentifier)]
+        }
+        _ => vec![id(Tag::UniqueIdentifier)],
+    };
+    if let Some(offset) = step.offset {
+        fields.push(Ttlv::new(Tag::Offset, Value::Interval(offset)));
+    }
+    let one = |tag, index: usize| Ttlv::structure(tag, vec![step.items[index].clone()]);
+    let payload = match step.operation {
+        Operation::Locate => {
+            let numbers = [
+                (Tag::MaximumItems, step.maximum_items),
+                (Tag::OffsetItems, step.offset_items),
+            ];
+            for (tag, number) in numbers {
+                fields.extend(number.map(|number| Ttlv::new(tag, Value::Integer(number))));
+            }
+            fields.push(Ttlv::structure(Tag::Attributes, step.items.clone()));
+            send!(LocateRequest, fields)
+        }
+        Operation::GetAttributes => {
+            fields.extend(step.items.clone());
+            send!(GetAttributesRequest, fields)
+        }
+        Operation::Activate => send!(ActivateRequest, fields),
+        Operation::ReKey => send!(ReKeyRequest, fields),
+        Operation::ReKeyKeyPair => send!(ReKeyKeyPairRequest, fields),
+        Operation::AddAttribute => {
+            fields.push(one(Tag::NewAttribute, 0));
+            send!(AddAttributeRequest, fields)
+        }
+        Operation::ModifyAttribute => {
+            fields.push(one(Tag::CurrentAttribute, 1));
+            fields.push(one(Tag::NewAttribute, 0));
+            send!(ModifyAttributeRequest, fields)
+        }
+        other => panic!("{other:?}"),
+    };
+    Ok(ttlv::encode(&payload).unwrap())
+}
+
+/// Runs `asked`, with a failure of the client in place of each request from
+/// the number `fails` on.
+fn run(
+    guard: &Guard,
+    client: &mut Client,
+    asked: Asked,
+    fails: usize,
+) -> (Result<Done, StepsError>, Vec<Operation>) {
+    let mut steps = guard.steps(asked, client.version());
+    let mut next = steps.next(None);
+    let mut sent = Vec::new();
+    loop {
+        let step = match next {
+            Ok(Next::Send(step)) => step,
+            Ok(Next::Done(done)) => return (Ok(done), sent),
+            Ok(other) => panic!("{other:?}"),
+            Err(error) => return (Err(error), sent),
+        };
+        let answer = if sent.len() < fails {
+            send(client, &step).map_err(|error| error.to_string())
+        } else {
+            Err("the connection dropped".to_string())
+        };
+        sent.push(step.operation);
+        next = steps.next(Some(match &answer {
+            Ok(payload) => SendAnswer::Payload(payload),
+            Err(message) => SendAnswer::Failed {
+                message,
+                connection_lost: true,
+            },
+        }));
+    }
+}
+
+fn received(shared: &Shared) -> Vec<Operation> {
+    let server = shared.0.lock().unwrap();
+    let items = server.received.iter().flat_map(|m| &m.batch_items);
+    items.map(|item| item.operation.known().unwrap()).collect()
+}
+
+#[test]
+fn the_steps_are_the_requests_of_the_guard() {
+    for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+        for recipe in ["dek", "signing"] {
+            let (mut client, shared, guard) = with_key(recipe, version);
+            let options = RotateOptions::default();
+            let rotated = guard.rotate(&mut client, recipe, "k", options).unwrap();
+            let by_itself = received(&shared);
+
+            let (mut client, shared, guard) = with_key(recipe, version);
+            let (done, sent) = run(&guard, &mut client, rotation(recipe, false), usize::MAX);
+            let done = done.unwrap();
+            assert_eq!(sent, by_itself);
+            assert!(sent.contains(&Operation::Activate));
+            assert!(sent.contains(&Operation::ModifyAttribute));
+            assert_eq!(received(&shared), by_itself, "each is sent once");
+            assert_eq!(done.key, Some(rotated.created));
+            assert_eq!((rotated.problems, done.problems), (vec![], vec![]));
+
+            let key = Asked::Key { name: "k".into() };
+            let (found, _) = run(&guard, &mut client, key, usize::MAX);
+            assert_eq!(
+                found.unwrap().key.unwrap().unique_identifier,
+                done.key.unwrap().unique_identifier
+            );
+            let inventory = Asked::Inventory(InventoryOptions::default());
+            let (listed, _) = run(&guard, &mut client, inventory, usize::MAX);
+            let json = listed.unwrap().json.unwrap();
+            assert!(json.contains(r#""complete":true"#), "{json}");
+            assert!(json.contains(r#""made_under":"in force""#), "{json}");
+        }
+    }
+}
+
+#[test]
+fn whatever_fails_after_the_re_key_the_new_key_is_told() {
+    for (recipe, re_key) in [
+        ("dek", Operation::ReKey),
+        ("signing", Operation::ReKeyKeyPair),
+    ] {
+        let mut after = 0;
+        for fails in 0.. {
+            let (mut client, _, guard) = with_key(recipe, Version::V2_1);
+            let (done, sent) = run(&guard, &mut client, rotation(recipe, false), fails);
+            let made = sent.iter().position(|it| *it == re_key);
+            if made.is_none_or(|made| made >= fails) {
+                assert!(matches!(done, Err(StepsError::Sending)), "{done:?}");
+                assert_eq!(sent.len(), fails + 1, "nothing is asked after it");
+                continue;
+            }
+            let done = done.unwrap();
+            assert!(done.key.is_some());
+            if sent.len() <= fails {
+                assert_eq!(done.problems, []);
+                break;
+            }
+            after += 1;
+            assert!(!done.problems.is_empty());
+            let json = done.json.unwrap();
+            assert!(json.contains("the connection dropped"), "{json}");
+            // The caller's words, not those of an error of this library.
+            assert!(!json.contains("KMIPKit:"), "{json}");
+        }
+        assert!(after >= 2, "{after}");
+    }
+}
+
+#[test]
+fn an_inventory_asks_no_more_once_the_connection_is_lost() {
+    let (mut client, _, guard) = with_key("signing", Version::V2_1);
+    let asked = || Asked::Inventory(InventoryOptions::default());
+    let (_, all) = run(&guard, &mut client, asked(), usize::MAX);
+    let read = all.iter().filter(|it| **it == Operation::GetAttributes);
+    assert_eq!(read.count(), 2);
+    let locates = all.iter().position(|it| *it == Operation::GetAttributes);
+    let (done, sent) = run(&guard, &mut client, asked(), locates.unwrap());
+    assert_eq!(sent.len(), locates.unwrap() + 1);
+    let json = done.unwrap().json.unwrap();
+    assert_eq!(json.matches("the connection dropped").count(), 2, "{json}");
+}
+
+#[test]
+fn an_error_of_the_procedure_is_its_own() {
+    let (mut client, shared, guard) = with_key("dek", Version::V2_1);
+    let key = Asked::Key { name: "x".into() };
+    let (done, _) = run(&guard, &mut client, key, usize::MAX);
+    assert!(
+        matches!(done, Err(StepsError::Key(KeyError::NotFound(_)))),
+        "{done:?}"
+    );
+    let (done, _) = run(&guard, &mut client, rotation("nothing", false), usize::MAX);
+    assert!(
+        matches!(
+            done,
+            Err(StepsError::Key(KeyError::Client(Error::Refused(_))))
+        ),
+        "{done:?}"
+    );
+    let (done, _) = run(&guard, &mut client, rotation("dek", true), usize::MAX);
+    let done = done.unwrap();
+    assert_eq!((done.key, done.json), (None, None));
+    assert!(!received(&shared).contains(&Operation::ReKey));
+}
+
+#[test]
+fn an_answer_that_is_not_a_payload_is_an_error_not_a_panic() {
+    let (_, _, guard) = with_key("dek", Version::V2_1);
+    for bytes in [
+        &b""[..],
+        b"junk",
+        b"\x42\x00\x7c\x02\0\0\0\x04\0\0\0\x01\0\0\0\0",
+    ] {
+        let mut steps = guard.steps(Asked::Key { name: "k".into() }, Version::V2_1);
+        assert!(matches!(steps.next(None), Ok(Next::Send(_))));
+        // Without its answer it still waits.
+        assert!(matches!(steps.next(None), Err(StepsError::Misused(_))));
+        let error = steps.next(Some(SendAnswer::Payload(bytes))).unwrap_err();
+        assert!(matches!(error, StepsError::Key(KeyError::Client(_))));
+        assert!(matches!(steps.next(None), Err(StepsError::Misused(_))));
+    }
+    let mut steps = guard.steps(rotation("dek", false), Version::V2_1);
+    let early = steps.next(Some(SendAnswer::Payload(b"")));
+    assert!(matches!(early, Err(StepsError::Misused(_))));
+}
