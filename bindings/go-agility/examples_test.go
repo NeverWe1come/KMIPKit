@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,6 +53,25 @@ func TestTheExampleOfAPolicy(t *testing.T) {
 	lines := run(t, "policy")
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "made ") || !strings.HasSuffix(lines[0], " as the recipe payments-dek says") ||
 		!strings.HasPrefix(lines[1], "refused, as the policy says: ") || !strings.Contains(lines[1], "no-des") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfARotation(t *testing.T) {
+	lines := run(t, "policy_rotate")
+	if len(lines) != 7 {
+		t.Fatalf("printed %q", lines)
+	}
+	sort.Strings(lines[5:])
+	if want := []string{
+		"rotated because it was due: false",
+		"rotated: the new key is Active, the old one Active",
+		"the name leads to the new key: true",
+		"the old order is read: true",
+		"every page was read: true",
+		`the new key, Active: made under "in force", allowed today, due: false`,
+		`the old key, Active: made under "in force", allowed today, due: false`,
+	}; !reflect.DeepEqual(lines, want) {
 		t.Fatalf("printed %q", lines)
 	}
 }

@@ -2,7 +2,7 @@
 
 [Crypto-agility](../../docs/agility.md) in Go: policies kept outside the
 program, applied to every request a client sends, keys made as their
-recipes say, and policies kept up to date from a folder, a KMS or a
+recipes say, rotated and listed, and policies kept up to date from a folder, a KMS or a
 [central server](../../docs/agility/central-server.md). The module
 `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, package `agility`.
 
@@ -22,9 +22,11 @@ The guide: [Crypto-agility in Go](../../docs/go/agility.md). The examples:
 [`examples/policy`](examples/policy/main.go) (a policy, keys by recipe),
 [`examples/store`](examples/store/main.go) (a store of a folder, changed
 while the program runs), [`examples/central`](examples/central/main.go)
-(a central server, and a program that listens to it) and
+(a central server, and a program that listens to it),
 [`examples/policy_check`](examples/policy_check/main.go) (whether the KMSs
-can make the keys of a policy). The tests run the
+can make the keys of a policy) and
+[`examples/policy_rotate`](examples/policy_rotate/main.go) (a key by its
+name, its rotation and the inventory). The tests run the
 package and the examples against the fake server of the core's tests, and
 check that the guide shows what the package has. Changes:
 [CHANGELOG.md](CHANGELOG.md).

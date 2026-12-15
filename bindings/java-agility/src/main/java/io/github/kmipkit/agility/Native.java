@@ -147,6 +147,17 @@ final class Native {
         ADDRESS.withName("private_key_attributes"), JAVA_LONG.withName("private_key_attributes_len"),
         ADDRESS.withName("public_key_attributes"), JAVA_LONG.withName("public_key_attributes_len"));
 
+    static final StructLayout TASK = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), JAVA_INT.withName("kind"), JAVA_INT.withName("page_size"),
+        ADDRESS.withName("recipe"), ADDRESS.withName("name"), ADDRESS.withName("offset"));
+
+    static final StructLayout STEP = MemoryLayout.structLayout(
+        JAVA_LONG.withName("size"), JAVA_INT.withName("operation"), JAVA_INT.withName("maximum_items"),
+        JAVA_INT.withName("offset_items"), JAVA_INT.withName("offset"), JAVA_BOOLEAN.withName("has_offset"),
+        MemoryLayout.paddingLayout(3), JAVA_INT.withName("problems"), ADDRESS.withName("unique_identifier"),
+        ADDRESS.withName("public_key"), ADDRESS.withName("items"), JAVA_LONG.withName("items_len"),
+        ADDRESS.withName("json"));
+
     static final StructLayout CONNECTION = MemoryLayout.structLayout(
         JAVA_LONG.withName("size"), ADDRESS.withName("host"), JAVA_SHORT.withName("port"),
         MemoryLayout.paddingLayout(6), ADDRESS.withName("ca_file"),
@@ -415,6 +426,13 @@ final class Native {
     static final MethodHandle GUARD_KEY_REQUEST = function(
         "kmip_agility_guard_key_request", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
     static final MethodHandle KEY_REQUEST_FREE = function("kmip_agility_key_request_free", ofVoid(ADDRESS));
+
+    static final MethodHandle GUARD_START = function(
+        "kmip_agility_guard_start", of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+    static final MethodHandle STEPS_NEXT = function("kmip_agility_steps_next",
+        of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_BOOLEAN, ADDRESS, ADDRESS));
+    static final MethodHandle STEP_FREE = function("kmip_agility_step_free", ofVoid(ADDRESS));
+    static final MethodHandle STEPS_FREE = function("kmip_agility_steps_free", ofVoid(ADDRESS));
 
     static final MethodHandle PROFILE_LOAD_FILE =
         function("kmip_agility_profile_load_file", of(JAVA_INT, ADDRESS, ADDRESS));

@@ -26,9 +26,11 @@ var repository, _ = filepath.Abs(filepath.Join("..", ".."))
 
 type testServer struct {
 	port uint16
-	dir  string
-	in   io.WriteCloser
-	cmd  *exec.Cmd
+	// pairs is the port of another one, which makes key pairs.
+	pairs uint16
+	dir   string
+	in    io.WriteCloser
+	cmd   *exec.Cmd
 }
 
 var (
@@ -83,7 +85,7 @@ func startServer() (*testServer, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	cmd := exec.Command(program, dir)
+	cmd := exec.Command(program, dir, "--identity", "a vendor||")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -96,14 +98,17 @@ func startServer() (*testServer, string) {
 	if err := cmd.Start(); err != nil {
 		return nil, err.Error()
 	}
-	line, err := bufio.NewReader(stdout).ReadString('\n')
+	lines := bufio.NewReader(stdout)
+	line, err := lines.ReadString('\n')
 	fields := strings.Fields(line)
 	if err != nil || len(fields) != 3 || fields[0] != "ready" {
 		_ = cmd.Process.Kill()
 		return nil, fmt.Sprintf("the fake server did not start: %q %v", line, err)
 	}
 	port, _ := strconv.Atoi(fields[1])
-	return &testServer{port: uint16(port), dir: dir, in: in, cmd: cmd}, ""
+	line, _ = lines.ReadString('\n')
+	pairs, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "identity ")))
+	return &testServer{port: uint16(port), pairs: uint16(pairs), dir: dir, in: in, cmd: cmd}, ""
 }
 
 func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }

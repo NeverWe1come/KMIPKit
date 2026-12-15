@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The JSON the library gives, read as maps, lists, texts, {@code Long},
- * {@code Boolean} and null: the JDK has no reader of its own. Whole numbers
+ * The JSON the library gives, read as maps, lists, texts, {@code Long} (an
+ * unsigned one if it has no sign), {@code Boolean} and null: the JDK has no reader of its own. Whole numbers
  * only, as the library writes no others, and not a checker of what is JSON.
  */
 final class Json {
@@ -36,6 +36,11 @@ final class Json {
         }
         throw new AgilityException(AgilityException.INTERNAL,
             "kmipkit-agility: the library's JSON cannot be read at " + json.at, 0, 0, "");
+    }
+
+    /** A number as the {@code int} its bits are, as the constants of KMIP; null for null. */
+    static Integer integer(Object number) {
+        return number == null ? null : ((Long) number).intValue();
     }
 
     private void blanks() {
@@ -99,7 +104,9 @@ final class Json {
         while (at < text.length() && "-0123456789".indexOf(text.charAt(at)) >= 0) {
             at++;
         }
-        return Long.valueOf(text.substring(start, at));
+        String number = text.substring(start, at);
+        // The serial of a policy is an unsigned number of 64 bits.
+        return number.startsWith("-") ? Long.parseLong(number) : Long.parseUnsignedLong(number);
     }
 
     private String string() {

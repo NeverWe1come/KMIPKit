@@ -91,7 +91,7 @@ type Finding struct {
 	Enforced bool
 }
 
-// Created is the key CreateKey made: its Unique Identifier (of a pair, the
+// Created is the key CreateKey or Rotate made: its Unique Identifier (of a pair, the
 // private key's) and, of a pair, the public key's.
 type Created struct {
 	UniqueIdentifier string

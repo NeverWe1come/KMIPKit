@@ -83,3 +83,30 @@ func TestTheMessageFilledInIsWipedOnceRead(t *testing.T) {
 		}
 	}
 }
+
+// The same for a rotation and an inventory, and the numbers that are nil.
+func TestARotationOfANewerLibraryIsRead(t *testing.T) {
+	rotated, err := readCheck[*Rotated](`{"created": {"unique_identifier": "a", "public_key": null, "state": 99,
+		"public_state": null}, "replaced": {"unique_identifier": "b", "public_key": "c", "state": null, "public_state": 2},
+		"problems": [{"kind": "new", "message": "m"}], "x": 1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *rotated.Created.State != 99 || rotated.Created.PublicState != nil || rotated.Created.PublicKey != "" ||
+		rotated.Replaced.State != nil || *rotated.Replaced.PublicState != kmipkit.StateActive ||
+		rotated.Problems[0] != (RotationProblem{Kind: ProblemOther, Message: "m"}) {
+		t.Fatalf("%+v", rotated)
+	}
+	inventory, err := readCheck[*Inventory](`{"complete": false, "keys": [{"unique_identifier": "a", "object_type": 77,
+		"names": [], "state": null, "algorithm": 2147483649, "length": null, "made_under": "new",
+		"policies": [{"name": "n", "version": "v", "serial": 18446744073709551615}],
+		"recipe": null, "today": {"rules": "new"}, "due": null, "error": "why"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key := inventory.Keys[0]; *key.Algorithm != 0x80000001 || key.MadeUnder != MadeUnderUnknown ||
+		key.Today.Rules != RulesUnknown || key.Due != nil || key.State != nil || key.Failure != "why" ||
+		key.Policies[0].Serial != 1<<64-1 || inventory.Complete {
+		t.Fatalf("%+v", inventory)
+	}
+}

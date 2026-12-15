@@ -23,10 +23,13 @@ final class TestServer {
     private static String unavailable;
 
     final int port;
+    /** The port of another one, which makes key pairs. */
+    final int pairs;
     final Path directory;
 
-    private TestServer(int port, Path directory) {
+    private TestServer(int port, int pairs, Path directory) {
         this.port = port;
+        this.pairs = pairs;
         this.directory = directory;
     }
 
@@ -62,7 +65,7 @@ final class TestServer {
                 "kmipkit-test-server" + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : ""));
         }
         Path directory = Files.createTempDirectory("kmipkit-agility-java-test");
-        Process process = new ProcessBuilder(program.toString(), directory.toString())
+        Process process = new ProcessBuilder(program.toString(), directory.toString(), "--identity", "a vendor||")
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         BufferedReader out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         String ready = out.readLine();
@@ -70,7 +73,8 @@ final class TestServer {
             throw new IOException("the test server did not start: " + ready);
         }
         Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
-        return new TestServer(Integer.parseInt(ready.split(" ")[1]), directory);
+        int pairs = Integer.parseInt(out.readLine().substring("identity ".length()));
+        return new TestServer(Integer.parseInt(ready.split(" ")[1]), pairs, directory);
     }
 
     Path file(String name) {

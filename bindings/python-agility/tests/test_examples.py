@@ -68,6 +68,21 @@ def test_the_check(server: Server) -> None:
     assert lines[4] == "  'main': KMIP 2.1" and lines[8] == "  'backup': KMIP 2.1"
 
 
+def test_the_rotation(server: Server) -> None:
+    lines = run(server, "policy_rotate.py")
+    assert lines[:5] == [
+        "rotated because it was due: False",
+        "rotated: the new key is ACTIVE, the old one ACTIVE",
+        "the name leads to the new key: True",
+        "the old order is read: True",
+        "every page was read: True",
+    ]
+    assert sorted(lines[5:]) == [
+        "the new key, ACTIVE: made under 'in force', allowed today, due: False",
+        "the old key, ACTIVE: made under 'in force', allowed today, due: False",
+    ]
+
+
 def test_the_central_server(server: Server) -> None:
     lines = run(server, "central.py")
     assert lines[0].startswith("the central server listens on 127.0.0.1:"), lines

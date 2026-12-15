@@ -117,13 +117,17 @@ so its text is not that of an object made through the hook.
 
 | Server | The default |
 |---|---|
-| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do; in Rust, a rotation too) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
+| Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of the five languages (a policy, a store, a central server, a check of what the KMS can do, a rotation) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
 | Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
 
 ## Keys by name, rotation and the inventory
 
-In Rust today; the other languages come next. The calls are in
-[the Rust page](rust/agility.md#keys-by-name-rotation-and-the-inventory),
+The calls are in the page of each language
+([Rust](rust/agility.md#keys-by-name-rotation-and-the-inventory),
+[C](c/agility.md#keys-by-name-rotation-and-the-inventory),
+[Java](java/agility.md#keys-by-name-rotation-and-the-inventory),
+[Python](python/agility.md#keys-by-name-rotation-and-the-inventory),
+[Go](go/agility.md#keys-by-name-rotation-and-the-inventory)),
 and why they are so in
 [decision 0039](decisions/0039-keys-by-name-rotation-inventory.md).
 
@@ -412,21 +416,18 @@ registers no KMS answers that it has none to check.
 | Language | Status | Page |
 |---|---|---|
 | Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, and keys by name, rotation and the inventory: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
-| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
-| Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
-| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
-| Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys: module `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
+| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
+| Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
+| Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
+| Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: module `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
 
 The engine is written once, in Rust; the other languages will reach it
 through a C ABI of its own, as they reach the library.
 
 ## What comes next
 
-These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
-each in a pull request of its own:
+The next part of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md):
 
-- **Keys by name, rotation and the inventory** in C, Java, Python and Go:
-  today they are in Rust.
 - **Migration**: re-encrypting data under new keys, of another algorithm or
   length too, without the plaintext leaving the server where the server
   allows it.

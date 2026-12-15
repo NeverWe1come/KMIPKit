@@ -40,6 +40,21 @@ public final class AgilityException extends RuntimeException {
      * version, or {@link Admin#checkWithServer} has no answers.
      */
     public static final int FAILED = 124;
+    /**
+     * No <em>Active</em> key has the name; if a <em>Pre-Active</em> one has,
+     * the message has its identifier.
+     */
+    public static final int NOT_FOUND = 125;
+    /** More than one <em>Active</em> key has the name. */
+    public static final int SEVERAL = 126;
+    /** The key is not what the recipe says, or its mark names another recipe. */
+    public static final int NOT_AS_RECIPE = 127;
+    /** The server did not say something that has to be known, or says what cannot be. */
+    public static final int NOT_KNOWN = 128;
+    /** The new key could not protect data, for the dates it takes from the old one. */
+    public static final int EXPIRED = 129;
+    /** The failure of a request, told to the library, ends the task: that failure is thrown. */
+    static final int SENDING = 130;
 
     /** The status. */
     private final int status;

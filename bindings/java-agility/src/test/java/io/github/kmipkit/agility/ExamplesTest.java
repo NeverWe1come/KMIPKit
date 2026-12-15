@@ -112,6 +112,21 @@ class ExamplesTest {
         assertEquals("  backup: KMIP 2.1", lines.get(8));
     }
 
+    @Test
+    void theRotation() throws Exception {
+        List<String> lines = run("PolicyRotateExample");
+        assertEquals(List.of(
+            "rotated because it was due: false",
+            "rotated: the new key is Active, the old one Active",
+            "the name leads to the new key: true",
+            "the old order is read: true",
+            "every page was read: true"), lines.subList(0, 5));
+        assertEquals(List.of(
+            "the new key, Active: made under IN_FORCE, allowed today, due: false",
+            "the old key, Active: made under IN_FORCE, allowed today, due: false"),
+            lines.subList(5, lines.size()).stream().sorted().toList());
+    }
+
     /** The helper of the examples: what they print of others cannot act on a terminal. */
     @Test
     void theTextOfOthersIsEscaped() throws Exception {

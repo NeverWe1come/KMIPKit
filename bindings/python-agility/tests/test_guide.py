@@ -50,8 +50,10 @@ def test_the_python_of_the_page_compiles_and_names_the_package() -> None:
     names = set(kmipkit_agility.__all__)
     page = PAGE.read_text()
     for name in re.findall(r"`([A-Z][A-Za-z]+)`", page):
-        if name in {"Refused", "KmipError", "CreateRequest", "CreateKeyPairRequest", "ValueError"}:
-            continue  # The core's, or Python's.
+        if name in {"Refused", "KmipError", "CreateRequest", "CreateKeyPairRequest"}:
+            continue  # The core's.
+        if name in {"Client", "Pool", "AsyncPool", "ValueError"}:
+            continue  # The core's too, and Python's.
         if name.isupper():
             continue
         assert name in names, f"{PAGE.name} names {name}, which the package does not have"

@@ -52,7 +52,9 @@
 //! part is left out of the answer. It prints the port of each on a line of
 //! its own, `identity <port>`, last, in the order they were given: what
 //! the tests of detecting a server's profile send to. The first server
-//! answers *Query* without saying who it is.
+//! answers *Query* without saying who it is. These also answer Create Key
+//! Pair, with keys that are not real ones, which the first refuses: what the
+//! tests of rotating a pair send to.
 //!
 //! The line `deep <levels>` on its standard input starts a server over
 //! HTTPS whose every answer has `levels` levels of structures, in the
@@ -145,7 +147,10 @@ fn main() {
         .iter()
         .map(|[vendor, name, version]| {
             let server = servers::serve(&certificates, 0);
-            server.state.lock().unwrap().identity(vendor, name, version);
+            let mut state = server.state.lock().unwrap();
+            state.identity(vendor, name, version);
+            state.certifies = true;
+            drop(state);
             server
         })
         .collect();

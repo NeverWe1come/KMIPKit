@@ -10,9 +10,10 @@ a program that does not use it neither builds nor links it.
 It runs on the C library of crypto-agility, `kmipkit_agility_c`
 ([its guide](../c/agility.md)), through cgo, next to the core's
 `kmipkit_c`, as the core's module runs on `kmipkit_c`: the two libraries
-pass each other only the request message, in TTLV, and what the policies
-say of it. It has what the C library has: policies, signatures, the guard,
-keys by recipe, the store, and the central server with its commands.
+pass each other only messages, in TTLV, and what the policies say of them.
+It has what the C library has: policies, signatures, the guard, keys by
+recipe, keys by name with their rotation and the inventory, the store, and
+the central server with its commands.
 
 ## Building and running
 
@@ -49,16 +50,17 @@ replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => ../KMIPKit/bindin
 |---|---|
 | `Policy` | A policy, read and checked: `PolicyFromYAML(text)`, `PolicyFromFile(path)`, `PolicyFromSignedYAML(text, keys)`; its `Name()`, `Version()`, `Serial()`, `Deprecated()` and `Recipes()`. |
 | `SigningKey`, `TrustedKey` | A private key that signs policies (`Sign(text)`), and a public key signed policies are checked with: `SigningKeyFromPEM`, `TrustedKeyFromPEM`, of any algorithm. |
-| `Guard` | Policies applied to every request: `NewGuard(policy, mode)` or `store.Guard(mode)`; `Hook()` for the client, `Decide`, `CreateKey`, `KeyRequest`, `OnFinding`, `SetPolicy`, `SetMode`, `Mode`, `SetTag`, `Tag`, `Policies()`. Its methods may be called from any goroutine. |
+| `Guard` | Policies applied to every request: `NewGuard(policy, mode)` or `store.Guard(mode)`; `Hook()` for the client, `Decide`, `CreateKey`, `KeyRequest`, [`Key`, `Rotate`, `RotateIfDue`, `Inventory`](#keys-by-name-rotation-and-the-inventory), `OnFinding`, `SetPolicy`, `SetMode`, `Mode`, `SetTag`, `Tag`, `Policies()`. Its methods may be called from any goroutine. |
 | `Mode` | `ModeOff`, `ModeWarn` (only report), `ModeEnforce`. |
 | `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `TagApplicationSpecificInformation` (the default), `TagVendorAttribute`, `TagDescription`, `TagOff` ([the mark](../agility.md#which-policies-each-object-was-made-under)); `TagNamespace`, `TagVendor`, `TagAttribute` and `PublicSuffix` name it. |
 | `Finding`, `FindingKind` | What a rule did or found: the policy, the rule, its kind (`FindingRefused`, `FindingWarned`, `FindingFilled`, `FindingUnavailable`, `FindingNotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked; 0 or another number is a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created`, `KeyRequest` | The key `CreateKey` made; the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
+| `Rotated`, `Inventory` | What a [rotation](#keys-by-name-rotation-and-the-inventory) did, and the keys a client sees. |
 | `Source` (`SourceFolder`, `SourceKMIP`, `SourceCentral`), `Connection`, `NewStore`, `Store`, `StoreOptions`, `Unavailable` (`KeepLast`, `RefuseAll`), `Change`, `ChangeKind` (`ChangeApplied`, `ChangeInvalid`, `ChangeUnavailable`, `ChangeAvailable`, `ChangeDeprecated`, `ChangeWithdrawn`, `ChangeKept`), `Stored` | Policies kept outside the program, kept up to date. |
 | `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore`, `CheckWithServer` | The central server, and its commands. |
 | `KMSReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `LoadProfileFile`, `LoadProfileText` | Load a [server profile](../profiles/format.md) into the agility library, for `Connection.ProfileProduct`. Each library has its own: one loaded with the core's `kmipkit.LoadProfileFile` is not seen here, so a program that needs one in both loads it in both. |
-| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
+| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`, and [those of a rotation](#keys-by-name-rotation-and-the-inventory)), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
@@ -145,6 +147,148 @@ func sendAnotherWay(ctx context.Context, client *kmipkit.Client, guard *agility.
 	return client.Send(ctx, request.CreateKeyPair, &kmipkit.CreateKeyPairResponse{})
 }
 ```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Item | What it is |
+|---|---|
+| `guard.Key(ctx, client, name)` | The identifier of the *Active* key named `name`. |
+| `guard.Rotate(ctx, client, recipe, name, options)` | Gives it new material. `options`, which may be nil, is a `RotateOptions`: its `Offset` is how long until the new key is *Active*, in whole seconds (nil: at once). Returns a `*Rotated`. |
+| `guard.RotateIfDue(ctx, client, recipe, name, options)` | The same if the key is older than the `rotate_every` of its recipe; if not, nil without an error. |
+| `guard.Inventory(ctx, client, options)` | Every key the client sees: an `*Inventory`. `options`, which may be nil, is an `InventoryOptions`: its `PageSize` is the *Maximum Items* of each *Locate* (0: 500). |
+| `Rotated`, `RotatedKey` | `Created` and `Replaced`: of each, its `UniqueIdentifier` and, of a pair, its `PublicKey`, and the `State` and `PublicState` read afterwards (nil if one could not be read, or there is no public key); and the `Problems`. |
+| `RotationProblem`, `RotationProblemKind` | The `Message`, with the identifier of the key, and the `Kind`: `ProblemNameNotMoved`, `ProblemNotActive`, `ProblemDates`, `ProblemReplacedNotActive`, `ProblemNotMarked`, `ProblemUnread` ([what to do with each](../agility.md#rotating-a-key)); `ProblemOther`, one of a later library. |
+| `Inventory`, `InventoryKey` | The `Keys`, and whether they are `Complete`. Of each: `UniqueIdentifier`, `ObjectType`, `Names`, `State`, `Algorithm`, `Length`, `MadeUnder`, `Policies` and `Recipe` (those its mark names), `Today`, `Due` (nil if it is not known) and `Failure`, why it could not be read. |
+| `MadeUnder` | `MadeUnderInForce`, `MadeUnderOther`, `MadeUnderUnmarked`, `MadeUnderUnknown`. |
+| `RulesToday`, `Rules` | Whether the rules would allow the key today: `Rules` (`RulesAllowed`, `RulesRefused`, `RulesUnknown`), the `Policy` and the `Rule` that refuse it, and `Why`. |
+| `MarkedPolicy` | The `Name`, `Version` and `Serial` of a policy in a mark. |
+
+What fails is an `*agility.Error` whose `Kind` is `StatusNotFound` (no
+*Active* key has the name; if a *Pre-Active* one has, the message has its
+identifier), `StatusSeveral`, `StatusNotAsRecipe`, `StatusNotKnown` (the
+server did not say something that has to be known), `StatusExpired` (the new
+key could not protect data) or `StatusRefused` (no policy in force has the
+recipe); or the error of the request, as it is: the core's `*kmipkit.Error`,
+or that of `ctx`.
+
+Once the server has made the new key, a rotation gives no error, whatever
+happens to the requests that follow, `ctx` done too: look at `Problems`.
+
+The texts of the problems and of the inventory come from the server: escape
+them before they go to a terminal, as the example does with `%q`
+([`examples/policy_rotate`](../../bindings/go-agility/examples/policy_rotate/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_rotate/main.go#rotate -->
+```go
+// A key is made Pre-Active: the program activates it, once.
+first, err := guard.CreateKey(ctx, client, "orders-dek", name)
+if err != nil {
+	return err
+}
+*mine = append(*mine, first.UniqueIdentifier)
+activate := &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(first.UniqueIdentifier)}
+if _, err := client.Activate(ctx, activate); err != nil {
+	return err
+}
+
+// The key in use, by its name. What is kept is the identifier of the
+// key with the data, not the name: the name will lead to another key.
+key, err := guard.Key(ctx, client, name)
+if err != nil {
+	return err
+}
+order := []byte("order 1: 3 pens")
+encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcm))
+if err != nil {
+	return err
+}
+
+// Just made, it is not due: nothing happens.
+due, err := guard.RotateIfDue(ctx, client, "orders-dek", name, nil)
+if err != nil {
+	return err
+}
+fmt.Println("rotated because it was due:", due != nil)
+if due != nil {
+	*mine = append(*mine, due.Created.UniqueIdentifier)
+}
+
+// New material now, whatever its age.
+rotated, err := guard.Rotate(ctx, client, "orders-dek", name, nil)
+if err != nil {
+	return err
+}
+*mine = append(*mine, rotated.Created.UniqueIdentifier)
+fmt.Printf("rotated: the new key is %s, the old one %s\n", shown(rotated.Created.State), shown(rotated.Replaced.State))
+// The new key was made all the same: whether the program can go on
+// with it depends on the kind of each problem. %q escapes the server's
+// text.
+for _, problem := range rotated.Problems {
+	fmt.Printf("problem: %s: %q\n", problem.Kind, problem.Message)
+}
+now, err := guard.Key(ctx, client, name)
+if err != nil {
+	return err
+}
+fmt.Println("the name leads to the new key:", now == rotated.Created.UniqueIdentifier)
+
+// With the identifier kept, what the old key encrypted is still read.
+read, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(key), encrypted.Data, gcm,
+	kmipkit.WithIV(encrypted.IVCounterNonce), kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag)))
+if err != nil {
+	return err
+}
+fmt.Println("the old order is read:", bytes.Equal(read.Data, order))
+```
+
+The inventory:
+
+<!-- go-example: bindings/go-agility/examples/policy_rotate/main.go#inventory -->
+```go
+// Every key this client can see; shown, only those of this example.
+inventory, err := guard.Inventory(ctx, client, nil)
+if err != nil {
+	return err
+}
+fmt.Println("every page was read:", inventory.Complete)
+for _, key := range inventory.Keys {
+	if !slices.Contains(mine, key.UniqueIdentifier) {
+		continue
+	}
+	which, rules, due := "the new key", "allowed today", "not known"
+	if len(key.Names) == 0 {
+		which = "the old key"
+	}
+	if key.Today.Rules != agility.RulesAllowed {
+		rules = fmt.Sprintf("%s: %q", key.Today.Rule, key.Today.Why)
+	}
+	if key.Due != nil {
+		due = fmt.Sprint(*key.Due)
+	}
+	fmt.Printf("%s, %s: made under %q, %s, due: %s\n", which, shown(key.State), key.MadeUnder, rules, due)
+}
+```
+
+What it prints against Cosmian KMS 5.30.0, which deactivates the key it
+replaces (the order of the last two lines is the server's):
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Deactivated
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under "in force", allowed today, due: false
+the old key, Deactivated: made under "in force", allowed today, due: false
+```
+
+These methods, like `CreateKey`, take a `*kmipkit.Client`, and wait. A client
+lent by a `Pool` (`Acquire`) is one; a `Pool` itself or an `AsyncPool` is not.
 
 ## Reporting what the policy found
 

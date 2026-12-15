@@ -12,6 +12,13 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Keys by name, their rotation and the inventory: `Guard.Key`,
+  `Guard.Rotate`, `Guard.RotateIfDue` and `Guard.Inventory`, with their
+  options (`RotateOptions`, `InventoryOptions`), their answers (`Rotated`,
+  `RotatedKey`, `RotationProblem`, `RotationProblemKind`, `Inventory`,
+  `InventoryKey`, `MadeUnder`, `MarkedPolicy`, `Rules`, `RulesToday`) and
+  the statuses `StatusNotFound`, `StatusSeveral`, `StatusNotAsRecipe`,
+  `StatusNotKnown` and `StatusExpired`. The example `policy_rotate`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
   published: `Policy.Check`, `Store.CheckWith`, `CentralServer.Check` and
   `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,

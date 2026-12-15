@@ -31,6 +31,19 @@ UNAVAILABLE = 123
 #: `deprecate` or `restore` could not write the new version; or
 #: `check_with_server` has no answers.
 FAILED = 124
+#: No *Active* key has the name; if a *Pre-Active* one has, the message has
+#: its identifier.
+NOT_FOUND = 125
+#: More than one *Active* key has the name.
+SEVERAL = 126
+#: The key is not what the recipe says, or its mark names another recipe.
+NOT_AS_RECIPE = 127
+#: The server did not say something that has to be known, or says what cannot be.
+NOT_KNOWN = 128
+#: The new key could not protect data, for the dates it takes from the old one.
+EXPIRED = 129
+#: Inside the package: the failure of a request it told the library ends the task.
+SENDING = 130
 
 
 class AgilityError(Exception):

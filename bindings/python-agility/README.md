@@ -2,7 +2,7 @@
 
 [Crypto-agility](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility.md)
 in Python: policies kept outside the program, applied to every request a
-client sends, keys made as their recipes say, and policies kept up to date
+client sends, keys made as their recipes say, rotated and listed, and policies kept up to date
 from a folder, a KMS or a
 [central server](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/central-server.md).
 The distribution `kmipkit-agility`, the module `kmipkit_agility`.
@@ -27,8 +27,9 @@ The guide:
 The examples, in [`examples/`](https://github.com/NeverWe1come/KMIPKit/tree/main/bindings/python-agility/examples):
 `policy.py` (a policy, keys by recipe), `store.py` (a store of a folder,
 changed while the program runs), `central.py` (a central server, and a
-program that listens to it) and `policy_check.py` (whether the KMSs can make
-the keys of a policy). The tests run the package and the examples
+program that listens to it), `policy_check.py` (whether the KMSs can make
+the keys of a policy) and `policy_rotate.py` (a key by its name, its
+rotation and the inventory). The tests run the package and the examples
 against the fake server of the core's tests, and check that the guide
 shows what the package has. Changes:
 [CHANGELOG.md](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).

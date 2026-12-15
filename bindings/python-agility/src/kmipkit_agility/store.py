@@ -15,10 +15,10 @@ from kmipkit.constants import Version
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, made
+from ._owned import Owned, known, made
 from ._owned import c_text as _c
 from .errors import check
-from .guard import Guard, Mode, fits, known
+from .guard import Guard, Mode, fits
 from .policy import Policy, TrustedKey, keys_array
 
 

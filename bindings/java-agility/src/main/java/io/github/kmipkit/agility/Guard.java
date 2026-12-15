@@ -23,6 +23,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.ref.Reference;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -384,10 +385,12 @@ public final class Guard extends Owned {
         if (bytes.length == 0) {
             return null;
         }
+        return attributes(Item.decode(Encoding.TTLV, bytes).children());
+    }
+
+    static Attributes attributes(List<Item> items) {
         Attributes attributes = new Attributes();
-        for (Item item : Item.decode(Encoding.TTLV, bytes).children()) {
-            attributes.addItem(item);
-        }
+        items.forEach(attributes::addItem);
         return attributes;
     }
 
@@ -414,4 +417,126 @@ public final class Guard extends Owned {
             response.privateKeyUniqueIdentifier().text(), response.publicKeyUniqueIdentifier().text());
     }
 
+    /**
+     * The <em>Unique Identifier</em> of the <em>Active</em> key named
+     * {@code name}; of a pair, the private key's, and {@code name} +
+     * {@value #PUBLIC_SUFFIX} leads to the public one. It asks the server
+     * each time, so it follows a rotation.
+     *
+     * @param client the client that sends each request, which its hook sees,
+     *     as in the methods that follow
+     * @param name the key's name
+     * @return its identifier
+     * @throws AgilityException {@link AgilityException#NOT_FOUND} or
+     *     {@link AgilityException#SEVERAL} if it is not one key;
+     *     {@link AgilityException#NOT_KNOWN} if the server did not look at the name
+     */
+    public String key(Client client, String name) {
+        return Steps.run(this, client, Steps.KEY, null, name, null, 0).key();
+    }
+
+    /**
+     * {@link #rotate(Client, String, String, Duration)} without an
+     * <em>Offset</em>: the new key is <em>Active</em> at once.
+     *
+     * @param client the client
+     * @param recipe the recipe the key was made by
+     * @param name the key's name
+     * @return what was done
+     */
+    public Rotated rotate(Client client, String recipe, String name) {
+        return rotate(client, recipe, name, null);
+    }
+
+    /**
+     * Gives the key named {@code name}, made as the recipe {@code recipe}
+     * says, new material with <em>Re-key</em> (<em>Re-key Key Pair</em> for
+     * a pair): a new key that has its name. The old one is left as the
+     * server leaves it.
+     *
+     * <p>Look at {@link Rotated#problems()}: once the server made the new
+     * key this does not fail, whatever the requests that follow throw (the
+     * connection lost, the client closed, a hook that refuses). Before it,
+     * it throws {@link AgilityException}, or what the request threw.
+     *
+     * @param client the client
+     * @param recipe the recipe the key was made by
+     * @param name the key's name
+     * @param offset after how long the new key is <em>Active</em>, in whole
+     *     seconds; null for at once
+     * @return what was done
+     * @throws AgilityException {@link AgilityException#NOT_FOUND},
+     *     {@link AgilityException#SEVERAL}, {@link AgilityException#NOT_AS_RECIPE},
+     *     {@link AgilityException#NOT_KNOWN} or {@link AgilityException#EXPIRED};
+     *     {@link AgilityException#REFUSED} if no policy in force has the recipe
+     */
+    public Rotated rotate(Client client, String recipe, String name, Duration offset) {
+        return Rotated.of(Steps.run(this, client, Steps.ROTATE, recipe, name, seconds(offset), 0).json());
+    }
+
+    /**
+     * {@link #rotateIfDue(Client, String, String, Duration)} without an
+     * <em>Offset</em>.
+     *
+     * @param client the client
+     * @param recipe the recipe the key was made by
+     * @param name the key's name
+     * @return what was done, or null if the key is not due
+     */
+    public Rotated rotateIfDue(Client client, String recipe, String name) {
+        return rotateIfDue(client, recipe, name, null);
+    }
+
+    /**
+     * {@link #rotate(Client, String, String, Duration)} if the key is older
+     * than the {@code rotate_every} of its recipe. Nothing calls it by
+     * itself: call it from one program, or one scheduled task.
+     *
+     * @param client the client
+     * @param recipe the recipe the key was made by
+     * @param name the key's name
+     * @param offset as in {@link #rotate(Client, String, String, Duration)}
+     * @return what was done; null if the key is not due, or its recipe has
+     *     no {@code rotate_every}
+     */
+    public Rotated rotateIfDue(Client client, String recipe, String name, Duration offset) {
+        Map<?, ?> json = Steps.run(this, client, Steps.ROTATE_IF_DUE, recipe, name, seconds(offset), 0).json();
+        return json == null ? null : Rotated.of(json);
+    }
+
+    /** The seconds of an <em>Offset</em>, as the bits of an unsigned number; null for null. */
+    private static Integer seconds(Duration offset) {
+        if (offset == null) {
+            return null;
+        }
+        if (offset.isNegative() || offset.toSeconds() >>> 32 != 0) {
+            throw new IllegalArgumentException("offset is negative or too long: " + offset);
+        }
+        return (int) offset.toSeconds();
+    }
+
+    /**
+     * {@link #inventory(Client, int)} with pages of 500 keys.
+     *
+     * @param client the client
+     * @return the keys
+     */
+    public Inventory inventory(Client client) {
+        return inventory(client, 0);
+    }
+
+    /**
+     * The keys {@code client} sees, and of each, which policies it was made
+     * under, whether the rules would allow it today and whether it is due to
+     * rotate. It only reads: a <em>Locate</em> for each page, then a request
+     * for each key. It fails only if the keys cannot be listed.
+     *
+     * @param client the client
+     * @param pageSize how many keys each <em>Locate</em> asks for; 0 for 500
+     * @return the keys
+     */
+    public Inventory inventory(Client client, int pageSize) {
+        int size = (int) Native.count(pageSize, "pageSize");
+        return Inventory.of(Steps.run(this, client, Steps.INVENTORY, null, null, null, size).json());
+    }
 }

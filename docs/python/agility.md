@@ -10,9 +10,10 @@ a program that does not use it does not load it.
 It runs on the C library of crypto-agility, `kmipkit_agility_c`
 ([its guide](../c/agility.md)), through `ctypes`, next to the core's
 `kmipkit_c`, as `kmipkit` runs on `kmipkit_c`: the two libraries pass each
-other only the request message, in TTLV, and what the policies say of it.
+other only messages, in TTLV, and what the policies say of them.
 It has what the C library has: policies, signatures, the guard, keys by
-recipe, the store, and the central server with its commands.
+recipe, keys by name with their rotation and the inventory, the store, and
+the central server with its commands.
 
 ## Building and running
 
@@ -37,16 +38,17 @@ looks.
 |---|---|
 | `Policy` | A policy, read and checked: `Policy.from_yaml(text)`, `from_file(path)`, `from_signed_yaml(text, keys)`; its `name`, `version`, `serial`, `deprecated` and `recipes`. |
 | `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM (`bytes`, or a `bytearray` the program wipes after), of any algorithm. |
-| `Guard` | Policies applied to every request: `Guard(policy, mode)` or `store.guard(mode)`; `hook` for the client, `create_key`, `key_request`, `on_finding`, `set_policy`, `mode`, `tag`, `policies()`. Its methods may be called from any thread. |
+| `Guard` | Policies applied to every request: `Guard(policy, mode)` or `store.guard(mode)`; `hook` for the client, `create_key`, `key_request`, [`key`, `rotate`, `rotate_if_due`, `inventory`](#keys-by-name-rotation-and-the-inventory), `on_finding`, `set_policy`, `mode`, `tag`, `policies()`. Its methods may be called from any thread. |
 | `Mode` | `OFF`, `WARN` (only report), `ENFORCE`. |
 | `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
 | `Finding` | What a rule did or found: the policy, the rule, its kind (a `FindingKind`: `REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`, `NOT_MARKED`: the program wrote the attribute the mark goes in, and the object was sent unmarked; a plain number for a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created` | The key `create_key` made; `key_request` gives the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
+| `Rotated`, `Inventory` | What a [rotation](#keys-by-name-rotation-and-the-inventory) did, and the keys a client sees. |
 | `Source`, `Connection`, `Store`, `Change` (its `ChangeKind`), `Stored`, `Unavailable` | Policies kept outside the program, kept up to date. |
 | `CentralServer`, `validate`, `deprecate`, `restore`, `check_with_server` | The central server, and its commands. |
 | `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `load_profile(path)`, `load_profile_text(text)` | Load a [server profile](../profiles/format.md) into the agility library, for `profile` of `Connection`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
-| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
+| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`, [those of a rotation](#keys-by-name-rotation-and-the-inventory)...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
 
 Each object that holds something of the library (`Policy`, `Guard`,
 `Store`...) is a context manager: close it when done (`close()` or the end
@@ -112,6 +114,123 @@ request another way (in a batch, through a pool), `key_request` gives it:
 request = guard.key_request("payments-dek", "orders", client.version)
 client.send(request)
 ```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Item | What it is |
+|---|---|
+| `guard.key(client, name)` | The identifier of the *Active* key named `name`. |
+| `guard.rotate(client, recipe, name, offset=None)` | Gives it new material. `offset` is the seconds until the new key is *Active*. Returns a `Rotated`. |
+| `guard.rotate_if_due(client, recipe, name, offset=None)` | The same if the key is older than the `rotate_every` of its recipe; if not, None. |
+| `guard.inventory(client, page_size=500)` | Every key the client sees: an `Inventory`. `page_size` is the *Maximum Items* of each *Locate*. |
+| `Rotated` | `created` and `replaced`, a `Created` each; `state`, `public_state`, `replaced_state` and `replaced_public_state`, read afterwards (None if one could not be read, or there is no public key); and `problems`. |
+| `RotationProblem`, `RotationProblemKind` | The `message`, with the identifier of the key, and the `kind`: `NAME_NOT_MOVED`, `NOT_ACTIVE`, `DATES`, `REPLACED_NOT_ACTIVE`, `NOT_MARKED`, `UNREAD` ([what to do with each](../agility.md#rotating-a-key)); `OTHER`, one of a later library. |
+| `Inventory`, `InventoryKey` | The `keys`, and whether they are `complete`. Of each: `unique_identifier`, `object_type`, `names`, `state`, `algorithm`, `length`, `made_under`, `policies` and `recipe` (those its mark names), `today`, `due` (None if it is not known) and `error`, why it could not be read. |
+| `MadeUnder` | `IN_FORCE`, `OTHER`, `UNMARKED`, `UNKNOWN`. |
+| `RulesToday`, `Rules` | Whether the rules would allow the key today: `rules` (`ALLOWED`, `REFUSED`, `UNKNOWN`), the `policy` and the `rule` that refuse it, and `why`. |
+| `MarkedPolicy` | The `name`, `version` and `serial` of a policy in a mark. |
+
+What fails is an `AgilityError` whose `status` is `NOT_FOUND` (no *Active* key
+has the name; if a *Pre-Active* one has, the message has its identifier),
+`SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN` (the server did not say something
+that has to be known), `EXPIRED` (the new key could not protect data) or
+`REFUSED` (no policy in force has the recipe); or what the request raised, as
+it is: the core's `KmipError` or `Refused`.
+
+Once the server has made the new key, a rotation does not raise, whatever
+the requests that follow do: look at `problems`. Only an order to stop,
+such as Ctrl+C, is always raised, and nothing is sent after it; if the new
+key exists, the attribute `rotated` of the exception has the `Rotated`.
+
+The texts of the problems and of the inventory come from the server: escape
+them before they go to a terminal, as the example does with `!r`
+([`policy_rotate.py`](../../bindings/python-agility/examples/policy_rotate.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_rotate.py#rotate -->
+```python
+# A key is made Pre-Active: the program activates it, once.
+mine.append(guard.create_key(client, "orders-dek", name).unique_identifier)
+client.activate(mine[0])
+
+# The key in use, by its name. What is kept is the identifier of the key
+# with the data, not the name: the name will lead to another key.
+key = guard.key(client, name)
+order = b"order 1: 3 pens"
+gcm = CryptographicParameters(
+    block_cipher_mode=BlockCipherMode.GCM, cryptographic_algorithm=CryptographicAlgorithm.AES
+).to_item()
+encrypted = client.encrypt(key, order, cryptographic_parameters=gcm)
+
+# Just made, it is not due: nothing happens.
+due = guard.rotate_if_due(client, "orders-dek", name)
+print(f"rotated because it was due: {due is not None}")
+if due is not None:
+    mine.append(due.created.unique_identifier)
+
+# New material now, whatever its age.
+rotated = guard.rotate(client, "orders-dek", name)
+mine.append(rotated.created.unique_identifier)
+print(
+    f"rotated: the new key is {shown(rotated.state)}, "
+    f"the old one {shown(rotated.replaced_state)}"
+)
+# The new key was made all the same: whether the program can go on with
+# it depends on the kind of each problem. !r escapes the server's text.
+for problem in rotated.problems:
+    print(f"problem: {problem.kind.value}: {problem.message!r}")
+in_use = guard.key(client, name) == rotated.created.unique_identifier
+print(f"the name leads to the new key: {in_use}")
+
+# With the identifier kept, what the old key encrypted is still read.
+read = client.decrypt(
+    key,
+    encrypted.data,
+    cryptographic_parameters=gcm,
+    iv_counter_nonce=encrypted.iv_counter_nonce,
+    authenticated_encryption_tag=encrypted.authenticated_encryption_tag,
+)
+print(f"the old order is read: {read.data == order}")
+```
+
+The inventory:
+
+<!-- python-example: bindings/python-agility/examples/policy_rotate.py#inventory -->
+```python
+# Every key this client can see; shown, only those of this example.
+inventory = guard.inventory(client)
+print(f"every page was read: {inventory.complete}")
+for found in inventory.keys:
+    if found.unique_identifier not in mine:
+        continue
+    today = found.today
+    rules = "allowed today" if today.rules is Rules.ALLOWED else f"{today.rule}: {today.why!r}"
+    print(
+        f"{'the new key' if found.names else 'the old key'}, {shown(found.state)}: "
+        f"made under {found.made_under.value!r}, {rules}, due: {found.due}"
+    )
+```
+
+What it prints against Cosmian KMS 5.30.0, which deactivates the key it
+replaces (the order of the last two lines is the server's):
+
+```text
+rotated because it was due: False
+rotated: the new key is ACTIVE, the old one DEACTIVATED
+the name leads to the new key: True
+the old order is read: True
+every page was read: True
+the new key, ACTIVE: made under 'in force', allowed today, due: False
+the old key, DEACTIVATED: made under 'in force', allowed today, due: False
+```
+
+These methods, like `create_key`, take a synchronous `Client`, and wait. A
+client lent by a `Pool` is one; an `AsyncPool` is not: call them in a thread
+(`asyncio.to_thread`) with a client of its own.
 
 ## Reporting what the policy found
 

@@ -14,9 +14,21 @@ from kmipkit.operations import CreateKeyPairRequest, CreateRequest
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, c_text, made
+from ._owned import Owned, c_text, known, made
 from .errors import INTERNAL, AgilityError, check
 from .policy import Policy
+from .rotation import (
+    INVENTORY,
+    KEY,
+    ROTATE,
+    ROTATE_IF_DUE,
+    Created,
+    Inventory,
+    Rotated,
+    inventory_of,
+    rotated_of,
+    run,
+)
 
 #: The namespace of the mark in an *Application Specific Information*.
 TAG_NAMESPACE = "kmipkit-agility"
@@ -69,15 +81,6 @@ class FindingKind(IntEnum):
     NOT_MARKED = 5
 
 
-def known(kind: type[IntEnum], number: int) -> Any:
-    """`number` as one of `kind`, or the number itself: a newer library may
-    say a value this package has no name for."""
-    try:
-        return kind(number)
-    except ValueError:
-        return int(number)
-
-
 def fits(structure: Any, name: str) -> bool:
     """Whether the field `name` is in the structure the library lent, whose
     `size` says how much of it there is: an older library's is smaller."""
@@ -99,15 +102,6 @@ class Finding:
     operation: int
     message: str
     enforced: bool
-
-
-@dataclass(frozen=True)
-class Created:
-    """The key `Guard.create_key` made: its *Unique Identifier* (of a pair,
-    the private key's), and of a pair, the public key's."""
-
-    unique_identifier: str
-    public_key: str | None = None
 
 
 def _text(value: bytes | None) -> str:
@@ -291,6 +285,51 @@ class Guard(Owned):
             _id_text(response.private_key_unique_identifier),
             _id_text(response.public_key_unique_identifier),
         )
+
+    def key(self, client: Client, name: str) -> str:
+        """The *Unique Identifier* of the *Active* key named `name`; of a
+        pair, the private key's, and `name` + `PUBLIC_SUFFIX` leads to the
+        public one. `AgilityError` with `NOT_FOUND` or `SEVERAL` if it is not
+        one key, and `NOT_KNOWN` if the server did not look at the name. It
+        asks the server each time, so it follows a rotation. `client` sends
+        each request, and its hook sees it, as in the methods that follow."""
+        return run(self._handle, client, KEY, name=name)[0] or ""
+
+    def rotate(self, client: Client, recipe: str, name: str, offset: int | None = None) -> Rotated:
+        """Gives the key named `name`, made as the recipe `recipe` says, new
+        material with *Re-key* (*Re-key Key Pair* for a pair): a new key,
+        *Active*, that has its name. With `offset`, in seconds, it is *Active*
+        only once they pass. The old key is left as the server leaves it.
+
+        Look at `Rotated.problems`: once the server made the new key this
+        does not fail, whatever happens to the requests that follow (the
+        connection, the client closed, a hook that raises). Before it,
+        `AgilityError` (`NOT_FOUND`, `SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN`,
+        `EXPIRED`; `REFUSED` if no policy in force has the recipe), or what
+        the request raised. A `KeyboardInterrupt`, or another that is not an
+        `Exception`, is always raised, and nothing is sent after it: if it
+        came once the *Re-key* was answered, its attribute `rotated` has what
+        this would return."""
+        _, answer = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
+        return rotated_of(answer)
+
+    def rotate_if_due(
+        self, client: Client, recipe: str, name: str, offset: int | None = None
+    ) -> Rotated | None:
+        """`rotate` if the key is older than the `rotate_every` of its
+        recipe; None if it is not, or the recipe has none. Nothing calls it
+        by itself: call it from one program, or one scheduled task."""
+        _, answer = run(
+            self._handle, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset
+        )
+        return None if answer is None else rotated_of(answer)
+
+    def inventory(self, client: Client, page_size: int = 500) -> Inventory:
+        """The keys `client` sees, and of each, which policies it was made
+        under, whether the rules would allow it today and whether it is due
+        to rotate. It only reads: `page_size` keys in each *Locate*, then a
+        request for each key. It fails only if the keys cannot be listed."""
+        return inventory_of(run(self._handle, client, INVENTORY, page_size=page_size)[1])
 
     def close(self) -> None:
         """Frees it; its listener is called no more."""

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The examples of crypto-agility of the five languages (a policy, a store of
-# a folder, a central server, a check of what the KMS can do; in Rust, a
-# rotation too) against the KMS that verifications/cosmian/start.sh started: that each package makes its keys there as the policy
-# says, refuses what it forbids, and follows a new version, against a real
-# server and not only the fake one of the tests. The interoperability check
+# a folder, a central server, a check of what the KMS can do, a rotation)
+# against the KMS that verifications/cosmian/start.sh started: that each
+# package makes its keys there as the policy says, refuses what it forbids,
+# and follows a new version, against a real server and not only the fake one
+# of the tests. The interoperability check
 # of the packages, run every night by .github/workflows/interop.yml.
 #
 #   verifications/cosmian/agility-examples.sh <the certificates' folder>
@@ -59,6 +60,7 @@ run "c: policy" crates/kmipkit-agility-ffi/examples/policy
 run "c: store" crates/kmipkit-agility-ffi/examples/store
 run "c: central" crates/kmipkit-agility-ffi/examples/central "$(central c)"
 run "c: policy_check" crates/kmipkit-agility-ffi/examples/policy_check "$(central c-check)"
+run "c: policy_rotate" crates/kmipkit-agility-ffi/examples/policy_rotate
 
 # Java.
 classes="$work/java"
@@ -70,6 +72,7 @@ run "java: PolicyExample" "${java[@]}" PolicyExample
 run "java: StoreExample" "${java[@]}" StoreExample
 run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-check)"
+run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 
 # Python.
 python=bindings/python-agility/.venv/bin/python
@@ -77,6 +80,7 @@ run "python: policy.py" "$python" bindings/python-agility/examples/policy.py
 run "python: store.py" "$python" bindings/python-agility/examples/store.py
 run "python: central.py" "$python" bindings/python-agility/examples/central.py
 run "python: policy_check.py" "$python" bindings/python-agility/examples/policy_check.py
+run "python: policy_rotate.py" "$python" bindings/python-agility/examples/policy_rotate.py
 
 # Go.
 (cd bindings/go-agility && go build -o "$work/go/" ./examples/...) || failed+=("go: build")
@@ -84,6 +88,7 @@ run "go: policy" "$work/go/policy"
 run "go: store" "$work/go/store"
 run "go: central" "$work/go/central" "$(central go)"
 run "go: policy_check" "$work/go/policy_check" "$(central go-check)"
+run "go: policy_rotate" "$work/go/policy_rotate"
 
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}" >&2

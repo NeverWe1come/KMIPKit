@@ -6,6 +6,7 @@ import os
 import weakref
 from collections.abc import Callable
 from ctypes import Array, addressof, c_uint8, c_void_p, memset, sizeof, string_at
+from enum import IntEnum
 from typing import Any
 
 from ._ffi import lib
@@ -66,6 +67,15 @@ def c_bytes(value: bytes | bytearray | memoryview) -> tuple[Array[c_uint8], int]
 def wipe(array: Array[Any]) -> None:
     """Overwrites a C array with zeros."""
     memset(addressof(array), 0, sizeof(array))
+
+
+def known(kind: type[IntEnum], number: int) -> Any:
+    """`number` as one of `kind`, or the number itself: a newer library may
+    say a value this package has no name for."""
+    try:
+        return kind(number)
+    except ValueError:
+        return int(number)
 
 
 def _free(name: str, handle: int | None) -> None:

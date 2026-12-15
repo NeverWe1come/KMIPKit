@@ -1,7 +1,7 @@
 package io.github.kmipkit.agility;
 
 /**
- * The key {@link Guard#createKey} made.
+ * The key {@link Guard#createKey} or {@link Guard#rotate} made.
  *
  * @param uniqueIdentifier the <em>Unique Identifier</em> of the object made;
  *     of a pair, of the private key

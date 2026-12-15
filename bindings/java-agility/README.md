@@ -2,7 +2,7 @@
 
 [Crypto-agility](../../docs/agility.md) in Java: policies kept outside the
 program, applied to every request a client sends, keys made as their
-recipes say, and policies kept up to date from a folder, a KMS or a
+recipes say, rotated and listed, and policies kept up to date from a folder, a KMS or a
 [central server](../../docs/agility/central-server.md). Maven coordinates
 `io.github.kmipkit:kmipkit-agility`, package `io.github.kmipkit.agility`.
 
@@ -23,9 +23,11 @@ examples: [`examples/PolicyExample.java`](examples/PolicyExample.java) (a
 policy, keys by recipe), [`examples/StoreExample.java`](examples/StoreExample.java)
 (a store of a folder, changed while the program runs),
 [`examples/CentralExample.java`](examples/CentralExample.java) (a central
-server, and a program that listens to it) and
+server, and a program that listens to it),
 [`examples/PolicyCheckExample.java`](examples/PolicyCheckExample.java)
-(whether the KMSs can make the keys of a policy). The tests run the package and
+(whether the KMSs can make the keys of a policy) and
+[`examples/PolicyRotateExample.java`](examples/PolicyRotateExample.java) (a
+key by its name, its rotation and the inventory). The tests run the package and
 the examples against the fake server of the core's tests, and check that
 the guide shows what the package has. Changes: [CHANGELOG.md](CHANGELOG.md).
 

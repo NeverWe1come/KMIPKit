@@ -5,8 +5,7 @@
 // It is a module of its own, next to the core's
 // (github.com/NeverWe1come/KMIPKit/bindings/go), on the C library
 // kmipkit_agility_c, as the core runs on kmipkit_c: the two libraries pass
-// each other only the request message, in TTLV, and what the policies say
-// of it. Everything here may be used from any goroutine, but a value's Close
+// each other only messages, in TTLV, and what the policies say of them. Everything here may be used from any goroutine, but a value's Close
 // must not run while another call on the same value does: a Guard, a Store,
 // a CentralServer or a key closed under a call in progress is freed under
 // it.
@@ -59,6 +58,23 @@ const (
 	StatusUnavailable Status = 123
 	// StatusFailed: Deprecate or Restore could not write the new version.
 	StatusFailed Status = 124
+	// StatusNotFound: no Active key has the name; if a Pre-Active one has,
+	// the message has its identifier.
+	StatusNotFound Status = 125
+	// StatusSeveral: more than one Active key has the name.
+	StatusSeveral Status = 126
+	// StatusNotAsRecipe: the key is not what the recipe says, or its mark
+	// names another recipe.
+	StatusNotAsRecipe Status = 127
+	// StatusNotKnown: the server did not say something that has to be
+	// known, or says what cannot be.
+	StatusNotKnown Status = 128
+	// StatusExpired: the new key could not protect data, for the dates it
+	// takes from the old one.
+	StatusExpired Status = 129
+	// statusSending: the failure of a request, told to the library, ends
+	// the task: that failure is returned.
+	statusSending Status = 130
 )
 
 // Error is what went wrong: its Kind and, for a policy that cannot be read,

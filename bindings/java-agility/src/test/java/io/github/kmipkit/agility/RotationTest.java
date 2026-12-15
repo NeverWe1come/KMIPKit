@@ -1,0 +1,368 @@
+package io.github.kmipkit.agility;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.Client;
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.RequestHook;
+import io.github.kmipkit.Verdict;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Operation;
+import io.github.kmipkit.spec.State;
+import io.github.kmipkit.spec.Tag;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+/**
+ * Keys by name, their rotation and the inventory, with the client of the
+ * core's package: what is asked, what fails, and that no failure after the
+ * <em>Re-key</em> loses the new key.
+ */
+class RotationTest {
+    private static final String POLICY = """
+        format: 1
+        name: orders
+        serial: 1
+        recipes:
+          dek:
+            object_type: Symmetric Key
+            rotate_every: 90 days
+            attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+          short:
+            object_type: Symmetric Key
+            attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 128}
+          signing:
+            object_type: Key Pair
+            attributes: {Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}
+        """;
+
+    /**
+     * A guard and a client of it, whose hook keeps the operation of each
+     * request, and runs {@code before} first if there is one.
+     */
+    private static final class Connected implements AutoCloseable {
+        final Guard guard;
+        final Client client;
+        final List<Integer> sent = new ArrayList<>();
+        RequestHook before;
+
+        Connected(int port) {
+            try (Policy policy = Policy.fromYaml(POLICY)) {
+                guard = Guard.of(policy, Mode.ENFORCE);
+            }
+            client = Client.connect(TestServer.get().options().port(port).requestHook(this::judge));
+        }
+
+        private Verdict judge(Item message) {
+            if (before != null) {
+                Verdict verdict = before.check(message);
+                if (verdict != null) {
+                    return verdict;
+                }
+            }
+            sent.add(message.find(Tag.OPERATION).enumerationValue());
+            return guard.hook().check(message);
+        }
+
+        /** An Active key, or pair, of {@code recipe}: its identifier. */
+        String make(String recipe, String name) {
+            Created made = guard.createKey(client, recipe, name);
+            client.activate(made.uniqueIdentifier()).send();
+            if (made.publicKey() != null) {
+                client.activate(made.publicKey()).send();
+            }
+            sent.clear();
+            return made.uniqueIdentifier();
+        }
+
+        void date(String id, int tag, Duration ago) {
+            client.setAttribute(id, Item.dateTime(tag, Instant.now().minus(ago).getEpochSecond())).send();
+        }
+
+        @Override
+        public void close() {
+            client.close();
+            guard.close();
+        }
+    }
+
+    private static Connected connected() {
+        return new Connected(TestServer.get().port);
+    }
+
+    @Test
+    void aKeyIsRotatedAndFoundByItsName() {
+        try (Connected on = connected()) {
+            String old = on.make("dek", "java-orders");
+            assertEquals(old, on.guard.key(on.client, "java-orders"));
+            assertNull(on.guard.rotateIfDue(on.client, "dek", "java-orders"));
+
+            on.sent.clear();
+            Rotated rotated = on.guard.rotate(on.client, "dek", "java-orders");
+            String id = rotated.created().uniqueIdentifier();
+            assertNotEquals(old, id);
+            assertEquals(old, rotated.replaced().uniqueIdentifier());
+            assertEquals(State.ACTIVE, rotated.state());
+            assertEquals(State.ACTIVE, rotated.replacedState());
+            assertNull(rotated.publicState());
+            assertNull(rotated.created().publicKey());
+            assertEquals(List.of(), rotated.problems());
+            assertEquals(1, on.sent.stream().filter(sent -> sent == Operation.RE_KEY).count());
+            assertEquals(id, on.guard.key(on.client, "java-orders"));
+
+            // Old enough, it is due.
+            on.date(id, Tag.INITIAL_DATE, Duration.ofDays(100));
+            Rotated due = on.guard.rotateIfDue(on.client, "dek", "java-orders");
+            assertEquals(id, due.replaced().uniqueIdentifier());
+
+            // With an Offset the name leads to no Active key until it passes.
+            Rotated later = on.guard.rotate(on.client, "dek", "java-orders", Duration.ofHours(1));
+            assertEquals(State.PRE_ACTIVE, later.state());
+            assertEquals(List.of(), later.problems());
+            AgilityException waits = assertThrows(AgilityException.class,
+                () -> on.guard.key(on.client, "java-orders"));
+            assertEquals(AgilityException.NOT_FOUND, waits.status());
+            assertTrue(waits.getMessage().contains(later.created().uniqueIdentifier()), waits.getMessage());
+            for (Duration wrong : List.of(Duration.ofSeconds(-1), Duration.ofSeconds(1L << 32))) {
+                assertThrows(IllegalArgumentException.class,
+                    () -> on.guard.rotate(on.client, "dek", "java-orders", wrong));
+            }
+        }
+    }
+
+    @Test
+    void aPairIsRotatedWholeAndMarkedAgain() {
+        try (Connected on = new Connected(TestServer.get().pairs)) {
+            on.make("signing", "java-signer");
+            // Another version in force: the mark of both new keys is modified.
+            try (Policy policy = Policy.fromYaml(POLICY.replace("serial: 1", "serial: 2"))) {
+                on.guard.setPolicy(policy);
+            }
+            Rotated rotated = on.guard.rotate(on.client, "signing", "java-signer");
+            assertEquals(List.of(), rotated.problems());
+            assertEquals(1, on.sent.stream().filter(sent -> sent == Operation.RE_KEY_KEY_PAIR).count());
+            assertEquals(2, on.sent.stream().filter(sent -> sent == Operation.MODIFY_ATTRIBUTE).count());
+            assertEquals(List.of(State.ACTIVE, State.ACTIVE, State.ACTIVE, State.ACTIVE), List.of(rotated.state(),
+                rotated.publicState(), rotated.replacedState(), rotated.replacedPublicState()));
+            String publicKey = rotated.created().publicKey();
+            assertNotEquals(rotated.replaced().publicKey(), publicKey);
+            assertEquals(publicKey, on.guard.key(on.client, "java-signer" + Guard.PUBLIC_SUFFIX));
+            Inventory inventory = on.guard.inventory(on.client);
+            assertEquals(InventoryKey.MadeUnder.IN_FORCE, one(inventory, publicKey).madeUnder());
+            assertEquals(InventoryKey.MadeUnder.OTHER,
+                one(inventory, rotated.replaced().uniqueIdentifier()).madeUnder());
+        }
+    }
+
+    private static InventoryKey one(Inventory inventory, String id) {
+        List<InventoryKey> found = inventory.keys().stream()
+            .filter(key -> key.uniqueIdentifier().equals(id)).toList();
+        assertEquals(1, found.size());
+        return found.get(0);
+    }
+
+    private static void fails(int status, Executable task) {
+        AgilityException failed = assertThrows(AgilityException.class, task);
+        assertEquals(status, failed.status(), failed.getMessage());
+    }
+
+    @Test
+    void eachKindOfError() {
+        try (Connected on = connected()) {
+            fails(AgilityException.NOT_FOUND, () -> on.guard.key(on.client, "java-nobody"));
+            on.make("dek", "java-twice");
+            on.make("dek", "java-twice");
+            fails(AgilityException.SEVERAL, () -> on.guard.key(on.client, "java-twice"));
+            String id = on.make("short", "java-errors");
+            fails(AgilityException.NOT_AS_RECIPE, () -> on.guard.rotate(on.client, "dek", "java-errors"));
+            fails(AgilityException.REFUSED, () -> on.guard.rotate(on.client, "nothing", "java-errors"));
+            on.date(id, Tag.PROTECT_STOP_DATE, Duration.ofMinutes(1));
+            fails(AgilityException.EXPIRED, () -> on.guard.rotate(on.client, "short", "java-errors"));
+            assertFalse(on.sent.contains(Operation.RE_KEY));
+            // In the future by more than a clock may be wrong.
+            String early = on.make("dek", "java-early");
+            on.date(early, Tag.INITIAL_DATE, Duration.ofDays(-1));
+            fails(AgilityException.NOT_KNOWN, () -> on.guard.rotateIfDue(on.client, "dek", "java-early"));
+            assertThrows(IllegalArgumentException.class, () -> on.guard.key(on.client, "a\0b"));
+        }
+    }
+
+    @Test
+    void noFailureAfterTheReKeyLosesTheNewKey() {
+        try (Connected on = connected()) {
+            int before = 0;
+            int after = 0;
+            for (int number = 0;; number++) {
+                String name = "java-stopped-" + number;
+                on.make("dek", name);
+                int from = number;
+                on.before = message -> on.sent.size() >= from ? Verdict.refuse("the program stopped") : null;
+                try {
+                    Rotated rotated = on.guard.rotate(on.client, "dek", name);
+                    assertNotNull(rotated.created().uniqueIdentifier());
+                    if (rotated.problems().isEmpty()) {
+                        break;
+                    }
+                    after++;
+                    assertEquals(RotationProblem.Kind.UNREAD, rotated.problems().get(0).kind());
+                    assertTrue(rotated.problems().get(0).message().contains("the program stopped"));
+                } catch (KmipException refused) {
+                    before++;
+                    assertEquals(ErrorKind.REFUSED, refused.kind());
+                    assertFalse(on.sent.contains(Operation.RE_KEY));
+                } finally {
+                    on.before = null;
+                }
+            }
+            assertTrue(before >= 2 && after >= 2, before + ", " + after);
+        }
+    }
+
+    /** A rotation in which {@code act} runs before the request that follows the Re-key. */
+    private static Rotated during(Connected on, String name, Runnable act) {
+        on.make("dek", name);
+        on.before = message -> {
+            if (on.sent.contains(Operation.RE_KEY)) {
+                act.run();
+            }
+            return null;
+        };
+        return on.guard.rotate(on.client, "dek", name);
+    }
+
+    @Test
+    void whatTheProgramClosesOrThrowsUnderWay() throws InterruptedException {
+        try (Connected on = connected()) {
+            // Closed, the guard refuses the rest; the rotation has its own.
+            Rotated rotated = during(on, "java-guard", on.guard::close);
+            assertNotNull(rotated.created().uniqueIdentifier());
+            assertTrue(rotated.problems().get(0).message().contains("closed"), rotated.problems().toString());
+        }
+        try (Connected on = connected()) {
+            Rotated rotated = during(on, "java-hook", () -> {
+                throw new AssertionError("of the program");
+            });
+            assertNotNull(rotated.created().uniqueIdentifier());
+            assertFalse(rotated.problems().isEmpty());
+        }
+        try (Connected on = connected()) {
+            // Another thread closes the client, which waits for this request
+            // and may let another one by.
+            Thread closes = new Thread(on.client::close);
+            Rotated rotated = during(on, "java-client", () -> {
+                if (closes.getState() == Thread.State.NEW) {
+                    closes.start();
+                }
+                while (closes.getState() == Thread.State.RUNNABLE) {
+                    Thread.onSpinWait();
+                }
+            });
+            assertNotNull(rotated.created().uniqueIdentifier());
+            closes.join();
+            assertTrue(on.client.isClosed());
+        }
+        Connected on = connected();
+        on.close();
+        // Before anything is sent, what is closed says so.
+        assertThrows(IllegalStateException.class, () -> on.guard.key(on.client, "java-closed"));
+    }
+
+    @Test
+    void theInventory() {
+        try (Connected on = connected()) {
+            String mine = on.make("dek", "java-inventory");
+            Inventory whole = on.guard.inventory(on.client);
+            assertTrue(whole.complete());
+            InventoryKey key = one(whole, mine);
+            assertEquals(ObjectType.SYMMETRIC_KEY, key.objectType());
+            assertEquals(State.ACTIVE, key.state());
+            assertEquals(CryptographicAlgorithm.AES, key.algorithm());
+            assertEquals(256, key.length());
+            assertEquals(List.of("java-inventory"), key.names());
+            assertEquals("dek", key.recipe());
+            assertEquals(false, key.due());
+            assertNull(key.error());
+            assertEquals(InventoryKey.MadeUnder.IN_FORCE, key.madeUnder());
+            assertEquals(new RulesToday(RulesToday.Answer.ALLOWED, null, null, null), key.today());
+            assertEquals("orders", key.policies().get(0).name());
+            assertEquals(1, key.policies().get(0).serial());
+            on.sent.clear();
+            assertEquals(whole, on.guard.inventory(on.client, 1));
+            assertTrue(on.sent.stream().filter(sent -> sent == Operation.LOCATE).count() > whole.keys().size());
+            assertThrows(IllegalArgumentException.class, () -> on.guard.inventory(on.client, -1));
+
+            try (Policy stricter = Policy.fromYaml("""
+                    format: 1
+                    name: orders
+                    rules:
+                      - rule: no-aes
+                        operations: [Create]
+                        field: Cryptographic Algorithm
+                        deny: AES
+                    """)) {
+                on.guard.setPolicy(stricter);
+            }
+            key = one(on.guard.inventory(on.client), mine);
+            assertEquals(InventoryKey.MadeUnder.OTHER, key.madeUnder());
+            assertEquals(RulesToday.Answer.REFUSED, key.today().answer());
+            assertEquals("orders no-aes", key.today().policy() + " " + key.today().rule());
+            assertNotNull(key.today().why());
+
+            // Without a list there is no inventory: the client's own error.
+            on.before = message -> Verdict.refuse("no more");
+            assertTrue(assertThrows(KmipException.class, () -> on.guard.inventory(on.client))
+                .getMessage().contains("no more"));
+        }
+    }
+
+    /** Words and numbers this package does not know, and a key added. */
+    @Test
+    void aNewerLibraryIsRead() {
+        String half = "{\"unique_identifier\":\"a\",\"public_key\":null,\"state\":99,\"public_state\":null}";
+        Rotated rotated = Rotated.of((Map<?, ?>) Json.read("{\"created\":" + half + ",\"replaced\":" + half
+            + ",\"problems\":[{\"kind\":\"new\",\"message\":\"m\"}],\"x\":1}"));
+        assertEquals(99, rotated.state());
+        assertEquals(RotationProblem.Kind.OTHER, rotated.problems().get(0).kind());
+        InventoryKey key = Inventory.of((Map<?, ?>) Json.read("""
+            {"complete":false,"keys":[{"unique_identifier":"a","object_type":77,"names":[],"state":null,
+            "algorithm":2147483649,"length":null,"made_under":"new",
+            "policies":[{"name":"n","version":"v","serial":18446744073709551615}],
+            "recipe":null,"today":{"rules":"new"},"due":null,"error":"why"}]}""")).keys().get(0);
+        assertEquals(0x80000001, key.algorithm());
+        assertEquals(InventoryKey.MadeUnder.UNKNOWN, key.madeUnder());
+        assertSame(RulesToday.Answer.UNKNOWN, key.today().answer());
+        assertNull(key.due());
+        assertEquals("18446744073709551615", Long.toUnsignedString(key.policies().get(0).serial()));
+    }
+
+    @Test
+    void aRequestThisPackageDoesNotKnow() {
+        try (Arena arena = Arena.ofConfined()) {
+            byte[] items = Item.structure(Tag.ATTRIBUTES).encode(io.github.kmipkit.Encoding.TTLV);
+            MemorySegment step = arena.allocate(Native.STEP);
+            step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), 0x7f);
+            step.set(ValueLayout.ADDRESS, Native.offset(Native.STEP, "items"),
+                arena.allocateFrom(ValueLayout.JAVA_BYTE, items));
+            step.set(ValueLayout.JAVA_LONG, Native.offset(Native.STEP, "items_len"), items.length);
+            fails(AgilityException.INTERNAL, () -> Steps.request(step));
+        }
+    }
+}

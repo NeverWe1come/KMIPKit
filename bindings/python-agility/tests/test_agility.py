@@ -492,7 +492,8 @@ def test_what_a_newer_library_says_is_not_lost() -> None:
     from kmipkit import Refuse, Send
 
     from kmipkit_agility import _ffi
-    from kmipkit_agility.guard import _id_text, _is_key, _verdict, fits, known
+    from kmipkit_agility._owned import known
+    from kmipkit_agility.guard import _id_text, _is_key, _verdict, fits
 
     def no_message() -> bytes:
         raise AssertionError("no message to read")

@@ -12,6 +12,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Keys by name, their rotation and the inventory: `Guard.key`,
+  `Guard.rotate`, `Guard.rotate_if_due` and `Guard.inventory`, with their
+  answers (`Rotated`, `RotationProblem`, `RotationProblemKind`, `Inventory`,
+  `InventoryKey`, `MadeUnder`, `MarkedPolicy`, `Rules`, `RulesToday`) and the
+  statuses `NOT_FOUND`, `SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN` and
+  `EXPIRED` of `AgilityError`. The example `policy_rotate.py`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
   published: `Policy.check`, `Store.check_with`, `CentralServer.check` and
   `check_with_server`, with their answers (`KmsReport`, `RecipeCheck`,
