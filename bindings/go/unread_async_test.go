@@ -5,7 +5,7 @@ package kmipkit_test
 import (
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // An asynchronous pool keeps an answer that cannot be read as a client

@@ -50,7 +50,7 @@ binding, its language: Java 22 with Maven, Python 3.10 with
 
 ## Building and testing, per language
 
-From a clone (`git clone https://github.com/NeverWe1come/KMIPKit`), at
+From a clone (`git clone https://github.com/garaguv/KMIPKit`), at
 its root. Every binding's tests build the C library and the fake server
 (`kmipkit-test-server`) with cargo when they need them; nothing needs a
 real KMIP server ([testing](docs/testing.md)).

@@ -13,7 +13,7 @@ import (
 	"net"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // ipv6Said is whether the line that the IPv6 check is not tried was printed.

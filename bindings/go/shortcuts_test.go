@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 const (
@@ -637,14 +637,14 @@ func TestShortcutsOptionsAreTyped(t *testing.T) {
 		`kmipkit.NewRevokeRequest(id, nil, kmipkit.WithName("x"))`,
 		`kmipkit.NewDeleteAttributeRequest(id, "Name")`,
 	}
-	program := "package main\n\nimport kmipkit \"github.com/NeverWe1come/KMIPKit/bindings/go\"\n\nfunc main() {\n\tid := kmipkit.TextID(\"k\")\n"
+	program := "package main\n\nimport kmipkit \"github.com/garaguv/KMIPKit/bindings/go\"\n\nfunc main() {\n\tid := kmipkit.TextID(\"k\")\n"
 	for _, line := range wrong {
 		program += "\t_ = " + line + "\n"
 	}
 	program += "}\n"
 	files := map[string]string{
-		"go.mod": "module wrong\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\n" +
-			"replace github.com/NeverWe1come/KMIPKit/bindings/go => " + filepath.ToSlash(binding) + "\n",
+		"go.mod": "module wrong\n\ngo 1.24\n\nrequire github.com/garaguv/KMIPKit/bindings/go v0.0.0\n\n" +
+			"replace github.com/garaguv/KMIPKit/bindings/go => " + filepath.ToSlash(binding) + "\n",
 		"main.go": program,
 	}
 	for name, text := range files {

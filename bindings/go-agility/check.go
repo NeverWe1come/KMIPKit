@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // Capability is whether a KMS can make the key of a recipe.

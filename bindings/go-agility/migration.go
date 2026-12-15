@@ -9,7 +9,7 @@ import (
 	"errors"
 	"unsafe"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // MigratingSuffix is what is added to a name while Migrate makes the new

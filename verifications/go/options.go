@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // flag is one option: its name, the placeholder of its value (empty for a

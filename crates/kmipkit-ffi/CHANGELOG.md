@@ -563,8 +563,8 @@ server, Cosmian KMS 5.30.0.
   rpath, so the program is linked with `-Wl,-rpath,<archive>/lib`
   (docs/c/building.md).
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/c-v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.1.0

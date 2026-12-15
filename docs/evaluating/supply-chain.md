@@ -316,7 +316,7 @@ A release's files are checked as
 know what you run is to build it from the source you reviewed:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 git rev-parse HEAD
 ```

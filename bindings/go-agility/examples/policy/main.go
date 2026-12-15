@@ -13,9 +13,9 @@ import (
 	"fmt"
 	"os"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
-	"github.com/NeverWe1come/KMIPKit/bindings/go-agility/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
+	"github.com/garaguv/KMIPKit/bindings/go-agility/examples/internal/common"
 )
 
 // [example]

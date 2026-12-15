@@ -1,6 +1,6 @@
 # kmipkit-agility
 
-Crypto-agility for [KMIPKit](https://github.com/NeverWe1come/KMIPKit): a
+Crypto-agility for [KMIPKit](https://github.com/garaguv/KMIPKit): a
 policy kept outside the program says how each kind of key is made and what
 cryptography is refused, so that a program can change algorithms without
 changing its code.
@@ -70,18 +70,18 @@ and `Guard::inventory` says which keys are no longer as the policy says.
 The package is optional: without it, KMIPKit sends exactly what it sends
 today. It is a guard rail for the program, not a security boundary.
 
-- [Crypto-agility](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility.md):
+- [Crypto-agility](https://github.com/garaguv/KMIPKit/blob/main/docs/agility.md):
   what a policy says and how it is applied, in every language.
-- [The format of a policy](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/policy-format.md),
+- [The format of a policy](https://github.com/garaguv/KMIPKit/blob/main/docs/agility/policy-format.md),
   with an example of every kind of rule, and
-  [two sample policies](https://github.com/NeverWe1come/KMIPKit/tree/main/docs/agility/samples).
-- [The central server of policies](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/central-server.md):
+  [two sample policies](https://github.com/garaguv/KMIPKit/tree/main/docs/agility/samples).
+- [The central server of policies](https://github.com/garaguv/KMIPKit/blob/main/docs/agility/central-server.md):
   how to run it, and what it does.
-- [Crypto-agility in Rust](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/agility.md):
+- [Crypto-agility in Rust](https://github.com/garaguv/KMIPKit/blob/main/docs/rust/agility.md):
   the API, and the examples `policy`, `policy_rollout`, `policy_async`,
   `policy_store`, `policy_from_kmip`, `policy_signed`, `policy_central`,
   `policy_check`, `policy_rotate` and `policy_migrate`.
-- [Decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
+- [Decision 0036](https://github.com/garaguv/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md):
   why it is a package of its own, and what comes next.
 
 Licensed under Apache-2.0.

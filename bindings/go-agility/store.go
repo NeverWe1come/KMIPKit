@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // Connection is how a store reaches a KMS or a central server: always

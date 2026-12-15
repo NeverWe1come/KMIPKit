@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // RotationProblemKind is what a RotationProblem is.

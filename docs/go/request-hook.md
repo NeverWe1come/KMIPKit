@@ -153,8 +153,8 @@ import (
 	"os"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // group is the group the rule puts new keys in.

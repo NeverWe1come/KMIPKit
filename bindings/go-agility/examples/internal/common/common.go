@@ -16,7 +16,7 @@ import (
 	"os"
 	"strconv"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // Required is a variable that must be set; the program ends if it is not.

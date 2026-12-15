@@ -29,8 +29,8 @@ import (
 	"errors"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	"github.com/garaguv/KMIPKit/bindings/go/examples/internal/common"
 )
 
 func example(ctx context.Context, client *kmipkit.Client) error {

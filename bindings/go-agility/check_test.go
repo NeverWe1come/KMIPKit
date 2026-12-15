@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
 )
 
 const asked = `format: 1

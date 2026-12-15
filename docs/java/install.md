@@ -146,7 +146,7 @@ that **file**:
 | Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so \
@@ -181,7 +181,7 @@ For a platform no C release has an archive for, a library that links to
 the system's OpenSSL everywhere, or a commit that is not released:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so
 mvn -q -f bindings/java/pom.xml install -DskipTests

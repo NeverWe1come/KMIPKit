@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // silentServer is a TLS server with the certificate of the test server that

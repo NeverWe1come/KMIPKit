@@ -55,7 +55,7 @@ fits: with Rust, OpenSSL's headers and a C compiler installed
 ([what that is on each system](python/install.md#requirements)),
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release       # target/release/libkmipkit_c.so (.dylib on macOS, kmipkit_c.dll on Windows)
 python -m pip install ./bindings/python    # into the virtual environment of your project
@@ -84,7 +84,7 @@ The package alone can also be installed from the repository at a commit,
 without a clone, with pip or uv:
 
 ```bash
-python -m pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"
+python -m pip install "kmipkit @ git+https://github.com/garaguv/KMIPKit#subdirectory=bindings/python"
 ```
 
 That brings only the Python package: `import kmipkit` works, and the first

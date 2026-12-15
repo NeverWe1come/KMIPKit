@@ -91,7 +91,7 @@ a C compiler`.
 On Linux x86-64, with the archive of the C release:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
 export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the program finds the library there

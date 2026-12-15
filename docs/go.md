@@ -1,6 +1,6 @@
 # KMIPKit for Go
 
-`github.com/NeverWe1come/KMIPKit/bindings/go` (package `kmipkit`) is
+`github.com/garaguv/KMIPKit/bindings/go` (package `kmipkit`) is
 a client library for [KMIP](kmip.md), the OASIS protocol that key
 management servers (KMS, HSM front ends) speak. A program uses it to have a
 server create, store, hand out and use keys, certificates and secrets,
@@ -55,7 +55,7 @@ library (`c-v0.4.0`). On Linux x86-64, with Go, a C compiler, pkg-config
 and OpenSSL 3 installed:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
 export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the program finds the library there
@@ -111,7 +111,7 @@ import (
 	"strconv"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 func main() {
@@ -444,9 +444,9 @@ learns of it from there). `go doc` shows the same from the module, for
 any version, a commit not released included:
 
 ```bash
-go doc github.com/NeverWe1come/KMIPKit/bindings/go
-go doc github.com/NeverWe1come/KMIPKit/bindings/go.CreateRequest
-go doc -all github.com/NeverWe1come/KMIPKit/bindings/go | less
+go doc github.com/garaguv/KMIPKit/bindings/go
+go doc github.com/garaguv/KMIPKit/bindings/go.CreateRequest
+go doc -all github.com/garaguv/KMIPKit/bindings/go | less
 ```
 
 ## Switching to another library

@@ -32,7 +32,7 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // testServer is the running fake server.

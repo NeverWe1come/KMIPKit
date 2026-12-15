@@ -1,7 +1,7 @@
 //! Crypto-agility for KMIPKit: a policy, kept outside the program, says
 //! which cryptography is refused and how each kind of key is made, so that
 //! a program can change algorithms without changing its code
-//! ([decision 0036](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md)).
+//! ([decision 0036](https://github.com/garaguv/KMIPKit/blob/main/docs/decisions/0036-crypto-agility-a-package-of-its-own.md)).
 //!
 //! A [`Policy`] is a YAML file of KMIPKit's own format
 //! (`docs/agility/policy-format.md`) with two sections:

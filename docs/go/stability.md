@@ -17,14 +17,14 @@ is what they mean for a Go program.
 | The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
 A program that uses a release has its version in `go.mod`
-(`github.com/NeverWe1come/KMIPKit/bindings/go v0.4.0`), and runs with a
+(`github.com/garaguv/KMIPKit/bindings/go v0.4.0`), and runs with a
 `kmipkit_c` of its ABI: the C release its notes name (`c-v0.4.0` for
 0.4.0), or a newer one of that ABI. A program that uses a commit that is
 not released has a pseudo-version in `go.mod` instead, and needs the
 native library built from that same commit:
 
 ```bash
-go list -m github.com/NeverWe1come/KMIPKit/bindings/go   # the version, or the commit, of the package
+go list -m github.com/garaguv/KMIPKit/bindings/go   # the version, or the commit, of the package
 git -C KMIPKit rev-parse HEAD                              # the commit the library was built from
 ```
 
@@ -123,7 +123,7 @@ changelog of each release says what it changed or removed, under
 1. Read the changelog's sections between the two versions; to follow
    commits that are not released, `git log <old>..<new> -- bindings/go
    crates/kmipkit-ffi crates/kmipkit` in a clone.
-2. `go get github.com/NeverWe1come/KMIPKit/bindings/go@vX.Y.Z` (or
+2. `go get github.com/garaguv/KMIPKit/bindings/go@vX.Y.Z` (or
    `@<commit>`), and take the native library of the same release (the C
    release its notes name) or build it from the same commit. The compiler
    finds what was renamed. What it cannot find is a change of behaviour:

@@ -17,7 +17,7 @@
 
   <name>KMIPKit agility</name>
   <description>Crypto-agility for KMIPKit in Java: policies applied to every request, keys made by recipe, policies kept up to date from a folder, a KMS or a central server.</description>
-  <url>https://github.com/NeverWe1come/KMIPKit</url>
+  <url>https://github.com/garaguv/KMIPKit</url>
   <inceptionYear>2026</inceptionYear>
 
   <licenses>

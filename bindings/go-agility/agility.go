@@ -3,7 +3,7 @@
 // recipes say (docs/agility.md; the guide: docs/go/agility.md).
 //
 // It is a module of its own, next to the core's
-// (github.com/NeverWe1come/KMIPKit/bindings/go), on the C library
+// (github.com/garaguv/KMIPKit/bindings/go), on the C library
 // kmipkit_agility_c, as the core runs on kmipkit_c: the two libraries pass
 // each other only messages, in TTLV, and what the policies say of them. Everything here may be used from any goroutine, but a value's Close
 // must not run while another call on the same value does: a Guard, a Store,

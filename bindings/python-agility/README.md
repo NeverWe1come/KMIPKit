@@ -1,17 +1,17 @@
 # kmipkit-agility for Python
 
-[Crypto-agility](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility.md)
+[Crypto-agility](https://github.com/garaguv/KMIPKit/blob/main/docs/agility.md)
 in Python: policies kept outside the program, applied to every request a
 client sends, keys made as their recipes say, rotated, migrated and listed,
 and policies kept up to date from a folder, a KMS or a
-[central server](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/central-server.md).
+[central server](https://github.com/garaguv/KMIPKit/blob/main/docs/agility/central-server.md).
 The distribution `kmipkit-agility`, the module `kmipkit_agility`.
 
 It is a package of its own, next to the core's
-([`kmipkit`](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python/README.md)),
+([`kmipkit`](https://github.com/garaguv/KMIPKit/blob/main/bindings/python/README.md)),
 which a program that does not use crypto-agility does not need. It runs on
 the C library of crypto-agility, `kmipkit_agility_c`
-([`crates/kmipkit-agility-ffi`](https://github.com/NeverWe1come/KMIPKit/blob/main/crates/kmipkit-agility-ffi/README.md)),
+([`crates/kmipkit-agility-ffi`](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility-ffi/README.md)),
 through `ctypes`, as `kmipkit` runs on `kmipkit_c`; the environment
 variable `KMIPKIT_AGILITY_LIBRARY` names its file.
 
@@ -23,8 +23,8 @@ export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
 ```
 
 The guide:
-[Crypto-agility in Python](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python/agility.md).
-The examples, in [`examples/`](https://github.com/NeverWe1come/KMIPKit/tree/main/bindings/python-agility/examples):
+[Crypto-agility in Python](https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md).
+The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/python-agility/examples):
 `policy.py` (a policy, keys by recipe), `store.py` (a store of a folder,
 changed while the program runs), `central.py` (a central server, and a
 program that listens to it), `policy_check.py` (whether the KMSs can make
@@ -33,6 +33,6 @@ and the inventory) and `policy_migrate.py` (a key of another length, its
 data encrypted again, and two signatures). The tests run the package and the examples
 against the fake server of the core's tests, and check that the guide
 shows what the package has. Changes:
-[CHANGELOG.md](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).
+[CHANGELOG.md](https://github.com/garaguv/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).
 
 Not released yet: it comes from the repository.

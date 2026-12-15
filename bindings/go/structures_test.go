@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // recordingTransport keeps the message it is given and answers nothing:

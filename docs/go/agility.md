@@ -1,6 +1,6 @@
 # Crypto-agility in Go
 
-The module `github.com/NeverWe1come/KMIPKit/bindings/go-agility` (package
+The module `github.com/garaguv/KMIPKit/bindings/go-agility` (package
 `agility`) brings [crypto-agility](../agility.md) to Go: policies kept
 outside the program, applied to every request of a client, keys made by
 recipe, and policies kept up to date from a folder, a KMS or a
@@ -35,13 +35,13 @@ for the core. A module of the program takes both modules from a clone:
 
 ```text
 require (
-	github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0
-	github.com/NeverWe1come/KMIPKit/bindings/go-agility v0.0.0
+	github.com/garaguv/KMIPKit/bindings/go v0.0.0
+	github.com/garaguv/KMIPKit/bindings/go-agility v0.0.0
 )
 
-replace github.com/NeverWe1come/KMIPKit/bindings/go => ../KMIPKit/bindings/go
+replace github.com/garaguv/KMIPKit/bindings/go => ../KMIPKit/bindings/go
 
-replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go-agility
+replace github.com/garaguv/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go-agility
 ```
 
 ## The pieces

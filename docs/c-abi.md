@@ -36,7 +36,7 @@ Using it from Rust, Java, Python or Go: [rust.md](rust.md),
 ## Installation
 
 The GitHub release of the C library,
-[`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0),
+[`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 has a prebuilt archive per platform: `kmipkit_c-0.4.0-<platform>.tar.gz`
 for `linux-x86_64`, `linux-aarch64`, `macos-arm64` and `macos-x86_64`,
 and `kmipkit_c-0.4.0-windows-x86_64.zip`. Each holds the three headers,
@@ -46,8 +46,8 @@ on](releases.md#what-a-release-contains)). No Rust is needed. On Linux
 x86-64:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 KMIPKIT=$PWD/kmipkit_c-0.4.0-linux-x86_64
@@ -76,7 +76,7 @@ released yet, or a library that links the system's OpenSSL on macOS): on
 Linux and macOS, with Rust, OpenSSL's headers and a C compiler installed,
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```

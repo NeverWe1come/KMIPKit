@@ -24,10 +24,10 @@ classifiers = [
 dependencies = ["kmipkit>=0.4.0"]
 
 [project.urls]
-Repository = "https://github.com/NeverWe1come/KMIPKit"
-Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python/agility.md"
-Changelog = "https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md"
-Issues = "https://github.com/NeverWe1come/KMIPKit/issues"
+Repository = "https://github.com/garaguv/KMIPKit"
+Documentation = "https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md"
+Changelog = "https://github.com/garaguv/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md"
+Issues = "https://github.com/garaguv/KMIPKit/issues"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]

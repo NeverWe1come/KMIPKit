@@ -15,8 +15,8 @@ import (
 	"os"
 	"time"
 
-	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
-	"github.com/NeverWe1come/KMIPKit/bindings/go-agility/examples/internal/common"
+	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
+	"github.com/garaguv/KMIPKit/bindings/go-agility/examples/internal/common"
 )
 
 // next is the policy its author thinks of publishing.

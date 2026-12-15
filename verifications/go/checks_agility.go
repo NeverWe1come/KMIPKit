@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // agilityPlaintext is the plaintext the checks encrypt.

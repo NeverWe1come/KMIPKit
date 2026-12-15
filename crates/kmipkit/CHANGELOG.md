@@ -300,7 +300,7 @@ published on crates.io (`cargo add kmipkit`) and needs Rust 1.94 or later
 and OpenSSL. It is tested against the test cases OASIS publishes with KMIP
 and against one real server, Cosmian KMS 5.30.0. While the version is 0.x,
 a MINOR release may change the interface
-([what is stable](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md)).
+([what is stable](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md)).
 
 ### Added
 
@@ -359,7 +359,7 @@ a MINOR release may change the interface
   standard operations, not an operation of KMIP.
 - `docs/shortcuts.md`: every shortcut of the client, what each fills, and
   how it is written in C, Java, Python and Go
-  ([docs/shortcuts.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/shortcuts.md),
+  ([docs/shortcuts.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/shortcuts.md),
   decision 0028).
 - `IdentifierCheck` and `.identifier_check(..)` on the builder, a call, a
   batch, `CallOptions` and `Settings`; `Error::IdentifierMismatch
@@ -413,7 +413,7 @@ a MINOR release may change the interface
   `Naming` are built from `default()` and changed field by field;
   `codec::Error` is built with `codec::Error::new(path, message)`.
   Which types are left exhaustive and why is in
-  [docs/rust/stability.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md).
+  [docs/rust/stability.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/rust/stability.md).
 
 **Settings and server profiles**
 
@@ -620,13 +620,13 @@ a MINOR release may change the interface
   *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*:
   objects in memory with their attributes and state, and a XOR with the key
   for a cipher
-  ([docs/testing.md](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/testing.md#the-fake-server)).
+  ([docs/testing.md](https://github.com/garaguv/KMIPKit/blob/rust-v0.1.0/docs/testing.md#the-fake-server)).
   *Get Attributes* and *Delete Attribute* find an attribute by a tag, or a
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.4.0...HEAD
-[0.4.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.4.0
-[0.3.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.3.0
-[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.2.0
-[0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.1.0
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v0.4.0...HEAD
+[0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.4.0
+[0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.3.0
+[0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.2.0
+[0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.1.0

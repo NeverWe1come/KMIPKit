@@ -56,7 +56,7 @@ does; the hint is often the answer
 ## pkg-config does not find the library
 
 ```text
-# github.com/NeverWe1come/KMIPKit/bindings/go
+# github.com/garaguv/KMIPKit/bindings/go
 # [pkg-config --cflags  -- kmipkit]
 Package kmipkit was not found in the pkg-config search path.
 Perhaps you should add the directory containing `kmipkit.pc'
@@ -72,7 +72,7 @@ of a clone after `make` there
 ([how the library is found](install.md#how-the-native-library-is-found)).
 
 ```text
-github.com/NeverWe1come/KMIPKit/bindings/go: exec: "pkg-config": executable file not found in $PATH
+github.com/garaguv/KMIPKit/bindings/go: exec: "pkg-config": executable file not found in $PATH
 ```
 
 pkg-config itself is not installed (`apt install pkg-config`, `brew
@@ -82,7 +82,7 @@ tag `kmipkit_manual` ([on Windows](install.md#on-windows)).
 ## The build tag kmipkit_manual without its flags
 
 ```text
-# github.com/NeverWe1come/KMIPKit/bindings/go
+# github.com/garaguv/KMIPKit/bindings/go
 bindings/go/options.go:4:10: fatal error: kmipkit.h: No such file or directory
     4 | #include "kmipkit.h"
       |          ^~~~~~~~~~~
@@ -100,7 +100,7 @@ an IDE and a test included.
 ## kmipkit needs cgo: cgo is off
 
 ```text
-# github.com/NeverWe1come/KMIPKit/bindings/go
+# github.com/garaguv/KMIPKit/bindings/go
 /home/you/KMIPKit/bindings/go/nocgo.go:10:13: cannot use "kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler" (untyped string constant) as int value in variable declaration
 ```
 

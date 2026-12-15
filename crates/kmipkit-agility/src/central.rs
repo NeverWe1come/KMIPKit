@@ -790,7 +790,7 @@ impl CentralBuilder {
 
     /// The file of the assignments: which policies each program is given,
     /// by the Common Name of its certificate
-    /// ([its format](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/agility/clients-format.md)).
+    /// ([its format](https://github.com/garaguv/KMIPKit/blob/main/docs/agility/clients-format.md)).
     /// [`CLIENTS_FILE`] in the folder by default. Required: without a
     /// valid one the server does not start; one that becomes invalid is
     /// logged, and the last valid one stays in force.

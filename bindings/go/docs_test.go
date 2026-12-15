@@ -56,7 +56,7 @@ import (
 	"time"
 	"unicode"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // repository is the root of the repository, from bindings/go.
@@ -211,7 +211,7 @@ import (
 	"syscall"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 var (
@@ -258,8 +258,8 @@ func TestDocumentationCompiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\n"+
-		"replace github.com/NeverWe1come/KMIPKit/bindings/go => "+filepath.ToSlash(binding)+"\n")
+	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/garaguv/KMIPKit/bindings/go v0.0.0\n\n"+
+		"replace github.com/garaguv/KMIPKit/bindings/go => "+filepath.ToSlash(binding)+"\n")
 	blocks := 0
 	for n, page := range docPages(t) {
 		var source strings.Builder

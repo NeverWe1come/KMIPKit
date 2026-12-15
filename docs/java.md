@@ -56,12 +56,12 @@ Gradle: `implementation("io.github.kmipkit:kmipkit:0.4.0")`, with
 
 The jar has no native code. The library is one file of the archive
 `kmipkit_c-0.4.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
-release [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0),
+release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
 `windows-x86_64`; the JVM is given that file and allowed native access:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so \
@@ -75,7 +75,7 @@ ones carry OpenSSL inside.
 with Rust, a JDK (22 or later) and Maven (3.9 or later) installed,
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.4.0.jar, and into ~/.m2

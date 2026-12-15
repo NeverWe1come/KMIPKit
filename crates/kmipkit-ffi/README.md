@@ -50,7 +50,7 @@ maintainer.
 ## Installing
 
 The GitHub release
-[`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0)
+[`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)
 has a prebuilt archive for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `macos-x86_64` (`kmipkit_c-0.4.0-<platform>.tar.gz`) and `windows-x86_64`
 (`kmipkit_c-0.4.0-windows-x86_64.zip`): the headers, the shared and the
@@ -71,7 +71,7 @@ From source, it needs Rust 1.94 or later, OpenSSL 3.0 or later with its
 headers, and a C compiler. On Linux and macOS:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig

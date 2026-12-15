@@ -5,7 +5,7 @@ program, applied to every request a client sends, keys made as their
 recipes say, rotated, migrated and listed, and policies kept up to date from
 a folder, a KMS or a
 [central server](../../docs/agility/central-server.md). The module
-`github.com/NeverWe1come/KMIPKit/bindings/go-agility`, package `agility`.
+`github.com/garaguv/KMIPKit/bindings/go-agility`, package `agility`.
 
 It is a module of its own, next to the core's
 ([`bindings/go`](../go/README.md)), which a program that does not use

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
-	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
 )
 
 const changing = `format: 1

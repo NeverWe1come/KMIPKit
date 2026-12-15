@@ -101,14 +101,14 @@ func TestTheGuideCompiles(t *testing.T) {
 	check(t, err)
 	core := filepath.Join(binding, "..", "go")
 	module := "module guide\n\ngo 1.24\n\n" +
-		"require (\n\tgithub.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\tgithub.com/NeverWe1come/KMIPKit/bindings/go-agility v0.0.0\n)\n\n" +
-		"replace github.com/NeverWe1come/KMIPKit/bindings/go => " + filepath.ToSlash(core) + "\n\n" +
-		"replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => " + filepath.ToSlash(binding) + "\n"
+		"require (\n\tgithub.com/garaguv/KMIPKit/bindings/go v0.0.0\n\tgithub.com/garaguv/KMIPKit/bindings/go-agility v0.0.0\n)\n\n" +
+		"replace github.com/garaguv/KMIPKit/bindings/go => " + filepath.ToSlash(core) + "\n\n" +
+		"replace github.com/garaguv/KMIPKit/bindings/go-agility => " + filepath.ToSlash(binding) + "\n"
 	check(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(module), 0o600))
 	var source strings.Builder
 	source.WriteString("package guide\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"os\"\n\n" +
-		"\tkmipkit \"github.com/NeverWe1come/KMIPKit/bindings/go\"\n" +
-		"\tagility \"github.com/NeverWe1come/KMIPKit/bindings/go-agility\"\n)\n\n" +
+		"\tkmipkit \"github.com/garaguv/KMIPKit/bindings/go\"\n" +
+		"\tagility \"github.com/garaguv/KMIPKit/bindings/go-agility\"\n)\n\n" +
 		"var (\n\t_ context.Context\n\t_ = fmt.Sprint\n\t_ = os.Exit\n\t_ kmipkit.Version\n\t_ agility.Mode\n)\n")
 	count := 0
 	for _, page := range pages {

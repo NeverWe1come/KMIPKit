@@ -35,7 +35,7 @@ C++11 and C++17 with the same warnings ([C++](#from-c)).
 ## The files
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build --release -p kmipkit-ffi
 ```
@@ -128,7 +128,7 @@ The archive of a release is that tree, with `LICENSE`, the
 `CHANGELOG.md` and a `README.txt` beside it
 ([what it holds](../releases.md#what-a-release-contains)). They are the
 files of the GitHub release of the C library,
-`https://github.com/NeverWe1come/KMIPKit/releases/tag/c-vX.Y.Z`, one per
+`https://github.com/garaguv/KMIPKit/releases/tag/c-vX.Y.Z`, one per
 platform:
 
 | Platform | Archive | OpenSSL |
@@ -143,8 +143,8 @@ differs, in [OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-pr
 Unpack it anywhere and point pkg-config at it:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS      # on macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz       # into kmipkit_c-0.4.0-linux-x86_64/
 KMIPKIT=$PWD/kmipkit_c-0.4.0-linux-x86_64
@@ -152,7 +152,7 @@ export PKG_CONFIG_PATH=$KMIPKIT/lib/pkgconfig
 cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o program
 ```
 
-`gh release download c-v0.4.0 --repo NeverWe1come/KMIPKit --pattern
+`gh release download c-v0.4.0 --repo garaguv/KMIPKit --pattern
 'kmipkit_c-0.4.0-linux-x86_64.tar.gz' --pattern SHA256SUMS` fetches the
 same two files; `gh attestation verify` says which workflow run built the
 archive ([checking a download](../releases.md#checking-a-download)).
