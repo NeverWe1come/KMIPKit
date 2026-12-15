@@ -74,6 +74,18 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/java-agility/src/main/"),
     },
     Package {
+        changelog: "bindings/csharp-agility/CHANGELOG.md",
+        ships: |path| path.starts_with("bindings/csharp-agility/src/"),
+    },
+    Package {
+        changelog: "bindings/cpp-agility/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("bindings/cpp-agility/include/")
+                || path.starts_with("bindings/cpp-agility/src/")
+                || path == "bindings/cpp-agility/CMakeLists.txt"
+        },
+    },
+    Package {
         changelog: "bindings/python-agility/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/python-agility/src/"),
     },
@@ -179,6 +191,7 @@ mod tests {
             "bindings/java/src/test/java/A.java",
             "bindings/csharp/tests/KmipKit.Tests/ClientTest.cs",
             "bindings/csharp/examples/Quickstart.cs",
+            "bindings/csharp-agility/examples/Common.cs",
             "bindings/python/tests/test_a.py",
             "bindings/cpp/tests/test_client.cpp",
             "bindings/cpp/examples/quickstart.cpp",

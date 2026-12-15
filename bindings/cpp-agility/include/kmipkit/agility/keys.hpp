@@ -1,0 +1,240 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include <kmipkit/generated/constants.hpp>
+#include <kmipkit/generated/operations.hpp>
+#include <kmipkit/item.hpp>
+
+namespace kmipkit::agility {
+
+/// The request that makes a key by recipe (`Guard::key_request`), with the mark of the policies:
+/// to send another way than `Guard::create_key`, in a batch or through a pool.
+using KeyRequest = std::variant<CreateRequest, CreateKeyPairRequest>;
+
+/// The key `Guard::create_key`, `Guard::rotate` or `Guard::migrate` made.
+struct Created {
+    /// The *Unique Identifier* of the object made; of a pair, of the private key.
+    std::string unique_identifier{};
+    /// Of a pair, the public key's.
+    std::optional<std::string> public_key{};
+
+    bool operator==(const Created&) const = default;
+};
+
+/// Something that is not as it should be after a `Guard::rotate` or a `Guard::migrate`, although
+/// the new key was made.
+struct RotationProblem {
+    enum class Kind {
+        /// A new key does not have the name: another program rotated the key first, or the server
+        /// does not move names. A migration that stopped before its end always has it: call it
+        /// again.
+        NameNotMoved,
+        /// A new key is not *Active*, and does not wait for an *Offset*.
+        NotActive,
+        /// A date of a new key ends its use, or will before its next rotation.
+        Dates,
+        /// With an *Offset*, a replaced key was not left *Active*: no key protects data until it
+        /// passes.
+        ReplacedNotActive,
+        /// A new key does not have the mark of the policies in force.
+        NotMarked,
+        /// Something could not be read, so it is not known to be right.
+        Unread,
+        /// Of a migration: the server made a key that is not what the recipe says. The name was
+        /// not moved to it.
+        NotAsRecipe,
+        /// Of a migration: the links between the two keys could not be written, or one has
+        /// another: another program replaces the key too. The name was not moved.
+        NotLinked,
+        /// Of a migration: the replaced key has other names, which lead to it.
+        OtherNames,
+        /// A kind of a newer library that this package does not know.
+        Other,
+    };
+
+    /// What it is, for a program to decide by.
+    Kind kind{Kind::Other};
+    /// The same in words, with the identifier of the key; text of a server: escape its control
+    /// characters before a terminal sees it.
+    std::string message{};
+
+    bool operator==(const RotationProblem&) const = default;
+};
+
+/// Its name: `"NAME_NOT_MOVED"`.
+[[nodiscard]] std::string_view to_string(RotationProblem::Kind kind) noexcept;
+
+/// What `Guard::rotate` or `Guard::migrate` did. A state is read afterwards; none if it could not
+/// be read, and those of the public keys if it is not a pair.
+struct Rotated {
+    /// The new key, which has the name now.
+    Created created{};
+    std::optional<spec::State> state{};
+    std::optional<spec::State> public_state{};
+    /// The key it replaces, which the server keeps: what decrypts the data encrypted before.
+    Created replaced{};
+    std::optional<spec::State> replaced_state{};
+    std::optional<spec::State> replaced_public_state{};
+    /// What is not as it should be; empty if nothing is.
+    std::vector<RotationProblem> problems{};
+
+    bool operator==(const Rotated&) const = default;
+};
+
+/// A policy that the mark of a key names.
+struct MarkedPolicy {
+    std::string name{};
+    /// Its version, 16 digits of its text's SHA-256.
+    std::string version{};
+    std::uint64_t serial{0};
+
+    bool operator==(const MarkedPolicy&) const = default;
+};
+
+/// Whether the rules in force would allow a key to be made today.
+struct RulesToday {
+    enum class Answer {
+        /// It could be made today.
+        Allowed,
+        /// A rule refuses it.
+        Refused,
+        /// Something is not known; or an answer of a newer library that this package does not know.
+        Unknown,
+    };
+
+    Answer answer{Answer::Unknown};
+    /// With `Answer::Refused`, the policy.
+    std::optional<std::string> policy{};
+    /// With `Answer::Refused`, its rule.
+    std::optional<std::string> rule{};
+    /// Why it is refused, or what is not known; none if it is allowed.
+    std::optional<std::string> why{};
+
+    bool operator==(const RulesToday&) const = default;
+};
+
+/// A key of an `Inventory`. Its texts come from the server: escape their control characters
+/// before a terminal sees them.
+struct InventoryKey {
+    /// Which policies a key was made under, as its mark says.
+    enum class MadeUnder {
+        /// Those in force.
+        InForce,
+        /// Another version, or another set of policies.
+        Other,
+        /// It has no mark.
+        Unmarked,
+        /// Its mark cannot be read; or an answer of a newer library that this package does not
+        /// know.
+        Unknown,
+    };
+
+    std::string unique_identifier{};
+    spec::ObjectType object_type{};
+    std::vector<std::string> names{};
+    /// None if the server does not say it, as the two that follow.
+    std::optional<spec::State> state{};
+    std::optional<spec::CryptographicAlgorithm> algorithm{};
+    /// Its *Cryptographic Length*.
+    std::optional<std::int32_t> length{};
+    MadeUnder made_under{MadeUnder::Unknown};
+    /// The policies its mark names.
+    std::vector<MarkedPolicy> policies{};
+    /// The recipe its mark names.
+    std::optional<std::string> recipe{};
+    RulesToday today{};
+    /// Whether it is older than its recipe's `rotate_every`; none if it is not known.
+    std::optional<bool> due{};
+    /// Why the key could not be read.
+    std::optional<std::string> error{};
+
+    bool operator==(const InventoryKey&) const = default;
+};
+
+/// Its name: `"IN_FORCE"`.
+[[nodiscard]] std::string_view to_string(InventoryKey::MadeUnder made_under) noexcept;
+
+/// The keys a client sees (`Guard::inventory`).
+struct Inventory {
+    std::vector<InventoryKey> keys{};
+    /// False if the server did not give every key it says it has.
+    bool complete{false};
+
+    bool operator==(const Inventory&) const = default;
+};
+
+/// Data a key encrypted, and all that *Decrypt* needs: what a program keeps, whole.
+struct Encrypted {
+    /// The identifier of the key, and not its name, which will lead to another.
+    std::string unique_identifier{};
+    /// The ciphertext.
+    std::vector<std::uint8_t> data{};
+    std::optional<std::vector<std::uint8_t>> iv_counter_nonce{};
+    std::optional<std::vector<std::uint8_t>> authenticated_encryption_tag{};
+    /// What was authenticated with it.
+    std::optional<std::vector<std::uint8_t>> authenticated_encryption_additional_data{};
+    /// The *Cryptographic Parameters* it was encrypted with; none for the key's own.
+    std::optional<Item> cryptographic_parameters{};
+
+    /// What *Encrypt* answered, with what an answer does not have: the *Authenticated Encryption
+    /// Additional Data* and the *Cryptographic Parameters* of the request. The answer has to name
+    /// the key and have data.
+    [[nodiscard]] static Encrypted of(
+        const EncryptResponse& answer,
+        std::optional<std::vector<std::uint8_t>> additional_data = std::nullopt,
+        std::optional<Item> cryptographic_parameters = std::nullopt);
+
+    bool operator==(const Encrypted&) const = default;
+};
+
+/// The options of `Guard::reencrypt`.
+struct ReencryptOptions {
+    /// Whether the plaintext may come to this program and go back, if the server cannot do
+    /// without it.
+    bool through_the_client{false};
+    /// Those of the new data; none for the key's own. For a mode with an IV, with *Random IV*.
+    std::optional<Item> cryptographic_parameters{};
+};
+
+/// One of the two keys of a `Guard::sign_dual`: the one in use named `name`.
+struct SignWith {
+    /// A recipe that makes a pair.
+    std::string recipe{};
+    std::string name{};
+    /// Those to sign with; none for the key's own.
+    std::optional<Item> cryptographic_parameters{};
+};
+
+/// A signature, and what verifies it.
+struct KeySignature {
+    /// The identifier of the public key of the one that signed.
+    std::string public_key{};
+    std::vector<std::uint8_t> signature{};
+    /// Those it was made with; none for the key's own. If they come with the data, trust them as
+    /// little as `public_key`: somebody else may choose a weak hash.
+    std::optional<Item> cryptographic_parameters{};
+
+    bool operator==(const KeySignature&) const = default;
+};
+
+/// The options of `Guard::verify_dual`. What each accepts is less than two good signatures of two
+/// sound keys.
+struct VerifyOptions {
+    /// For a verifier that does not know one of the algorithms; who can forge either can forge the
+    /// whole.
+    bool one_is_enough{false};
+    /// A signature counts although the policies refuse its key or its parameters today, or none is
+    /// in force.
+    bool accept_denied{false};
+    /// Also if the server does not say the private key, as of a public key imported alone; then
+    /// nobody says that it is *Compromised*.
+    bool without_private_key{false};
+};
+
+} // namespace kmipkit::agility

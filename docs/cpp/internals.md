@@ -47,6 +47,9 @@ grows.
   multi-version interoperability battery (`kmipkit-verify-cpp`), compared row-for-row
   against Rust, C, Java, C#, Python and Go via `cargo xtask verify`. It shares with the C
   one everything that makes no request, the catalogue of the report among it.
+- **The package of crypto-agility** ([`bindings/cpp-agility`](../../bindings/cpp-agility/README.md))
+  has suites of its own, against the same server; one runs its examples, and one compiles the
+  C++ of [its guide](agility.md).
 - **Repository checks** (`cargo xtask check`): verifies ASCII-only literals in
-  `bindings/cpp/include` and `bindings/cpp/src`, version agreement between `CMakeLists.txt`
+  `bindings/cpp/include` and `bindings/cpp/src` (and in those of `bindings/cpp-agility`), version agreement between `CMakeLists.txt`
   and `version.hpp`, and license parity.

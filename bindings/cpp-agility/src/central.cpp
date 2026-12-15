@@ -1,0 +1,169 @@
+#include "kmipkit/agility/central.hpp"
+
+#include <utility>
+
+#include "detail/access.hpp"
+#include "detail/call.hpp"
+#include "detail/read.hpp"
+#include "detail/state.hpp"
+
+namespace kmipkit::agility {
+
+using detail::Access;
+using detail::c_text;
+using detail::call_c;
+
+namespace detail {
+
+struct CentralState {
+    explicit CentralState(kmip_agility_central* central)
+        : handle(
+              std::shared_ptr<kmip_agility_central>(central, kmip_agility_central_free),
+              "central server") {}
+
+    Handle<kmip_agility_central> handle;
+};
+
+namespace {
+
+std::shared_ptr<kmip_agility_central> pointer(const std::shared_ptr<CentralState>& state) {
+    if (state == nullptr) {
+        fail(Status::InvalidArgument, "the central server was moved from");
+    }
+    return state->handle.get();
+}
+
+/// `command`, which is `kmip_agility_deprecate` or `kmip_agility_restore`.
+std::string mark(
+    decltype(&kmip_agility_deprecate) command, std::string_view folder, std::string_view name,
+    const std::optional<SigningKey>& signing) {
+    const std::string in = c_text(folder);
+    const std::string policy = c_text(name);
+    char* written = nullptr;
+    call_c([&](auto error) {
+        return command(
+            in.c_str(), policy.c_str(), signing ? Access::get(*signing) : nullptr, &written,
+            error);
+    });
+    return owned_text(written);
+}
+
+} // namespace
+
+} // namespace detail
+
+CentralServer CentralServer::start(const CentralOptions& options) {
+    const std::string folder = c_text(options.folder);
+    const std::string certificate = c_text(options.certificate_file);
+    const std::string key = c_text(options.key_file);
+    const std::string ca = c_text(options.ca_file);
+    const auto address = c_text(options.address);
+    const auto clients = c_text(options.clients_file);
+    const auto state = c_text(options.state_folder);
+    const auto keys = detail::c_keys(options.signed_by);
+    kmip_agility_central_options given = KMIP_AGILITY_CENTRAL_OPTIONS_INIT;
+    given.folder = folder.c_str();
+    given.certificate_file = certificate.c_str();
+    given.key_file = key.c_str();
+    given.ca_file = ca.c_str();
+    given.address = detail::c_str(address);
+    given.every_ms = detail::c_millis(options.every, "every");
+    given.ping_ms = detail::c_millis(options.ping_every, "ping every");
+    given.signed_by = keys.data();
+    given.signed_by_count = keys.size();
+    given.clients_file = detail::c_str(clients);
+    given.state_folder = detail::c_str(state);
+    given.handshakes = options.handshakes;
+    given.handshakes_per_address = options.handshakes_per_address;
+    given.handshake_timeout_ms =
+        detail::c_millis(options.handshake_timeout, "the handshake timeout");
+    given.max_connections = options.max_connections;
+    kmip_agility_central* central = nullptr;
+    call_c([&](auto error) { return kmip_agility_central_start(&given, &central, error); });
+    return CentralServer(std::make_shared<detail::CentralState>(central));
+}
+
+void CentralServer::close() noexcept {
+    if (state_ != nullptr) {
+        state_->handle.take();
+    }
+}
+
+std::string CentralServer::address() const {
+    return detail::text(kmip_agility_central_address(detail::pointer(state_).get()));
+}
+
+std::uint16_t CentralServer::port() const {
+    return kmip_agility_central_port(detail::pointer(state_).get());
+}
+
+std::vector<std::string> CentralServer::refresh() const {
+    const auto central = detail::pointer(state_);
+    kmip_agility_strings* names = nullptr;
+    call_c([&](auto error) { return kmip_agility_central_refresh(central.get(), &names, error); });
+    return detail::owned_texts(names);
+}
+
+std::string CentralServer::status() const {
+    const auto central = detail::pointer(state_);
+    char* json = nullptr;
+    call_c([&](auto error) { return kmip_agility_central_status(central.get(), &json, error); });
+    return detail::owned_text(json);
+}
+
+std::vector<CheckAnswer> CentralServer::check(
+    std::string_view policy, std::string_view cn, std::chrono::milliseconds wait) const {
+    const auto central = detail::pointer(state_);
+    const std::string yaml = c_text(policy);
+    const std::string names = c_text(cn);
+    const std::uint64_t millis = detail::c_millis(wait, "the wait");
+    char* json = nullptr;
+    call_c([&](auto error) {
+        return kmip_agility_central_check(
+            central.get(), yaml.c_str(), names.c_str(), millis, &json, error);
+    });
+    return detail::answers_of(detail::Json::read(detail::owned_text(json)));
+}
+
+std::vector<std::string> validate(
+    std::string_view folder, std::optional<std::string_view> clients_file,
+    const std::vector<TrustedKey>& signed_by, std::optional<std::string_view> state_folder) {
+    const std::string in = c_text(folder);
+    const auto clients = c_text(clients_file);
+    const auto state = c_text(state_folder);
+    const auto keys = detail::c_keys(signed_by);
+    kmip_agility_strings* mistakes = nullptr;
+    call_c([&](auto error) {
+        return kmip_agility_validate(
+            in.c_str(), detail::c_str(clients), keys.data(), keys.size(), detail::c_str(state),
+            &mistakes, error);
+    });
+    return detail::owned_texts(mistakes);
+}
+
+std::string deprecate(
+    std::string_view folder, std::string_view name, const std::optional<SigningKey>& signing) {
+    return detail::mark(kmip_agility_deprecate, folder, name, signing);
+}
+
+std::string restore(
+    std::string_view folder, std::string_view name, const std::optional<SigningKey>& signing) {
+    return detail::mark(kmip_agility_restore, folder, name, signing);
+}
+
+std::vector<CheckAnswer> check_with_server(
+    std::string_view state_folder, std::string_view policy, std::string_view cn,
+    std::chrono::milliseconds wait) {
+    const std::string state = c_text(state_folder);
+    const std::string yaml = c_text(policy);
+    const std::string names = c_text(cn);
+    const std::uint64_t millis = detail::c_millis(wait, "the wait");
+    char* json = nullptr;
+    call_c([&](auto error) {
+        return kmip_agility_check_with_server(
+            state.c_str(), yaml.c_str(), names.c_str(), millis, &json, error);
+    });
+    return detail::answers_of(detail::Json::read(detail::owned_text(json)));
+}
+
+} // namespace kmipkit::agility

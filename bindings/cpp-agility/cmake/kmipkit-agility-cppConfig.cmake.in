@@ -1,0 +1,7 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(kmipkit-cpp)
+
+include("${CMAKE_CURRENT_LIST_DIR}/kmipkit-agility-cppTargets.cmake")
+check_required_components(kmipkit-agility-cpp)

@@ -192,20 +192,24 @@ internal static class Library
         Logs.ApplyEnvironmentDefault(loaded);
     }
 
-    private static IEnumerable<string> Candidates(string? explicitPath)
+    /// <summary>Where the library <paramref name="name"/> may be, whose file <paramref name="variable"/> may name.</summary>
+    internal static IEnumerable<string> Candidates(
+        string? explicitPath,
+        string variable = EnvironmentVariable,
+        string name = Native.LibraryName)
     {
         if (!string.IsNullOrEmpty(explicitPath))
         {
             yield return explicitPath;
             yield break;
         }
-        var fromEnv = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        var fromEnv = Environment.GetEnvironmentVariable(variable);
         if (!string.IsNullOrEmpty(fromEnv))
         {
             yield return fromEnv;
             yield break;
         }
-        string file = NativeFileName();
+        string file = NativeFileName(name);
         string baseDir = AppContext.BaseDirectory;
         yield return Path.Combine(baseDir, file);
         string rid = RuntimeRid();
@@ -228,17 +232,17 @@ internal static class Library
         }
     }
 
-    internal static string NativeFileName()
+    internal static string NativeFileName(string name = Native.LibraryName)
     {
         if (OperatingSystem.IsWindows())
         {
-            return "kmipkit_c.dll";
+            return $"{name}.dll";
         }
         if (OperatingSystem.IsMacOS())
         {
-            return "libkmipkit_c.dylib";
+            return $"lib{name}.dylib";
         }
-        return "libkmipkit_c.so";
+        return $"lib{name}.so";
     }
 
     private static string RuntimeRid()

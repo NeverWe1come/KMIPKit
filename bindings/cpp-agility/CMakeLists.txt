@@ -1,0 +1,140 @@
+cmake_minimum_required(VERSION 3.21)
+project(kmipkit-agility-cpp VERSION 0.1.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+option(KMIPKIT_AGILITY_CPP_BUILD_TESTS "Build the tests of KMIPKit agility for C++" ${PROJECT_IS_TOP_LEVEL})
+option(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES "Build the examples of KMIPKit agility for C++" ${PROJECT_IS_TOP_LEVEL})
+option(KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+set(KMIPKIT_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit.h (crates/kmipkit-ffi/include)")
+set(KMIPKIT_AGILITY_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit_agility.h (crates/kmipkit-agility-ffi/include)")
+set(KMIPKIT_AGILITY_C_LIBRARY "" CACHE FILEPATH "Path to libkmipkit_agility_c (.so/.dylib/.dll.lib)")
+
+# The binding of the core: the one of the repository first, then the installed one.
+if(NOT TARGET kmipkit::cpp)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/CMakeLists.txt")
+        add_subdirectory(../cpp kmipkit-cpp)
+    else()
+        find_package(kmipkit-cpp CONFIG REQUIRED)
+    endif()
+endif()
+
+# The C headers, in the repository first, then in the standard paths.
+function(find_c_header variable header crate)
+    if(NOT ${variable})
+        get_filename_component(_in_repository "${CMAKE_CURRENT_SOURCE_DIR}/../../crates/${crate}/include" ABSOLUTE)
+        if(EXISTS "${_in_repository}/${header}")
+            set(_found "${_in_repository}")
+        else()
+            find_path(_found NAMES ${header} NO_CACHE)
+        endif()
+        if(NOT _found)
+            message(FATAL_ERROR "Could not find ${header}; set -D${variable}=...")
+        endif()
+        set(${variable} "${_found}" CACHE PATH "Path to ${header}" FORCE)
+    endif()
+endfunction()
+find_c_header(KMIPKIT_C_INCLUDE_DIR kmipkit.h kmipkit-ffi)
+find_c_header(KMIPKIT_AGILITY_C_INCLUDE_DIR kmipkit_agility.h kmipkit-agility-ffi)
+
+if(NOT KMIPKIT_AGILITY_C_LIBRARY)
+    get_filename_component(_target "${CMAKE_CURRENT_SOURCE_DIR}/../../target" ABSOLUTE)
+    find_library(_kmipkit_agility_c NAMES kmipkit_agility_c kmipkit_agility_c.dll
+        PATHS "${_target}/debug" "${_target}/release" NO_DEFAULT_PATH NO_CACHE)
+    if(NOT _kmipkit_agility_c)
+        find_library(_kmipkit_agility_c NAMES kmipkit_agility_c kmipkit_agility_c.dll NO_CACHE)
+    endif()
+    if(NOT _kmipkit_agility_c)
+        message(FATAL_ERROR "Could not find kmipkit_agility_c; build `cargo build -p kmipkit-agility-ffi` or set -DKMIPKIT_AGILITY_C_LIBRARY=...")
+    endif()
+    set(KMIPKIT_AGILITY_C_LIBRARY "${_kmipkit_agility_c}" CACHE FILEPATH "Path to kmipkit_agility_c library" FORCE)
+endif()
+
+add_library(kmipkit_agility_cpp STATIC
+    src/call.cpp
+    src/json.cpp
+    src/read.cpp
+    src/policy.cpp
+    src/steps.cpp
+    src/guard.cpp
+    src/store.cpp
+    src/central.cpp
+)
+add_library(kmipkit::agility_cpp ALIAS kmipkit_agility_cpp)
+
+target_compile_features(kmipkit_agility_cpp PUBLIC cxx_std_20)
+set_target_properties(kmipkit_agility_cpp PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    POSITION_INDEPENDENT_CODE ON
+    EXPORT_NAME agility_cpp
+)
+target_include_directories(kmipkit_agility_cpp
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KMIPKIT_AGILITY_C_INCLUDE_DIR}
+        ${KMIPKIT_C_INCLUDE_DIR}
+)
+target_link_libraries(kmipkit_agility_cpp PUBLIC kmipkit::cpp "${KMIPKIT_AGILITY_C_LIBRARY}")
+if(UNIX)
+    get_filename_component(_kmipkit_agility_c_dir "${KMIPKIT_AGILITY_C_LIBRARY}" DIRECTORY)
+    target_link_options(kmipkit_agility_cpp INTERFACE "-Wl,-rpath,${_kmipkit_agility_c_dir}")
+endif()
+
+# The warnings of every target of the package.
+function(kmipkit_agility_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /utf-8 $<$<BOOL:${KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS}>:/WX>)
+        # std::getenv is the portable one.
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic $<$<BOOL:${KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS}>:-Werror>)
+    endif()
+endfunction()
+kmipkit_agility_warnings(kmipkit_agility_cpp)
+
+# Install rules
+set(_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-agility-cpp")
+install(TARGETS kmipkit_agility_cpp
+    EXPORT kmipkit-agility-cppTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+install(DIRECTORY include/kmipkit DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+configure_package_config_file(
+    cmake/kmipkit-agility-cppConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cppConfig.cmake"
+    INSTALL_DESTINATION "${_config_dir}"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cppConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+install(EXPORT kmipkit-agility-cppTargets NAMESPACE kmipkit:: DESTINATION "${_config_dir}")
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cppConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cppConfigVersion.cmake"
+    DESTINATION "${_config_dir}"
+)
+configure_file(
+    cmake/kmipkit-agility-cpp.pc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
+    @ONLY
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+)
+
+if(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
+if(KMIPKIT_AGILITY_CPP_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

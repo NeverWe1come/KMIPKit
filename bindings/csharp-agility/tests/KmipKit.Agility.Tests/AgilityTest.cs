@@ -1,0 +1,599 @@
+#nullable enable
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Threading;
+using KmipKit.Spec;
+using Xunit;
+using static KmipKit.Agility.Tests.Connected;
+
+namespace KmipKit.Agility.Tests;
+
+/// <summary>Policies, signatures, the guard, the store and the central server.</summary>
+public sealed class AgilityTest
+{
+    private const string Yaml = """
+        format: 1
+        name: payments
+        serial: 7
+        recipes:
+          payments-dek:
+            object_type: Symmetric Key
+            attributes:
+              Cryptographic Algorithm: AES
+              Cryptographic Length: 256
+              Cryptographic Usage Mask: [Encrypt, Decrypt]
+          payments-signing:
+            object_type: Key Pair
+            attributes:
+              Cryptographic Algorithm: RSA
+              Cryptographic Length: 3072
+        rules:
+          - rule: no-short-aes
+            field: Cryptographic Length
+            deny: [128]
+
+        """;
+
+    internal static string Version(int serial, string denied) =>
+        $"format: 1\nname: payments\nserial: {serial}\n"
+        + $"rules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: [{denied}]\n";
+
+    internal static void Write(string folder, string text)
+    {
+        string temporary = Path.Combine(folder, ".payments.yaml.new");
+        File.WriteAllText(temporary, text);
+        File.Move(temporary, Path.Combine(folder, "payments.yaml"), overwrite: true);
+    }
+
+    private static CreateRequest Aes(int length) => new()
+    {
+        ObjectType = ObjectType.SymmetricKey,
+        Attributes = new Attributes()
+            .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+            .AddInteger(Tag.CryptographicLength, length),
+    };
+
+    private static byte[] Ascii(string text) => System.Text.Encoding.ASCII.GetBytes(text);
+
+    [Fact]
+    public void Policies()
+    {
+        using (Policy policy = Policy.FromYaml(Yaml))
+        {
+            Assert.Equal("payments", policy.Name);
+            Assert.Equal(7ul, policy.Serial);
+            Assert.Equal(16, policy.Version.Length);
+            Assert.False(policy.Deprecated);
+            Assert.Equal(["payments-dek", "payments-signing"], policy.Recipes);
+        }
+        AgilityException invalid = Fails(AgilityStatus.InvalidPolicy, () => Policy.FromYaml(
+            "format: 1\nname: x\nserial: 1\nrules:\n  - rule: y\n    field: Nothing\n    deny: [1]\n"));
+        Assert.True(invalid.Line > 0, invalid.Message);
+        Assert.Contains("rules", invalid.Key);
+        Fails(AgilityStatus.Io, () => Policy.FromFile("/nonexistent/kmipkit.yaml"));
+        Policy closed = Policy.FromYaml(Yaml);
+        closed.Dispose();
+        closed.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => new Guard(closed, Mode.Enforce));
+    }
+
+    [Fact]
+    public void Signatures()
+    {
+        using var pair = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using SigningKey signing = SigningKey.FromPem(Ascii(pair.ExportPkcs8PrivateKeyPem()));
+        using TrustedKey trusted = TrustedKey.FromPem(Ascii(pair.ExportSubjectPublicKeyInfoPem()));
+        using TrustedKey stranger = TrustedKey.FromPem(Ascii(other.ExportSubjectPublicKeyInfoPem()));
+        string signed = signing.Sign(Yaml);
+        using (Policy policy = Policy.FromSignedYaml(signed, [trusted]))
+        {
+            Assert.Equal("payments", policy.Name);
+        }
+        Fails(AgilityStatus.InvalidPolicy, () => Policy.FromSignedYaml(signed, [stranger]));
+        Fails(AgilityStatus.InvalidPolicy, () => Policy.FromSignedYaml(Yaml, [trusted]));
+        Fails(AgilityStatus.Signature, () => SigningKey.FromPem(Ascii("not a key")));
+        Fails(AgilityStatus.Signature, () => TrustedKey.FromPem([]));
+    }
+
+    [Fact]
+    public void TheGuard()
+    {
+        var findings = new ConcurrentQueue<Finding>();
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Enforce);
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(guard.Hook));
+        guard.OnFinding(findings.Enqueue);
+        Assert.Equal(Mode.Enforce, guard.Mode);
+        Assert.Equal(PolicyTag.ApplicationSpecificInformation, guard.Tag);
+
+        // Allowed, and marked.
+        Assert.True(Marked(client, client.Send(Aes(256)).UniqueIdentifier!.Text!));
+
+        // Refused by the rule: nothing is sent.
+        KmipException refused = Assert.ThrowsAny<KmipException>(() => client.Send(Aes(128)));
+        Assert.Equal(ErrorKind.Refused, refused.Kind);
+        Assert.Contains("no-short-aes", refused.Message);
+        Finding finding = Assert.Single(findings);
+        Assert.Equal(
+            new Finding("payments", "no-short-aes", FindingKind.Refused, Operation.Create, finding.Message, true), finding);
+
+        // Warn mode: sent as written, and reported.
+        guard.Mode = Mode.Warn;
+        client.Send(Aes(128));
+        Assert.Equal([true, false], findings.Select(one => one.Enforced));
+
+        // Without a listener, nothing is told.
+        guard.OnFinding(null);
+        client.Send(Aes(128));
+        Assert.Equal(2, findings.Count);
+        guard.Mode = Mode.Enforce;
+
+        // A key by recipe, with the recipe in its mark.
+        Created created = guard.CreateKey(client, "payments-dek", "orders");
+        Assert.Null(created.PublicKey);
+        Assert.True(Marked(client, created.UniqueIdentifier));
+
+        // A recipe no policy has: refused before anything is sent.
+        Fails(AgilityStatus.Refused, () => guard.CreateKey(client, "nothing", "x"));
+
+        // A pair, to send another way.
+        var asked = Assert.IsType<KeyRequest.Pair>(guard.KeyRequest("payments-signing", "signer", KmipVersion.V2_1));
+        Assert.NotNull(asked.CreateKeyPair.CommonAttributes);
+
+        // The policy in force, and another one.
+        foreach (Policy inForce in guard.Policies())
+        {
+            Assert.Equal("payments", inForce.Name);
+            inForce.Dispose();
+        }
+        using (Policy other = Policy.FromYaml(Version(1, "DES")))
+        {
+            guard.SetPolicy(other);
+        }
+        client.Send(Aes(128));
+
+        // The mark elsewhere, or nowhere.
+        guard.Tag = PolicyTag.Off;
+        Assert.False(Marked(client, client.Send(Aes(256)).UniqueIdentifier!.Text!));
+        Assert.Equal(PolicyTag.Off, guard.Tag);
+    }
+
+    /// <summary>The hook of an asynchronous pool is the same.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task TheGuardOfAnAsyncPool()
+    {
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Enforce);
+        await using AsyncPool pool = await AsyncPool.OpenAsync(TestServer.Get().Options().WithRequestHook(guard.Hook), 2);
+        Assert.NotNull((await pool.SendAsync(Aes(256))).UniqueIdentifier);
+        KmipException refused = await Assert.ThrowsAnyAsync<KmipException>(() => pool.SendAsync(Aes(128)));
+        Assert.Contains("no-short-aes", refused.Message);
+    }
+
+    /// <summary>Whether the object <paramref name="id"/> has the mark of the policies.</summary>
+    private static bool Marked(Client client, string id)
+    {
+        // The fake server writes one attribute against KMIP: kept apart.
+        Attributes? attributes = client.Send(
+            new GetAttributesRequest
+            {
+                UniqueIdentifier = id,
+                AttributeReferences = [Item.Enumeration(Tag.AttributeReference, Tag.ApplicationSpecificInformation)],
+            },
+            new Call().WithUnreadableAttributes(UnreadableAttributes.Keep)).Attributes;
+        return attributes is not null && attributes.ToString().Contains(Guard.TagNamespace);
+    }
+
+    private static ulong Serial(Guard guard)
+    {
+        IReadOnlyList<Policy> policies = guard.Policies();
+        ulong serial = policies.Count == 0 ? 0 : policies[0].Serial;
+        foreach (Policy policy in policies)
+        {
+            policy.Dispose();
+        }
+        return serial;
+    }
+
+    [Fact]
+    public void TheStore()
+    {
+        using var folder = new Folder();
+        Write(folder.Path, Version(1, "DES"));
+        var told = new ConcurrentQueue<Change>();
+        using (var store = new Store(Source.Folder(folder.Path)))
+        {
+            store.OnChange(told.Enqueue);
+            using Guard guard = store.Guard(Mode.Enforce);
+            Assert.Equal(ChangeKind.Applied, Assert.Single(told).Kind);
+            Stored stored = Assert.Single(store.Policies());
+            Assert.Equal("payments", stored.Policy.Name);
+            Assert.Equal(64, stored.Fingerprint.Length);
+            stored.Policy.Dispose();
+
+            Assert.Empty(store.Refresh());
+            Write(folder.Path, Version(2, "DES, 3DES"));
+            Assert.Equal(ChangeKind.Applied, Assert.Single(store.Refresh()).Kind);
+            Assert.Equal(2ul, Serial(guard));
+
+            Write(folder.Path, "format: 1\nname: payments\nserial: 3\nrules:\n  - rule: x\n    field: Nothing\n    deny: [1]\n");
+            Assert.Equal(ChangeKind.Invalid, Assert.Single(store.Refresh()).Kind);
+            Assert.Equal(2ul, Serial(guard));
+            store.OnChange(null);
+            Write(folder.Path, Version(4, "DES"));
+            store.Refresh();
+            Assert.Equal(3, told.Count);
+        }
+
+        // A folder that does not exist: the first guard says so.
+        using (var store = new Store(
+            Source.Folder(folder.At("nothing")), new StoreOptions { WhenUnavailable = WhenUnavailable.Refuse }))
+        {
+            Fails(AgilityStatus.Unavailable, () => store.Guard(Mode.Enforce));
+        }
+        // A source given to a store cannot be used again.
+        Source source = Source.Folder(folder.Path);
+        new Store(source).Dispose();
+        Assert.Throws<ObjectDisposedException>(() => new Store(source));
+        // A profile that does not exist.
+        Fails(AgilityStatus.Configuration, () => Source.Central(Example("Nothing", "1")));
+    }
+
+    private static ServerConnection Example(string product, string version) => new("localhost")
+    {
+        ProfileProduct = product,
+        ProfileVersion = version,
+        CertificateFile = TestServer.Get().File("client.pem"),
+        KeyFile = TestServer.Get().File("client.key"),
+    };
+
+    [Fact]
+    public void TheCentralServer()
+    {
+        TestServer server = TestServer.Get();
+        using var folder = new Folder();
+        using CentralServer central = server.Central(folder.Path);
+        using var store = new Store(Source.Central(server.Connection(central.Port)));
+        using Guard guard = store.Guard(Mode.Enforce);
+        Assert.Empty(Admin.Validate(folder.Path));
+        Assert.NotEmpty(Admin.Validate(folder.At("nothing")));
+        Assert.Equal($"127.0.0.1:{central.Port}", central.Address);
+        Assert.Equal(1ul, Serial(guard));
+
+        // Deprecated: no longer applied.
+        Assert.Equal("payments.yaml", Path.GetFileName(Admin.Deprecate(folder.Path, "payments")));
+        Assert.Equal(["payments"], central.Refresh());
+        store.Refresh();
+        Assert.Equal(0ul, Serial(guard));
+
+        // Restored: applied again, a later serial.
+        Admin.Restore(folder.Path, "payments");
+        Assert.Equal(["payments"], central.Refresh());
+        store.Refresh();
+        Assert.Equal(3ul, Serial(guard));
+
+        Fails(AgilityStatus.Failed, () => Admin.Deprecate(folder.Path, "nothing"));
+        string status = central.Status();
+        Assert.Contains("\"payments\"", status);
+        Assert.Contains("client", status);
+    }
+
+    [Fact]
+    public void ListenersAreReplacedAndAClosedGuardRefuses()
+    {
+        var first = new ConcurrentQueue<Finding>();
+        var second = new ConcurrentQueue<Finding>();
+        using Policy policy = Policy.FromYaml(Yaml);
+        var guard = new Guard(policy, Mode.Enforce);
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(guard.Hook));
+        guard.OnFinding(first.Enqueue);
+        guard.OnFinding(second.Enqueue);
+        Assert.ThrowsAny<KmipException>(() => client.Send(Aes(128)));
+        Assert.Equal([0, 1], [first.Count, second.Count]);
+
+        // Closed, it refuses everything: the policies are always followed.
+        guard.Dispose();
+        KmipException refused = Assert.ThrowsAny<KmipException>(() => client.Send(Aes(256)));
+        Assert.Equal(ErrorKind.Refused, refused.Kind);
+        Assert.Contains("closed", refused.Message);
+    }
+
+    /// <summary>A guard of a store that nothing else holds.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Guard OfAStore(string policies, StoreOptions options) =>
+        new Store(Source.Folder(policies), options).Guard(Mode.Enforce);
+
+    [Fact]
+    public void AStoreReadsOnItsOwnAndItsGuardsKeepIt()
+    {
+        using var pair = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var folder = new Folder();
+        string policies = Directory.CreateDirectory(folder.At("policies")).FullName;
+        using SigningKey signing = SigningKey.FromPem(Ascii(pair.ExportPkcs8PrivateKeyPem()));
+        using TrustedKey trusted = TrustedKey.FromPem(Ascii(pair.ExportSubjectPublicKeyInfoPem()));
+        using Policy floor = Policy.FromYaml(Version(1, "DES"));
+        Write(policies, signing.Sign(Version(1, "DES")));
+        // It still reads every 20 ms.
+        using (Guard guard = OfAStore(policies, new StoreOptions
+        {
+            Every = TimeSpan.FromMilliseconds(20),
+            Floor = floor,
+            SignedBy = [trusted],
+            ReconnectShortest = TimeSpan.FromSeconds(1),
+            ReconnectLongest = TimeSpan.FromSeconds(2),
+            RememberSerials = folder.At("serials.json"),
+        }))
+        {
+            Collect();
+            Write(policies, signing.Sign(Version(2, "DES")));
+            for (int tries = 0; tries < 500 && Serial(guard) != 2; tries++)
+            {
+                Thread.Sleep(20);
+                Collect();
+            }
+            Assert.Equal(2ul, Serial(guard));
+            Assert.Contains("payments", File.ReadAllText(folder.At("serials.json")));
+        }
+        // The store is freed with its thread, before the folder is deleted.
+        Collect();
+    }
+
+    private static void Collect()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+    }
+
+    [Fact]
+    public void TheOptionsOfACentralServerArrive()
+    {
+        TestServer server = TestServer.Get();
+        using var folder = new Folder();
+        string policies = Directory.CreateDirectory(folder.At("policies")).FullName;
+        Write(policies, Version(1, "DES"));
+        File.WriteAllText(folder.At("who.yaml"), "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+        using (CentralServer central = CentralServer.Start(
+            new CentralOptions(policies, server.File("server.pem"), server.File("server.key"), server.File("ca.pem"))
+            {
+                Address = "127.0.0.1:0",
+                Every = TimeSpan.FromSeconds(30),
+                PingEvery = TimeSpan.FromSeconds(30),
+                Clients = folder.At("who.yaml"),
+                State = folder.At("state"),
+                Handshakes = 4,
+                HandshakesPerAddress = 2,
+                HandshakeTimeout = TimeSpan.FromSeconds(2),
+                MaxConnections = 8,
+            }))
+        {
+            Assert.NotEmpty(central.Status());
+        }
+        Assert.True(File.Exists(Path.Combine(folder.At("state"), "status.json")));
+    }
+
+    [Fact]
+    public void WhatCannotCrossIsRefused()
+    {
+        TestServer server = TestServer.Get();
+        using var folder = new Folder();
+        // A zero byte, which C would cut the text short at.
+        static void Zero(Action call) => Assert.Equal(ErrorKind.InvalidArgument, Assert.ThrowsAny<KmipException>(call).Kind);
+        Zero(() => Policy.FromYaml(Yaml + "\0# more"));
+        Zero(() => Admin.Deprecate(folder.Path, "payments\0-staging"));
+        Assert.Throws<ArgumentNullException>(() => Policy.FromYaml(null!));
+        // Every connection is mutual TLS.
+        var alone = new ServerConnection("localhost") { CaFile = server.File("ca.pem") };
+        Assert.Contains("CertificateFile", Assert.Throws<InvalidOperationException>(() => Source.Central(alone)).Message);
+        var keyless = new ServerConnection("localhost") { CertificateFile = server.File("client.pem") };
+        Assert.Throws<InvalidOperationException>(() => Source.Kmip(keyless, ["payments"]));
+        // A duration is not negative, and under a millisecond is one, not the default.
+        Assert.Equal(1ul, Given.Millis(TimeSpan.FromMicroseconds(500)));
+        Assert.Equal(0ul, Given.Millis(TimeSpan.Zero));
+        Assert.Equal(0ul, Given.Millis(null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Source.Central(new ServerConnection("localhost")
+        {
+            CertificateFile = server.File("client.pem"),
+            KeyFile = server.File("client.key"),
+            Timeout = TimeSpan.FromSeconds(-1),
+        }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Store(
+            Source.Folder(folder.Path), new StoreOptions { Every = TimeSpan.FromMilliseconds(-20) }));
+        // A negative cap is not a huge one.
+        CentralOptions[] wrong =
+        [
+            Central(server, folder, max: -1), Central(server, folder, handshakes: -1), Central(server, folder, seconds: -5),
+        ];
+        foreach (CentralOptions options in wrong)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => CentralServer.Start(options));
+        }
+    }
+
+    private static CentralOptions Central(TestServer server, Folder folder, int max = 0, int handshakes = 0, int seconds = 0) =>
+        new(folder.Path, server.File("server.pem"), server.File("server.key"), server.File("ca.pem"))
+        {
+            MaxConnections = max,
+            Handshakes = handshakes,
+            HandshakeTimeout = TimeSpan.FromSeconds(seconds),
+        };
+
+    [Fact]
+    public unsafe void WhatANewerLibrarySaysIsNotLost()
+    {
+        // A verdict this package does not know refuses.
+        Assert.Contains("(3)", Guard.Say(new KmipAgilityDecision { Verdict = 3 }).Reason);
+        Assert.Same(Verdict.Send(), Guard.Say(default));
+        // The message filled in is read.
+        byte[] filled = Item.Text(Tag.ApplicationData, "a secret").Encode(Encoding.Ttlv);
+        fixed (byte* message = filled)
+        {
+            Verdict fill = Guard.Say(
+                new KmipAgilityDecision { Verdict = 2, Message = (nint)message, MessageLen = (nuint)filled.Length });
+            Assert.Equal(filled, fill.Message!.Encode(Encoding.Ttlv));
+        }
+        // Neither a key nor a pair is not made as a pair.
+        Assert.IsType<KeyRequest.Key>(Guard.Read(new KmipAgilityKeyRequest { Kind = 1 }));
+        Assert.IsType<KeyRequest.Pair>(Guard.Read(new KmipAgilityKeyRequest { Kind = 2 }));
+        Fails(AgilityStatus.Internal, () => Guard.Read(new KmipAgilityKeyRequest { Kind = 3 }));
+        // Only the fields within the size the library gave are read.
+        var older = new KmipAgilityFinding { Operation = 5, Enforced = 1 };
+        older.Size = (nuint)((byte*)&older.Kind - (byte*)&older);
+        Finding read = Finding.Read((nint)(&older));
+        Assert.Equal(new Finding("", "", FindingKind.Other, 0, "", false), read);
+        // A kind it does not know is Other, not an exception.
+        Assert.Equal(FindingKind.NotMarked, Finding.Known((FindingKind)5));
+        Assert.Equal(FindingKind.Other, Finding.Known((FindingKind)6));
+        Assert.Equal(ChangeKind.Kept, Change.Known((ChangeKind)7));
+        Assert.Equal(ChangeKind.Other, Change.Known((ChangeKind)8));
+        Assert.Equal(Mode.Other, Guard.Known((Mode)3));
+        Assert.Equal(PolicyTag.Other, Guard.Known((PolicyTag)9));
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Enforce);
+        Fails(AgilityStatus.InvalidArgument, () => guard.Mode = Mode.Other);
+    }
+
+    [Fact]
+    public void AnObjectTheProgramMarkedItselfIsFoundNotMarked()
+    {
+        var findings = new ConcurrentQueue<Finding>();
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Enforce);
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(guard.Hook));
+        guard.OnFinding(findings.Enqueue);
+        CreateRequest request = Aes(256);
+        request.Attributes!.AddItem(Item.Structure(
+            Tag.ApplicationSpecificInformation,
+            Item.Text(Tag.ApplicationNamespace, "billing"),
+            Item.Text(Tag.ApplicationData, "acct-42")));
+        client.Send(request);
+        Assert.Equal(FindingKind.NotMarked, Assert.Single(findings).Kind);
+    }
+
+    /// <summary>The message of a request the policy of these tests finds something in.</summary>
+    private static Item Message()
+    {
+        Item? sent = null;
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(message =>
+        {
+            sent = message;
+            return Verdict.Send();
+        }));
+        client.Send(Aes(128));
+        return sent!;
+    }
+
+    [Fact]
+    public void ListenersChangedAtOnceLeaveTheLastOneTheLibraryHas()
+    {
+        const int Threads = 4;
+        const int Rounds = 3000;
+        Item sent = Message();
+        int called = 0;
+        var calls = new List<int>();
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Warn);
+        // Once every thread has set its own, exactly one is told.
+        using var start = new Barrier(Threads);
+        using var set = new Barrier(Threads, _ =>
+        {
+            guard.Decide(sent);
+            calls.Add(Interlocked.Exchange(ref called, 0));
+        });
+        Thread[] running = Enumerable.Range(0, Threads).Select(_ => new Thread(() =>
+        {
+            for (int round = 0; round < Rounds; round++)
+            {
+                start.SignalAndWait();
+                guard.OnFinding(finding => Interlocked.Increment(ref called));
+                set.SignalAndWait();
+            }
+        })).ToArray();
+        Array.ForEach(running, thread => thread.Start());
+        Array.ForEach(running, thread => thread.Join());
+        Assert.Equal(Enumerable.Repeat(1, Rounds), calls);
+    }
+
+    [Fact]
+    public void AListenerUsesItsOwnGuardOrStoreButDoesNotChangeNorCloseItself()
+    {
+        var said = new ConcurrentQueue<object>();
+        using Policy policy = Policy.FromYaml(Yaml);
+        using (var guard = new Guard(policy, Mode.Warn))
+        {
+            using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(guard.Hook));
+            guard.OnFinding(finding =>
+            {
+                said.Enqueue(guard.Policies().Count);
+                said.Enqueue(Assert.Throws<AgilityException>(() => guard.OnFinding(null)).Status);
+                said.Enqueue(Assert.Throws<InvalidOperationException>(guard.Dispose).Message);
+                // What it throws is ignored.
+                throw new InvalidOperationException("of the listener");
+            });
+            client.Send(Aes(128));
+            client.Send(Aes(128));
+        }
+        object[] once = [1, AgilityStatus.InvalidArgument, "the guard cannot be closed by its own listener"];
+        Assert.Equal([.. once, .. once], said);
+
+        said.Clear();
+        using var folder = new Folder();
+        File.WriteAllText(folder.At("payments.yaml"), Yaml);
+        using (var store = new Store(Source.Folder(folder.Path)))
+        {
+            store.OnChange(change =>
+            {
+                said.Enqueue(store.Refresh().Count);
+                said.Enqueue(Assert.Throws<AgilityException>(() => store.OnChange(null)).Status);
+                said.Enqueue(Assert.Throws<InvalidOperationException>(store.Dispose).Message);
+            });
+            store.Guard(Mode.Enforce).Dispose();
+        }
+        Assert.Equal([0, AgilityStatus.InvalidArgument, "the store cannot be closed by its own listener"], said);
+    }
+
+    /// <summary>Another thread that changes the listener, or disposes the guard, while it runs: neither waits for ever.</summary>
+    [Fact]
+    public void AGuardIsChangedAndClosedWhileItsListenerRuns()
+    {
+        Item sent = Message();
+        using Policy policy = Policy.FromYaml(Yaml);
+        foreach (bool closes in new[] { false, true })
+        {
+            var guard = new Guard(policy, Mode.Warn);
+            Thread? other = null;
+            Exception? refused = null;
+            guard.OnFinding(finding =>
+            {
+                other = new Thread(closes ? guard.Dispose : () => guard.OnFinding(null));
+                other.Start();
+                // Time for it to wait for this listener; whatever it does, the end is the same.
+                other.Join(200);
+                refused = Record.Exception(() => guard.OnFinding(null));
+            });
+            Assert.Same(Verdict.Send(), guard.Decide(sent));
+            Assert.IsType(closes ? typeof(ObjectDisposedException) : typeof(AgilityException), refused);
+            Assert.True(other!.Join(10_000), "it waits for ever");
+            guard.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => guard.Decide(sent));
+        }
+    }
+
+    [Fact]
+    public void AProfileIsLoadedIntoTheAgilityLibrary()
+    {
+        string file = Path.Combine(TestServer.Repository, "crates/kmipkit/tests/profile-files/example-kms.yaml");
+        ServerConnection connection = Example("Example KMS", "1.2.0");
+        Fails(AgilityStatus.Configuration, () => Source.Central(connection));
+        Profiles.Load(file);
+        Source.Central(connection).Dispose();
+        Profiles.LoadText(File.ReadAllText(file));
+        Fails(AgilityStatus.InvalidArgument, () => Profiles.LoadText("format: 1\nnothing: here\n"));
+    }
+}

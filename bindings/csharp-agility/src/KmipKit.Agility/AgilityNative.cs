@@ -1,0 +1,532 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace KmipKit.Agility;
+
+/// <summary>
+/// The C library of kmipkit-agility (<c>kmipkit_agility_c</c>, header <c>kmipkit_agility.h</c>) and its functions.
+/// It is looked for as the core's, with a variable of its own.
+/// </summary>
+internal static unsafe partial class AgilityNative
+{
+    internal const string LibraryName = "kmipkit_agility_c";
+
+    /// <summary>The environment variable that names the file of the library.</summary>
+    internal const string EnvironmentVariable = "KMIPKIT_AGILITY_LIBRARY";
+
+    // PublicationOnly: a failure is not kept, and the next call looks again.
+    private static readonly Lazy<nint> Loaded = new(Load, LazyThreadSafetyMode.PublicationOnly);
+
+    static AgilityNative()
+    {
+        NativeLibrary.SetDllImportResolver(
+            typeof(AgilityNative).Assembly,
+            (name, _, _) => name == LibraryName ? Loaded.Value : 0);
+    }
+
+    private static nint Load()
+    {
+        var tried = new List<string>();
+        foreach (string candidate in Library.Candidates(null, EnvironmentVariable, LibraryName))
+        {
+            if (NativeLibrary.TryLoad(candidate, out nint found))
+            {
+                return found;
+            }
+            tried.Add(candidate);
+        }
+        if (NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system))
+        {
+            return system;
+        }
+        throw new DllNotFoundException(
+            "the C library of kmipkit-agility (kmipkit_agility_c) cannot be loaded; build it with "
+            + "`cargo build -p kmipkit-agility-ffi` and set " + EnvironmentVariable
+            + " (docs/csharp/agility.md). Tried: " + string.Join("; ", tried));
+    }
+
+    // ---- what it lends
+
+    /// <summary>
+    /// The structure the library lent at <paramref name="pointer"/>, whose size says how much of it there is: the
+    /// fields an older library does not have are 0.
+    /// </summary>
+    internal static T Lent<T>(nint pointer) where T : unmanaged
+    {
+        T copy = default;
+        Buffer.MemoryCopy((void*)pointer, &copy, sizeof(T), Math.Min((long)*(nuint*)pointer, sizeof(T)));
+        return copy;
+    }
+
+    /// <summary>The text the library gave at <paramref name="text"/>, which is then freed.</summary>
+    internal static string Owned(nint text)
+    {
+        try
+        {
+            return NativeRead.Text(text) ?? string.Empty;
+        }
+        finally
+        {
+            kmip_agility_string_free(text);
+        }
+    }
+
+    /// <summary>The texts of a kmip_agility_strings, which is then freed.</summary>
+    internal static IReadOnlyList<string> Strings(nint strings)
+    {
+        try
+        {
+            var texts = new string[checked((int)kmip_agility_strings_count(strings))];
+            for (int index = 0; index < texts.Length; index++)
+            {
+                texts[index] = NativeRead.Text(kmip_agility_strings_at(strings, (nuint)index))!;
+            }
+            return Array.AsReadOnly(texts);
+        }
+        finally
+        {
+            kmip_agility_strings_free(strings);
+        }
+    }
+
+    // ---- the listeners
+
+    internal static nint FindingPtr => (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnFinding;
+
+    internal static nint ChangePtr => (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnChange;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnFinding(nint user, nint finding) =>
+        Upcalls.Guarded(() => (Upcalls.Get(user) as Action<Finding>)?.Invoke(Finding.Read(finding)));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnChange(nint user, nint change) =>
+        Upcalls.Guarded(() => (Upcalls.Get(user) as Action<Change>)?.Invoke(Change.Read(change)));
+
+    // ---- the functions
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_error_status(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_message(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_error_line(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_error_column(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_key(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_named(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_replaced(nint error, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_waiting(nint error, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_error_check(nint error, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_error_check_why(nint error, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_error_free(nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_string_free(nint text);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_policy_from_yaml(nint text, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_policy_from_file(nint path, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_policy_from_signed_yaml(nint text, nint keys, nuint count, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_policy_name(SafeHandle policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_policy_version(SafeHandle policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial ulong kmip_agility_policy_serial(SafeHandle policy);
+
+    [LibraryImport(LibraryName)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool kmip_agility_policy_deprecated(SafeHandle policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_policy_recipe_count(SafeHandle policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_policy_recipe_name(SafeHandle policy, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_policy_clone(nint policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_policy_free(nint policy);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_signing_key_from_pem(nint pem, nuint len, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_signing_key_sign(SafeHandle key, nint text, out nint signedText, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_signing_key_free(nint key);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_trusted_key_from_pem(nint pem, nuint len, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_trusted_key_free(nint key);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_new(SafeHandle policy, uint mode, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_guard_free(nint guard);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_set_policy(SafeHandle guard, SafeHandle policy, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_set_mode(SafeHandle guard, uint mode, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_mode(SafeHandle guard);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_set_tag(SafeHandle guard, uint tag, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_tag(SafeHandle guard);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_policies(SafeHandle guard, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_on_finding(SafeHandle guard, nint listener, nint user, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_decide(SafeHandle guard, nint message, nuint len, nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_decision_free(nint decision);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_key_request(SafeHandle guard, nint recipe, nint name, uint version, nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_key_request_free(nint request);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_step_free(nint step);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_guard_start(SafeHandle guard, nint task, uint version, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_steps_answer(nint steps, nint payload, nuint payloadLen, nint failure, [MarshalAs(UnmanagedType.U1)] bool connectionLost);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_steps_next(nint steps, nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_steps_free(nint steps);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_profile_load_file(nint path, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_profile_load_text(nint text, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_source_folder(nint path, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_source_kmip(nint connection, nint names, nuint count, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_source_central(nint connection, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_source_free(nint source);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_new(nint source, nint options, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_store_free(nint store);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_guard(SafeHandle store, uint mode, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_policies(SafeHandle store, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_stored_count(nint stored);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_stored_policy(nint stored, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_stored_fingerprint(nint stored, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_stored_free(nint stored);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_policy_check(SafeHandle policy, nint connection, out nint json, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_check_with(SafeHandle store, nint name, nint connection, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_refresh(SafeHandle store, out nint changes, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_changes_count(nint changes);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_changes_at(nint changes, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_changes_free(nint changes);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_store_on_change(SafeHandle store, nint listener, nint user, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_agility_strings_count(nint strings);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_strings_at(nint strings, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_strings_free(nint strings);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_validate(nint folder, nint clientsFile, nint keys, nuint count, nint stateFolder, out nint mistakes, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_deprecate(nint folder, nint name, nint signing, out nint written, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_restore(nint folder, nint name, nint signing, out nint written, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_central_start(nint options, out nint made, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_agility_central_address(SafeHandle central);
+
+    [LibraryImport(LibraryName)]
+    internal static partial ushort kmip_agility_central_port(SafeHandle central);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_central_refresh(SafeHandle central, out nint names, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_central_status(SafeHandle central, out nint json, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_central_check(SafeHandle central, nint policy, nint cn, ulong waitMs, out nint json, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_check_with_server(nint stateFolder, nint policy, nint cn, ulong waitMs, out nint json, out nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_agility_central_free(nint central);
+}
+
+// ---- the structures of the header, an array of two as two fields
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityFinding
+{
+    public nuint Size;
+    public nint Policy;
+    public nint Rule;
+    public uint Kind;
+    public uint Operation;
+    public nint Message;
+    public byte Enforced;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityDecision
+{
+    public nuint Size;
+    public uint Verdict;
+    public nint Reason;
+    public nint Message;
+    public nuint MessageLen;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityKeyRequest
+{
+    public nuint Size;
+    public uint Kind;
+    public uint ObjectType;
+    public nint Attributes;
+    public nuint AttributesLen;
+    public nint PrivateKeyAttributes;
+    public nuint PrivateKeyAttributesLen;
+    public nint PublicKeyAttributes;
+    public nuint PublicKeyAttributesLen;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityEncrypted
+{
+    public nuint Size;
+    public nint UniqueIdentifier;
+    public KmipBytes Data;
+    public KmipBytes IvCounterNonce;
+    public KmipBytes AuthenticatedEncryptionTag;
+    public KmipBytes AuthenticatedEncryptionAdditionalData;
+    public KmipBytes CryptographicParameters;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilitySignWith
+{
+    public nuint Size;
+    public nint Recipe;
+    public nint Name;
+    public KmipBytes CryptographicParameters;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilitySignature
+{
+    public nuint Size;
+    public nint PublicKey;
+    public KmipBytes Signature;
+    public KmipBytes CryptographicParameters;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityTask
+{
+    public nuint Size;
+    public uint Kind;
+    public uint PageSize;
+    public nint Recipe;
+    public nint Name;
+    public nint Offset;
+    public uint Options;
+    public nint Encrypted;
+    public KmipBytes CryptographicParameters;
+    public KmipBytes Data;
+    public nint Keys0;
+    public nint Keys1;
+    public nint Signatures0;
+    public nint Signatures1;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityStep
+{
+    public nuint Size;
+    public uint Operation;
+    public int MaximumItems;
+    public int OffsetItems;
+    public uint Offset;
+    public byte HasOffset;
+    public uint Problems;
+    public nint UniqueIdentifier;
+    public nint PublicKey;
+    public nint Items;
+    public nuint ItemsLen;
+    public nint Json;
+    public nint Fields;
+    public nuint FieldsLen;
+    public byte Ephemeral;
+    public nint Next;
+    public nint Encrypted;
+    public nint Signatures0;
+    public nint Signatures1;
+    public uint Checks0;
+    public uint Checks1;
+    public nint CheckWhys0;
+    public nint CheckWhys1;
+    public nint Owner;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityConnection
+{
+    public nuint Size;
+    public nint Host;
+    public ushort Port;
+    public nint CaFile;
+    public nint CertificateFile;
+    public nint KeyFile;
+    public uint Version;
+    public nint ProfileProduct;
+    public nint ProfileVersion;
+    public ulong TimeoutMs;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityStoreOptions
+{
+    public nuint Size;
+    public ulong EveryMs;
+    public nint Floor;
+    public nint SignedBy;
+    public nuint SignedByCount;
+    public ulong ReconnectShortestMs;
+    public ulong ReconnectLongestMs;
+    public nint RememberSerials;
+    public uint WhenUnavailable;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityChange
+{
+    public nuint Size;
+    public nint Policy;
+    public uint Kind;
+    public nint Message;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KmipAgilityCentralOptions
+{
+    public nuint Size;
+    public nint Folder;
+    public nint CertificateFile;
+    public nint KeyFile;
+    public nint CaFile;
+    public nint Address;
+    public ulong EveryMs;
+    public ulong PingMs;
+    public nint SignedBy;
+    public nuint SignedByCount;
+    public nint ClientsFile;
+    public nint StateFolder;
+    public nuint Handshakes;
+    public nuint HandshakesPerAddress;
+    public ulong HandshakeTimeoutMs;
+    public nuint MaxConnections;
+}
