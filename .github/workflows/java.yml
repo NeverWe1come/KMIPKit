@@ -62,6 +62,9 @@ jobs:
           # this workflow builds is published (release.yml builds the jars
           # again, without a cache), so a poisoned cache reaches no release.
           cache: maven # zizmor: ignore[cache-poisoning]
+          cache-dependency-path: |
+            **/pom.xml
+            .github/workflows/java.yml
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -113,6 +116,12 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven # zizmor: ignore[cache-poisoning] as above
+          cache-dependency-path: |
+            **/pom.xml
+            .github/workflows/java.yml
+          # It runs no test, so it does not have what Maven downloads to run
+          # them: the cache it would save first is not enough for the others.
+          cache-read-only: true
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
