@@ -12,7 +12,6 @@
 #include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/objects.h>
-#include <openssl/param_build.h>
 
 #include "checks.h"
 
@@ -33,18 +32,6 @@
 static const bool YES = true;
 
 /* ---- Small things ------------------------------------------------------------- */
-
-/* A positive number as KMIP writes a Big Integer: two's complement, so with
- * a zero byte in front when its top bit is set. */
-static kmip_bytes signed_number(session *s, kmip_bytes number)
-{
-    if (number.len == 0 || (number.data[0] & 0x80) == 0) {
-        return number;
-    }
-    uint8_t *bytes = keep_new(s, number.len + 1);
-    memcpy(bytes + 1, number.data, number.len);
-    return bytes_of(bytes, number.len + 1);
-}
 
 /* The number in the Big Integer `tag` of a transparent key structure, for
  * the caller to free; NULL if the structure does not have it. */
@@ -75,18 +62,6 @@ static kmip_data data_of(kmip_bytes bytes)
     data.len = bytes.len;
     data.kind = KMIP_DATA_BYTES;
     return data;
-}
-
-/* Why OpenSSL could not do the last thing asked of it, kept by the session. */
-static const char *openssl_reason(session *s)
-{
-    char reason[256] = "no error was recorded";
-    unsigned long code = ERR_peek_last_error();
-    if (code != 0) {
-        ERR_error_string_n(code, reason, sizeof reason);
-    }
-    ERR_clear_error();
-    return keep_text(s, reason);
 }
 
 /* Fails unless Get returned the kind of object `tag` is the item of. */
@@ -145,97 +120,6 @@ static bool curve_nid(session *s, uint32_t curve, int *nid)
 
 /* ---- Keys out of key blocks ------------------------------------------------------ */
 
-/* The fields of a Transparent RSA Private Key and the names OpenSSL gives
- * them. The first three are enough to hold the key; the others are the CRT
- * values. */
-static const struct rsa_field {
-    uint32_t tag;
-    const char *parameter;
-} RSA_FIELDS[] = {
-    {KMIP_TAG_MODULUS, OSSL_PKEY_PARAM_RSA_N},
-    {KMIP_TAG_PUBLIC_EXPONENT, OSSL_PKEY_PARAM_RSA_E},
-    {KMIP_TAG_PRIVATE_EXPONENT, OSSL_PKEY_PARAM_RSA_D},
-    {KMIP_TAG_P, OSSL_PKEY_PARAM_RSA_FACTOR1},
-    {KMIP_TAG_Q, OSSL_PKEY_PARAM_RSA_FACTOR2},
-    {KMIP_TAG_PRIME_EXPONENT_P, OSSL_PKEY_PARAM_RSA_EXPONENT1},
-    {KMIP_TAG_PRIME_EXPONENT_Q, OSSL_PKEY_PARAM_RSA_EXPONENT2},
-    {KMIP_TAG_CRT_COEFFICIENT, OSSL_PKEY_PARAM_RSA_COEFFICIENT1},
-};
-#define RSA_FIELD_COUNT (sizeof RSA_FIELDS / sizeof RSA_FIELDS[0])
-#define RSA_NEEDED 3
-
-/* A key of `type` ("RSA", "EC") from the parameters in `builder`; NULL if
- * OpenSSL does not take them. */
-static EVP_PKEY *key_from(const char *type, OSSL_PARAM_BLD *builder)
-{
-    EVP_PKEY *key = NULL;
-    OSSL_PARAM *parameters = OSSL_PARAM_BLD_to_param(builder);
-    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, type, NULL);
-    if (parameters == NULL || ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
-        EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_KEYPAIR, parameters) != 1) {
-        key = NULL;
-    }
-    EVP_PKEY_CTX_free(ctx);
-    OSSL_PARAM_free(parameters);
-    return key;
-}
-
-/* The RSA private key in a Transparent RSA Private Key that has, at least,
- * the modulus and both exponents. NULL if OpenSSL cannot hold it. */
-static EVP_PKEY *rsa_private(const kmip_item *material)
-{
-    BIGNUM *numbers[RSA_FIELD_COUNT];
-    size_t present = 0;
-    for (size_t i = 0; i < RSA_FIELD_COUNT; i++) {
-        numbers[i] = number_of(material, RSA_FIELDS[i].tag);
-        present += numbers[i] != NULL ? 1 : 0;
-    }
-    /* Without the CRT values OpenSSL can still hold the key. */
-    size_t given = present == RSA_FIELD_COUNT ? RSA_FIELD_COUNT : RSA_NEEDED;
-    OSSL_PARAM_BLD *builder = OSSL_PARAM_BLD_new();
-    bool pushed = builder != NULL;
-    for (size_t i = 0; pushed && i < given; i++) {
-        pushed = OSSL_PARAM_BLD_push_BN(builder, RSA_FIELDS[i].parameter, numbers[i]) == 1;
-    }
-    EVP_PKEY *key = pushed ? key_from("RSA", builder) : NULL;
-    OSSL_PARAM_BLD_free(builder);
-    for (size_t i = 0; i < RSA_FIELD_COUNT; i++) {
-        BN_clear_free(numbers[i]);
-    }
-    return key;
-}
-
-/* The EC private key with the secret number `d` on the curve `nid`: the
- * public point is computed from it. NULL if OpenSSL cannot make it. */
-static EVP_PKEY *ec_private(int nid, kmip_bytes d)
-{
-    EVP_PKEY *key = NULL;
-    EC_GROUP *group = EC_GROUP_new_by_curve_name(nid);
-    BIGNUM *secret = BN_bin2bn(d.data, (int)d.len, NULL);
-    EC_POINT *point = group != NULL ? EC_POINT_new(group) : NULL;
-    unsigned char encoded[1 + 2 * 66]; /* an uncompressed point of P-521 fits */
-    size_t length = 0;
-    if (secret != NULL && point != NULL &&
-        EC_POINT_mul(group, point, secret, NULL, NULL, NULL) == 1) {
-        length = EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, encoded,
-                                    sizeof encoded, NULL);
-    }
-    OSSL_PARAM_BLD *builder = OSSL_PARAM_BLD_new();
-    if (length > 0 && builder != NULL &&
-        OSSL_PARAM_BLD_push_utf8_string(builder, OSSL_PKEY_PARAM_GROUP_NAME, OBJ_nid2sn(nid),
-                                        0) == 1 &&
-        OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_PRIV_KEY, secret) == 1 &&
-        OSSL_PARAM_BLD_push_octet_string(builder, OSSL_PKEY_PARAM_PUB_KEY, encoded, length) ==
-            1) {
-        key = key_from("EC", builder);
-    }
-    OSSL_PARAM_BLD_free(builder);
-    EC_POINT_free(point);
-    BN_clear_free(secret);
-    EC_GROUP_free(group);
-    return key;
-}
-
 EVP_PKEY *private_of(session *s, const kmip_item *block)
 {
     uint32_t format = format_of(block);
@@ -247,7 +131,7 @@ EVP_PKEY *private_of(session *s, const kmip_item *block)
         EVP_PKEY *key = d2i_AutoPrivateKey(NULL, &cursor, (long)der.len);
         if (key == NULL) {
             fail_wrong(s, "OpenSSL cannot read the %s private key: %s", format_name(s, format),
-                       openssl_reason(s));
+                       local_reason(s));
             return NULL;
         }
         ERR_clear_error();
@@ -258,8 +142,18 @@ EVP_PKEY *private_of(session *s, const kmip_item *block)
         kmip_item_child(material, KMIP_TAG_MODULUS) != NULL &&
         kmip_item_child(material, KMIP_TAG_PRIVATE_EXPONENT) != NULL &&
         kmip_item_child(material, KMIP_TAG_PUBLIC_EXPONENT) != NULL) {
-        EVP_PKEY *key = rsa_private(material);
-        return local_ok(s, key != NULL) ? local_keep_key(s, key) : NULL;
+        /* In the order local_rsa_private() takes them. */
+        static const uint32_t tags[LOCAL_RSA_NUMBERS] = {
+            KMIP_TAG_MODULUS,          KMIP_TAG_PUBLIC_EXPONENT, KMIP_TAG_PRIVATE_EXPONENT,
+            KMIP_TAG_P,                KMIP_TAG_Q,               KMIP_TAG_PRIME_EXPONENT_P,
+            KMIP_TAG_PRIME_EXPONENT_Q, KMIP_TAG_CRT_COEFFICIENT,
+        };
+        kmip_bytes numbers[LOCAL_RSA_NUMBERS];
+        for (size_t i = 0; i < LOCAL_RSA_NUMBERS; i++) {
+            numbers[i] = child_bytes(material, tags[i]);
+        }
+        EVP_PKEY *key = local_rsa_private(s, numbers);
+        return local_ok(s, key != NULL) ? key : NULL;
     }
     if (kmip_item_type(material) == KMIP_ITEM_TYPE_STRUCTURE &&
         format == KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PRIVATE_KEY &&
@@ -268,8 +162,8 @@ EVP_PKEY *private_of(session *s, const kmip_item *block)
         if (!curve_nid(s, child_enumeration(material, KMIP_TAG_RECOMMENDED_CURVE), &nid)) {
             return NULL;
         }
-        EVP_PKEY *key = ec_private(nid, child_bytes(material, KMIP_TAG_D));
-        return local_ok(s, key != NULL) ? local_keep_key(s, key) : NULL;
+        EVP_PKEY *key = local_ec_private(s, nid, child_bytes(material, KMIP_TAG_D));
+        return local_ok(s, key != NULL) ? key : NULL;
     }
     fail_wrong(s, "the %s key block does not hold a private key this suite can read",
                format_name(s, format));
@@ -290,7 +184,7 @@ EVP_PKEY *public_of(session *s, const kmip_item *block)
         }
         if (key == NULL) {
             fail_wrong(s, "OpenSSL cannot read the %s public key: %s", format_name(s, format),
-                       openssl_reason(s));
+                       local_reason(s));
             return NULL;
         }
         ERR_clear_error();
@@ -351,33 +245,6 @@ static bool get_is_key(session *s, const char *id, uint32_t asked, uint32_t expe
         return false;
     }
     return same_key(s, key_of(s, block, private), key);
-}
-
-/* The traditional encoding of a private key: PKCS#1 RSAPrivateKey for RSA,
- * SEC 1 ECPrivateKey for EC. */
-static bool traditional_private_der(session *s, EVP_PKEY *key, kmip_bytes *out)
-{
-    unsigned char *der = NULL;
-    int length = i2d_PrivateKey(key, &der);
-    if (length <= 0) {
-        return false;
-    }
-    *out = keep_bytes(s, der, (size_t)length);
-    OPENSSL_free(der);
-    return true;
-}
-
-/* The PKCS#1 RSAPublicKey of an RSA key. */
-static bool pkcs1_public_der(session *s, EVP_PKEY *key, kmip_bytes *out)
-{
-    unsigned char *der = NULL;
-    int length = i2d_PublicKey(key, &der);
-    if (length <= 0) {
-        return false;
-    }
-    *out = keep_bytes(s, der, (size_t)length);
-    OPENSSL_free(der);
-    return true;
 }
 
 /* Registers a local key pair (PKCS#8 and SubjectPublicKeyInfo) and
@@ -782,7 +649,7 @@ static void object_types(session *s)
     check(s, AREA, "Private Key", "Register and Get",
           "Register (Private Key, RSA 2048, PKCS#8); Get", private_register_and_get, NULL);
     check(s, AREA, "Public Key", "Register and Get",
-          "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get",
+          "Register (Public Key, RSA 2048, SubjectPublicKeyInfo as X.509); Get",
           public_register_and_get, NULL);
 
     check(s, AREA, "Certificate", "Register and Get", "Register (Certificate, X.509 DER); Get",
@@ -1282,7 +1149,7 @@ static kmip_item *key_numbers(session *s, EVP_PKEY *key, const number_field *fie
             kmip_item_free(material);
             return NULL;
         }
-        number = signed_number(s, number);
+        number = local_signed_number(s, number);
         kmip_item_add(material, kmip_item_big_integer(fields[i].tag, number.data, number.len));
     }
     return material;
@@ -1414,7 +1281,7 @@ static bool transparent_ec_private(session *s, const void *argument)
     if (!local_ok(s, local_key_number(s, key, OSSL_PKEY_PARAM_PRIV_KEY, &d))) {
         return false;
     }
-    d = signed_number(s, d);
+    d = local_signed_number(s, d);
     kmip_item *material = kmip_item_structure(KMIP_TAG_KEY_MATERIAL);
     kmip_item_add(material,
                   kmip_item_enumeration(KMIP_TAG_RECOMMENDED_CURVE, KMIP_RECOMMENDED_CURVE_P_256));
@@ -1487,30 +1354,10 @@ static bool same_numbers(const kmip_item *found, const kmip_item *expected,
     return same;
 }
 
-/* A new Diffie-Hellman key of the 2048-bit group with a 256-bit subgroup of
- * RFC 5114, kept by the session; NULL if OpenSSL cannot make it. */
-static EVP_PKEY *dh_key(session *s)
-{
-    EVP_PKEY *key = NULL;
-    char group[] = "dh_2048_256";
-    OSSL_PARAM parameters[] = {
-        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
-        OSSL_PARAM_construct_end(),
-    };
-    /* "DHX" is the kind of key that keeps the Q of its group. */
-    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "DHX", NULL);
-    if (ctx == NULL || EVP_PKEY_keygen_init(ctx) != 1 ||
-        EVP_PKEY_CTX_set_params(ctx, parameters) != 1 || EVP_PKEY_keygen(ctx, &key) != 1) {
-        key = NULL;
-    }
-    EVP_PKEY_CTX_free(ctx);
-    return local_keep_key(s, key);
-}
-
 static bool transparent_numbers(session *s, const void *argument)
 {
     const numbers_case *c = argument;
-    EVP_PKEY *key = c->dh ? dh_key(s) : local_dsa();
+    EVP_PKEY *key = c->dh ? local_dh(s) : local_dsa();
     if (!local_ok(s, key != NULL)) {
         return false;
     }
@@ -1869,13 +1716,13 @@ static bool register_in_format(session *s, const void *argument)
     bool encoded = false;
     switch (c->der) {
     case DER_TRADITIONAL:
-        encoded = traditional_private_der(s, key, &der);
+        encoded = local_private_key_to_der(s, key, &der);
         break;
     case DER_PKCS8:
         encoded = local_private_key_to_pkcs8(s, key, &der);
         break;
     case DER_PKCS1_PUBLIC:
-        encoded = pkcs1_public_der(s, key, &der);
+        encoded = local_public_key_to_pkcs1(s, key, &der);
         break;
     case DER_SPKI:
         encoded = local_public_key_to_der(s, key, &der);

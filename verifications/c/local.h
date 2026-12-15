@@ -25,9 +25,15 @@
 
 #include "verify.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Turns an OpenSSL failure on this side into the failure of the check:
  * returns `worked`, recording why not if it is false. */
 bool local_ok(session *s, bool worked);
+/* Why OpenSSL could not do the last thing asked of it, kept by the session. */
+const char *local_reason(session *s);
 
 /* The OpenSSL digest for a KMIP hashing algorithm (KMIP_HASHING_ALGORITHM_*),
  * or NULL if this OpenSSL does not have it. */
@@ -80,15 +86,37 @@ bool local_ec_point(session *s, EVP_PKEY *key, kmip_bytes *out);
 EVP_PKEY *local_ec_public(session *s, int curve, kmip_bytes point);
 /* An RSA public key from its modulus and exponent, kept by the session. */
 EVP_PKEY *local_rsa_public(session *s, kmip_bytes modulus, kmip_bytes exponent);
+/* An RSA private key from its modulus, public exponent, private exponent, P,
+ * Q, prime exponent P, prime exponent Q and CRT coefficient, kept by the
+ * session; only the first three are needed, and an absent one has no data. */
+#define LOCAL_RSA_NUMBERS 8
+EVP_PKEY *local_rsa_private(session *s, const kmip_bytes numbers[LOCAL_RSA_NUMBERS]);
+/* The EC private key with the secret number `d` on the curve `nid`, kept by
+ * the session: the public point is computed from it. */
+EVP_PKEY *local_ec_private(session *s, int nid, kmip_bytes d);
+/* A new Diffie-Hellman key of the 2048-bit group with a 256-bit subgroup of
+ * RFC 5114, kept by the session; NULL if OpenSSL cannot make it. */
+EVP_PKEY *local_dh(session *s);
 /* A public key from its SubjectPublicKeyInfo in DER, kept by the session. */
 EVP_PKEY *local_public_key_from_der(session *s, kmip_bytes der);
 /* The SubjectPublicKeyInfo of a key, in DER. */
 bool local_public_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out);
 /* The PKCS#8 PrivateKeyInfo of a key, in DER, not encrypted. */
 bool local_private_key_to_pkcs8(session *s, EVP_PKEY *key, kmip_bytes *out);
+/* The traditional encoding of a private key: PKCS#1 RSAPrivateKey for RSA,
+ * SEC 1 ECPrivateKey for EC. */
+bool local_private_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out);
+/* The PKCS#1 RSAPublicKey of an RSA key. */
+bool local_public_key_to_pkcs1(session *s, EVP_PKEY *key, kmip_bytes *out);
 /* The value of a number of a key (OSSL_PKEY_PARAM_RSA_N...), big endian,
  * as OpenSSL writes it: no sign byte. */
 bool local_key_number(session *s, EVP_PKEY *key, const char *parameter, kmip_bytes *out);
+/* A positive number as KMIP writes a Big Integer: two's complement, so with
+ * a zero byte in front when its top bit is set. */
+kmip_bytes local_signed_number(session *s, kmip_bytes number);
+/* The OpenSSL NID of the curve of a key; NID_undef if it is not on a named
+ * one. */
+int local_curve(EVP_PKEY *key);
 
 /* How an RSA signature is padded. */
 typedef enum local_rsa_scheme {
@@ -102,6 +130,11 @@ typedef enum local_rsa_scheme {
  * the signature is good; the result is whether OpenSSL could tell. */
 bool local_verify(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_rsa_scheme scheme,
                   kmip_bytes data, kmip_bytes signature, bool *valid);
+/* The same, for an ECDSA signature that may come as the two numbers one
+ * after the other instead of as the usual DER structure. False only if this
+ * side failed, with the failure recorded; `valid` receives the answer. */
+bool local_verify_any(session *s, EVP_PKEY *key, uint32_t hash, local_rsa_scheme scheme,
+                      kmip_bytes data, kmip_bytes signature, bool *valid);
 /* Signs `data` hashed with `hashing_algorithm` (0: none). */
 bool local_sign(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_rsa_scheme scheme,
                 kmip_bytes data, kmip_bytes *out);
@@ -129,5 +162,9 @@ const char *local_subject(session *s, X509 *certificate);
 const char *local_issuer(session *s, X509 *certificate);
 /* Whether the public key of the certificate is that of `key`. */
 bool local_same_public_key(X509 *certificate, EVP_PKEY *key);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* KMIPKIT_VERIFY_LOCAL_H */

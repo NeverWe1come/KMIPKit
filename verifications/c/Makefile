@@ -32,7 +32,7 @@ endif
 # library itself needs it too.
 LIBS = -L$(KMIPKIT_LIB) -lkmipkit_c -Wl,-rpath,$(abspath $(KMIPKIT_LIB)) -lcrypto -lpthread
 
-SOURCES = main.c options.c claims.c catalogue.c harness.c kit.c local.c report.c \
+SOURCES = main.c options.c claims.c catalogue.c harness.c connection.c kit.c local.c report.c \
           checks_operations.c checks_messages.c checks_connection.c checks_objects.c checks_algorithms.c \
           checks_attributes.c checks_versions.c util.c
 OBJECTS = $(SOURCES:.c=.o)

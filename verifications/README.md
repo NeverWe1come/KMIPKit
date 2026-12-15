@@ -16,7 +16,7 @@ objects, and try operations such as *Archive* and *Re-key*.
 |---|---|
 | `rust/` | `kmipkit-verify`, built on the Rust library ([`rust/README.md`](rust/README.md)). |
 | `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
-| `cpp/` | `kmipkit-verify-cpp`, built on the C++20 binding ([`cpp/README.md`](cpp/README.md)). |
+| `cpp/` | `kmipkit-verify-cpp`, built on the C++20 binding ([`cpp/README.md`](cpp/README.md)). It compiles the files of `c/` that make no request. |
 | `java/` | `kmipkit-verify-java`, built on the Java binding ([`java/README.md`](java/README.md)). |
 | `python/` | `kmipkit-verify-python`, built on the Python binding ([`python/README.md`](python/README.md)). |
 | `go/` | `kmipkit-verify-go`, built on the Go binding ([`go/README.md`](go/README.md)). |
@@ -107,7 +107,7 @@ time, because some checks change what the whole server does for a moment.
 |---|---|---|
 | Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
-| C++ | `cmake`, a C++20 compiler, OpenSSL with its headers | `CMAKE`, `CXX` |
+| C++ | `cmake`, a C++20 compiler with `std::format` (GCC 13, Clang 17 or later), OpenSSL with its headers | `CMAKE`, `CXX` |
 | Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
 | Python | `verifications/python/.venv`, [installed once](python/README.md#installing) | |
 | Go | `go`, `pkg-config`, a C compiler | `GO` |

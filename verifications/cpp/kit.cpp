@@ -1,84 +1,459 @@
+/*
+ * Small steps most checks share: see kit.hpp.
+ */
+
 #include "kit.hpp"
 
-#include <atomic>
+#include <algorithm>
+#include <limits>
 
 namespace kmipkit::verify::kit {
 
-std::string unique_name(std::string_view prefix) {
-    static std::atomic<std::uint64_t> counter{0};
-    return "kmipkit-verify-cpp-" + std::string(prefix) + "-" +
-        std::to_string(counter.fetch_add(1) + 1);
+namespace {
+
+const Item NOTHING;
+
+} // namespace
+
+// ---- Bytes and texts ----
+
+Bytes bytes(int seed, std::size_t length) {
+    Bytes made(length);
+    for (std::size_t i = 0; i < length; i++) {
+        made[i] = static_cast<std::uint8_t>((i & 0xFFu) * 31u + static_cast<unsigned>(seed));
+    }
+    return made;
 }
 
-std::string create_symmetric(
-    Session& s,
-    kmipkit::spec::CryptographicAlgorithm alg,
-    std::int32_t bits,
-    kmipkit::spec::CryptographicUsageMask usage,
-    bool activate) {
-    auto created = s.client()
-                       .create_symmetric_key(alg, bits)
-                       .name(unique_name("sym"))
-                       .usage(usage)
-                       .send();
-    const std::string id = created.unique_identifier.text;
-    s.track(id);
-    if (activate) {
-        (void)s.client().activate(id).send();
+Bytes text_bytes(std::string_view text) {
+    return Bytes(text.begin(), text.end());
+}
+
+std::string hex(std::span<const std::uint8_t> bytes) {
+    std::string all;
+    for (const std::uint8_t byte : bytes) {
+        all += std::format("{:02x}", byte);
     }
+    if (all.size() > 48) {
+        return std::format(
+            "{}\xE2\x80\xA6{} ({} bytes)",
+            all.substr(0, 16),
+            all.substr(all.size() - 16),
+            bytes.size());
+    }
+    return all;
+}
+
+bool same(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+    return std::ranges::equal(a, b);
+}
+
+std::string join(const std::vector<std::string>& texts, std::string_view separator) {
+    std::string all;
+    for (std::size_t i = 0; i < texts.size(); i++) {
+        all += i > 0 ? separator : "";
+        all += texts[i];
+    }
+    return all;
+}
+
+std::string quoted(const std::vector<std::string>& texts) {
+    return texts.empty() ? "[]" : std::format("[\"{}\"]", join(texts, "\", \""));
+}
+
+// ---- Reading items ----
+
+const Item& child(const Item& parent, Tag tag) {
+    const Item* found = parent.child(tag);
+    return found != nullptr ? *found : NOTHING;
+}
+
+const Item& items_get(const std::vector<Item>& items, Tag tag) {
+    const auto found = std::ranges::find(items, tag, &Item::tag);
+    return found != items.end() ? *found : NOTHING;
+}
+
+bool item_equal(const Item& a, const Item& b) {
+    const auto name_text = [](const Item& item) -> std::optional<std::string_view> {
+        if (item.empty() || item.tag() != Tag::Name) {
+            return std::nullopt;
+        }
+        if (item.type() == ItemType::TextString) {
+            return item.as_text();
+        }
+        if (child_enumeration<NameType>(item, Tag::NameType) !=
+            NameType::UninterpretedTextString) {
+            return std::nullopt;
+        }
+        return child(item, Tag::NameValue).as_text();
+    };
+    const auto name = name_text(a);
+    return (name && name == name_text(b)) || a == b;
+}
+
+bool items_contain(const std::vector<Item>& items, const Item& item) {
+    return std::ranges::any_of(items, [&](const Item& each) { return item_equal(each, item); });
+}
+
+std::optional<Bytes> child_bytes(const Item& parent, Tag tag) {
+    const auto found = child(parent, tag).as_bytes();
+    return found ? std::optional<Bytes>(std::in_place, found->begin(), found->end())
+                 : std::nullopt;
+}
+
+std::optional<std::string> child_text(const Item& parent, Tag tag) {
+    const auto found = child(parent, tag).as_text();
+    return found ? std::optional<std::string>(*found) : std::nullopt;
+}
+
+std::string item_line(const Item& item) {
+    if (item.empty()) {
+        return "nothing";
+    }
+    // One item per line, indented, becomes the lines joined with commas.
+    std::string line;
+    bool start_of_line = true;
+    for (const char c : item.describe()) {
+        if (c == '\n') {
+            start_of_line = true;
+        } else if (!start_of_line || c != ' ') {
+            if (start_of_line && !line.empty()) {
+                line += ", ";
+            }
+            start_of_line = false;
+            line += c;
+        }
+    }
+    return line;
+}
+
+std::string items_line(const std::vector<Item>& items) {
+    std::vector<std::string> lines;
+    for (const Item& item : items) {
+        lines.push_back(item_line(item));
+    }
+    return "[" + join(lines, "; ") + "]";
+}
+
+// ---- Building items ----
+
+Tag link_tag(Session& s, LinkType type) {
+    return kmipkit::link_tag(type, s.version()).value_or(Tag::Link);
+}
+
+Item make_link(Session& s, LinkType type, const std::string& linked) {
+    return Item::structure(
+        Tag::Link,
+        {Item::enumeration(Tag::LinkType, type),
+         s.client().unique_identifier(Tag::LinkedObjectIdentifier, linked)});
+}
+
+Item key_block(
+    KeyFormatType format,
+    std::span<const std::uint8_t> material,
+    CryptographicAlgorithm algorithm,
+    std::int32_t bits) {
+    return Structures::key_block(format, material, given(algorithm), given(bits));
+}
+
+Item transparent_block(
+    KeyFormatType format, Item material, CryptographicAlgorithm algorithm, std::int32_t bits) {
+    Item block = Item::structure(
+        Tag::KeyBlock,
+        {Item::enumeration(Tag::KeyFormatType, format),
+         Item::structure(Tag::KeyValue, {std::move(material)})});
+    if (given(algorithm)) {
+        block.add(Item::enumeration(Tag::CryptographicAlgorithm, algorithm));
+    }
+    if (given(bits)) {
+        block.add(Item::integer(Tag::CryptographicLength, bits));
+    }
+    return block;
+}
+
+Item symmetric_key(
+    std::span<const std::uint8_t> material, CryptographicAlgorithm algorithm, std::int32_t bits) {
+    return Structures::symmetric_key(key_block(KeyFormatType::Raw, material, algorithm, bits));
+}
+
+Item mode(CryptographicAlgorithm algorithm, BlockCipherMode mode, PaddingMethod padding) {
+    return CryptographicParameters{
+        .block_cipher_mode = given(mode),
+        .padding_method = given(padding),
+        .cryptographic_algorithm = given(algorithm)}
+        .to_item();
+}
+
+Item padded(CryptographicAlgorithm algorithm, PaddingMethod padding, HashingAlgorithm hash) {
+    return CryptographicParameters{
+        .padding_method = given(padding),
+        .hashing_algorithm = given(hash),
+        .cryptographic_algorithm = given(algorithm)}
+        .to_item();
+}
+
+Attributes key_attributes(
+    CryptographicAlgorithm algorithm, std::int32_t bits, CryptographicUsageMask usage) {
+    return Attributes{}.cryptographic_algorithm(algorithm).cryptographic_length(bits).usage(usage);
+}
+
+// ---- Steps ----
+
+std::string create_aes(Session& s, std::int32_t bits, CryptographicUsageMask usage) {
+    const std::string id =
+        s.go("Create", s.client().create_aes_key(bits).name(s.name()).usage(usage))
+            .unique_identifier.text;
+    s.track(id);
     return id;
 }
 
-std::pair<std::string, std::string> create_key_pair(
-    Session& s,
-    kmipkit::spec::CryptographicAlgorithm alg,
-    std::int32_t bits,
-    std::optional<kmipkit::spec::RecommendedCurve> curve,
-    kmipkit::spec::CryptographicUsageMask priv_usage,
-    kmipkit::spec::CryptographicUsageMask pub_usage,
-    bool activate) {
-    auto call = s.client()
-                    .create_key_pair(alg, bits)
-                    .name(unique_name("kp"))
-                    .usage(priv_usage, pub_usage);
-    if (curve.has_value()) {
-        call.curve(*curve);
-    }
-    auto res = call.send();
-    const std::string priv_id = res.private_key_unique_identifier.text;
-    const std::string pub_id = res.public_key_unique_identifier.text;
-    s.track(priv_id);
-    s.track(pub_id);
-    if (activate) {
-        (void)s.client().activate(priv_id).send();
-        (void)s.client().activate(pub_id).send();
-    }
-    return {priv_id, pub_id};
+void activate(Session& s, const std::string& id) {
+    s.go("Activate", s.client().activate(id));
+}
+
+std::string active_aes(Session& s, std::int32_t bits, CryptographicUsageMask usage) {
+    const std::string id = create_aes(s, bits, usage);
+    activate(s, id);
+    return id;
+}
+
+std::string register_object(Session& s, const Item& object, Attributes attributes) {
+    attributes.name(s.name());
+    const std::string id =
+        s.go("Register", s.client().register_object(object).attributes(std::move(attributes)))
+            .unique_identifier.text;
+    s.track(id);
+    return id;
 }
 
 std::string register_symmetric(
     Session& s,
-    kmipkit::spec::CryptographicAlgorithm alg,
-    std::span<const std::uint8_t> raw_bytes,
-    kmipkit::spec::CryptographicUsageMask usage,
-    bool activate) {
-    auto kb = kmipkit::Structures::key_block(
-        kmipkit::spec::KeyFormatType::Raw,
-        raw_bytes,
-        alg,
-        static_cast<std::int32_t>(raw_bytes.size() * 8));
-    auto sym = kmipkit::Structures::symmetric_key(std::move(kb));
-    auto reg = s.client()
-                   .register_object(std::move(sym))
-                   .name(unique_name("reg"))
-                   .usage(usage)
-                   .send();
-    const std::string id = reg.unique_identifier.text;
-    s.track(id);
-    if (activate) {
-        (void)s.client().activate(id).send();
-    }
+    CryptographicAlgorithm algorithm,
+    std::span<const std::uint8_t> material,
+    CryptographicUsageMask usage) {
+    const auto bits = static_cast<std::int32_t>(material.size() * 8);
+    const std::string id = register_object(
+        s, symmetric_key(material, algorithm, bits), key_attributes(algorithm, bits, usage));
+    activate(s, id);
     return id;
+}
+
+Pair create_key_pair(Session& s, const PairRequest& asked) {
+    const std::string name = s.name();
+    Attributes common;
+    if (asked.by_value) {
+        common.add_raw(Item::enumeration(Tag::CryptographicAlgorithm, asked.algorithm));
+    } else {
+        common.cryptographic_algorithm(asked.algorithm);
+    }
+    if (given(asked.bits)) {
+        common.cryptographic_length(asked.bits);
+    }
+    if (given(asked.curve)) {
+        common.cryptographic_domain_parameters(asked.curve);
+    }
+    const CreateKeyPairResponse pair = s.go(
+        "Create Key Pair",
+        CreateKeyPairRequest{
+            .common_attributes = std::move(common),
+            .private_key_attributes =
+                Attributes{}.name(name + "-private").usage(asked.private_usage),
+            .public_key_attributes = Attributes{}.name(name + "-public").usage(asked.public_usage)});
+    s.track(pair.public_key_unique_identifier);
+    s.track(pair.private_key_unique_identifier);
+    return {pair.private_key_unique_identifier.text, pair.public_key_unique_identifier.text};
+}
+
+Pair key_pair(Session& s, const PairRequest& asked) {
+    Pair pair = create_key_pair(s, asked);
+    activate(s, pair.private_id);
+    activate(s, pair.public_id);
+    return pair;
+}
+
+std::vector<Item> attributes(Session& s, const std::string& id, const std::vector<Tag>& tags) {
+    auto call = s.client().get_attributes(id);
+    for (const Tag tag : tags) {
+        call.attribute(tag);
+    }
+    return s.go("Get Attributes", call).attributes.items();
+}
+
+Item attribute(Session& s, const std::string& id, Tag tag) {
+    return items_get(attributes(s, id, {tag}), tag);
+}
+
+State state(Session& s, const std::string& id) {
+    const Item found = attribute(s, id, Tag::State);
+    if (!found.as_enumeration()) {
+        throw Fail::wrong("Get Attributes(State) returned " + item_line(found));
+    }
+    return static_cast<State>(*found.as_enumeration());
+}
+
+void expect_state(Session& s, const std::string& id, State expected) {
+    const State found = state(s, id);
+    ensure(found == expected, [&] {
+        return std::format("the State is {}, expected {}", to_string(found), to_string(expected));
+    });
+}
+
+void revoke(Session& s, const std::string& id, RevocationReasonCode reason) {
+    s.go(
+        "Revoke",
+        s.client().revoke(
+            id, Structures::revocation_reason(reason, "kmipkit interoperability test")));
+}
+
+Item get(Session& s, const std::string& id) {
+    return s.go("Get", s.client().get(id)).object;
+}
+
+Bytes get_bytes(Session& s, const std::string& id) {
+    const Item object = get(s, id);
+    auto found = key_bytes(s, object);
+    if (!found) {
+        throw Fail::wrong("Get returned no key bytes: " + describe(object));
+    }
+    return *std::move(found);
+}
+
+Item get_block(Session& s, const std::string& id, KeyFormatType format) {
+    const Item object =
+        s.go(
+             "Get",
+             GetRequest{.unique_identifier = Id::of(id), .key_format_type = given(format)})
+            .object;
+    const Item& block = key_block_of(object);
+    if (block.empty()) {
+        throw Fail::wrong("Get returned no key block: " + describe(object));
+    }
+    return block;
+}
+
+std::optional<Bytes> key_bytes(Session& s, const Item& object) {
+    if (object.empty()) {
+        return std::nullopt;
+    }
+    try {
+        return Structures::key_bytes(object, s.version()).bytes();
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+const Item& key_block_of(const Item& object) {
+    return child(object, Tag::KeyBlock);
+}
+
+const Item& key_material(const Item& block) {
+    // A wrapped key has Key Wrapping Data, and its Key Value is not to be read as key material.
+    if (!child(block, Tag::KeyWrappingData).empty()) {
+        return NOTHING;
+    }
+    return child(child(block, Tag::KeyValue), Tag::KeyMaterial);
+}
+
+Bytes block_bytes(const Item& block) {
+    const Item& material = key_material(block);
+    const auto format = child_enumeration<KeyFormatType>(block, Tag::KeyFormatType);
+    if (!material.empty() && material.type() == ItemType::ByteString) {
+        const auto found = *material.as_bytes();
+        return Bytes(found.begin(), found.end());
+    }
+    if (format == KeyFormatType::TransparentSymmetricKey) {
+        if (auto key = child_bytes(material, Tag::Key)) {
+            return *std::move(key);
+        }
+    }
+    throw Fail::wrong(std::format(
+        "the key block ({}) has no byte-string key material: {}",
+        to_string(format),
+        material.empty() ? "nothing" : "another structure"));
+}
+
+std::string describe(const Item& object) {
+    const std::string type =
+        to_string(Structures::object_type_of(object).value_or(ObjectType{}));
+    const Item& block = key_block_of(object);
+    if (block.empty()) {
+        return type;
+    }
+    return std::format(
+        "{} with a {} key block{}",
+        type,
+        to_string(child_enumeration<KeyFormatType>(block, Tag::KeyFormatType)),
+        child(block, Tag::KeyWrappingData).empty() ? "" : " (wrapped)");
+}
+
+// ---- Reading what the library rejects ----
+
+/*
+ * INTEROP (2026-12-08, Cosmian KMS 5.30.0)
+ * Change: a copy of an item of a response in which Short Unique Identifier
+ *   sent as a Text String becomes a Byte String, and Protection Period,
+ *   Rotate Interval and Rotate Offset sent as Long Integers become
+ *   Intervals.
+ * Reason: Cosmian KMS sends them so, the library rejects the whole response
+ *   (rightly), and the checks of Export and Get Attributes could not look at
+ *   the rest of it. The variants "as the library reads it" of those checks
+ *   record the rejection itself.
+ * Standard: KMIP 2.1 section 4.47 (Short Unique Identifier is a Byte
+ *   String), 4.38, 4.63 and 4.66 (Interval).
+ *
+ * The attributes of a later KMIP version than the message's are left out
+ * too: the server has no business sending them, and the library rejects
+ * them.
+ */
+Item tolerable(const Item& item, Version version) {
+    const Tag tag = item.tag();
+    if (item.type() == ItemType::Structure) {
+        Item copy = Item::structure(tag);
+        for (const Item& each : item.children()) {
+            // A tag the standard does not define at all (a vendor's) stays.
+            if (tag == Tag::Attributes && !tag_name(each.tag()).empty() &&
+                !tag_in_version(each.tag(), version)) {
+                continue;
+            }
+            copy.add(tolerable(each, version));
+        }
+        return copy;
+    }
+    if (item.type() == ItemType::TextString && tag == Tag::ShortUniqueIdentifier) {
+        return Item::bytes(tag, text_bytes(*item.as_text()));
+    }
+    if (item.type() == ItemType::LongInteger &&
+        (tag == Tag::ProtectionPeriod || tag == Tag::RotateInterval || tag == Tag::RotateOffset)) {
+        constexpr std::int64_t longest = std::numeric_limits<std::uint32_t>::max();
+        const std::int64_t seconds = *item.as_long_integer();
+        return Item::interval(
+            tag, static_cast<std::uint32_t>(seconds < 0 ? longest : std::min(seconds, longest)));
+    }
+    return item;
+}
+
+Exported export_object(Session& s, const ExportRequest& request) {
+    const Item payload = send_tolerant(s, "Export", request);
+    Exported out;
+    out.object_type = child_enumeration<ObjectType>(payload, Tag::ObjectType);
+    out.unique_identifier = child_text(payload, Tag::UniqueIdentifier);
+    out.attributes = child(payload, Tag::Attributes).children();
+    // The object is the field that is a managed object.
+    for (const Item& field : payload.children()) {
+        if (Structures::object_type_of(field)) {
+            out.object = field;
+        }
+    }
+    if (out.object.empty()) {
+        throw Fail::wrong("Export: the response has no object");
+    }
+    return out;
+}
+
+std::vector<Item> all_attributes(Session& s, const std::string& id) {
+    const Item payload = send_tolerant(
+        s, "Get Attributes", GetAttributesRequest{.unique_identifier = Id::of(id)});
+    return child(payload, Tag::Attributes).children();
 }
 
 } // namespace kmipkit::verify::kit

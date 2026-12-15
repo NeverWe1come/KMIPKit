@@ -32,6 +32,17 @@ bool local_ok(session *s, bool worked)
     return worked;
 }
 
+const char *local_reason(session *s)
+{
+    char reason[256] = "no error was recorded";
+    unsigned long code = ERR_peek_last_error();
+    if (code != 0) {
+        ERR_error_string_n(code, reason, sizeof reason);
+    }
+    ERR_clear_error();
+    return keep_text(s, reason);
+}
+
 /* Copies `length` bytes of `data` into bytes the session keeps. */
 static kmip_bytes kept_copy(session *s, const unsigned char *data, size_t length)
 {
@@ -480,6 +491,99 @@ EVP_PKEY *local_rsa_public(session *s, kmip_bytes modulus, kmip_bytes exponent)
     return local_keep_key(s, key);
 }
 
+/* A key of `type` ("RSA", "EC") from the parameters in `builder`; NULL if
+ * OpenSSL does not take them. */
+static EVP_PKEY *key_from(const char *type, OSSL_PARAM_BLD *builder)
+{
+    EVP_PKEY *key = NULL;
+    OSSL_PARAM *parameters = OSSL_PARAM_BLD_to_param(builder);
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, type, NULL);
+    if (parameters == NULL || ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_KEYPAIR, parameters) != 1) {
+        key = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    OSSL_PARAM_free(parameters);
+    return key;
+}
+
+EVP_PKEY *local_rsa_private(session *s, const kmip_bytes numbers[LOCAL_RSA_NUMBERS])
+{
+    static const char *const names[LOCAL_RSA_NUMBERS] = {
+        OSSL_PKEY_PARAM_RSA_N,         OSSL_PKEY_PARAM_RSA_E,
+        OSSL_PKEY_PARAM_RSA_D,         OSSL_PKEY_PARAM_RSA_FACTOR1,
+        OSSL_PKEY_PARAM_RSA_FACTOR2,   OSSL_PKEY_PARAM_RSA_EXPONENT1,
+        OSSL_PKEY_PARAM_RSA_EXPONENT2, OSSL_PKEY_PARAM_RSA_COEFFICIENT1,
+    };
+    /* Without the CRT values OpenSSL can still hold the key. */
+    size_t given = LOCAL_RSA_NUMBERS;
+    for (size_t i = 0; i < LOCAL_RSA_NUMBERS; i++) {
+        if (numbers[i].data == NULL) {
+            given = 3;
+        }
+    }
+    BIGNUM *held[LOCAL_RSA_NUMBERS] = {NULL};
+    OSSL_PARAM_BLD *builder = OSSL_PARAM_BLD_new();
+    bool pushed = builder != NULL;
+    for (size_t i = 0; pushed && i < given; i++) {
+        held[i] = BN_bin2bn(numbers[i].data, (int)numbers[i].len, NULL);
+        pushed = held[i] != NULL && OSSL_PARAM_BLD_push_BN(builder, names[i], held[i]) == 1;
+    }
+    EVP_PKEY *key = pushed ? key_from("RSA", builder) : NULL;
+    OSSL_PARAM_BLD_free(builder);
+    for (size_t i = 0; i < given; i++) {
+        BN_clear_free(held[i]);
+    }
+    return local_keep_key(s, key);
+}
+
+EVP_PKEY *local_ec_private(session *s, int nid, kmip_bytes d)
+{
+    EVP_PKEY *key = NULL;
+    EC_GROUP *group = EC_GROUP_new_by_curve_name(nid);
+    BIGNUM *secret = BN_bin2bn(d.data, (int)d.len, NULL);
+    EC_POINT *point = group != NULL ? EC_POINT_new(group) : NULL;
+    unsigned char encoded[1 + 2 * 66]; /* an uncompressed point of P-521 fits */
+    size_t length = 0;
+    if (secret != NULL && point != NULL &&
+        EC_POINT_mul(group, point, secret, NULL, NULL, NULL) == 1) {
+        length = EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, encoded,
+                                    sizeof encoded, NULL);
+    }
+    OSSL_PARAM_BLD *builder = OSSL_PARAM_BLD_new();
+    if (length > 0 && builder != NULL &&
+        OSSL_PARAM_BLD_push_utf8_string(builder, OSSL_PKEY_PARAM_GROUP_NAME, OBJ_nid2sn(nid),
+                                        0) == 1 &&
+        OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_PRIV_KEY, secret) == 1 &&
+        OSSL_PARAM_BLD_push_octet_string(builder, OSSL_PKEY_PARAM_PUB_KEY, encoded, length) ==
+            1) {
+        key = key_from("EC", builder);
+    }
+    OSSL_PARAM_BLD_free(builder);
+    EC_POINT_free(point);
+    BN_clear_free(secret);
+    EC_GROUP_free(group);
+    return local_keep_key(s, key);
+}
+
+EVP_PKEY *local_dh(session *s)
+{
+    EVP_PKEY *key = NULL;
+    char group[] = "dh_2048_256";
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
+        OSSL_PARAM_construct_end(),
+    };
+    /* "DHX" is the kind of key that keeps the Q of its group. */
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "DHX", NULL);
+    if (ctx == NULL || EVP_PKEY_keygen_init(ctx) != 1 ||
+        EVP_PKEY_CTX_set_params(ctx, parameters) != 1 || EVP_PKEY_keygen(ctx, &key) != 1) {
+        key = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return local_keep_key(s, key);
+}
+
 EVP_PKEY *local_public_key_from_der(session *s, kmip_bytes der)
 {
     const unsigned char *cursor = der.data;
@@ -512,6 +616,30 @@ bool local_private_key_to_pkcs8(session *s, EVP_PKEY *key, kmip_bytes *out)
     return true;
 }
 
+bool local_private_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out)
+{
+    unsigned char *der = NULL;
+    int length = i2d_PrivateKey(key, &der);
+    if (length <= 0) {
+        return false;
+    }
+    *out = keep_bytes(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
+bool local_public_key_to_pkcs1(session *s, EVP_PKEY *key, kmip_bytes *out)
+{
+    unsigned char *der = NULL;
+    int length = i2d_PublicKey(key, &der);
+    if (length <= 0) {
+        return false;
+    }
+    *out = keep_bytes(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
 bool local_key_number(session *s, EVP_PKEY *key, const char *parameter, kmip_bytes *out)
 {
     BIGNUM *number = NULL;
@@ -525,6 +653,30 @@ bool local_key_number(session *s, EVP_PKEY *key, const char *parameter, kmip_byt
     out->data = bytes;
     out->len = length;
     return true;
+}
+
+kmip_bytes local_signed_number(session *s, kmip_bytes number)
+{
+    if (number.len == 0 || (number.data[0] & 0x80) == 0) {
+        return number;
+    }
+    uint8_t *bytes = keep_new(s, number.len + 1);
+    memcpy(bytes + 1, number.data, number.len);
+    return (kmip_bytes){bytes, number.len + 1};
+}
+
+int local_curve(EVP_PKEY *key)
+{
+    char name[80];
+    size_t length = 0;
+    int curve = NID_undef;
+    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC &&
+        EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, name, sizeof name,
+                                       &length) == 1) {
+        curve = OBJ_txt2nid(name);
+    }
+    ERR_clear_error();
+    return curve;
 }
 
 /* ---- Signatures and RSA encryption ----------------------------------------- */
@@ -562,6 +714,48 @@ bool local_verify(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_r
     }
     EVP_MD_CTX_free(ctx);
     return ready;
+}
+
+bool local_verify_any(session *s, EVP_PKEY *key, uint32_t hash, local_rsa_scheme scheme,
+                      kmip_bytes data, kmip_bytes signature, bool *valid)
+{
+    *valid = false;
+    bool good = false;
+    if (local_verify(s, key, hash, scheme, data, signature, &good) && good) {
+        *valid = true;
+        return true;
+    }
+    ERR_clear_error();
+    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC && signature.len % 2 == 0) {
+        size_t half = signature.len / 2;
+        BIGNUM *r = BN_bin2bn(signature.data, (int)half, NULL);
+        BIGNUM *t = BN_bin2bn(signature.data + half, (int)half, NULL);
+        ECDSA_SIG *numbers = ECDSA_SIG_new();
+        unsigned char *der = NULL;
+        int der_length = -1;
+        if (r != NULL && t != NULL && numbers != NULL && ECDSA_SIG_set0(numbers, r, t) == 1) {
+            /* The structure owns the numbers now. */
+            r = NULL;
+            t = NULL;
+            der_length = i2d_ECDSA_SIG(numbers, &der);
+        }
+        BN_free(r);
+        BN_free(t);
+        ECDSA_SIG_free(numbers);
+        if (!local_ok(s, der_length > 0)) {
+            OPENSSL_free(der);
+            return false;
+        }
+        kmip_bytes structure = keep_bytes(s, der, (size_t)der_length);
+        OPENSSL_free(der);
+        if (local_verify(s, key, hash, scheme, data, structure, &good) && good) {
+            note(s, "the ECDSA signature is r || s, not the DER structure");
+            *valid = true;
+            return true;
+        }
+        ERR_clear_error();
+    }
+    return true;
 }
 
 bool local_sign(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_rsa_scheme scheme,

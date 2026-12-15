@@ -8,9 +8,7 @@ language can be compared row by row. What the battery is and how to read its
 report is in [`../README.md`](../README.md).
 
 Its second purpose is to exercise the C++ binding end to end against real KMIP
-servers: every check uses `kmipkit::Client`, `kmipkit::Batch`, `kmipkit::Item`,
-`kmipkit::Attributes`, `kmipkit::Structures`, `kmipkit::Profile`, and
-`kmipkit::spec::*`.
+servers: every request a check makes goes through it, never through the C API.
 
 ## Building
 
@@ -27,8 +25,9 @@ cmake -S verifications/cpp -B verifications/cpp/build -DKMIPKIT_VERIFY_SANITIZE=
 cmake --build verifications/cpp/build
 ```
 
-It needs a C++20 compiler, CMake 3.20+, the KMIPKit C library (`kmipkit_c`),
-and OpenSSL 3 (`libcrypto` and headers) for local cryptographic cross-checking.
+It needs a C++20 compiler with `std::format` (GCC 13, Clang 17 or later), a C11
+compiler, CMake 3.20+, the KMIPKit C library (`kmipkit_c`), and OpenSSL 3
+(`libcrypto` and headers) for local cryptographic cross-checking.
 
 ## Running
 
@@ -48,14 +47,26 @@ verifications/cpp/build/kmipkit-verify-cpp \
 
 ## Sources
 
-| File | Purpose |
+What makes no KMIP request is not written again: `CMakeLists.txt` compiles the
+files of [`verifications/c`](../c/README.md#the-sources) that hold it, so the
+options, the records and the report are the same by construction.
+
+| From `../c` | Purpose |
 |---|---|
-| `main.cpp` | Entry point, transport/version loop, server identification, report writing |
-| `options.cpp` | Command-line flags, `KMIPKIT_INTEROP_*` environment variables, `--profile` |
-| `claims.cpp` | Claims file parser (`verifications/claims/*.claims`) |
-| `catalogue.cpp` | The 17 report tables and all rows (checked against Rust by `cargo xtask check`) |
-| `harness.cpp` | `Session`, Standard vs Flexible ways, outcomes, automatic cleanup |
-| `kit.hpp`, `kit.cpp` | Shared KMIP steps (create, activate, register, inspect, retire) |
-| `local.hpp`, `local.cpp` | Local OpenSSL 3 cryptography for cross-checking server outputs |
-| `report.cpp` | Markdown report generator |
-| `checks_*.cpp` | Connection, messages, operations, objects, algorithms, attributes, versions |
+| `main.c` | Entry point, transport and version loop, writing the report |
+| `options.c` | Command-line flags and `KMIPKIT_INTEROP_*` environment variables |
+| `claims.c` | Claims file parser (`verifications/claims/*.claims`) |
+| `catalogue.c` | The tables of the report and all their rows |
+| `harness.c` | Standard and flexible ways, outcomes, records, clean-up |
+| `local.c` | Local OpenSSL 3 cryptography, to check what the server answers |
+| `report.c`, `util.c` | The Markdown report, and texts |
+
+| Here | Purpose |
+|---|---|
+| `harness.hpp`, `harness.cpp` | `Session` and `Fail`, and the connection: the functions `connection_*` that `../c/verify.h` asks of each program |
+| `kit.hpp`, `kit.cpp` | Steps many checks share: create, activate, register, read, compare |
+| `checks.hpp` | What the files of checks use of each other |
+| `checks_*.cpp` | The checks: connection, messages, operations, objects, algorithms, attributes, versions. Each is the counterpart of the C file of the same name, with the same checks in the same order |
+
+A check is a function `void body(Session&)` given to `Session::check()`. It
+passes if it returns; a step that fails throws `Fail`, which says why.

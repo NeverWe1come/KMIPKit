@@ -12,7 +12,7 @@ void *allocate(size_t size)
 {
     void *pointer = calloc(1, size == 0 ? 1 : size);
     if (pointer == NULL) {
-        fprintf(stderr, "kmipkit-verify-c: out of memory\n");
+        fprintf(stderr, VERIFY_PROGRAM ": out of memory\n");
         exit(1);
     }
     return pointer;
@@ -22,7 +22,7 @@ void *reallocate(void *pointer, size_t size)
 {
     void *grown = realloc(pointer, size == 0 ? 1 : size);
     if (grown == NULL) {
-        fprintf(stderr, "kmipkit-verify-c: out of memory\n");
+        fprintf(stderr, VERIFY_PROGRAM ": out of memory\n");
         exit(1);
     }
     return grown;

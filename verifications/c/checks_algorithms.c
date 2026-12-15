@@ -270,22 +270,6 @@ static const char *key_type_text(session *s, int type)
     return keep_format(s, "Id(%d)", type);
 }
 
-/* The curve of a key as the Rust verifier prints it; `nid` receives it
- * (NID_undef if the key is not on a named curve). */
-static const char *curve_text(session *s, EVP_PKEY *key, int *nid)
-{
-    char name[80];
-    size_t length = 0;
-    *nid = NID_undef;
-    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC &&
-        EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, name, sizeof name,
-                                       &length) == 1) {
-        *nid = OBJ_txt2nid(name);
-    }
-    ERR_clear_error();
-    return *nid == NID_undef ? "None" : keep_format(s, "Some(Nid(%d))", *nid);
-}
-
 static bool create_key_pair(session *s, const void *argument)
 {
     const key_pair *pair = argument;
@@ -313,12 +297,7 @@ static bool create_key_pair(session *s, const void *argument)
     }
     EVP_PKEY *key = local_public_key_from_der(s, der);
     if (key == NULL) {
-        char reason[256] = "no error was recorded";
-        unsigned long code = ERR_get_error();
-        if (code != 0) {
-            ERR_error_string_n(code, reason, sizeof reason);
-        }
-        ERR_clear_error();
+        const char *reason = local_reason(s);
         if (pair->kind == PAIR_UNCHECKED) {
             note(s, "the public key is not one this OpenSSL reads");
             return true;
@@ -332,10 +311,10 @@ static bool create_key_pair(session *s, const void *argument)
                       "the public key is %s of %d bits", key_type_text(s, type),
                       EVP_PKEY_get_bits(key));
     case PAIR_EC: {
-        int nid;
-        const char *curve = curve_text(s, key, &nid);
-        return ensure(s, nid == pair->expected, "the public key is %s on %s",
-                      key_type_text(s, type), curve);
+        int curve = local_curve(key);
+        return ensure(s, curve == pair->expected, "the public key is %s on %s",
+                      key_type_text(s, type),
+                      curve == NID_undef ? "None" : keep_format(s, "Some(Nid(%d))", curve));
     }
     case PAIR_OTHER:
         return ensure(s, type == pair->expected, "the public key is %s, expected %s",
@@ -790,51 +769,6 @@ static void asymmetric_encryption(session *s)
 
 /* ---- Sign and Signature Verify ------------------------------------------------ */
 
-/* Verifies with OpenSSL. An ECDSA signature may come as the two numbers one
- * after the other instead of as the usual DER structure. False only if this
- * side failed; `valid` receives the answer. */
-static bool verify_here(session *s, EVP_PKEY *key, uint32_t hash, local_rsa_scheme scheme,
-                        kmip_bytes data, kmip_bytes signature, bool *valid)
-{
-    *valid = false;
-    bool good = false;
-    if (local_verify(s, key, hash, scheme, data, signature, &good) && good) {
-        *valid = true;
-        return true;
-    }
-    ERR_clear_error();
-    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC && signature.len % 2 == 0) {
-        size_t half = signature.len / 2;
-        BIGNUM *r = BN_bin2bn(signature.data, (int)half, NULL);
-        BIGNUM *t = BN_bin2bn(signature.data + half, (int)half, NULL);
-        ECDSA_SIG *numbers = ECDSA_SIG_new();
-        unsigned char *der = NULL;
-        int der_length = -1;
-        if (r != NULL && t != NULL && numbers != NULL && ECDSA_SIG_set0(numbers, r, t) == 1) {
-            /* The structure owns the numbers now. */
-            r = NULL;
-            t = NULL;
-            der_length = i2d_ECDSA_SIG(numbers, &der);
-        }
-        BN_free(r);
-        BN_free(t);
-        ECDSA_SIG_free(numbers);
-        if (!local_ok(s, der_length > 0)) {
-            OPENSSL_free(der);
-            return false;
-        }
-        kmip_bytes structure = keep_bytes(s, der, (size_t)der_length);
-        OPENSSL_free(der);
-        if (local_verify(s, key, hash, scheme, data, structure, &good) && good) {
-            note(s, "the ECDSA signature is r || s, not the DER structure");
-            *valid = true;
-            return true;
-        }
-        ERR_clear_error();
-    }
-    return true;
-}
-
 /* Says which signature scheme a signature the check did not expect is
  * valid under, if any of the usual ones. */
 static const char *what_it_is(session *s, EVP_PKEY *key, kmip_bytes data, kmip_bytes signature)
@@ -901,7 +835,7 @@ static bool sign_both_ways(session *s, const char *private, const char *public, 
         return fail_wrong(s, "no Signature Data");
     }
     bool valid = false;
-    if (!verify_here(s, key, hash, scheme, data, signed_data.signature_data, &valid)) {
+    if (!local_verify_any(s, key, hash, scheme, data, signed_data.signature_data, &valid)) {
         return false;
     }
     if (!valid) {
@@ -994,7 +928,7 @@ static bool digested(session *s, const char *private, const char *public, EVP_PK
         return fail_wrong(s, "no Signature Data");
     }
     bool valid = false;
-    if (!verify_here(s, key, KMIP_HASHING_ALGORITHM_SHA_256, scheme, data,
+    if (!local_verify_any(s, key, KMIP_HASHING_ALGORITHM_SHA_256, scheme, data,
                      signed_data.signature_data, &valid) ||
         !ensure(s, valid,
                 "OpenSSL does not accept the signature as one of the message with that digest")) {

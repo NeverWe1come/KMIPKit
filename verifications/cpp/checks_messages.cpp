@@ -1,116 +1,363 @@
+/*
+ * What a message can ask for beyond one operation: batches, the ID
+ * Placeholder, what to do when a request of a batch fails, and the
+ * Asynchronous Indicator. The counterpart of ../c/checks_messages.c: the
+ * same checks, in the same order.
+ *
+ * Each request of a batch has its own answer, and a check often wants to
+ * look at an answer that is a failure without failing: an Answer keeps it.
+ */
+
 #include "checks.hpp"
-#include "kit.hpp"
 
-namespace kmipkit::verify::checks {
+namespace kmipkit::verify {
 
-void run_messages(const Options& opts, std::size_t cfg_idx, const Config& cfg, RunReport& report) {
-    auto exec = [&](const char* row, const CheckBody& body) {
-        if (!row_matches_filter(opts, row)) return;
-        report.record(Area::Message, row, cfg_idx, run_check(opts, cfg.transport, cfg.version, body));
-    };
+namespace {
 
-    exec("Batch: several operations in one message", [](Session& s) {
-        auto batch = s.client().batch();
-        auto r1 = batch.add_discover_versions({});
-        kmipkit::QueryRequest q{};
-        q.query_functions = {kmipkit::spec::QueryFunction::QueryOperations};
-        auto r2 = batch.add_query(q);
-        auto res = batch.send();
-        (void)res.get(r1);
-        (void)res.get(r2);
-        return Outcome::pass();
-    });
+constexpr area AREA = AREA_MESSAGE;
 
-    exec("Batch: ID Placeholder", [](Session& s) {
-        auto batch = s.client().batch();
-        auto create_req = s.client()
-                              .create_aes_key(256)
-                              .name(kit::unique_name("batch-ph"))
-                              .usage(kmipkit::spec::CryptographicUsageMask::Encrypt |
-                                     kmipkit::spec::CryptographicUsageMask::Decrypt)
-                              .into_request();
-        auto r_create = batch.add(create_req);
-        auto r_act = batch.add_activate({.unique_identifier = kmipkit::Batch::id_placeholder()});
-        auto res = batch.send();
-        auto created = res.get(r_create);
-        s.track(created.unique_identifier.text);
-        auto activated = res.get(r_act);
-        if (activated.unique_identifier.text != created.unique_identifier.text) {
-            return Outcome::fail("placeholder did not refer to created key");
+/// An identifier no object has.
+constexpr const char* NO_SUCH_OBJECT = "kmipkit-interop-no-such-object";
+
+// ---- The answer to one request
+
+/// How one request ended: with a response or with an error.
+template <typename Response>
+struct Answer {
+    std::optional<Response> response;
+    std::optional<Error> error;
+
+    /// Whether the server answered the request with a failure of its own.
+    [[nodiscard]] bool refused() const { return error && error->kind() == ErrorKind::Server; }
+};
+
+/// The answer `call` gives.
+template <std::invocable Call>
+auto answer_of(const Call& call) {
+    Answer<decltype(call())> answer;
+    try {
+        answer.response = call();
+    } catch (const Error& error) {
+        answer.error = error;
+    }
+    return answer;
+}
+
+/// The response to `step`; fails the check with what the error means if there is none.
+template <typename Response>
+Response response_of(Session& s, const std::string& step, const Answer<Response>& answer) {
+    if (answer.error) {
+        throw s.failed(step, *answer.error);
+    }
+    return *answer.response;
+}
+
+/// An answer in a few words, for notes and messages.
+template <typename Response>
+std::string describe(const Answer<Response>& answer) {
+    if (!answer.error) {
+        return "Success";
+    }
+    const Error& error = *answer.error;
+    switch (error.kind()) {
+    case ErrorKind::Server: {
+        std::string line = to_string(error.result_status().value_or(ResultStatus{}));
+        if (error.result_reason()) {
+            line += ", " + to_string(*error.result_reason());
         }
-        return Outcome::pass();
-    });
-
-    exec("Batch Error Continuation Option: Stop (and the default)", [](Session& s) {
-        auto batch = s.client().batch();
-        batch.error_continuation(kmipkit::spec::BatchErrorContinuationOption::Stop);
-        auto r1 = batch.add_get({.unique_identifier = kmipkit::Id::of("nonexistent-kmipkit-id")});
-        auto r2 = batch.add_discover_versions({});
-        auto res = batch.send();
-        bool first_failed = false;
-        try {
-            (void)res.get(r1);
-        } catch (const kmipkit::Error&) {
-            first_failed = true;
+        if (!error.result_message().empty()) {
+            line += ": " + error.result_message();
         }
-        if (!first_failed) return Outcome::fail("first invalid item did not fail");
-        (void)r2;
-        return Outcome::pass();
-    });
+        return line;
+    }
+    case ErrorKind::NotPerformed:
+        return "no answer (not performed)";
+    case ErrorKind::Pending:
+        return "Operation Pending";
+    default:
+        return error.message();
+    }
+}
 
-    exec("Batch Error Continuation Option: Continue", [](Session& s) {
-        auto batch = s.client().batch();
-        batch.error_continuation(kmipkit::spec::BatchErrorContinuationOption::Continue);
-        auto r1 = batch.add_get({.unique_identifier = kmipkit::Id::of("nonexistent-kmipkit-id")});
-        auto r2 = batch.add_discover_versions({});
-        auto res = batch.send();
-        try {
-            (void)res.get(r1);
-        } catch (const kmipkit::Error&) {
-        }
-        (void)res.get(r2);
-        return Outcome::pass();
-    });
+// ---- Building and sending a batch
 
-    exec("Batch Error Continuation Option: Undo", [](Session& s) {
-        auto batch = s.client().batch();
-        batch.error_continuation(kmipkit::spec::BatchErrorContinuationOption::Undo);
-        auto create_req = s.client().create_aes_key(128).name(kit::unique_name("undo")).into_request();
-        auto r1 = batch.add(create_req);
-        auto r2 = batch.add_get({.unique_identifier = kmipkit::Id::of("nonexistent-kmipkit-id")});
-        auto res = batch.send();
-        try {
-            auto created = res.get(r1);
-            s.track(created.unique_identifier.text);
-        } catch (const kmipkit::Error&) {
-        }
-        try {
-            (void)res.get(r2);
-        } catch (const kmipkit::Error&) {
-        }
-        return Outcome::pass();
-    });
+/// Adds a request to the batch.
+template <typename Request>
+auto add(Session& s, Batch& batch, const Request& request) {
+    return s.settle("Batch", [&] { return batch.add(request); });
+}
 
-    exec("Asynchronous Indicator: Prohibited", [](Session& s) {
-        kmipkit::CallOptions call{};
-        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Prohibited;
-        (void)s.client().discover_versions({}, call);
-        return Outcome::pass();
-    });
+/// The request to Create an AES key with a Name and, if it is not zero, a Cryptographic Usage
+/// Mask.
+CreateRequest create_request(
+    std::int32_t bits, const std::string& name, CryptographicUsageMask usage = {}) {
+    auto attributes = Attributes{}
+                          .cryptographic_algorithm(CryptographicAlgorithm::AES)
+                          .cryptographic_length(bits)
+                          .name(name);
+    if (usage != CryptographicUsageMask{}) {
+        attributes.usage(usage);
+    }
+    return {.object_type = ObjectType::SymmetricKey, .attributes = attributes};
+}
 
-    exec("Asynchronous Indicator: Optional", [](Session& s) {
-        kmipkit::CallOptions call{};
-        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
-        (void)s.client().discover_versions({}, call);
-        return Outcome::pass();
-    });
+BatchResults send(Session& s, Batch& batch) {
+    return s.settle("Batch", [&] { return batch.send(); });
+}
 
-    exec("Asynchronous Indicator: Mandatory", [](Session& s) {
-        kmipkit::CallOptions call{};
-        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Mandatory;
-        (void)s.client().discover_versions({}, call);
-        return Outcome::pass();
+/// Whether the object exists, by asking for its attributes.
+bool exists(Session& s, const std::string& id) {
+    try {
+        kit::attributes(s, id);
+        return true;
+    } catch (const Fail&) {
+        // The library may not be able to read them: by hand, then.
+    }
+    try {
+        kit::all_attributes(s, id);
+        return true;
+    } catch (const Fail&) {
+        return false;
+    }
+}
+
+// ---- Batches
+
+void several_operations(Session& s) {
+    const std::string first_name = s.name();
+    const std::string second_name = s.name();
+    Batch batch = s.client().batch();
+    const auto first_receipt = add(s, batch, create_request(256, first_name, kit::cipher_usage));
+    const auto second_receipt = add(s, batch, create_request(128, second_name, kit::cipher_usage));
+    const auto query_receipt =
+        add(s, batch, QueryRequest{.query_functions = {QueryFunction::QueryOperations}});
+    const BatchResults results = send(s, batch);
+    ensure(results.count() == 3, [&] {
+        return std::format("{} answers for 3 requests", results.count());
+    });
+    const CreateResponse first =
+        s.settle("Create (1st)", [&] { return results.get(first_receipt); });
+    const CreateResponse second =
+        s.settle("Create (2nd)", [&] { return results.get(second_receipt); });
+    const QueryResponse queried = s.settle("Query", [&] { return results.get(query_receipt); });
+    s.track(first.unique_identifier);
+    s.track(second.unique_identifier);
+    ensure(!queried.operations.empty(), "Query returned no operations");
+    const Bytes first_key = kit::get_bytes(s, first.unique_identifier.text);
+    ensure(first_key.size() == 32, [&] {
+        return std::format("the first key has {} bytes", first_key.size());
+    });
+    const Bytes second_key = kit::get_bytes(s, second.unique_identifier.text);
+    ensure(second_key.size() == 16, [&] {
+        return std::format("the second key has {} bytes", second_key.size());
     });
 }
 
-} // namespace kmipkit::verify::checks
+/// The whole response message of a batch as JSON.
+std::string response_as_json(const BatchResults& results) {
+    const Secret json = results.raw(Encoding::Json);
+    const Bytes bytes = json.size() > 0
+        ? Bytes(json.span().begin(), json.span().end())
+        : Item::decode(Encoding::Ttlv, results.raw(Encoding::Ttlv).span()).encode(Encoding::Json);
+    return std::string(bytes.begin(), bytes.end());
+}
+
+/// `omitted`: whether the ID Placeholder is meant by leaving the Unique Identifier out, or written
+/// as the enumeration value.
+void id_placeholder(Session& s, bool omitted) {
+    // 2.x reads a request without it as the ID Placeholder; in 3.0 the
+    // placeholder is always written.
+    if (omitted && s.version() >= Version::V3_0) {
+        throw Fail::not_in_version("KMIP 3.0 requires the Unique Identifier");
+    }
+    const std::string name = s.name();
+    Batch batch = s.client().batch();
+    const std::optional<Id> placeholder = omitted ? std::nullopt : std::optional(Id::placeholder());
+    const auto created_receipt = add(s, batch, create_request(256, name, kit::cipher_usage));
+    const auto activated_receipt = add(s, batch, ActivateRequest{.unique_identifier = placeholder});
+    const auto got_receipt = add(s, batch, GetRequest{.unique_identifier = placeholder});
+    const BatchResults results = send(s, batch);
+    const std::string id =
+        s.settle("Create", [&] { return results.get(created_receipt); }).unique_identifier.text;
+    s.track(id);
+    s.settle("Activate", [&] {
+        try {
+            return results.get(activated_receipt);
+        } catch (const Error&) {
+            s.note(std::format("the response message: `{}`", response_as_json(results)));
+            throw;
+        }
+    });
+    const GetResponse key = s.settle("Get", [&] { return results.get(got_receipt); });
+    ensure(key.unique_identifier.text == id, [&] {
+        return std::format("Get returned {} after creating {}", key.unique_identifier.text, id);
+    });
+    const auto bytes = kit::key_bytes(s, key.object);
+    ensure(
+        bytes && bytes->size() == 32, [&] { return "Get returned " + kit::describe(key.object); });
+}
+
+/// The answers to the three requests of the checks of the Batch Error Continuation Option:
+/// Create, Get of an object that does not exist, and Create.
+struct WithAFailure {
+    Answer<CreateResponse> first;
+    Answer<GetResponse> failed;
+    Answer<CreateResponse> last;
+};
+
+/// Sends them, with `option` in the header, if there is one. Remembers the objects they make.
+WithAFailure send_with_a_failure(Session& s, std::optional<BatchErrorContinuationOption> option) {
+    const std::string first_name = s.name();
+    const std::string second_name = s.name();
+    Batch batch = s.client().batch();
+    if (option) {
+        batch.error_continuation(*option);
+    }
+    const auto first = add(s, batch, create_request(256, first_name));
+    const auto missing = add(s, batch, GetRequest{.unique_identifier = Id::of(NO_SUCH_OBJECT)});
+    const auto last = add(s, batch, create_request(256, second_name));
+    const BatchResults results = send(s, batch);
+    WithAFailure sent{
+        answer_of([&] { return results.get(first); }),
+        answer_of([&] { return results.get(missing); }),
+        answer_of([&] { return results.get(last); })};
+    for (const auto* created : {&sent.first, &sent.last}) {
+        if (created->response) {
+            s.track(created->response->unique_identifier);
+        }
+    }
+    return sent;
+}
+
+void expect_refused(const Answer<GetResponse>& failed) {
+    ensure(failed.refused(), [&] {
+        return "Get of an object that does not exist: " + describe(failed);
+    });
+}
+
+/// No Batch Error Continuation Option means Stop too.
+void stop(Session& s, std::optional<BatchErrorContinuationOption> option) {
+    const WithAFailure sent = send_with_a_failure(s, option);
+    const CreateResponse first = response_of(s, "Create (1st)", sent.first);
+    expect_refused(sent.failed);
+    s.note("the request after the failure: " + describe(sent.last));
+    ensure(!sent.last.response, "the server performed the request after the one that failed");
+    ensure(
+        exists(s, first.unique_identifier.text),
+        "the object created before the failure does not exist");
+}
+
+void continue_after_a_failure(Session& s) {
+    const WithAFailure sent = send_with_a_failure(s, BatchErrorContinuationOption::Continue);
+    expect_refused(sent.failed);
+    response_of(s, "Create (1st)", sent.first);
+    const CreateResponse last = response_of(s, "Create (after the failure)", sent.last);
+    ensure(
+        exists(s, last.unique_identifier.text),
+        "the object created after the failure does not exist");
+}
+
+void undo(Session& s) {
+    const std::string name = s.name();
+    Batch batch = s.client().batch();
+    batch.error_continuation(BatchErrorContinuationOption::Undo);
+    const auto created_receipt = add(s, batch, create_request(256, name));
+    const auto missing_receipt =
+        add(s, batch, GetRequest{.unique_identifier = Id::of(NO_SUCH_OBJECT)});
+    const BatchResults results = send(s, batch);
+    const auto created = answer_of([&] { return results.get(created_receipt); });
+    if (created.response) {
+        s.track(created.response->unique_identifier);
+    }
+    s.note("the Create that was undone: " + describe(created));
+    expect_refused(answer_of([&] { return results.get(missing_receipt); }));
+    ensure(
+        created.refused() && created.error->result_status() == ResultStatus::OperationUndone,
+        [&] { return "the Create before the failure is answered with " + describe(created); });
+    ensure(
+        locate(s, Attributes{}.name(name)).unique_identifiers.empty(),
+        "the object of the undone Create still exists");
+}
+
+void batches(Session& s) {
+    s.check(
+        AREA, "Batch: several operations in one message", "Create, Create and Query",
+        "One message with Create (AES-256), Create (AES-128) and Query (Query Operations); then "
+        "Get of each key",
+        several_operations);
+
+    const std::string placeholders =
+        "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder";
+    s.check(
+        AREA, "Batch: ID Placeholder",
+        "written as the Unique Identifier Enumeration value ID Placeholder", placeholders,
+        [](Session& x) { id_placeholder(x, false); });
+    s.check(
+        AREA, "Batch: ID Placeholder", "by leaving the Unique Identifier out", placeholders,
+        [](Session& x) { id_placeholder(x, true); });
+
+    const std::string a_failure =
+        "One message with Create, Get of an object that does not exist, and Create";
+    s.check(
+        AREA, "Batch Error Continuation Option: Stop (and the default)",
+        "no Batch Error Continuation Option", a_failure, [](Session& x) { stop(x, {}); });
+    s.check(
+        AREA, "Batch Error Continuation Option: Stop (and the default)", "Stop", a_failure,
+        [](Session& x) { stop(x, BatchErrorContinuationOption::Stop); });
+
+    s.check(
+        AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
+        "One message (Continue) with Create, Get of an object that does not exist, and Create",
+        continue_after_a_failure);
+
+    s.check(
+        AREA, "Batch Error Continuation Option: Undo", "a failure after a Create",
+        "One message (Undo) with Create and Get of an object that does not exist; then Locate "
+        "(the Name of the key)",
+        undo);
+}
+
+// ---- The Asynchronous Indicator
+
+void asynchronous_create(Session& s, AsynchronousIndicator indicator) {
+    Client& client = s.client();
+    const CreateRequest request = create_request(256, s.name(), kit::cipher_usage);
+    const auto created =
+        answer_of([&] { return client.send(request, CallOptions{.asynchronous = indicator}); });
+    if (created.response) {
+        s.track(created.response->unique_identifier);
+    }
+    s.note("the server's answer: " + describe(created));
+    if (created.error && created.error->kind() == ErrorKind::Pending) {
+        ensure(
+            indicator != AsynchronousIndicator::Prohibited,
+            "the server answered Operation Pending to a request that prohibits it");
+        return;
+    }
+    response_of(s, "Create", created);
+    ensure(
+        indicator != AsynchronousIndicator::Mandatory,
+        "the server performed the request synchronously, with no Asynchronous Correlation Value");
+}
+
+void asynchronous(Session& s) {
+    for (const auto indicator :
+         {AsynchronousIndicator::Prohibited, AsynchronousIndicator::Optional,
+          AsynchronousIndicator::Mandatory}) {
+        s.check(
+            AREA, "Asynchronous Indicator: " + to_string(indicator), "on a Create",
+            "Create (AES-256) with the Asynchronous Indicator in the header",
+            [&](Session& x) { asynchronous_create(x, indicator); });
+    }
+}
+
+} // namespace
+
+} // namespace kmipkit::verify
+
+void checks_messages(session* raw) {
+    using namespace kmipkit::verify;
+    Session s(raw);
+    batches(s);
+    asynchronous(s);
+}

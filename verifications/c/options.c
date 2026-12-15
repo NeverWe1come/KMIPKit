@@ -3,9 +3,16 @@
  * environment (`--tls-port` is `KMIPKIT_INTEROP_TLS_PORT`). A flag wins.
  */
 
+#define _POSIX_C_SOURCE 200809L
+
+#include <arpa/inet.h>
 #include <ctype.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 
 #include "verify.h"
 
@@ -318,9 +325,9 @@ char *options_usage(void)
 {
     text usage = {0};
     text_add(&usage,
-             "kmipkit-verify-c: tries everything KMIP defines against a server and writes what it "
+             VERIFY_PROGRAM ": tries everything KMIP defines against a server and writes what it "
              "found as a report.\n\n"
-             "Usage: kmipkit-verify-c --host HOST [options]\n\n"
+             "Usage: " VERIFY_PROGRAM " --host HOST [options]\n\n"
              "Every option can also be given in the environment: --tls-port is "
              "KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no "
              "or off.\n\n");
@@ -333,4 +340,56 @@ char *options_usage(void)
         }
     }
     return usage.data;
+}
+
+/* The first IPv6 address the name `host` has, in `buffer`; false if there is
+ * none. */
+static bool resolve_ipv6(const char *host, char *buffer, size_t size)
+{
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof hints);
+    /* Every address of the name, as when connecting, and the first of IPv6:
+     * asking for IPv6 only would make some up (::1 for localhost). */
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *found = NULL;
+    if (getaddrinfo(host, NULL, &hints, &found) != 0) {
+        return false;
+    }
+    bool ok = false;
+    for (const struct addrinfo *one = found; one != NULL && !ok; one = one->ai_next) {
+        if (one->ai_family == AF_INET6) {
+            const struct sockaddr_in6 *six = (const struct sockaddr_in6 *)(const void *)one->ai_addr;
+            ok = inet_ntop(AF_INET6, &six->sin6_addr, buffer, (socklen_t)size) != NULL;
+        }
+    }
+    freeaddrinfo(found);
+    return ok;
+}
+
+const char *ipv6_address(void)
+{
+    const char *given = option("ipv6-host");
+    if (given != NULL) {
+        return given;
+    }
+    static char address[INET6_ADDRSTRLEN];
+    const char *host = option("host");
+    struct in6_addr six;
+    struct in_addr four;
+    if (host != NULL && inet_pton(AF_INET6, host, &six) == 1) {
+        return host;
+    }
+    if (host != NULL && inet_pton(AF_INET, host, &four) != 1 &&
+        resolve_ipv6(host, address, sizeof address)) {
+        return address;
+    }
+    static bool said = false;
+    const char *only = option("only");
+    if ((only == NULL || strstr("IPv6", only) != NULL) && !said) {
+        said = true;
+        printf("IPv6: not tried: --host has no IPv6 address, and --ipv6-host gives none\n");
+        fflush(stdout);
+    }
+    return NULL;
 }
