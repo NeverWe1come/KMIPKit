@@ -87,7 +87,8 @@ class CheckTest {
                 check(answer.outcome().connections().get(0).report());
                 assertNull(answer.outcome().connections().get(0).error());
                 assertNull(answer.outcome().connections().get(1).report());
-                assertFalse(answer.outcome().connections().get(1).error().isEmpty());
+                assertEquals("could not connect, or the connection was lost",
+                    answer.outcome().connections().get(1).error());
             }
             assertEquals(List.of(), central.check(ASKED, "nobody", Duration.ZERO));
 

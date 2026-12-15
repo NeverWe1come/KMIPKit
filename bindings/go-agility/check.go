@@ -132,7 +132,8 @@ const (
 	CheckNotConnected CheckState = "not connected"
 	// CheckNoAnswer: it did not answer in time, or its connection ended.
 	CheckNoAnswer CheckState = "no answer"
-	// CheckFailed: it refused the question, or its answer cannot be read.
+	// CheckFailed: it refused the question, its answer cannot be read, or it
+	// has no line in clients.yaml any more and was not asked.
 	CheckFailed CheckState = "failed"
 	// CheckOther: a state of a newer library that this package does not
 	// know.

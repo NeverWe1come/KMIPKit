@@ -81,9 +81,9 @@ func centralFolder(t *testing.T) string {
 func TestTheExampleOfACheck(t *testing.T) {
 	// The fake server does not say what it is: no recipe is a yes.
 	lines := run(t, "policy_check", centralFolder(t))
-	if len(lines) != 12 || !strings.HasPrefix(lines[0], "next-dek: unknown, ") ||
-		!strings.HasPrefix(lines[2], "next-signing: no, ") || lines[3] != "client: checked" ||
-		lines[4] != "  main: KMIP 2.1" || lines[8] != "  backup: KMIP 2.1" {
+	if len(lines) != 12 || !strings.HasPrefix(lines[0], `"next-dek": unknown, "`) ||
+		!strings.HasPrefix(lines[2], `"next-signing": no, "`) || lines[3] != `"client": checked` ||
+		lines[4] != `  "main": KMIP 2.1` || lines[8] != `  "backup": KMIP 2.1` {
 		t.Fatalf("printed %q", lines)
 	}
 }

@@ -447,13 +447,22 @@ The answers of the programs:
 |---|---|
 | `cn`, `connection` | The program's Common Name, and the number of its connection in the server's status; `null` if it is not connected |
 | `trouble` | `true` if it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe |
-| `outcome.state` | `checked`, `no connections` (it registered none), `invalid` (it cannot read the policy), `unsupported` (it does not know how to check), `not connected`, `no answer` (not in time) or `failed` |
+| `outcome.state` | `checked`, `no connections` (it registered none), `invalid` (it cannot read the policy), `unsupported` (it does not know how to check), `not connected`, `no answer` (not in time) or `failed` (it refused, its answer cannot be read, or it has no line in `clients.yaml` any more and was not asked) |
 | `outcome.connections` | With `checked`: for each KMS, its `name` and the keys of a report, or its `name` and the `error` |
 | `outcome.why` | With `invalid` and `failed` |
 
 The keys come in any order. A later version may add a key, or a value of
 `can` or `state`: ignore a key you do not know, and take such a value as
 not known.
+
+The texts come from the programs and their KMSs: take them as untrusted.
+JSON escapes the control characters below U+0020, and not the others
+(U+007F to U+009F, and those that change the direction of the text): once
+read, escape them before they go to a terminal or a log. `error` says only
+the kind of failure: the whole one is in the log of the program that
+checked. If that program's library is later than the server's, a `can` the
+server does not know is `unknown`, a state `failed`, and a report it cannot
+read an `error` of that KMS alone.
 
 The example checks its own KMS, and then has a central server ask
 ([`policy_check.c`](../../crates/kmipkit-agility-ffi/examples/policy_check.c)):

@@ -50,7 +50,8 @@ public final class PolicyCheckExample {
 
     private static void show(String indent, KmsReport report) {
         for (RecipeCheck recipe : report.recipes()) {
-            System.out.println(indent + recipe.recipe() + ": " + recipe.can() + ", " + recipe.why());
+            System.out.println(indent + Common.escaped(recipe.recipe()) + ": " + recipe.can() + ", "
+                + Common.escaped(recipe.why()));
         }
     }
 
@@ -96,12 +97,13 @@ public final class PolicyCheckExample {
             }
         }
         for (CheckAnswer answer : answers) {
-            System.out.println(answer.cn() + ": " + answer.outcome().state());
+            System.out.println(Common.escaped(answer.cn()) + ": " + answer.outcome().state());
             for (KmsCheck checked : answer.outcome().connections()) {
                 if (checked.report() == null) {
-                    System.out.println("  " + checked.name() + ": not checked: " + checked.error());
+                    System.out.println("  " + Common.escaped(checked.name()) + ": not checked: "
+                        + Common.escaped(checked.error()));
                 } else {
-                    System.out.println("  " + checked.name() + ": KMIP " + checked.report().version());
+                    System.out.println("  " + Common.escaped(checked.name()) + ": KMIP " + checked.report().version());
                     show("    ", checked.report());
                 }
             }

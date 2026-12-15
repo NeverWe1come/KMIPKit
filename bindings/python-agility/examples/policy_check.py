@@ -56,9 +56,11 @@ def connection(host: str, port: int) -> Connection:
     )
 
 
+# Names and reasons come from the programs and their KMSs, and may hold
+# anything: !r escapes what would reach the terminal.
 def show(indent: str, report: KmsReport) -> None:
     for recipe in report.recipes:
-        print(f"{indent}{recipe.recipe}: {recipe.can.value}, {recipe.why}")
+        print(f"{indent}{recipe.recipe!r}: {recipe.can.value}, {recipe.why!r}")
 
 
 def ask(central: CentralServer, store: Store, kms: Connection) -> int:
@@ -80,12 +82,12 @@ def ask(central: CentralServer, store: Store, kms: Connection) -> int:
             print("error: the program does not listen to the server", file=sys.stderr)
             return 1
     for answer in answers:
-        print(f"{answer.cn}: {answer.outcome.state.value}")
+        print(f"{answer.cn!r}: {answer.outcome.state.value}")
         for checked in answer.outcome.connections:
             if checked.report is None:
-                print(f"  {checked.name}: not checked: {checked.error}")
+                print(f"  {checked.name!r}: not checked: {checked.error!r}")
             else:
-                print(f"  {checked.name}: KMIP {checked.report.version}")
+                print(f"  {checked.name!r}: KMIP {checked.report.version}")
                 show("    ", checked.report)
     # [/ask]
     return 0

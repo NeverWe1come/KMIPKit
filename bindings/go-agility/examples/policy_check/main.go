@@ -42,9 +42,11 @@ func connection(host string, port uint16) agility.Connection {
 	}
 }
 
+// Names and reasons come from the programs and their KMSs, and may hold
+// anything: %q escapes what would reach the terminal.
 func show(indent string, report *agility.KMSReport) {
 	for _, recipe := range report.Recipes {
-		fmt.Printf("%s%s: %s, %s\n", indent, recipe.Recipe, recipe.Can, recipe.Why)
+		fmt.Printf("%s%q: %s, %q\n", indent, recipe.Recipe, recipe.Can, recipe.Why)
 	}
 }
 
@@ -113,13 +115,13 @@ func run(folder string) error {
 			continue
 		}
 		for _, answer := range answers {
-			fmt.Printf("%s: %s\n", answer.CN, answer.Outcome.State)
+			fmt.Printf("%q: %s\n", answer.CN, answer.Outcome.State)
 			for _, checked := range answer.Outcome.Connections {
 				if checked.Report == nil {
-					fmt.Printf("  %s: not checked: %s\n", checked.Name, checked.Failure)
+					fmt.Printf("  %q: not checked: %q\n", checked.Name, checked.Failure)
 					continue
 				}
-				fmt.Printf("  %s: KMIP %s\n", checked.Name, checked.Report.Version)
+				fmt.Printf("  %q: KMIP %s\n", checked.Name, checked.Report.Version)
 				show("    ", checked.Report)
 			}
 		}

@@ -28,7 +28,10 @@ public record CheckOutcome(State state, List<KmsCheck> connections, String why) 
         NOT_CONNECTED,
         /** It did not answer in time, or its connection ended. */
         NO_ANSWER,
-        /** It refused the question, or its answer cannot be read. */
+        /**
+         * It refused the question, its answer cannot be read, or it has no
+         * line in {@code clients.yaml} any more and was not asked.
+         */
         FAILED,
         /** A state of a newer library that this package does not know yet. */
         OTHER;

@@ -62,10 +62,10 @@ def test_the_check(server: Server) -> None:
     # The fake server does not say what it is: no recipe is a yes.
     lines = run(server, "policy_check.py")
     assert len(lines) == 12, lines
-    assert lines[0].startswith("next-dek: unknown, ")
-    assert lines[2].startswith("next-signing: no, ")
-    assert lines[3] == "client: checked"
-    assert lines[4] == "  main: KMIP 2.1" and lines[8] == "  backup: KMIP 2.1"
+    assert lines[0].startswith("'next-dek': unknown, '")
+    assert lines[2].startswith("'next-signing': no, ")
+    assert lines[3] == "'client': checked"
+    assert lines[4] == "  'main': KMIP 2.1" and lines[8] == "  'backup': KMIP 2.1"
 
 
 def test_the_central_server(server: Server) -> None:

@@ -834,7 +834,13 @@ void kmip_agility_stored_free(kmip_agility_stored *stored);
  *     "unsupported"           the program does not know how to check
  *     "not connected"         the program does not listen now
  *     "no answer"             it did not answer in time
- *     "failed"                it refused, or its answer cannot be read: "why"
+ *     "failed"                it refused, its answer cannot be read, or it
+ *                             has no line in clients.yaml any more and was
+ *                             not asked: "why"
+ *
+ * The texts come from the programs and their KMSs: do not trust them, and
+ * escape their control characters before a terminal sees them. The "error"
+ * is the kind of failure: the whole one is in the log of that program.
  */
 
 /**

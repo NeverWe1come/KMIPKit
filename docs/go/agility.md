@@ -358,6 +358,15 @@ sent to the KMS, and the policy is not applied.
 | `CheckAnswer` | `CN`, `Connection` (its number in the server's status, or 0), `Outcome` and `HasTrouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
 | `CheckOutcome`, `CheckState`, `KMSCheck` | `State` (`CheckDone`, `CheckNoConnections`, `CheckInvalid`, `CheckUnsupported`, `CheckNotConnected`, `CheckNoAnswer`, `CheckFailed`; `CheckOther`, one of a later library), `Connections` (with `CheckDone`, a `KMSCheck` for each: its `Name`, and its `Report` or the `Failure` that says why there is none) and `Why` (with `CheckInvalid` and `CheckFailed`). |
 
+The names, `Why` and the `Failure` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does with `%q`.
+The `Failure` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `Can`
+the server does not know is `CapabilityUnknown`, a state `CheckFailed`, and
+a report it cannot read a `Failure` of that KMS alone.
+
 The example checks its own KMS, and then has a central server ask
 ([`examples/policy_check`](../../bindings/go-agility/examples/policy_check/main.go)):
 
@@ -403,13 +412,13 @@ for range 100 {
 		continue
 	}
 	for _, answer := range answers {
-		fmt.Printf("%s: %s\n", answer.CN, answer.Outcome.State)
+		fmt.Printf("%q: %s\n", answer.CN, answer.Outcome.State)
 		for _, checked := range answer.Outcome.Connections {
 			if checked.Report == nil {
-				fmt.Printf("  %s: not checked: %s\n", checked.Name, checked.Failure)
+				fmt.Printf("  %q: not checked: %q\n", checked.Name, checked.Failure)
 				continue
 			}
-			fmt.Printf("  %s: KMIP %s\n", checked.Name, checked.Report.Version)
+			fmt.Printf("  %q: KMIP %s\n", checked.Name, checked.Report.Version)
 			show("    ", checked.Report)
 		}
 	}

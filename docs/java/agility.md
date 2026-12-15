@@ -273,6 +273,16 @@ sent to the KMS, and the policy is not applied.
 | `CheckAnswer` | `cn()`, `connection()` (its number in the server's status, or null), `outcome()` and `hasTrouble()`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
 | `CheckOutcome`, `KmsCheck` | `state()` (`CHECKED`, `NO_CONNECTIONS`, `INVALID`, `UNSUPPORTED`, `NOT_CONNECTED`, `NO_ANSWER`, `FAILED`; `OTHER`, one of a later library), `connections()` (with `CHECKED`, a `KmsCheck` for each: its `name()`, and its `report()` or the `error()` that says why there is none) and `why()` (with `INVALID` and `FAILED`). |
 
+The names, `why()` and the `error()` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does, with a helper
+of its own.
+The `error()` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `can()`
+the server does not know is `UNKNOWN`, a state `FAILED`, and a report it
+cannot read an `error()` of that KMS alone.
+
 The example checks its own KMS, and then has a central server ask
 ([`PolicyCheckExample.java`](../../bindings/java-agility/examples/PolicyCheckExample.java)):
 
@@ -306,12 +316,13 @@ try (Guard guard = store.guard(Mode.ENFORCE)) {
     }
 }
 for (CheckAnswer answer : answers) {
-    System.out.println(answer.cn() + ": " + answer.outcome().state());
+    System.out.println(Common.escaped(answer.cn()) + ": " + answer.outcome().state());
     for (KmsCheck checked : answer.outcome().connections()) {
         if (checked.report() == null) {
-            System.out.println("  " + checked.name() + ": not checked: " + checked.error());
+            System.out.println("  " + Common.escaped(checked.name()) + ": not checked: "
+                + Common.escaped(checked.error()));
         } else {
-            System.out.println("  " + checked.name() + ": KMIP " + checked.report().version());
+            System.out.println("  " + Common.escaped(checked.name()) + ": KMIP " + checked.report().version());
             show("    ", checked.report());
         }
     }

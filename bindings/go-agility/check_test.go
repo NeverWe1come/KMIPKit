@@ -76,7 +76,7 @@ func TestWhetherAKMSCanMakeTheKeys(t *testing.T) {
 			t.Fatalf("answers %+v", answers)
 		}
 		first, second := answers[0].Outcome.Connections[0], answers[0].Outcome.Connections[1]
-		if first.Name != "main" || first.Failure != "" || second.Name != "gone" || second.Failure == "" || second.Report != nil {
+		if first.Name != "main" || first.Failure != "" || second.Name != "gone" || second.Failure != "could not connect, or the connection was lost" || second.Report != nil {
 			t.Fatalf("connections %+v", answers[0].Outcome.Connections)
 		}
 		checkReport(t, first.Report)

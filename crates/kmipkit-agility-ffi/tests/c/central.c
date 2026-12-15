@@ -131,7 +131,8 @@ static void what_the_kmss_can_do(const kmip_agility_central *central,
     static const char *const none[] = {"\"state\":\"no connections\"", "\"trouble\":false"};
     static const char *const both[] = {
         "\"cn\":\"client\"", "\"state\":\"checked\"", "\"trouble\":true",
-        "\"name\":\"main\"", "\"name\":\"gone\"", "\"error\":\"", "\"can\":\"yes\"",
+        "\"name\":\"main\"", "\"name\":\"gone\"", 
+        "\"error\":\"could not connect, or the connection was lost\"", "\"can\":\"yes\"",
     };
     char state[4096];
     snprintf(state, sizeof state, "%s/.state", getenv("KMIP_TEST_FOLDER"));

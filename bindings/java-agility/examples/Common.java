@@ -8,6 +8,7 @@ import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
+import java.util.regex.Pattern;
 
 /**
  * What the examples share: how to connect to the server the environment
@@ -51,6 +52,16 @@ final class Common {
             options.port(Integer.parseInt(port));
         }
         return options;
+    }
+
+    /**
+     * {@code text} with its control and format characters escaped: text of
+     * another program or of a KMS may hold anything, and it goes to a
+     * terminal.
+     */
+    static String escaped(String text) {
+        return Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]").matcher(text)
+            .replaceAll(found -> String.format("\\\\u{%x}", found.group().codePointAt(0)));
     }
 
     /** A name no other run of the example has. */

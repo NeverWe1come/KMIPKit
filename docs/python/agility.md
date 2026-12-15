@@ -271,6 +271,15 @@ sent to the KMS, and the policy is not applied.
 | `CheckAnswer` | `cn`, `connection` (its number in the server's status, or None), `outcome` and `has_trouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
 | `CheckOutcome`, `CheckState`, `KmsCheck` | `state` (`CHECKED`, `NO_CONNECTIONS`, `INVALID`, `UNSUPPORTED`, `NOT_CONNECTED`, `NO_ANSWER`, `FAILED`; `OTHER`, one of a later library), `connections` (with `CHECKED`, a `KmsCheck` for each: its `name`, and its `report` or the `error` that says why there is none) and `why` (with `INVALID` and `FAILED`). |
 
+The names, `why` and the `error` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does with `!r`.
+The `error` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `can`
+the server does not know is `UNKNOWN`, a state `FAILED`, and a report it
+cannot read an `error` of that KMS alone.
+
 The example checks its own KMS, and then has a central server ask
 ([`policy_check.py`](../../bindings/python-agility/examples/policy_check.py)):
 
@@ -301,12 +310,12 @@ with store.guard():
         print("error: the program does not listen to the server", file=sys.stderr)
         return 1
 for answer in answers:
-    print(f"{answer.cn}: {answer.outcome.state.value}")
+    print(f"{answer.cn!r}: {answer.outcome.state.value}")
     for checked in answer.outcome.connections:
         if checked.report is None:
-            print(f"  {checked.name}: not checked: {checked.error}")
+            print(f"  {checked.name!r}: not checked: {checked.error!r}")
         else:
-            print(f"  {checked.name}: KMIP {checked.report.version}")
+            print(f"  {checked.name!r}: KMIP {checked.report.version}")
             show("    ", checked.report)
 ```
 

@@ -72,7 +72,8 @@ def test_whether_a_kms_can_make_the_keys(tmp_path: Path, server: Server) -> None
             main, missing = answer.outcome.connections
             assert (main.name, main.error) == ("main", None)
             check_report(main.report)
-            assert missing.name == "gone" and missing.error and missing.report is None
+            assert missing.name == "gone" and missing.report is None
+            assert missing.error == "could not connect, or the connection was lost"
         assert central.check(ASKED, "nobody", timedelta(0)) == []
 
         with pytest.raises(AgilityError) as invalid:

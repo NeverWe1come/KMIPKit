@@ -50,7 +50,8 @@ class CheckState(Enum):
     NOT_CONNECTED = "not connected"
     #: It did not answer in time, or its connection ended.
     NO_ANSWER = "no answer"
-    #: It refused the question, or its answer cannot be read.
+    #: It refused the question, its answer cannot be read, or it has no line
+    #: in clients.yaml any more and was not asked.
     FAILED = "failed"
     #: A state of a newer library that this package does not know.
     OTHER = "other"

@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -107,6 +110,17 @@ class ExamplesTest {
         assertEquals("client: CHECKED", lines.get(3));
         assertEquals("  main: KMIP 2.1", lines.get(4));
         assertEquals("  backup: KMIP 2.1", lines.get(8));
+    }
+
+    /** The helper of the examples: what they print of others cannot act on a terminal. */
+    @Test
+    void theTextOfOthersIsEscaped() throws Exception {
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()})) {
+            Method escaped = loader.loadClass("Common").getDeclaredMethod("escaped", String.class);
+            escaped.setAccessible(true);
+            assertEquals("\u00e1 \"b\" \\u{1b}[2J\\u{a}\\u{9b}\\u{202e}",
+                escaped.invoke(null, "\u00e1 \"b\" \033[2J\n\u009b\u202e"));
+        }
     }
 
     @Test
