@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -480,12 +481,16 @@ class ShortcutsTest {
             assertEquals(256, attributes.attributes().first(Tag.CRYPTOGRAPHIC_LENGTH).integerValue());
             assertEquals(1, attributes.unreadAttributes().size());
 
+            Id rekeyed = client.reKey(id).send().uniqueIdentifier();
+            assertNotEquals(id, rekeyed.text());
+            client.destroy(rekeyed).send();
+            KmipException noPair = assertThrows(KmipException.class, () -> client.reKeyKeyPair(id).send());
+            assertEquals(ResultReason.INVALID_OBJECT_TYPE, noPair.resultReason(), noPair.toString());
+
             // What the test server does not do is sent, and refused by name.
             List<Shortcut<?, ?, ?>> notDone = List.of(
                 client.createKeyPair(CryptographicAlgorithm.RSA, 2048).usage(CryptographicUsageMask.SIGN,
                     CryptographicUsageMask.VERIFY),
-                client.reKey(id),
-                client.reKeyKeyPair(id),
                 client.certify(id),
                 client.sign(id, DATA),
                 client.signatureVerify(id, DATA, OTHER),
@@ -599,7 +604,7 @@ class ShortcutsTest {
 
             CompletionException failure = assertThrows(CompletionException.class,
                 () -> pool.reKey("java-shortcuts-none").send().join());
-            assertEquals(ResultReason.OPERATION_NOT_SUPPORTED,
+            assertEquals(ResultReason.ITEM_NOT_FOUND,
                 assertInstanceOf(KmipException.class, failure.getCause()).resultReason());
 
             // retire without waiting: an Active key is revoked, then destroyed;
