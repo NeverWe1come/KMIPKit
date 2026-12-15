@@ -66,6 +66,21 @@ uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint
 void kmipkit_go_on_message(void *user, uint32_t version);
 
 #ifndef KMIP_NO_ASYNC
+/* The same as the functions without async_, for an asynchronous pool: while
+ * the library calls the trace or the close, kmipkit_go_on_a_pool_thread is
+ * not 0 on that thread. */
+void kmipkit_go_async_options_trace(kmip_options *options, uintptr_t handle);
+kmip_status kmipkit_go_async_set_trace(const kmip_async_pool *pool, uintptr_t handle,
+                                       kmip_error **error);
+kmip_status kmipkit_go_async_pool_over(uintptr_t handle, uint32_t version,
+                                       kmip_async_pool **pool, kmip_error **error);
+int kmipkit_go_on_a_pool_thread(void);
+
+void kmipkit_go_async_trace(void *user, const kmip_event *event);
+void kmipkit_go_async_exchange(void *user, const uint8_t *request, size_t len,
+                               kmip_async_reply *reply);
+void kmipkit_go_async_close(void *user);
+
 /* kmip_async_send_with, kmip_async_send_raw, kmip_async_batch_send and kmip_async_retire,
  * answered to handle. */
 kmip_status kmipkit_go_async_send(const kmip_async_pool *pool, uint32_t operation,

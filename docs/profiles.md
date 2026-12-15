@@ -154,10 +154,11 @@ start after it returns, and to the connections the client opens again.
   goroutines) share them, and what a request would use would depend on when
   it ran. A request that needs other settings says so itself: a call, or a
   batch.
-- **An asynchronous pool** can be changed in Rust (`aio::Pool::set_settings`)
-  and C (`kmip_async_pool_set_settings`). The change holds for the requests
-  that take a connection after it; one already on a connection keeps what it
-  had. In the other languages it cannot yet.
+- **An asynchronous pool** can be changed: `aio::Pool::set_settings` in
+  Rust, `kmip_async_pool_set_settings` in C, `AsyncPool.setSettings` in Java,
+  `AsyncPool.set_settings` in Python and `AsyncPool.SetSettings` in Go. The
+  change does not wait, and holds for the requests that take a connection
+  after it; one already on a connection keeps what it had.
 
 Negotiation is not among them: the version is agreed once, when the
 connection opens.

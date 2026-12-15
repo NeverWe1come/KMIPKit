@@ -18,6 +18,15 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `add_credential`, `remove_credential`, `add_vendor`,
+  `set_unreadable_attributes`, `set_settings`, `settings` and `set_trace`
+  ([changing the pool](../../docs/python/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
+  `AsyncTransport`, whose `exchange` is a coroutine.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

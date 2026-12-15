@@ -72,7 +72,7 @@ from . import probe as probe  # isort: skip
 from ._core import Call, DataSource, Id, Receipt, Request, Response, Settings
 from ._library import load_library
 from ._logs import TRACE, disable_logging, enable_logging, logging_level
-from .aio import AsyncPool
+from .aio import AsyncPool, AsyncTransport
 from .attributes import Attributes
 from .batch import Batch, BatchResults
 from .client import (
@@ -159,6 +159,7 @@ __version__ = "0.4.0"
 __all__ = [
     "TRACE",
     "AsyncPool",
+    "AsyncTransport",
     "Attributes",
     "Batch",
     "BatchResults",

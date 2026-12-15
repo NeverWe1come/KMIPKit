@@ -83,8 +83,10 @@ The library calls Go back in three places, on the goroutine (or, for an
 
 | Function | A panic in it | It must not |
 |---|---|---|
-| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client, pool or asynchronous pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
-| `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of. |
+| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client or pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
+| The trace of an `AsyncPool` | is recovered and dropped: the request goes on. | wait for a request of the pool, whose answer needs its thread, or close the pool (`Close` returns an error). It may [change the pool](concurrency.md#changing-the-asynchronous-pool). |
+| `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of, or wait for a request of the `AsyncPool` it is the transport of. |
+| `Close` of the transport of an `AsyncPool` | is recovered and dropped. | wait for long, or close the pool (`Close` returns an error). |
 | A `Handler`'s `OnPut`, `OnNotify`, `OnQuery`, `OnMessage` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |
 
 While one of them runs, the call that called it waits, and with it the

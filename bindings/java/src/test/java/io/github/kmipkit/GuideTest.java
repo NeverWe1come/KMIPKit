@@ -82,6 +82,7 @@ class GuideTest {
         import java.util.concurrent.Executors;
         import java.util.concurrent.Future;
         import java.util.concurrent.Semaphore;
+        import java.util.function.Function;
         """;
 
     /** What a fragment of the guide takes as given (docs/java.md says so). */

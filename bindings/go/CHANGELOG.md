@@ -18,6 +18,20 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- An `AsyncPool` can be changed while it is used, from any goroutine:
+  `AddCredential`, `RemoveCredential`, `AddVendor`,
+  `SetUnreadableAttributes`, `SetSettings`, `Settings` and `SetTrace`
+  ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
+
+### Fixed
+
+- Using an `AsyncPool` from its trace while another goroutine was in `Close`
+  blocked both for ever. Now the use fails, as the pool is closed. `Close`
+  called from the trace returns an error instead of waiting for itself.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

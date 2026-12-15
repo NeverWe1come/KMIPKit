@@ -516,7 +516,8 @@ client.addCredential(Item.structure(Tag.CREDENTIAL,
 
 `client.removeCredential(credential)` stops sending it, and says whether
 there was one: a program does this with the ticket of a *Login* after its
-*Logout*.
+*Logout*. An `AsyncPool` has both methods too, for every thread that shares
+it ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 `toString()` of the options says `password=<set>`, and no preview or trace
 shows a *Password*.
@@ -636,3 +637,7 @@ when it is closed; either way `close()` is called once.
 
 The method runs on the thread that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).
+
+For an `AsyncPool` there is `AsyncTransport`, whose `exchange` returns the
+answer as a `CompletionStage`:
+[over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).

@@ -31,23 +31,43 @@ import (
 // A request is never taken back once given: a Send whose context ends
 // returns the context's error, and the request goes on; its answer is
 // dropped and its response left as it was.
+//
+// What the Options said can be changed while the pool is used
+// (AddCredential, SetSettings, SetTrace...). AsyncPoolOver makes one over a
+// transport of the caller's.
 type AsyncPool struct {
 	operations
-	mu      sync.RWMutex
-	pool    *C.kmip_async_pool
-	trace   cgo.Handle
+	// mu guards held. Nothing is waited for with it: Close frees the pool
+	// outside it, so that a trace, or a transport, that uses the pool
+	// meanwhile fails instead of blocking what Close waits for.
+	mu sync.RWMutex
+	// held is nil once the pool is closed.
+	held *asyncHeld
+	// closing makes a second Close wait for the first.
+	closing sync.Mutex
 	version Version
 	cleanup runtime.Cleanup
 }
 
+// asyncHeld is what an asynchronous pool holds outside Go.
 type asyncHeld struct {
 	pool  *C.kmip_async_pool
-	trace cgo.Handle
+	trace *asyncTrace
 }
 
-func (h asyncHeld) free() {
+func (h *asyncHeld) free() {
 	C.kmip_async_pool_free(h.pool)
-	deleteHandle(h.trace)
+	runtime.KeepAlive(h.trace)
+	// The transport's handle is deleted by its close function, which the
+	// library has called by now.
+}
+
+func newAsyncPool(pool *C.kmip_async_pool, trace cgo.Handle) *AsyncPool {
+	held := &asyncHeld{pool, newAsyncTrace(trace)}
+	p := &AsyncPool{held: held, version: Version(C.kmip_async_pool_version(pool))}
+	p.operations.send = p.SendWith
+	p.cleanup = runtime.AddCleanup(p, (*asyncHeld).free, held)
+	return p
 }
 
 // NewAsyncPool is an asynchronous pool of at most size connections, with
@@ -62,30 +82,38 @@ func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 		deleteHandle(trace)
 		return nil, a.err
 	}
+	if trace != 0 {
+		C.kmipkit_go_async_options_trace(c, C.uintptr_t(trace))
+	}
 	var pool *C.kmip_async_pool
 	var failure *C.kmip_error
 	if status := C.kmip_async_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
 		deleteHandle(trace)
 		return nil, newError(status, failure)
 	}
-	p := &AsyncPool{pool: pool, trace: trace, version: Version(C.kmip_async_pool_version(pool))}
-	p.operations.send = p.SendWith
-	p.cleanup = runtime.AddCleanup(p, asyncHeld.free, asyncHeld{pool, trace})
-	return p, nil
+	return newAsyncPool(pool, trace), nil
 }
 
 // Close waits until every request given has been answered and its Pending
 // delivered, closes the connections and stops the thread of the pool.
-// Closing twice does nothing.
+// A call that starts meanwhile fails. Closing twice does nothing. It fails,
+// and closes nothing, if a function the pool calls (its trace, the Close of
+// its transport) calls it: it would wait for itself.
 func (p *AsyncPool) Close() error {
+	if C.kmipkit_go_on_a_pool_thread() != 0 {
+		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a transport)")
+	}
+	p.closing.Lock()
+	defer p.closing.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.pool == nil {
+	held := p.held
+	p.held = nil
+	p.mu.Unlock()
+	if held == nil {
 		return nil
 	}
 	p.cleanup.Stop()
-	asyncHeld{p.pool, p.trace}.free()
-	p.pool = nil
+	held.free()
 	return nil
 }
 
@@ -114,20 +142,27 @@ func (p *AsyncPool) Idle() int {
 func (p *AsyncPool) count(f func(*C.kmip_async_pool) C.size_t) int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if p.pool == nil {
+	if p.held == nil {
 		return 0
 	}
-	return int(f(p.pool))
+	return int(f(p.held.pool))
 }
 
 // with runs f with the C pool, which Close does not free meanwhile.
 func (p *AsyncPool) with(f func(pool *C.kmip_async_pool) error) error {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if p.pool == nil {
+	if p.held == nil {
 		return errClosed("asynchronous pool")
 	}
-	return f(p.pool)
+	return f(p.held.pool)
+}
+
+// handle is what the completion of pending is given, inside with. From here
+// until then the request may call the trace the pool has now.
+func (p *AsyncPool) handle(pending *Pending) cgo.Handle {
+	pending.trace = p.held.trace
+	return cgo.NewHandle(pending)
 }
 
 // Pending is a request given to an AsyncPool. When its answer arrives the
@@ -153,6 +188,8 @@ type Pending struct {
 	// detected is where AsyncPool.DetectProfile, which has no Request,
 	// receives what the library lends its completion.
 	detected *DetectedProfile
+	// trace keeps what the request may call until it is completed.
+	trace *asyncTrace
 	// mu makes the answer and the abandonment of a Send whose context
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
@@ -259,7 +296,7 @@ func (p *AsyncPool) Go(request Request, response Response, options *CallOptions,
 		if a.err != nil {
 			return a.err
 		}
-		handle := cgo.NewHandle(pending)
+		handle := p.handle(pending)
 		var failure *C.kmip_error
 		status := C.kmipkit_go_async_send(pool, C.uint32_t(request.Op()), r, call,
 			C.uintptr_t(handle), &failure)
@@ -335,7 +372,7 @@ func (p *AsyncPool) GoRaw(request Request, options *CallOptions, done chan *Pend
 		if a.err != nil {
 			return a.err
 		}
-		handle := cgo.NewHandle(pending)
+		handle := p.handle(pending)
 		var failure *C.kmip_error
 		status := C.kmipkit_go_async_send_raw(pool, C.uint32_t(request.Op()), r, call,
 			C.uintptr_t(handle), &failure)
@@ -387,7 +424,7 @@ func (p *AsyncPool) GoBatch(batch *Batch, done chan *Pending) (*Pending, error) 
 			return err
 		}
 		pending.batch = sent
-		handle := cgo.NewHandle(pending)
+		handle := p.handle(pending)
 		var failure *C.kmip_error
 		status := C.kmipkit_go_async_batch_send(pool, cBatch, C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {
@@ -478,6 +515,7 @@ func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointe
 	handle := cgo.Handle(user)
 	pending := handle.Value().(*Pending)
 	handle.Delete()
+	pending.trace = nil
 	pending.complete(func() {
 		if status != C.KMIP_STATUS_OK {
 			pending.Err = readError(status, failure)
@@ -498,6 +536,7 @@ func goBatchCompletion(user C.uintptr_t, status C.kmip_status, results *C.kmip_b
 	handle := cgo.Handle(user)
 	pending := handle.Value().(*Pending)
 	handle.Delete()
+	pending.trace = nil
 	pending.complete(func() {
 		if status != C.KMIP_STATUS_OK {
 			pending.Err = readError(status, failure)

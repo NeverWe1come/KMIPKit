@@ -7,6 +7,8 @@ import java.lang.invoke.MethodHandles;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * The functions of Java the library calls: one C function of each kind for
@@ -194,6 +196,114 @@ final class Upcalls {
                     transport.close();
                 }
             });
+        }
+    }
+
+    /** An {@link AsyncTransport} of the caller, and the exchange it is in. */
+    static final class Carrier {
+        static final MemorySegment EXCHANGE =
+            stub("exchange", Native.KMIP_ASYNC_TRANSPORT_EXCHANGE, Carrier.class);
+        static final MemorySegment CLOSE = stub("close", Native.KMIP_ASYNC_TRANSPORT_CLOSE, Carrier.class);
+
+        private final AsyncTransport transport;
+        private volatile Answer answer;
+
+        Carrier(AsyncTransport transport) {
+            this.transport = transport;
+        }
+
+        static void exchange(MemorySegment user, MemorySegment request, long length, MemorySegment reply) {
+            guarded(() -> {
+                Answer answer = new Answer(reply);
+                try {
+                    Carrier carrier = (Carrier) target(user);
+                    // The bytes live only until this returns.
+                    answer.message = request.reinterpret(length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
+                    carrier.answer = answer;
+                    java.util.concurrent.CompletionStage<byte[]> stage = carrier.transport.exchange(answer.message);
+                    if (stage == null) {
+                        answer.fail("AsyncTransport.exchange returned null: it returns the stage of the response");
+                    } else {
+                        stage.whenComplete(answer::give);
+                    }
+                } catch (Throwable failure) {
+                    // An Error too (out of memory, a stack overflow).
+                    answer.give(null, failure);
+                }
+            });
+        }
+
+        static void close(MemorySegment user) {
+            guarded(() -> {
+                if (TARGETS.remove(user.address()) instanceof Carrier carrier) {
+                    try {
+                        carrier.transport.close();
+                    } finally {
+                        // Nobody waits any more for one that ran out of time,
+                        // and its stage may never end.
+                        if (carrier.answer != null) {
+                            carrier.answer.fail("the transport is closed");
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /** Where the answer to one exchange is given to the library, once: what comes after is dropped. */
+    private static final class Answer {
+        private final AtomicReference<MemorySegment> reply;
+        /**
+         * The whole request message, key material included: erased when the
+         * exchange ends, however it ends. What the transport copied from it is
+         * the transport's.
+         */
+        private byte[] message = {};
+
+        Answer(MemorySegment reply) {
+            this.reply = new AtomicReference<>(reply);
+        }
+
+        /** What a stage ended with. */
+        void give(byte[] response, Throwable failure) {
+            if (failure != null) {
+                give(null, () -> {
+                    Throwable cause = failure instanceof java.util.concurrent.CompletionException
+                        && failure.getCause() != null ? failure.getCause() : failure;
+                    return cause.getMessage() != null ? cause.getMessage() : cause.toString();
+                });
+            } else {
+                give(response, () -> "the stage of AsyncTransport.exchange gave null: it gives the response "
+                    + "message, or fails to say there is none");
+            }
+        }
+
+        void fail(String reason) {
+            give(null, () -> reason);
+        }
+
+        private void give(byte[] response, Supplier<String> reason) {
+            MemorySegment waiting = reply.getAndSet(null);
+            if (waiting == null) {
+                return;
+            }
+            boolean given = false;
+            try (Marshal marshal = new Marshal()) {
+                if (response != null) {
+                    MemorySegment bytes = marshal.cBytes(response);
+                    given = true;
+                    Native.kmip_async_reply_set(waiting, bytes, response.length);
+                } else {
+                    MemorySegment text = marshal.cText(reason.get());
+                    given = true;
+                    Native.kmip_async_reply_fail(waiting, text);
+                }
+            } finally {
+                java.util.Arrays.fill(message, (byte) 0);
+                if (!given) {
+                    Native.kmip_async_reply_fail(waiting, MemorySegment.NULL);
+                }
+            }
         }
     }
 

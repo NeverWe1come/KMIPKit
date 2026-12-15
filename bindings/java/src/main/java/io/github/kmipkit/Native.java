@@ -2178,10 +2178,10 @@ final class Native {
      *
      * Like every function that takes a client, not while another thread uses
      * it. On a client of a pool ({@code kmip_pool_get}) they last until it is freed:
-     * the pool lends the connection again with its own options. A pool, and
-     * an asynchronous pool, have no settings to change once made: their
-     * threads share them; a request that needs others says so in its
-     * {@code kmip_call}.
+     * the pool lends the connection again with its own options. A {@code kmip_pool}
+     * has no settings to change once made: its threads share them; a request
+     * that needs others says so in its {@code kmip_call}. Those of an asynchronous
+     * pool are changed with {@code kmip_async_pool_set_settings}.
      */
     static int kmip_client_set_settings(MemorySegment client, MemorySegment settings, MemorySegment error) {
         try {
@@ -2811,19 +2811,234 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ASYNC_POOL_ADD_CREDENTIAL =
+        Library.function("kmip_async_pool_add_credential", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Sends {@code credential} ({@code kmip_client_add_credential}) with every request
+     * that takes a connection of the pool from now on.
+     *
+     * This and the functions below that change the pool hold for the open
+     * connections and for those opened later, and for what
+     * {@code kmip_async_request_validate} and {@code kmip_async_request_preview} say. A
+     * request already on a connection keeps what it had; one still waiting for
+     * a connection gets the change. They send nothing and do not wait, and can
+     * be called from any thread, a completion function included.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_add_credential(MemorySegment poolPointer, MemorySegment credential, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_ADD_CREDENTIAL.invokeExact(poolPointer, credential, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_REMOVE_CREDENTIAL =
+        Library.function("kmip_async_pool_remove_credential", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Stops sending a credential added with {@code kmip_async_pool_add_credential} or
+     * given in {@code kmip_options}, from the next request that takes a connection:
+     * every one equal to {@code credential} is removed. {@code removed}, if not null,
+     * receives whether there was one.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_remove_credential(MemorySegment poolPointer, MemorySegment credential, MemorySegment removed, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_REMOVE_CREDENTIAL.invokeExact(poolPointer, credential, removed, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_ADD_VENDOR =
+        Library.function("kmip_async_pool_add_vendor", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Tells the pool one more product the server is
+     * ({@code kmip_client_add_vendor}), for the requests that take a connection from
+     * now on.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_add_vendor(MemorySegment poolPointer, MemorySegment vendor, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_ADD_VENDOR.invokeExact(poolPointer, vendor, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_SET_UNREADABLE_ATTRIBUTES =
+        Library.function("kmip_async_pool_set_unreadable_attributes", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
+
+    /**
+     * Changes what the pool does with attributes it cannot read
+     * ({@code KMIP_UNREADABLE_ATTRIBUTES_*}), for the requests that take a connection
+     * from now on.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_set_unreadable_attributes(MemorySegment poolPointer, int unreadableAttributes, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_SET_UNREADABLE_ATTRIBUTES.invokeExact(poolPointer, unreadableAttributes, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_SET_SETTINGS =
+        Library.function("kmip_async_pool_set_settings", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Changes the settings of the pool, for the requests that take a connection
+     * from now on: what {@code settings} says over what the pool had; a field that is
+     * 0 leaves that setting as it was ({@code kmip_client_set_settings}). A call
+     * ({@code kmip_call}) still comes before them.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_set_settings(MemorySegment poolPointer, MemorySegment settings, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_SET_SETTINGS.invokeExact(poolPointer, settings, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_SETTINGS =
+        Library.function("kmip_async_pool_settings", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Fills {@code settings} (from {@code KMIP_SETTINGS_INIT}) with the settings of the
+     * pool as they are now ({@code kmip_client_settings}).
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_settings(MemorySegment poolPointer, MemorySegment settings, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_SETTINGS.invokeExact(poolPointer, settings, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_SET_TRACE =
+        Library.function("kmip_async_pool_set_trace", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Sets the function told what the requests that take a connection from now
+     * on do, instead of the one the pool had ({@code kmip_options.trace}, or an
+     * earlier call of this). Null: nobody is told. It is called on the thread
+     * of the pool.
+     *
+     * This returns without waiting, so the requests sent before it returned
+     * may still call the old function. Each of them calls it for the last time
+     * before its completion function is called; a request sent after this
+     * returned never does. The old function and its {@code user} can therefore be
+     * freed as soon as every request sent before this returned has called its
+     * completion function: for one, once {@code kmip_async_pool_in_flight}, asked
+     * after this returned, has said 0. With requests always in flight, keep
+     * them until {@code kmip_async_pool_free} returns, which is always enough. If
+     * this fails, the pool goes on with the old function.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_set_trace(MemorySegment poolPointer, MemorySegment trace, MemorySegment user, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_SET_TRACE.invokeExact(poolPointer, trace, user, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ASYNC_POOL_FREE =
         Library.function("kmip_async_pool_free", FunctionDescriptor.ofVoid(ADDRESS));
 
     /**
      * Waits until every request given has been answered and its function has
      * returned, closes the connections and stops the thread. Not to be called
-     * from a completion function. Null is accepted.
+     * on the thread of the pool: from a completion function, a trace function
+     * or a function of a {@code kmip_async_transport}. Null is accepted.
+     *
+     * A request a {@code kmip_async_transport} never answers fails when its time is
+     * over (120 seconds, or {@code kmip_call.exchange_timeout_ms}), so this does not
+     * wait for ever for it, unless the call was given no limit.
      *
      * Only in a library built with its feature {@code async} (the default).
      */
     static void kmip_async_pool_free(MemorySegment pool) {
         try {
             KMIP_ASYNC_POOL_FREE.invokeExact(pool);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_REPLY_SET =
+        Library.function("kmip_async_reply_set", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * Gives the answer, one whole response message in TTLV, and frees {@code reply}.
+     * The bytes are copied before this returns. Without bytes ({@code data} null) the
+     * exchange fails. May be called inside {@code exchange} itself. Null is accepted
+     * as {@code reply}, and does nothing.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static void kmip_async_reply_set(MemorySegment reply, MemorySegment data, long len) {
+        try {
+            KMIP_ASYNC_REPLY_SET.invokeExact(reply, data, len);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_REPLY_FAIL =
+        Library.function("kmip_async_reply_fail", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
+
+    /**
+     * Says why there is no answer, and frees {@code reply}. The call fails with
+     * {@code KMIP_STATUS_CONNECTION} and the pool closes the transport. {@code message} is
+     * copied, and may be null. May be called inside {@code exchange} itself. Null is
+     * accepted as {@code reply}, and does nothing.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static void kmip_async_reply_fail(MemorySegment reply, MemorySegment message) {
+        try {
+            KMIP_ASYNC_REPLY_FAIL.invokeExact(reply, message);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ASYNC_POOL_OVER =
+        Library.function("kmip_async_pool_over", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+
+    /**
+     * An asynchronous pool of one connection, over a transport of the caller,
+     * with its thread. {@code version} is the version of KMIP to speak
+     * ({@code KMIP_VERSION_*}), or 0 to ask the server which: then {@code exchange} is
+     * called before this returns, and this waits for the answer, which must
+     * not need the thread that called this.
+     *
+     * The functions of {@code transport} and its {@code user} must stay valid until its
+     * {@code close} was called. The requests of the pool go one after the other.
+     *
+     * The pool cannot open the transport again, and repeats nothing: once an
+     * exchange has failed and the transport is closed (its {@code close}), every
+     * later request fails with {@code KMIP_STATUS_CONNECTION} without sending
+     * anything. Make a new pool over a new transport then.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_pool_over(MemorySegment transport, int versionNumber, MemorySegment pool, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_POOL_OVER.invokeExact(transport, versionNumber, pool, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -4099,7 +4314,8 @@ final class Native {
      * client. The clients of a pool each call it, perhaps at the same time;
      * those of an asynchronous pool call it on the thread of the pool. The
      * function and its {@code user} must stay valid as long as the client or the
-     * pool they were given to.
+     * pool they were given to; {@code kmip_async_pool_set_trace} says when those it
+     * replaces are no longer used.
      */
     static final FunctionDescriptor KMIP_TRACE_FUNCTION =
         FunctionDescriptor.ofVoid(ADDRESS, ADDRESS);
@@ -4156,6 +4372,39 @@ final class Native {
      * May be null.
      */
     static final FunctionDescriptor KMIP_TRANSPORT_CLOSE =
+        FunctionDescriptor.ofVoid(ADDRESS);
+
+    /**
+     * Starts sending one request message (TTLV) and returns without waiting
+     * for the answer: it is called on the thread of the pool, where every
+     * request of the pool advances. The answer is given with
+     * {@code kmip_async_reply_set}, or the reason there is none with
+     * {@code kmip_async_reply_fail}: inside this function or later, from any
+     * thread, and exactly once.
+     *
+     * The bytes of the request live only until this function returns: what
+     * is needed later is copied, and erased after, as they can carry a key
+     * or a password. One request is given at a time: the next comes after
+     * the answer to this one. An exchange not answered in 120 seconds, or
+     * in the {@code kmip_call.exchange_timeout_ms} of the call, fails with
+     * {@code KMIP_STATUS_TIMEOUT}, and the pool closes the transport.
+     */
+    static final FunctionDescriptor KMIP_ASYNC_TRANSPORT_EXCHANGE =
+        FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS);
+
+    /**
+     * Called once, when the pool will give the transport no more requests:
+     * when an exchange fails or its time runs out (before the completion
+     * function of that request), since a late answer must not be read as
+     * the answer to the next request; when the pool is freed (before
+     * {@code kmip_async_pool_free} returns); or by {@code kmip_async_pool_over} itself
+     * when it fails after taking the transport. An answer that cannot be
+     * read keeps the transport. It is called on the thread of the pool or
+     * on the one that frees or makes it. Not called when this structure is
+     * refused (a {@code size} not set, no {@code exchange}). A reply not given yet is
+     * still to be given after it. May be null.
+     */
+    static final FunctionDescriptor KMIP_ASYNC_TRANSPORT_CLOSE =
         FunctionDescriptor.ofVoid(ADDRESS);
 
     /**
@@ -4364,7 +4613,17 @@ final class Native {
         "kmip_async_pool_in_flight",
         "kmip_async_pool_size",
         "kmip_async_pool_idle",
+        "kmip_async_pool_add_credential",
+        "kmip_async_pool_remove_credential",
+        "kmip_async_pool_add_vendor",
+        "kmip_async_pool_set_unreadable_attributes",
+        "kmip_async_pool_set_settings",
+        "kmip_async_pool_settings",
+        "kmip_async_pool_set_trace",
         "kmip_async_pool_free",
+        "kmip_async_reply_set",
+        "kmip_async_reply_fail",
+        "kmip_async_pool_over",
         "kmip_async_send",
         "kmip_async_send_with",
         "kmip_async_send_raw",

@@ -1,0 +1,382 @@
+//go:build !kmipkit_no_async
+
+package kmipkit_test
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+)
+
+func userCredential(name string) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeUsernameAndPassword),
+		kmipkit.Structure(kmipkit.TagCredentialValue, kmipkit.Text(kmipkit.TagUsername, name)))
+}
+
+func openAsync(t *testing.T, options *kmipkit.Options, size int) *kmipkit.AsyncPool {
+	t.Helper()
+	pool, err := kmipkit.NewAsyncPool(options, size)
+	if err != nil {
+		t.Fatalf("asynchronous pool: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	return pool
+}
+
+func overAsync(t *testing.T, transport kmipkit.Transport, version kmipkit.Version) *kmipkit.AsyncPool {
+	t.Helper()
+	pool, err := kmipkit.AsyncPoolOver(transport, version)
+	if err != nil {
+		t.Fatalf("asynchronous pool over: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	return pool
+}
+
+// What is changed on the pool is in the next request the server reads.
+func TestAnAsyncPoolIsChangedWhileItIsUsed(t *testing.T) {
+	s := needServer(t)
+	pool := openAsync(t, echoOptions(s, kmipkit.EncodingJSON), 2)
+	expect(t, !strings.Contains(sent(t, pool, nil), "anastasia"), "no credential yet")
+	expect(t, pool.AddCredential(userCredential("anastasia")) == nil, "add")
+	contains(t, sent(t, pool, nil), "anastasia")
+	for _, expected := range []bool{true, false} {
+		removed, err := pool.RemoveCredential(userCredential("anastasia"))
+		expect(t, removed == expected && err == nil, fmt.Sprint("remove: ", removed, err))
+	}
+	expect(t, !strings.Contains(sent(t, pool, nil), "anastasia"), "removed")
+	expect(t, pool.AddCredential(nil) != nil, "no credential")
+
+	contains(t, sent(t, pool, nil), maskNames)
+	expect(t, pool.SetSettings(kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber}) == nil, "settings")
+	contains(t, sent(t, pool, nil), maskNumber)
+	expect(t, pool.SetUnreadableAttributes(kmipkit.UnreadableAttributesKeep) == nil, "unreadable")
+	settings, err := pool.Settings()
+	expect(t, err == nil && settings == kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber,
+		UnreadableAttributes: kmipkit.UnreadableAttributesKeep}, fmt.Sprint("settings: ", settings, err))
+	expect(t, errors.Is(pool.SetSettings(kmipkit.Settings{TextReading: 7}), kmipkit.StatusInvalidArgument), "wrong setting")
+
+	// The names of a vendor are written once it is told.
+	tag, _ := kmipkit.VendorTag(cosmianKMS, "CertificateAttributes")
+	vendors := &kmipkit.CallOptions{Extensions: []*kmipkit.Item{kmipkit.Structure(tag)},
+		ExtensionNames: kmipkit.ExtensionNamesByName}
+	expect(t, !strings.Contains(sent(t, pool, vendors), "CertificateAttributes"), "vendor not told yet")
+	expect(t, pool.AddVendor(kmipkit.Vendor{Product: cosmianKMS}) == nil, "vendor")
+	contains(t, sent(t, pool, vendors), "CertificateAttributes")
+	expect(t, pool.AddVendor(kmipkit.Vendor{Product: "nobody we know"}) != nil, "unknown vendor")
+	expect(t, pool.AddVendor(kmipkit.Vendor{Product: "a\x00b"}) != nil, "a vendor with a zero byte")
+
+	pool.Close()
+	expect(t, pool.AddCredential(userCredential("ana")) != nil, "closed: credential")
+	expect(t, pool.SetTrace(nil) != nil, "closed: trace")
+}
+
+// Attributes the library cannot read are kept once the pool is told so.
+func TestAnAsyncPoolKeepsUnreadableAttributesOnceTold(t *testing.T) {
+	s := needServer(t)
+	pool := openAsync(t, s.options(), 1)
+	key, err := pool.CreateAESKey(ctx, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, err := pool.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: key.UniqueIdentifier})
+		expect(t, err == nil, fmt.Sprint("destroy: ", err))
+	}()
+	request := &kmipkit.GetAttributesRequest{UniqueIdentifier: key.UniqueIdentifier}
+	_, err = pool.GetAttributes(ctx, request)
+	expect(t, err != nil, "unreadable")
+	expect(t, pool.SetUnreadableAttributes(kmipkit.UnreadableAttributesKeep) == nil, "keep")
+	read, err := pool.GetAttributes(ctx, request)
+	expect(t, err == nil && len(read.UnreadAttributes) == 1, fmt.Sprint("kept: ", err))
+}
+
+// A trace changed while requests run: none is called after it was replaced
+// and the requests before the change were answered, and each is let go.
+func TestTheTraceOfAnAsyncPoolChangesWhileRequestsRun(t *testing.T) {
+	const changes = 60
+	s := needServer(t)
+	var first atomic.Int64
+	options := s.options()
+	options.Trace = func(kmipkit.Event) { first.Add(1) }
+	pool := openAsync(t, options, 2)
+	_, err := pool.DiscoverVersions(ctx, serverCall)
+	expect(t, err == nil && first.Load() > 0, "the trace of the options")
+
+	stop := make(chan struct{})
+	var requests sync.WaitGroup
+	for range 4 {
+		requests.Add(1)
+		go func() {
+			defer requests.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if _, err := pool.DiscoverVersions(ctx, serverCall); err != nil {
+					t.Errorf("a request: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	var freed atomic.Int64
+	var last *atomic.Int64
+	for range changes {
+		events := new(atomic.Int64)
+		runtime.AddCleanup(events, func(struct{}) { freed.Add(1) }, struct{}{})
+		expect(t, pool.SetTrace(func(kmipkit.Event) { grow(); events.Add(1) }) == nil, "set trace")
+		last = events
+		runtime.GC()
+	}
+	// With requests always in flight, those replaced go all the same.
+	waitFor(t, "the replaced traces are let go", func() bool { runtime.GC(); return freed.Load() == changes-1 })
+	waitFor(t, "the last trace is called", func() bool { return last.Load() > 0 })
+	close(stop)
+	requests.Wait()
+	seen := first.Load()
+	expect(t, pool.SetTrace(nil) == nil, "no trace")
+	waitFor(t, "in flight", func() bool { return pool.InFlight() == 0 })
+	before := last.Load()
+	_, err = pool.DiscoverVersions(ctx, serverCall)
+	expect(t, err == nil && last.Load() == before && first.Load() == seen, "no trace is called")
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never: %s", what)
+		}
+	}
+}
+
+// heldTransport answers when told, or when it is closed.
+type heldTransport struct {
+	loopBack
+	asked  chan struct{}
+	answer chan struct{}
+}
+
+func newHeld() *heldTransport {
+	return &heldTransport{loopBack{handler: &kmipkit.Handler{}}, make(chan struct{}, 1), make(chan struct{})}
+}
+
+func (h *heldTransport) Exchange(request []byte) ([]byte, error) {
+	h.asked <- struct{}{}
+	<-h.answer
+	return h.loopBack.Exchange(request)
+}
+
+func TestARequestInFlightKeepsTheTraceItHad(t *testing.T) {
+	transport := newHeld()
+	pool := overAsync(t, transport, kmipkit.Version21)
+	var old, changed atomic.Int64
+	expect(t, pool.SetTrace(func(kmipkit.Event) { old.Add(1) }) == nil, "set trace")
+	pending, err := pool.Go(serverQuery, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-transport.asked
+	before := old.Load()
+	expect(t, pool.SetTrace(func(kmipkit.Event) { changed.Add(1) }) == nil, "set trace")
+	for range 3 {
+		runtime.GC()
+	}
+	close(transport.answer)
+	expect(t, (<-pending.Done).Err == nil, fmt.Sprint("answered: ", pending.Err))
+	expect(t, old.Load() > before && changed.Load() == 0, fmt.Sprint("traced: ", before, old.Load(), changed.Load()))
+}
+
+// The trace runs on the thread of the pool: it may change the pool, also
+// while Close waits for the request it is told of, and may not close it.
+func TestTheTraceOfAnAsyncPoolMayChangeIt(t *testing.T) {
+	transport := newHeld()
+	pool := overAsync(t, transport, kmipkit.Version21)
+	var closing atomic.Bool
+	var refused, changed, late atomic.Int64
+	expect(t, pool.SetTrace(func(kmipkit.Event) {
+		if pool.Close() != nil {
+			refused.Add(1)
+		}
+		err := pool.AddCredential(userCredential("ana"))
+		if closing.Load() && err != nil {
+			late.Add(1)
+		} else if err == nil {
+			changed.Add(1)
+		}
+	}) == nil, "set trace")
+	pending, err := pool.Go(serverQuery, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-transport.asked
+	closing.Store(true)
+	closed := make(chan struct{})
+	go func() { pool.Close(); close(closed) }()
+	waitFor(t, "closing", func() bool { return pool.SetUnreadableAttributes(kmipkit.UnreadableAttributesKeep) != nil })
+	close(transport.answer)
+	<-closed
+	expect(t, (<-pending.Done).Err == nil, "answered")
+	expect(t, refused.Load() > 0 && changed.Load() > 0 && late.Load() > 0,
+		fmt.Sprint("refused, changed, late: ", refused.Load(), changed.Load(), late.Load()))
+	expect(t, transport.closed == 1, "closed once")
+}
+
+// At once or later, the version asked or told.
+func TestAsyncPoolOver(t *testing.T) {
+	for _, delay := range []time.Duration{0, 5 * time.Millisecond} {
+		for _, version := range []kmipkit.Version{0, kmipkit.Version21} {
+			transport := &slowTransport{loopBack: loopBack{handler: &kmipkit.Handler{}}, delay: delay}
+			pool := overAsync(t, transport, version)
+			asked := 0
+			if version == 0 {
+				asked = 1
+			}
+			expect(t, transport.exchanges == asked, fmt.Sprint("the version: ", transport.exchanges))
+			expect(t, pool.Version() != 0 && (version == 0 || pool.Version() == version), "version")
+			expect(t, pool.Size() == 1 && pool.Idle() == 1, "one connection")
+			var requests sync.WaitGroup
+			for range 5 {
+				requests.Add(1)
+				go func() {
+					defer requests.Done()
+					_, err := pool.Query(ctx, serverQuery)
+					expect(t, err == nil, fmt.Sprint("query: ", err))
+				}()
+			}
+			requests.Wait()
+			expect(t, pool.AddCredential(userCredential("anastasia")) == nil, "credential")
+			_, err := pool.Query(ctx, serverQuery)
+			expect(t, err == nil && strings.Contains(string(transport.last), "anastasia"), "the credential is sent")
+			expect(t, transport.closed == 0, "not closed yet")
+			pool.Close()
+			pool.Close()
+			expect(t, transport.closed == 1, fmt.Sprint("closed: ", transport.closed))
+		}
+	}
+	_, err := kmipkit.AsyncPoolOver(nil, 0)
+	expect(t, err != nil, "no transport")
+}
+
+type slowTransport struct {
+	loopBack
+	delay     time.Duration
+	exchanges int
+	last      []byte
+}
+
+func (s *slowTransport) Exchange(request []byte) ([]byte, error) {
+	s.exchanges++
+	s.last = append([]byte(nil), request...)
+	time.Sleep(s.delay)
+	return s.loopBack.Exchange(request)
+}
+
+// endingTransport ends each exchange as told, and keeps what it was handed.
+type endingTransport struct {
+	ends      string
+	exchanges int
+	handed    []byte
+	closed    atomic.Int64
+}
+
+func (e *endingTransport) Exchange(request []byte) ([]byte, error) {
+	e.exchanges++
+	e.handed = request
+	switch e.ends {
+	case "panics":
+		panic("no wire at all")
+	case "ends its goroutine":
+		runtime.Goexit()
+	}
+	return nil, errors.New("the wire\x00 broke")
+}
+
+func (e *endingTransport) Close() error {
+	e.closed.Add(1)
+	return nil
+}
+
+func TestAnAsyncPoolWhoseTransportFails(t *testing.T) {
+	for ends, says := range map[string]string{
+		"fails":              "broke",
+		"panics":             "no wire at all",
+		"ends its goroutine": "without an answer",
+	} {
+		transport := &endingTransport{ends: ends}
+		pool := overAsync(t, transport, kmipkit.Version21)
+		_, err := pool.Query(ctx, serverQuery)
+		expect(t, errors.Is(err, kmipkit.StatusConnection) && strings.Contains(err.Error(), says),
+			fmt.Sprint(ends, ": ", err))
+		// Closed before the request was told.
+		expect(t, transport.closed.Load() == 1, ends+": closed")
+		_, err = pool.Query(ctx, serverQuery)
+		expect(t, errors.Is(err, kmipkit.StatusConnection) && transport.exchanges == 1, fmt.Sprint(ends, ", the next: ", err))
+		pool.Close()
+		expect(t, transport.closed.Load() == 1, ends+": closed twice")
+
+		// While the version is asked.
+		transport = &endingTransport{ends: ends}
+		_, err = kmipkit.AsyncPoolOver(transport, 0)
+		expect(t, err != nil && strings.Contains(err.Error(), says), fmt.Sprint(ends, ", the version: ", err))
+		expect(t, transport.closed.Load() == 1, ends+", the version: closed")
+	}
+}
+
+// An exchange not answered in time fails and closes the transport; its
+// answer, given after the pool is closed too, is dropped.
+func TestAnAsyncTransportThatAnswersTooLate(t *testing.T) {
+	transport := newHeld()
+	pool := overAsync(t, transport, kmipkit.Version21)
+	err := pool.SendWith(ctx, serverQuery, nil, &kmipkit.CallOptions{ExchangeTimeout: 20 * time.Millisecond})
+	expect(t, errors.Is(err, kmipkit.StatusTimeout), fmt.Sprint("timeout: ", err))
+	expect(t, transport.closed == 1, "closed")
+	pool.Close()
+	expect(t, transport.closed == 1, "closed twice")
+	close(transport.answer)
+	// The goroutine of the exchange gives its answer now, and ends.
+	waitFor(t, "the late answer", func() bool {
+		stacks := make([]byte, 1<<20)
+		return !strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "answerExchange")
+	})
+}
+
+// The request is erased once its answer was copied, which may be in it.
+func TestTheRequestAnAsyncTransportIsHandedIsErased(t *testing.T) {
+	transport := &endingTransport{ends: "fails"}
+	pool := overAsync(t, transport, kmipkit.Version21)
+	_, _ = pool.Query(ctx, serverQuery)
+	waitFor(t, "the exchange ended", func() bool {
+		stacks := make([]byte, 1<<20)
+		return !strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "answerExchange")
+	})
+	expect(t, len(transport.handed) > 0 && strings.Trim(string(transport.handed), "\x00") == "", "erased")
+}
+
+// Setting the trace of a pool and making pools over transports give C
+// handles.
+func TestAsyncPoolOverUnderGCPressure(t *testing.T) {
+	underGCPressure(t, 3, 200, func(_, _ int) error {
+		pool, err := kmipkit.AsyncPoolOver(growingLoopBack{growingHandler()}, kmipkit.Version21)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		if err := pool.SetTrace(func(kmipkit.Event) { grow() }); err != nil {
+			return err
+		}
+		_, err = pool.Query(ctx, serverQuery)
+		return err
+	})
+}

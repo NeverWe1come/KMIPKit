@@ -18,6 +18,15 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+### Added
+
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `addCredential`, `removeCredential`, `addVendor`,
+  `setUnreadableAttributes`, `setSettings`, `settings` and `setTrace`
+  ([changing the pool](../../docs/java/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
+  `AsyncTransport`, whose `exchange` returns a `CompletionStage<byte[]>`.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

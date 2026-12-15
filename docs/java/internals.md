@@ -79,7 +79,10 @@ written by hand anywhere in the binding.
   for the whole JVM. The `user` pointer the library gives back is a number
   that names the Java object in a table, never an address on the Java heap,
   and nothing thrown in Java crosses back into native code
-  ([safety](safety.md#functions-the-library-calls)).
+  ([safety](safety.md#functions-the-library-calls)). The number of a trace
+  that was replaced on an `AsyncPool` leaves the table when no request that
+  could call it is in flight: each such request refers to it, and the cleaner
+  does the rest.
 - **Messages.** The library writes its messages and hints with the names of
   the C ABI; the binding rewrites them into Java's with `c-names.txt`
   before they reach the program.
@@ -102,6 +105,7 @@ builds; the tests that need it are skipped when neither is there.
 | Test | What it checks |
 |---|---|
 | `ClientTest`, `AsyncPoolTest`, `ServeTest`, `NamesAndItemsTest` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Java: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by threads, the asynchronous pool, a transport of the test's own, a handler and a listener; and that every object created was destroyed. |
+| `AsyncChangesTest` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace replaced while requests run, called by those that had it and let go after; `AsyncPool.over` with a transport that answers at once, later, too late, with null, or fails in every way: closed once, its request erased. |
 | `DeepAnswersTest` | Answers of 64 levels, in JSON, XML and TTLV, read in a JVM of their own in threads with a trace function: what ended the process on Windows before [decision 0034](../decisions/0034-the-stack-of-the-callers-thread.md). |
 | `OriginAndLogsTest` | Where each kind of error comes from, the messages and the detail; the library's logs: off by default, on from the program, the property and the environment, a logger that throws, and no secret in them at `TRACE`. |
 | `ReentryTest` | What a function the library calls may not do to the object it runs under, and what closing waits for. |

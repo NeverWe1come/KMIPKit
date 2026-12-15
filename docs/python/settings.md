@@ -120,7 +120,7 @@ applied by itself, the program gives the profile here.
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
 | `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
-| `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `Client.set_trace` changes it later. |
+| `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `set_trace` of a `Client` or an `AsyncPool` changes it later. |
 
 Of these, the twelve that a [`Call`](#call) also has (`tag_names`,
 `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
@@ -211,10 +211,12 @@ A client is used by one call at a time: `set_settings` from another thread
 waits for the call in progress, and the new settings apply to the calls
 that start after it returns, and to the connections the client opens again.
 On a client lent by a `Pool` they last until it is given back: the pool
-lends it again with its own `Options`. A `Pool` and an `AsyncPool` have no
-settings to change once made, since every thread or task shares them: a
-request that needs others says so with `call=Call(...)`
-([concurrency](concurrency.md#changing-the-settings-of-a-client)).
+lends it again with its own `Options`. A `Pool` has no settings to change
+once made, since every thread shares them: a request that needs others says
+so with `call=Call(...)`
+([concurrency](concurrency.md#changing-the-settings-of-a-client)). An
+`AsyncPool` has the same methods; they do not wait, and change it for every
+task ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 ### What `repr` shows
 
@@ -320,7 +322,7 @@ profile sets `keep_unread_answer` or `identifier_check`, so
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
 | `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#server-compatibility) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
-| `exchange_timeout_ms` | `0`: what the connection says | The longest the exchange of this request may take, in milliseconds, instead of `Options.exchange_timeout_ms`; negative: no limit. When it passes the call raises `TimeoutFailure` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. |
+| `exchange_timeout_ms` | `0`: what the connection says | The longest the exchange of this request may take, in milliseconds, instead of `Options.exchange_timeout_ms`; negative: no limit. When it passes the call raises `TimeoutFailure` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. An `AsyncPool` over one (`AsyncPool.over`) does limit it. |
 
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python

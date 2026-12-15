@@ -74,8 +74,9 @@ with a connection error, without sending anything. Make a new client over
 a new transport then. An answer that came back whole keeps the transport,
 even one that cannot be read: the error says what is wrong with it, and
 the next request goes over the same transport. The same holds for a transport of your own in every
-binding (C `kmip_client_over` and `kmip_async_pool_over`, whose `close` is called then; Java
-`Client.over`; Python `Client.over`; Go `kmipkit.Over`).
+binding (C `kmip_client_over` and `kmip_async_pool_over`, whose `close` is called then; Java and
+Python `Client.over` and `AsyncPool.over`; Go `kmipkit.ClientOver` and
+`kmipkit.AsyncPoolOver`).
 
 ## Connecting to a server that is not ready
 
@@ -213,7 +214,10 @@ per request, the trace.
 
 The asynchronous pools of C, Java, Python and Go are the Rust
 asynchronous pool, behind the C ABI: one thread of the library drives
-their connections. What cancelling a call does, and on which thread a
+their connections. Each can be changed while it is used (its credentials,
+vendors, settings and trace) and can run over a transport of the program
+([decision 0038](decisions/0038-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+What cancelling a call does, and on which thread a
 program's functions run, is in each language's page.
 
 ## Tests

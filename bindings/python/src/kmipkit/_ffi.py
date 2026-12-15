@@ -51,6 +51,8 @@ from typing import Any
 
 # kmip_async_pool: an opaque handle, a c_void_p.
 
+# kmip_async_reply: an opaque handle, a c_void_p.
+
 # kmip_refusal: an opaque handle, a c_void_p.
 
 # kmip_listener: an opaque handle, a c_void_p.
@@ -392,6 +394,15 @@ class kmip_call(Structure):
 kmip_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
 
 kmip_batch_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
+
+
+class kmip_async_transport(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("user", c_void_p),
+        ("exchange", CFUNCTYPE(None, c_void_p, c_void_p, c_size_t, c_void_p)),
+        ("close", CFUNCTYPE(None, c_void_p)),
+    ]
 
 
 class kmip_activate_request(Structure):
@@ -2187,7 +2198,17 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_async_pool_in_flight": (c_size_t, (c_void_p,)),
     "kmip_async_pool_size": (c_size_t, (c_void_p,)),
     "kmip_async_pool_idle": (c_size_t, (c_void_p,)),
+    "kmip_async_pool_add_credential": (c_uint32, (c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_async_pool_remove_credential": (c_uint32, (c_void_p, c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_async_pool_add_vendor": (c_uint32, (c_void_p, POINTER(kmip_vendor), POINTER(c_void_p))),
+    "kmip_async_pool_set_unreadable_attributes": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
+    "kmip_async_pool_set_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
+    "kmip_async_pool_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
+    "kmip_async_pool_set_trace": (c_uint32, (c_void_p, kmip_trace_function, c_void_p, POINTER(c_void_p))),
     "kmip_async_pool_free": (None, (c_void_p,)),
+    "kmip_async_reply_set": (None, (c_void_p, c_void_p, c_size_t)),
+    "kmip_async_reply_fail": (None, (c_void_p, c_char_p)),
+    "kmip_async_pool_over": (c_uint32, (POINTER(kmip_async_transport), c_uint32, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_async_send": (c_uint32, (c_void_p, c_uint32, c_void_p, kmip_completion, c_void_p, POINTER(c_void_p))),
     "kmip_async_send_with": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), kmip_completion, c_void_p, POINTER(c_void_p))),
     "kmip_async_send_raw": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), kmip_completion, c_void_p, POINTER(c_void_p))),
@@ -2265,7 +2286,17 @@ OPTIONAL: dict[str, str] = {
     "kmip_async_pool_in_flight": "async",
     "kmip_async_pool_size": "async",
     "kmip_async_pool_idle": "async",
+    "kmip_async_pool_add_credential": "async",
+    "kmip_async_pool_remove_credential": "async",
+    "kmip_async_pool_add_vendor": "async",
+    "kmip_async_pool_set_unreadable_attributes": "async",
+    "kmip_async_pool_set_settings": "async",
+    "kmip_async_pool_settings": "async",
+    "kmip_async_pool_set_trace": "async",
     "kmip_async_pool_free": "async",
+    "kmip_async_reply_set": "async",
+    "kmip_async_reply_fail": "async",
+    "kmip_async_pool_over": "async",
     "kmip_async_send": "async",
     "kmip_async_send_with": "async",
     "kmip_async_send_raw": "async",
