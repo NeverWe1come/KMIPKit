@@ -26,15 +26,22 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 - Keys by name, rotation and an inventory (decision 0039). `Guard::key`
   gives the one *Active* key with a name. `Guard::rotate` (`RotateOptions`,
   `Rotated`) gives it new material with *Re-key* or *Re-key Key Pair*, if it
-  is what the recipe says, leaves the new key *Active* with the mark of the
-  policies in force, and never destroys or revokes the old one.
+  is what the recipe says and its dates let the new key protect data, leaves
+  the new key *Active* with the mark of the policies in force, and never
+  destroys or revokes the old one; what is not as it should be then is in its
+  answer (`RotationProblem`, `RotationProblemKind`). These fail with a
+  `KeyError`, which says whether there is no such key, there are several or
+  it is not the recipe's, and becomes a `kmipkit::Error` with `?`.
   `Guard::rotate_if_due` does it when the key is older than the
   `rotate_every` of its recipe (`90 days`, `12 hours`; new in the format,
-  `Recipe::rotate_every`). `Guard::inventory` (`Inventory`, `InventoryKey`,
-  `MadeUnder`, `RulesToday`, `MarkedPolicy`) only reads: under which policies
-  each key was made, whether the rules would allow it today and whether it is
-  due. With the feature `tokio`, each has its `_async`. Example
-  `policy_rotate`.
+  `Recipe::rotate_every`). `Guard::inventory` (`InventoryOptions`,
+  `Inventory`, `InventoryKey`, `MadeUnder`, `RulesToday`, `MarkedPolicy`)
+  only reads: under which policies each key was made, whether the rules would
+  allow it today and whether it is due. With the feature `tokio`, each has
+  its `_async`. Example `policy_rotate`.
+- A `require` rule on an attribute does not refuse a *Re-key* or a *Re-key
+  Key Pair*, which copy the attributes of the key, unless the rule names that
+  operation.
 - `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
   with the mark, to send it another way (a batch, a pool, another
   language's library).

@@ -264,6 +264,17 @@ pub(crate) fn refusal(rule: &Rule, item: &Item<'_>) -> Option<String> {
             .into_iter()
             .find(|value| among(denied, value, false))
             .map(|value| format!("{field} {} is denied", names::show(rule.field, value))),
+        // Re-key copies the attributes of the key: what the request leaves
+        // out is not missing, unless the rule is about that request.
+        Effect::Require
+            if matches!(
+                item.operation,
+                Some(Operation::ReKey | Operation::ReKeyKeyPair)
+            ) && rule.operations.is_empty()
+                && names::is_attribute(rule.field) =>
+        {
+            None
+        }
         Effect::Require => found.is_empty().then(|| format!("{field} is required")),
         Effect::Warn(_) | Effect::Fill(_) => None,
     }

@@ -179,6 +179,27 @@ pub(crate) fn text_in(attribute: &Attribute) -> Option<&str> {
     }
 }
 
+/// Every place a mark may be written in.
+pub(crate) const PLACES: [PolicyTag; 3] = [
+    PolicyTag::ApplicationSpecificInformation,
+    PolicyTag::VendorAttribute,
+    PolicyTag::Description,
+];
+
+/// The text of the mark among `attributes`: the one where `place` writes
+/// it, if there is one, since a rotation may have left an older one
+/// elsewhere.
+pub(crate) fn of(attributes: &[Attribute], place: PolicyTag) -> Option<&str> {
+    let there = |attribute: &&Attribute| match attribute {
+        Attribute::Vendor(_) => place == PolicyTag::VendorAttribute,
+        other => tag_of(place).is_some_and(|tag| other.tag() == tag),
+    };
+    let marked = |attribute: &&Attribute| text_in(attribute).is_some();
+    let mut marks = attributes.iter().filter(marked);
+    let first = marks.clone().next();
+    marks.find(there).or(first).and_then(text_in)
+}
+
 /// What to ask *Get Attributes* for to read the mark `tag` writes.
 pub(crate) fn reference(tag: PolicyTag) -> Option<AttributeReference> {
     match tag {

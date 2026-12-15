@@ -28,21 +28,31 @@ server, and *Re-key* moves it to the new key. What we measured:
 1. **`key(client, name)` gives the key in use**: the one with that *Name*
    that is *Active*. None, or more than one, is an error that says so: the
    library never chooses between two. Nothing is cached: a program that asks
-   again sees a rotation. The private and the public key of a pair are found
+   again sees a rotation. A server may ignore what it is asked for, so the
+   name and the state of the key found are read. If only a *Pre-Active* key
+   has the name, the error gives its identifier: that is how a rotation that
+   stopped half way is found. The private and the public key of a pair are found
    each by its own name.
 2. **`rotate(client, recipe, name, options)` gives a key new material with
    *Re-key*** (*Re-key Key Pair* for a pair, named by its private key).
    Standard, and the server moves the name in one step. If the key in use is
-   not what the recipe says now (another type, algorithm or length), or the
-   server does not say what it is, it refuses before sending anything:
-   *Re-key* does not change that. It is a migration, phase 3. The new key is
+   not what the recipe says now (another type, algorithm, length or usage
+   mask), or the server does not say what it is, it refuses before sending
+   anything: *Re-key* does not change that. It is a migration, phase 3. It
+   refuses too if the mark of the key names another recipe; a key without a
+   mark is compared by its attributes only. And it refuses if the *Protect
+   Stop Date* or the *Deactivation Date* that *Re-key* gives the new key
+   (KMIP 2.1 §6.1.46 and §6.1.47) would leave it unable to protect data. The new key is
    left *Active*: if the server left it *Pre-Active* and no *Offset* was
    asked for, the library activates it.
 3. **The old key is left as the server leaves it.** The library neither
    destroys nor revokes it: data may still need it. The answer says the
    identifiers of both and the state of each, read after. Once *Re-key* is
-   done, `rotate` does not fail: what goes wrong then is in the answer, with
-   the identifier of the new key.
+   done, `rotate` does not fail: what goes wrong then is in the answer, as
+   problems, each with a kind and a text with the identifier of the key. One
+   is that the new key did not get the name: another program rotated the key
+   first, or the server does not move names. Both keys of a pair are looked
+   at.
 4. **An overlap is the *Offset* of *Re-key***, if the program asks for one.
    KMIP moves the *Name* at once all the same, so until the offset passes
    the name leads to a key that is not *Active*, and `key` says there is
@@ -55,22 +65,34 @@ server, and *Re-key* moves it to the new key. What we measured:
    later of its *Initial Date* and its *Activation Date*: *Re-key* without
    an *Offset* copies the *Activation Date* of the old key (KMIP 2.1
    §6.1.46), so that date alone would leave a key due for ever. Without an
-   *Initial Date* it is an error: nothing is rotated on a guess. The library
+   *Initial Date*, or with one more than five minutes in the future, it is an
+   error: nothing is rotated on a guess. The library
    starts no thread for it: two programs with the same key would both rotate
    it. Whoever wants the server to do it writes the *Rotate Interval*
    attributes in the recipe, as today.
 6. **The mark is written again on the new key** (*Modify Attribute*, or *Add
    Attribute* if it has none), with the policies in force now. If the server
    refuses, the rotation stands and a finding says so.
-7. **`inventory(client)` reads, and changes nothing.** It lists the keys the
+7. **`inventory(client, options)` reads, and changes nothing.** It lists the keys the
    client can see, in pages, with their attributes, and says of each: made
    under the policies in force, under others (another version, or another
    set), or under none (the mark); whether the rules would allow it to be
    made today, and which refuses it; and whether it is due to rotate, when
    the recipe is known. A key whose attributes cannot be read is listed with
-   the error, and what a server does not say is unknown, never right.
+   the error, and what a server does not say is unknown, never right. The
+   options are the size of a page. The archived keys are not asked for:
+   whether a server takes a *Storage Status Mask* was not measured.
 8. **The guard judges every request**, these included: a policy that refuses
-   *Re-key* refuses `rotate`.
+   *Re-key* refuses `rotate`. But *Re-key* copies the attributes of the key,
+   so a `require` of an attribute does not refuse it unless the rule names
+   that operation. `allow` and `deny` are as they were.
+9. **The errors are a type of the package, `KeyError`**: no such key,
+   several, not what the recipe says, not known, expired, or an error of the
+   library. A program, and another language, tells them apart without reading
+   the text. They are not new kinds of the library's `Error`: its kinds have
+   a number in every language
+   ([0018](0018-errors-have-a-kind-with-a-number.md)), and the library knows
+   nothing of recipes. A `KeyError` becomes an `Error` where one is wanted.
 
 ## Consequences
 
@@ -79,6 +101,6 @@ server, and *Re-key* moves it to the new key. What we measured:
   name leads to the new key. The documentation shows it.
 - Between reading the key and *Re-key*, another program may rotate it too:
   KMIP has no conditional request. The result is one rotation more, not a
-  key lost. The documentation says to rotate from one place.
+  key lost, and one of the two is told its new key has no name. The documentation says to rotate from one place.
 - With a server that deactivates the old key at once, an *Offset* is a time
   with no key that encrypts. The documentation says which server does.

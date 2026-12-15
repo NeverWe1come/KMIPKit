@@ -12,11 +12,31 @@ use kmipkit::{Client, Error, Version};
 
 use crate::engine;
 use crate::policy::{Effect, Rule, SET_BY_THE_SERVER};
-use crate::rotation::{AnyClient, is_due, now, state};
+use crate::rotation::{AnyClient, TO_ROTATE, now, state, would_rotate};
 use crate::{Guard, Makes, MarkedPolicy, Policy, PolicyTag, names, tag};
 
-/// *Maximum Items* of each *Locate*.
-const PAGE: i32 = 500;
+/// How a [`Guard::inventory`] is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InventoryOptions {
+    /// How many keys each *Locate* asks for (*Maximum Items*): 500 by
+    /// default. The server may give fewer. Zero is taken for 1.
+    pub page_size: u32,
+}
+
+impl Default for InventoryOptions {
+    fn default() -> InventoryOptions {
+        InventoryOptions { page_size: 500 }
+    }
+}
+
+impl InventoryOptions {
+    /// Sets [`page_size`](InventoryOptions::page_size).
+    pub fn page_size(mut self, keys: u32) -> InventoryOptions {
+        self.page_size = keys;
+        self
+    }
+}
 
 /// The types of the objects recipes make.
 const KINDS: [ObjectType; 4] = [
@@ -26,11 +46,28 @@ const KINDS: [ObjectType; 4] = [
     ObjectType::SecretData,
 ];
 
-/// Attributes a key always has: one that does not come was not said.
-const ALWAYS: [Tag; 3] = [
+/// Attributes KMIP says a key always has (2.1 §4, "SHALL always have a
+/// value"): one that does not come was not said.
+const ALWAYS: [Tag; 8] = [
     Tag::CryptographicAlgorithm,
     Tag::CryptographicLength,
     Tag::CryptographicUsageMask,
+    Tag::KeyFormatType,
+    Tag::Sensitive,
+    Tag::AlwaysSensitive,
+    Tag::Extractable,
+    Tag::NeverExtractable,
+];
+
+/// The algorithms whose keys have *Cryptographic Domain Parameters* (2.1
+/// §4.12): the curve of one that does not come was not said.
+const WITH_DOMAIN: [CryptographicAlgorithm; 6] = [
+    CryptographicAlgorithm::Dsa,
+    CryptographicAlgorithm::Dh,
+    CryptographicAlgorithm::Ec,
+    CryptographicAlgorithm::Ecdsa,
+    CryptographicAlgorithm::Ecdh,
+    CryptographicAlgorithm::Ecmqv,
 ];
 
 /// The attributes whose fields a rule may name (*Block Cipher Mode*) and a
@@ -44,15 +81,21 @@ const STRUCTURES: [Tag; 6] = [
     Tag::UsageLimits,
 ];
 
-/// Fields of attributes an inventory does not read: those of vendors, which
-/// are asked for by name, and the links, which the server writes.
-const NOT_READ: [Tag; 6] = [
+/// What an inventory cannot know: the attributes of vendors, which are asked
+/// for by name; the links, which the server writes; and what a *Create* has
+/// outside its attributes, which a key does not show.
+const NOT_READ: [Tag; 11] = [
     Tag::Attribute,
     Tag::VendorIdentification,
     Tag::AttributeName,
     Tag::AttributeValue,
     Tag::LinkType,
     Tag::LinkedObjectIdentifier,
+    Tag::ProtectionStorageMask,
+    Tag::ProtectionStorageMasks,
+    Tag::CommonProtectionStorageMasks,
+    Tag::PrivateProtectionStorageMasks,
+    Tag::PublicProtectionStorageMasks,
 ];
 
 /// The keys of a server, as [`Guard::inventory`] read them.
@@ -62,9 +105,12 @@ pub struct Inventory {
     /// Every key found, by type (symmetric keys, private keys, public keys,
     /// secret data), each type in the server's order.
     pub keys: Vec<InventoryKey>,
-    /// Whether the server gave every page it was asked for. `false` if it
-    /// gave the same one again (it ignores *Offset Items*): it may have keys
-    /// that are not here.
+    /// Whether the server gave as many keys as it says it has (*Located
+    /// Items*), or, if it does not say, a page past the last. `false` if it
+    /// gave the same page again (it ignores *Offset Items*) or stopped
+    /// before: it has keys that are not here. A key destroyed by others
+    /// between two pages may hide another, and a server that does not say
+    /// how many it has cannot tell. Archived keys are never here.
     pub complete: bool,
 }
 
@@ -94,8 +140,11 @@ pub struct InventoryKey {
     pub today: RulesToday,
     /// Whether [`Guard::rotate_if_due`] would rotate it now. `None` if that
     /// cannot be known: its mark names no recipe in force, or its state or
-    /// its dates could not be read. Only an *Active* key with a name
-    /// is due, and a public key never is: it rotates with its private key.
+    /// its dates could not be read. `false` also for a key it would refuse,
+    /// however old: one that is not what its recipe says now, or whose
+    /// dates would leave the new key unable to protect data. Only an
+    /// *Active* key with a name is due, and a public key never is: it
+    /// rotates with its private key.
     pub due: Option<bool>,
     /// Why its attributes could not be read: then nothing above is known but
     /// its identifier and the type it was found by.
@@ -135,24 +184,28 @@ pub enum RulesToday {
         message: String,
     },
     /// Not known, and why: no rule refuses what was read, and one looks at
-    /// something that was not.
+    /// something that was not; or there is no policy in force.
     Unknown(String),
 }
 
 /// Every key the client can see, by type, and whether that is all.
 async fn locate(
     client: &mut AnyClient<'_>,
+    options: InventoryOptions,
 ) -> Result<(Vec<(ObjectType, Identifier)>, bool), Error> {
+    let page_size = i32::try_from(options.page_size.max(1)).unwrap_or(i32::MAX);
     let mut found = Vec::new();
     let mut known = HashSet::new();
     let mut complete = true;
     for kind in KINDS {
         let mut of_kind = HashSet::new();
         let mut offset = 0;
+        // The most the server has said there are.
+        let mut total = None;
         loop {
             let page = client
                 .send(&LocateRequest {
-                    maximum_items: Some(PAGE),
+                    maximum_items: Some(page_size),
                     offset_items: (offset > 0).then_some(offset),
                     storage_status_mask: None,
                     object_group_member: None,
@@ -160,9 +213,14 @@ async fn locate(
                     attributes: vec![Attribute::ObjectType(kind.into())],
                 })
                 .await?;
+            total = total.max(page.located_items);
+            let all = |known: usize| {
+                total.map(|total| usize::try_from(total).map_or(true, |total| known >= total))
+            };
             // A page may be short because of a limit of the server's: only
             // an empty one is past the end.
             if page.unique_identifiers.is_empty() {
+                complete &= all(of_kind.len()).unwrap_or(true);
                 break;
             }
             let before = of_kind.len();
@@ -175,11 +233,7 @@ async fn locate(
                 of_kind.insert(text);
             }
             if of_kind.len() == before {
-                let all = page
-                    .located_items
-                    .and_then(|total| usize::try_from(total).ok())
-                    .is_some_and(|total| of_kind.len() >= total);
-                complete &= all;
+                complete &= all(of_kind.len()).unwrap_or(false);
                 break;
             }
             offset = offset.saturating_add(count);
@@ -201,8 +255,12 @@ struct Against {
 impl Against {
     fn new(guard: &Guard, version: Version) -> Against {
         let state = guard.read();
-        let mut judged = vec![Tag::Name];
-        judged.extend(ALWAYS);
+        let mut judged = vec![
+            Tag::Name,
+            Tag::CryptographicAlgorithm,
+            Tag::CryptographicLength,
+            Tag::CryptographicUsageMask,
+        ];
         for rule in &state.policy.rules {
             let fields = KINDS
                 .into_iter()
@@ -229,24 +287,14 @@ impl Against {
 
     /// What each key is asked for.
     fn wanted(&self) -> Vec<AttributeReference> {
-        let marks = [
-            PolicyTag::ApplicationSpecificInformation,
-            PolicyTag::VendorAttribute,
-            PolicyTag::Description,
-        ];
-        let mut wanted: Vec<AttributeReference> = [
-            Tag::ObjectType,
-            Tag::State,
-            Tag::InitialDate,
-            Tag::ActivationDate,
-        ]
-        .into_iter()
-        .chain(self.judged.iter().copied())
-        .map(Into::into)
-        .collect();
-        for mark in marks.into_iter().filter_map(tag::reference) {
-            if !wanted.contains(&mark) {
-                wanted.push(mark);
+        let mut wanted: Vec<AttributeReference> = Vec::new();
+        let tags = TO_ROTATE.into_iter().chain(self.judged.iter().copied());
+        for one in tags
+            .map(Into::into)
+            .chain(tag::PLACES.into_iter().filter_map(tag::reference))
+        {
+            if !wanted.contains(&one) {
+                wanted.push(one);
             }
         }
         wanted
@@ -255,17 +303,7 @@ impl Against {
     /// The policies and the recipe of the mark of a key.
     fn mark(&self, read: &GetAttributesResponse) -> (MadeUnder, Vec<MarkedPolicy>, Option<String>) {
         let unknown = (MadeUnder::Unknown, Vec::new(), None);
-        // Where the guard writes it now, first: a rotation may have left an
-        // older one elsewhere.
-        let written = tag::reference(self.tag);
-        let here = |attribute: &&Attribute| match &written {
-            Some(AttributeReference::Standard(tag)) => attribute.tag() == *tag,
-            Some(_) => matches!(attribute, Attribute::Vendor(_)),
-            None => false,
-        };
-        let marked = |attribute: &&Attribute| tag::text_in(attribute).is_some();
-        let found = read.attributes.iter().filter(marked);
-        let Some(mark) = found.clone().find(here).or_else(|| found.clone().next()) else {
+        let Some(mark) = tag::of(&read.attributes, self.tag) else {
             let unread = read.unread_attributes.iter().any(|item| {
                 [
                     Tag::ApplicationSpecificInformation,
@@ -281,7 +319,7 @@ impl Against {
                 (MadeUnder::Unmarked, Vec::new(), None)
             };
         };
-        let Some((policies, recipe)) = tag::text_in(mark).and_then(tag::parse) else {
+        let Some((policies, recipe)) = tag::parse(mark) else {
             return unknown;
         };
         let in_force = policies.len() == self.members.len()
@@ -302,6 +340,9 @@ impl Against {
     /// request is. The rules that look at something the server did not say
     /// are left out, and then no answer but a refusal is certain.
     fn rules(&self, kind: ObjectType, read: &GetAttributesResponse) -> RulesToday {
+        if self.members.is_empty() {
+            return RulesToday::Unknown("no policy is in force".to_string());
+        }
         let mut unread: Vec<Tag> = read
             .unread_attributes
             .iter()
@@ -320,6 +361,10 @@ impl Against {
                 Err(_) => unread.push(tag),
             }
         }
+        let with_domain = !read.attributes.iter().any(|attribute| {
+            matches!(attribute, Attribute::CryptographicAlgorithm(found)
+                if !found.known().is_some_and(|found| WITH_DOMAIN.contains(&found)))
+        });
         // The field `rule` looks at that the server did not say, if any.
         let missing = |rule: &Rule| {
             engine::fields(rule, operation(kind), kind, self.version)
@@ -328,9 +373,14 @@ impl Against {
                     if unread.contains(field) || NOT_READ.contains(field) {
                         true
                     } else if names::is_attribute(*field) {
-                        kind != ObjectType::SecretData
-                            && ALWAYS.contains(field)
-                            && !engine::has(&items, *field)
+                        let exempt =
+                            kind == ObjectType::SecretData && *field == Tag::CryptographicAlgorithm;
+                        ALWAYS.contains(field) && !exempt && !engine::has(&items, *field)
+                    } else if [Tag::RecommendedCurve, Tag::Qlength].contains(field)
+                        && !engine::has(&items, *field)
+                        && with_domain
+                    {
+                        true
                     } else {
                         // In a structure that could not be read; or a field
                         // of the request only, which a key does not show.
@@ -435,7 +485,9 @@ impl Against {
             .and_then(|recipe| match recipe.rotate_every() {
                 Some(every) if key.object_type != ObjectType::PublicKey => match key.state? {
                     State::Active if name_unread => None,
-                    State::Active if !unnamed => is_due(&read, every),
+                    State::Active if !unnamed => {
+                        would_rotate(&read, recipe, every, self.tag, self.version)
+                    }
                     _ => Some(false),
                 },
                 _ => Some(false),
@@ -467,11 +519,17 @@ impl Guard {
     /// runs may be missing, or make another one be.
     ///
     /// The rules are those on making an object; the request they are asked
-    /// about has the attributes the rules look at, as the server says them.
-    /// So a key replaced by a rotation, which has no name left, is refused
-    /// by a rule that requires one.
-    pub fn inventory(&self, client: &mut Client) -> Result<Inventory, Error> {
-        now(self.inventory_of(&mut AnyClient::Sync(client)))
+    /// about has the attributes the rules look at, as the server says them,
+    /// and what a `fill` rule would add is added. So a key replaced by a
+    /// rotation, which has no name left, is refused by a rule that requires
+    /// one, and a rule limited by `names` does not apply to it; nor to a
+    /// public key, unless one of the `names` is its own.
+    pub fn inventory(
+        &self,
+        client: &mut Client,
+        options: InventoryOptions,
+    ) -> Result<Inventory, Error> {
+        now(self.inventory_of(&mut AnyClient::Sync(client), options))
     }
 
     /// [`inventory`](Guard::inventory), with the asynchronous client.
@@ -479,14 +537,20 @@ impl Guard {
     pub async fn inventory_async(
         &self,
         client: &mut kmipkit::aio::Client,
+        options: InventoryOptions,
     ) -> Result<Inventory, Error> {
-        self.inventory_of(&mut AnyClient::Async(client)).await
+        self.inventory_of(&mut AnyClient::Async(client), options)
+            .await
     }
 
-    async fn inventory_of(&self, client: &mut AnyClient<'_>) -> Result<Inventory, Error> {
+    async fn inventory_of(
+        &self,
+        client: &mut AnyClient<'_>,
+        options: InventoryOptions,
+    ) -> Result<Inventory, Error> {
         let against = Against::new(self, client.version());
         let wanted = against.wanted();
-        let (found, complete) = locate(client).await?;
+        let (found, complete) = locate(client, options).await?;
         let mut keys = Vec::new();
         // The client has tried again by itself: asking for each key left
         // would wait for the same failure each time.

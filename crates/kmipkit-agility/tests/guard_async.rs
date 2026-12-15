@@ -12,7 +12,7 @@ mod servers;
 use certificates::Certificates;
 use kmipkit::spec::CryptographicAlgorithm;
 use kmipkit::{Client, ErrorKind, Version};
-use kmipkit_agility::{Guard, Mode, Policy, RotateOptions};
+use kmipkit_agility::{Guard, InventoryOptions, Mode, Policy, RotateOptions};
 use servers::serve;
 
 const POLICY: &str = "\
@@ -102,7 +102,7 @@ async fn the_asynchronous_client_rotates_and_lists_the_same() {
             .await
             .unwrap();
         assert_eq!(rotated.replaced, made);
-        assert_eq!(rotated.problems, Vec::<String>::new());
+        assert_eq!(rotated.problems, []);
         let new = rotated.created.unique_identifier;
         assert_eq!(guard.key_async(&mut client, "k").await.unwrap(), new);
         let again = guard
@@ -111,7 +111,10 @@ async fn the_asynchronous_client_rotates_and_lists_the_same() {
             .unwrap();
         assert_eq!(again, None);
 
-        let inventory = guard.inventory_async(&mut client).await.unwrap();
+        let inventory = guard
+            .inventory_async(&mut client, InventoryOptions::default())
+            .await
+            .unwrap();
         assert!(inventory.complete);
         let found: Vec<_> = inventory.keys.iter().map(|key| &key.names[..]).collect();
         assert_eq!(found, [&[][..], &["k".to_string()]]);

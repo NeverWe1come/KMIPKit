@@ -11,11 +11,12 @@ use fake::Shared;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute};
 use kmipkit::protocol::operations::{AddAttributeRequest, SetAttributeRequest};
-use kmipkit::spec::{CryptographicAlgorithm, Operation, State, Tag};
+use kmipkit::spec::{CryptographicAlgorithm, Enumeration, Operation, State, Tag};
+use kmipkit::transport::{self, Transport};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
-    Created, Finding, FindingKind, Guard, Mode, Policy, PolicyTag, RotateOptions, Rotated,
-    TAG_NAMESPACE,
+    Created, Finding, FindingKind, Guard, InventoryOptions, KeyError, Mode, Policy, PolicyTag,
+    RotateOptions, Rotated, RotationProblemKind, TAG_NAMESPACE,
 };
 
 /// A policy in its version `serial`, with a recipe of each kind.
@@ -38,6 +39,12 @@ recipes:
   signing:
     object_type: Key Pair
     attributes: {{Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}}
+  wrapping:
+    object_type: Symmetric Key
+    attributes: {{Cryptographic Algorithm: AES, Cryptographic Length: 256, Cryptographic Usage Mask: [Wrap Key, Unwrap Key]}}
+  data:
+    object_type: Symmetric Key
+    attributes: {{Cryptographic Algorithm: AES, Cryptographic Length: 256, Cryptographic Usage Mask: [Encrypt, Decrypt]}}
   token:
     object_type: Secret Data
     attributes: {{Cryptographic Length: 256}}
@@ -100,11 +107,25 @@ fn information(client: &mut Client, id: &Identifier) -> Vec<(String, String)> {
         .collect()
 }
 
-fn refusal<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
-    match result.unwrap_err() {
+/// Why nothing was done; not an error of the server or the connection.
+fn refusal<T: std::fmt::Debug>(result: Result<T, KeyError>) -> String {
+    match Error::from(result.unwrap_err()) {
         Error::Refused(why) => why,
         other => panic!("not a refusal: {other:?}"),
     }
+}
+
+fn kinds(rotated: &Rotated) -> Vec<RotationProblemKind> {
+    rotated.problems.iter().map(|p| p.kind).collect()
+}
+
+fn set(client: &mut Client, id: &Identifier, new_attribute: Attribute) {
+    client
+        .send(&SetAttributeRequest {
+            unique_identifier: Some(id.clone()),
+            new_attribute,
+        })
+        .unwrap();
 }
 
 fn findings(guard: &Guard) -> Arc<Mutex<Vec<Finding>>> {
@@ -114,7 +135,7 @@ fn findings(guard: &Guard) -> Arc<Mutex<Vec<Finding>>> {
     found
 }
 
-fn rotate(guard: &Guard, client: &mut Client, recipe: &str) -> Result<Rotated, Error> {
+fn rotate(guard: &Guard, client: &mut Client, recipe: &str) -> Result<Rotated, KeyError> {
     guard.rotate(client, recipe, "k", RotateOptions::default())
 }
 
@@ -138,7 +159,14 @@ fn a_name_gives_the_one_active_key_or_an_error() {
             .unwrap()
             .unique_identifier;
         let why = refusal(guard.key(&mut client, "k"));
-        assert!(why.starts_with("no Active key is named \"k\""), "{why}");
+        assert!(
+            why.starts_with("no Active key is named \"k\"")
+                && why.contains(&format!("{first} is, and it is Pre-Active")),
+            "{why}"
+        );
+        let error = guard.key(&mut client, "nobody").unwrap_err();
+        assert!(matches!(error, KeyError::NotFound(_)), "{error:?}");
+        assert_eq!(error.to_string(), "no Active key is named \"nobody\"");
         client.activate(&first).send().unwrap();
         assert_eq!(guard.key(&mut client, "k").unwrap(), first);
 
@@ -153,11 +181,11 @@ fn a_name_gives_the_one_active_key_or_an_error() {
             "{why}"
         );
         shared.0.lock().unwrap().longest_page = 1;
-        let why = refusal(guard.key(&mut client, "k"));
-        assert!(why.starts_with("more than one"), "{why}");
-        shared.0.lock().unwrap().received.clear();
-        refusal(rotate(&guard, &mut client, "dek"));
-        assert_eq!(sent(&shared), [Operation::Locate]);
+        let error = guard.key(&mut client, "k").unwrap_err();
+        assert!(matches!(error, KeyError::Several(_)), "{error:?}");
+        let error = rotate(&guard, &mut client, "dek").unwrap_err();
+        assert!(matches!(error, KeyError::Several(_)), "{error:?}");
+        assert!(!sent(&shared).contains(&Operation::ReKey));
     }
 }
 
@@ -182,7 +210,7 @@ fn a_rotation_moves_the_name_and_leaves_the_old_key() {
                 Operation::GetAttributes
             ]
         );
-        assert_eq!(rotated.problems, Vec::<String>::new());
+        assert_eq!(rotated.problems, []);
         assert_eq!(rotated.replaced, old);
         assert_eq!(rotated.state, Some(State::Active));
         assert_eq!(rotated.replaced_state, Some(State::Active));
@@ -201,8 +229,10 @@ fn a_key_pair_rotates_whole() {
         let old = active(&mut client, &shared, &guard, "signing", "k");
         guard.set_policy(policy(2));
         let rotated = rotate(&guard, &mut client, "signing").unwrap();
-        assert_eq!(rotated.problems, Vec::<String>::new());
+        assert_eq!(rotated.problems, []);
         assert_eq!(rotated.replaced, old);
+        assert_eq!(rotated.public_state, Some(State::Active));
+        assert_eq!(rotated.replaced_public_state, Some(State::Active));
         let public = rotated.created.public_key.unwrap();
         assert_eq!(guard.key(&mut client, "k-public").unwrap(), public);
         // Both keys say the policies in force now.
@@ -266,7 +296,10 @@ fn a_policy_or_a_server_that_refuses_re_key_leaves_the_key_as_it_was() {
     let old = active(&mut client, &shared, &guard, "dek", "k").unique_identifier;
     shared.0.lock().unwrap().refuses = vec![Operation::ReKey];
     let error = rotate(&guard, &mut client, "dek").unwrap_err();
-    assert!(matches!(error, Error::Server { .. }), "{error:?}");
+    assert!(
+        matches!(error, KeyError::Client(Error::Server { .. })),
+        "{error:?}"
+    );
     assert_eq!(guard.key(&mut client, "k").unwrap(), old);
 
     shared.0.lock().unwrap().refuses.clear();
@@ -307,7 +340,7 @@ fn the_mark_is_written_again_beside_the_program_s_own() {
         .unwrap();
     guard.set_policy(policy(2));
     let rotated = rotate(&guard, &mut client, "dek").unwrap();
-    assert_eq!(rotated.problems, Vec::<String>::new());
+    assert_eq!(rotated.problems, []);
     // The one to replace is named: there are two.
     let modified = format!("{:?}", shared.0.lock().unwrap().received);
     assert!(modified.contains("CurrentAttribute"), "{modified}");
@@ -321,7 +354,7 @@ fn the_mark_is_written_again_beside_the_program_s_own() {
     // In another place, where the key has none yet.
     guard.set_tag(PolicyTag::VendorAttribute);
     let rotated = rotate(&guard, &mut client, "dek").unwrap();
-    assert_eq!(rotated.problems, Vec::<String>::new());
+    assert_eq!(rotated.problems, []);
     assert!(sent(&shared).contains(&Operation::AddAttribute));
 
     // Nowhere: nothing is written.
@@ -341,13 +374,14 @@ fn a_mark_that_cannot_be_written_is_a_finding_and_the_rotation_stands() {
     guard.set_policy(policy(2));
     shared.0.lock().unwrap().refuses = vec![Operation::ModifyAttribute];
     let rotated = rotate(&guard, &mut client, "dek").unwrap();
-    let new = rotated.created.unique_identifier;
+    let new = rotated.created.unique_identifier.clone();
     assert_eq!(guard.key(&mut client, "k").unwrap(), new);
     assert_eq!(rotated.state, Some(State::Active));
     assert_eq!(rotated.problems.len(), 1);
     let finding = found.lock().unwrap().pop().unwrap();
     assert_eq!(finding.kind, FindingKind::NotMarked);
-    assert_eq!(finding.message, rotated.problems[0]);
+    assert_eq!(finding.message, rotated.problems[0].message);
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NotMarked]);
     assert!(
         finding.message.contains(&new.to_string()) && finding.message.contains("Permission Denied"),
         "{finding:?}"
@@ -363,7 +397,7 @@ fn a_mark_that_cannot_be_written_is_a_finding_and_the_rotation_stands() {
         .unwrap();
     let rotated = rotate(&guard, &mut client, "dek").unwrap();
     assert!(
-        rotated.problems[0].contains("one of the program's"),
+        rotated.problems[0].message.contains("one of the program's"),
         "{:?}",
         rotated.problems
     );
@@ -395,10 +429,16 @@ fn a_new_key_the_server_leaves_pre_active_is_activated() {
     let new = rotated.created.unique_identifier.to_string();
     assert_eq!(rotated.problems.len(), 1);
     assert!(
-        rotated.problems[0].starts_with(&format!("the new key {new} could not be activated")),
+        rotated.problems[0]
+            .message
+            .starts_with(&format!("the new key {new} could not be activated")),
         "{:?}",
         rotated.problems
     );
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NotActive]);
+    // Asked for by its name, the program is told of it again.
+    let why = refusal(guard.key(&mut client, "k"));
+    assert!(why.contains(&new), "{why}");
 
     // Nor is another state taken for right.
     let (mut client, shared, guard) = connected(Version::V2_1);
@@ -406,7 +446,12 @@ fn a_new_key_the_server_leaves_pre_active_is_activated() {
     shared.0.lock().unwrap().rekeyed_state = Some(State::Deactivated);
     let rotated = rotate(&guard, &mut client, "dek").unwrap();
     assert_eq!(rotated.state, Some(State::Deactivated));
-    assert!(rotated.problems[0].ends_with("its state is Deactivated"));
+    assert!(
+        rotated.problems[0]
+            .message
+            .ends_with("its state is Deactivated")
+    );
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NotActive]);
 }
 
 #[test]
@@ -423,14 +468,10 @@ fn an_offset_leaves_an_overlap_if_the_server_does() {
         assert!(refusal(guard.key(&mut client, "k")).starts_with("no Active key"));
         if deactivates {
             assert_eq!(rotated.replaced_state, Some(State::Deactivated));
-            assert!(
-                rotated.problems[0].contains("no key protects data until the Offset passes"),
-                "{:?}",
-                rotated.problems
-            );
+            assert_eq!(kinds(&rotated), [RotationProblemKind::ReplacedNotActive]);
         } else {
             assert_eq!(rotated.replaced_state, Some(State::Active));
-            assert_eq!(rotated.problems, Vec::<String>::new());
+            assert_eq!(rotated.problems, []);
         }
     }
 }
@@ -446,12 +487,14 @@ fn whatever_fails_after_the_re_key_the_program_gets_the_new_key() {
     assert_eq!((rotated.state, rotated.replaced_state), (None, None));
     let private = rotated.created.unique_identifier;
     let public = rotated.created.public_key.unwrap();
-    assert_eq!(guard.key(&mut client, "k").unwrap(), private);
-    // Two for each new key (its state, its mark), one for the old one.
-    assert_eq!(rotated.problems.len(), 5, "{:?}", rotated.problems);
+    // Two for each new key (its state, its mark), one for each old one.
+    assert_eq!(rotated.problems.len(), 6, "{:?}", rotated.problems);
     for id in [&private, &public, &old.unique_identifier] {
         assert!(
-            rotated.problems.iter().any(|p| p.contains(&id.to_string())),
+            rotated
+                .problems
+                .iter()
+                .any(|p| p.message.contains(&id.to_string())),
             "{id}: {:?}",
             rotated.problems
         );
@@ -461,15 +504,9 @@ fn whatever_fails_after_the_re_key_the_program_gets_the_new_key() {
 
 /// Gives the key `id` this *Initial Date*, and *Activation Date* if any.
 fn date(client: &mut Client, id: &Identifier, initial: i64, activation: Option<i64>) {
-    let dates = std::iter::once(Attribute::InitialDate(initial))
-        .chain(activation.map(Attribute::ActivationDate));
-    for new_attribute in dates {
-        client
-            .send(&SetAttributeRequest {
-                unique_identifier: Some(id.clone()),
-                new_attribute,
-            })
-            .unwrap();
+    set(client, id, Attribute::InitialDate(initial));
+    if let Some(activation) = activation {
+        set(client, id, Attribute::ActivationDate(activation));
     }
 }
 
@@ -509,7 +546,13 @@ fn a_key_is_rotated_when_it_is_older_than_its_recipe_says() {
     assert!(!due(Some(days_ago(1)), Some(days_ago(200))).unwrap());
     // Not said: neither rotated nor taken for new.
     let why = refusal(due(None, None));
-    assert!(why.contains("whether it is due cannot be known"), "{why}");
+    assert!(why.contains("cannot be known"), "{why}");
+    // A clock a little ahead is no reason to stop; years are.
+    assert!(!due(Some(days_ago(0) + 60), None).unwrap());
+    for ahead in [(days_ago(-1), None), (days_ago(200), Some(days_ago(-1)))] {
+        let error = due(Some(ahead.0), ahead.1).unwrap_err();
+        assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    }
 }
 
 #[test]
@@ -538,4 +581,323 @@ fn a_key_the_program_made_otherwise_is_compared_too() {
         "{why}"
     );
     assert_eq!(shared.0.lock().unwrap().stored(), 1);
+}
+
+/// A connection that does something to the server before the request
+/// `turn`, counted from 0.
+struct Meanwhile<F>(Shared, usize, F);
+
+impl<F: FnMut(&Shared, usize) + Send> Transport for Meanwhile<F> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        (self.2)(&self.0, self.1);
+        self.1 += 1;
+        self.0.exchange(request)
+    }
+}
+
+#[test]
+fn a_new_key_without_the_name_is_a_problem() {
+    // Another program rotates it between the read and the Re-key.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "dek", "k");
+    let other = guard.clone();
+    let race = move |shared: &Shared, turn| {
+        if turn == 2 {
+            let mut client = Client::over(shared.clone(), Version::V2_1);
+            let first = rotate(&other, &mut client, "dek").unwrap();
+            assert_eq!(first.problems, []);
+        }
+    };
+    let mut slow = Client::over(Meanwhile(shared.clone(), 0, race), Version::V2_1);
+    let rotated = rotate(&guard, &mut slow, "dek").unwrap();
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NameNotMoved]);
+    let new = rotated.created.unique_identifier;
+    assert!(rotated.problems[0].message.contains(&new.to_string()));
+    assert_ne!(guard.key(&mut client, "k").unwrap(), new);
+
+    // A server that does not move names: said of each key of a pair.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "signing", "k");
+    shared.0.lock().unwrap().keeps_names = true;
+    let rotated = rotate(&guard, &mut client, "signing").unwrap();
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NameNotMoved; 2]);
+    assert!(rotated.problems[0].message.contains("[\"k\"]"));
+    assert!(rotated.problems[1].message.contains("[\"k-public\"]"));
+
+    // Names that come unreadable are not known to have moved.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "dek", "k");
+    let garble = |shared: &Shared, turn| {
+        if turn == 3 {
+            shared.0.lock().unwrap().garbles = vec![Tag::Name];
+        }
+    };
+    let mut client = Client::over(Meanwhile(shared.clone(), 0, garble), Version::V2_1);
+    let rotated = rotate(&guard, &mut client, "dek").unwrap();
+    assert_eq!(kinds(&rotated), [RotationProblemKind::Unread]);
+}
+
+#[test]
+fn a_key_whose_dates_would_end_the_new_one_is_not_rotated() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &shared, &guard, "dek", "k").unique_identifier;
+    for passed in [
+        Attribute::ProtectStopDate(days_ago(1)),
+        Attribute::DeactivationDate(days_ago(1)),
+    ] {
+        set(&mut client, &id, passed.clone());
+        shared.0.lock().unwrap().received.clear();
+        let error = rotate(&guard, &mut client, "dek").unwrap_err();
+        assert!(
+            matches!(&error, KeyError::Expired(why) if why.contains(passed.tag().known().unwrap().name())),
+            "{error:?}"
+        );
+        assert!(!sent(&shared).contains(&Operation::ReKey));
+        // Nor is it called due.
+        set(&mut client, &id, Attribute::InitialDate(days_ago(200)));
+        let options = InventoryOptions::default();
+        let inventory = guard.inventory(&mut client, options).unwrap();
+        assert_eq!(inventory.keys[0].due, Some(false));
+        set(
+            &mut client,
+            &id,
+            match passed {
+                Attribute::ProtectStopDate(_) => Attribute::ProtectStopDate(days_ago(-400)),
+                _ => Attribute::DeactivationDate(days_ago(-400)),
+            },
+        );
+    }
+    shared.0.lock().unwrap().garbles = vec![Tag::ProtectStopDate];
+    let error = rotate(&guard, &mut client, "dek").unwrap_err();
+    assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    shared.0.lock().unwrap().garbles.clear();
+
+    // Copied, and far enough: nothing to say.
+    let rotated = rotate(&guard, &mut client, "dek").unwrap();
+    assert_eq!(rotated.problems, []);
+    let new = rotated.created.unique_identifier;
+    let stop = read(&mut client, &new, Tag::ProtectStopDate);
+    assert_eq!(stop, [Attribute::ProtectStopDate(days_ago(-400))]);
+    // Before its next rotation, in 90 days.
+    set(&mut client, &new, Attribute::ProtectStopDate(days_ago(-30)));
+    let rotated = rotate(&guard, &mut client, "dek").unwrap();
+    assert_eq!(kinds(&rotated), [RotationProblemKind::Dates]);
+
+    // An Offset moves the dates as far as the Activation Date: what has
+    // passed for the old key has not for the new one.
+    let id = rotated.created.unique_identifier;
+    set(&mut client, &id, Attribute::ActivationDate(days_ago(300)));
+    set(&mut client, &id, Attribute::ProtectStopDate(days_ago(100)));
+    let options = RotateOptions::default().offset(0);
+    let rotated = guard.rotate(&mut client, "dek", "k", options).unwrap();
+    assert_eq!(rotated.problems, []);
+    let stop = read(
+        &mut client,
+        &rotated.created.unique_identifier,
+        Tag::ProtectStopDate,
+    );
+    assert!(matches!(stop[..], [Attribute::ProtectStopDate(date)] if date > days_ago(-199)));
+}
+
+#[test]
+fn the_dates_of_both_keys_of_a_pair_count() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let pair = active(&mut client, &shared, &guard, "signing", "k");
+    let public = pair.public_key.unwrap();
+    // Re-key Key Pair does not move the Protect Stop Date with an Offset.
+    for id in [&pair.unique_identifier, &public] {
+        set(&mut client, id, Attribute::ActivationDate(days_ago(300)));
+    }
+    let stop = Attribute::ProtectStopDate(days_ago(1));
+    set(&mut client, &public, stop);
+    for options in [
+        RotateOptions::default(),
+        RotateOptions::default().offset(60),
+    ] {
+        let rotated = guard.rotate(&mut client, "signing", "k", options);
+        assert!(matches!(rotated, Err(KeyError::Expired(why)) if why.contains("public key")));
+    }
+    // A public key that only verifies goes on doing it.
+    let verifies = Attribute::CryptographicUsageMask(kmipkit::spec::CryptographicUsageMask::VERIFY);
+    set(&mut client, &public, verifies);
+    assert_eq!(rotate(&guard, &mut client, "signing").unwrap().problems, []);
+}
+
+#[test]
+fn a_new_key_that_cannot_protect_data_is_a_problem() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &shared, &guard, "short", "k").unique_identifier;
+    // Someone ends the key between the read and the Re-key.
+    let end = move |shared: &Shared, turn| {
+        if turn == 2 {
+            let mut client = Client::over(shared.clone(), Version::V2_1);
+            set(&mut client, &id, Attribute::ProtectStopDate(days_ago(1)));
+        }
+    };
+    let mut client = Client::over(Meanwhile(shared.clone(), 0, end), Version::V2_1);
+    let rotated = rotate(&guard, &mut client, "short").unwrap();
+    assert_eq!(kinds(&rotated), [RotationProblemKind::Dates]);
+    assert!(rotated.problems[0].message.contains("cannot protect data"));
+}
+
+#[test]
+fn a_server_that_does_not_look_at_the_name_gives_no_key() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "dek", "other");
+    shared.0.lock().unwrap().locates_names = fake::NameSearch::Ignored;
+    let error = guard.key(&mut client, "k").unwrap_err();
+    assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    let error = rotate(&guard, &mut client, "dek").unwrap_err();
+    assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    guard.key(&mut client, "other").unwrap();
+    // Nor is a key whose state is not said taken for Active.
+    shared.0.lock().unwrap().says_states = false;
+    let error = guard.key(&mut client, "other").unwrap_err();
+    assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    assert!(!sent(&shared).contains(&Operation::ReKey));
+}
+
+#[test]
+fn a_key_of_another_recipe_is_not_rotated_with_this_one() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &shared, &guard, "wrapping", "k").unique_identifier;
+    let error = rotate(&guard, &mut client, "data").unwrap_err();
+    assert!(
+        matches!(&error, KeyError::NotAsRecipe(why) if why.contains("Cryptographic Usage Mask") && why.contains("[Encrypt, Decrypt]")),
+        "{error:?}"
+    );
+    // `dek` says no usage mask: the mark tells.
+    let error = rotate(&guard, &mut client, "dek").unwrap_err();
+    assert!(
+        matches!(&error, KeyError::NotAsRecipe(why) if why.contains("recipe \"wrapping\", not \"dek\"")),
+        "{error:?}"
+    );
+    shared.0.lock().unwrap().hides = vec![Tag::CryptographicUsageMask];
+    let error = rotate(&guard, &mut client, "wrapping").unwrap_err();
+    assert!(matches!(error, KeyError::NotKnown(_)), "{error:?}");
+    assert!(!sent(&shared).contains(&Operation::ReKey));
+    shared.0.lock().unwrap().hides.clear();
+    assert_eq!(
+        rotate(&guard, &mut client, "wrapping")
+            .unwrap()
+            .replaced
+            .unique_identifier,
+        id
+    );
+
+    // Without a mark, the attributes are enough.
+    guard.set_mode(Mode::Off);
+    let made = client.create_aes_key(256).name("plain").send().unwrap();
+    client.activate(&made.unique_identifier).send().unwrap();
+    let options = RotateOptions::default();
+    let rotated = guard.rotate(&mut client, "dek", "plain", options).unwrap();
+    assert_eq!(rotated.problems, []);
+}
+
+#[test]
+fn the_states_of_both_old_keys_are_looked_at() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let pair = active(&mut client, &shared, &guard, "signing", "k");
+    let public = pair.public_key.unwrap();
+    // Locate, the two reads, then the Re-key.
+    let revoke = move |shared: &Shared, turn| {
+        if turn == 3 {
+            let mut client = Client::over(shared.clone(), Version::V2_0);
+            let code = kmipkit::spec::RevocationReasonCode::CessationOfOperation;
+            let reason = kmipkit::protocol::attributes::RevocationReason {
+                code: code.into(),
+                message: None,
+            };
+            client.revoke(&public, reason).send().unwrap();
+        }
+    };
+    shared.0.lock().unwrap().versions = vec![Version::V2_1, Version::V2_0];
+    let mut slow = Client::over(Meanwhile(shared.clone(), 0, revoke), Version::V2_1);
+    let options = RotateOptions::default().offset(3600);
+    let rotated = guard.rotate(&mut slow, "signing", "k", options).unwrap();
+    assert_eq!(rotated.replaced_state, Some(State::Active));
+    assert_eq!(rotated.replaced_public_state, Some(State::Deactivated));
+    let kind = RotationProblemKind::ReplacedNotActive;
+    assert!(kinds(&rotated).contains(&kind), "{:?}", rotated.problems);
+
+    // Not said.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "dek", "k");
+    let hide = |shared: &Shared, turn| {
+        if turn == 4 {
+            shared.0.lock().unwrap().says_states = false;
+        }
+    };
+    let mut slow = Client::over(Meanwhile(shared.clone(), 0, hide), Version::V2_1);
+    let rotated = rotate(&guard, &mut slow, "dek").unwrap();
+    assert_eq!(rotated.replaced_state, None);
+    assert_eq!(kinds(&rotated), [RotationProblemKind::Unread]);
+}
+
+#[test]
+fn a_pair_whose_public_key_is_not_known_says_what_was_not_looked_at() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "signing", "k");
+    shared.0.lock().unwrap().hides = vec![Tag::Link];
+    let rotated = rotate(&guard, &mut client, "signing").unwrap();
+    assert_eq!(rotated.replaced.public_key, None);
+    assert_eq!(kinds(&rotated), [RotationProblemKind::Unread]);
+}
+
+#[test]
+fn a_rule_that_requires_an_attribute_is_about_making_not_copying() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "signing", "pair");
+    active(&mut client, &shared, &guard, "dek", "k");
+    let with = |rule: &str| {
+        let rules = format!("format: 1\nname: payments\nrules:\n{rule}");
+        guard.set_policy(Policy::from_yaml(&rules).unwrap());
+    };
+    let mut decide = |rule: &str| {
+        with(rule);
+        let hook = guard.hook();
+        let pair = kmipkit::protocol::operations::ReKeyKeyPairRequest::default();
+        let key = kmipkit::protocol::operations::ReKeyRequest::default();
+        client.set_request_hook(hook);
+        [client.send(&pair).map(drop), client.send(&key).map(drop)]
+            .map(|result| matches!(result, Err(Error::Refused(_))))
+    };
+    let types = "object_types: [Private Key, Public Key, Symmetric Key]";
+    let mask = "field: Cryptographic Usage Mask\n    require: true";
+    assert_eq!(
+        decide(&format!("  - rule: r\n    {types}\n    {mask}\n")),
+        [false, false]
+    );
+    assert_eq!(
+        decide(&format!("  - rule: r\n    {mask}\n")),
+        [false, false]
+    );
+    // It names them: it is about what they say.
+    let named = "operations: [Create, Re-key, Re-key Key Pair]";
+    assert_eq!(
+        decide(&format!("  - rule: r\n    {named}\n    {mask}\n")),
+        [true, true]
+    );
+    assert_eq!(
+        decide("  - rule: r\n    field: Offset\n    require: true\n"),
+        [true, true]
+    );
+    // What is not an attribute is of the request.
+    assert_eq!(
+        decide(
+            "  - rule: r\n    operations: [Re-key, Re-key Key Pair]\n    field: Offset\n    require: true\n"
+        ),
+        [true, true]
+    );
+    // And what a Re-key asks for is still judged.
+    let asked = kmipkit::protocol::operations::ReKeyRequest {
+        attributes: Some(vec![Attribute::CryptographicLength(128)]),
+        ..Default::default()
+    };
+    for effect in ["allow: 256", "deny: 128"] {
+        with(&format!(
+            "  - rule: r\n    field: Cryptographic Length\n    {effect}\n"
+        ));
+        assert!(matches!(client.send(&asked), Err(Error::Refused(_))));
+    }
 }

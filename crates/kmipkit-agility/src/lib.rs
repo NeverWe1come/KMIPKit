@@ -104,9 +104,9 @@ pub use central::{
     PolicyStatus, STATE_FOLDER, STATUS_FILE, Status, check_with_server,
 };
 pub use check::{Capability, CheckOutcome, KmsCheck, KmsReport, MeasuredOn, RecipeCheck};
-pub use inventory::{Inventory, InventoryKey, MadeUnder, RulesToday};
+pub use inventory::{Inventory, InventoryKey, InventoryOptions, MadeUnder, RulesToday};
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
-pub use rotation::{RotateOptions, Rotated};
+pub use rotation::{KeyError, RotateOptions, Rotated, RotationProblem, RotationProblemKind};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{
     Change, ChangeKind, RECONNECT_BETWEEN, SHORTEST_INTERVAL, Source, Store, StoreBuilder,

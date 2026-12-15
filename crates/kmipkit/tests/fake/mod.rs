@@ -147,6 +147,8 @@ pub struct FakeServer {
     pub deactivates_rekeyed: bool,
     /// The state Re-key leaves the new key in, if not what KMIP says.
     pub rekeyed_state: Option<State>,
+    /// Whether Re-key leaves the names on the old key, against KMIP.
+    pub keeps_names: bool,
     /// Attributes it has and never says.
     pub hides: Vec<Tag>,
     /// Attributes it says with a value of a type they do not have.
@@ -156,6 +158,9 @@ pub struct FakeServer {
     /// Whether *Locate* does not look at *Offset Items*, nor says how many
     /// there are. False by default.
     pub ignores_offset_items: bool,
+    /// The most objects *Locate* lets a client reach, whatever *Offset
+    /// Items* says.
+    pub furthest: usize,
     /// Whether it says the *State* of an object. True by default.
     pub says_states: bool,
     objects: HashMap<String, Stored>,
@@ -264,10 +269,12 @@ impl FakeServer {
             refuses_once_rekeyed: Vec::new(),
             deactivates_rekeyed: false,
             rekeyed_state: None,
+            keeps_names: false,
             hides: Vec::new(),
             garbles: Vec::new(),
             longest_page: usize::MAX,
             ignores_offset_items: false,
+            furthest: usize::MAX,
             says_states: true,
             objects: HashMap::new(),
             created: 0,
@@ -514,7 +521,9 @@ impl FakeServer {
         version: Version,
     ) -> Result<String, Failure> {
         let now = today();
+        let pair = !matches!(object, ManagedObject::SymmetricKey(_));
         let deactivates = self.deactivates_rekeyed;
+        let keeps_names = self.keeps_names;
         let rekeyed = self.rekeyed_state;
         let replaced = self.object_mut(old)?;
         let state = match offset {
@@ -522,6 +531,25 @@ impl FakeServer {
             _ => rekeyed.unwrap_or(replaced.state),
         };
         let mut attributes = replaced.attributes.clone();
+        let active = attributes.iter().find_map(|attribute| match attribute {
+            Attribute::ActivationDate(date) => Some(*date),
+            _ => None,
+        });
+        // As far as the Activation Date moves (2.1 §6.1.46 and §6.1.47).
+        if let (Some(offset), Some(active)) = (offset, active) {
+            let moved = now + i64::from(offset) - active;
+            for attribute in &mut attributes {
+                match attribute {
+                    Attribute::DeactivationDate(date) => *date += moved,
+                    Attribute::ProcessStartDate(date) | Attribute::ProtectStopDate(date)
+                        if !pair =>
+                    {
+                        *date += moved;
+                    }
+                    _ => {}
+                }
+            }
+        }
         attributes.retain(|attribute| match attribute {
             Attribute::ActivationDate(_) => offset.is_none(),
             Attribute::InitialDate(_)
@@ -535,9 +563,12 @@ impl FakeServer {
         if let Some(offset) = offset {
             attributes.push(Attribute::ActivationDate(now + i64::from(offset)));
         }
-        replaced
-            .attributes
-            .retain(|attribute| !matches!(attribute, Attribute::Name(_)));
+        if keeps_names {
+            attributes.retain(|attribute| !matches!(attribute, Attribute::Name(_)));
+        } else {
+            let is_name = |attribute: &Attribute| matches!(attribute, Attribute::Name(_));
+            replaced.attributes.retain(|attribute| !is_name(attribute));
+        }
         if deactivates {
             replaced.state = State::Deactivated;
         }
@@ -813,6 +844,7 @@ impl FakeServer {
                 .then(|| i32::try_from(located).unwrap_or(i32::MAX)),
             unique_identifiers: found
                 .into_iter()
+                .take(self.furthest)
                 .skip(offset)
                 .take(maximum)
                 .map(|(_, id)| id.clone().into())

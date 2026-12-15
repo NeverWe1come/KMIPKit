@@ -96,7 +96,7 @@ recipes:
 | `attributes` | no | The attributes of the object; for a key pair, of both keys (*Common Attributes*). |
 | `private_key_attributes` | no | For a `Key Pair` only: the attributes of the private key. |
 | `public_key_attributes` | no | For a `Key Pair` only: the attributes of the public key. |
-| `rotate_every` | no | How old a key may be before [`rotate_if_due`](../agility.md#rotating-a-key) rotates it: a whole number, 1 or more, one space, and `days` or `hours` (`day` and `hour` too): `90 days`, `12 hours`. Without it the key is never due. Not for `Secret Data`, which KMIP has no operation to rotate. |
+| `rotate_every` | no | How old a key may be before [`rotate_if_due`](../agility.md#rotating-a-key) rotates it: a whole number, 1 or more, one space, and `days` or `hours` (`day` and `hour` too): `90 days`, `12 hours`. Without it the key is never due. Not for `Secret Data`, which KMIP has no operation to rotate. A program with a version of the library that does not know this key refuses the whole policy: upgrade the programs first, then publish it. |
 
 `rotate_every` is for the program: it rotates nothing by itself, and is not
 sent to the server. To have the server rotate the key, if it does that,
@@ -273,6 +273,11 @@ being retired and still has to work.
     field: Name
     require: true
 ```
+
+*Re-key* and *Re-key Key Pair* copy the attributes of the key they replace,
+and the request does not repeat them. So `require` on an attribute does not
+refuse those two, unless the rule names them in its `operations`. `allow` and
+`deny` do look at what they ask for.
 
 **`fill`: if the request does not have the field, it is added**, with the
 value given, written as in a recipe. It is added only to requests that make

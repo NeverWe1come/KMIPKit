@@ -16,7 +16,7 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Enumeration, State};
 use kmipkit::{Client, Error};
-use kmipkit_agility::{Guard, Mode, Policy, RotateOptions, RulesToday};
+use kmipkit_agility::{Guard, InventoryOptions, Mode, Policy, RotateOptions, RulesToday};
 
 const ORDERS: &str = "format: 1
 name: orders
@@ -93,8 +93,10 @@ fn example(
         state(rotated.state),
         state(rotated.replaced_state)
     );
+    // The new key was made all the same: whether the program can go on with
+    // it depends on the kind of each problem.
     for problem in &rotated.problems {
-        println!("problem: {problem:?}");
+        println!("problem: {:?}: {problem}", problem.kind);
     }
     let in_use = guard.key(client, name)?;
     println!(
@@ -116,7 +118,7 @@ fn example(
 
     // Every key this client can see; shown, only those of this example. A
     // name comes from the server: it is printed escaped.
-    let inventory = guard.inventory(client)?;
+    let inventory = guard.inventory(client, InventoryOptions::default())?;
     println!("every page was read: {}", inventory.complete);
     for key in &inventory.keys {
         if !mine.contains(&key.unique_identifier) {

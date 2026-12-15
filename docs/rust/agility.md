@@ -25,10 +25,10 @@ for the asynchronous client.
 | `Guard::new(policy, mode)` | A policy applied as `mode` says: `Mode::Enforce`, `Mode::Warn` (every rule is reported, past a refusal) or `Mode::Off` (`Mode::default()`). A policy that says `deprecated: true` is not applied (`set_policy` too). A clone of a guard is the same guard. |
 | `guard.hook()` | The function to give to `ClientBuilder::request_hook`, or `Client::set_request_hook`: every request of the client goes through the policy. |
 | `guard.create_key(&mut client, recipe, name)` | Makes the key `recipe` says, named `name`: a *Create* or a *Create Key Pair*. For a key pair, the private key is named `name` and the public key `name` with `PUBLIC_SUFFIX` (`-public`) after it: names are unique on a server. Returns `Created`, with `unique_identifier` and, for a key pair, `public_key`. `create_key_async` does the same with `kmipkit::aio::Client`. |
-| `guard.key(&mut client, name)` | The identifier of the one *Active* key with that *Name*. None, or several, is `Error::Refused`, and the message says which. |
+| `guard.key(&mut client, name)` | The identifier of the one *Active* key with that *Name*. None, or several, is a `KeyError`. |
 | `guard.rotate(&mut client, recipe, name, options)` | Gives the key in use new material, and returns `Rotated` ([below](#keys-by-name-rotation-and-the-inventory)). `RotateOptions::default()`, or `.offset(seconds)` for an overlap. |
 | `guard.rotate_if_due(&mut client, recipe, name, options)` | The same if the key is older than the recipe's `rotate_every` (`recipe.rotate_every()`); `None` if it is not due. |
-| `guard.inventory(&mut client)` | Every key the client can see, against the policies in force: an `Inventory`. It only reads. |
+| `guard.inventory(&mut client, options)` | Every key the client can see, against the policies in force: an `Inventory`. It only reads. `InventoryOptions::default()`, or `.page_size(keys)`. |
 | `guard.key_request(recipe, name, version)` | The request `create_key` sends, with the mark: a `KeyRequest::Object` (a `CreateRequest`) or a `KeyRequest::Pair` (a `CreateKeyPairRequest`), for the KMIP `version` of the connection. To send it another way: in a batch, through a pool. Fails as `create_key` fails before sending anything. |
 | `guard.on_finding(function)` | Calls `function` with every `Finding`: what a rule refused, warned of or filled in, of which policy, in which operation, and whether it was enforced (not in warn mode, nor a field filled in a request that was refused). Besides, `FindingKind::Unavailable` and `FindingKind::NotMarked` (an object not marked because the program wrote the attribute the mark goes in), with no rule. A call's `preview` and `validate` ask the guard too, so what they would send is reported. On the thread that sends the request, before it is sent: it must be quick. |
 | `guard.set_policy(policy)`, `guard.set_mode(mode)` | Change the policy (one, alone) or the mode for the requests sent from now on. |
@@ -405,14 +405,27 @@ it keeps the identifier of the key with the data it encrypts.
 | Field | What it is |
 |---|---|
 | `created` | The new key, as `create_key` gives it: `unique_identifier` and, for a pair, `public_key`. |
-| `state` | Its state, read afterwards; `None` if it could not be read. |
-| `replaced`, `replaced_state` | The same of the old key. |
-| `problems` | What went wrong once the new key was made; empty if nothing did. Log them. |
+| `state`, `public_state` | Its state, and that of its public key, read afterwards; `None` if it could not be read. |
+| `replaced`, `replaced_state`, `replaced_public_state` | The same of the old key. |
+| `problems` | What is not as it should be; empty if nothing is. Each is a `RotationProblem`: its `kind`, a `RotationProblemKind` (`NameNotMoved`, `NotActive`, `Dates`, `ReplacedNotActive`, `NotMarked`, `Unread`), and its `message`. [What to do with each](../agility.md#rotating-a-key). |
 
-An error of `rotate` before *Re-key* is sent is `Error::Refused`, or that of
-the request that read the key. `inventory` returns the `keys`, each an
+`key`, `rotate` and `rotate_if_due` fail with a `KeyError`, which says why:
+
+| `KeyError` | What it is |
+|---|---|
+| `NotFound` | No *Active* key has the name. If a *Pre-Active* one has, the text has its identifier. |
+| `Several` | More than one has it. |
+| `NotAsRecipe` | The key is not what the recipe says, or its mark names another recipe. |
+| `NotKnown` | The server did not say something that has to be known, or says what cannot be. |
+| `Expired` | The new key could not protect data, for the dates of the old one. |
+| `Client(error)` | A request failed or was refused, or no policy in force has the recipe: the library's `Error`. |
+
+In a function that returns the library's `Error`, `?` makes one of it: that
+of `Client`, or an `Error::Refused` with the text.
+
+`inventory` returns the `keys`, each an
 `InventoryKey`, and `complete`, `false` if the server did not give every
-page. Of each key, `made_under` is a `MadeUnder` (`InForce`, `Other`,
+key it says it has. Of each key, `made_under` is a `MadeUnder` (`InForce`, `Other`,
 `Unmarked`, `Unknown`), `today` a `RulesToday` (`Allowed`, `Refused` with the
 policy, the rule and why, `Unknown` with what was missing), `due` is `None`
 when it is not known, or when the recipe is not, and `error` says why the key
@@ -455,7 +468,7 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Enumeration, State};
 use kmipkit::{Client, Error};
-use kmipkit_agility::{Guard, Mode, Policy, RotateOptions, RulesToday};
+use kmipkit_agility::{Guard, InventoryOptions, Mode, Policy, RotateOptions, RulesToday};
 
 const ORDERS: &str = "format: 1
 name: orders
@@ -532,8 +545,10 @@ fn example(
         state(rotated.state),
         state(rotated.replaced_state)
     );
+    // The new key was made all the same: whether the program can go on with
+    // it depends on the kind of each problem.
     for problem in &rotated.problems {
-        println!("problem: {problem:?}");
+        println!("problem: {:?}: {problem}", problem.kind);
     }
     let in_use = guard.key(client, name)?;
     println!(
@@ -555,7 +570,7 @@ fn example(
 
     // Every key this client can see; shown, only those of this example. A
     // name comes from the server: it is printed escaped.
-    let inventory = guard.inventory(client)?;
+    let inventory = guard.inventory(client, InventoryOptions::default())?;
     println!("every page was read: {}", inventory.complete);
     for key in &inventory.keys {
         if !mine.contains(&key.unique_identifier) {

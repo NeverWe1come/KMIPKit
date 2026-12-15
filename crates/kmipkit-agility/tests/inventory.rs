@@ -12,13 +12,16 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     ApplicationSpecificInformation, Attribute, CryptographicParameters,
 };
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject, SecretData};
 use kmipkit::protocol::operations::{AddAttributeRequest, SetAttributeRequest};
-use kmipkit::spec::{CryptographicAlgorithm, HashingAlgorithm, ObjectType, Operation, State, Tag};
+use kmipkit::spec::{
+    CryptographicAlgorithm, HashingAlgorithm, ObjectType, Operation, SecretDataType, State, Tag,
+};
 use kmipkit::transport::{self, Transport};
-use kmipkit::{Client, Version};
+use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
-    Guard, Inventory, InventoryKey, MadeUnder, Mode, Policy, RotateOptions, RulesToday,
-    TAG_NAMESPACE,
+    Guard, Inventory, InventoryKey, InventoryOptions, MadeUnder, Mode, Policy, RotateOptions,
+    RulesToday, TAG_NAMESPACE,
 };
 
 const RECIPES: &str = "format: 1
@@ -75,6 +78,10 @@ fn active(client: &mut Client, guard: &Guard, recipe: &str, name: &str, date: i6
     made.unique_identifier
 }
 
+fn inventory_of(guard: &Guard, client: &mut Client) -> Result<Inventory, Error> {
+    guard.inventory(client, InventoryOptions::default())
+}
+
 fn one<'a>(inventory: &'a Inventory, id: &Identifier) -> &'a InventoryKey {
     let mut found = inventory
         .keys
@@ -92,6 +99,13 @@ fn refusing_rule(today: &RulesToday) -> &str {
     }
 }
 
+fn now() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    i64::try_from(now.as_secs()).unwrap()
+}
+
 const LONG_AGO: i64 = 978_307_200;
 const FAR_AHEAD: i64 = 4_102_444_800;
 
@@ -103,7 +117,7 @@ fn each_key_is_compared_with_the_policies_in_force() {
         let policies = guard.policies();
         let first_version = policies[0].version().to_string();
         guard.set_policy(policy("# a newer version\n"));
-        let new = active(&mut client, &guard, "dek", "new", FAR_AHEAD);
+        let new = active(&mut client, &guard, "dek", "new", now());
         guard.set_mode(Mode::Off);
         let other = client
             .create_symmetric_key(CryptographicAlgorithm::Des, 64)
@@ -115,7 +129,7 @@ fn each_key_is_compared_with_the_policies_in_force() {
         let before = shared.0.lock().unwrap().live();
         shared.0.lock().unwrap().received.clear();
 
-        let inventory = guard.inventory(&mut client).unwrap();
+        let inventory = inventory_of(&guard, &mut client).unwrap();
         assert!(inventory.complete);
         assert_eq!(inventory.keys.len(), 3);
 
@@ -167,7 +181,7 @@ fn the_rules_of_making_a_key_judge_those_there_are() {
         let recipes = "format: 1\nname: payments\n";
         let policy = Policy::from_yaml(&format!("{recipes}rules:\n{rules}")).unwrap();
         guard.set_policy(policy);
-        let inventory = guard.inventory(&mut client).unwrap();
+        let inventory = inventory_of(&guard, &mut client).unwrap();
         one(&inventory, id).today.clone()
     };
     let rule = |text: &str| format!("  - rule: r\n    {}\n", text.replace("; ", "\n    "));
@@ -226,7 +240,7 @@ fn what_was_not_said_is_unknown_and_never_allowed() {
 ";
     guard.set_policy(policy(rules));
     let today = |client: &mut Client| {
-        let inventory = guard.inventory(client).unwrap();
+        let inventory = inventory_of(&guard, client).unwrap();
         one(&inventory, &id).clone()
     };
     assert_eq!(today(&mut client).today, RulesToday::Allowed);
@@ -268,6 +282,93 @@ fn what_was_not_said_is_unknown_and_never_allowed() {
 }
 
 #[test]
+fn what_every_key_has_and_the_server_did_not_say_is_unknown() {
+    let (mut client, _shared, guard) = connected(Version::V2_1);
+    let key = active(&mut client, &guard, "dek", "k", LONG_AGO);
+    let pair = active(&mut client, &guard, "signing", "pair", LONG_AGO);
+    guard.set_mode(Mode::Off);
+    let mut register = |algorithm| {
+        let pair = client.create_key_pair(algorithm, 2048).send().unwrap();
+        pair.private_key_unique_identifier
+    };
+    let rsa = register(CryptographicAlgorithm::Rsa);
+    let secret = client
+        .register(ManagedObject::SecretData(SecretData {
+            secret_data_type: SecretDataType::Password.into(),
+            key_block: KeyBlock::raw(vec![1; 16], CryptographicAlgorithm::Aes, 128),
+        }))
+        .send()
+        .unwrap()
+        .unique_identifier;
+    guard.set_mode(Mode::Enforce);
+    let mut today = |rule: &str, id: &Identifier| {
+        let rules = format!("format: 1\nname: payments\nrules:\n  - rule: r\n    {rule}\n");
+        guard.set_policy(Policy::from_yaml(&rules).unwrap());
+        one(&inventory_of(&guard, &mut client).unwrap(), id)
+            .today
+            .clone()
+    };
+    let mut unknown = |rule: &str, id: &Identifier| matches!(today(rule, id), RulesToday::Unknown(why) if why.contains("rule \"r\""));
+    assert!(unknown("field: Extractable\n    deny: 'true'", &key));
+    assert!(unknown("field: Sensitive\n    allow: 'true'", &key));
+    let curve = "field: Recommended Curve\n    allow: P-384";
+    assert!(unknown(curve, &pair));
+    // An RSA key has none, nor a symmetric one.
+    assert!(!unknown(curve, &rsa));
+    assert!(!unknown(curve, &key));
+    assert!(unknown(
+        "field: Protection Storage Masks\n    deny: Software",
+        &key
+    ));
+    assert!(unknown(
+        "field: Cryptographic Usage Mask\n    allow: Encrypt",
+        &secret
+    ));
+    // Secret data has no algorithm, and a key may have no group.
+    assert!(!unknown(
+        "field: Cryptographic Algorithm\n    deny: DES",
+        &secret
+    ));
+    assert!(!unknown("field: Object Group\n    deny: old", &key));
+}
+
+#[test]
+fn without_a_policy_in_force_nothing_is_allowed_nor_refused() {
+    let (mut client, _shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &guard, "dek", "k", LONG_AGO);
+    guard.set_policy(Policy::from_yaml(&format!("{RECIPES}deprecated: true\n")).unwrap());
+    let inventory = inventory_of(&guard, &mut client).unwrap();
+    let key = one(&inventory, &id);
+    assert!(matches!(&key.today, RulesToday::Unknown(why) if why == "no policy is in force"));
+    assert_eq!((key.made_under, key.due), (MadeUnder::Other, None));
+}
+
+#[test]
+fn a_key_is_due_only_if_it_would_be_rotated() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &guard, "dek", "k", LONG_AGO);
+    let due = |client: &mut Client| one(&inventory_of(&guard, client).unwrap(), &id).due;
+    assert_eq!(due(&mut client), Some(true));
+    // The recipe says another length now: that is not a rotation.
+    let longer = RECIPES.replacen("Length: 256", "Length: 128", 1);
+    guard.set_policy(Policy::from_yaml(&longer).unwrap());
+    assert_eq!(due(&mut client), Some(false));
+    guard.set_policy(policy(""));
+    shared.0.lock().unwrap().hides = vec![Tag::CryptographicLength];
+    assert_eq!(due(&mut client), None);
+    shared.0.lock().unwrap().hides.clear();
+    // Made in the future: one of the clocks is wrong.
+    let new_attribute = Attribute::InitialDate(FAR_AHEAD);
+    client
+        .send(&SetAttributeRequest {
+            unique_identifier: Some(id.clone()),
+            new_attribute,
+        })
+        .unwrap();
+    assert_eq!(due(&mut client), None);
+}
+
+#[test]
 fn an_attribute_that_cannot_be_read_hides_no_other() {
     let (mut client, shared, guard) = connected(Version::V2_1);
     let id = active(&mut client, &guard, "dek", "k", LONG_AGO);
@@ -281,11 +382,11 @@ fn an_attribute_that_cannot_be_read_hides_no_other() {
     };
     // No rule looks at it.
     guard.set_policy(policy(&rules("Register")));
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     assert_eq!(one(&inventory, &id).today, RulesToday::Allowed);
     // One does: the rest is read, and the rule is not taken for passed.
     guard.set_policy(policy(&rules("Create")));
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     let key = one(&inventory, &id);
     assert_eq!(key.error, None);
     assert_eq!(key.state, Some(State::Active));
@@ -313,11 +414,11 @@ fn a_rule_on_a_field_inside_an_attribute_sees_it() {
     guard.set_policy(policy(
         "rules:\n  - rule: no-sha1\n    field: Hashing Algorithm\n    deny: SHA-1\n",
     ));
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     assert_eq!(refusing_rule(&one(&inventory, &sha1).today), "no-sha1");
     assert_eq!(one(&inventory, &plain).today, RulesToday::Allowed);
     shared.0.lock().unwrap().garbles = vec![Tag::CryptographicParameters];
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     let today = &one(&inventory, &sha1).today;
     assert!(matches!(today, RulesToday::Unknown(_)), "{today:?}");
 }
@@ -330,7 +431,7 @@ fn a_mark_that_cannot_be_read_is_unknown() {
         let made = client.create_aes_key(256).attribute(attribute).send();
         guard.set_mode(Mode::Enforce);
         let id = made.unwrap().unique_identifier;
-        let inventory = guard.inventory(&mut client).unwrap();
+        let inventory = inventory_of(&guard, &mut client).unwrap();
         let key = one(&inventory, &id).clone();
         (key.made_under, key.policies.len())
     };
@@ -370,7 +471,7 @@ fn a_replaced_key_is_not_due() {
         let (mut client, shared, guard) = connected(Version::V2_1);
         shared.0.lock().unwrap().deactivates_rekeyed = deactivates;
         let old = active(&mut client, &guard, "signing", "k", LONG_AGO);
-        let before = guard.inventory(&mut client).unwrap();
+        let before = inventory_of(&guard, &mut client).unwrap();
         // The pair is one key to rotate, named by its private key.
         let due: Vec<_> = before.keys.iter().map(|k| (k.object_type, k.due)).collect();
         assert_eq!(
@@ -381,14 +482,14 @@ fn a_replaced_key_is_not_due() {
             ]
         );
         shared.0.lock().unwrap().garbles = vec![Tag::Name];
-        let unread = guard.inventory(&mut client).unwrap();
+        let unread = inventory_of(&guard, &mut client).unwrap();
         assert_eq!(one(&unread, &old).due, None);
         shared.0.lock().unwrap().garbles.clear();
         guard
             .rotate(&mut client, "signing", "k", RotateOptions::default())
             .unwrap();
         // As old as it was, and not the one to rotate.
-        let after = guard.inventory(&mut client).unwrap();
+        let after = inventory_of(&guard, &mut client).unwrap();
         assert_eq!(after.keys.len(), 4);
         let key = one(&after, &old);
         assert_eq!(key.names, Vec::<String>::new());
@@ -410,11 +511,27 @@ fn every_page_is_read_and_a_server_without_pages_is_told() {
     }
     // Shorter pages than asked for are not the end.
     shared.0.lock().unwrap().longest_page = 2;
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     assert_eq!((inventory.keys.len(), inventory.complete), (5, true));
+    // Asked for by twos too.
+    let options = InventoryOptions::default().page_size(2);
+    shared.0.lock().unwrap().longest_page = usize::MAX;
+    shared.0.lock().unwrap().received.clear();
+    let inventory = guard.inventory(&mut client, options).unwrap();
+    assert_eq!((inventory.keys.len(), inventory.complete), (5, true));
+    let asked = format!("{:?}", shared.0.lock().unwrap().received[0]);
+    assert!(asked.contains("Integer(2)"), "{asked}");
+    let none = InventoryOptions::default().page_size(0);
+    assert_eq!(guard.inventory(&mut client, none).unwrap().keys.len(), 5);
+    shared.0.lock().unwrap().longest_page = 2;
+    // It says there are five, and lets four be reached.
+    shared.0.lock().unwrap().furthest = 4;
+    let inventory = inventory_of(&guard, &mut client).unwrap();
+    assert_eq!((inventory.keys.len(), inventory.complete), (4, false));
+    shared.0.lock().unwrap().furthest = usize::MAX;
     // The first page again and again.
     shared.0.lock().unwrap().ignores_offset_items = true;
-    let inventory = guard.inventory(&mut client).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
     assert_eq!((inventory.keys.len(), inventory.complete), (2, false));
 }
 
@@ -429,6 +546,40 @@ impl<F: FnMut(&mut FakeServer, usize) -> bool + Send> Transport for Watched<F> {
         if !(self.2)(&mut self.0.0.lock().unwrap(), turn) {
             return Err(io::Error::from(io::ErrorKind::ConnectionReset).into());
         }
+        self.0.exchange(request)
+    }
+}
+
+#[test]
+fn a_key_hidden_by_another_destroyed_meanwhile_is_told() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let first = guard.create_key(&mut client, "dek", "0").unwrap();
+    for name in ["1", "2", "3", "4"] {
+        guard.create_key(&mut client, "dek", name).unwrap();
+    }
+    shared.0.lock().unwrap().longest_page = 2;
+    // The first of five goes after the first page: the third takes the place
+    // of the second, and is in no page.
+    let other = shared.clone();
+    let mut pages = 0;
+    let destroy = Counted(shared, move || {
+        pages += 1;
+        if pages == 2 {
+            let mut client = Client::over(other.clone(), Version::V2_1);
+            client.destroy(&first.unique_identifier).send().unwrap();
+        }
+    });
+    let mut client = Client::over(destroy, Version::V2_1);
+    let inventory = inventory_of(&guard, &mut client).unwrap();
+    assert_eq!((inventory.keys.len(), inventory.complete), (4, false));
+}
+
+/// A connection that calls a function before each request.
+struct Counted<F>(Shared, F);
+
+impl<F: FnMut() + Send> Transport for Counted<F> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        (self.1)();
         self.0.exchange(request)
     }
 }
@@ -450,7 +601,7 @@ fn a_key_that_cannot_be_read_is_listed_with_the_error() {
         true
     };
     let mut watched = Client::over(Watched(shared.clone(), 0, refuse_second), Version::V2_1);
-    let inventory = guard.inventory(&mut watched).unwrap();
+    let inventory = inventory_of(&guard, &mut watched).unwrap();
     assert_eq!(inventory.keys.len(), 3);
     let errors: Vec<bool> = inventory.keys.iter().map(|k| k.error.is_some()).collect();
     assert_eq!(errors, [false, true, false]);
@@ -468,7 +619,7 @@ fn a_key_that_cannot_be_read_is_listed_with_the_error() {
         turn < 6
     };
     let mut watched = Client::over(Watched(shared.clone(), 0, lose), Version::V2_1);
-    let inventory = guard.inventory(&mut watched).unwrap();
+    let inventory = inventory_of(&guard, &mut watched).unwrap();
     let errors: Vec<bool> = inventory.keys.iter().map(|k| k.error.is_some()).collect();
     assert_eq!(errors, [false, true, true]);
     assert_eq!(inventory.keys[1].error, inventory.keys[2].error);
@@ -476,5 +627,5 @@ fn a_key_that_cannot_be_read_is_listed_with_the_error() {
 
     // Without the list there is no inventory.
     shared.0.lock().unwrap().refuses = vec![Operation::Locate];
-    guard.inventory(&mut client).unwrap_err();
+    inventory_of(&guard, &mut client).unwrap_err();
 }

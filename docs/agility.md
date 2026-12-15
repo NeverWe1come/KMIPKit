@@ -148,8 +148,16 @@ The server makes a new key with the same attributes and moves the name to
 it in one step.
 
 - Before anything is sent, the key in use is compared with the recipe. If
-  its type, algorithm or length is another, the rotation is refused and the
-  error says both values: *Re-key* does not change them.
+  its type, algorithm, length or usage mask is another, the rotation is
+  refused and the error says both values: *Re-key* does not change them. So
+  it is if the server does not say one of them.
+- If its mark names another recipe, the rotation is refused too. A key
+  without a mark, or whose mark names no recipe, is compared only by its
+  attributes. So keep the name of a recipe while there are keys made by it.
+- *Re-key* gives the new key the *Protect Stop Date* and the *Deactivation
+  Date* of the old one. If one has passed, the new key could not protect
+  data, and the rotation is refused. The way out is a new key, made by the
+  recipe.
 - The new key ends *Active*, so the next program that asks by name uses it.
 - The old key is left as the server leaves it. The library destroys and
   revokes nothing. KMIP leaves it as it was; Cosmian KMS 5.30.0 deactivates
@@ -158,12 +166,27 @@ it in one step.
   on the new key, with the policies in force now.
 - The answer has the identifiers of both keys, the state of each as read
   afterwards, and the problems. Once the server has made the new key the
-  rotation does not fail: if a later step does, the answer says what, with
-  the identifier of the new key. **Look at the problems.**
+  rotation does not fail: if something is not as it should be, the answer
+  says what, with the identifier of the new key. **Look at the problems.**
 
-One case stays open: if the connection is lost while *Re-key* is being
-answered, nobody knows whether it was done. The program gets that error;
-before trying again, ask for the key by name and compare the identifier.
+Each problem has a kind and a text:
+
+| The problem | What the program does |
+|---|---|
+| A new key does not have the name | Another program rotated the key first, or the server does not move names. Ask for the key by name, and use that one; nothing uses the new key. |
+| A new key is not *Active* | Activate it, by the identifier in the answer. |
+| The dates | The new key cannot protect data, or stops before its next rotation. Make a new key. |
+| A replaced key is not *Active*, with an *Offset* | Nothing protects data until the offset passes. |
+| The mark was not written | The key is in use; the inventory says it was made under other policies. |
+| Something could not be read | It may be right or not. Look at the key. |
+
+Two cases stay open. If the connection is lost while *Re-key* is being
+answered, nobody knows whether it was done: before trying again, ask for the
+key by name and compare the identifier. And if the program stops between
+*Re-key* and *Activate*, on a server that leaves the new key *Pre-Active*,
+no *Active* key has the name: the error of asking by name has the identifier
+of the new key, and the program activates it. The library does not do it by
+itself there, since a key that waits for its *Offset* looks the same.
 
 **An overlap.** With an *Offset*, in seconds, the new key becomes *Active*
 only when it passes. The name moves at once all the same, so until then no
@@ -178,11 +201,13 @@ and the program asks to rotate the key if it is due. The age counts from the
 later of the key's *Initial Date* and *Activation Date*, which the server
 says, to the clock of the program's machine: a wrong clock rotates early or
 late. A recipe without `rotate_every` means never due. If the server does
-not say the dates, that is an error and nothing is rotated.
+not say the dates, or one is more than five minutes in the future, that is an
+error and nothing is rotated.
 
 **Rotate from one place.** KMIP has no "re-key only if nobody did": two
 programs that rotate the same key at the same time may both do it. No key is
-lost, but there is one rotation more than needed. The library starts no
+lost, but one of the two new keys has no name, and its program is told so as
+a problem. The library starts no
 thread for it: call it from one program, or one scheduled task.
 
 ### The inventory
@@ -193,18 +218,31 @@ public keys, and secret data. It only reads. Of each key it says:
 | What | Values |
 |---|---|
 | Which policies it was made under, from its mark | Those in force; others (another version, usually older, or another set of policies); none, if it has no mark; unknown, if the mark cannot be read. |
-| Whether the rules would allow it to be made today | Allowed; refused, by which rule and why; unknown, and what was missing. |
-| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. |
+| Whether the rules would allow it to be made today | Allowed; refused, by which rule and why; unknown, and what was missing, or that no policy is in force. |
+| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. A key a rotation would refuse is not due, however old: one that is not what its recipe says now needs a new key, not a rotation. |
 
 The rules are the same engine that judges a request: the key is put as the
 *Create*, or the *Create Key Pair*, that would make it. What the server did
-not say is never taken for right: the answer is then "unknown". So is a rule
-that requires a field only a request has, since a key does not show whether
-it was there.
+not say is never taken for right: the answer is then "unknown". That is so
+for what KMIP says every key has (*Extractable*, *Sensitive*, the usage mask)
+and for the curve of an elliptic curve key. So is a rule on a field only a
+request has (*Protection Storage Masks*), since a key does not show whether
+it was there. Some things to know when reading it:
 
-A key that cannot be read is listed with its error, and the others go on. If
-the server returns the same page again and again, the inventory says it is
-not complete. A large server takes one request for each key.
+- The `fill` rules are run too: a rule that requires a field another one
+  fills in does not refuse the key, although the key does not have it.
+- A rule limited by `names` looks at the names the key has. It does not apply
+  to a replaced key, which has none, nor to the public key of a pair, unless
+  a name of the rule is also its own (`orders-*`, or `orders-public`).
+- A new version of a policy, even with one comment changed, turns the keys
+  made before into "made under others". That alone is no reason to rotate.
+
+A key that cannot be read is listed with its error, and the others go on. The
+inventory says it is not complete if it got fewer keys than the server says
+it has, or the same page again and again. A key others destroy between two
+pages may hide another: on a server that does not say how many keys it has,
+that is not seen. Archived keys are not listed. A large server takes one
+request for each key.
 
 ## Where policies are kept: the store
 
