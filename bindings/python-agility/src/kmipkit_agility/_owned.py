@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import weakref
 from collections.abc import Callable
 from ctypes import Array, addressof, c_uint8, c_void_p, memset, sizeof, string_at
@@ -10,6 +11,25 @@ from enum import IntEnum
 from typing import Any
 
 from ._ffi import lib
+from .errors import INVALID_ARGUMENT, AgilityError
+
+
+class Inside(threading.local):
+    """Whether this thread is in the listener of a guard or a store. The
+    library refuses a listener that changes itself, but a thread that waits
+    in the library for it to end may have the lock the change needs."""
+
+    depth = 0
+
+    def __enter__(self) -> None:
+        self.depth += 1
+
+    def __exit__(self, *raised: object) -> None:
+        self.depth -= 1
+
+    def refuse(self) -> None:
+        if self.depth:
+            raise AgilityError(INVALID_ARGUMENT, "kmipkit-agility: a listener cannot change itself")
 
 
 class Owned:

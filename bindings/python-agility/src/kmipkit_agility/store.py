@@ -15,7 +15,7 @@ from kmipkit.constants import Version
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, known, made
+from ._owned import Inside, Owned, known, made
 from ._owned import c_text as _c
 from .errors import check
 from .guard import Guard, Mode, fits
@@ -227,6 +227,7 @@ class Store(Owned):
         super().__init__(out.value, "kmip_agility_store_free")
         self._listener: object = None
         self._lock = threading.Lock()
+        self._inside = Inside()
 
     def guard(self, mode: Mode = Mode.ENFORCE) -> Guard:
         """A guard of every policy of the store, in `mode`, which follows it."""
@@ -276,14 +277,16 @@ class Store(Owned):
         may use its store (a refresh tells its changes on the same thread),
         but not change its own listener (`AgilityError` with
         `INVALID_ARGUMENT`) nor close the store."""
+        self._inside.refuse()
         if listener is None:
             function = _ffi.ChangeListener()
         else:
+            inside = self._inside
 
             def told(user: object, pointer: object) -> None:
                 del user
                 # Nothing may cross into the library.
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(Exception), inside:
                     listener(_change(pointer.contents))  # type: ignore[attr-defined]
 
             function = _ffi.ChangeListener(told)
