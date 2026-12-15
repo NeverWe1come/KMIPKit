@@ -3,7 +3,7 @@
 
 mod keys;
 
-use keys::{Answers, Lost, active, connected, names, over, sent, set};
+use keys::{Answers, Lost, active, connected, names, over, sent, set, turns};
 use kmipkit::client::UnreadableAttributes;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, RevocationReason};
 use kmipkit::protocol::operations::DeleteAttributeRequest;
@@ -820,7 +820,7 @@ fn a_lost_connection_is_an_error_and_not_a_check() {
         let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
         assert!(matches!(checks, Err(KeyError::Client(error)) if error.is_connection_failure()));
     }
-    for at in 0.. {
+    for at in turns() {
         let (_, shared, guard, _) = signed(Version::V2_1);
         let lost = Lost {
             shared,

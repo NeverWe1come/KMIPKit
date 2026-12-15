@@ -5,7 +5,7 @@
 
 mod keys;
 
-use keys::{At, Lost, active, after, connected, names, over, read, sent, set};
+use keys::{At, Lost, active, after, connected, names, over, read, sent, set, turns};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, Link, Name};
 use kmipkit::protocol::operations::{AddAttributeRequest, ReKeyRequest};
@@ -580,7 +580,7 @@ fn a_server_that_does_not_delete_a_name_changes_it() {
 /// library, and no news.
 #[test]
 fn the_name_a_key_is_left_with_is_no_other_name() {
-    for at in 0.. {
+    for at in turns() {
         let (mut client, shared, guard) = connected(Version::V2_1);
         active(&mut client, &guard, "dek", "k");
         guard.set_policy(after());
@@ -625,7 +625,7 @@ fn a_name_that_is_said_to_go_back_is_looked_at() {
 /// A migration stopped after the request `last` was done, and its answer
 /// lost.
 fn stopped_after(recipe: &str, last: Operation) -> (Client, keys::fake::Shared, Guard, Rotated) {
-    for at in 0.. {
+    for at in turns() {
         let (client, shared, guard) = connected(Version::V2_1);
         let mut client = client;
         active(&mut client, &guard, recipe, "k");
@@ -767,7 +767,7 @@ fn the_other_names_of_the_old_key_are_told() {
 #[test]
 fn two_programs_at_once_leave_one_key_with_the_name() {
     for unique in [false, true] {
-        for at in 0.. {
+        for at in turns() {
             let (mut client, shared, guard) = connected(Version::V2_1);
             shared.0.lock().unwrap().unique_names = unique;
             let old = active(&mut client, &guard, "dek", "k").unique_identifier;
