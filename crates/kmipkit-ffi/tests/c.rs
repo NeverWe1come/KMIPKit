@@ -571,7 +571,10 @@ fn the_header_is_accepted_by_a_c_plus_plus_compiler() {
         eprintln!("no C++ compiler (`{compiler}`): not checked");
         return;
     }
-    let source = "#include \"kmipkit.h\"
+    // With a macro of <windows.h>, which is the program's again after the header.
+    let source = "#define interface struct
+#include \"kmipkit.h\"
+interface after;
 
 int main()
 {
