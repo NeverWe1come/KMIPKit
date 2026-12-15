@@ -281,7 +281,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_agility_stored_policy": (_P, (_P, c_size_t)),
     "kmip_agility_stored_fingerprint": (c_char_p, (_P, c_size_t)),
     "kmip_agility_stored_free": (None, (_P,)),
-    "kmip_agility_policy_check": (_S, (_P, POINTER(Connection), _PP, _PP)),
+    "kmip_agility_policy_report": (_S, (_P, c_uint32, c_char_p, c_size_t, _PP, _PP)),
     "kmip_agility_store_check_with": (_S, (_P, c_char_p, POINTER(Connection), _PP)),
     "kmip_agility_store_refresh": (_S, (_P, _PP, _PP)),
     "kmip_agility_changes_count": (c_size_t, (_P,)),

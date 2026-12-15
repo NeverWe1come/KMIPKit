@@ -544,7 +544,7 @@ sent to the KMS, and the policy is not applied.
 
 | Item | What it is |
 |---|---|
-| `policy.check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `KmsReport`. `AgilityError` with one of the core's statuses if the KMS cannot be asked. |
+| `policy.check(client)` | Checks the server of `client`. Returns a `KmsReport`. The *Query* passes the client's hook, as any other request. If it fails, the client's own exception; if its answer cannot be read, `AgilityError`. |
 | `store.check_with(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
 | `central.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait`, a `timedelta` (an hour at most; zero does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `INVALID_POLICY` if the text `policy` is not valid. |
 | `check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `FAILED`, and why, if the policy is not valid or no server answers. |
@@ -567,8 +567,8 @@ The example checks its own KMS, and then has a central server ask
 
 <!-- python-example: bindings/python-agility/examples/policy_check.py#alone -->
 ```python
-with Policy.from_yaml(NEXT) as policy:
-    show("", policy.check(kms))
+with Client(core) as client, Policy.from_yaml(NEXT) as policy:
+    show("", policy.check(client))
 ```
 
 and the server:

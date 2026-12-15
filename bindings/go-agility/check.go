@@ -5,10 +5,12 @@ package agility
 import "C"
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"runtime"
 	"time"
+	"unsafe"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
@@ -205,25 +207,34 @@ func wait(d time.Duration) (C.uint64_t, error) {
 	return milliseconds(d), nil
 }
 
-// Check says whether the KMS of connection can make the key of each recipe,
-// as far as can be known without making one: only a Query is sent, on a
-// connection of its own, and the policy is not applied
-// (docs/agility.md#can-the-kms-do-it). An *Error of one of the core's
-// statuses if the KMS cannot be asked.
-func (p *Policy) Check(connection Connection) (*KMSReport, error) {
+// Check says whether the server of client can make the key of each recipe,
+// as far as can be known without making one: a Query is sent and nothing
+// else, and the policy is not applied (docs/agility.md#can-the-kms-do-it).
+// The Query passes the client's hook, as any other request. If it fails, the
+// client's own error, and an *Error if its answer cannot be read.
+func (p *Policy) Check(ctx context.Context, client *kmipkit.Client) (*KMSReport, error) {
+	if client == nil {
+		return nil, argument("the client is nil")
+	}
 	pointer, err := p.get()
 	if err != nil {
 		return nil, err
 	}
 	defer runtime.KeepAlive(p)
-	var texts cstrings
-	defer texts.free()
-	c, err := connection.toC(&texts)
+	answer, err := client.SendRaw(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{
+		kmipkit.QueryFunctionQueryOperations, kmipkit.QueryFunctionQueryObjects,
+		kmipkit.QueryFunctionQueryServerInformation,
+	}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := kmipkit.Encode(answer, kmipkit.EncodingTTLV)
 	if err != nil {
 		return nil, err
 	}
 	return checked[*KMSReport](func(out **C.char, e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_policy_check(pointer, &c, out, e)
+		return C.kmip_agility_policy_report(pointer, C.uint32_t(client.Version()),
+			(*C.uint8_t)(unsafe.SliceData(payload)), C.size_t(len(payload)), out, e)
 	})
 }
 

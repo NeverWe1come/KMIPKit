@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using KmipKit.Spec;
 
 namespace KmipKit.Agility;
 
@@ -88,17 +89,26 @@ public sealed class Policy : NativeObject
     internal static Policy Copy(nint lent) => new(AgilityNative.kmip_agility_policy_clone(lent));
 
     /// <summary>
-    /// Whether the KMS of <paramref name="connection"/> can make the key of each recipe, as far as can be known without
-    /// making one: only a <i>Query</i> is sent, on a connection of its own, and the policy is not applied
-    /// (docs/agility.md#can-the-kms-do-it).
+    /// Whether the server of <paramref name="client"/> can make the key of each recipe, as far as can be known without
+    /// making one: a <i>Query</i> is sent and nothing else, and the policy is not applied
+    /// (docs/agility.md#can-the-kms-do-it). The <i>Query</i> passes the client's hook, as any other request.
     /// </summary>
-    /// <exception cref="AgilityException">Its status is an <see cref="ErrorKind"/> if the KMS cannot be asked.</exception>
-    public KmsReport Check(ServerConnection connection)
+    /// <exception cref="KmipException">The client's own, if the <i>Query</i> fails.</exception>
+    /// <exception cref="AgilityException">The answer cannot be read.</exception>
+    public KmsReport Check(Client client)
     {
-        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(client);
+        var query = new QueryRequest
+        {
+            QueryFunctions =
+                [QueryFunction.QueryOperations, QueryFunction.QueryObjects, QueryFunction.QueryServerInformation],
+        };
         using var arena = new MarshalArena();
+        KmipBytes payload = arena.WriteBytes(client.SendRaw(query).Encode(Encoding.Ttlv));
         AgilityException.Check(
-            AgilityNative.kmip_agility_policy_check(Handle, connection.Write(arena), out nint json, out nint error), error);
+            AgilityNative.kmip_agility_policy_report(
+                Handle, (uint)client.Version, payload.Data, payload.Len, out nint json, out nint error),
+            error);
         return Json.Read(AgilityNative.Owned(json), KmsReport.Of);
     }
 

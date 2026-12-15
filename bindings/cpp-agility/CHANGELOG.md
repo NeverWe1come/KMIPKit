@@ -24,8 +24,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - Migration, re-encryption and two signatures (decision 0040):
   `Guard::migrate`, `reencrypt`, `sign_dual` and `verify_dual`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published: `Policy::check`, `Store::check_with`, `CentralServer::check` and
-  `check_with_server`.
+  published: `Policy::check`, with the program's client, `Store::check_with`,
+  `CentralServer::check` and `check_with_server`.
 - A CMake package and a pkg-config file, `kmipkit-agility-cpp`, and the
   examples `policy`, `store`, `central`, `policy_check`, `policy_rotate` and
   `policy_migrate`.

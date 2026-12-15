@@ -772,10 +772,9 @@ The example checks its own KMS, and then has a central server ask
 ```c
 kmip_agility_policy *policy = NULL;
 char *report = NULL;
-const kmip_agility_connection kms = connection_to(NULL, 0);
 kmip_status status = kmip_agility_policy_from_yaml(NEXT, &policy, problem);
 if (status == KMIP_STATUS_OK) {
-    status = kmip_agility_policy_check(policy, &kms, &report, problem);
+    status = kmip_agility_policy_check(client, policy, &report, problem, error);
 }
 if (status == KMIP_STATUS_OK) {
     printf("this program's KMS: %s\n", report);

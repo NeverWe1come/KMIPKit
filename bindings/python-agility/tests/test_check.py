@@ -8,14 +8,15 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from kmipkit.constants import Status, Version
+from kmipkit import Client, Refuse, Refused
+from kmipkit.constants import Version
 
 import kmipkit_agility as agility
 from kmipkit_agility import AgilityError, Capability, CheckState, KmsReport, Policy, RecipeCheck
 from kmipkit_agility.checks import answers_of, wait_ms
 
 from .conftest import Server
-from .test_agility import central_and_store, connection
+from .test_agility import central_and_store, connection, options
 
 ASKED = """\
 format: 1
@@ -44,11 +45,12 @@ def check_report(report: KmsReport | None) -> None:
 
 def test_whether_a_kms_can_make_the_keys(tmp_path: Path, server: Server) -> None:
     kms, gone = connection(server, server.port), connection(server, 1)  # nothing listens there
-    with Policy.from_yaml(ASKED) as policy:
-        check_report(policy.check(kms))
-        with pytest.raises(AgilityError) as unreachable:
-            policy.check(gone)
-        assert unreachable.value.status == Status.CONNECTION
+    with Policy.from_yaml(ASKED) as policy, Client(options(server)) as client:
+        check_report(policy.check(client))
+        # The request passes the hook of the client, and its error is the client's.
+        client.set_request_hook(lambda message: Refuse("not now"))
+        with pytest.raises(Refused, match="not now"):
+            policy.check(client)
 
     with central_and_store(tmp_path, server) as (central, store), store.guard():
         # The program listens a moment after its first guard is made.

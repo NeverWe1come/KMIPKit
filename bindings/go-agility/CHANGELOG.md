@@ -30,8 +30,8 @@ A change to the module adds a line under **Unreleased** in the same commit.
   the statuses `StatusNotFound`, `StatusSeveral`, `StatusNotAsRecipe`,
   `StatusNotKnown` and `StatusExpired`. The example `policy_rotate`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published: `Policy.Check`, `Store.CheckWith`, `CentralServer.Check` and
-  `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,
+  published: `Policy.Check`, with the program's client, `Store.CheckWith`,
+  `CentralServer.Check` and `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,
   `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `CheckState`,
   `KMSCheck`). The example `policy_check`.
 - The module, on the C library `kmipkit_agility_c`: policies (`Policy`),

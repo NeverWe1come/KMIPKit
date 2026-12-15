@@ -27,8 +27,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
   statuses `NOT_FOUND`, `SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN` and
   `EXPIRED` of `AgilityError`. The example `policy_rotate.py`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published: `Policy.check`, `Store.check_with`, `CentralServer.check` and
-  `check_with_server`, with their answers (`KmsReport`, `RecipeCheck`,
+  published: `Policy.check`, with the program's client, `Store.check_with`,
+  `CentralServer.check` and `check_with_server`, with their answers (`KmsReport`, `RecipeCheck`,
   `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `CheckState`,
   `KmsCheck`). The example `policy_check.py`.
 - The package, on the C library `kmipkit_agility_c`: policies (`Policy`),

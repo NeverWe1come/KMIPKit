@@ -1,7 +1,13 @@
 package io.github.kmipkit.agility;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
+import io.github.kmipkit.Client;
+import io.github.kmipkit.Encoding;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.QueryRequest;
+import io.github.kmipkit.spec.QueryFunction;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
@@ -89,21 +95,27 @@ public final class Policy extends Owned {
     }
 
     /**
-     * Whether the KMS of {@code connection} can make the key of each recipe,
-     * as far as can be known without making one: only a <em>Query</em> is
-     * sent, on a connection of its own, and the policy is not applied
-     * (docs/agility.md#can-the-kms-do-it).
+     * Whether the server of {@code client} can make the key of each recipe,
+     * as far as can be known without making one: a <em>Query</em> is sent
+     * and nothing else, and the policy is not applied
+     * (docs/agility.md#can-the-kms-do-it). The <em>Query</em> passes the
+     * client's hook, as any other request.
      *
-     * @param connection how to connect to the KMS
+     * @param client the program's client
      * @return the report
-     * @throws AgilityException with one of the core's statuses if the KMS
-     *     cannot be asked
+     * @throws KmipException the client's own, if the <em>Query</em> fails
+     * @throws AgilityException if the answer cannot be read
      */
-    public KmsReport check(Connection connection) {
+    public KmsReport check(Client client) {
+        byte[] payload = client.sendRaw(new QueryRequest().queryFunctions(List.of(
+            QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_OBJECTS,
+            QueryFunction.QUERY_SERVER_INFORMATION))).encode(Encoding.TTLV);
+        int version = client.version().number();
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.check(arena, error -> (int) Native.POLICY_CHECK.invokeExact(
-                pointer(), connection.toNative(arena), out, error), this);
+            MemorySegment data = arena.allocateFrom(JAVA_BYTE, payload);
+            Native.check(arena, error -> (int) Native.POLICY_REPORT.invokeExact(
+                pointer(), version, data, (long) payload.length, out, error), this);
             return KmsReport.of((Map<?, ?>) Json.read(Native.owned(out.get(ADDRESS, 0))));
         }
     }

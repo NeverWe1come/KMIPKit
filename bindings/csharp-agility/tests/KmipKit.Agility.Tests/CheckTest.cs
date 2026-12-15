@@ -45,9 +45,12 @@ public sealed class CheckTest
         ServerConnection kms = server.Connection(server.Port);
         ServerConnection gone = server.Connection(1); // nothing listens there
         using (Policy policy = Policy.FromYaml(Asked))
+        using (Client client = Client.Connect(server.Options()))
         {
-            Check(policy.Check(kms));
-            Fails((AgilityStatus)ErrorKind.Connection, () => policy.Check(gone));
+            Check(policy.Check(client));
+            // The request passes the hook of the client, and its error is the client's.
+            client.SetRequestHook(_ => Verdict.Refuse("not now"));
+            Assert.Equal(ErrorKind.Refused, Assert.Throws<KmipLibraryException>(() => policy.Check(client)).Kind);
         }
         using CentralServer central = server.Central(folder.Path);
         using var store = new Store(Source.Central(server.Connection(central.Port)));
