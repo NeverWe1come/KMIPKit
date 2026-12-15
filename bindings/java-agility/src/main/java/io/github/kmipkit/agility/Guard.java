@@ -81,6 +81,8 @@ public final class Guard extends Owned {
 
     /** The number of this guard's listener, or 0. */
     private final AtomicLong listener;
+    /** Set on a thread while it is in the listener. */
+    private final ThreadLocal<Boolean> inside = new ThreadLocal<>();
     /** The store it follows, kept alive while it is. */
     @SuppressWarnings("unused")
     private final Store store;
@@ -220,11 +222,14 @@ public final class Guard extends Owned {
      * @param listener the listener, or null
      */
     public void onFinding(Consumer<Finding> listener) {
+        // The library refuses it too, but the lock below may be of a thread
+        // that waits there for this listener to end.
+        Own.refuseInside(inside);
         long number = listener == null ? 0 : NEXT.getAndIncrement();
         // One change at a time: the number the library has is the one kept.
         synchronized (this.listener) {
             if (listener != null) {
-                LISTENERS.put(number, listener);
+                LISTENERS.put(number, Own.marking(inside, listener));
             }
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
