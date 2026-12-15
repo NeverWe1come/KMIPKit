@@ -14,6 +14,11 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the
+whole message is refused with *Unknown Message Extension*, as KMIP asks,
+and nothing of it is performed.
+
 ## Running a listener
 
 A server opens connections to clients that listen for it. This program

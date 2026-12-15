@@ -50,7 +50,8 @@ use zeroize::Zeroizing;
 use crate::Version;
 use crate::protocol::Enumerated;
 use crate::protocol::message::{
-    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
+    MessageExtension, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader,
+    ResponseMessage,
 };
 use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, NotifyRequest, NotifyResponse, Payload,
@@ -91,6 +92,26 @@ pub trait Handler {
         version: Version,
     ) -> Result<QueryResponse, Refusal> {
         Ok(default_query(&query, version))
+    }
+
+    /// The request for `operation` carries *Message Extensions*: what a
+    /// vendor adds to a batch item. Asked only if there is one, about every
+    /// request of a message before any is performed. Returns the extensions
+    /// to put in the response to this request. A refusal rejects the whole
+    /// message, as KMIP says of a critical extension the receiver does not
+    /// understand (*Message Extension*, KMIP 2.1 §9.13): no request of it is
+    /// performed, and each is answered with the refusal.
+    ///
+    /// The default understands none: [`default_message_extensions`]. A
+    /// handler that knows some gives the others to that function.
+    fn on_message_extensions(
+        &mut self,
+        operation: Enumerated<Operation>,
+        extensions: &[MessageExtension],
+        version: Version,
+    ) -> Result<Vec<MessageExtension>, Refusal> {
+        let _ = (operation, version);
+        default_message_extensions(extensions)
     }
 
     /// Told, before the requests of a message are answered, the KMIP
@@ -198,10 +219,32 @@ pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits:
         Ok(request) => {
             let version = request.header.version;
             handler.on_message(version);
-            let answer = |item| answer(handler, item, version, &mut role);
+            let extended = request
+                .batch_items
+                .iter()
+                .map(|item| match &item.message_extensions[..] {
+                    [] => Ok(Vec::new()),
+                    given => handler.on_message_extensions(item.operation, given, version),
+                })
+                .collect::<Result<Vec<_>, _>>();
+            let items = request.batch_items.iter();
             ResponseMessage {
                 header: ResponseHeader::new(version, now),
-                batch_items: request.batch_items.iter().map(answer).collect(),
+                batch_items: match extended {
+                    Ok(extended) => items
+                        .zip(extended)
+                        .map(|(item, extensions)| ResponseBatchItem {
+                            message_extensions: extensions,
+                            ..answer(handler, item, version, &mut role)
+                        })
+                        .collect(),
+                    Err(refusal) => items
+                        .map(|item| ResponseBatchItem {
+                            unique_batch_item_id: item.unique_batch_item_id.clone(),
+                            ..failure(Some(item.operation), refusal.clone())
+                        })
+                        .collect(),
+                },
             }
         }
         Err(why) => {
@@ -342,6 +385,28 @@ pub fn default_query(query: &QueryRequest, version: Version) -> QueryResponse {
             .collect();
     }
     response
+}
+
+/// The answer to *Message Extensions* for a handler that understands none
+/// of `extensions`: they are ignored, and the response has none; if one is
+/// critical, the message is refused (*Unknown Message Extension*), as KMIP
+/// says.
+pub fn default_message_extensions(
+    extensions: &[MessageExtension],
+) -> Result<Vec<MessageExtension>, Refusal> {
+    match extensions
+        .iter()
+        .find(|extension| extension.criticality_indicator)
+    {
+        None => Ok(Vec::new()),
+        Some(critical) => Err(Refusal::new(
+            ResultReason::UnknownMessageExtension,
+            format!(
+                "a critical Message Extension of the vendor {:?} is not understood",
+                critical.vendor_identification
+            ),
+        )),
+    }
 }
 
 #[cfg(test)]

@@ -679,3 +679,72 @@ pub unsafe extern "C" fn kmip_connection_free(connection: *mut kmip_connection) 
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use kmipkit::protocol::message::{
+        MessageExtension, RequestBatchItem, RequestMessage, ResponseMessage,
+    };
+    use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+    use kmipkit::protocol::operations::Payload;
+    use kmipkit::spec::{Operation, PutFunction};
+    use kmipkit::ttlv;
+
+    use super::*;
+
+    unsafe extern "C" fn count(
+        user: *mut c_void,
+        _: *const kmip_put_request,
+        _: *mut kmip_refusal,
+    ) -> u32 {
+        // SAFETY: the counter of the test, which outlives the handler.
+        unsafe { *user.cast::<u32>() += 1 };
+        0
+    }
+
+    #[test]
+    fn a_critical_extension_never_reaches_the_functions_of_c() {
+        let mut puts = 0u32;
+        let mut foreign = Foreign {
+            handler: kmip_handler {
+                size: size_of::<kmip_handler>(),
+                user: (&raw mut puts).cast(),
+                on_put: Some(count),
+                on_notify: None,
+                on_query: None,
+                on_message: None,
+            },
+            version: Version::V2_1,
+        };
+        let put = PutRequest {
+            unique_identifier: "key-1".into(),
+            put_function: PutFunction::New.into(),
+            replaced_unique_identifier: None,
+            object: ManagedObject::OpaqueObject(OpaqueObject {
+                opaque_data_type: 0x8000_0001,
+                opaque_data_value: kmipkit::Secret::new(vec![1]),
+            }),
+            attributes: None,
+        };
+        let mut reason = |critical: bool| {
+            let mut item =
+                RequestBatchItem::new(Operation::Put, put.encode(Version::V2_1).unwrap());
+            item.message_extensions.push(MessageExtension {
+                vendor_identification: "example".into(),
+                criticality_indicator: critical,
+                vendor_extension: Vec::new(),
+            });
+            let request = RequestMessage::new(Version::V2_1, vec![item]);
+            let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+            let reply = s2c::respond(&mut foreign, &request, 0);
+            let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+            response.batch_items[0].result_reason
+        };
+        assert_eq!(
+            reason(true),
+            Some(ResultReason::UnknownMessageExtension.into())
+        );
+        assert_eq!(reason(false), None);
+        assert_eq!(puts, 1, "only the one that is not critical");
+    }
+}

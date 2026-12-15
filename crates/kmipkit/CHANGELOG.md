@@ -16,6 +16,11 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `s2c::Handler::on_message_extensions`: what a server adds to a request
+  in a *Message Extension*, asked before anything of the message is
+  performed; it returns the extensions of the response, or a `Refusal` of
+  the whole message. The default, also in
+  `s2c::default_message_extensions`, understands none.
 - `TlsConfig::groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`. `Client::tls_details` and
   `aio::Client::tls_details` (and `Transport::tls_details`) say what TLS
@@ -46,6 +51,9 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Changed
 
+- A message of a server with a critical *Message Extension* the handler
+  does not understand is refused (*Unknown Message Extension*), as KMIP
+  says, and nothing of it is performed: before, the extension was ignored.
 - A listener's TLS handshake is bounded as a whole, by the `timeout` unless
   `handshake_timeout` says otherwise: before, only each read and write
   was, and a peer that sent a byte now and then held the connection.

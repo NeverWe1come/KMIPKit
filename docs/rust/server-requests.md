@@ -14,6 +14,15 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*. The module is `kmipkit::s2c`.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library understands none: it ignores them, unless one is
+marked critical; then the whole message is refused with *Unknown Message
+Extension*, as KMIP asks, and nothing of it is performed. A handler that
+knows some overrides `Handler::on_message_extensions`, which is asked
+before anything is performed and returns the extensions to answer with, or
+a `Refusal`; it gives those it does not know to
+`s2c::default_message_extensions`.
+
 A handler that needs the KMIP version a message is written in (to convert
 the payloads further) also overrides `Handler::on_message(version)`,
 called before the requests of each message are answered; by default it

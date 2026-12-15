@@ -40,6 +40,10 @@ says so, and the heading of the release gives the new number.
 
 ### Changed
 
+- A message of a server with a critical *Message Extension* is refused
+  (*Unknown Message Extension*), as KMIP says, and no function of the
+  `kmip_handler` that performs it is called: before, the extension was
+  ignored.
 - `kmip_listener_options.timeout_ms` bounds a server's whole TLS
   handshake too, not only each read and write of it, unless
   `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
