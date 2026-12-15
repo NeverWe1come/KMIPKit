@@ -698,7 +698,8 @@ sent to the KMS, and the policy is not applied.
 
 | Function | What it does |
 |---|---|
-| `kmip_agility_policy_check(policy, &connection, &json, &error)` | Checks the KMS of a `kmip_agility_connection`: `json` is a report. It opens a connection of its own, as the store does: this library cannot use the core's `kmip_client`. Fails with the `KMIP_STATUS_*` of the connection or of the *Query*. |
+| `kmip_agility_policy_check(client, policy, &json, &agility_error, &error)` | Checks the server of `client`: `json` is a report. The *Query* passes the client's hook, as any other request. If it fails, its status and `error`. |
+| `kmip_agility_policy_report(policy, version, payload, len, &json, &error)` | The same from the *Response Payload*, in TTLV, of a *Query* of the operations, the objects and the server information that the program sent itself, with an asynchronous pool for example. |
 | `kmip_agility_store_check_with(store, name, &connection, &error)` | Lets a central server check the KMS of `connection` (copied), under `name`. The same name again replaces it. The store connects for each check, on a thread of its own. A program that registers none answers that it has none. |
 | `kmip_agility_central_check(central, policy, cn, wait_ms, &json, &error)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait_ms` (an hour at most; 0 does not wait): `json` is an array of answers, one for each, and one for each program it knows that is not connected. `policy` is a text; if it is not valid, `KMIP_AGILITY_STATUS_INVALID_POLICY`. |
 | `kmip_agility_check_with_server(state_folder, policy, cn, wait_ms, &json, &error)` | Has the server that runs with that state folder do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `KMIP_AGILITY_STATUS_FAILED`, and why, if the policy is not valid or no server answers. |

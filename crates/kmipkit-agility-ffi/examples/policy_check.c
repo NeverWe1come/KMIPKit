@@ -42,15 +42,15 @@ static kmip_agility_connection connection_to(const char *host, uint16_t port)
 }
 
 /* Without a central server: the KMS of this program. */
-static kmip_status check_alone(kmip_agility_error **problem)
+static kmip_status check_alone(kmip_client *client, kmip_agility_error **problem,
+                               kmip_error **error)
 {
     /* [alone] */
     kmip_agility_policy *policy = NULL;
     char *report = NULL;
-    const kmip_agility_connection kms = connection_to(NULL, 0);
     kmip_status status = kmip_agility_policy_from_yaml(NEXT, &policy, problem);
     if (status == KMIP_STATUS_OK) {
-        status = kmip_agility_policy_check(policy, &kms, &report, problem);
+        status = kmip_agility_policy_check(client, policy, &report, problem, error);
     }
     if (status == KMIP_STATUS_OK) {
         printf("this program's KMS: %s\n", report);
@@ -124,7 +124,17 @@ int main(int argc, char **argv)
     kmip_agility_store *store = NULL;
     kmip_agility_guard *guard = NULL;
     kmip_agility_error *problem = NULL;
-    kmip_status status = check_alone(&problem);
+    const kmip_options own = common_options();
+    kmip_client *client = NULL;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_connect(&own, &client, &error);
+    if (status == KMIP_STATUS_OK) {
+        status = check_alone(client, &problem, &error);
+    }
+    kmip_client_free(client);
+    if (error != NULL) {
+        return common_report(status, error);
+    }
     if (status == KMIP_STATUS_OK) {
         status = kmip_agility_central_start(&options, &central, &problem);
     }

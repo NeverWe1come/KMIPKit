@@ -117,6 +117,12 @@ static int had(char *json, const char *const *texts, size_t count)
     return all;
 }
 
+static void refuses(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    (void)user, (void)message, (void)len;
+    kmip_verdict_refuse(verdict, "not now", NULL);
+}
+
 /* What the KMS of the test can do, and one that is not there: asked by the
  * program, by the central server, and through its state folder. */
 static void what_the_kmss_can_do(const kmip_agility_central *central,
@@ -143,18 +149,43 @@ static void what_the_kmss_can_do(const kmip_agility_central *central,
     kmip_agility_policy *policy = NULL;
     char *json = NULL;
     kmip_agility_error *error = NULL;
+    kmip_options options = KMIP_OPTIONS_INIT;
+    options.host = connection.host;
+    options.port = connection.port;
+    options.ca_file = connection.ca_file;
+    options.certificate_file = connection.certificate_file;
+    options.key_file = connection.key_file;
+    kmip_client *client = NULL;
+    kmip_error *failed = NULL;
+    CHECK(kmip_connect(&options, &client, NULL) == KMIP_STATUS_OK);
     CHECK(kmip_agility_policy_from_yaml(ASKED, &policy, NULL) == KMIP_STATUS_OK);
-    CHECK(kmip_agility_policy_check(policy, &connection, &json, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_policy_check(client, policy, &json, NULL, NULL) == KMIP_STATUS_OK);
     CHECK(had(json, report, sizeof report / sizeof *report));
     json = NULL;
-    CHECK(kmip_agility_policy_check(policy, &gone, &json, &error) == KMIP_STATUS_CONNECTION);
-    CHECK(json == NULL && error != NULL);
-    kmip_agility_error_free(error);
-    error = NULL;
-    CHECK(kmip_agility_policy_check(NULL, &connection, &json, NULL)
+    /* The request passes the hook of the client, and its error is the client's. */
+    CHECK(kmip_client_set_request_hook(client, refuses, NULL, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_policy_check(client, policy, &json, &error, &failed)
+          == KMIP_STATUS_REFUSED);
+    CHECK(json == NULL && error == NULL && failed != NULL);
+    kmip_error_free(failed);
+    CHECK(kmip_agility_policy_check(client, NULL, &json, NULL, NULL)
           == KMIP_STATUS_INVALID_ARGUMENT);
-    CHECK(kmip_agility_policy_check(policy, &connection, NULL, NULL)
+    CHECK(kmip_agility_policy_check(client, policy, NULL, NULL, NULL)
           == KMIP_STATUS_INVALID_ARGUMENT);
+    /* What is not the answer of a Query: not TTLV, no structure, and cut short. */
+    static const uint8_t number[] = {0x42, 0x00, 0x0D, 0x02, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0};
+    static const size_t lengths[] = {3, sizeof number, sizeof number - 1};
+    for (size_t index = 0; index < 3; index++) {
+        CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, number, lengths[index], &json,
+                                         NULL)
+              == KMIP_STATUS_INVALID_ARGUMENT);
+    }
+    CHECK(kmip_agility_policy_report(policy, 7, number, sizeof number, &json, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, NULL, 1, &json, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(json == NULL);
+    kmip_client_free(client);
     kmip_agility_policy_free(policy);
 
     /* The program listens a moment after its first guard is made. */

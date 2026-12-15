@@ -43,7 +43,9 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   published (decision 0038): *yes*, *no* or *unknown*, and why, from its
   *Query* and from what the verification measured on its product; nothing
   is made on it, and the policy is not applied. `Policy::check`
-  (`KmsReport`, `RecipeCheck`, `Capability`, `MeasuredOn`) checks one;
+  (`KmsReport`, `RecipeCheck`, `Capability`, `MeasuredOn`) checks one, and
+  `Policy::check_answer` from the answer to a *Query* of
+  `Policy::CHECK_ASKS`, for an asynchronous client;
   `CentralServer::check` (`CheckAnswer`, `CheckOutcome`, `KmsCheck`) asks
   the programs that listen about the KMSs they registered with
   `Store::check_with`; and `kmipkit-agility-server check`, or
