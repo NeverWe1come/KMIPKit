@@ -1,7 +1,8 @@
 # kmipkit-verify-cpp
 
 The verification battery of KMIPKit, written in C++20 on the C++ binding
-(`bindings/cpp`, `kmipkit::cpp`). It is the counterpart of `verifications/rust`:
+(`bindings/cpp`, `kmipkit::cpp`) and its package of crypto-agility
+(`bindings/cpp-agility`, `kmipkit::agility_cpp`). It is the counterpart of `verifications/rust`:
 the same command line, the same claims files (`verifications/claims`), the same
 catalogue of checks and the same Markdown report, so that reports from every
 language can be compared row by row. What the battery is and how to read its
@@ -13,7 +14,7 @@ servers: every request a check makes goes through it, never through the C API.
 ## Building
 
 ```sh
-cargo build -p kmipkit-ffi --locked
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
 cmake -S verifications/cpp -B verifications/cpp/build
 cmake --build verifications/cpp/build
 ```
@@ -26,7 +27,8 @@ cmake --build verifications/cpp/build
 ```
 
 It needs a C++20 compiler with `std::format` (GCC 13, Clang 17 or later), a C11
-compiler, CMake 3.20+, the KMIPKit C library (`kmipkit_c`), and OpenSSL 3
+compiler, CMake 3.21+, the KMIPKit C libraries (`kmipkit_c` and
+`kmipkit_agility_c`), and OpenSSL 3
 (`libcrypto` and headers) for local cryptographic cross-checking.
 
 ## Running
@@ -66,7 +68,7 @@ options, the records and the report are the same by construction.
 | `harness.hpp`, `harness.cpp` | `Session` and `Fail`, and the connection: the functions `connection_*` that `../c/verify.h` asks of each program |
 | `kit.hpp`, `kit.cpp` | Steps many checks share: create, activate, register, read, compare |
 | `checks.hpp` | What the files of checks use of each other |
-| `checks_*.cpp` | The checks: connection, messages, operations, objects, algorithms, attributes, versions, crypto-agility. Each is the counterpart of the C file of the same name, with the same checks in the same order |
+| `checks_*.cpp` | The checks: connection, messages, operations, objects, algorithms, attributes, versions, crypto-agility, and the package of crypto-agility (`checks_policies.cpp`: [what its rows are](../README.md#the-package-of-crypto-agility)). Each is the counterpart of the C file of the same name, with the same checks in the same order |
 
 A check is a function `void body(Session&)` given to `Session::check()`. It
 passes if it returns; a step that fails throws `Fail`, which says why.

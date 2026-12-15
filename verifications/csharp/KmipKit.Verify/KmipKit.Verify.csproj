@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../bindings/csharp/src/KmipKit/KmipKit.csproj" />
+    <ProjectReference Include="../../../bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj" />
   </ItemGroup>
 
 </Project>

@@ -278,10 +278,13 @@ impl Tools<'_> {
             Language::Cpp => {
                 let cmake = tool("CMAKE", "cmake");
                 let build_dir = self.target.join("verify-cpp");
-                let lib_file = if cfg!(windows) {
-                    debug.join("kmipkit_c.dll.lib")
+                let (lib_file, agility_lib_file) = if cfg!(windows) {
+                    (
+                        debug.join("kmipkit_c.dll.lib"),
+                        debug.join("kmipkit_agility_c.dll.lib"),
+                    )
                 } else {
-                    self.library_file()
+                    (self.library_file(), self.agility_library_file())
                 };
                 build(
                     Command::new(&cmake)
@@ -290,6 +293,10 @@ impl Tools<'_> {
                         .arg("-B")
                         .arg(&build_dir)
                         .arg(format!("-DKMIPKIT_C_LIBRARY={}", lib_file.display()))
+                        .arg(format!(
+                            "-DKMIPKIT_AGILITY_C_LIBRARY={}",
+                            agility_lib_file.display()
+                        ))
                         .arg(format!(
                             "-DKMIPKIT_C_INCLUDE_DIR={}",
                             root.join("crates/kmipkit-ffi/include").display()
@@ -379,7 +386,8 @@ impl Tools<'_> {
                 let mut command = Command::new(&dotnet);
                 command
                     .arg(project.join("KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll"))
-                    .env("KMIPKIT_LIBRARY", self.library_file());
+                    .env("KMIPKIT_LIBRARY", self.library_file())
+                    .env("KMIPKIT_AGILITY_LIBRARY", self.agility_library_file());
                 Ok(command)
             }
             Language::Python => {
