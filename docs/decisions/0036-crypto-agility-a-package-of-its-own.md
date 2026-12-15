@@ -48,6 +48,7 @@ registry:
 | Rust | crate `kmipkit-agility` |
 | C | library `kmipkit_agility_c` |
 | Java | `io.github.kmipkit:kmipkit-agility` |
+| C# | `KmipKit.Agility` |
 | Python | `kmipkit-agility` |
 | Go | its own module |
 

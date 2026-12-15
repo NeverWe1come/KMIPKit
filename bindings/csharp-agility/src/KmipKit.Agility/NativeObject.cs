@@ -1,0 +1,201 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace KmipKit.Agility;
+
+/// <summary>
+/// An object of the C library: freed by <see cref="Dispose"/> or, if it is never disposed, when it is no longer
+/// reachable. Its members may be called from any thread. Disposed while a call with it runs on another thread, it
+/// takes no new one, and is freed when that one ends.
+/// </summary>
+public abstract class NativeObject : IDisposable
+{
+    private readonly OwnedHandle _handle;
+    private int _closed;
+
+    internal NativeObject(nint pointer, Action<nint> free)
+    {
+        _handle = new OwnedHandle(pointer, free);
+    }
+
+    /// <summary>For a call of the library, which keeps it while it runs.</summary>
+    internal SafeHandle Handle
+    {
+        get
+        {
+            ThrowIfClosed(Volatile.Read(ref _closed));
+            return _handle;
+        }
+    }
+
+    /// <summary>The pointer, which the caller now owns: this is closed, and does not free it.</summary>
+    internal nint GiveAway()
+    {
+        ThrowIfClosed(Interlocked.Exchange(ref _closed, 1));
+        nint pointer = _handle.DangerousGetHandle();
+        _handle.SetHandleAsInvalid();
+        return pointer;
+    }
+
+    private void ThrowIfClosed(int closed)
+    {
+        if (closed != 0)
+        {
+            throw new ObjectDisposedException(null, $"the {GetType().Name} is closed");
+        }
+    }
+
+    /// <summary>Frees it. Disposing it again does nothing.</summary>
+    public virtual void Dispose()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) == 0)
+        {
+            _handle.Dispose();
+        }
+    }
+
+    private sealed class OwnedHandle : SafeHandle
+    {
+        private readonly Action<nint> _free;
+
+        internal OwnedHandle(nint pointer, Action<nint> free)
+            : base(0, ownsHandle: true)
+        {
+            _free = free;
+            SetHandle(pointer);
+        }
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            _free(handle);
+            return true;
+        }
+    }
+}
+
+/// <summary>Objects kept from being freed until it is disposed, for a structure that has their pointers.</summary>
+internal sealed unsafe class Holds : IDisposable
+{
+    private readonly List<SafeHandle> _held = new();
+
+    /// <summary>The pointer of <paramref name="one"/>; 0 for null.</summary>
+    internal nint Pointer(NativeObject? one)
+    {
+        if (one is null)
+        {
+            return 0;
+        }
+        SafeHandle handle = one.Handle;
+        bool added = false;
+        handle.DangerousAddRef(ref added);
+        _held.Add(handle);
+        return handle.DangerousGetHandle();
+    }
+
+    /// <summary>An array of the pointers of <paramref name="keys"/>; 0 for none.</summary>
+    internal nint Pointers(MarshalArena arena, IReadOnlyList<TrustedKey>? keys)
+    {
+        if (keys is null || keys.Count == 0)
+        {
+            return 0;
+        }
+        var array = (nint*)arena.Alloc((nuint)(keys.Count * sizeof(nint)));
+        for (int index = 0; index < keys.Count; index++)
+        {
+            array[index] = Pointer(keys[index] ?? throw new ArgumentNullException(nameof(keys), "a key is null"));
+        }
+        return (nint)array;
+    }
+
+    public void Dispose() => _held.ForEach(handle => handle.DangerousRelease());
+}
+
+/// <summary>The listener of a guard or of a store.</summary>
+internal sealed class Listening<T>
+{
+    private readonly ThreadLocal<int> _inside = new();
+    private nint _user;
+
+    /// <summary>Puts <paramref name="listener"/> in place of the one there is; <paramref name="give"/> tells the library its number.</summary>
+    internal void Set(Action<T>? listener, Action<nint> give)
+    {
+        // The library refuses it too, but the lock may be of a thread that waits for this listener to end.
+        if (_inside.Value > 0)
+        {
+            throw new AgilityException(AgilityStatus.InvalidArgument, "kmipkit-agility: a listener cannot change itself");
+        }
+        // One change at a time: the number the library has is the one kept.
+        lock (_inside)
+        {
+            nint user = Upcalls.Register(listener is null ? null : (Action<T>)(told => Tell(listener, told)));
+            try
+            {
+                give(user);
+            }
+            catch
+            {
+                Upcalls.Unregister(user);
+                throw;
+            }
+            Upcalls.Unregister(_user);
+            _user = user;
+        }
+    }
+
+    private void Tell(Action<T> listener, T told)
+    {
+        _inside.Value++;
+        try
+        {
+            listener(told);
+        }
+        finally
+        {
+            _inside.Value--;
+        }
+    }
+
+    /// <summary>To free the owner waits for its listener to end, so its listener cannot dispose it.</summary>
+    internal void ThrowIfInside(string owner)
+    {
+        if (_inside.Value > 0)
+        {
+            throw new InvalidOperationException($"the {owner} cannot be closed by its own listener");
+        }
+    }
+
+    /// <summary>The library no longer calls it.</summary>
+    internal void Forget() => Upcalls.Unregister(_user);
+}
+
+/// <summary>What C is given.</summary>
+internal static class Given
+{
+    /// <summary>A text that cannot be null.</summary>
+    internal static nint Required(
+        this MarshalArena arena,
+        string text,
+        [CallerArgumentExpression(nameof(text))] string name = "")
+    {
+        ArgumentNullException.ThrowIfNull(text, name);
+        return arena.WriteText(text, name);
+    }
+
+    /// <summary>
+    /// The milliseconds of <paramref name="time"/>: null and zero are 0, the library's default; less than a
+    /// millisecond is one, not the default; a negative one is refused.
+    /// </summary>
+    internal static ulong Millis(TimeSpan? time, [CallerArgumentExpression(nameof(time))] string name = "")
+    {
+        TimeSpan given = time ?? TimeSpan.Zero;
+        ArgumentOutOfRangeException.ThrowIfLessThan(given, TimeSpan.Zero, name);
+        return given == TimeSpan.Zero ? 0 : (ulong)Math.Max(1, given.Ticks / TimeSpan.TicksPerMillisecond);
+    }
+}

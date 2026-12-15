@@ -1,0 +1,641 @@
+# Crypto-agility in C#
+
+The package `KmipKit.Agility` (assembly, NuGet id and namespace) brings
+[crypto-agility](../agility.md) to C#: policies kept outside the program,
+applied to every request of a client, keys made by recipe, and policies kept
+up to date from a folder, a KMS or a
+[central server](../agility/central-server.md). It is apart from the core:
+a program that does not use it does not load it.
+
+It runs on the C library of crypto-agility, `kmipkit_agility_c`
+([its guide](../c/agility.md)), next to the core's `kmipkit_c`, as `KmipKit`
+runs on `kmipkit_c`: the two libraries pass each other only messages, in
+TTLV, and what the policies say of them. It has what the C library has:
+policies, signatures, the guard, keys by recipe, keys by name with their
+rotation and the inventory, the store, and the central server with its
+commands.
+
+## Building and running
+
+From the root of the repository (Rust, .NET SDK 8 or later):
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
+dotnet build bindings/csharp-agility/KmipKit.Agility.sln
+```
+
+It is not on NuGet yet: a program refers to the project,
+`bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj`, which
+brings the core's. The two native libraries are named by two variables:
+
+```sh
+export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
+export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
+dotnet run --project bindings/csharp-agility/examples -- PolicyExample
+```
+
+Without `KMIPKIT_AGILITY_LIBRARY`, `kmipkit_agility_c` is looked for as the
+core's library is ([installation](install.md)): beside the program, in its
+`runtimes/<system>/native`, in the `target` folder of a repository above it,
+and then by its name where the system's loader looks. A program that decides
+the file itself sets the variable, with `Environment.SetEnvironmentVariable`,
+before the first use of the package.
+
+`KmipKit.Agility` uses internals of `KmipKit`, so the NuGet package asks for
+exactly the version of it that it was built with.
+
+## The pieces
+
+| Class | What it is |
+|---|---|
+| `Policy` | A policy, read and checked: `Policy.FromYaml(text)`, `FromFile(path)`, `FromSignedYaml(text, keys)`; its `Name`, `Version`, `Serial`, `Deprecated` and `Recipes`. |
+| `SigningKey`, `TrustedKey` | A private key that signs policies (`Sign(text)`), and a public key signed policies are checked with; both `FromPem`, of any algorithm. |
+| `Guard` | Policies applied to every request: `new Guard(policy, mode)` or `store.Guard(mode)`; `Hook` for a `Client`, a `Pool` or an `AsyncPool`, `CreateKey`, `KeyRequest`, [`Key`, `Rotate`, `RotateIfDue`, `Inventory`](#keys-by-name-rotation-and-the-inventory), `OnFinding`, `SetPolicy`, `Mode`, `Tag`, `Policies()`. Disposed, it refuses every request. A guard of a store keeps the store alive. |
+| `Mode` | `Off`, `Warn` (only report), `Enforce`; `Other`, one of a later library this package does not know (a guard refuses it). |
+| `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `ApplicationSpecificInformation` (the default), `VendorAttribute`, `Description`, `Off` ([the mark](../agility.md#which-policies-each-object-was-made-under)); `Other`, as for `Mode`. |
+| `Finding` | What a rule did or found: the policy, the rule, its `FindingKind` (`Refused`, `Warned`, `Filled`, `Unavailable`, `NotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked; `Other`, a kind of a later library), the operation, a message, and whether it was applied. |
+| `Created`, `KeyRequest` | The key `CreateKey` made; the request it sends, to send another way. |
+| `Rotated`, `Inventory` | What a [rotation](#keys-by-name-rotation-and-the-inventory) did, and the keys a client sees. |
+| `Source`, `ServerConnection`, `Store`, `StoreOptions`, `Change` (its `ChangeKind`; `Other` for one of a later library), `Stored` | Policies kept outside the program, kept up to date. |
+| `Profiles` | `Load(path)` and `LoadText(text)`: a [server profile](../profiles/format.md) loaded into the agility library, for `ServerConnection.ProfileProduct`. Each library has its own: one loaded with the core's `Profile` is not seen here, so a program that needs one in both loads it in both. |
+| `CentralServer`, `CentralOptions`, `Admin` | The central server, and the commands validate, deprecate, restore and check. |
+| `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
+| `AgilityException` | What went wrong: its `Status`, an `AgilityStatus` (`InvalidPolicy`, `Io`, `Signature`, `Unavailable`, `Failed`, `Refused`, `InvalidArgument`, `InvalidRequest`, `Configuration`, `Internal`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `Line`, `Column` and `Key`. What the server or the connection says to the program's client is the core's `KmipException`. |
+
+Each class that holds something of the library (`Policy`, `Guard`,
+`Store`...) is `IDisposable`: dispose it when done, or the library frees it
+once it is no longer reachable. Disposed while a call with it runs on another
+thread, it takes no new call, and is freed when that one ends. A disposed
+guard refuses every request of its clients; any other use of what was
+disposed is an `ObjectDisposedException`.
+
+What C cannot be given is refused before anything is called: a text with
+a zero byte (C would cut it short there) is a `KmipException` of kind
+`InvalidArgument`, as in the core; a negative duration or cap, an
+`ArgumentOutOfRangeException` (a duration under a millisecond is one); a
+`ServerConnection` without `CertificateFile` and `KeyFile`, an
+`InvalidOperationException`. A verdict, or a kind of key request, of a
+later library that this package does not know is a refusal
+(`AgilityStatus.Internal` for the key request), never a request sent
+as written.
+
+## Making keys by recipe, and a refusal
+
+The program asks for a key by the name of its recipe, and names no
+algorithm: the policy says what it is. A request the policy forbids is
+refused before it leaves, with the core's `ErrorKind.Refused` and a message
+that names the rule and says why
+([`PolicyExample.cs`](../../bindings/csharp-agility/examples/PolicyExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyExample.cs#guard -->
+```csharp
+using Policy policy = Policy.FromFile(args.Length > 0 ? args[0] : "docs/agility/samples/payments.yaml");
+using var guard = new Guard(policy, Mode.Enforce);
+// The guard is the hook of the client: every request goes through it.
+using Client client = Client.Connect(Common.Options().WithRequestHook(guard.Hook));
+return Example(client, guard);
+```
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyExample.cs#example -->
+```csharp
+private static int Example(Client client, Guard guard)
+{
+    // 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to
+    //    encrypt and decrypt. The program names no algorithm.
+    Created key = guard.CreateKey(client, "payments-dek", Common.UniqueName("dek"));
+    Console.WriteLine($"made {key.UniqueIdentifier} as the recipe payments-dek says");
+    try
+    {
+        // 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
+        CreateResponse made = client.Send(Common.SymmetricKey(CryptographicAlgorithm.Des, 64));
+        Console.Error.WriteLine("the policy did not refuse a DES key");
+        Common.Retire(client, made.UniqueIdentifier!.Text!);
+        return 1;
+    }
+    catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+    {
+        Console.WriteLine($"refused, as the policy says: {refused.Message}");
+        return 0;
+    }
+    finally
+    {
+        Common.Retire(client, key.UniqueIdentifier);
+    }
+}
+```
+
+A recipe no policy in force has, or one of a deprecated policy, is an
+`AgilityException` of status `Refused`, before anything is sent. To send the
+request another way (in a batch, through a pool), `KeyRequest` gives it:
+
+```csharp
+KeyRequest request = guard.KeyRequest("payments-dek", "orders", client.Version);
+if (request is KeyRequest.Key key)
+{
+    client.Send(key.Create);
+}
+```
+
+## Keys by name, rotation and the inventory
+
+What each does, and what to be careful with, in every language:
+[keys by name, rotation and the inventory](../agility.md#keys-by-name-rotation-and-the-inventory).
+Two things the program does itself: it activates a key it has just made, and
+it keeps the identifier of the key with the data it encrypts.
+
+| Item | What it is |
+|---|---|
+| `guard.Key(client, name)` | The identifier of the *Active* key named `name`. |
+| `guard.Rotate(client, recipe, name, offset)` | Gives it new material. `offset`, which may be left out, is a `TimeSpan`, in whole seconds, until the new key is *Active*. Returns a `Rotated`. |
+| `guard.RotateIfDue(client, recipe, name, offset)` | The same if the key is older than the `rotate_every` of its recipe; if not, null. |
+| `guard.Inventory(client, pageSize)` | Every key the client sees: an `Inventory`. `pageSize` is the *Maximum Items* of each *Locate*; 500 without it. |
+| `Rotated` | `Created` and `Replaced`, a `Created` each; `State`, `PublicState`, `ReplacedState` and `ReplacedPublicState`, read afterwards (null if one could not be read, or there is no public key); and `Problems`. |
+| `RotationProblem` | The `Message`, with the identifier of the key, and the `Kind`: `NameNotMoved`, `NotActive`, `Dates`, `ReplacedNotActive`, `NotMarked`, `Unread` ([what to do with each](../agility.md#rotating-a-key)); `Other`, one of a later library. |
+| `Inventory`, `InventoryKey` | The `Keys`, and whether they are `Complete`. Of each: `UniqueIdentifier`, `ObjectType`, `Names`, `State`, `Algorithm`, `Length`, `MadeUnder` (`InForce`, `Other`, `Unmarked`, `Unknown`), `Policies` and `Recipe` (those its mark names), `Today`, `Due` (null if it is not known) and `Error`, why it could not be read. |
+| `RulesToday` | Whether the rules would allow the key today: `Answer` (`Allowed`, `Refused`, `Unknown`), the `Policy` and the `Rule` that refuse it, and `Why`. |
+| `MarkedPolicy` | The `Name`, `Version` and `Serial` of a policy in a mark. |
+
+What fails is an `AgilityException` whose `Status` is `NotFound` (no
+*Active* key has the name; if a *Pre-Active* one has, the message has its
+identifier), `Several`, `NotAsRecipe`, `NotKnown` (the server did not say
+something that has to be known), `Expired` (the new key could not protect
+data) or `Refused` (no policy in force has the recipe); or what the request
+threw, as it is: the core's `KmipException`.
+
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
+Once the server has made the new key, a rotation does not throw, whatever
+the requests that follow do, not even for what is not of the client, as an
+`OutOfMemoryException`: look at `Problems`. Before it, and in the other
+methods, that is thrown as it is. None of them takes a `CancellationToken`:
+the client's timeouts bound each request.
+
+The texts of the problems and of the inventory come from the server: escape
+them before they go to a terminal, as the example does
+([`PolicyRotateExample.cs`](../../bindings/csharp-agility/examples/PolicyRotateExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRotateExample.cs#rotate -->
+```csharp
+// A key is made Pre-Active: the program activates it, once.
+mine.Add(guard.CreateKey(client, "orders-dek", name).UniqueIdentifier);
+client.Activate(mine[0]).Send();
+
+// The key in use, by its name. What is kept is the identifier of the
+// key with the data, not the name: the name will lead to another key.
+string key = guard.Key(client, name);
+byte[] order = "order 1: 3 pens"u8.ToArray();
+CryptographicParameters gcm = new CryptographicParameters()
+    .WithBlockCipherMode(BlockCipherMode.Gcm)
+    .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes);
+EncryptResponse encrypted = client.Encrypt(key, order).WithParameters(gcm).Send();
+
+// Just made, it is not due: nothing happens.
+Rotated? due = guard.RotateIfDue(client, "orders-dek", name);
+Console.WriteLine($"rotated because it was due: {Word(due is not null)}");
+if (due is not null)
+{
+    mine.Add(due.Created.UniqueIdentifier);
+}
+
+// New material now, whatever its age.
+Rotated rotated = guard.Rotate(client, "orders-dek", name);
+string made = rotated.Created.UniqueIdentifier;
+mine.Add(made);
+Console.WriteLine($"rotated: the new key is {Shown(rotated.State)}, the old one {Shown(rotated.ReplacedState)}");
+// The new key was made all the same: whether the program can go on
+// with it depends on the kind of each problem.
+foreach (RotationProblem problem in rotated.Problems)
+{
+    Console.WriteLine($"problem: {problem.Kind}: {Common.Escaped(problem.Message)}");
+}
+Console.WriteLine($"the name leads to the new key: {Word(guard.Key(client, name) == made)}");
+
+// With the identifier kept, what the old key encrypted is still read.
+var decrypt = client.Decrypt(key, encrypted.Data!).WithParameters(gcm);
+if (encrypted.IvCounterNonce is not null)
+{
+    decrypt.WithIv(encrypted.IvCounterNonce).WithTag(encrypted.AuthenticatedEncryptionTag!);
+}
+Console.WriteLine($"the old order is read: {Word(order.SequenceEqual(decrypt.Send().Data!))}");
+```
+
+The inventory:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRotateExample.cs#inventory -->
+```csharp
+// Every key this client can see; shown, only those of this example.
+Inventory inventory = guard.Inventory(client);
+Console.WriteLine($"every page was read: {Word(inventory.Complete)}");
+foreach (InventoryKey found in inventory.Keys.Where(found => mine.Contains(found.UniqueIdentifier)))
+{
+    RulesToday today = found.Today;
+    string rules = today.Answer == RulesAnswer.Allowed
+        ? "allowed today" : $"{today.Rule}: {Common.Escaped(today.Why)}";
+    Console.WriteLine($"{(found.Names.Count == 0 ? "the old key" : "the new key")}, {Shown(found.State)}: "
+        + $"made under {found.MadeUnder}, {rules}, due: {(found.Due is { } isDue ? Word(isDue) : "not known")}");
+}
+```
+
+What it prints against the repository's test server. Cosmian KMS 5.30.0
+deactivates the key it replaces, so there the old one is *Deactivated*; the
+order of the last two lines is the server's:
+
+```text
+rotated because it was due: false
+rotated: the new key is Active, the old one Active
+the name leads to the new key: true
+the old order is read: true
+every page was read: true
+the new key, Active: made under InForce, allowed today, due: false
+the old key, Active: made under InForce, allowed today, due: false
+```
+
+These methods, like `CreateKey`, take a `Client`, and wait. A client lent by
+a `Pool` is one; an `AsyncPool` is not: call them on a thread of the
+program's, with a client of its own.
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Item | What it is |
+|---|---|
+| `guard.Migrate(client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `Rotated`, as a rotation, or null if there was nothing to do. The new key is named with `Guard.MigratingSuffix` until it gets the name. |
+| `guard.Reencrypt(client, recipe, name, data, options)` | Encrypts under the key in use what an old key encrypted: an `Encrypted`, or null if that key had encrypted it already. |
+| `guard.SignDual(client, keys, data)` | Two signatures of `data`, with the keys of a list of two `SignWith`: two `KeySignature`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). `data` may be empty, and not null. |
+| `guard.VerifyDual(client, data, signatures, options)` | Returns if the two are what was asked for, and only then, what each is: two `SignatureCheck`. |
+| `Encrypted` | All that *Decrypt* needs: `UniqueIdentifier` of the key, `Data`, `IvCounterNonce`, `AuthenticatedEncryptionTag`, `AuthenticatedEncryptionAdditionalData` and `CryptographicParameters` (an `Item`). `Encrypted.Of(answer, additionalData, parameters)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
+| `SignWith` | A `Recipe`, a `Name`, and `CryptographicParameters` if needed. |
+| `KeySignature` | `PublicKey`, `Signature` and `CryptographicParameters`. |
+| `SignatureCheck` | The `State` (`Valid`, `Invalid`, `Denied`, `Unknown`) and, of the last two, `Why`. What a later library says and this package does not know is `Unknown`. |
+
+Without options each is as safe as it can be:
+
+| Option | What it is |
+|---|---|
+| `new ReencryptOptions { ThroughTheClient = true }` | Lets the plaintext come to this program and go back. It is never given nor logged, and the memory of the C libraries is wiped, but **not every `byte[]` it was in**: the core's package makes some, and the garbage collector may have copied any. They stay in the heap until it is used again. |
+| `CryptographicParameters = item` | Those of the new data (with GCM, CCM or CTR, with *Random IV*); without them, the key's own. |
+| `new VerifyOptions { OneIsEnough = true }` | Accepts one valid signature. |
+| `AcceptDenied = true` | Accepts one whose key or parameters the policies in force refuse, or when none is in force. |
+| `WithoutPrivateKey = true` | Accepts one whose private key the server does not say. |
+
+They fail as a rotation does, and with four statuses more of
+`AgilityException`:
+
+| `Status` | What it is |
+|---|---|
+| `Unfinished` | Of a migration: there are keys of an earlier one it does not go on with. The property `Unfinished` has the key `Named`, or null; those `Replaced`, **which have the data: do not destroy them**; and the new ones, `Waiting`. The message says what to do. |
+| `PlaintextNeeded` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `WrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `NotVerified` | The signatures are not what was asked for. `Checks` is what each is; null if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
+
+A migration has three kinds of problem more: `NotAsRecipe`, `NotLinked`
+and `OtherNames` ([what to do with each](../agility.md#replacing-a-key)).
+With `NameNotMoved` it stopped before its end: call it again. If the request
+that makes the key fails without an answer, the server may have made it: the
+next call finds it and says so. After it made the key, a migration does not
+throw, as a rotation. A re-encryption and a verification change nothing on
+the server, and throw whatever is not of the client as it is.
+
+[`PolicyMigrateExample.cs`](../../bindings/csharp-agility/examples/PolicyMigrateExample.cs)
+does it all, in a policy that asks for 256 bits where it asked for 128.
+
+The migration:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyMigrateExample.cs#migrate -->
+```csharp
+Rotated? migrated = guard.Migrate(client, "archive-dek", name);
+if (migrated is not null)
+{
+    mine.Add(migrated.Created.UniqueIdentifier);
+    // The new key was made all the same: with a problem that the name
+    // did not move, Migrate again goes on with it.
+    Console.WriteLine($"migrated, with {migrated.Problems.Count} problems");
+    foreach (RotationProblem problem in migrated.Problems)
+    {
+        Console.WriteLine($"problem: {problem.Kind}: {Common.Escaped(problem.Message)}");
+    }
+}
+Rotated? again = guard.Migrate(client, "archive-dek", name);
+Console.WriteLine($"there is nothing more to migrate: {(again is null ? "true" : "false")}");
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyMigrateExample.cs#reencrypt -->
+```csharp
+// First without the plaintext leaving the server; if it cannot, this
+// program accepts that it comes and goes back.
+var options = new ReencryptOptions { CryptographicParameters = gcm };
+Encrypted? moved;
+try
+{
+    moved = guard.Reencrypt(client, "archive-dek", name, kept, options);
+}
+catch (AgilityException why) when (why.Status == AgilityStatus.PlaintextNeeded)
+{
+    Console.WriteLine("the server needs the plaintext to come to the program");
+    moved = guard.Reencrypt(client, "archive-dek", name, kept, options with { ThroughTheClient = true });
+}
+if (moved is not null)
+{
+    // Here a program stores all of `moved`, and only then drops `kept`.
+    byte[]? read = client.Send(new DecryptRequest
+    {
+        UniqueIdentifier = moved.UniqueIdentifier,
+        Data = moved.Data,
+        CryptographicParameters = moved.CryptographicParameters,
+        IvCounterNonce = moved.IvCounterNonce,
+        AuthenticatedEncryptionTag = moved.AuthenticatedEncryptionTag,
+        AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData,
+    }).Data;
+    Console.WriteLine($"the letter is read with the new key: {(letter.SequenceEqual(read!) ? "true" : "false")}");
+}
+```
+
+Two signatures, and whether both are good:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyMigrateExample.cs#sign -->
+```csharp
+byte[] contract = "contract 1"u8.ToArray();
+SignWith[] keys = [new("archive-rsa", rsa), new("archive-ed25519", ed25519)];
+IReadOnlyList<KeySignature> signed = guard.SignDual(client, keys, contract);
+// It returns only if both are good.
+IReadOnlyList<SignatureCheck> checks = guard.VerifyDual(client, contract, signed);
+Console.WriteLine($"the two signatures: {Shown(checks)}");
+```
+
+One that is not:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyMigrateExample.cs#altered -->
+```csharp
+// One that is not right is enough to refuse both, by default.
+byte[] wrong = [.. signed[0].Signature];
+wrong[0] ^= 1;
+KeySignature[] altered = [signed[0] with { Signature = wrong }, signed[1]];
+try
+{
+    guard.VerifyDual(client, contract, altered);
+}
+catch (AgilityException why) when (why.Checks is not null)
+{
+    Console.WriteLine($"with one altered, refused: {Shown(why.Checks)}");
+}
+checks = guard.VerifyDual(client, contract, altered, new VerifyOptions { OneIsEnough = true });
+Console.WriteLine($"if one is enough: {Shown(checks)}");
+```
+
+What it prints against a server that does not keep the plaintext between two
+requests of a message, as Cosmian KMS 5.30.0 (here, the repository's test
+server told to be one):
+
+```text
+migrated, with 0 problems
+there is nothing more to migrate: true
+the server needs the plaintext to come to the program
+the letter is read with the new key: true
+the two signatures: Valid, Valid
+with one altered, refused: Invalid, Valid
+if one is enough: Invalid, Valid
+```
+
+## Reporting what the policy found
+
+A listener sees every finding, in Enforce mode and in Warn mode, where
+nothing is refused and the program can see what would be:
+
+```csharp
+guard.OnFinding(finding => Console.Error.WriteLine(
+    $"{finding.Policy}/{finding.Rule}: {finding.Message}{(finding.Enforced ? "" : " (only reported)")}"));
+guard.Mode = Mode.Warn;
+```
+
+It is called on the thread that sends the request, maybe several at once:
+it must be quick, must not block, and must be safe to call from several
+threads. What it throws is ignored. `OnFinding(null)` stops it: once that
+returns, or once the guard is freed, it is called no more. It may use its
+guard (a request of its own is decided, and its findings told, on the same
+thread), but not change its own listener (`AgilityException` of status
+`InvalidArgument`) nor dispose its guard (`InvalidOperationException`).
+
+## Policies kept outside the program: the store
+
+A `Store` reads its policies from a `Source`, puts them in force in the
+guards it gives, and keeps them up to date:
+
+| Source | What it reads |
+|---|---|
+| `Source.Folder(path)` | Every policy of a folder, each the file that says its `name:`. |
+| `Source.Kmip(connection, names)` | The *Opaque Objects* of a KMS whose *Name* is each of `names`. |
+| `Source.Central(connection)` | What a central server gives the program, by the Common Name of its certificate, and each version it pushes. |
+
+`new Store(source, options)` takes the source, and a `StoreOptions` that says
+how: `Every` (a thread of the store's own; without it, the program calls
+`Refresh()`), `Floor`, `SignedBy`, `ReconnectShortest` and
+`ReconnectLongest`, `RememberSerials`, `WhenUnavailable` (`KeepLast` or
+`Refuse`). A `ServerConnection` is the store's own, apart from the program's
+clients: the host, `Port`, `CaFile`, `CertificateFile` and `KeyFile`
+(required: mutual TLS), `Version`, `ProfileProduct` and `ProfileVersion`,
+`Timeout`:
+
+```csharp
+var connection = new ServerConnection("kms.example.com")
+{
+    CaFile = "ca.pem",
+    CertificateFile = "client.pem",
+    KeyFile = "client.key",
+};
+using var store = new Store(
+    Source.Kmip(connection, ["payments"]), new StoreOptions { Every = TimeSpan.FromMinutes(1) });
+```
+
+A folder, changed while the program runs
+([`StoreExample.cs`](../../bindings/csharp-agility/examples/StoreExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/StoreExample.cs#store -->
+```csharp
+// 1. A store of the folder, and a guard that applies every policy in
+//    it. Without Every, no thread of its own: the program calls
+//    Refresh. The first guard reads every policy, and fails if one is
+//    invalid.
+using var store = new Store(Source.Folder(folder));
+store.OnChange(Told);
+using Guard guard = store.Guard(Mode.Enforce);
+using Client client = Client.Connect(Common.Options().WithRequestHook(guard.Hook));
+```
+
+<!-- csharp-example: bindings/csharp-agility/examples/StoreExample.cs#told -->
+```csharp
+/// <summary>What the store tells: on the thread that read the policy.</summary>
+private static void Told(Change change) => Console.WriteLine(change.Kind == ChangeKind.Applied
+    ? $"the store put a new version of {change.Policy} in force"
+    : $"the store says of {change.Policy}: {change.Message}");
+```
+
+The listener of `OnChange` is called on the thread that read the policy:
+the store's, the program's (`Refresh`, the first `Guard`), or the
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same thread), but not change its own
+listener (`InvalidArgument`) nor dispose the store
+(`InvalidOperationException`). Disposing the store stops its thread; its
+guards keep the policies they have.
+
+## A central server
+
+The [central server](../agility/central-server.md) serves the policies of
+its folder to the programs `clients.yaml` names, and pushes each new
+version. `CentralServer.Start(options)` fails if the folder or `clients.yaml`
+cannot be published. A `CentralOptions` has the folder, the certificate, its
+key and the authority of the clients' certificates, and may set `Address`,
+`Every`, `PingEvery`, `SignedBy`, `Clients`, `State`, `Handshakes`,
+`HandshakesPerAddress`, `HandshakeTimeout` and `MaxConnections`. The server
+has an `Address`, a `Port`, `Refresh()` (the names of the policies with a new
+version) and `Status()` (the JSON of its `status.json`). `Admin.Validate`,
+`Admin.Deprecate` and `Admin.Restore` are its commands.
+
+A central server and a program of the same process that listens to it
+([`CentralExample.cs`](../../bindings/csharp-agility/examples/CentralExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/CentralExample.cs#server -->
+```csharp
+// 1. The central server: its folder, its certificate, and the
+//    authority the programs' certificates are signed by. Port 0 is any
+//    free port.
+using CentralServer central = CentralServer.Start(new CentralOptions(
+    folder, Common.Required("CENTRAL_CERT"), Common.Required("CENTRAL_KEY"), Common.Required("KMIP_CA"))
+{
+    Address = "127.0.0.1:0",
+});
+// 2. The program: a store of the central server, which reads each
+//    policy from it and listens to what it pushes, on a connection of
+//    its own.
+using var store = new Store(Source.Central(new ServerConnection("localhost")
+{
+    Port = central.Port,
+    CaFile = Common.Required("KMIP_CA"),
+    CertificateFile = Common.Required("KMIP_CERT"),
+    KeyFile = Common.Required("KMIP_KEY"),
+}));
+using Guard guard = store.Guard(Mode.Enforce);
+using Client client = Client.Connect(Common.Options().WithRequestHook(guard.Hook));
+Console.WriteLine($"the central server listens on {central.Address}");
+```
+
+A new version, pushed:
+
+<!-- csharp-example: bindings/csharp-agility/examples/CentralExample.cs#push -->
+```csharp
+// 3. Whoever administers the policies writes a new version, which also
+//    refuses ChaCha20, in the server's folder. The server reads it
+//    within a second and pushes it; here it is asked to now.
+string path = Path.Combine(folder, "payments.yaml");
+string next = File.ReadAllText(path).Replace("serial: 1", "serial: 2")
+    .Replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+string temporary = Path.Combine(folder, ".payments.yaml.new");
+File.WriteAllText(temporary, next);
+File.Move(temporary, path, overwrite: true);
+Console.WriteLine($"the server pushed {central.Refresh().Count} new version(s)");
+// The program takes it as it arrives; a refresh makes sure it has.
+store.Refresh();
+```
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.Check(connection)` | Checks the KMS of a `ServerConnection`, on a connection of its own. Returns a `KmsReport`. If the KMS cannot be asked, an `AgilityException` whose `Status` has the number of one of the core's `ErrorKind`, as `(AgilityStatus)ErrorKind.Connection`. |
+| `store.CheckWith(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
+| `central.Check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most; zero does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `InvalidPolicy` if the text `policy` is not valid. |
+| `Admin.CheckWithServer(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `Failed`, and why, if the policy is not valid or no server answers. |
+| `KmsReport` | What the server says it is (`VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion`, null for what it does not say), the `Version` of KMIP, `Measured` (`MeasuredOn`: the product and the version whose verification it was compared with, or null) and `Recipes`, in the policy's order. |
+| `RecipeCheck`, `Capability` | `Recipe` (its name), `Can` (`Yes`, `No` or `Unknown`; an answer of a later library is `Unknown`) and `Why`. |
+| `CheckAnswer` | `Cn`, `Connection` (its number in the server's status, or null), `Outcome` and `HasTrouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
+| `CheckOutcome`, `KmsCheck` | `State` (`Checked`, `NoConnections`, `Invalid`, `Unsupported`, `NotConnected`, `NoAnswer`, `Failed`; `Other`, one of a later library), `Connections` (with `Checked`, a `KmsCheck` for each: its `Name`, and its `Report` or the `Error` that says why there is none) and `Why` (with `Invalid` and `Failed`). |
+
+The names, `Why` and the `Error` of a KMS come from the programs and their
+KMSs: take that text as untrusted. It may hold control characters: escape
+them before it goes to a terminal or a log, as the example does, with a helper
+of its own.
+The `Error` says only the kind of failure; the whole one is in the log of the
+program that checked ([`KMIPKIT_LOG`](../diagnostics.md#the-librarys-logs)).
+An answer of a program whose library is later than the server's: a `Can`
+the server does not know is `Unknown`, a state `Failed`, and a report it
+cannot read an `Error` of that KMS alone.
+
+The example checks its own KMS, and then has a central server ask
+([`PolicyCheckExample.cs`](../../bindings/csharp-agility/examples/PolicyCheckExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyCheckExample.cs#alone -->
+```csharp
+using (Policy policy = Policy.FromYaml(Next))
+{
+    Show("", policy.Check(kms));
+}
+```
+
+and the server:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyCheckExample.cs#ask -->
+```csharp
+// The program says which of its KMSs may be checked: here two names
+// for one KMS.
+store.CheckWith("main", kms);
+store.CheckWith("backup", kms);
+IReadOnlyList<CheckAnswer> answers = [];
+bool isChecked = false;
+using (Guard guard = store.Guard(Mode.Enforce))
+{
+    Console.Error.WriteLine($"the program applies its policies: {guard.Mode}");
+    // The server asks every program, for 30 seconds at most. Just
+    // started, the program may not listen yet: asked again, for 10
+    // seconds.
+    for (int tries = 0; tries < 100 && !isChecked; tries++)
+    {
+        if (tries > 0)
+        {
+            Thread.Sleep(100);
+        }
+        answers = central.Check(Next, "*", TimeSpan.FromSeconds(30));
+        isChecked = answers.Any(answer => answer.Outcome.State == CheckState.Checked);
+    }
+}
+foreach (CheckAnswer answer in answers)
+{
+    Console.WriteLine($"{Common.Escaped(answer.Cn)}: {answer.Outcome.State}");
+    foreach (KmsCheck found in answer.Outcome.Connections)
+    {
+        if (found.Report is null)
+        {
+            Console.WriteLine($"  {Common.Escaped(found.Name)}: not checked: {Common.Escaped(found.Error)}");
+        }
+        else
+        {
+            Console.WriteLine($"  {Common.Escaped(found.Name)}: KMIP {found.Report.Version?.Label()}");
+            Show("    ", found.Report);
+        }
+    }
+}
+```
+
+## Running the examples
+
+From the root of the repository, after building as above, against any KMS
+named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
+`KMIP_CERT`, `KMIP_KEY`):
+
+```sh
+dotnet run --project bindings/csharp-agility/examples -- PolicyExample docs/agility/samples/payments.yaml
+```
+
+`CentralExample` and `PolicyCheckExample` also need `CENTRAL_CERT` and
+`CENTRAL_KEY`, the central server's certificate for `localhost` and its key,
+signed by the authority of `KMIP_CA`, and the server's folder as their
+argument.
