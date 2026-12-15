@@ -133,8 +133,11 @@ func TestTheTraceOfAnAsyncPoolChangesWhileRequestsRun(t *testing.T) {
 	var freed atomic.Int64
 	var last *atomic.Int64
 	for range changes {
-		events := new(atomic.Int64)
-		runtime.AddCleanup(events, func(struct{}) { freed.Add(1) }, struct{}{})
+		// Too big to share a block of memory with freed, which Go refuses:
+		// the cleanup would keep what it waits for.
+		block := new([3]atomic.Int64)
+		events := &block[0]
+		runtime.AddCleanup(block, func(struct{}) { freed.Add(1) }, struct{}{})
 		expect(t, pool.SetTrace(func(kmipkit.Event) { grow(); events.Add(1) }) == nil, "set trace")
 		last = events
 		runtime.GC()
