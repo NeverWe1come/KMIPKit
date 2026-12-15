@@ -668,10 +668,15 @@ public static class Algorithms
                 x => RsaEncryptBothWays(x, sc));
         }
 
-        s.Check(Area.Encryption, "RSA-OAEP with AES-128-GCM (hybrid)", "an RSA key, Cryptographic Algorithm AES",
-            "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); "
-                + "Decrypt with the private key",
-            RsaHybrid);
+        // KMIP has no hybrid encryption with an RSA key: the scheme is one
+        // Cosmian KMS adds, tried only against it (--vendor cosmian).
+        if (s.ServerIs("cosmian"))
+        {
+            s.Check(Area.Encryption, "RSA-OAEP with AES-128-GCM (hybrid)", "an RSA key, Cryptographic Algorithm AES",
+                "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); "
+                    + "Decrypt with the private key",
+                RsaHybrid);
+        }
 
         foreach (EncryptionPair pair in EciesPairs)
         {

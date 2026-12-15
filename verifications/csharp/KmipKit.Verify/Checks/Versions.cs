@@ -675,8 +675,9 @@ public static class Versions
     private static void CertifyCounter(Session s)
     {
         Since(s, KmipVersion.V3_0, "Certify Counter");
+        // KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
         Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.Rsa, 2048, 0, SignUsage, VerifyUsage);
-        ExpectCount(s, pair.PrivateId, Tag.CertifyCounter, 0);
+        ExpectCount(s, pair.PublicId, Tag.CertifyCounter, 0);
     }
 
     private static void NistSecurityCategory(Session s)
@@ -705,7 +706,7 @@ public static class Versions
                 + "Counter)",
             SignatureVerifyCounter);
         s.Check(Area.Attribute, "Certify Counter", "0 for a key never used",
-            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the private key",
+            "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
             CertifyCounter);
         s.Check(Area.Attribute, "NIST Security Category", "3, for ML-DSA-65",
             "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",

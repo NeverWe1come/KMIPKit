@@ -1801,8 +1801,13 @@ public static class Operations
 
     private static void GetNoConstraints(Session s)
     {
-        Item? none = GetConstraints(s);
-        Session.Ensure(NoConstraints(none), () => $"Get Constraints returned {MaybeLine(none)}");
+        // KMIP 3.0, 6.1.28: the constraints being applied, which may be the
+        // server's own: any it says.
+        Item? answer = GetConstraints(s);
+        if (answer is not null)
+        {
+            s.Note($"{answer.Count} constraints of the server");
+        }
     }
 
     private static void SetDefaultLength(Session s)
@@ -1834,7 +1839,7 @@ public static class Operations
         s.Check(Op, "Set Constraints", "a constraint every object of this suite satisfies, then none",
             "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
             SetConstraintsAndClear);
-        s.Check(Op, "Get Constraints", "with no constraints set", "Get Constraints", GetNoConstraints);
+        s.Check(Op, "Get Constraints", "with no constraints set by the client", "Get Constraints", GetNoConstraints);
 
         s.Check(Op, "Set Defaults", "a default Cryptographic Length for symmetric keys",
             "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults (none)",

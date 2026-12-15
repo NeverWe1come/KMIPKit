@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using KmipKit;
 using KmipKit.Spec;
@@ -53,6 +54,13 @@ public static class Attributes
 
     private static bool Has(IReadOnlyList<Item> found, Item expected)
     {
+        if (expected.Tag == Tag.ProtectionStorageMask)
+        {
+            // KMIP 3.0, 4.50: the attribute records which of the requested
+            // values were used, so any of them, and only them.
+            return found.Any(mask => mask.Tag == Tag.ProtectionStorageMask
+                && mask.IntegerValue is int value && value != 0 && (value & expected.IntegerValue) == value);
+        }
         if (expected.Tag != Tag.UsageLimits)
         {
             return Kit.ItemsContain(found, expected);
@@ -337,6 +345,7 @@ public static class Attributes
         EcPrivateKey,
         Certificate,
         IssuedCertificate,
+        KeyCertificate,
         OpaqueObject,
         KeyWithoutValue,
     }
@@ -351,6 +360,7 @@ public static class Attributes
         Fixture.EcPrivateKey => "Create Key Pair (EC, P-256)",
         Fixture.Certificate => "Register (Certificate, X.509, self-signed here)",
         Fixture.IssuedCertificate => "Certify (a certificate the server issues)",
+        Fixture.KeyCertificate => "Certify (of a public key the server holds)",
         Fixture.OpaqueObject => "Register (Opaque Object)",
         Fixture.KeyWithoutValue => "Register (AES-256 key without its Key Value, with a Key Value Location)",
         _ => throw new InvalidOperationException(fixture.ToString()),
@@ -398,6 +408,11 @@ public static class Attributes
             }
             case Fixture.IssuedCertificate:
                 return Operations.Issued(s, CertificateName);
+            case Fixture.KeyCertificate:
+                // KMIP links the certificate to the public key it certifies
+                // (2.1, 6.1.7): only if the server holds that key. A PKCS#10
+                // request has its key in it, which is no object of the server.
+                return Operations.SelfSigned(s, CertificateName).Certificate;
             case Fixture.OpaqueObject:
             {
                 Item opaque = Item.Structure(Tag.OpaqueObject,
@@ -478,7 +493,7 @@ public static class Attributes
         new ServerAttribute("X.509 Certificate Identifier", Tag.X509CertificateIdentifier, Fixture.IssuedCertificate, null),
         new ServerAttribute("X.509 Certificate Issuer", Tag.X509CertificateIssuer, Fixture.IssuedCertificate, null),
         new ServerAttribute("X.509 Certificate Subject", Tag.X509CertificateSubject, Fixture.IssuedCertificate, null),
-        new ServerAttribute("Link", Tag.Link, Fixture.IssuedCertificate, null),
+        new ServerAttribute("Link", Tag.Link, Fixture.KeyCertificate, null),
         new ServerAttribute("Certificate Type", Tag.CertificateType, Fixture.Certificate, IsX509),
         new ServerAttribute("Compromise Date", Tag.CompromiseDate, Fixture.CompromisedKey, null),
         new ServerAttribute("Compromise Occurrence Date", Tag.CompromiseOccurrenceDate, Fixture.CompromisedKey, IsTheDateGiven),

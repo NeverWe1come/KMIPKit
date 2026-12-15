@@ -2002,10 +2002,10 @@ public static class Local
 
     private static readonly BigInteger Ed448P = (BigInteger.One << 448) - (BigInteger.One << 224) - 1;
     private static readonly BigInteger Ed448L = (BigInteger.One << 446)
-        - BigInteger.Parse("08335DC163BB124B65129C96FDE933D8D723A70A", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        - BigInteger.Parse("08335DC163BB124B65129C96FDE933D8D723A70AADC873D6D54A7BB0D", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
     private static readonly BigInteger Ed448D = Ed448P - 39081;
     private static readonly BigInteger Ed448Bx = BigInteger.Parse(
-        "04F1970C66ED0DED22D156936532911C28B0B24F74E0C8E61E835461467879184323F64C4C4B4C6264E29140E75D4B30D70C1E2D139650D12A",
+        "04F1970C66BED0DED221D15A622BF36DA9E146570470F1767EA6DE324A3D3A46412AE1AF72AB66511433B80E18B00938E2626A82BC70CC05E",
         NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
     private static readonly BigInteger Ed448By = BigInteger.Parse(
         "0693F46716EB6BC248876203756C9C7624BEA73736CA3984087789C1E05A0C2D73AD3FF1CE67C39C4FDBD132C4ED7C8AD9808795BF230FA14",
