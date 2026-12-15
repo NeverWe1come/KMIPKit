@@ -5,7 +5,7 @@ name: Release
 # version (docs/releases.md; decisions 0021 and 0033).
 #
 # By itself: when a workflow it waits for finishes on a push to main, to a
-# release/ or to a hotfix/ branch, and all of them (CI, Java, C#, C++, Python, Go,
+# release/ or to a hotfix/ branch, and all of them (CI, Java, C#, Cpp, Python, Go,
 # Dependencies) have succeeded on that commit, each package whose version
 # has no tag yet, and which has been released before, is built, tagged and
 # released. From main, and from a release/ branch of any other name than
@@ -52,7 +52,7 @@ on:
   # fork") is ignored for this file in the project's settings on SonarCloud
   # (docs/evaluating/security.md, "SonarCloud").
   workflow_run:
-    workflows: [CI, Java, C#, C++, Python, Go, Dependencies]
+    workflows: [CI, Java, C#, Cpp, Python, Go, Dependencies]
     types: [completed]
     branches: [main, 'release/**', 'hotfix/**']
   workflow_dispatch:
@@ -78,7 +78,7 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
   # The workflows that must have succeeded on the commit, by name.
-  REQUIRED: CI Java C# C++ Python Go Dependencies
+  REQUIRED: CI Java C# Cpp Python Go Dependencies
   # The Rust that builds every file of a release: a version, not "stable",
   # so that what is released does not change with a compiler nobody chose,
   # and the crates.io job packages with the compiler the `rust` job used.

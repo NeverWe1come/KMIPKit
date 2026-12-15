@@ -320,7 +320,7 @@ keeps the default separator `/`, which the check needs.
 
 ## What runs where
 
-| Branch | CI, Java, C#, C++, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
+| Branch | CI, Java, C#, Cpp, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
 |---|---|---|
 | `main` | On every push | Releases every package whose version is new |
 | `release/<package>-X.Y.Z`, `hotfix/*` | On every push | Releases the branch's package, once at the branch's version |

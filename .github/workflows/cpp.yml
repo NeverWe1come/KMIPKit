@@ -1,4 +1,6 @@
-name: C++
+# Not "C++": release.yml waits for this workflow by its name, which GitHub reads
+# there as a pattern, and "++" is not a valid one.
+name: Cpp
 
 # The C++20 binding (bindings/cpp) and the battery written with it
 # (verifications/cpp). docs/cpp.md says how they are made and tested.
