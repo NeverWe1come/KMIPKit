@@ -213,6 +213,7 @@ cargo xtask ffi --check
 cargo xtask doc-examples --check
 cargo xtask operation-pages --check
 cargo xtask server-pages --check
+cargo xtask measured --check
 ```
 
 If the change reaches the C ABI, also the generated part of each binding,

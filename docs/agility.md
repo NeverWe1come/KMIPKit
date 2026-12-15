@@ -239,6 +239,43 @@ version before publishing it, and accepts none over the network.
 
 [How to run it, and what it does](agility/central-server.md).
 
+## Can the KMS do it
+
+Whoever writes a policy may not know whether each KMS can make the keys
+its recipes ask for. A check says so before the policy is published: for
+each recipe, *yes*, *no* or *unknown*, and why
+([decision 0038](decisions/0038-the-central-server-asks-what-a-kms-can-do.md)).
+
+- A program checks its own KMS with one call.
+- A central server asks its programs, each of the KMSs it registered, with
+  the command `kmipkit-agility-server check`
+  ([how](agility/central-server.md#asking-what-the-kmss-can-do)).
+
+| Answer | When |
+|---|---|
+| *no* | The server's *Query* does not list the operation or the kind of object; or the connection's version of KMIP does not have the algorithm; or the server refused such a key when [its product was verified](interop/README.md) |
+| *yes* | Such a key was made when the product was verified, over the same version of KMIP |
+| *unknown* | Anything else. KMIP has no way to ask a server which algorithms it has |
+
+**It is only information.** The KMS is sent a *Query* and nothing else: no
+trial key is made. The policy is not applied, and a policy published later
+is applied whatever the check said: its author answers for it.
+
+What it does not see:
+
+- The kind of key, its algorithm and its length are compared, and nothing
+  else: not the recipe's other attributes, nor the policy's rules.
+- The version verified may not be the server's. The report says both.
+- An elliptic curve pair is *unknown*, unless the algorithm says the curve
+  (Ed25519): a recipe cannot name a curve.
+- Of the servers verified, only Cosmian KMS says what it is in a *Query*.
+  Utimaco's ESKM and the PQCToday server do not, so what their *Query* does
+  not settle is *unknown*.
+
+Today it is in Rust ([how](rust/agility.md#whether-a-kms-can-make-the-keys))
+and in the program `kmipkit-agility-server`. A program in another language
+answers that it has no KMS to check.
+
 ## In each language
 
 | Language | Status | Page |
@@ -257,8 +294,7 @@ through a C ABI of its own, as they reach the library.
 These are the next parts of [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md),
 each in a pull request of its own:
 
-- **Capabilities**, **keys by name, rotation and inventory**, and
-  **migration**: re-encrypting data under new keys without the plaintext
+- **Keys by name, rotation and inventory**, and **migration**: re-encrypting data under new keys without the plaintext
   leaving the server where the server allows it.
 
 ## What it is not

@@ -108,6 +108,14 @@ impl Clients {
             .map(|(index, line)| (index, &line.policies[..]))
     }
 
+    /// The Common Names written whole, without `*`.
+    pub(crate) fn common_names(&self) -> impl Iterator<Item = &str> {
+        self.lines
+            .iter()
+            .flat_map(|line| line.patterns.iter().map(String::as_str))
+            .filter(|pattern| !pattern.contains('*'))
+    }
+
     /// Every policy named.
     pub(crate) fn names(&self) -> BTreeSet<&str> {
         self.lines

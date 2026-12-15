@@ -45,6 +45,7 @@ under the table says so.
 | [0035](0035-the-documentation-by-language-and-level.md) | The documentation: by language, then by level, with a page for each operation | Accepted |
 | [0036](0036-crypto-agility-a-package-of-its-own.md) | Crypto-agility: a package of its own, driven by policies kept outside the application | Accepted |
 | [0037](0037-the-central-server-who-gets-what.md) | The central server, version 2: each client gets its own policies, and nothing is deleted | Accepted |
+| [0038](0038-the-central-server-asks-what-a-kms-can-do.md) | The central server asks its programs what their KMS can do: a *Query* and the measured tables, only information | Points 1 to 4 accepted; 5 to 9 proposed |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -106,6 +107,8 @@ committed to `main`).
 [0036](0036-crypto-agility-a-package-of-its-own.md): the central server
 sends each client only its own policies, and policies are deprecated, not
 deleted.
+[0038](0038-the-central-server-asks-what-a-kms-can-do.md) completes the
+"capabilities" of [0036](0036-crypto-agility-a-package-of-its-own.md).
 
 ## By question
 
@@ -120,6 +123,7 @@ deleted.
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
 | How can a program change its algorithms, or move to post-quantum ones, without changing its code? | [0036](0036-crypto-agility-a-package-of-its-own.md), [0037](0037-the-central-server-who-gets-what.md) |
+| Can my KMS make the keys a policy asks for? | [0038](0038-the-central-server-asks-what-a-kms-can-do.md) |
 | How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md), [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
 | How do I see an answer the library cannot read? | [0024](0024-keeping-an-answer-that-cannot-be-read.md) |

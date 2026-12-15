@@ -13,7 +13,8 @@ A change to the library adds a line under **Unreleased** in the same commit.
 ### Added
 
 - `kmip_agility_policy_clone`: a copy of a policy, to keep one that is lent
-  (`kmip_agility_stored_policy`) longer than its list.
+  (`kmip_agility_stored_policy`) longer than its list. Like every function,
+  it lets no panic through.
 - `kmip_agility_guard_policies`: the policies in force taken at once, in a
   `kmip_agility_stored` (no fingerprint), where `_policy_count` and
   `_policy` may see them change between two calls.

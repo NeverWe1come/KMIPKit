@@ -12,6 +12,16 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published (decision 0038): *yes*, *no* or *unknown*, and why, from its
+  *Query* and from what the verification measured on its product; nothing
+  is made on it, and the policy is not applied. `Policy::check`
+  (`KmsReport`, `RecipeCheck`, `Capability`, `MeasuredOn`) checks one;
+  `CentralServer::check` (`CheckAnswer`, `CheckOutcome`, `KmsCheck`) asks
+  the programs that listen about the KMSs they registered with
+  `Store::check_with`; and `kmipkit-agility-server check`, or
+  `check_with_server`, asks a server that runs, through its state folder.
+  Example `policy_check`.
 - `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
   with the mark, to send it another way (a batch, a pool, another
   language's library).

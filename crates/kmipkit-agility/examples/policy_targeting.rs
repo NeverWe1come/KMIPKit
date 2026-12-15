@@ -74,7 +74,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     // Name does not start with pay-: it is given payments only.
     let (_store, guard, changes) = central::listen(port)?;
     println!("given: {:?}", names(&guard));
-    wait_listening(&server)?;
+    central::wait_listening(&server)?;
 
     // Every program is given orders too: the server sends it.
     assign(folder, "payments, orders", "payments, orders")?;
@@ -95,17 +95,6 @@ fn names(guard: &kmipkit_agility::Guard) -> Vec<String> {
         .iter()
         .map(|policy| policy.name().to_string())
         .collect()
-}
-
-/// Waits until the program listens to the server.
-fn wait_listening(server: &CentralServer) -> Result<(), Box<dyn std::error::Error>> {
-    for _ in 0..100 {
-        if server.clients().iter().any(|client| client.listening) {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err("the program does not listen".into())
 }
 
 /// Waits for the store to tell a change of `kind`.

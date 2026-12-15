@@ -31,6 +31,7 @@ asynchronous client.
 | `policy.version()`, `policy.serial()`, `policy.deprecated()` | The policy's version, the first 16 hexadecimal digits of the SHA-256 of the text it was read from (signature included), as the central server and the mark name it; its `serial`; whether it says `deprecated: true`. |
 | `guard.policies()`, `guard.mode()` | The policies in force, by name (one for `Guard::new`, the set of a store), and the mode. |
 | `guard.decide(&message)` | What the policy says of one request message, as the hook answers: `Verdict::Send`, `Verdict::Refuse(reason)` or `Verdict::Fill(message)`. To try a policy on a message without a client. |
+| `policy.check(&mut client)` | Whether the client's server can make the key of each recipe, as a `KmsReport` ([below](#whether-a-kms-can-make-the-keys)). |
 | `policy.recipe(name)`, `policy.recipes()` | The recipes: what each `makes` (`Makes::Object(object_type)` or `Makes::KeyPair`) and its attributes, as items. |
 
 A refusal is the library's `Error::Refused(reason)`, of kind
@@ -972,6 +973,7 @@ with its settings on the command line. A store listens to it with
 | `server.refresh()` | Reads the folder and the assignments now, sends what changed (*Put*) and tells what is no longer given (*Notify*), and returns the names of the policies with a new version. |
 | `server.clients()` | A `ClientReport` for each connection, open or among the last `ENDED_KEPT` (256) that ended: `number`, `identity` (the subject of the certificate), `address`, `connected`, `listening`, `policies` (what its line of the assignments gives it; `None` if no line matched, and it was refused), and `deliveries`: for each policy, the `Delivery` of the version last sent (`policy`, `object`) and the `Answer`: `Applied`, `Refused(why)`, `Failed(why)` or `Kept(why)` (told the policy is no longer given, the store keeps it: signatures). |
 | `server.status()` | What it knows now, as its `status.json` says it: a `Status` with `policies` (`PolicyStatus`: `name`, `version`, `serial`, `deprecated`, `since`), `clients` (`ClientStatus`, for each program that listens or was refused: `cn`, `line` of `clients.yaml`, `connected`, `since`, and each policy given with its `PolicyState`: `Applied`, `Deprecated`, `Refused(why)`, `Kept(why)` or `Pending`) and `problems`. `status.has_trouble()`: something was refused or is wrong. `Status::to_json` and `Status::from_json` write and read the file; its `Display` is what `kmipkit-agility-server status` shows. |
+| `server.check(policy, cn, wait)` | Asks the programs whose Common Name matches `cn` whether their KMSs can make the keys of `policy`, a text ([below](#whether-a-kms-can-make-the-keys)). |
 | `server.stop()` | Stops listening, releasing the port, and reading the folder; closes the connections that listen, and the others at their next request. Dropping it does the same. |
 
 What it does is logged under `kmipkit::agility`: versions published at
@@ -1313,7 +1315,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     // Name does not start with pay-: it is given payments only.
     let (_store, guard, changes) = central::listen(port)?;
     println!("given: {:?}", names(&guard));
-    wait_listening(&server)?;
+    central::wait_listening(&server)?;
 
     // Every program is given orders too: the server sends it.
     assign(folder, "payments, orders", "payments, orders")?;
@@ -1334,17 +1336,6 @@ fn names(guard: &kmipkit_agility::Guard) -> Vec<String> {
         .iter()
         .map(|policy| policy.name().to_string())
         .collect()
-}
-
-/// Waits until the program listens to the server.
-fn wait_listening(server: &CentralServer) -> Result<(), Box<dyn std::error::Error>> {
-    for _ in 0..100 {
-        if server.clients().iter().any(|client| client.listening) {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err("the program does not listen".into())
 }
 
 /// Waits for the store to tell a change of `kind`.
@@ -1374,3 +1365,123 @@ the server: O=KMIPKit verification, CN=kmipkit answered Applied for payments-f88
 The store's connection to the server is not waited for when the store is
 dropped: from then on it refuses what the server sends, and the server
 closes it at its next question.
+
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.check(&mut client)` | Checks the server of `client`. Returns a `KmsReport`, or the `Error` of the *Query*. |
+| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`), the `version` of KMIP, `measured` (`MeasuredOn`: the `product` and the `version` whose verification it was compared with, or `None`) and `recipes`, in the policy's order. |
+| `RecipeCheck` | `recipe` (its name), `can` (`Capability::Yes`, `No` or `Unknown`) and `why`. |
+| `store.check_with(name, connect)` | Lets a central server check the KMS that `connect` opens a connection to, under `name`. The same name again replaces it. `connect` is called for each check, on a thread of the store's: one that never returns leaves every later check without an answer, so give it a timeout (the client has one). |
+| `server.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. Fails with a `PolicyError`, with the line and the column, if the policy is not valid. |
+| `CheckAnswer` | `cn`, `connection` (its number in `server.clients()`) and `outcome`. `has_trouble()`: it did not answer, or a recipe is *no*. Its `Display` is what the command `check` shows. |
+| `CheckOutcome` | `Checked(Vec<KmsCheck>)` (each connection registered: its `name`, and its `result`, a report or why there is none), `NoConnections`, `Invalid(why)`, `Unsupported`, `NotConnected`, `NoAnswer` or `Failed(why)`. |
+| `kmipkit_agility::check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. Fails with a text: the policy is not valid, or no server answered. |
+
+The example checks its own KMS, and then has a central server ask:
+
+<!-- example: crates/kmipkit-agility/examples/policy_check.rs -->
+```rust
+//! Whether a KMS can make the keys of a policy, before the policy is
+//! published: asked by the program of its own KMS, and by a central server
+//! of the KMSs each program registered. The KMS is sent a *Query* and
+//! nothing else, and no program applies the policy.
+//!
+//! ```text
+//! cargo run -p kmipkit-agility --example policy_check
+//! ```
+//!
+//! The variables of `policy_central`: those of every example, and
+//! `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+//! `localhost` and its key, signed by the authority of `KMIP_CA`.
+
+mod central;
+#[path = "../../kmipkit/examples/common/mod.rs"]
+mod common;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use kmipkit_agility::{CentralServer, Policy};
+
+/// The policy in force, and the one its author thinks of publishing.
+const PAYMENTS: &str = include_str!("../../../docs/agility/samples/payments.yaml");
+const NEXT: &str = "format: 1
+name: next
+recipes:
+  next-dek:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+  next-legacy:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: Twofish, Cryptographic Length: 256}
+  next-signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ML-DSA-65}
+";
+
+fn main() -> ExitCode {
+    central::in_folder("check", run)
+}
+
+fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    // Without a central server: the KMS of this program.
+    let mut client = common::builder().connect()?;
+    let report = Policy::from_yaml(NEXT)?.check(&mut client)?;
+    for recipe in &report.recipes {
+        println!("{}: {}, {}", recipe.recipe, recipe.can, recipe.why);
+    }
+
+    // A central server, and a program that listens to it and says which of
+    // its KMSs may be checked: here two names for one KMS.
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("payments.yaml"), PAYMENTS)?;
+    std::fs::write(
+        folder.join("clients.yaml"),
+        "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n",
+    )?;
+    let server = CentralServer::builder(folder, central::listener()?)
+        .address("127.0.0.1:0")
+        .start()?;
+    let (store, guard, _changes) = central::listen(server.local_addr().port())?;
+    for name in ["main", "backup"] {
+        store.check_with(name, || common::builder().connect());
+    }
+    central::wait_listening(&server)?;
+
+    // What `kmipkit-agility-server check` shows.
+    for answer in server.check(NEXT, "*", Duration::from_secs(30))? {
+        print!("{answer}");
+        println!("trouble: {}", answer.has_trouble());
+    }
+    let in_force: Vec<String> = guard.policies().iter().map(|p| p.name().into()).collect();
+    println!("in force: {in_force:?}");
+    Ok(())
+}
+```
+
+What it prints against Cosmian KMS 5.30.0:
+
+```text
+next-dek: yes, verified on Cosmian KMS 5.30.0 over KMIP 2.1
+next-legacy: no, Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+next-signing: no, KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+kmipkit  connection 2
+  main: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+  backup: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+trouble: true
+in force: ["payments"]
+```

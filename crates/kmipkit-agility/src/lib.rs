@@ -54,6 +54,10 @@
 //! A [`CentralServer`] holds the policies of many programs and pushes each
 //! new version to the stores that listen to it ([`Source::central`]).
 //!
+//! [`Policy::check`] says whether a KMS can make the keys a policy asks for,
+//! and [`CentralServer::check`] asks it of the KMSs each program registered
+//! ([`Store::check_with`]), before the policy is published.
+//!
 //! The layer is a guard rail for the program, not a security boundary: a
 //! program can leave it out, and only the server can enforce anything.
 //! Without this crate, KMIPKit sends exactly what it sends today.
@@ -61,9 +65,11 @@
 mod admin;
 mod central;
 mod channel;
+mod check;
 mod clients;
 mod engine;
 mod folder;
+mod generated;
 mod names;
 mod policy;
 mod signature;
@@ -86,11 +92,12 @@ use kmipkit::{Client, Error, Version};
 
 pub use admin::{deprecate, restore, validate};
 pub use central::{
-    Answer, CLIENTS_FILE, CentralBuilder, CentralServer, ClientReport, ClientStatus, DEFAULT_EVERY,
-    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES, DEFAULT_HANDSHAKES_PER_ADDRESS,
+    Answer, CLIENTS_FILE, CentralBuilder, CentralServer, CheckAnswer, ClientReport, ClientStatus,
+    DEFAULT_EVERY, DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_HANDSHAKES, DEFAULT_HANDSHAKES_PER_ADDRESS,
     DEFAULT_MAX_CONNECTIONS, DEFAULT_PING, Delivery, ENDED_KEPT, POLICY_DATA_TYPE, PolicyState,
-    PolicyStatus, STATE_FOLDER, STATUS_FILE, Status,
+    PolicyStatus, STATE_FOLDER, STATUS_FILE, Status, check_with_server,
 };
+pub use check::{Capability, CheckOutcome, KmsCheck, KmsReport, MeasuredOn, RecipeCheck};
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use signature::{SIGNATURE_PREFIX, SignatureError, SigningKey, TrustedKey};
 pub use store::{

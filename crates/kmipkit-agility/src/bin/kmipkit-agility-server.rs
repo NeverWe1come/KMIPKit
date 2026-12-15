@@ -20,6 +20,7 @@ Usage:
   kmipkit-agility-server deprecate <policy> --folder <folder> [--sign-with <private.pem>]
   kmipkit-agility-server restore <policy> --folder <folder> [--sign-with <private.pem>]
   kmipkit-agility-server status (--state <folder> | --folder <folder>)
+  kmipkit-agility-server check <file.yaml> --cn <pattern> (--state <folder> | --folder <folder>) [--wait <seconds>]
 
 validate checks the folder as the server would publish it, without the network:
 each file, two files with one name, clients.yaml and the sets it gives, and,
@@ -28,6 +29,11 @@ deprecate writes a new version of the policy's file with deprecated: true and
 its serial raised; restore takes the mark away. A signed file needs
 --sign-with. status shows what the running server knows (its status.json);
 exit 1 if a version or a program was refused, or something is wrong.
+check has the running server ask the programs whose Common Name matches
+--cn (* for any text) whether their KMSs can make the keys of the policy's
+recipes, and waits --wait seconds (default 30) for their answers. Nothing is
+published, applied or made on a KMS. Exit 1 if a program did not answer, no
+program matches, or a KMS cannot make a key; what is not known is shown.
 
 Required:
   --folder <folder>         the policies: every *.yaml and *.yml file, each the policy
@@ -228,7 +234,7 @@ fn trusted_keys(paths: &[&String]) -> Result<Vec<TrustedKey>, String> {
         .collect()
 }
 
-/// `validate`, `deprecate`, `restore` or `status`: what it prints, and
+/// `validate`, `deprecate`, `restore`, `status` or `check`: what it prints, and
 /// whether all is well.
 fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
     let (words, pairs) = options(arguments)?;
@@ -242,6 +248,7 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
     let known: &[&str] = match name {
         "validate" => &["--folder", "--clients", "--trusted", "--state"],
         "deprecate" | "restore" => &["--folder", "--sign-with"],
+        "check" => &["--folder", "--state", "--cn", "--wait"],
         _ => &["--folder", "--state"],
     };
     if let Some((flag, _)) = pairs
@@ -251,6 +258,13 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
         return Err(format!("{flag}: not an option of {name}"));
     }
     let folder = get("--folder");
+    let state = || match (get("--state"), folder) {
+        (Some(state), _) => Ok(std::path::PathBuf::from(state)),
+        (None, Some(folder)) => {
+            Ok(std::path::Path::new(folder).join(kmipkit_agility::STATE_FOLDER))
+        }
+        (None, None) => Err("--state or --folder is required"),
+    };
     match name {
         "validate" => {
             let folder = folder.ok_or("--folder is required")?;
@@ -300,14 +314,38 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
             println!("{}: a new version of {policy:?} written", written.display());
             Ok(true)
         }
-        _ => {
-            let state = match (get("--state"), folder) {
-                (Some(state), _) => std::path::PathBuf::from(state),
-                (None, Some(folder)) => {
-                    std::path::Path::new(folder).join(kmipkit_agility::STATE_FOLDER)
-                }
-                (None, None) => return Err("--state or --folder is required".into()),
+        "check" => {
+            let [file] = &words[..] else {
+                return Err("check takes the file of one policy".into());
             };
+            let cn = get("--cn").ok_or("--cn is required")?;
+            let wait = match get("--wait") {
+                Some(value) => seconds("--wait", value)?,
+                None => Duration::from_secs(30),
+            };
+            let state = state()?;
+            // Read and checked here first: a mistake in it is told at once.
+            kmipkit_agility::Policy::from_file(file).map_err(|why| format!("{file}: {why}"))?;
+            let policy =
+                std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+            match kmipkit_agility::check_with_server(state, &policy, cn, wait) {
+                Ok(answers) => {
+                    if answers.is_empty() {
+                        eprintln!("the server knows no program whose Common Name matches {cn:?}");
+                    }
+                    for answer in &answers {
+                        print!("{answer}");
+                    }
+                    Ok(!answers.is_empty() && !answers.iter().any(|answer| answer.has_trouble()))
+                }
+                Err(why) => {
+                    eprintln!("{why}");
+                    Ok(false)
+                }
+            }
+        }
+        _ => {
+            let state = state()?;
             let path = state.join(kmipkit_agility::STATUS_FILE);
             let text = std::fs::read_to_string(&path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -321,10 +359,9 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(name) = arguments
-        .first()
-        .filter(|first| ["validate", "deprecate", "restore", "status"].contains(&first.as_str()))
-    {
+    if let Some(name) = arguments.first().filter(|first| {
+        ["validate", "deprecate", "restore", "status", "check"].contains(&first.as_str())
+    }) {
         return match command(name, &arguments[1..]) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::FAILURE,

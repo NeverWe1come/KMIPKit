@@ -49,7 +49,7 @@ run() {
 
 # Rust.
 cargo build -q -p kmipkit-agility --examples --locked || failed+=("rust: build")
-for example in policy policy_store policy_central; do
+for example in policy policy_store policy_central policy_check; do
     run "rust: $example" target/debug/examples/"$example"
 done
 

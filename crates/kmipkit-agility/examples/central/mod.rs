@@ -5,11 +5,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
 use kmipkit::Client;
 use kmipkit::transport::listener::ListenerConfig;
 use kmipkit::transport::tls::TlsConfig;
-use kmipkit_agility::{Change, Guard, Mode, Source, Store};
+use kmipkit_agility::{CentralServer, Change, Guard, Mode, Source, Store};
 
 use crate::common;
 
@@ -66,4 +67,15 @@ pub fn listen(port: u16) -> Result<(Store, Guard, Receiver<Change>), Box<dyn std
         let _ = told.send(change.clone());
     });
     Ok((store, guard, changes))
+}
+
+/// Waits until the program listens to the server.
+pub fn wait_listening(server: &CentralServer) -> Result<(), Box<dyn std::error::Error>> {
+    for _ in 0..100 {
+        if server.clients().iter().any(|client| client.listening) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the program does not listen".into())
 }

@@ -8,13 +8,16 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use kmipkit::Version;
+use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::message::MessageExtension;
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{NotifyRequest, PutRequest, QueryRequest, QueryResponse};
 use kmipkit::s2c::{self, Handler, Refusal};
-use kmipkit::spec::ResultReason;
+use kmipkit::spec::{Operation, ResultReason};
 
 use crate::LOG_TARGET;
+use crate::check;
 use crate::store::{Connect, Pushed, Shared, kept_fingerprint, value_fingerprint};
 use crate::yaml::MAX_BYTES;
 
@@ -187,5 +190,68 @@ impl Handler for Channel {
     ) -> Result<QueryResponse, Refusal> {
         self.store()?;
         Ok(s2c::default_query(&query, version))
+    }
+
+    /// A *Query* with the extension of a check is a question about a policy
+    /// (decision 0038): checked, never applied.
+    fn on_message_extensions(
+        &mut self,
+        operation: Enumerated<Operation>,
+        extensions: &[MessageExtension],
+        _: Version,
+    ) -> Result<Vec<MessageExtension>, Refusal> {
+        let (questions, others): (Vec<_>, Vec<_>) =
+            extensions.iter().cloned().partition(|extension| {
+                extension.vendor_identification == check::VENDOR
+                    && operation.known() == Some(Operation::Query)
+            });
+        s2c::default_message_extensions(&others)?;
+        let Some(question) = questions.first() else {
+            return Ok(Vec::new());
+        };
+        let shared = self.store()?;
+        let answer = check::carried(question, check::MAX_QUESTION)
+            .and_then(|question| check::answer(&shared, &question))
+            .map(|answer| check::extension(&answer))
+            .and_then(|answer| {
+                // What the server would not read is not sent.
+                check::carried(&answer, check::MAX_ANSWER)?;
+                Ok(answer)
+            })
+            .map_err(|why| {
+                let why = format!("the policy cannot be checked: {why}");
+                Refusal::new(ResultReason::InvalidField, why)
+            })?;
+        Ok(vec![answer])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_that_is_not_a_question_is_not_understood() {
+        let mut channel = Channel {
+            shared: Weak::new(),
+            served: false,
+            closed: false,
+        };
+        let mut ask = |operation: Operation, vendor: &str, critical| {
+            let mut extension = check::extension(&serde_json::json!({}));
+            extension.vendor_identification = vendor.into();
+            extension.criticality_indicator = critical;
+            channel.on_message_extensions(operation.into(), &[extension], Version::V2_1)
+        };
+        assert!(ask(Operation::Query, "other", false).unwrap().is_empty());
+        assert!(
+            ask(Operation::Put, check::VENDOR, false)
+                .unwrap()
+                .is_empty()
+        );
+        for (operation, vendor) in [(Operation::Query, "other"), (Operation::Put, check::VENDOR)] {
+            let refusal = ask(operation, vendor, true).unwrap_err();
+            assert_eq!(refusal.reason, ResultReason::UnknownMessageExtension);
+        }
     }
 }

@@ -4,7 +4,9 @@
 //! new version (*Put*) to the stores that hand it their turn (*Set
 //! Endpoint Role*), keeping what each answered.
 
-use std::collections::{BTreeMap, HashMap};
+mod checks;
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -12,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::{Attribute, Digest, Name};
@@ -42,6 +44,9 @@ use crate::policy::Policy;
 use crate::signature::TrustedKey;
 use crate::store::hex;
 use crate::yaml::MAX_BYTES;
+
+use checks::{Asked, Question};
+pub use checks::{CheckAnswer, check_with_server};
 
 /// The *Opaque Data Type* of the policies the server gives: a value of the
 /// extension range, which is all the specification leaves for it.
@@ -197,6 +202,8 @@ enum Order {
     Push(String),
     /// The policy is no longer given to it: tell it (*Notify*).
     Withdraw(String),
+    /// Ask whether its KMSs can make the keys of a policy.
+    Check(Question),
 }
 
 struct Entry {
@@ -854,7 +861,9 @@ impl CentralBuilder {
             .clients
             .unwrap_or_else(|| self.folder.join(CLIENTS_FILE));
         let state_path = self.state.unwrap_or_else(|| self.folder.join(STATE_FOLDER));
-        let journal = std::fs::create_dir_all(state_path.join(admin::HISTORY))
+        let journal = [admin::HISTORY, checks::FOLDER]
+            .iter()
+            .try_for_each(|folder| std::fs::create_dir_all(state_path.join(folder)))
             .map_err(|error| error.to_string())
             .and_then(|()| {
                 std::fs::OpenOptions::new()
@@ -949,12 +958,14 @@ impl CentralBuilder {
                     let mut last = String::new();
                     // None: not written yet (a clock that started less than
                     // a second ago has no instant a second back).
-                    let mut written: Option<std::time::Instant> = None;
+                    let mut written: Option<Instant> = None;
+                    let mut questions = HashSet::new();
                     while !state.stopped.load(Ordering::SeqCst) {
                         if written.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                             state.write_status(&mut last);
-                            written = Some(std::time::Instant::now());
+                            written = Some(Instant::now());
                         }
+                        checks::take(&state, &mut questions);
                         std::thread::sleep(Duration::from_millis(100));
                     }
                     state.write_status(&mut last);
@@ -1303,23 +1314,21 @@ fn serve(state: &Arc<State>, number: u64, cn: Option<&str>, mut connection: Conn
         }
     }
     log::info!(target: LOG_TARGET, "connection {number}: the client listens; policies are pushed to it");
-    push(
-        state,
-        number,
-        cn,
-        Client::over(Reversed(connection), version),
-        &received,
-    );
+    let connection = Reversed(Arc::new(Mutex::new(connection)));
+    push(state, number, cn, connection, version, &received);
 }
 
 /// The connection of a client that handed its turn over: the server sends
-/// the requests now.
-struct Reversed(Connection);
+/// the requests now. Shared with the library's client, which sends no
+/// *Message Extension*: a check is sent without it.
+#[derive(Clone)]
+struct Reversed(Arc<Mutex<Connection>>);
 
 impl Transport for Reversed {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
-        self.0.reply(request)?;
-        self.0.receive()?.ok_or_else(|| {
+        let mut connection = lock(&self.0);
+        connection.reply(request)?;
+        connection.receive()?.ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
                 "the client closed the connection",
@@ -1329,16 +1338,19 @@ impl Transport for Reversed {
     }
 }
 
-/// Sends every version in force, then each new one, and asks whether the
-/// client is there when there is nothing to send, until the connection is
-/// lost or the server stops.
+/// Sends every version in force, then each new one, asks what it is told to
+/// ask, again until it is answered, and whether the client is there when
+/// there is nothing to send, until the connection is lost or the server
+/// stops.
 fn push(
     state: &State,
     number: u64,
     cn: Option<&str>,
-    mut client: Client,
+    mut connection: Reversed,
+    version: Version,
     orders: &Receiver<Order>,
 ) {
+    let mut client = Client::over(connection.clone(), version);
     let mut sent = Sent::default();
     let mut names = state.assigned(cn).unwrap_or_default();
     names.sort();
@@ -1347,8 +1359,15 @@ fn push(
             return;
         }
     }
+    // One check at a time, as the store makes them.
+    let mut checks: VecDeque<Asked> = VecDeque::new();
     loop {
-        match orders.recv_timeout(state.ping) {
+        checks.retain(Asked::in_time);
+        let wait = checks
+            .front()
+            .map_or(state.ping, |asked| asked.wait().min(state.ping));
+        // Orders first: a check never keeps a policy waiting.
+        match orders.recv_timeout(wait) {
             Ok(Order::Push(name)) => {
                 if !send(state, number, cn, &mut client, &mut sent, &name) {
                     return;
@@ -1357,6 +1376,19 @@ fn push(
             Ok(Order::Withdraw(name)) => {
                 if !withdraw(state, number, &mut client, &mut sent, &name) {
                     return;
+                }
+            }
+            Ok(Order::Check(question)) => checks.push_back(Asked::new(question)),
+            Err(RecvTimeoutError::Timeout)
+                if checks.front().is_some_and(|asked| asked.wait().is_zero()) =>
+            {
+                match checks[0].ask(number, &mut connection, version) {
+                    Ok(true) => drop(checks.pop_front()),
+                    Ok(false) => {}
+                    Err(error) => {
+                        log::info!(target: LOG_TARGET, "connection {number}: the client did not answer a check: {error}; closed");
+                        return;
+                    }
                 }
             }
             Err(RecvTimeoutError::Timeout) => {

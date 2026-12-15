@@ -22,6 +22,7 @@ policies from a folder, or from its KMS, without it
 | The server sends every version in force of what it gives the program, then each new one, and each policy given to it later | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
 | A policy no longer given to the program | *Notify*, with the version last sent and a new *Last Change Date*: the program reads its set again, and stops applying it |
 | The store answers | success: in force (or already was); a failure with its reason and message: refused, and why |
+| Whoever administers the server asks what the KMSs can do of a policy | *Query* with a *Message Extension* ([below](#asking-what-the-kmss-can-do)); asked again until it is answered, and the policies go first |
 | When it has nothing to send, the server asks whether the store is there | *Query*, every 10 seconds |
 | After a lost connection, the store reads its set again, then listens | as above: what changed meanwhile is not missed |
 
@@ -92,6 +93,7 @@ kmipkit-agility-server validate --folder /etc/kmipkit/policies --trusted signing
 kmipkit-agility-server deprecate payments --folder /etc/kmipkit/policies --sign-with signing.pem
 kmipkit-agility-server restore payments --folder /etc/kmipkit/policies --sign-with signing.pem
 kmipkit-agility-server status --state /var/lib/kmipkit
+kmipkit-agility-server check next.yaml --cn 'pay-*' --state /var/lib/kmipkit
 ```
 
 | Command | What it does | Exit code |
@@ -100,6 +102,7 @@ kmipkit-agility-server status --state /var/lib/kmipkit
 | `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one (refused at the largest serial there is), `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
 | `restore <policy> --folder <f> [--sign-with <key>]` | The same, taking `deprecated` away | 0, or 2 with why |
 | `status (--state <s> \| --folder <f>)` | Shows what the running server knows (its `status.json`): each policy, each program and where it stands with each policy it is given, and what is wrong | 1 if a version or a program was refused, or something is wrong: ready for an alarm |
+| `check <file.yaml> --cn <pattern> (--state <s> \| --folder <f>) [--wait <seconds>]` | Has the running server ask the programs whose Common Name matches the pattern (`*` for any text) whether their KMSs can make the keys of the policy ([below](#asking-what-the-kmss-can-do)). `--wait` is how long to wait for them: 30 seconds by default, an hour at most | 0 if every program asked answered and no answer is *no*; 1 if not, if no program matches, or if no server runs; 2 if the policy is not valid |
 
 `status` shows:
 
@@ -124,6 +127,44 @@ longer applies the policy), `refused` (and why), `kept` (no longer given
 to it, and kept, and why: with signatures, only a signed deprecation
 takes a policy away; or its line is gone and it can no longer read its
 policies), or `pending` (no answer for the version published yet).
+
+### Asking what the KMSs can do
+
+`check` asks before a policy is published. The file need not be in the
+folder, nor signed. No program applies it, and nothing is made on a KMS
+([what the answers mean](../agility.md#can-the-kms-do-it)).
+
+```text
+pay-01  connection 2
+  main: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+pay-02  connection 5  registers no KMS to check
+pay-07  not connected
+```
+
+A program is shown even if it has nothing to say:
+
+| It shows | Why | Fails the command |
+|---|---|---|
+| its KMSs, each apart | The program registered them (`store.check_with(name, connect)`) and checked them | if a recipe is *no* |
+| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query* | no |
+| `registers no KMS to check` | The program registered none | no |
+| `does not know how to check` | An older version of the library, or another program | yes |
+| `cannot read the policy: ...` | The program's version of the library does not accept it | yes |
+| `could not answer: ...` | It refused the question, or its answer cannot be read | yes |
+| `no answer` | It did not answer within `--wait`. A KMS that does not respond takes as long as its client waits (30 seconds by default): give it more | yes |
+| `not connected` | The server knows the program, from a connection it had since it started or from a name without `*` in `clients.yaml`, and it does not listen now | yes |
+
+How it travels:
+
+| Step | How |
+|---|---|
+| The command asks the server | A file in `checks/`, in the state folder: the server takes no orders over the network. The answers come back in another, and both are removed |
+| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit-agility`: one Text String (*Attribute Value*) of JSON, `{"check": <number>, "policy": <text>}` |
+| The program checks | On a thread of its own, one check at a time, each KMS with a *Query* |
+| It answers | In a *Message Extension* too: `{"state": "pending"}` until it ends, and the server asks again, 100 milliseconds later and up to a second; then `checked`, with a report for each KMS, `no connections`, or `invalid` and why |
 
 In a Rust program, the same server is `CentralServer`
 ([in Rust](../rust/agility.md#a-central-server)), which also gives what it
@@ -192,6 +233,7 @@ policies/
     history/payments/0008-91ab33f0c2d4e5f6.yaml
     journal.jsonl
     status.json
+    checks/
 ```
 
 - **`history/`**: each version published, byte for byte, signature
@@ -204,6 +246,9 @@ policies/
   serial of each policy.
 - **`status.json`**: what the server knows now (below), rewritten whole
   within a second of each change.
+- **`checks/`**: the questions of the command `check` and their answers,
+  for as long as they last. A file there that is no question is removed
+  with a line in the log, and one left for two hours is removed too.
 
 A version is **in force** if it is the last of its policy and not
 deprecated, **deprecated** if it is the last and says so, and
@@ -258,6 +303,12 @@ opened by the program, so that firewalls and NAT are no obstacle.
   an authority of its own for the programs of the policy server, not the
   one of the KMS. A program can answer as it likes, and its answers are
   kept under its certificate's subject.
+- **A check tells the server what KMSs a program uses**: the name it gave
+  each, the product and the version. Only those it registered with
+  `check_with`, and a program that registers none tells nothing. Whoever
+  can write in the state folder can ask. A program's answer is not
+  trusted: at most 1 MiB of it is read, and it is shown with its control
+  characters escaped.
 - **A connection that says nothing is closed**: within 5 seconds if its
   TLS handshake has not ended (`--handshake-timeout`, all told, however
   its bytes are spread), within 10 if it has and sends no request

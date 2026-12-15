@@ -15,6 +15,7 @@ use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::spec::{ObjectType, Tag};
 use kmipkit::{Client, Error};
 
+use crate::check::Checks;
 use crate::policy::{Policy, PolicyError, combine};
 use crate::signature::TrustedKey;
 use crate::yaml::MAX_BYTES;
@@ -574,9 +575,11 @@ pub(crate) struct Shared {
     /// `set` held, so that a guard is never kept waiting by a slow server.
     reading: Mutex<()>,
     listener: Mutex<Option<Listener>>,
+    /// The connections that may be checked, and the last check.
+    pub(crate) checks: Mutex<Checks>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // A listener that panicked leaves nothing half done here.
     mutex
         .lock()
@@ -1258,6 +1261,7 @@ impl StoreBuilder {
             set: Mutex::new(Set::default()),
             reading: Mutex::new(()),
             listener: Mutex::new(None),
+            checks: Mutex::default(),
         });
         let (stop, thread) = match self.every {
             None => (None, None),
@@ -1427,6 +1431,22 @@ impl Store {
     /// `error`, and the store goes on.
     pub fn on_change(&self, listener: impl Fn(&Change) + Send + Sync + 'static) {
         *lock(&self.shared.listener) = Some(Arc::new(listener));
+    }
+
+    /// Lets a central server ask whether the KMS of `connect` can make the
+    /// keys of a policy ([`CentralServer::check`](crate::CentralServer::check)):
+    /// `connect` is called for each check, on a thread of its own, and only a
+    /// *Query* is sent on the connection ([`Policy::check`]). The server is
+    /// told `name`, what the KMS says it is and what it can do; a program
+    /// that registers none is reported as having none. The same name again
+    /// replaces it. Only a [`Source::central`] is ever asked. The policy asked about
+    /// is not applied, and a check changes nothing.
+    pub fn check_with(
+        &self,
+        name: impl Into<String>,
+        connect: impl Fn() -> Result<Client, Error> + Send + Sync + 'static,
+    ) {
+        lock(&self.shared.checks).register(name.into(), Arc::new(connect));
     }
 }
 
