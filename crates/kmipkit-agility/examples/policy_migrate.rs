@@ -177,7 +177,7 @@ fn signatures(guard: &Guard, client: &mut Client, mine: &mut Vec<Identifier>) ->
     let refused = guard.verify_dual(client, contract, &signed, both);
     println!(
         "with one altered, refused: {}",
-        matches!(refused, Err(KeyError::NotVerified(_)))
+        matches!(refused, Err(KeyError::NotVerified { .. }))
     );
     let one = both.one_is_enough(true);
     let checks = guard.verify_dual(client, contract, &signed, one)?;

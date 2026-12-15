@@ -5,6 +5,8 @@
 //! a key; and once there is a new key, no later failure hides its
 //! identifier.
 
+use std::fmt;
+
 use kmipkit::client::Verdict;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, Link, Name};
@@ -18,7 +20,7 @@ use kmipkit::{Client, Error, Version};
 
 use crate::rotation::{
     AnyClient, Failed, Wanted, as_recipe, ends, find, is_pair, kind_of, left, marked, names_in,
-    now, public_key, search, state, to_compare, today, unread,
+    now, private_key, public_key, search, state, to_compare, today, unread,
 };
 use crate::{
     Created, Guard, KeyError, KeyRequest, PUBLIC_SUFFIX, Recipe, Rotated, RotationProblem,
@@ -93,6 +95,76 @@ struct Ready {
 /// Why something stops, for [`Rotated::problems`].
 type Stopped = (RotationProblemKind, String);
 
+/// The keys of a migration that did not end, and that
+/// [`Guard::migrate`] does not go on with: of a pair, the private keys.
+/// Its text, the one of [`KeyError::Unfinished`], says what can be done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Unfinished {
+    /// The *Active* key with the name; `None` if none has it.
+    pub named: Option<Identifier>,
+    /// The keys the new ones replace, as their links say, and the one in use,
+    /// if there is one: **the data is under them, and they are not to be
+    /// destroyed**. Empty if they are not known.
+    pub replaced: Vec<Identifier>,
+    /// The new keys: those that wait for the name ([`MIGRATING_SUFFIX`]), and
+    /// those the key in use says replace it.
+    pub waiting: Vec<Identifier>,
+    /// What was found, and what to do, in words.
+    pub message: String,
+}
+
+impl Unfinished {
+    fn new(
+        why: &str,
+        name: &str,
+        named: Option<Identifier>,
+        replaced: Vec<Identifier>,
+        waiting: Vec<Identifier>,
+    ) -> Unfinished {
+        let list = |ids: &[Identifier]| match ids {
+            [] => "none known".to_string(),
+            ids => ids
+                .iter()
+                .map(Identifier::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let data = match &replaced[..] {
+            [] => "Which key has the data is not known: destroy none until it is.".to_string(),
+            ids => format!("The data is under {}: never destroy it.", list(ids)),
+        };
+        let back = match (&named, &replaced[..]) {
+            (None, [old]) => format!(", give the name back to {old}"),
+            _ => String::new(),
+        };
+        let message = format!(
+            "{why}. The key named {name:?}: {}. The old key: {}. The new key: {}. Another program is migrating it, or one stopped. {data} If no program is at it, and nothing was encrypted or signed with the new key, take the new key and the links to it away{back}, and migrate again",
+            list(named.as_slice()),
+            list(&replaced),
+            list(&waiting),
+        );
+        Unfinished {
+            named,
+            replaced,
+            waiting,
+            message,
+        }
+    }
+}
+
+impl fmt::Display for Unfinished {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+fn add_once(ids: &mut Vec<Identifier>, id: Identifier) {
+    if !ids.iter().any(|known| known.to_string() == id.to_string()) {
+        ids.push(id);
+    }
+}
+
 /// A key whose migration is to be done, and the new one if an earlier call
 /// made it.
 type ToMigrate = (Created, Option<Created>);
@@ -135,7 +207,7 @@ impl Half {
         let version = client.version();
         let mut written = false;
         loop {
-            let unreadable = |id: &Identifier, why: &dyn std::fmt::Display| {
+            let unreadable = |id: &Identifier, why: &dyn fmt::Display| {
                 (Unread, format!("the key {id} could not be read: {why}"))
             };
             let new = client.attributes(&self.new, to_compare()).await;
@@ -234,63 +306,159 @@ impl Half {
         }
     }
 
-    /// Takes the name from the old key and gives it to the new one. Whether
-    /// it has it is looked at afterwards.
+    /// The name the old key is left with where its own cannot be deleted.
+    /// Names are unique on a server, so it has the identifier.
+    fn aside(&self) -> String {
+        format!("{}-replaced-{}", self.name, self.old)
+    }
+
+    /// The names of the old key, once it was asked to lose this one, and its
+    /// answer if it was a refusal; `None` if it still has it.
+    async fn taken_from(
+        &self,
+        client: &mut AnyClient<'_>,
+        refused: Option<&Failed>,
+    ) -> Result<Option<Vec<String>>, String> {
+        let (old, new, name) = (&self.old, &self.new, &self.name);
+        let unknown = |why: &dyn fmt::Display| {
+            format!(
+                "whether the name {name:?} was taken from {old} for {new} is not known ({why}): migrate again"
+            )
+        };
+        if let Some(why) = refused.filter(|why| why.lost()) {
+            return Err(unknown(why));
+        }
+        let names = names_of(client, old).await.map_err(|why| unknown(&why))?;
+        match refused {
+            _ if names.contains(name) => Ok(None),
+            None => Ok(Some(names)),
+            Some(why) => Err(format!(
+                "another program took the name {name:?} from {old} before it could be given to {new} ({why}): migrate again"
+            )),
+        }
+    }
+
+    /// Takes the name from the old key: its names afterwards. Only the one
+    /// who takes it goes on: each request names the value it expects, and the
+    /// server refuses it to whoever asks second.
+    async fn take(&self, client: &mut AnyClient<'_>) -> Result<Vec<String>, String> {
+        let (old, new, name) = (&self.old, &self.new, &self.name);
+        let request = DeleteAttributeRequest {
+            unique_identifier: Some(old.clone()),
+            current_attribute: Some(name_of(name)),
+            attribute_reference: None,
+        };
+        let refused = client.send(&request).await.err();
+        if let Some(names) = self.taken_from(client, refused.as_ref()).await? {
+            return Ok(names);
+        }
+        // INTEROP
+        // Date:     2026-12-15
+        // Server:   Utimaco ESKM 8.54.9
+        // Change:   if Delete Attribute leaves the name, Modify Attribute
+        //           changes it to another.
+        // Reason:   it answers Item Not Found to a Delete Attribute with the
+        //           Current Attribute of a Name the object has: no migration
+        //           could end.
+        // Standard: KMIP 2.1, Delete Attribute: the Current Attribute
+        //           "Specifies the attribute associated with the object to be
+        //           deleted". Both requests are standard.
+        // Tested:   `a_server_that_does_not_delete_a_name_changes_it`, on the
+        //           fake server: the migration was not run on this one.
+        let modified = rename(client, old, name, &self.aside()).await.err();
+        match self.taken_from(client, modified.as_ref()).await? {
+            Some(names) => Ok(names),
+            None => {
+                let said = |why: Option<Failed>| {
+                    why.map_or("answered well".to_string(), |why| why.to_string())
+                };
+                Err(format!(
+                    "the name {name:?} could not be taken from {old} for {new}, and {old} still has it: Delete Attribute ({}), Modify Attribute ({})",
+                    said(refused),
+                    said(modified)
+                ))
+            }
+        }
+    }
+
+    /// Takes the name from the old key and gives it to the new one. An error
+    /// says which key has it.
     async fn move_name(&self, client: &mut AnyClient<'_>, ready: &Ready) -> Result<(), String> {
         let (old, new, name) = (&self.old, &self.new, &self.name);
-        if ready.old_has {
-            // Only the one who takes the name goes on: the server refuses it
-            // to whoever asks second.
-            let request = DeleteAttributeRequest {
-                unique_identifier: Some(old.clone()),
-                current_attribute: Some(name_of(name)),
-                attribute_reference: None,
-            };
-            client.send(&request).await.map_err(|why| {
-                format!("the name {name:?} could not be taken from {old} for {new}: {why}")
-            })?;
+        let old_names = if ready.old_has {
+            self.take(client).await?
         } else if ready.names.contains(name) {
             return Ok(());
         } else if taken(client, name).await.map_err(|why| why.to_string())? {
             return Err(format!(
                 "neither {old} nor {new} is named {name:?}, and another key is"
             ));
-        }
-        let id = Some(new.clone());
+        } else {
+            ready.others.clone()
+        };
         let given = if ready.names.contains(&self.waiting) {
-            let request = ModifyAttributeRequest {
-                unique_identifier: id,
-                current_attribute: Some(name_of(&self.waiting)),
-                new_attribute: name_of(name),
-            };
-            client.send(&request).await.map(drop)
+            rename(client, new, &self.waiting, name).await
         } else {
             add_name(client, new, name).await
         };
-        let Err(why) = given else {
-            return Ok(());
-        };
-        // Its answer may be what was lost, or another program that goes on
-        // with the same migration was first.
-        let read = client.attributes(new, [Tag::Name.into()]).await;
-        let Ok(read) = read else {
-            return Err(format!(
-                "the name {name:?} was taken from {old}, and whether {new} has it is not known ({why}): migrate again"
-            ));
-        };
-        if names_in(&read.attributes).contains(name) {
+        // Looked at whatever it answered: it may do nothing and say it went
+        // well, its answer may be what was lost, or another program that
+        // goes on with the same migration was first.
+        let said = given
+            .err()
+            .map_or("it answered well".to_string(), |why| why.to_string());
+        let names = names_of(client, new).await.map_err(|why| {
+            format!(
+                "the name {name:?} was taken from {old}, and whether {new} has it is not known ({said}; {why}): migrate again"
+            )
+        })?;
+        if names.contains(name) {
             return Ok(());
         }
         // A name nobody has stops every program that asks by it.
-        Err(match add_name(client, old, name).await {
-            Ok(()) => format!(
-                "the name {name:?} could not be given to {new} ({why}), and was given back to {old}"
-            ),
-            Err(back) => format!(
-                "no key is named {name:?}: it was taken from {old}, could not be given to {new} ({why}), nor back ({back}): migrate again"
-            ),
-        })
+        let aside = self.aside();
+        let back = if old_names.contains(&aside) {
+            rename(client, old, &aside, name).await
+        } else {
+            add_name(client, old, name).await
+        };
+        let back = match (back, names_of(client, old).await) {
+            (_, Ok(names)) if names.contains(name) => {
+                return Err(format!(
+                    "the name {name:?} could not be given to {new} ({said}), and was given back to {old}"
+                ));
+            }
+            (Err(why), _) | (Ok(()), Err(why)) => why.to_string(),
+            (Ok(()), Ok(_)) => "it answered well".to_string(),
+        };
+        Err(format!(
+            "no key is known to be named {name:?}: it was taken from {old}, could not be given to {new} ({said}), nor back ({back}): migrate again"
+        ))
     }
+}
+
+async fn rename(
+    client: &mut AnyClient<'_>,
+    id: &Identifier,
+    from: &str,
+    to: &str,
+) -> Result<(), Failed> {
+    let request = ModifyAttributeRequest {
+        unique_identifier: Some(id.clone()),
+        current_attribute: Some(name_of(from)),
+        new_attribute: name_of(to),
+    };
+    client.send(&request).await.map(drop)
+}
+
+/// The names of `id`; an error also if one cannot be read.
+async fn names_of(client: &mut AnyClient<'_>, id: &Identifier) -> Result<Vec<String>, Failed> {
+    let read = client.attributes(id, [Tag::Name.into()]).await?;
+    if unread(&read, &[Tag::Name]).is_some() {
+        let why = format!("the names of {id} cannot be read");
+        return Err(Error::UnexpectedResponse(why).into());
+    }
+    Ok(names_in(&read.attributes))
 }
 
 fn not_active(who: &str, state: Option<State>) -> Stopped {
@@ -364,7 +532,7 @@ fn waiting(mut request: KeyRequest, name: &str) -> KeyRequest {
 impl Guard {
     /// Replaces the key in use named `name` with a new one, made by the
     /// recipe `recipe` as it is now, if it is not what that recipe says:
-    /// another algorithm, length or usage mask. `None` if it is: there is
+    /// another algorithm, length or usage mask, of either key of a pair. `None` if it is: there is
     /// nothing to do, and [`rotate`](Guard::rotate) is what gives it new
     /// material. A key pair is named by its private key, and both its keys
     /// are replaced.
@@ -382,7 +550,8 @@ impl Guard {
     /// Fails before anything changes as [`rotate`](Guard::rotate) does; if
     /// the key is of another type than the recipe makes, or of another
     /// recipe in force; and with [`KeyError::Unfinished`] if there are keys
-    /// of an earlier migration that are not proved to belong together. Once
+    /// of an earlier migration that are not proved to belong together, or
+    /// that the recipe, changed since, no longer makes. Once
     /// the new key is made it does not fail: what goes wrong is in
     /// [`Rotated::problems`]. **Look at them**: if one is
     /// [`NameNotMoved`](RotationProblemKind::NameNotMoved), the migration
@@ -402,8 +571,10 @@ impl Guard {
     }
 
     /// [`migrate`](Guard::migrate), with the asynchronous client. A future
-    /// dropped before it ends leaves the migration where it was: call it
-    /// again.
+    /// dropped before it ends leaves the migration where it was, and, if that
+    /// is between the two requests that move the name, **no key with the
+    /// name**: call it again, and do not put it under a timeout that nobody
+    /// looks at.
     #[cfg(feature = "tokio")]
     pub async fn migrate_async(
         &self,
@@ -490,11 +661,27 @@ impl Guard {
             as_recipe(read, recipe, kind, place, version, who)
         };
         let wanted = to_compare();
+        let mut as_it_is = false;
         let (old, none) = match find(client, name, &wanted).await {
             Ok((id, read)) => {
                 let who = format!("{id}, named {name:?},");
                 match compared(&read, &who) {
-                    Ok(()) => return Ok(None),
+                    Ok(()) if pair => {
+                        let public = whole(id.clone(), &read, pair)?.public_key;
+                        let public = public.expect("the one of a pair");
+                        let read = client.attributes(&public, wanted.clone()).await?;
+                        let who = format!("{public}, the public key of {who}");
+                        let kind = ObjectType::PublicKey;
+                        match as_recipe(&read, recipe, kind, place, version, &who) {
+                            Ok(()) => as_it_is = true,
+                            Err(KeyError::NotAsRecipe(_)) => {}
+                            Err(other) => return Err(other),
+                        }
+                        if as_it_is {
+                            self.whole_pair(client, name, &id, &public).await?;
+                        }
+                    }
+                    Ok(()) => as_it_is = true,
                     Err(KeyError::NotAsRecipe(why)) => {
                         // What a new recipe cannot make of the key.
                         let other_kind = read.attributes.iter().any(|attribute| {
@@ -522,13 +709,33 @@ impl Guard {
             made.extend(search(client, &waiting, state, &wanted).await?.0);
         }
         let unfinished = |why: String| {
-            let made: Vec<String> = made.iter().map(|(id, _)| id.to_string()).collect();
-            let old = old.as_ref().map(|(id, _)| id.to_string());
-            KeyError::Unfinished(format!(
-                "{why}. Named {name:?}: {}; named {waiting:?}: {made:?}. Another program is migrating the key, or one stopped: if none is, destroy the keys that nothing uses, delete the links to them, and migrate again",
-                old.as_deref().unwrap_or("none")
-            ))
+            let mut waiting: Vec<Identifier> = made.iter().map(|(id, _)| id.clone()).collect();
+            let mut replaced = Vec::new();
+            let replaces = made
+                .iter()
+                .flat_map(|(_, read)| links(read, LinkType::ReplacedObjectLink));
+            for id in replaces.map(Identifier::from) {
+                add_once(&mut replaced, id);
+            }
+            if let Some((id, read)) = &old {
+                add_once(&mut replaced, id.clone());
+                for id in links(read, LinkType::ReplacementObjectLink) {
+                    add_once(&mut waiting, Identifier::from(id));
+                }
+            }
+            let named = old.as_ref().map(|(id, _)| id.clone());
+            KeyError::Unfinished(Box::new(Unfinished::new(
+                &why, name, named, replaced, waiting,
+            )))
         };
+        if as_it_is {
+            return match &made[..] {
+                [] => Ok(None),
+                _ => Err(unfinished(format!(
+                    "the key named {name:?} is what the recipe says, and another waits for its name: the recipe went back before a migration ended. With the recipe the other key was made by, migrating again goes on with it"
+                ))),
+            };
+        }
         let (next, next_read) = match (&made[..], &old) {
             ([], None) => return Err(KeyError::NotFound(none.unwrap_or_default())),
             ([], Some((id, read))) => {
@@ -574,8 +781,15 @@ impl Guard {
                         "no Active key is named {name:?}, and {next} does not say which it replaces"
                     )));
                 };
-                let read = client.attributes(&replaced, wanted.clone()).await?;
-                (replaced, read)
+                match client.attributes(&replaced, wanted.clone()).await {
+                    Ok(read) => (replaced, read),
+                    Err(why) if why.lost() => return Err(why.into()),
+                    Err(why) => {
+                        return Err(unfinished(format!(
+                            "no Active key is named {name:?}, and {replaced}, which {next} replaces, cannot be read ({why})"
+                        )));
+                    }
+                }
             }
         };
         let proved = compared(next_read, &next.to_string())
@@ -592,6 +806,40 @@ impl Guard {
             whole(id, &read, pair)?,
             Some(whole(next.clone(), next_read, pair)?),
         )))
+    }
+
+    /// Fails if the name of the public key of `private`, the key in use named
+    /// `name`, is of the public key of another pair: a migration moved one of
+    /// the two names.
+    async fn whole_pair(
+        &self,
+        client: &mut AnyClient<'_>,
+        name: &str,
+        private: &Identifier,
+        public: &Identifier,
+    ) -> Result<(), KeyError> {
+        let of_public = format!("{name}{PUBLIC_SUFFIX}");
+        for state in [State::Active, State::PreActive] {
+            let found = search(client, &of_public, state, &to_compare()).await?.0;
+            let Some((other, read)) = found
+                .iter()
+                .find(|(id, _)| id.to_string() != public.to_string())
+            else {
+                continue;
+            };
+            let why = format!(
+                "{private} is named {name:?}, and {other}, which is not its public key, {of_public:?}: the recipe went back before a migration ended. With the recipe the other pair was made by, migrating again goes on with it; if that pair is taken away instead, the name {of_public:?} goes back to {public}"
+            );
+            let waiting = private_key(&read.attributes).into_iter().collect();
+            return Err(KeyError::Unfinished(Box::new(Unfinished::new(
+                &why,
+                name,
+                Some(private.clone()),
+                vec![private.clone()],
+                waiting,
+            ))));
+        }
+        Ok(())
     }
 
     /// Puts `new` in the place of `old`: first everything that can be done
@@ -634,7 +882,9 @@ impl Guard {
             problems: Vec::new(),
         };
         let mut ready = Vec::new();
-        for half in &halves {
+        // The private key first: it is by its links that a migration that
+        // stopped is known to be one.
+        for half in halves.iter().rev() {
             match half.ready(self, client, recipe).await {
                 Ok(read) => {
                     rotated.says(half.kind, read.new_state, read.old_state);
@@ -653,7 +903,7 @@ impl Guard {
                 }
             }
         }
-        for (half, read) in halves.iter().zip(&ready) {
+        for (half, read) in halves.iter().zip(ready.iter().rev()) {
             if let Err(why) = half.move_name(client, read).await {
                 rotated.problem(RotationProblemKind::NameNotMoved, why);
                 return rotated;
@@ -665,12 +915,14 @@ impl Guard {
                 .await;
             let old = left(client, &half.old, false, Some(&half.name), problems).await;
             rotated.says(half.kind, new, old);
-            if !read.others.is_empty() {
+            let mut others = read.others.clone();
+            others.retain(|name| *name != half.aside());
+            if !others.is_empty() {
                 rotated.problem(
                     RotationProblemKind::OtherNames,
                     format!(
                         "the replaced key {} is also named {:?}: those names still lead to it",
-                        half.old, read.others
+                        half.old, others
                     ),
                 );
             }

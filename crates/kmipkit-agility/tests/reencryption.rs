@@ -4,7 +4,7 @@
 
 mod keys;
 
-use keys::{At, Lost, active, after, connected, over, sent};
+use keys::{Answers, At, Lost, active, after, connected, over, sent};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::protocol::operations::{DecryptRequest, EncryptRequest, EncryptResponse};
 use kmipkit::spec::{BlockCipherMode, Operation, Tag};
@@ -183,26 +183,139 @@ fn what_does_not_open_again_is_not_given() {
             .unwrap_err();
         assert!(matches!(error, KeyError::WrongData(_)), "{error:?}");
     }
-    // In the server, after the trial went well: the batch of the data.
+    // In the server: the last message, which opens what is to be given.
     let (_, shared, guard, data) = encrypted(Version::V2_1);
-    let spoil = move |shared: &keys::fake::Shared, _| {
+    let refuse = move |shared: &keys::fake::Shared, _| {
         let mut server = shared.0.lock().unwrap();
-        let both = |m: &kmipkit::protocol::message::RequestMessage| m.batch_items.len() == 2;
-        let batches = server.received.iter().filter(|m| both(m)).count();
-        let tried = server.received.last().is_some_and(|last| {
-            batches == 1 && last.batch_items[0].operation == Operation::Decrypt && !both(last)
-        });
-        if tried {
-            server.spoils = true;
+        let mut sizes = server.received.iter().map(|m| m.batch_items.len());
+        if sizes.any(|size| size == 4) && server.received.last().unwrap().batch_items.len() == 1 {
+            server.refuses = vec![Operation::Decrypt];
         }
     };
-    let mut client = over(&guard, At(shared.clone(), 0, spoil), Version::V2_1);
+    let mut client = over(&guard, At(shared, 0, refuse), Version::V2_1);
     let options = ReencryptOptions::default();
-    let error = guard
-        .reencrypt(&mut client, "dek", "k", &data, &options)
-        .unwrap_err();
-    assert!(shared.0.lock().unwrap().spoils, "{error:?}");
-    assert!(matches!(error, KeyError::WrongData(_)), "{error:?}");
+    let error = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+    assert!(matches!(error, Err(KeyError::WrongData(_))), "{error:?}");
+}
+
+/// The trial went well, and the message of the data goes to another server
+/// behind the same address, which does not.
+#[test]
+fn the_message_of_the_data_has_the_trial_again() {
+    let (_, shared, guard, data) = encrypted(Version::V2_1);
+    let another = |shared: &keys::fake::Shared, _| {
+        let mut server = shared.0.lock().unwrap();
+        server.encrypts_names = server.received.iter().any(|m| m.batch_items.len() == 2);
+    };
+    let mut client = over(&guard, At(shared, 0, another), Version::V2_1);
+    let options = ReencryptOptions::default();
+    let error = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+    assert!(
+        matches!(&error, Err(KeyError::PlaintextNeeded(_))),
+        "{error:?}"
+    );
+}
+
+/// A server that gives less than the data, and opens what it gives.
+#[test]
+fn data_that_is_not_all_of_it_is_not_given() {
+    for (mode, iv, length, fits) in [
+        (None, false, 100, true), // an IV and a block inside
+        (None, false, 101, false),
+        (None, true, 84, true), // a block of padding
+        (None, true, 85, false),
+        (Some(BlockCipherMode::Ctr), true, 68, true), // nothing
+        (Some(BlockCipherMode::Ctr), true, 69, false),
+    ] {
+        let (_, shared, guard, data) = encrypted(Version::V2_1);
+        shared.0.lock().unwrap().authenticates = false;
+        let mut data = Encrypted::new(data.unique_identifier, vec![7; length]);
+        data.iv_counter_nonce = iv.then(|| vec![0; 16]);
+        data.cryptographic_parameters = mode.map(|mode| CryptographicParameters {
+            block_cipher_mode: Some(mode.into()),
+            ..Default::default()
+        });
+        let shorter = |number, all, payload: &mut Vec<Ttlv>| {
+            for field in payload {
+                if let (4, 1, Value::ByteString(data)) = (all, number, &mut field.value) {
+                    data.truncate(68);
+                }
+            }
+        };
+        let mut client = over(&guard, Answers(shared, shorter), Version::V2_1);
+        let options = ReencryptOptions::default();
+        let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+        match fits {
+            true => assert_eq!(new.unwrap().unwrap().data.len(), 68),
+            false => assert!(
+                matches!(&new, Err(KeyError::WrongData(why)) if why.contains("68 bytes")),
+                "{length}: {new:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn an_iv_that_is_not_said_is_an_error() {
+    for (mode, tagged) in [
+        (Some(BlockCipherMode::Gcm), true),
+        (Some(BlockCipherMode::Ccm), true),
+        (Some(BlockCipherMode::Ctr), false),
+        (None, true),
+    ] {
+        for options in [ReencryptOptions::default(), through()] {
+            for empty in [false, true] {
+                let (_, shared, guard, data) = encrypted(Version::V2_1);
+                let data = match tagged {
+                    true => data,
+                    false => Encrypted::new(data.unique_identifier, data.data),
+                };
+                shared.0.lock().unwrap().authenticates = tagged;
+                let mut options = options.clone();
+                options.cryptographic_parameters = mode.map(|mode| CryptographicParameters {
+                    block_cipher_mode: Some(mode.into()),
+                    ..Default::default()
+                });
+                let silent = move |_, _, payload: &mut Vec<Ttlv>| match empty {
+                    false => payload.retain(|field| field.tag != Tag::IvCounterNonce),
+                    true => {
+                        for field in payload {
+                            if field.tag == Tag::IvCounterNonce {
+                                field.value = Value::ByteString(Vec::new());
+                            }
+                        }
+                    }
+                };
+                let mut client = over(&guard, Answers(shared, silent), Version::V2_1);
+                let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+                assert!(
+                    matches!(&new, Err(KeyError::WrongData(why)) if why.contains("Random IV")),
+                    "{new:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A server that gives a tag, and leaves the additional data out of it.
+#[test]
+fn additional_data_the_tag_does_not_have_is_an_error() {
+    for options in [ReencryptOptions::default(), through()] {
+        let (mut client, shared, guard, data) = encrypted(Version::V2_1);
+        shared.0.lock().unwrap().ignores_additional = true;
+        let request = EncryptRequest {
+            unique_identifier: Some(data.unique_identifier.clone()),
+            data: Some(PLAIN.into()),
+            ..Default::default()
+        };
+        let old = Encrypted::try_from(client.send(&request).unwrap()).unwrap();
+        let old = old.additional_data(*b"row 7");
+        let new = guard.reencrypt(&mut client, "dek", "k", &old, &options);
+        assert!(
+            matches!(&new, Err(KeyError::WrongData(why)) if why.contains("other additional data")),
+            "{new:?}"
+        );
+    }
 }
 
 #[test]

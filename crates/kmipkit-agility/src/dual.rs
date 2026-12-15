@@ -4,16 +4,19 @@
 
 use std::fmt;
 
-use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name};
 use kmipkit::protocol::operations::{GetAttributesResponse, SignRequest, SignatureVerifyRequest};
 use kmipkit::protocol::{Enumerated, Identifier};
-use kmipkit::spec::{CryptographicAlgorithm, ObjectType, State, Tag, ValidityIndicator};
+use kmipkit::spec::{
+    CryptographicAlgorithm, Enumeration, ObjectType, State, Tag, ValidityIndicator,
+};
 use kmipkit::{Client, Error};
 
 use crate::inventory::Against;
 use crate::policy::{Effect, Rule};
 use crate::rotation::{
-    AnyClient, as_recipe, find, is_pair, kind_of, now, public_key, state, to_compare,
+    AnyClient, as_recipe, find, is_pair, kind_of, names_in, now, private_key, public_key, state,
+    to_compare,
 };
 use crate::{Guard, KeyError, RulesToday};
 
@@ -56,7 +59,10 @@ pub struct KeySignature {
     /// The signature.
     pub signature: Vec<u8>,
     /// The *Cryptographic Parameters* it was made with; `None`: the key's
-    /// own.
+    /// own, or what the server does without any. **They are to be trusted as
+    /// little as the identifier** if they come with the data: somebody else
+    /// may choose a weak hash. [`Guard::verify_dual`] refuses those a rule of
+    /// the policies in force refuses, and knows of no other.
     pub cryptographic_parameters: Option<CryptographicParameters>,
 }
 
@@ -87,8 +93,15 @@ pub struct VerifyOptions {
     /// then forge the whole.
     pub one_is_enough: bool,
     /// Whether a signature counts although the policies in force would not
-    /// let its key be made today: for what was signed before they said so.
+    /// let its key be made today, or its parameters be used, or that is not
+    /// known, also because no policy is in force: for what was signed before
+    /// they said so.
     pub accept_denied: bool,
+    /// Whether a signature counts although the server does not say the
+    /// private key of its public key, or its state: for public keys that were
+    /// imported alone. Then nobody says that the private key is
+    /// *Compromised*: the program has to know it otherwise.
+    pub without_private_key: bool,
 }
 
 impl VerifyOptions {
@@ -103,6 +116,12 @@ impl VerifyOptions {
         self.accept_denied = accept;
         self
     }
+
+    /// Sets [`without_private_key`](VerifyOptions::without_private_key).
+    pub fn without_private_key(mut self, accept: bool) -> VerifyOptions {
+        self.without_private_key = accept;
+        self
+    }
 }
 
 /// What [`Guard::verify_dual`] found of one signature.
@@ -114,10 +133,10 @@ pub enum SignatureCheck {
     /// The server says it is not.
     Invalid,
     /// A rule of the policies refuses the algorithm, the length or the curve
-    /// of its key now, and why: the server was not asked.
+    /// of its key now, or its parameters, and why: the server was not asked.
     Denied(String),
-    /// Not known, and why: the server did not say, or says the key is
-    /// *Compromised*, so anybody may have signed.
+    /// Not known, and why: the server did not say, no policy is in force, or
+    /// either key of the pair is *Compromised*, so anybody may have signed.
     Unknown(String),
 }
 
@@ -259,8 +278,11 @@ impl Guard {
     /// different kinds. A signature whose key has an algorithm, a length or
     /// a curve the policies in force refuse does not count, unless
     /// [`accept_denied`](VerifyOptions::accept_denied) says so, whatever the
-    /// [mode](Guard::mode) of the guard; nor does that of a *Compromised*
-    /// key, ever.
+    /// [mode](Guard::mode) of the guard; nor, without a policy in force, does
+    /// any. That of a pair with a *Compromised* key never does: the private
+    /// key is found by the link of the public one, and if the server does not
+    /// say it the signature does not count either, unless
+    /// [`without_private_key`](VerifyOptions::without_private_key) says so.
     ///
     /// **Whose the keys are is the program's to know**: it says that these
     /// keys signed, so identifiers that came with the data from somebody
@@ -297,10 +319,13 @@ impl Guard {
     ) -> Result<[SignatureCheck; 2], KeyError> {
         let [one, other] = signatures;
         let twice = || {
-            KeyError::NotVerified(format!(
-                "{} and {} are keys of one kind, or the same key or signature twice: they are worth one",
-                one.public_key, other.public_key
-            ))
+            let (one, other) = (&one.public_key, &other.public_key);
+            KeyError::NotVerified {
+                message: format!(
+                    "{one} and {other} are keys of one kind, or the same key or signature twice: they are worth one"
+                ),
+                checks: None,
+            }
         };
         if one.public_key.to_string() == other.public_key.to_string()
             || one.signature == other.signature
@@ -309,7 +334,12 @@ impl Guard {
         }
         let against = Against::new(self, client.version());
         let mut wanted = against.wanted();
-        for tag in [Tag::CryptographicDomainParameters, Tag::CryptographicLength] {
+        for tag in [
+            Tag::CryptographicDomainParameters,
+            Tag::CryptographicParameters,
+            Tag::Link,
+            Tag::PrivateKeyLink,
+        ] {
             if !wanted.contains(&tag.into()) {
                 wanted.push(tag.into());
             }
@@ -334,7 +364,21 @@ impl Guard {
         let mut checks = Vec::new();
         for (signature, read) in signatures.iter().zip(read) {
             let before = match read {
-                Ok(read) => counts(&against, &read, options),
+                Ok(read) => {
+                    let private = match private_key(&read.attributes) {
+                        Some(id) => client.attributes(&id, wanted.clone()).await,
+                        None => {
+                            Err(Error::Refused("the server does not say which is".into()).into())
+                        }
+                    };
+                    match private {
+                        Err(why) if why.lost() => return Err(why.into()),
+                        private => {
+                            let private = private.map_err(|why| why.to_string());
+                            counts(&against, signature, &read, private, options)
+                        }
+                    }
+                }
                 Err(why) => Some(SignatureCheck::Unknown(why)),
             };
             checks.push(match before {
@@ -345,50 +389,117 @@ impl Guard {
         let valid = checks.iter().filter(|it| **it == SignatureCheck::Valid);
         let enough = if options.one_is_enough { 1 } else { 2 };
         if valid.count() < enough {
-            return Err(KeyError::NotVerified(format!(
+            let message = format!(
                 "the signature of {} is {}, and that of {} is {}",
                 one.public_key, checks[0], other.public_key, checks[1]
-            )));
+            );
+            return Err(KeyError::NotVerified {
+                message,
+                checks: checks.try_into().ok(),
+            });
         }
         Ok(checks.try_into().expect("one of each of two"))
     }
 }
 
-/// Why a signature of the key with the attributes `read` does not count,
-/// whatever it is, if it does not.
+/// Why `signature`, of the public key with the attributes `public`, does not
+/// count, whatever it is, if it does not.
 fn counts(
     against: &Against,
-    read: &GetAttributesResponse,
+    signature: &KeySignature,
+    public: &GetAttributesResponse,
+    private: Result<GetAttributesResponse, String>,
     options: VerifyOptions,
 ) -> Option<SignatureCheck> {
-    let unknown = |why: &str| Some(SignatureCheck::Unknown(why.to_string()));
-    if kind(read).is_none() {
-        return unknown("the server does not say the algorithm and the length of its key");
+    let unknown = |why: String| Some(SignatureCheck::Unknown(why));
+    if kind(public).is_none() {
+        return unknown("the server does not say the algorithm and the length of its key".into());
     }
-    match state(&read.attributes) {
-        None => return unknown("the server does not say the state of its key"),
-        Some(State::Compromised | State::DestroyedCompromised) => {
-            return unknown("its key is Compromised");
+    let compromised = |read: &GetAttributesResponse| {
+        state(&read.attributes)
+            .map(|state| matches!(state, State::Compromised | State::DestroyedCompromised))
+    };
+    match compromised(public) {
+        None => return unknown("the server does not say the state of its key".into()),
+        Some(true) => return unknown("its key is Compromised".into()),
+        Some(false) => {}
+    }
+    // *Revoke* changes the state of one key of a pair, and it is with the
+    // private one that somebody else signs.
+    let private = match private {
+        Ok(read) => match compromised(&read) {
+            Some(true) => return unknown("its private key is Compromised".into()),
+            Some(false) => Ok(read),
+            None => Err("the server does not say its state".to_string()),
+        },
+        Err(why) => Err(why),
+    };
+    let private = match private {
+        Ok(read) => read,
+        Err(why) if !options.without_private_key => {
+            return unknown(format!(
+                "whether its private key is Compromised is not known: {why}"
+            ));
         }
-        Some(_) => {}
-    }
+        // What both keys of a pair have alike; the rest of it is not known.
+        Err(_) => {
+            let mut alike = public.clone();
+            alike.attributes.retain(|attribute| {
+                matches!(
+                    attribute,
+                    Attribute::CryptographicAlgorithm(_)
+                        | Attribute::CryptographicLength(_)
+                        | Attribute::CryptographicDomainParameters(_)
+                )
+            });
+            alike
+        }
+    };
     if options.accept_denied {
         return None;
     }
+    if !against.any() {
+        return unknown("no policy is in force to say whether its key is allowed".into());
+    }
+    let own = public.attributes.iter().find_map(|item| match item {
+        Attribute::CryptographicParameters(parameters) => Some(parameters),
+        _ => None,
+    });
+    let parameters = signature.cryptographic_parameters.as_ref().or(own);
+    if let Some(why) = parameters.and_then(|parameters| against.refuses_to_use(parameters)) {
+        return Some(SignatureCheck::Denied(why));
+    }
     // A rule may be about either key of the pair.
-    for key in [ObjectType::PublicKey, ObjectType::PrivateKey] {
-        match against.rules(key, read, of_the_kind) {
-            RulesToday::Allowed => {}
+    for (key, read) in [
+        (ObjectType::PublicKey, public),
+        (ObjectType::PrivateKey, &private),
+    ] {
+        let refused = |read: &GetAttributesResponse| match against.rules(key, read, of_the_kind) {
+            RulesToday::Allowed => None,
             RulesToday::Refused {
                 policy,
                 rule,
                 message,
-            } => {
-                return Some(SignatureCheck::Denied(format!(
-                    "policy {policy:?}, rule {rule:?}: {message}"
-                )));
+            } => Some(SignatureCheck::Denied(format!(
+                "policy {policy:?}, rule {rule:?}: {message}"
+            ))),
+            RulesToday::Unknown(why) => Some(SignatureCheck::Unknown(why)),
+        };
+        if let Some(check) = refused(read) {
+            return Some(check);
+        }
+        // A migration or a rotation took its name, and a rule may be about
+        // the one it had.
+        if names_in(&read.attributes).is_empty() {
+            let mut named = read.clone();
+            let names = against.names().map(|name| Attribute::Name(Name::new(name)));
+            named.attributes.extend(names);
+            if let Some(check) = refused(&named) {
+                return unknown(format!(
+                    "the {} has no name now, and with one it would be {check}",
+                    key.name()
+                ));
             }
-            RulesToday::Unknown(why) => return Some(SignatureCheck::Unknown(why)),
         }
     }
     None

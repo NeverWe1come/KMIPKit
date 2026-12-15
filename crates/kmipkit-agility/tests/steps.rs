@@ -95,25 +95,29 @@ fn send(client: &mut Client, step: &Step) -> Result<Vec<u8>, Error> {
     Ok(ttlv::encode(&payload).unwrap())
 }
 
-/// Sends the two steps of a [`Next::SendTogether`].
+/// Sends the pairs of steps of a [`Next::SendTogether`].
 fn send_both(client: &mut Client, steps: &[Step]) -> Result<Vec<Vec<u8>>, Error> {
     let version = client.version();
-    let [first, second] = steps else {
-        panic!("{steps:?}")
-    };
-    assert!(first.ephemeral && !second.ephemeral);
-    let decrypt = operations::DecryptRequest::decode(&payload(first, version), version).unwrap();
-    let encrypt = operations::EncryptRequest::decode(&payload(second, version), version).unwrap();
     let mut batch = client.batch();
-    let first = batch.add(&decrypt).unwrap();
-    let second = batch.add(&encrypt).unwrap();
-    batch.ephemeral(&first).unwrap();
+    let mut added = Vec::new();
+    for both in steps.chunks(2) {
+        assert!(both[0].ephemeral && !both[1].ephemeral);
+        let decrypt = payload(&both[0], version);
+        let decrypt = operations::DecryptRequest::decode(&decrypt, version).unwrap();
+        let encrypt = payload(&both[1], version);
+        let encrypt = operations::EncryptRequest::decode(&encrypt, version).unwrap();
+        let first = batch.add(&decrypt).unwrap();
+        batch.ephemeral(&first).unwrap();
+        added.push((first, batch.add(&encrypt).unwrap()));
+    }
     let results = batch.send()?;
     let encoded = |fields| ttlv::encode(&Ttlv::structure(Tag::ResponsePayload, fields)).unwrap();
-    Ok(vec![
-        encoded(results.get(&first)?.encode(version).unwrap()),
-        encoded(results.get(&second)?.encode(version).unwrap()),
-    ])
+    let mut answers = Vec::new();
+    for (first, second) in &added {
+        answers.push(encoded(results.get(first)?.encode(version).unwrap()));
+        answers.push(encoded(results.get(second)?.encode(version).unwrap()));
+    }
+    Ok(answers)
 }
 
 /// The *Request Payload* of `step`, as another language puts it together.
@@ -400,7 +404,7 @@ recipes:
         let done = run(verify(b"another".to_vec().into(), signatures));
         assert!(matches!(
             done,
-            Err(StepsError::Key(KeyError::NotVerified(_)))
+            Err(StepsError::Key(KeyError::NotVerified { .. }))
         ));
     }
 }
@@ -431,6 +435,63 @@ fn a_batch_refused_is_told_as_the_plaintext_being_needed() {
     ));
 }
 
+/// As many answers as requests, or none is taken.
+#[test]
+fn a_wrong_number_of_answers_is_a_misuse() {
+    let (mut client, _, guard) = keys::connected(Version::V2_1);
+    let old = keys::active(&mut client, &guard, "dek", "k").unique_identifier;
+    let encrypted = client.encrypt(&old, vec![1]).send().unwrap();
+    guard.set_policy(keys::after());
+    guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+    let asked = Asked::Reencrypt {
+        recipe: "dek".into(),
+        name: "k".into(),
+        data: Encrypted::try_from(encrypted).unwrap(),
+        options: ReencryptOptions::default(),
+    };
+    let mut steps = guard.steps(asked, Version::V2_1);
+    let mut next = steps.next(None).unwrap();
+    let failed = SendAnswer::Failed {
+        message: "x",
+        connection_lost: true,
+    };
+    let mut batches = 0;
+    loop {
+        next = match &next {
+            Next::Send(step) => {
+                for wrong in [&[failed][..], &[failed, failed], &[]] {
+                    let error = steps.next(Some(SendAnswer::Together(wrong)));
+                    assert!(matches!(error, Err(StepsError::Misused(_))));
+                }
+                let answer = send(&mut client, step).unwrap();
+                steps.next(Some(SendAnswer::Payload(&answer))).unwrap()
+            }
+            Next::SendTogether(all) => {
+                batches += 1;
+                let answers = send_both(&mut client, all).unwrap();
+                let answers: Vec<_> = answers.iter().map(|a| SendAnswer::Payload(a)).collect();
+                let nested = vec![SendAnswer::Together(&answers); all.len()];
+                for wrong in [
+                    SendAnswer::Together(&answers[1..]),
+                    SendAnswer::Together(&[&answers[..], &[failed]].concat()),
+                    SendAnswer::Together(&nested),
+                    answers[0],
+                ] {
+                    let error = steps.next(Some(wrong));
+                    assert!(matches!(error, Err(StepsError::Misused(_))));
+                }
+                steps.next(Some(SendAnswer::Together(&answers))).unwrap()
+            }
+            Next::Done(done) => {
+                assert!(done.encrypted.is_some());
+                break;
+            }
+            other => panic!("{other:?}"),
+        };
+    }
+    assert_eq!(batches, 3);
+}
+
 /// What a request says to a log is not what it has inside.
 #[test]
 fn a_step_does_not_show_its_fields() {
@@ -449,6 +510,9 @@ fn a_step_does_not_show_its_fields() {
             let shown = format!("{step:?}");
             assert!(shown.contains("Data"), "{shown}");
             assert!(!shown.contains("104"), "{shown}");
+            let together = [SendAnswer::Payload(b"hush")];
+            let shown = format!("{:?}", SendAnswer::Together(&together));
+            assert_eq!(shown, "Together([Payload(4 bytes)])");
             return;
         }
         let answer = send(&mut client, step).unwrap();

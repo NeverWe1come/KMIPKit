@@ -43,11 +43,29 @@ fn named(name: &str) -> Attribute {
 }
 
 fn unfinished(error: KeyError, ids: &[&Identifier]) {
-    let KeyError::Unfinished(why) = &error else {
+    let KeyError::Unfinished(found) = &error else {
         panic!("{error:?}");
     };
     for id in ids {
-        assert!(why.contains(&id.to_string()), "{id}: {why}");
+        assert!(error.to_string().contains(&id.to_string()), "{id}: {error}");
+        let data = found.replaced.iter().chain(&found.waiting);
+        assert!(data.chain(&found.named).any(|known| known == *id));
+    }
+    for old in &found.replaced {
+        assert!(!found.waiting.contains(old), "{found:?}");
+        assert!(
+            found
+                .message
+                .contains(&format!("The data is under {old}: never"))
+        );
+    }
+}
+
+/// What `error` says of each key.
+fn parts(error: KeyError) -> (Option<Identifier>, Vec<Identifier>, Vec<Identifier>) {
+    match error {
+        KeyError::Unfinished(found) => (found.named, found.replaced, found.waiting),
+        other => panic!("{other:?}"),
     }
 }
 
@@ -347,7 +365,7 @@ fn a_new_key_that_is_not_right_does_not_get_the_name() {
         (|s| s.garbles = vec![Tag::Link], Unread),
         (|s| s.garbles = vec![Tag::Name], Unread),
         (
-            |s| s.refuses = vec![Operation::DeleteAttribute],
+            |s| s.refuses = vec![Operation::DeleteAttribute, Operation::ModifyAttribute],
             NameNotMoved,
         ),
     ];
@@ -429,7 +447,11 @@ fn a_name_that_cannot_be_given_goes_back() {
             assert_eq!(in_use.unwrap(), old);
         } else {
             assert!(matches!(in_use, Err(KeyError::NotFound(_))));
-            assert!(migrated.problems[0].message.contains("no key is named"));
+            assert!(
+                migrated.problems[0]
+                    .message
+                    .contains("no key is known to be named")
+            );
         }
         // Either way it goes on later.
         shared.0.lock().unwrap().refuses.clear();
@@ -439,23 +461,268 @@ fn a_name_that_cannot_be_given_goes_back() {
     }
 }
 
+/// A server that answers well and does nothing: the name is always of a key,
+/// and the problem says of which.
 #[test]
 fn a_name_the_server_says_it_moved_is_looked_at() {
-    for (ignored, expected) in [
-        (Operation::DeleteAttribute, "is still named"),
-        (Operation::ModifyAttribute, "is not named"),
-    ] {
-        let (mut client, shared, guard) = connected(Version::V2_1);
-        active(&mut client, &guard, "signing", "k");
-        guard.set_policy(after());
-        shared.0.lock().unwrap().ignores = vec![ignored];
-        let migrated = guard.migrate(&mut client, "signing", "k").unwrap().unwrap();
-        assert!(migrated.problems[0].message.contains(expected));
-        assert_eq!(kinds(&migrated), [NameNotMoved, NameNotMoved]);
-        // The private key, by which it is found again, is not moved.
-        let old = migrated.replaced.unique_identifier;
-        assert_eq!(guard.key(&mut client, "k").unwrap(), old);
+    for recipe in ["dek", "signing"] {
+        for (ignored, expected) in [
+            (
+                vec![Operation::DeleteAttribute, Operation::ModifyAttribute],
+                "still has it",
+            ),
+            (vec![Operation::ModifyAttribute], "given back to"),
+        ] {
+            let (mut client, shared, guard) = connected(Version::V2_1);
+            let old = active(&mut client, &guard, recipe, "k");
+            guard.set_policy(after());
+            shared.0.lock().unwrap().ignores = ignored;
+            let migrated = guard.migrate(&mut client, recipe, "k").unwrap().unwrap();
+            assert_eq!(kinds(&migrated), [NameNotMoved]);
+            let message = &migrated.problems[0].message;
+            assert!(message.contains(expected), "{message}");
+            assert_eq!(guard.key(&mut client, "k").unwrap(), old.unique_identifier);
+            if let Some(public) = &old.public_key {
+                assert_eq!(guard.key(&mut client, "k-public").unwrap(), *public);
+            }
+            shared.0.lock().unwrap().ignores.clear();
+            let second = guard.migrate(&mut client, recipe, "k").unwrap().unwrap();
+            assert_eq!(second.problems, []);
+            assert_eq!(second.created, migrated.created);
+        }
     }
+    // The private half alone: the second name to move.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let old = active(&mut client, &guard, "signing", "k").unique_identifier;
+    guard.set_policy(after());
+    let ignore = |shared: &keys::fake::Shared, _| {
+        let mut server = shared.0.lock().unwrap();
+        let moved = server.received.iter().flat_map(|m| &m.batch_items);
+        if moved
+            .filter(|item| item.operation == Operation::ModifyAttribute)
+            .count()
+            == 1
+        {
+            server.ignores = vec![Operation::ModifyAttribute];
+        }
+    };
+    let mut at = over(&guard, At(shared, 0, ignore), Version::V2_1);
+    let migrated = guard.migrate(&mut at, "signing", "k").unwrap().unwrap();
+    assert_eq!(kinds(&migrated), [NameNotMoved]);
+    assert_eq!(guard.key(&mut client, "k").unwrap(), old);
+}
+
+/// Utimaco ESKM 8.54.9 refuses *Delete Attribute* with a *Current Attribute*
+/// the object has.
+#[test]
+fn a_server_that_does_not_delete_a_name_changes_it() {
+    for version in Version::ALL {
+        for recipe in ["dek", "signing"] {
+            for refuses in [true, false] {
+                let (mut client, shared, guard) = connected(version);
+                let old = active(&mut client, &guard, recipe, "k");
+                guard.set_policy(after());
+                let mut server = shared.0.lock().unwrap();
+                server.unique_names = true;
+                match refuses {
+                    true => server.refuses = vec![Operation::DeleteAttribute],
+                    false => server.ignores = vec![Operation::DeleteAttribute],
+                }
+                drop(server);
+                let migrated = guard.migrate(&mut client, recipe, "k").unwrap().unwrap();
+                assert_eq!(migrated.problems, []);
+                let new = migrated.created.unique_identifier;
+                assert_eq!(guard.key(&mut client, "k").unwrap(), new);
+                let old = old.unique_identifier;
+                assert_eq!(names(&mut client, &old), [format!("k-replaced-{old}")]);
+                assert_eq!(guard.migrate(&mut client, recipe, "k").unwrap(), None);
+                // And again later, when the old name is another key's.
+                guard.set_policy(keys::before());
+                let again = guard.migrate(&mut client, recipe, "k").unwrap().unwrap();
+                assert_eq!(again.problems, []);
+            }
+        }
+    }
+    // The new key does not get it: the old one has its own back, not two.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let old = active(&mut client, &guard, "dek", "k").unique_identifier;
+    guard.set_policy(after());
+    let refuse = |shared: &keys::fake::Shared, _| {
+        let mut server = shared.0.lock().unwrap();
+        let items = server.received.iter().flat_map(|m| &m.batch_items);
+        let modified = items.filter(|item| item.operation == Operation::ModifyAttribute);
+        server.refuses = match modified.count() {
+            1 => vec![Operation::DeleteAttribute, Operation::AddAttribute],
+            _ => vec![Operation::DeleteAttribute],
+        };
+        // Only the one that gives it to the new key does nothing.
+        let next = server.received.last().map(|m| m.batch_items[0].operation);
+        let first = server
+            .received
+            .iter()
+            .filter(|m| m.batch_items[0].operation == Operation::ModifyAttribute)
+            .count();
+        server.ignores = match (first, next) {
+            (1, _) => vec![Operation::ModifyAttribute],
+            _ => vec![],
+        };
+    };
+    let mut at = over(&guard, At(shared, 0, refuse), Version::V2_1);
+    let migrated = guard.migrate(&mut at, "dek", "k").unwrap().unwrap();
+    assert!(
+        migrated.problems[0].message.contains("given back to"),
+        "{migrated:?}"
+    );
+    assert_eq!(names(&mut client, &old), ["k"]);
+}
+
+/// It stopped once the old key had the other name: that one is of this
+/// library, and no news.
+#[test]
+fn the_name_a_key_is_left_with_is_no_other_name() {
+    for at in 0.. {
+        let (mut client, shared, guard) = connected(Version::V2_1);
+        active(&mut client, &guard, "dek", "k");
+        guard.set_policy(after());
+        shared.0.lock().unwrap().refuses = vec![Operation::DeleteAttribute];
+        let lost = Lost {
+            shared: shared.clone(),
+            at,
+            done: true,
+        };
+        let _ = guard.migrate(&mut over(&guard, lost, Version::V2_1), "dek", "k");
+        if sent(&shared).last() == Some(&Operation::ModifyAttribute) {
+            assert!(guard.key(&mut client, "k").is_err());
+            let migrated = guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+            assert_eq!(migrated.problems, []);
+            return;
+        }
+    }
+}
+
+#[test]
+fn a_name_that_is_said_to_go_back_is_looked_at() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &guard, "dek", "k");
+    guard.set_policy(after());
+    let ignore = |shared: &keys::fake::Shared, _| {
+        let mut server = shared.0.lock().unwrap();
+        let last = server.received.last().map(|m| m.batch_items[0].operation);
+        if last == Some(Operation::DeleteAttribute.into()) {
+            server.ignores = vec![Operation::ModifyAttribute, Operation::AddAttribute];
+        }
+    };
+    let mut at = over(&guard, At(shared.clone(), 0, ignore), Version::V2_1);
+    let migrated = guard.migrate(&mut at, "dek", "k").unwrap().unwrap();
+    assert_eq!(kinds(&migrated), [NameNotMoved]);
+    let message = &migrated.problems[0].message;
+    assert!(message.contains("no key is known to be named"), "{message}");
+    shared.0.lock().unwrap().ignores.clear();
+    let second = guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+    assert_eq!(second.problems, []);
+}
+
+/// A migration stopped after the request `last` was done, and its answer
+/// lost.
+fn stopped_after(recipe: &str, last: Operation) -> (Client, keys::fake::Shared, Guard, Rotated) {
+    for at in 0.. {
+        let (client, shared, guard) = connected(Version::V2_1);
+        let mut client = client;
+        active(&mut client, &guard, recipe, "k");
+        guard.set_policy(after());
+        shared.0.lock().unwrap().received.clear();
+        let lost = Lost {
+            shared: shared.clone(),
+            at,
+            done: true,
+        };
+        let stopped = guard.migrate(&mut over(&guard, lost, Version::V2_1), recipe, "k");
+        if sent(&shared).last() == Some(&last) {
+            return (client, shared, guard, stopped.unwrap().unwrap());
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn the_key_with_the_data_is_told_when_nobody_has_the_name() {
+    let (mut client, _, guard, stopped) = stopped_after("dek", Operation::DeleteAttribute);
+    let old = stopped.replaced.unique_identifier;
+    let new = stopped.created.unique_identifier;
+    guard.set_policy(keys::before());
+    let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+    let text = error.to_string();
+    assert!(
+        text.contains(&format!("under {old}: never destroy it")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("give the name back to {old}")),
+        "{text}"
+    );
+    assert_eq!(parts(error), (None, vec![old], vec![new]));
+    // With the recipe it was made by, it ends.
+    guard.set_policy(after());
+    let migrated = guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+    assert_eq!(migrated.problems, []);
+}
+
+#[test]
+fn a_recipe_that_goes_back_is_not_nothing_to_do() {
+    // A key waits for the name.
+    for recipe in ["dek", "signing"] {
+        let (mut client, _, guard, stopped) = stopped_after(recipe, Operation::Activate);
+        let old = stopped.replaced.unique_identifier;
+        guard.set_policy(keys::before());
+        let error = guard.migrate(&mut client, recipe, "k").unwrap_err();
+        let new = stopped.created.unique_identifier;
+        assert_eq!(parts(error), (Some(old.clone()), vec![old], vec![new]));
+        guard.set_policy(after());
+        let migrated = guard.migrate(&mut client, recipe, "k").unwrap().unwrap();
+        assert_eq!(migrated.problems, []);
+    }
+    // The public key moved, the private one did not; also if the one that
+    // waited has lost its name.
+    for renamed in [false, true] {
+        let (mut client, _, guard, stopped) = stopped_after("signing", Operation::ModifyAttribute);
+        let old = stopped.replaced.unique_identifier;
+        let new = stopped.created.unique_identifier;
+        let public = stopped.replaced.public_key.unwrap();
+        assert_ne!(guard.key(&mut client, "k-public").unwrap(), public);
+        if renamed {
+            set(&mut client, &new, named("elsewhere"));
+        }
+        guard.set_policy(keys::before());
+        let error = guard.migrate(&mut client, "signing", "k").unwrap_err();
+        let text = format!("the name \"k-public\" goes back to {public}");
+        assert!(error.to_string().contains(&text), "{error}");
+        assert_eq!(parts(error), (Some(old.clone()), vec![old], vec![new]));
+    }
+}
+
+#[test]
+fn a_change_of_the_public_key_alone_is_a_migration() {
+    let (mut client, _, guard) = connected(Version::V2_1);
+    let pair = |mask: &str| {
+        let text = format!(
+            "format: 1
+name: payments
+recipes:
+  signing:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: RSA, Cryptographic Length: 3072}}
+    public_key_attributes: {{Cryptographic Usage Mask: {mask}}}
+"
+        );
+        Policy::from_yaml(&text).unwrap()
+    };
+    guard.set_policy(pair("[Verify, Encrypt]"));
+    active(&mut client, &guard, "signing", "k");
+    assert_eq!(guard.migrate(&mut client, "signing", "k").unwrap(), None);
+    guard.set_policy(pair("[Verify]"));
+    let migrated = guard.migrate(&mut client, "signing", "k").unwrap().unwrap();
+    assert_eq!(migrated.problems, []);
+    assert_eq!(guard.migrate(&mut client, "signing", "k").unwrap(), None);
 }
 
 #[test]
@@ -479,7 +746,8 @@ fn a_name_with_nothing_in_it_is_no_name() {
     };
     let mut at = over(&guard, At(shared, 0, garble), Version::V2_1);
     let migrated = guard.migrate(&mut at, "dek", "k").unwrap().unwrap();
-    assert_eq!(kinds(&migrated), [Unread]);
+    assert_eq!(kinds(&migrated), [NameNotMoved]);
+    assert!(migrated.problems[0].message.contains("is not known"));
 }
 
 #[test]

@@ -175,7 +175,7 @@ impl Step {
 }
 
 /// What became of the request of a [`Step`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 #[non_exhaustive]
 pub enum SendAnswer<'a> {
     /// The server did it: the *Response Payload* as it sent it, in TTLV.
@@ -189,6 +189,24 @@ pub enum SendAnswer<'a> {
     },
     /// To [`Next::SendTogether`]: the answer of each request, in order.
     Together(&'a [SendAnswer<'a>]),
+}
+
+/// Without what the server sent, which may be a plaintext.
+impl fmt::Debug for SendAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SendAnswer::Payload(bytes) => write!(f, "Payload({} bytes)", bytes.len()),
+            SendAnswer::Failed {
+                message,
+                connection_lost,
+            } => f
+                .debug_struct("Failed")
+                .field("message", message)
+                .field("connection_lost", connection_lost)
+                .finish(),
+            SendAnswer::Together(all) => f.debug_tuple("Together").field(all).finish(),
+        }
+    }
 }
 
 /// What comes next in a procedure.
@@ -296,18 +314,26 @@ impl Mail {
         read::<O>(answers.next(), version)
     }
 
-    /// The same with two requests of one message, the first *Ephemeral*.
-    pub(crate) async fn exchange_both<A: Operation, B: Operation>(
+    /// The same with pairs of requests of one message, the first of each
+    /// *Ephemeral*.
+    pub(crate) async fn exchange_pairs<A: Operation, B: Operation>(
         &self,
-        first: &A,
-        second: &B,
+        pairs: &[(A, B)],
         version: Version,
-    ) -> Result<(A::Response, B::Response), Failed> {
-        let mut steps = vec![step(first, version)?, step(second, version)?];
-        steps[0].ephemeral = true;
+    ) -> Result<Vec<(A::Response, B::Response)>, Failed> {
+        let mut steps = Vec::new();
+        for (first, second) in pairs {
+            let mut first = step(first, version)?;
+            first.ephemeral = true;
+            steps.extend([first, step(second, version)?]);
+        }
         let mut answers = self.answers(steps).await?;
-        let first = read::<A>(answers.next(), version)?;
-        Ok((first, read::<B>(answers.next(), version)?))
+        let mut both = Vec::new();
+        for _ in pairs {
+            let first = read::<A>(answers.next(), version)?;
+            both.push((first, read::<B>(answers.next(), version)?));
+        }
+        Ok(both)
     }
 
     async fn answers(
@@ -350,7 +376,8 @@ pub struct Steps {
     /// `None` once it ended.
     procedure: Option<Procedure>,
     mail: Arc<Mail>,
-    waits: bool,
+    /// How many requests wait for an answer.
+    waits: usize,
 }
 
 impl fmt::Debug for Steps {
@@ -370,12 +397,23 @@ impl Steps {
         let Some(procedure) = &mut self.procedure else {
             return Err(StepsError::Misused("the procedure ended already"));
         };
-        if self.waits != answer.is_some() {
-            return Err(StepsError::Misused(if self.waits {
-                "the procedure waits for the answer of its request"
-            } else {
-                "an answer was given before any request"
-            }));
+        let misused = match &answer {
+            None if self.waits > 0 => Some("the procedure waits for the answer of its request"),
+            Some(_) if self.waits == 0 => Some("an answer was given before any request"),
+            Some(SendAnswer::Together(all))
+                if self.waits == 1
+                    || all.len() != self.waits
+                    || all.iter().any(|one| matches!(one, SendAnswer::Together(_))) =>
+            {
+                Some("as many answers have to be given as requests were to be sent")
+            }
+            Some(SendAnswer::Payload(_)) if self.waits > 1 => {
+                Some("one answer was given for several requests")
+            }
+            _ => None,
+        };
+        if let Some(why) = misused {
+            return Err(StepsError::Misused(why));
         }
         let failed = |answer: &SendAnswer<'_>| matches!(answer, SendAnswer::Failed { .. });
         let told = match &answer {
@@ -393,8 +431,8 @@ impl Steps {
             .poll(&mut Context::from_waker(Waker::noop()));
         match result {
             Poll::Pending => {
-                self.waits = true;
                 let mut steps = std::mem::take(&mut self.mail.open().requests);
+                self.waits = steps.len();
                 Ok(match steps.len() {
                     1 => Next::Send(steps.remove(0)),
                     _ => Next::SendTogether(steps),
@@ -424,10 +462,7 @@ fn one(answer: &SendAnswer<'_>) -> Result<Vec<Ttlv>, Failed> {
             message: message.to_string(),
             lost: *connection_lost,
         }),
-        SendAnswer::Together(_) => Err(Error::UnexpectedResponse(
-            "several answers were given for one request".to_string(),
-        )
-        .into()),
+        SendAnswer::Together(_) => unreachable!("Steps::next refused it"),
     }
 }
 
@@ -528,7 +563,7 @@ impl Guard {
         Steps {
             procedure: Some(Box::pin(procedure)),
             mail,
-            waits: false,
+            waits: 0,
         }
     }
 }

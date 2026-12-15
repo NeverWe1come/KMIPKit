@@ -623,7 +623,7 @@ Store all its fields.
 | `ReencryptOptions` | The default | What it is |
 |---|---|---|
 | `through_the_client` | `false` | Whether it is done through the program: the plaintext comes and goes back, and the server is not asked to keep it. |
-| `cryptographic_parameters` (`parameters`) | `None`: the key's own | Those to encrypt with under the key in use. |
+| `cryptographic_parameters` (`parameters`) | `None`: the key's own | Those to encrypt with under the key in use. With GCM, CCM or CTR, with `random_iv`. |
 
 `sign_dual(client, &keys, data)` takes two `SignWith` (a recipe, the name of
 a key and, if needed, its parameters) and gives two `KeySignature` (the
@@ -635,16 +635,17 @@ was asked for, and otherwise gives a `SignatureCheck` of each: `Valid`,
 | `VerifyOptions` | The default | What it is |
 |---|---|---|
 | `one_is_enough` | `false` | Whether one valid signature is enough. |
-| `accept_denied` | `false` | Whether a key counts that the policies in force would not let be made today. |
+| `accept_denied` | `false` | Whether a signature counts although the policies in force refuse its key or its parameters, or none is in force. |
+| `without_private_key` | `false` | Whether it counts although the server does not say the private key of the public one, as of one imported alone. |
 
 They fail with a `KeyError`, which has four more:
 
 | `KeyError` | What it is |
 |---|---|
-| `Unfinished` | Of `migrate`: there are keys of an earlier migration, not proved to belong together. The text names them. |
+| `Unfinished` | Of `migrate`: there are keys of an earlier migration it does not go on with. It has an `Unfinished`: `named` (the key with the name, if any), `replaced` (the old keys: **the data is under them**), `waiting` (the new ones) and a `message` that says what to do. |
 | `PlaintextNeeded` | Of `reencrypt`: the server cannot do it without giving the plaintext, and the program did not allow it. |
 | `WrongData` | Of `reencrypt`: what the server encrypted does not decrypt to the same, or has no tag. Keep the old data. |
-| `NotVerified` | Of `verify_dual`: the signatures are not what was asked for. The text says what each is. |
+| `NotVerified { message, checks }` | Of `verify_dual`: the signatures are not what was asked for. `checks` is what each is; `None` if they were not looked at, being one key or one signature twice. |
 
 With the feature `tokio`, each has its `_async`.
 
@@ -846,7 +847,7 @@ fn signatures(guard: &Guard, client: &mut Client, mine: &mut Vec<Identifier>) ->
     let refused = guard.verify_dual(client, contract, &signed, both);
     println!(
         "with one altered, refused: {}",
-        matches!(refused, Err(KeyError::NotVerified(_)))
+        matches!(refused, Err(KeyError::NotVerified { .. }))
     );
     let one = both.one_is_enough(true);
     let checks = guard.verify_dual(client, contract, &signed, one)?;

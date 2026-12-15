@@ -213,6 +213,11 @@ attributes, are not in this version of the layer.
     allow: {at_least: 3072}
 ```
 
+A [migration](../agility.md#replacing-a-key) makes the new key with the name
+`<name>-migrating`, and may leave the old one with
+`<name>-replaced-<identifier>`. A rule on *Name* that allows only exact names
+refuses them: allow `<name>*`.
+
 ### The effects
 
 **`allow`: every value must be one of these.** A request whose field has a

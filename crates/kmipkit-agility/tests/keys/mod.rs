@@ -12,6 +12,7 @@ use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::operations::SetAttributeRequest;
 use kmipkit::spec::{Operation, Tag};
 use kmipkit::transport::{self, Transport};
+use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Client, Version};
 use kmipkit_agility::{Created, Guard, Mode, Policy};
 
@@ -119,6 +120,34 @@ impl<F: FnMut(&Shared, usize) + Send> Transport for At<F> {
         (self.2)(&self.0, self.1);
         self.1 += 1;
         self.0.exchange(request)
+    }
+}
+
+/// A connection that changes the answers of the server: each *Response
+/// Payload*, with its number in its message and how many there are.
+pub struct Answers<F>(pub Shared, pub F);
+
+impl<F: FnMut(usize, usize, &mut Vec<Ttlv>) + Send> Transport for Answers<F> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        let mut answer = ttlv::decode(&self.0.exchange(request)?).unwrap();
+        let Value::Structure(items) = &mut answer.value else {
+            panic!("{answer:?}")
+        };
+        items.retain(|item| item.tag == Tag::ResponseHeader || item.tag == Tag::BatchItem);
+        let all = items.len() - 1;
+        for (number, item) in items[1..].iter_mut().enumerate() {
+            let Value::Structure(fields) = &mut item.value else {
+                panic!("{item:?}")
+            };
+            for field in fields {
+                if let (true, Value::Structure(payload)) =
+                    (field.tag == Tag::ResponsePayload, &mut field.value)
+                {
+                    (self.1)(number, all, payload);
+                }
+            }
+        }
+        Ok(ttlv::encode(&answer).unwrap())
     }
 }
 

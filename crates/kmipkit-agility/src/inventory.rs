@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
+use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
 use kmipkit::protocol::operations::{AttributeReference, GetAttributesResponse, LocateRequest};
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ObjectType, Operation, State, Tag};
@@ -285,6 +286,39 @@ impl Against {
         }
     }
 
+    /// Whether a policy is in force.
+    pub(crate) fn any(&self) -> bool {
+        !self.members.is_empty()
+    }
+
+    /// The names the rules are limited to: each matches itself.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &String> {
+        self.policy.rules.iter().flat_map(|rule| &rule.names)
+    }
+
+    /// Why a rule refuses `parameters` in a *Sign* or a *Signature Verify*.
+    pub(crate) fn refuses_to_use(&self, parameters: &CryptographicParameters) -> Option<String> {
+        let parameters = Attribute::CryptographicParameters(parameters.clone());
+        let Ok(field) = parameters.encode(self.version) else {
+            return Some("its Cryptographic Parameters are not of this version of KMIP".into());
+        };
+        let value = |rule: &Rule| matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_));
+        [Operation::Sign, Operation::SignatureVerify]
+            .into_iter()
+            .find_map(|operation| {
+                let item = RequestBatchItem::new(operation, vec![field.clone()]);
+                let message = RequestMessage::new(self.version, vec![item]);
+                let outcome = engine::evaluate(&self.policy, &message, false, value);
+                outcome.refused.into_iter().next()
+            })
+            .map(|found| {
+                format!(
+                    "policy {:?}, rule {:?}: {}",
+                    found.owner, found.rule, found.message
+                )
+            })
+    }
+
     /// What each key is asked for.
     pub(crate) fn wanted(&self) -> Vec<AttributeReference> {
         let mut wanted: Vec<AttributeReference> = Vec::new();
@@ -476,10 +510,10 @@ impl Against {
         }
         key.state = state(&read.attributes);
         (key.made_under, key.policies, key.recipe) = self.mark(&read);
-        key.today = if self.members.is_empty() {
-            RulesToday::Unknown("no policy is in force".to_string())
-        } else {
+        key.today = if self.any() {
             self.rules(key.object_type, &read, |_| true)
+        } else {
+            RulesToday::Unknown("no policy is in force".to_string())
         };
         // KMIP leaves a replaced key Active, without its name.
         let unnamed = key.names.is_empty();

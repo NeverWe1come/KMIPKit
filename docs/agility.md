@@ -269,16 +269,17 @@ recipe changes, a migration replaces the key:
    and the old key is still the one in use.
 3. It takes the name from the old key and gives it to the new one.
 
-If the key is what the recipe says already, nothing is done. Both keys of a
-pair are replaced. An object of another type, or a key whose mark names
+If the key is what the recipe says already, nothing is done. Of a pair, both
+keys are looked at, and both are replaced. An object of another type, or a key whose mark names
 another recipe in force, is refused.
 
-**Look at the problems of the answer**, as after a rotation. The kinds are
-the same, and three more:
+**Look at the problems of the answer**, as after a rotation. Once there is a
+new key, the migration does not fail: it says here what went wrong. The kinds
+are the same, and three more:
 
 | The problem | What the program does |
 |---|---|
-| A new key does not have the name | The migration stopped: the text says where. Migrate again: it goes on with the same key. |
+| A new key does not have the name | The migration stopped: the text says why, and which key has the name. Migrate again: it goes on with the same key. |
 | A new key is not as the recipe says | The server made another key than it was asked for. Nothing uses it. |
 | The keys are not linked | The server did not keep the link, or another program rotated or migrated the key. Ask for the key by name. |
 | The replaced key has other names | They still lead to the old key. Move them if a program asks by them. |
@@ -287,14 +288,32 @@ Things to know:
 
 - **For a moment no key has the name**: KMIP moves a name in two requests.
   A program that asks by name then gets the error that there is none, and
-  tries again. One that keeps identifiers does not notice.
+  tries again. One that keeps identifiers does not notice. If the program
+  stops just there, or an asynchronous call is dropped there (a timeout), no
+  key has the name **until somebody migrates again**.
+- **Who has the name is read each time**, whatever the server answered. If
+  the new key did not get it, the old one gets it back.
 - **Calling it again is safe.** It goes on only with a key that is proved to
-  be the replacement: what the recipe says, and linked both ways. If not, it
-  fails as *unfinished*, changes nothing, and names the keys there are. That
-  is so if the connection was lost while the new key was being made: check
-  that no other program is at it, destroy the key with `-migrating`, which
-  nobody uses, and migrate again.
-- **The old key is left as it was**, *Active* and without the name. What it
+  be the replacement: what the recipe says now, and linked both ways. If not,
+  it changes nothing and fails as *unfinished*. That happens if the
+  connection was lost before both keys were linked, or if the recipe changed
+  or went back before the end.
+- **Unfinished has the keys apart**: the one with the name, the old one and
+  the new one. **The old one has the data: never destroy it.** If the recipe
+  changed, put the one of the new key back and migrate again. If not, and no
+  other program is at it, look at whether something was encrypted or signed
+  with the new key. If nothing was, take it away, with the links to it; if no
+  key has the name, give it back to the old one; and migrate again.
+- **A rule on the names.** The new key is asked for as `<name>-migrating`, so
+  a policy that allows only some exact names refuses it before it is made.
+  Allow `<name>*`.
+- **A server that does not delete a name.** If *Delete Attribute* does not
+  take the name from the old key, *Modify Attribute* changes it to
+  `<name>-replaced-<identifier>`. Utimaco ESKM 8.54.9 needs it, by
+  [what was measured on it](interop/utimaco-eskm-8.54.9.md#check-1-delete-attribute).
+  The migration itself **was not run on an ESKM**, only on the tests' server
+  made to answer like it.
+- **The old key is left *Active***, without the name. What it
   encrypted needs it. Nothing is destroyed, revoked or deactivated.
 - **Migrate from one place**, as with a rotation. Two programs at once do not
   lose the key, but one of them is told to stop, or both: then the old key
@@ -312,7 +331,9 @@ in one message, and the server gives only the second answer. Some servers
 cannot, and Cosmian KMS 5.30.0 says it did and encrypts something else
 ([D27](interop/cosmian-kms-5.30.0.md)). So each call first tries it with
 random data and reads that back. If it is not the same, the call fails with
-an error of its own kind, and the program's data was not sent.
+an error of its own kind, and the program's data was not sent. The message of
+the program's data has the random data once more, in case another server
+answers at the same address.
 
 **Or it comes to the program, if the program allows it**: it is decrypted,
 encrypted again, decrypted once more and compared, and wiped. It is the only
@@ -323,12 +344,16 @@ way with Cosmian KMS 5.30.0.
 - **Store the new data whole before letting go of the old**, and keep the
   old key while any data is under it.
 - Additional data is kept, and needs a mode that authenticates: if the
-  server gives no tag, it is an error.
+  server gives no tag, or opens the new data with other additional data, it
+  is an error.
+- GCM, CCM and CTR need an IV that is never used twice with a key. If the
+  server does not give the one it used, it is an error: ask for *Random IV*
+  in the parameters.
+- New data shorter than the old allows is an error.
 - A mode that does not authenticate (CBC, CTR) decrypts to something also
   with a wrong IV, and nobody can tell. Give the data whole.
 - The parameters of the new data are the program's to say, or the key's own.
-  With a mode that has an IV, KMIP asks for *Random IV* for the server to
-  make it.
+  They cannot be written in a recipe.
 
 ### Two signatures
 
@@ -345,11 +370,18 @@ can forge the whole.
 | The same key, or the same signature, twice | It is one signature. |
 | Two keys of the same algorithm and length | They may be the same key under two identifiers: the server does not say. |
 | A key with an algorithm, length or curve the policies refuse now | Unless the program accepts it, for what was signed before. |
-| A *Compromised* key | Anybody may have signed. |
+| A pair with a *Compromised* key, the private or the public | Anybody may have signed. *Revoke* changes one key of the pair, so the private one is looked for by the link of the public one. Nothing accepts it. |
+| A public key whose private key the server does not say | Whether it is *Compromised* is not known. A program whose public keys were imported alone has to accept it, and to know by other means that the private key is safe. |
+| Parameters the policies refuse (a weak hash) | They may come from whoever sent the signature. Unless the program accepts it, as with the key. |
+| Any key, if no policy is in force | Nothing says what is allowed. Unless the program accepts it. |
 | What the server does not say | Unknown is not valid. |
 
 **Whose the keys are, the program has to know.** Identifiers that come with
-the document from somebody else prove nothing.
+the document from somebody else prove nothing. Nor do the parameters: without
+a rule on the hash, whoever sends them chooses it.
+
+A rule limited to some names is about a key that has one. A migrated key has
+none, so if the rule would refuse it with a name, the answer is "unknown".
 
 A recipe in KMIP 2.0 and 2.1 cannot name ML-DSA, the post-quantum signature:
 it is of 3.0. Until then, two signatures can be RSA and Ed25519.

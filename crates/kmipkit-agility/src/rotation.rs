@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kmipkit::client::{CallOptions, UnreadableAttributes};
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{Attribute, Link, Name};
+use kmipkit::protocol::attributes::{Attribute, Name};
 use kmipkit::protocol::operations::{
     ActivateRequest, AddAttributeRequest, AttributeReference, DecryptRequest, DecryptResponse,
     EncryptRequest, EncryptResponse, GetAttributesRequest, GetAttributesResponse, LocateRequest,
@@ -153,9 +153,9 @@ pub enum KeyError {
     Expired(String),
     /// There are keys of a migration that did not end, or that another
     /// program is doing, and they are not proved to be one the replacement
-    /// of the other: [`Guard::migrate`] does not go on from them. The text
-    /// has their identifiers.
-    Unfinished(String),
+    /// of the other: [`Guard::migrate`] does not go on from them. It has
+    /// their identifiers.
+    Unfinished(Box<crate::Unfinished>),
     /// The server does not re-encrypt without giving the plaintext to the
     /// program, which did not allow it
     /// ([`ReencryptOptions::through_the_client`](crate::ReencryptOptions)).
@@ -166,8 +166,14 @@ pub enum KeyError {
     /// keeps the data it has.
     WrongData(String),
     /// [`Guard::verify_dual`]: the signatures asked for are not both valid.
-    /// The text says what each is.
-    NotVerified(String),
+    #[non_exhaustive]
+    NotVerified {
+        /// What each is, in words.
+        message: String,
+        /// What each is; `None` if they were not looked at, being the same
+        /// key or signature twice, or keys of one kind.
+        checks: Option<[crate::SignatureCheck; 2]>,
+    },
     /// A request failed, the policies refused it, or no policy in force has
     /// the recipe.
     Client(Error),
@@ -181,10 +187,10 @@ impl fmt::Display for KeyError {
             | KeyError::NotAsRecipe(text)
             | KeyError::NotKnown(text)
             | KeyError::Expired(text)
-            | KeyError::Unfinished(text)
             | KeyError::PlaintextNeeded(text)
             | KeyError::WrongData(text)
-            | KeyError::NotVerified(text) => f.write_str(text),
+            | KeyError::NotVerified { message: text, .. } => f.write_str(text),
+            KeyError::Unfinished(unfinished) => unfinished.fmt(f),
             KeyError::Client(error) => error.fmt(f),
         }
     }
@@ -346,29 +352,34 @@ impl AnyClient<'_> {
         Ok(read)
     }
 
-    /// In one message, a *Decrypt* whose *Data* the server is asked not to
-    /// return (*Ephemeral*), and an *Encrypt*. The first failure, if either
-    /// fails.
+    /// In one message, pairs of a *Decrypt* whose *Data* the server is asked
+    /// not to return (*Ephemeral*) and an *Encrypt*. The first failure, if
+    /// any fails.
     pub(crate) async fn decrypt_then_encrypt(
         &mut self,
-        decrypt: &DecryptRequest,
-        encrypt: &EncryptRequest,
-    ) -> Result<(DecryptResponse, EncryptResponse), Failed> {
+        pairs: &[(DecryptRequest, EncryptRequest)],
+    ) -> Result<Vec<(DecryptResponse, EncryptResponse)>, Failed> {
         macro_rules! batch {
             ($client:expr, $($wait:tt)*) => {{
                 let mut batch = $client.batch();
-                let decrypted = batch.add(decrypt)?;
-                let encrypted = batch.add(encrypt)?;
-                batch.ephemeral(&decrypted)?;
+                let mut added = Vec::new();
+                for (decrypt, encrypt) in pairs {
+                    let decrypted = batch.add(decrypt)?;
+                    batch.ephemeral(&decrypted)?;
+                    added.push((decrypted, batch.add(encrypt)?));
+                }
                 let results = batch.send()$($wait)*?;
-                Ok((results.get(&decrypted)?, results.get(&encrypted)?))
+                let answers = added.iter().map(|(decrypted, encrypted)| {
+                    Ok((results.get(decrypted)?, results.get(encrypted)?))
+                });
+                answers.collect()
             }};
         }
         match self {
             AnyClient::Sync(client) => batch!(client,),
             #[cfg(feature = "tokio")]
             AnyClient::Async(client) => batch!(client, .await),
-            AnyClient::Steps(version, mail) => mail.exchange_both(decrypt, encrypt, *version).await,
+            AnyClient::Steps(version, mail) => mail.exchange_pairs(pairs, *version).await,
         }
     }
 }
@@ -612,12 +623,21 @@ pub(crate) const TO_ROTATE: [Tag; 10] = [
 /// The identifier of the public key of the private key with `attributes`.
 pub(crate) fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
     attributes.iter().find_map(|attribute| match attribute {
-        Attribute::Link(Link {
-            link_type,
-            linked_object,
-            ..
-        }) if *link_type == LinkType::PublicKeyLink => Some(linked_object.clone()),
+        Attribute::Link(link) if link.link_type == LinkType::PublicKeyLink => {
+            Some(link.linked_object.clone())
+        }
         Attribute::PublicKeyLink(id) => Some(id.clone()),
+        _ => None,
+    })
+}
+
+/// The identifier of the private key of the public key with `attributes`.
+pub(crate) fn private_key(attributes: &[Attribute]) -> Option<Identifier> {
+    attributes.iter().find_map(|attribute| match attribute {
+        Attribute::Link(link) if link.link_type == LinkType::PrivateKeyLink => {
+            Some(link.linked_object.clone())
+        }
+        Attribute::PrivateKeyLink(id) => Some(id.clone()),
         _ => None,
     })
 }
@@ -746,6 +766,7 @@ pub(crate) fn to_compare() -> Vec<AttributeReference> {
         .chain([
             Tag::Link,
             Tag::PublicKeyLink,
+            Tag::PrivateKeyLink,
             Tag::ReplacementObjectLink,
             Tag::ReplacedObjectLink,
         ])

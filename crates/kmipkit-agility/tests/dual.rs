@@ -4,8 +4,11 @@
 mod keys;
 
 use keys::{Lost, active, connected, names, over, sent, set};
-use kmipkit::protocol::attributes::{Attribute, RevocationReason};
-use kmipkit::spec::{CryptographicAlgorithm, Operation, RevocationReasonCode, Tag};
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, RevocationReason};
+use kmipkit::protocol::operations::DeleteAttributeRequest;
+use kmipkit::spec::{
+    CryptographicAlgorithm, HashingAlgorithm, Operation, RevocationReasonCode, Tag,
+};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
     Guard, KeyError, KeySignature, Mode, Policy, SignWith, SignatureCheck, VerifyOptions,
@@ -23,9 +26,13 @@ recipes:
   rsa:
     object_type: Key Pair
     attributes: {{Cryptographic Algorithm: RSA, Cryptographic Length: 3072}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
   ed:
     object_type: Key Pair
     attributes: {{Cryptographic Algorithm: Ed25519, Cryptographic Length: 256}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
   ecdsa:
     object_type: Key Pair
     attributes: {{Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}}
@@ -71,7 +78,7 @@ fn both_signatures_are_made_and_verified() {
         let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
         assert_eq!(checks.unwrap(), [Valid, Valid]);
         let checks = guard.verify_dual(&mut client, b"another", &signatures, options);
-        assert!(matches!(checks, Err(KeyError::NotVerified(_))));
+        assert!(matches!(checks, Err(KeyError::NotVerified { .. })));
     }
 }
 
@@ -84,7 +91,7 @@ fn one_valid_signature_is_enough_only_if_the_program_says_so() {
         let mut verify = |options| guard.verify_dual(&mut client, DATA, &signatures, options);
         assert!(matches!(
             verify(VerifyOptions::default()),
-            Err(KeyError::NotVerified(why)) if why.contains("not valid")
+            Err(KeyError::NotVerified { message: why, .. }) if why.contains("not valid")
         ));
         let checks = verify(VerifyOptions::default().one_is_enough(true)).unwrap();
         assert_eq!((&checks[wrong], &checks[1 - wrong]), (&Invalid, &Valid));
@@ -95,7 +102,7 @@ fn one_valid_signature_is_enough_only_if_the_program_says_so() {
     }
     let options = VerifyOptions::default().one_is_enough(true);
     let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
-    assert!(matches!(checks, Err(KeyError::NotVerified(_))));
+    assert!(matches!(checks, Err(KeyError::NotVerified { .. })));
 }
 
 #[test]
@@ -116,7 +123,7 @@ fn the_same_key_or_signature_twice_never_counts() {
     ] {
         for options in [VerifyOptions::default(), all] {
             let checks = guard.verify_dual(&mut client, DATA, &pair, options);
-            assert!(matches!(checks, Err(KeyError::NotVerified(_))));
+            assert!(matches!(checks, Err(KeyError::NotVerified { .. })));
         }
     }
     assert_eq!(sent(&shared), []);
@@ -125,7 +132,9 @@ fn the_same_key_or_signature_twice_never_counts() {
     let public = twin.public_key.unwrap();
     let pair = [one, KeySignature::new(public, b"another".to_vec())];
     let checks = guard.verify_dual(&mut client, DATA, &pair, all);
-    assert!(matches!(checks, Err(KeyError::NotVerified(why)) if why.contains("one kind")));
+    assert!(
+        matches!(checks, Err(KeyError::NotVerified { message: why, .. }) if why.contains("one kind"))
+    );
     assert!(!sent(&shared).contains(&Operation::SignatureVerify));
 }
 
@@ -149,7 +158,7 @@ fn a_key_the_policies_refuse_now_does_not_count_unless_accepted() {
             let mut verify = |options| guard.verify_dual(&mut client, DATA, &signatures, options);
             assert!(matches!(
                 verify(VerifyOptions::default()),
-                Err(KeyError::NotVerified(why)) if why.contains("no-rsa")
+                Err(KeyError::NotVerified { message: why, .. }) if why.contains("no-rsa")
             ));
             let checks = verify(VerifyOptions::default().one_is_enough(true)).unwrap();
             assert!(matches!(&checks, [Denied(why), Valid] if why.contains("no-rsa")));
@@ -186,7 +195,7 @@ fn what_the_server_does_not_say_is_not_valid() {
         ] {
             let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
             assert!(
-                matches!(&checks, Err(KeyError::NotVerified(why)) if why.contains("not known")),
+                matches!(&checks, Err(KeyError::NotVerified { message: why, .. }) if why.contains("not known")),
                 "{index}: {checks:?}"
             );
         }
@@ -211,7 +220,164 @@ fn a_compromised_key_never_counts() {
     assert!(matches!(&checks, [Unknown(why), Valid] if why.contains("Compromised")));
     let options = VerifyOptions::default().accept_denied(true);
     let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
-    assert!(matches!(checks, Err(KeyError::NotVerified(_))));
+    assert!(matches!(checks, Err(KeyError::NotVerified { .. })));
+}
+
+/// *Revoke* is of one object, and it is with the private key that somebody
+/// else signs.
+#[test]
+fn a_compromised_private_key_never_counts() {
+    for version in Version::ALL {
+        let (mut client, _, guard, signatures) = signed(version);
+        let private = guard.key(&mut client, "one").unwrap();
+        let reason = RevocationReason::new(RevocationReasonCode::KeyCompromise);
+        client.revoke(&private, reason).send().unwrap();
+        let all = VerifyOptions::default()
+            .accept_denied(true)
+            .without_private_key(true);
+        for options in [VerifyOptions::default(), all] {
+            let error = guard.verify_dual(&mut client, DATA, &signatures, options);
+            let Err(KeyError::NotVerified {
+                checks: Some(checks),
+                ..
+            }) = error
+            else {
+                panic!("{error:?}")
+            };
+            assert!(
+                matches!(&checks, [Unknown(why), Valid] if why.contains("private key is Compromised")),
+                "{checks:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_private_key_that_is_not_known_needs_the_program_to_say_so() {
+    let (mut client, shared, guard, signatures) = signed(Version::V2_1);
+    let strict = VerifyOptions::default();
+    let imported = strict.without_private_key(true);
+    let mut verify = |options| guard.verify_dual(&mut client, DATA, &signatures, options);
+    // No link to it, as one imported alone. The fake server verifies by that
+    // link itself, so it is hidden and not deleted.
+    shared.0.lock().unwrap().hides = vec![Tag::Link];
+    assert!(matches!(
+        verify(strict),
+        Err(KeyError::NotVerified { message, .. }) if message.contains("not known")
+    ));
+    assert_eq!(verify(imported).unwrap(), [Valid, Valid]);
+    // A rule of the private key alone is judged by what both have alike.
+    let text = "format: 1\nname: later\nrules:\n  - rule: no-rsa\n    object_types: [Private Key]\n    field: Cryptographic Algorithm\n    deny: RSA\n";
+    guard.set_policy(Policy::from_yaml(text).unwrap());
+    assert!(matches!(
+        verify(imported),
+        Err(KeyError::NotVerified {
+            checks: Some([Denied(_), Valid]),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_rule_limited_to_some_keys_is_not_forgotten() {
+    for (rule, named) in [
+        (
+            "object_types: [Private Key]\n    when: {Cryptographic Usage Mask: [Sign]}",
+            true,
+        ),
+        ("when: {Cryptographic Usage Mask: [Sign]}", true),
+        ("names: [one]", true),
+        ("names: [\"on*\"]", false),
+    ] {
+        let (mut client, _, guard, signatures) = signed(Version::V2_1);
+        if !named {
+            for name in ["one", "one-public"] {
+                let id = guard.key(&mut client, name).unwrap();
+                let request = DeleteAttributeRequest {
+                    unique_identifier: Some(id),
+                    current_attribute: Some(Attribute::Name(Name::new(name))),
+                    attribute_reference: None,
+                };
+                client.send(&request).unwrap();
+            }
+        }
+        let text = format!(
+            "format: 1\nname: later\nrules:\n  - rule: no-rsa\n    {rule}\n    field: Cryptographic Algorithm\n    deny: RSA\n"
+        );
+        guard.set_policy(Policy::from_yaml(&text).unwrap());
+        let options = VerifyOptions::default();
+        let error = guard.verify_dual(&mut client, DATA, &signatures, options);
+        let Err(KeyError::NotVerified {
+            checks: Some(checks),
+            ..
+        }) = error
+        else {
+            panic!("{rule}: {error:?}")
+        };
+        // The other key, which the rule is not about, is not touched by it.
+        assert!(
+            match named {
+                true => matches!(&checks, [Denied(why), Valid] if why.contains("no-rsa")),
+                false => matches!(&checks, [Unknown(why), Valid] if why.contains("no-rsa")),
+            },
+            "{rule}: {checks:?}"
+        );
+    }
+}
+
+#[test]
+fn without_a_policy_nothing_says_that_a_key_is_allowed() {
+    let (mut client, _, guard, signatures) = signed(Version::V2_1);
+    let gone = "format: 1\nname: dual\ndeprecated: true\nrules:\n  - rule: x\n    field: Cryptographic Algorithm\n    deny: RSA\n";
+    guard.set_policy(Policy::from_yaml(gone).unwrap());
+    assert!(guard.policies().is_empty());
+    let options = VerifyOptions::default();
+    let error = guard.verify_dual(&mut client, DATA, &signatures, options);
+    assert!(
+        matches!(&error, Err(KeyError::NotVerified { message, .. }) if message.contains("no policy")),
+        "{error:?}"
+    );
+    let options = options.accept_denied(true);
+    let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
+    assert_eq!(checks.unwrap(), [Valid, Valid]);
+}
+
+/// Whoever sends the signature may say how it is verified.
+#[test]
+fn parameters_the_policies_refuse_do_not_weaken_a_signature() {
+    for operation in ["Sign", "Signature Verify"] {
+        for of_the_key in [false, true] {
+            let (mut client, _, guard, mut signatures) = signed(Version::V2_1);
+            let weak = CryptographicParameters {
+                hashing_algorithm: Some(HashingAlgorithm::Sha1.into()),
+                ..Default::default()
+            };
+            if of_the_key {
+                let attribute = Attribute::CryptographicParameters(weak);
+                set(&mut client, &signatures[0].public_key, attribute);
+            } else {
+                signatures[0].cryptographic_parameters = Some(weak);
+            }
+            let text = format!(
+                "format: 1\nname: later\nrules:\n  - rule: no-sha1\n    operations: [{operation}]\n    field: Hashing Algorithm\n    deny: SHA-1\n"
+            );
+            guard.set_policy(Policy::from_yaml(&text).unwrap());
+            guard.set_mode(Mode::Off);
+            let options = VerifyOptions::default();
+            let error = guard.verify_dual(&mut client, DATA, &signatures, options);
+            assert!(
+                matches!(
+                    &error,
+                    Err(KeyError::NotVerified { checks: Some([Denied(why), Valid]), .. })
+                        if why.contains("no-sha1")
+                ),
+                "{error:?}"
+            );
+            let options = options.accept_denied(true);
+            let checks = guard.verify_dual(&mut client, DATA, &signatures, options);
+            assert_eq!(checks.unwrap(), [Valid, Valid]);
+        }
+    }
 }
 
 #[test]
@@ -261,7 +427,7 @@ fn one_signature_alone_is_not_given() {
 
 #[test]
 fn a_lost_connection_is_an_error_and_not_a_check() {
-    for at in 0..4 {
+    for at in 0..6 {
         let (_, shared, guard, signatures) = signed(Version::V2_1);
         let lost = Lost {
             shared: shared.clone(),

@@ -24,8 +24,10 @@ with two keys. Measured on Cosmian KMS 5.30.0:
 ## Decision
 
 1. **`migrate(client, recipe, name)`** is for a key that is not what its
-   recipe says now: its algorithm, its length or its usage mask. If it is,
-   there is nothing to do. It does not change the type of an object, nor
+   recipe says now: its algorithm, its length or its usage mask, of either
+   key of a pair. If it is, there is nothing to do, unless another key waits
+   for the name or the names of a pair are of two pairs: the recipe went back
+   before a migration ended, and that is `Unfinished` (point 5). It does not change the type of an object, nor
    replace a key whose mark names another recipe in force: those are other
    keys, and it refuses.
 2. **The new key waits with another name**: the key's, and `-migrating`. The
@@ -36,17 +38,25 @@ with two keys. Measured on Cosmian KMS 5.30.0:
 3. **The order**: make the key; read it and compare it with the recipe;
    write the links, the one of the old key last; activate the new one; read
    both again; only then move the name. Of a pair, both keys are made ready
-   before any name moves, and the name of the private key moves last, since
-   the migration is found by it.
+   before any name moves, the private one first, since its links prove the
+   migration; and the name of the private key moves last, since the migration
+   is found by it.
 4. **Moving a name takes two requests**: *Delete Attribute* on the old key,
-   then *Modify Attribute* on the new one. For a moment no key has it. If
-   the second fails, the new key is read, and if it does not have the name
-   the old one gets it back.
+   then *Modify Attribute* on the new one. For a moment no key has it. After
+   each request the key is read, whatever the answer was. If the old key
+   still has the name, *Modify Attribute* changes it to
+   `<name>-replaced-<identifier>`: Utimaco ESKM 8.54.9 does not delete a
+   *Name* by its value, and changes one. Like the delete, it names the value
+   it expects, so of two programs only one takes the name; deleting by
+   *Attribute Reference* does not, and deletes every name. If the new key
+   does not get the name, the old one gets it back, and is read too.
 5. **Calling it again goes on, but only to a key that is proved to be the
    replacement**: one key waits, it is what the recipe says now, and the
    links of both keys lead to each other and to nothing else. Anything else
-   is an error, `Unfinished`, that names every key found and what to do. It
-   never makes a third key while one waits.
+   is an error, `Unfinished`. It has the identifiers as data: the key with
+   the name, the old keys and the new ones. It says that the old ones have
+   the data and are not to be destroyed. It never makes a third key while one
+   waits.
 6. **Once the new key exists nothing is only an error**: the answer is that
    of a rotation ([0039](0039-keys-by-name-rotation-inventory.md)), with
    both keys, their states and problems with a kind. When it stopped, one of
@@ -65,11 +75,15 @@ with two keys. Measured on Cosmian KMS 5.30.0:
    plaintext is wiped after.
 10. **Nothing is given that was not checked.** Through the client, the new
     data is decrypted and compared. Inside the server it cannot be compared
-    without the plaintext, so each call first does it with random data of
-    the library's own, with the same keys and parameters, and reads that
-    back; then the server is asked to open the program's new data. Additional
-    data, or a mode that authenticates, without a tag in the answer is an
-    error.
+    without the plaintext, so each call first tries with random data of the
+    library's own, under the new key at both ends (the old key only has to
+    decrypt) and with the parameters asked for, and reads that back. The
+    random data goes once more in the message of the program's data, after
+    it, since the first trial may have been answered by another server. Then
+    the server is asked to open the new data. An error too: additional data,
+    or a mode that authenticates, without a tag; a tag that does not depend
+    on the additional data; GCM, CCM or CTR without the IV that was used; and
+    new data shorter than the old allows.
 11. **The program keeps its data.** The library does not walk a database: the
     inventory says which keys are old, and the program re-encrypts what it
     keeps under them. Nothing says that the old data or the old key may go.
@@ -80,10 +94,17 @@ with two keys. Measured on Cosmian KMS 5.30.0:
 13. **Verifying asks for both**, unless the program says that one is enough.
     The same key or signature twice is refused, and so are two keys of the
     same algorithm and length: a server may keep one key under two
-    identifiers, and does not say so. A key the policies in force would not
-    let be made today (algorithm, length, curve) does not count unless the
-    program accepts it; a *Compromised* one never does. What the server does
-    not say is unknown, and unknown is not valid.
+    identifiers, and does not say so. A *Compromised* pair never counts.
+    *Revoke* changes the state of one key, so the private key is read by the
+    link of the public one; if the server does not say it, the signature does
+    not count unless the program says `without_private_key`: a verifier that
+    imported the public keys alone could otherwise never verify. A key the
+    policies in force would not let be made today (algorithm, length, curve,
+    each key of the pair by its own attributes), or parameters they refuse
+    in a *Sign* or a *Signature Verify*, do not count unless the program
+    accepts it. What the server does not say is unknown, so is a rule on
+    names for a key that has lost its own, so is any key when no policy is in
+    force, and unknown is not valid.
 14. **The same procedures a request at a time**, for the C library and the
     languages on it, as in 0039. Two things are new there: two requests that
     go in one message, and the rest of the fields of a request, which may
@@ -96,7 +117,7 @@ with two keys. Measured on Cosmian KMS 5.30.0:
   made, nobody would have the name.
 - *Trying the server once for each connection* (the first draft). A client
   connects again by itself, perhaps to another server behind the same
-  address. Trying in each call costs four requests and remembers nothing.
+  address. Trying in each call costs a few requests and remembers nothing.
 - *Deleting what an unfinished migration left.* It would destroy a key that
   perhaps another program is using.
 
@@ -114,6 +135,11 @@ with two keys. Measured on Cosmian KMS 5.30.0:
   cannot make its key. On one that does not, both may make one. At
   most one gets the name. If both wrote their links, both stop, the old key
   stays in use, and the next call is `Unfinished`.
+- With an asynchronous client, a future dropped between the two requests of
+  point 4 leaves no key with the name until somebody migrates again.
+- On a server that does not delete a name, the old key is left with another.
+- A policy that allows only exact names refuses `<name>-migrating`.
+- The migration was run on Cosmian KMS, not on Utimaco ESKM.
 - *Cryptographic Parameters* cannot be written in a recipe, so a program
   that uses GCM gives them to `reencrypt`.
 - A pair of post-quantum signatures needs KMIP 3.0, the first version that

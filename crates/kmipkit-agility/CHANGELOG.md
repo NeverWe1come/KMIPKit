@@ -18,13 +18,18 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `MIGRATING_SUFFIX`, linked to the old one, activated and read again before
   it gets the name; calling it again goes on with it. It gives a `Rotated`,
   with the new kinds `NotAsRecipe`, `NotLinked` and `OtherNames`, and never
-  destroys, revokes or deactivates a key. `Guard::reencrypt` (`Encrypted`,
+  destroys, revokes or deactivates a key. It reads who has the name after
+  each request that moves it, and gives it back to the old key if the new one
+  did not get it. `Guard::reencrypt` (`Encrypted`,
   `ReencryptOptions`) encrypts data of an old key under the one in use, in
   the server or, only if the program allows it, through the program, and
-  gives nothing it did not check. `Guard::sign_dual` and
+  gives nothing it did not check: also that the IV of GCM, CCM and CTR came,
+  and that the tag depends on the additional data. `Guard::sign_dual` and
   `Guard::verify_dual` (`SignWith`, `KeySignature`, `VerifyOptions`,
-  `SignatureCheck`) work with two signatures of two algorithms. New
-  `KeyError`s: `Unfinished`, `PlaintextNeeded`, `WrongData`, `NotVerified`.
+  `SignatureCheck`) work with two signatures of two algorithms; a pair with
+  either key *Compromised* never counts. New `KeyError`s: `Unfinished`, with
+  the identifiers of the keys (`Unfinished`), `PlaintextNeeded`, `WrongData`
+  and `NotVerified`, with the check of each signature.
   With the feature `tokio`, each has its `_async`; for another language's
   client, `Asked` has the four, `Next::SendTogether` and
   `SendAnswer::Together` two requests of one message, and `Step` the

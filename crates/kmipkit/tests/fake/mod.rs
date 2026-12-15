@@ -152,6 +152,8 @@ pub struct FakeServer {
     pub encrypts_names: bool,
     /// Whether it returns the *Data* of an *Ephemeral* request.
     pub ignores_ephemeral: bool,
+    /// Whether its tags are not of the additional data, which it takes.
+    pub ignores_additional: bool,
     /// Whether what Encrypt answers is not the data, nor opens if it has a
     /// tag.
     pub spoils: bool,
@@ -299,6 +301,7 @@ impl FakeServer {
             authenticates: false,
             encrypts_names: false,
             ignores_ephemeral: false,
+            ignores_additional: false,
             spoils: false,
             ignores: Vec::new(),
             makes_length: None,
@@ -1122,7 +1125,9 @@ impl FakeServer {
                 .iv_counter_nonce
                 .unwrap_or_else(|| self.ivs.to_be_bytes().to_vec())
         });
-        let additional = request.authenticated_encryption_additional_data;
+        let additional = request
+            .authenticated_encryption_additional_data
+            .filter(|_| !self.ignores_additional);
         let tag = iv.as_ref().map(|iv| match self.spoils {
             true => vec![0],
             false => tag_of(&id, iv, additional.as_deref(), &data),
@@ -1141,7 +1146,10 @@ impl FakeServer {
         let request = DecryptRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
         if let (true, Some(Data::Bytes(data))) = (self.authenticates, &request.data) {
-            let additional = request.authenticated_encryption_additional_data.as_deref();
+            let additional = request
+                .authenticated_encryption_additional_data
+                .as_deref()
+                .filter(|_| !self.ignores_additional);
             let iv = request.iv_counter_nonce.unwrap_or_default();
             let tag = tag_of(&id, &iv, additional, data);
             if request.authenticated_encryption_tag != Some(tag) {

@@ -113,7 +113,7 @@ pub use central::{
 pub use check::{Capability, CheckOutcome, KmsCheck, KmsReport, MeasuredOn, RecipeCheck};
 pub use dual::{KeySignature, SignWith, SignatureCheck, VerifyOptions};
 pub use inventory::{Inventory, InventoryKey, InventoryOptions, MadeUnder, RulesToday};
-pub use migration::MIGRATING_SUFFIX;
+pub use migration::{MIGRATING_SUFFIX, Unfinished};
 pub use policy::{FORMAT, Makes, Policy, PolicyError, Recipe};
 pub use reencryption::{Encrypted, ReencryptOptions};
 pub use rotation::{KeyError, RotateOptions, Rotated, RotationProblem, RotationProblemKind};

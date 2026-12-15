@@ -75,6 +75,22 @@ impl Encrypted {
         self
     }
 
+    fn mode(&self) -> Option<BlockCipherMode> {
+        mode(self.cryptographic_parameters.as_ref())
+    }
+
+    /// The fewest bytes its plaintext can have, and so what encrypts it
+    /// again: without its tag and its IV, if they are not apart, and without
+    /// the padding of a mode that pads.
+    fn at_least(&self) -> usize {
+        const BLOCK: usize = 16;
+        let whole = self.authenticated_encryption_tag.is_some()
+            || self.mode() == Some(BlockCipherMode::Ctr);
+        let outside = [whole, self.iv_counter_nonce.is_some()];
+        let inside = outside.iter().filter(|apart| !**apart).count();
+        self.data.len().saturating_sub(inside * BLOCK)
+    }
+
     /// The *Decrypt* that reads it.
     fn decrypt(&self) -> DecryptRequest {
         DecryptRequest {
@@ -89,6 +105,10 @@ impl Encrypted {
             ..DecryptRequest::default()
         }
     }
+}
+
+fn mode(parameters: Option<&CryptographicParameters>) -> Option<BlockCipherMode> {
+    parameters?.block_cipher_mode?.known()
 }
 
 /// What *Encrypt* answered, with its IV and its tag. The additional data and
@@ -126,7 +146,7 @@ pub struct ReencryptOptions {
     /// `None` (the default): the key's own. Those of the old data are not
     /// taken: they may be of another algorithm. For a mode with an IV, KMIP
     /// asks for *Random IV* here, or among the key's own, for the server to
-    /// make it.
+    /// make it. GCM, CCM or CTR without the IV in the answer is an error.
     pub cryptographic_parameters: Option<CryptographicParameters>,
 }
 
@@ -168,71 +188,95 @@ impl Target<'_> {
         let key = &self.key;
         let wrong = |why: &str| KeyError::WrongData(format!("what {key} encrypted {why}"));
         let data = answer.data.ok_or_else(|| wrong("did not come"))?;
-        let authenticates = |parameters: &CryptographicParameters| {
-            let mode = parameters.block_cipher_mode.and_then(|mode| mode.known());
-            matches!(
-                mode,
-                Some(BlockCipherMode::Gcm | BlockCipherMode::Ccm | BlockCipherMode::Aead)
-            )
-        };
-        if answer.authenticated_encryption_tag.is_none()
-            && (self.additional_data.is_some() || self.parameters.is_some_and(authenticates))
-        {
+        let mode = mode(self.parameters);
+        let authenticates = matches!(
+            mode,
+            Some(BlockCipherMode::Gcm | BlockCipherMode::Ccm | BlockCipherMode::Aead)
+        );
+        let tag = answer.authenticated_encryption_tag;
+        if tag.is_none() && (self.additional_data.is_some() || authenticates) {
             return Err(wrong(
                 "has no Authenticated Encryption Tag: the mode does not authenticate it, nor its additional data",
+            ));
+        }
+        // One used twice with a key gives the data away, and a server that
+        // does not say it may use one of its own for all.
+        let iv = answer.iv_counter_nonce.filter(|iv| !iv.is_empty());
+        if iv.is_none() && (tag.is_some() || authenticates || mode == Some(BlockCipherMode::Ctr)) {
+            return Err(wrong(
+                "came without its IV/Counter/Nonce: ask for Random IV in the Cryptographic Parameters",
             ));
         }
         Ok(Encrypted {
             unique_identifier: key.clone(),
             data: data.to_vec(),
-            iv_counter_nonce: answer.iv_counter_nonce,
-            authenticated_encryption_tag: answer.authenticated_encryption_tag,
+            iv_counter_nonce: iv,
+            authenticated_encryption_tag: tag,
             authenticated_encryption_additional_data: self.additional_data.cloned(),
             cryptographic_parameters: self.parameters.cloned(),
         })
     }
 
-    /// `data` encrypted again without its plaintext leaving the server.
+    /// Each of `all` encrypted again without its plaintext leaving the
+    /// server, in one message.
     async fn inside(
         &self,
         client: &mut AnyClient<'_>,
-        data: &Encrypted,
-    ) -> Result<Result<Encrypted, KeyError>, Failed> {
+        all: &[&Encrypted],
+    ) -> Result<Result<Vec<Encrypted>, KeyError>, Failed> {
         let encrypt = self.encrypt(Data::OutputOf(spec::Data::Decrypt.into()));
-        let (decrypted, encrypted) = client
-            .decrypt_then_encrypt(&data.decrypt(), &encrypt)
-            .await?;
-        if decrypted.data.is_some() {
-            return Ok(Err(KeyError::PlaintextNeeded(
-                "the server gives the plaintext although it is asked not to (Ephemeral)"
-                    .to_string(),
+        let pairs: Vec<_> = all
+            .iter()
+            .map(|data| (data.decrypt(), encrypt.clone()))
+            .collect();
+        let answers = client.decrypt_then_encrypt(&pairs).await?;
+        if answers
+            .iter()
+            .any(|(decrypted, _)| decrypted.data.is_some())
+        {
+            return Ok(Err(needed(
+                "it gives it although it is asked not to (Ephemeral)",
             )));
         }
-        Ok(self.encrypted(encrypted))
+        let encrypted = answers
+            .into_iter()
+            .map(|(_, answer)| self.encrypted(answer));
+        Ok(encrypted.collect())
     }
 
     /// Tries [`inside`](Target::inside) with random data of the library's
     /// own, which can be read to see that it is the same: the program's
-    /// cannot.
-    async fn try_inside(&self, client: &mut AnyClient<'_>) -> Result<(), KeyError> {
-        let needed = |why: &str| {
-            KeyError::PlaintextNeeded(format!(
-                "the server does not re-encrypt without giving the plaintext to the program, which did not allow it: {why}"
-            ))
-        };
+    /// cannot. Gives it, and what the new key encrypted of it.
+    async fn try_inside(&self, client: &mut AnyClient<'_>) -> Result<Trial, KeyError> {
         let mut random = [0; 32];
         openssl::rand::rand_bytes(&mut random)
             .map_err(|why| Error::Refused(format!("no random bytes: {why}")))?;
         let random: Secret<Vec<u8>> = Secret::from(random);
         let encrypted = client.send(&self.encrypt(random.clone().into())).await?;
         let encrypted = self.encrypted(encrypted)?;
-        let again = match self.inside(client, &encrypted).await {
+        let trial = Trial { random, encrypted };
+        let again = match self.inside(client, &[&trial.encrypted]).await {
             Ok(again) => again?,
             Err(why) if why.lost() => return Err(why.into()),
             Err(why) => return Err(needed(&why.to_string())),
         };
+        trial.is_in(client, &again[0]).await?;
+        bound(client, &again[0]).await?;
+        Ok(trial)
+    }
+}
+
+/// Random data, and what the new key encrypted of it.
+struct Trial {
+    random: Secret<Vec<u8>>,
+    encrypted: Encrypted,
+}
+
+impl Trial {
+    /// Fails if `again` is not the random data.
+    async fn is_in(&self, client: &mut AnyClient<'_>, again: &Encrypted) -> Result<(), KeyError> {
         match client.send(&again.decrypt()).await {
-            Ok(read) if read.data.as_ref() == Some(&random) => Ok(()),
+            Ok(read) if read.data.as_ref() == Some(&self.random) => Ok(()),
             Ok(_) => Err(needed(
                 "it said it did, and encrypted something else (it was tried with random data)",
             )),
@@ -241,6 +285,30 @@ impl Target<'_> {
                 "what it encrypted cannot be decrypted: {why}"
             ))),
         }
+    }
+}
+
+fn needed(why: &str) -> KeyError {
+    KeyError::PlaintextNeeded(format!(
+        "the server does not re-encrypt without giving the plaintext to the program, which did not allow it: {why}"
+    ))
+}
+
+/// Fails if `data`, which opens, opens with other additional data too: the
+/// server took it and left it out of the tag.
+async fn bound(client: &mut AnyClient<'_>, data: &Encrypted) -> Result<(), KeyError> {
+    let Some(additional) = &data.authenticated_encryption_additional_data else {
+        return Ok(());
+    };
+    let mut other = data.clone();
+    other.authenticated_encryption_additional_data = Some([&additional[..], b"?"].concat());
+    match client.send(&other.decrypt()).await {
+        Ok(_) => Err(KeyError::WrongData(format!(
+            "what {} encrypted opens with other additional data: the server does not authenticate it",
+            data.unique_identifier
+        ))),
+        Err(why) if why.lost() => Err(why.into()),
+        Err(_) => Ok(()),
     }
 }
 
@@ -256,8 +324,8 @@ impl Guard {
     /// may say it did and have encrypted something else, so each call tries
     /// it first with random data and reads that back, and fails with
     /// [`KeyError::PlaintextNeeded`] if it is not the same; then the
-    /// program's data is encrypted, and the server is asked to open the
-    /// result. With [`through_the_client`](ReencryptOptions::through_the_client)
+    /// program's data is encrypted, with the random data again in the same
+    /// message, and the server is asked to open the result. With [`through_the_client`](ReencryptOptions::through_the_client)
     /// the plaintext comes to this program and goes back, the result is
     /// decrypted and compared, and both are erased.
     ///
@@ -360,13 +428,30 @@ impl Guard {
                     target.key
                 )));
             }
+            bound(client, &encrypted).await?;
             return Ok(Some(encrypted));
         }
-        target.try_inside(client).await?;
-        let encrypted = target.inside(client, data).await??;
+        let trial = target.try_inside(client).await?;
+        // The trial again, in the message of the data: another server may be
+        // behind the same address. After it, so that a server that names the
+        // first output and not the last is found out too.
+        let both = target.inside(client, &[data, &trial.encrypted]).await??;
+        let [encrypted, tried] = <[Encrypted; 2]>::try_from(both).expect("one of each of two");
+        trial.is_in(client, &tried).await?;
+        if encrypted.data.len() < data.at_least() {
+            return Err(KeyError::WrongData(format!(
+                "what {} encrypted has {} bytes, and the old data has {}: it is not all of it",
+                target.key,
+                encrypted.data.len(),
+                data.data.len()
+            )));
+        }
         // That it opens, with its IV, tag and additional data: the same way,
         // and what it gives is not kept.
-        target.inside(client, &encrypted).await.map_err(cannot)??;
+        target
+            .inside(client, &[&encrypted])
+            .await
+            .map_err(cannot)??;
         Ok(Some(encrypted))
     }
 }
