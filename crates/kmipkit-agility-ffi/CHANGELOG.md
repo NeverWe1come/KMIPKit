@@ -36,8 +36,9 @@ A change to the library adds a line under **Unreleased** in the same commit.
   a request at a time, or several in one message, for a binding or an
   asynchronous client. The example `policy_rotate.c`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published (decision 0038): `kmip_agility_policy_check` checks the KMS of a
-  `kmip_agility_connection`; `kmip_agility_central_check` asks the programs
+  published (decision 0038): `kmip_agility_policy_check` checks the server of a
+  `kmip_client` with one *Query*, and `kmip_agility_policy_report` is for who
+  sends it itself; `kmip_agility_central_check` asks the programs
   that listen about the KMSs they registered with
   `kmip_agility_store_check_with`, and `kmip_agility_check_with_server` asks
   a server that runs, through its state folder. The answers are JSON, its

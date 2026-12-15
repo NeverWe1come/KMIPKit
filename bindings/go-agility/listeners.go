@@ -9,23 +9,60 @@ import (
 	"unsafe"
 )
 
-// slot is the handle of the listener given to the library. It is apart from
-// its guard or store so that their cleanup, which may not refer to them,
-// deletes it too: one never closed leaks no handle.
+// slot has the handles of the listeners given to the library. It is apart
+// from its guard or store so that their cleanup, which may not refer to
+// them, deletes them too: one never closed leaks no handle.
 type slot struct {
-	mu     sync.Mutex
-	handle cgo.Handle
+	mu      sync.Mutex
+	handles []cgo.Handle
+	// The changes begun, and those in progress.
+	begun, changing int
 }
 
-// set replaces the handle (0: none) once the library has the new one: the
-// old one is called no more.
-func (s *slot) set(handle cgo.Handle) {
+// change gives handle (0: no listener) to the library with give, which waits
+// for the calls of the old listener to end. No lock is held meanwhile: the
+// old one may ask for a change too, and be refused by the library. Two
+// changes at once leave it unknown which one was last: the old handles then
+// stay until the next.
+func (s *slot) change(handle cgo.Handle, give func() error) error {
+	s.mu.Lock()
+	s.begun++
+	begun, alone := s.begun, s.changing == 0
+	s.changing++
+	s.mu.Unlock()
+
+	err := give()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.handle != 0 {
-		s.handle.Delete()
+	s.changing--
+	if err != nil {
+		if handle != 0 {
+			handle.Delete()
+		}
+		return err
 	}
-	s.handle = handle
+	if alone && s.begun == begun {
+		s.drop()
+	}
+	if handle != 0 {
+		s.handles = append(s.handles, handle)
+	}
+	return nil
+}
+
+// forget deletes the handles, once the library calls none of them.
+func (s *slot) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+}
+
+func (s *slot) drop() {
+	for _, handle := range s.handles {
+		handle.Delete()
+	}
+	s.handles = nil
 }
 
 //export goAgilityFinding

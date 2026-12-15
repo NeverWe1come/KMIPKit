@@ -39,7 +39,9 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -521,6 +523,37 @@ class AgilityTest {
             }
         }
         assertEquals(Collections.nCopies(rounds, 1), calls);
+    }
+
+    /** One thread changes the listener, and waits for it to end; the listener asks for a change too. */
+    @Test
+    void aListenerThatIsBeingChangedIsStillRefused() throws Exception {
+        CompletableFuture<Integer> said = new CompletableFuture<>();
+        CompletableFuture<Void> entered = new CompletableFuture<>();
+        Policy policy = Policy.fromYaml(POLICY);
+        Guard guard = Guard.of(policy, Mode.WARN);
+        Client client = Client.connect(TestServer.get().options().requestHook(guard.hook()));
+        guard.onFinding(finding -> {
+            entered.complete(null);
+            try {
+                Thread.sleep(300); // The other thread gets to wait for this one.
+                guard.onFinding(null);
+                said.complete(0);
+            } catch (AgilityException refused) {
+                said.complete(refused.status());
+            } catch (InterruptedException interrupted) {
+                said.completeExceptionally(interrupted);
+            }
+        });
+        Thread sends = Thread.ofPlatform().daemon().start(() -> client.send(aes(128)));
+        entered.get(10, TimeUnit.SECONDS);
+        Thread changes = Thread.ofPlatform().daemon().start(() -> guard.onFinding(null));
+        assertEquals(AgilityException.INVALID_ARGUMENT, said.get(10, TimeUnit.SECONDS));
+        changes.join(10_000);
+        sends.join(10_000);
+        client.close();
+        guard.close();
+        policy.close();
     }
 
     @Test

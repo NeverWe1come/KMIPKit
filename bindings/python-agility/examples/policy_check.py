@@ -17,6 +17,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from _common import central_folder, options, required
+from kmipkit import Client
 
 from kmipkit_agility import (
     CentralServer,
@@ -95,12 +96,12 @@ def ask(central: CentralServer, store: Store, kms: Connection) -> int:
 
 def main() -> int:
     core = options()
-    kms = connection(core.host, core.port)
     # [alone]
-    with Policy.from_yaml(NEXT) as policy:
-        show("", policy.check(kms))
+    with Client(core) as client, Policy.from_yaml(NEXT) as policy:
+        show("", policy.check(client))
     # [/alone]
 
+    kms = connection(core.host, core.port)
     with (
         tempfile.TemporaryDirectory(prefix="kmipkit-example-check") as made,
         CentralServer(

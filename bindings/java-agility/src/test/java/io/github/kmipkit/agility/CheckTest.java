@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.kmipkit.Client;
 import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.KmipLibraryException;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.Verdict;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -53,10 +56,12 @@ class CheckTest {
         TestServer server = TestServer.get();
         Connection kms = server.connection(server.port);
         Connection gone = server.connection(1); // nothing listens there
-        try (Policy policy = Policy.fromYaml(ASKED)) {
-            check(policy.check(kms));
-            assertEquals(ErrorKind.CONNECTION.number(),
-                assertThrows(AgilityException.class, () -> policy.check(gone)).status());
+        try (Policy policy = Policy.fromYaml(ASKED); Client client = Client.connect(server.options())) {
+            check(policy.check(client));
+            // The request passes the hook of the client, and its error is the client's.
+            client.setRequestHook(message -> Verdict.refuse("not now"));
+            assertEquals(ErrorKind.REFUSED,
+                assertThrows(KmipLibraryException.class, () -> policy.check(client)).kind());
         }
         try (CentralServer central = server.central(folder);
              Store store = Store.of(Source.central(server.connection(central.port())));

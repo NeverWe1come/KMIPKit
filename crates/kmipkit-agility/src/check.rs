@@ -8,6 +8,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use kmipkit::protocol::message::MessageExtension;
+use kmipkit::protocol::operations::QueryResponse;
 use kmipkit::spec::{
     CryptographicAlgorithm, Enumeration, ObjectType, Operation, QueryFunction, RecommendedCurve,
     Tag,
@@ -181,15 +182,22 @@ impl Policy {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn check(&self, client: &mut Client) -> Result<KmsReport, Error> {
-        let answer = client
-            .query([
-                QueryFunction::QueryOperations,
-                QueryFunction::QueryObjects,
-                QueryFunction::QueryServerInformation,
-            ])
-            .send()?;
-        let version = client.version();
-        let detected = profiles::identify(&answer);
+        let answer = client.query(Self::CHECK_ASKS).send()?;
+        Ok(self.check_answer(&answer, client.version()))
+    }
+
+    /// What [`check_answer`](Policy::check_answer) reads of a *Query*.
+    pub const CHECK_ASKS: [QueryFunction; 3] = [
+        QueryFunction::QueryOperations,
+        QueryFunction::QueryObjects,
+        QueryFunction::QueryServerInformation,
+    ];
+
+    /// The report of [`check`](Policy::check) from the answer of a server to
+    /// a *Query* of [`CHECK_ASKS`](Policy::CHECK_ASKS) over KMIP `version`:
+    /// for an asynchronous client, or one of another language.
+    pub fn check_answer(&self, answer: &QueryResponse, version: Version) -> KmsReport {
+        let detected = profiles::identify(answer);
         let of_product = || {
             MEASURED.iter().filter(|measured| {
                 Some(measured.product) == detected.product && measured.kmip.contains(&version)
@@ -268,7 +276,7 @@ impl Policy {
                 }
             })
             .collect();
-        Ok(KmsReport {
+        KmsReport {
             vendor_identification: detected.vendor_identification,
             server_name: detected.server_name,
             product_name: detected.product_name,
@@ -279,7 +287,7 @@ impl Policy {
                 version: measured.version.into(),
             }),
             recipes,
-        })
+        }
     }
 }
 

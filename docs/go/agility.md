@@ -653,7 +653,7 @@ sent to the KMS, and the policy is not applied.
 
 | Item | What it is |
 |---|---|
-| `policy.Check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `*KMSReport`, or an `*Error` of one of the core's statuses if the KMS cannot be asked. |
+| `policy.Check(ctx, client)` | Checks the server of `client`. Returns a `*KMSReport`. The *Query* passes the client's hook, as any other request. If it fails, the client's own error; if its answer cannot be read, an `*Error`. |
 | `store.CheckWith(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
 | `central.Check(policy, cn, atMost)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `atMost` (an hour at most; 0 does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `StatusInvalidPolicy` if the text `policy` is not valid. |
 | `CheckWithServer(state, policy, cn, atMost)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `StatusFailed`, and why, if the policy is not valid or no server answers. |
@@ -676,12 +676,17 @@ The example checks its own KMS, and then has a central server ask
 
 <!-- go-example: bindings/go-agility/examples/policy_check/main.go#alone -->
 ```go
+client, err := kmipkit.Connect(options)
+if err != nil {
+	return err
+}
+defer client.Close()
 policy, err := agility.PolicyFromYAML(next)
 if err != nil {
 	return err
 }
 defer policy.Close()
-report, err := policy.Check(kms)
+report, err := policy.Check(ctx, client)
 if err != nil {
 	return err
 }

@@ -47,8 +47,12 @@ void whether_a_kms_can_make_the_keys() {
     const Connection kms = connection(server().port);
     const Connection gone = connection(1); // nothing listens there
     const auto policy = Policy::from_yaml(kAsked);
-    check(policy.check(kms));
-    fails(static_cast<Status>(ErrorKind::Connection), [&] { (void)policy.check(gone); });
+    auto client = Client::connect(options(server().port, {}));
+    check(policy.check(client));
+    // The request passes the hook of the client, and its error is the client's.
+    client.set_request_hook([](const Item&) { return Verdict::refuse("not now"); });
+    (void)kmipkit::test::error_of<RefusedError>(
+        [&] { (void)policy.check(client); }, ErrorKind::Refused);
 
     const Folder folder;
     const auto central = agility::test::central(folder.string());

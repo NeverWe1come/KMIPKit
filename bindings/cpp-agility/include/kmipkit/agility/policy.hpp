@@ -6,8 +6,9 @@
 #include <string_view>
 #include <vector>
 
+#include <kmipkit/client.hpp>
+
 #include "kmipkit/agility/check.hpp"
-#include "kmipkit/agility/connection.hpp"
 
 struct kmip_agility_policy;
 struct kmip_agility_signing_key;
@@ -74,11 +75,12 @@ public:
     /// The names of its recipes.
     [[nodiscard]] const std::vector<std::string>& recipes() const noexcept { return recipes_; }
 
-    /// Whether the KMS of `connection` can make the key of each recipe, as far as can be known
-    /// without making one: only a *Query* is sent, on a connection of its own, and the policy is
-    /// not applied (docs/agility.md#can-the-kms-do-it). Throws with one of the core's numbers
-    /// (`ErrorKind`) if the KMS cannot be asked.
-    [[nodiscard]] KmsReport check(const Connection& connection) const;
+    /// Whether the server of `client` can make the key of each recipe, as far as can be known
+    /// without making one: a *Query* is sent and nothing else, and the policy is not applied
+    /// (docs/agility.md#can-the-kms-do-it). The *Query* passes the client's hook, as any other
+    /// request. If it fails, throws the client's own error, and `AgilityError` if its answer
+    /// cannot be read.
+    [[nodiscard]] KmsReport check(Client& client) const;
 
 private:
     friend struct detail::Access;

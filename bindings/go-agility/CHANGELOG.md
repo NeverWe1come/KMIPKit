@@ -30,8 +30,8 @@ A change to the module adds a line under **Unreleased** in the same commit.
   the statuses `StatusNotFound`, `StatusSeveral`, `StatusNotAsRecipe`,
   `StatusNotKnown` and `StatusExpired`. The example `policy_rotate`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published: `Policy.Check`, `Store.CheckWith`, `CentralServer.Check` and
-  `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,
+  published: `Policy.Check`, with the program's client, `Store.CheckWith`,
+  `CentralServer.Check` and `CheckWithServer`, with their answers (`KMSReport`, `RecipeCheck`,
   `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `CheckState`,
   `KMSCheck`). The example `policy_check`.
 - The module, on the C library `kmipkit_agility_c`: policies (`Policy`),
@@ -56,6 +56,9 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `Guard.OnFinding` and `Store.OnChange`: a listener that tried to
+  change itself while another thread was changing it waited for ever, and
+  that thread too. It is refused, as it is otherwise.
 - A version of a policy refused for another policy of the set (both have a
   recipe of one name, or a rule of one refuses a recipe of the other) is
   tried again when the set changes. It stayed out until a restart, or a

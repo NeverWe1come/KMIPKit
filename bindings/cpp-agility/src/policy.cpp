@@ -85,11 +85,17 @@ Policy Policy::from_signed_yaml(std::string_view text, const std::vector<Trusted
     return Policy(policy);
 }
 
-KmsReport Policy::check(const Connection& connection) const {
-    const detail::CConnection kms(connection);
+KmsReport Policy::check(Client& client) const {
+    QueryRequest query{};
+    query.query_functions = {
+        spec::QueryFunction::QueryOperations, spec::QueryFunction::QueryObjects,
+        spec::QueryFunction::QueryServerInformation};
+    const auto payload = client.send_raw(query).encode(Encoding::Ttlv);
     char* json = nullptr;
     call_c([&](auto error) {
-        return kmip_agility_policy_check(policy_.get(), kms.get(), &json, error);
+        return kmip_agility_policy_report(
+            policy_.get(), static_cast<std::uint32_t>(client.version()), payload.data(),
+            payload.size(), &json, error);
     });
     return detail::report_of(detail::Json::read(detail::owned_text(json)));
 }

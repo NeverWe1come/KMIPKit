@@ -10,11 +10,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
 	"github.com/garaguv/KMIPKit/bindings/go-agility/examples/internal/common"
 )
@@ -50,14 +52,19 @@ func show(indent string, report *agility.KMSReport) {
 	}
 }
 
-func alone(kms agility.Connection) error {
+func alone(ctx context.Context, options *kmipkit.Options) error {
 	// [alone]
+	client, err := kmipkit.Connect(options)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
 	policy, err := agility.PolicyFromYAML(next)
 	if err != nil {
 		return err
 	}
 	defer policy.Close()
-	report, err := policy.Check(kms)
+	report, err := policy.Check(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -68,11 +75,11 @@ func alone(kms agility.Connection) error {
 
 func run(folder string) error {
 	core := common.Options(nil)
-	kms := connection(core.Host, core.Port)
-	if err := alone(kms); err != nil {
+	if err := alone(context.Background(), core); err != nil {
 		return err
 	}
 
+	kms := connection(core.Host, core.Port)
 	central, err := agility.StartCentral(&agility.CentralOptions{
 		Folder: folder, Address: "127.0.0.1:0", CAFile: common.Required("KMIP_CA"),
 		CertificateFile: common.Required("CENTRAL_CERT"), KeyFile: common.Required("CENTRAL_KEY"),

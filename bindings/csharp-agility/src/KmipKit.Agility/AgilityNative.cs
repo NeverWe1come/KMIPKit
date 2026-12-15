@@ -293,7 +293,7 @@ internal static unsafe partial class AgilityNative
     internal static partial void kmip_agility_stored_free(nint stored);
 
     [LibraryImport(LibraryName)]
-    internal static partial uint kmip_agility_policy_check(SafeHandle policy, nint connection, out nint json, out nint error);
+    internal static partial uint kmip_agility_policy_report(SafeHandle policy, uint version, nint payload, nuint len, out nint json, out nint error);
 
     [LibraryImport(LibraryName)]
     internal static partial uint kmip_agility_store_check_with(SafeHandle store, nint name, nint connection, out nint error);

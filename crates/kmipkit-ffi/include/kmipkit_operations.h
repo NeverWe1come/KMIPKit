@@ -24,6 +24,11 @@
 #error "include kmipkit.h, not this file"
 #endif
 
+/* <windows.h> defines `interface`, the name of a field here. To use that field
+ * after it, undefine the macro too. */
+#pragma push_macro("interface")
+#undef interface
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -7119,5 +7124,7 @@ static inline kmip_status kmip_batch_get_validate(const kmip_batch_results *resu
 #ifdef __cplusplus
 }
 #endif
+
+#pragma pop_macro("interface")
 
 #endif /* KMIPKIT_OPERATIONS_H */

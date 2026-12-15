@@ -10,16 +10,19 @@ use std::ptr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kmipkit::protocol::operations::{Payload, QueryResponse};
 use kmipkit::transport::tls::TlsConfig;
+use kmipkit::ttlv::{self, Value};
 use kmipkit::{Client, Version};
 use kmipkit_agility::{
     Change, ChangeKind, Policy, RECONNECT_BETWEEN, Source, Store, StoreError, WhenUnavailable,
 };
 
+use crate::steps::version_of;
 use crate::{
-    Failure, Slot, call, guard_at, guard_value, guard_void, kmip_agility_error, kmip_agility_guard,
-    kmip_agility_policy, kmip_agility_trusted_key, kmip_status, mode_of, policy_at, required,
-    sized, str_at, text, trusted,
+    Failure, Slot, bytes_at, call, guard_at, guard_value, guard_void, kmip_agility_error,
+    kmip_agility_guard, kmip_agility_policy, kmip_agility_trusted_key, kmip_status, mode_of,
+    policy_at, required, sized, str_at, text, trusted,
 };
 
 const UNAVAILABLE: kmip_status = 123;
@@ -537,21 +540,37 @@ pub unsafe extern "C" fn kmip_agility_stored_free(stored: *mut kmip_agility_stor
 
 // ---- what a KMS can do ----
 
-/// Whether the KMS of `connection` can make the keys of the recipes of
-/// `policy`: `json` receives the report, for the caller to free with
-/// `kmip_agility_string_free`.
+/// Whether a KMS can make the keys of the recipes of `policy`, from the
+/// *Response Payload* of its *Query*, in TTLV: `json` receives the report,
+/// for the caller to free with `kmip_agility_string_free`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn kmip_agility_policy_check(
+pub unsafe extern "C" fn kmip_agility_policy_report(
     policy: *const kmip_agility_policy,
-    connection: *const kmip_agility_connection,
+    version: u32,
+    payload: *const u8,
+    len: usize,
     json: *mut *mut c_char,
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
         required(json, "json")?;
         // SAFETY: the header's contract for each argument.
-        let (policy, connect) = unsafe { (policy_at(policy)?, connector(connection)?) };
-        let report = policy.check(&mut connect()?)?.to_json();
+        let (policy, payload) = unsafe { (policy_at(policy)?, bytes_at(payload, len, "payload")?) };
+        let version = version_of(version)?;
+        let wrong = |why: String| {
+            Failure::argument(format!(
+                "payload is not the answer of a Query, in TTLV: {why}"
+            ))
+        };
+        let mut limits = ttlv::Limits::default();
+        limits.max_message_size = limits.max_message_size.max(len);
+        let item = ttlv::decode_with(payload, &limits).map_err(|why| wrong(why.to_string()))?;
+        let Value::Structure(fields) = &item.value else {
+            return Err(wrong("it is not a structure".to_string()));
+        };
+        let answer =
+            QueryResponse::decode(fields, version).map_err(kmipkit::Error::InvalidResponse)?;
+        let report = policy.check_answer(&answer, version).to_json();
         // SAFETY: checked not null.
         unsafe { *json = text(report).into_raw() };
         Ok(())

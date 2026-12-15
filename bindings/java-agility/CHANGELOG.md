@@ -29,8 +29,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
   `NOT_AS_RECIPE`, `NOT_KNOWN` and `EXPIRED` of `AgilityException`. The
   example `PolicyRotateExample`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
-  published: `Policy.check`, `Store.checkWith`, `CentralServer.check` and
-  `Admin.checkWithServer`, with their answers (`KmsReport`, `RecipeCheck`,
+  published: `Policy.check`, with the program's client, `Store.checkWith`,
+  `CentralServer.check` and `Admin.checkWithServer`, with their answers (`KmsReport`, `RecipeCheck`,
   `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `KmsCheck`). The
   example `PolicyCheckExample`.
 - The package, on the C library `kmipkit_agility_c`: policies (`Policy`),
@@ -59,6 +59,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `Guard.onFinding` and `Store.onChange`: a listener that tried to
+  change itself while another thread was changing it waited for ever, and
+  that thread too. It is refused, as it is otherwise.
 - A version of a policy refused for another policy of the set (both have a
   recipe of one name, or a rule of one refuses a recipe of the other) is
   tried again when the set changes. It stayed out until a restart, or a

@@ -6,7 +6,9 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import gc
+import queue
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from datetime import timedelta
@@ -565,6 +567,38 @@ def test_a_profile_is_loaded_into_the_agility_library(server: Server) -> None:
     with pytest.raises(AgilityError) as refused:
         agility.load_profile_text("format: 1\nnothing: here\n")
     assert refused.value.status == agility.INVALID_ARGUMENT
+
+
+def test_a_listener_that_is_being_changed_is_still_refused(server: Server) -> None:
+    """One thread changes the listener, and waits for it to end; the listener
+    asks for a change too."""
+    said: queue.Queue[int] = queue.Queue()
+    entered = threading.Event()
+    policy = Policy.from_yaml(POLICY)
+    guard = Guard(policy, Mode.WARN)
+    client = Client(options(server, request_hook=guard.hook))
+
+    def found(finding: agility.Finding) -> None:
+        entered.set()
+        time.sleep(0.3)  # The other thread gets to wait for this one.
+        try:
+            guard.on_finding(None)
+            said.put(0)
+        except AgilityError as error:
+            said.put(error.status)
+
+    guard.on_finding(found)
+    sends = threading.Thread(target=lambda: client.send(aes(128)), daemon=True)
+    sends.start()
+    assert entered.wait(10)
+    changes = threading.Thread(target=lambda: guard.on_finding(None), daemon=True)
+    changes.start()
+    assert said.get(timeout=10) == agility.INVALID_ARGUMENT
+    changes.join(10)
+    sends.join(10)
+    client.close()
+    guard.close()
+    policy.close()
 
 
 def test_a_listener_uses_its_own_guard_or_store_but_does_not_change_itself(
