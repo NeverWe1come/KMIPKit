@@ -648,6 +648,38 @@ func TestAProfileIsLoadedIntoTheAgilityLibrary(t *testing.T) {
 	}
 }
 
+// One goroutine changes the listener, and waits for it to end; the listener
+// asks for a change too.
+func TestAListenerThatIsBeingChangedIsStillRefused(t *testing.T) {
+	s := needServer(t)
+	policy := must(agility.PolicyFromYAML(policyText))
+	guard := must(agility.NewGuard(policy, agility.ModeWarn))
+	client := must(kmipkit.Connect(s.options(guard.Hook())))
+	entered, said := make(chan bool), make(chan error, 1)
+	check(t, guard.OnFinding(func(agility.Finding) {
+		entered <- true
+		time.Sleep(300 * time.Millisecond) // The other gets to wait for this one.
+		said <- guard.OnFinding(nil)
+	}))
+	done := make(chan error, 2)
+	go func() { done <- client.Send(context.Background(), aes(128), &kmipkit.CreateResponse{}) }()
+	<-entered
+	go func() { done <- guard.OnFinding(nil) }()
+	select {
+	case err := <-said:
+		if kindOf(err) != agility.StatusInvalidArgument {
+			t.Fatalf("its own listener: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the listener and the change wait for each other")
+	}
+	check(t, <-done)
+	check(t, <-done)
+	check(t, client.Close())
+	check(t, guard.Close())
+	check(t, policy.Close())
+}
+
 func TestAListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(t *testing.T) {
 	s := needServer(t)
 	policy := must(agility.PolicyFromYAML(policyText))
