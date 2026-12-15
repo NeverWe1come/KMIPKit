@@ -38,7 +38,7 @@ vendors.
    and its length; its other attributes are not. The version measured is always said, since the
    server's may be another.
 6. **The question is a *Query* with a *Message Extension***, the place KMIP
-   gives to what a vendor adds (vendor `kmipkit-agility`). It carries the
+   gives to what a vendor adds (vendor `kmipkit_agility`: KMIP allows no hyphen there). It carries the
    text of the policy, and the answer comes in a *Message Extension* too. It
    is not a *Put*: a store that did not understand it would apply the policy.
    A program that does not know the extension answers the *Query* alone, and
@@ -56,7 +56,10 @@ vendors.
 ## Consequences
 
 - A server of policies that was taken learns what the KMSs of its programs
-  are and can do. A program that does not want that registers none.
+  are and can do, but not why one could not be asked, beyond the kind of
+  failure. A program that does not want that registers none.
+- A program that still listens but has no line in `clients.yaml` is not
+  asked, and is reported so: the question carries a policy.
 - The tables are generated from the published results of the verification,
   so a new product is known once it is measured.
 - A product whose *Query* does not say what it is (Utimaco's ESKM gives its

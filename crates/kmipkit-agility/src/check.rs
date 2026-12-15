@@ -13,7 +13,7 @@ use kmipkit::spec::{
     Tag,
 };
 use kmipkit::ttlv::{Ttlv, Value};
-use kmipkit::{Client, Error, Version, profiles};
+use kmipkit::{Client, Error, ErrorKind, Version, profiles};
 use serde_json::{Value as Json, json};
 
 use crate::generated::measured::MEASURED;
@@ -150,7 +150,8 @@ pub enum CheckOutcome {
     NotConnected,
     /// It did not answer in time, or its connection ended.
     NoAnswer,
-    /// It refused the question, or its answer cannot be read, and why.
+    /// It refused the question, its answer cannot be read, or it was not
+    /// asked because no line of `clients.yaml` names it any more; and why.
     Failed(String),
 }
 
@@ -327,6 +328,9 @@ fn text_of(value: &Json) -> Option<String> {
     value.as_str().map(ToString::to_string)
 }
 
+/// Why a report of another version of the library is not shown.
+const UNREADABLE: &str = "its report cannot be read: it may be of another version of the library";
+
 impl KmsReport {
     /// As JSON: what the C library gives its callers, and, with the name of
     /// the connection, what a program answers to a central server. Its
@@ -369,18 +373,25 @@ impl KmsCheck {
         value
     }
 
-    fn from_json(value: &Json) -> Option<KmsCheck> {
-        let name = text_of(&value["name"])?;
-        if let Some(why) = text_of(&value["error"]) {
-            return Some(KmsCheck {
-                name,
-                result: Err(why),
-            });
+    /// One that cannot be read says so, and the others of the answer stand.
+    fn from_json(value: &Json) -> KmsCheck {
+        KmsCheck {
+            name: text_of(&value["name"]).unwrap_or_default(),
+            result: match text_of(&value["error"]) {
+                Some(why) => Err(why),
+                None => KmsReport::from_json(value).ok_or_else(|| UNREADABLE.into()),
+            },
         }
+    }
+}
+
+impl KmsReport {
+    fn from_json(value: &Json) -> Option<KmsReport> {
         let recipes = value["recipes"].as_array()?.iter().map(|recipe| {
             let can = [Capability::Yes, Capability::No, Capability::Unknown]
                 .into_iter()
-                .find(|can| recipe["can"] == can.word())?;
+                .find(|can| recipe["can"] == can.word())
+                .unwrap_or(Capability::Unknown);
             Some(RecipeCheck {
                 recipe: text_of(&recipe["recipe"])?,
                 can,
@@ -388,21 +399,18 @@ impl KmsCheck {
             })
         });
         let measured = &value["measured"];
-        Some(KmsCheck {
-            name,
-            result: Ok(KmsReport {
-                vendor_identification: text_of(&value["vendor"]),
-                server_name: text_of(&value["server"]),
-                product_name: text_of(&value["product"]),
-                server_version: text_of(&value["server_version"]),
-                version: Version::ALL
-                    .into_iter()
-                    .find(|version| value["kmip"] == version.to_string())?,
-                measured: text_of(&measured["product"])
-                    .zip(text_of(&measured["version"]))
-                    .map(|(product, version)| MeasuredOn { product, version }),
-                recipes: recipes.collect::<Option<_>>()?,
-            }),
+        Some(KmsReport {
+            vendor_identification: text_of(&value["vendor"]),
+            server_name: text_of(&value["server"]),
+            product_name: text_of(&value["product"]),
+            server_version: text_of(&value["server_version"]),
+            version: Version::ALL
+                .into_iter()
+                .find(|version| value["kmip"] == version.to_string())?,
+            measured: text_of(&measured["product"])
+                .zip(text_of(&measured["version"]))
+                .map(|(product, version)| MeasuredOn { product, version }),
+            recipes: recipes.collect::<Option<_>>()?,
         })
     }
 }
@@ -440,11 +448,7 @@ impl CheckOutcome {
         Some(match value["state"].as_str()? {
             "checked" => {
                 let connections = value["connections"].as_array()?.iter();
-                CheckOutcome::Checked(
-                    connections
-                        .map(KmsCheck::from_json)
-                        .collect::<Option<_>>()?,
-                )
+                CheckOutcome::Checked(connections.map(KmsCheck::from_json).collect())
             }
             "no connections" => CheckOutcome::NoConnections,
             "invalid" => CheckOutcome::Invalid(why()?),
@@ -452,7 +456,9 @@ impl CheckOutcome {
             "not connected" => CheckOutcome::NotConnected,
             "no answer" => CheckOutcome::NoAnswer,
             "failed" => CheckOutcome::Failed(why()?),
-            _ => return None,
+            later => CheckOutcome::Failed(format!(
+                "it says {later:?}, which this version of the library does not know"
+            )),
         })
     }
 }
@@ -460,8 +466,9 @@ impl CheckOutcome {
 // --- In a Message Extension -------------------------------------------------------
 
 /// The *Vendor Identification* of the *Message Extension* that carries a
-/// question, and of the one that carries its answer.
-pub(crate) const VENDOR: &str = "kmipkit-agility";
+/// question, and of the one that carries its answer: KMIP allows letters,
+/// digits, `_` and `.` in it.
+pub(crate) const VENDOR: &str = "kmipkit_agility";
 
 /// The largest question read: a policy as JSON writes it, most of whose
 /// escapes take two bytes, and what goes with it.
@@ -526,6 +533,21 @@ impl Checks {
     }
 }
 
+/// What the central server is told of `error`: its text may have what is
+/// the program's alone, such as the path of a file or the address of a KMS.
+fn told(error: &Error) -> &'static str {
+    match error.kind() {
+        ErrorKind::Configuration => "the connection's settings are not valid",
+        ErrorKind::Connection => "could not connect, or the connection was lost",
+        ErrorKind::Timeout => "timed out",
+        ErrorKind::Tls => "the TLS handshake failed",
+        ErrorKind::NoCommonVersion => "no version of KMIP in common",
+        ErrorKind::Server => "the KMS refused the request",
+        ErrorKind::InvalidResponse | ErrorKind::Http => "the KMS's answer cannot be read",
+        _ => "it could not be asked",
+    }
+}
+
 /// The answer of the store to `question`: JSON, with its `check`, the
 /// number of the question, and its `policy`, the text. The check runs on a
 /// thread of its own; until it ends the answer is [`PENDING`]. `Err` says
@@ -565,7 +587,12 @@ pub(crate) fn answer(shared: &Arc<Shared>, question: &Json) -> Result<Json, Stri
                     }))
                     .map_or_else(
                         |_| Err("the check panicked".into()),
-                        |checked| checked.map_err(|error| error.to_string()),
+                        |checked| {
+                            checked.map_err(|error| {
+                                log::warn!(target: LOG_TARGET, "the KMS {name:?} cannot be checked: {error}");
+                                told(&error).into()
+                            })
+                        },
                     ),
                     name,
                 })
@@ -579,4 +606,34 @@ pub(crate) fn answer(shared: &Arc<Shared>, question: &Json) -> Result<Json, Stri
         .map_err(|error| format!("no thread for the check: {error}"))?;
     checks.running = true;
     Ok(pending)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_later_library_says_spoils_nothing_else() {
+        let report = |name: &str, kmip: &str, can: &str| json!({ "name": name, "kmip": kmip, "recipes": [{"recipe": "dek", "can": can, "why": "because"}] });
+        let answer = json!({ "state": "checked", "connections": [
+            report("main", "2.1", "yes"),
+            report("odd", "2.1", "perhaps"),
+            report("later", "4.0", "yes"),
+        ]});
+        let Some(CheckOutcome::Checked(checks)) = CheckOutcome::from_json(&answer) else {
+            panic!("not read")
+        };
+        let can = |check: &KmsCheck| check.result.as_ref().unwrap().recipes[0].can;
+        assert_eq!(can(&checks[0]), Capability::Yes);
+        assert_eq!(can(&checks[1]), Capability::Unknown);
+        assert_eq!(checks[2].name, "later");
+        assert_eq!(checks[2].result.as_ref().unwrap_err(), UNREADABLE);
+
+        let Some(CheckOutcome::Failed(why)) = CheckOutcome::from_json(&json!({"state": "asleep"}))
+        else {
+            panic!("not read")
+        };
+        assert!(why.contains("\"asleep\""), "{why}");
+        assert_eq!(CheckOutcome::from_json(&json!({})), None);
+    }
 }

@@ -217,13 +217,21 @@ impl Asked {
     }
 
     /// Asks once: whether it was answered. An error ends the connection.
+    /// A program that `clients.yaml` names no longer is not asked: it is
+    /// given no policy, and this is one.
     pub(super) fn ask(
         &mut self,
         number: u64,
+        named: bool,
         connection: &mut Reversed,
         version: Version,
     ) -> Result<bool, String> {
-        let outcome = exchange(connection, version, &self.question.body)?;
+        let outcome = match named {
+            true => exchange(connection, version, &self.question.body)?,
+            false => Some(CheckOutcome::Failed(
+                "not asked: no line of clients.yaml names it any more".into(),
+            )),
+        };
         let Some(outcome) = outcome else {
             self.next = Instant::now() + self.pause;
             self.pause = (self.pause * 2).min(ASK_AGAIN.1);

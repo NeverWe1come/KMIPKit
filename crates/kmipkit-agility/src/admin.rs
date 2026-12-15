@@ -137,11 +137,17 @@ pub(crate) fn file_name(name: &str) -> String {
     written
 }
 
-/// Writes `bytes` to `path` whole: to a file beside it, then renamed.
+/// Writes `bytes` to `path` whole: to a file beside it, then renamed. The
+/// file beside it is always a new one: others may be able to write in the
+/// folder, and a link left there would have its target overwritten.
 pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".new");
-    std::fs::write(&temporary, bytes)?;
+    match std::fs::remove_file(&temporary) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::File::create_new(&temporary)?.write_all(bytes)?;
     std::fs::rename(&temporary, path)
 }
 
@@ -411,4 +417,23 @@ fn mark(
     }
     write_whole(&file.path, new.as_bytes()).map_err(|error| format!("{path}: {error}"))?;
     Ok(file.path.clone())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_planted_beside_the_file_is_not_followed() {
+        let folder = std::env::temp_dir().join(format!("kmipkit-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (victim, path) = (folder.join("victim"), folder.join("a.json"));
+        std::fs::write(&victim, "kept").unwrap();
+        std::os::unix::fs::symlink(&victim, folder.join("a.json.new")).unwrap();
+        write_whole(&path, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }
