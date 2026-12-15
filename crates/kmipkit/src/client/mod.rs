@@ -1494,9 +1494,7 @@ impl Client {
     /// was one. For a ticket of *Login* after *Logout*, or a credential
     /// that changed.
     pub fn remove_credential(&mut self, credential: &Credential) -> bool {
-        let before = self.core.credentials.len();
-        self.core.credentials.retain(|kept| kept != credential);
-        self.core.credentials.len() != before
+        core::remove_credential(&mut self.core.credentials, credential)
     }
 
     /// Says which product the server is, so that a request using something

@@ -105,7 +105,8 @@ options.trace_user = log; /* given back to `on_event` as `user` */
 
 or on a client that already exists, with
 `kmip_client_set_trace(client, on_event, log, &error)`; a null function
-there removes the trace.
+there removes the trace. `kmip_async_pool_set_trace` does it on an
+asynchronous pool ([changing the pool](pools.md#changing-the-pool)).
 
 The text of a request, as `event->text` has it, and the message of its
 response, as `event->message` has it (against the test server, a *Get* of a
@@ -187,7 +188,8 @@ A field that is not set for an event is null or 0.
 - **It must not use the client it traces.** The client is in the middle
   of a request.
 - **`trace_user` must stay valid** for as long as the client, or the
-  pool, that was given it.
+  pool, that was given it; one replaced on an asynchronous pool, until the
+  requests sent before have completed.
 
 A trace is the program's, for one client: it sees every exchange of that
 client and nothing else. The library's own lines, for every client at

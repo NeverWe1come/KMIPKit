@@ -238,6 +238,7 @@ opens.
 |---|---|
 | `kmip_client_set_settings` | What the structure says, over what the client had; a field that is 0 stays as it was. A `kmip_call` still comes first. For the requests that start after it, and the connections the client opens again ([connecting](connecting.md#changing-a-connected-client) says who may call it, and what a pool does). |
 | `kmip_client_settings` | Fills the structure with what the client uses: what it was told, and its profile's where it was told nothing; 0 where neither says anything, which is the standard. |
+| `kmip_async_pool_set_settings`, `kmip_async_pool_settings` | The same for an asynchronous pool ([changing the pool](pools.md#changing-the-pool)). |
 | `kmip_profile_settings` | Fills it with what a profile sets (below). |
 
 ```c
@@ -354,9 +355,9 @@ if (kmip_profile_detect(client, &detected, &error) == KMIP_STATUS_OK) {
 
 | Field | Default | In [configuration.md](../configuration.md#tracing-and-diagnostics) |
 |---|---|---|
-| `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#tracing-every-exchange)). Also `kmip_client_set_trace`. |
+| `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#tracing-every-exchange)). Also `kmip_client_set_trace` and `kmip_async_pool_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
-| `request_hook` | Null: nothing | A `kmip_request_hook` asked about every request before it leaves: send it, refuse it (`KMIP_STATUS_REFUSED`) or send it with fields added ([checking requests](request-hook.md)). Also `kmip_client_set_request_hook`. |
+| `request_hook` | Null: nothing | A `kmip_request_hook` asked about every request before it leaves: send it, refuse it (`KMIP_STATUS_REFUSED`) or send it with fields added ([checking requests](request-hook.md)). Also `kmip_client_set_request_hook` and `kmip_async_pool_set_request_hook`. |
 | `request_hook_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
 | `keep_unread_answer` | 0: nothing is kept | The start of an answer that cannot be read, kept in the error for `kmip_error_unread_answer` ([above](#keeping-an-answer-that-cannot-be-read)). Never in a trace. |
 
@@ -437,13 +438,14 @@ Given to `kmip_listener_bind`
 
 Three structures hold functions of the program instead of settings. Each
 starts with its `size`, as every other structure does: a transport and a
-handler start from `KMIP_TRANSPORT_INIT` and `KMIP_HANDLER_INIT`, and the
+handler start from `KMIP_TRANSPORT_INIT` (`KMIP_ASYNC_TRANSPORT_INIT`) and `KMIP_HANDLER_INIT`, and the
 functions are set after; the library makes and lends `kmip_event`, with
 its `size` set.
 
 | Structure | Fields | Guide |
 |---|---|---|
 | `kmip_transport` | `size`, `user`, `exchange`, `close` | [Custom transports](connecting.md#custom-transports) |
+| `kmip_async_transport` | `size`, `user`, `exchange`, `close` | [A transport of your own](pools.md#a-transport-of-your-own) |
 | `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query`, `on_message` | [The handler](server-requests.md#the-handler) |
 | `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [Tracing every exchange](diagnostics.md#tracing-every-exchange) |
 

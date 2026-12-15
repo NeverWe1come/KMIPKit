@@ -326,9 +326,11 @@ A client is used by one call at a time: a change waits for a call another
 thread is making on it to end, and applies to the calls that start after.
 On a client lent by a `Pool` the changes last until it is closed, which
 gives it back: the pool lends the connection again with its own options. A
-`Pool` and an `AsyncPool` have nothing to change once made, since all their
-threads share them: a request that needs other settings says so with a
-`Call` ([concurrency](concurrency.md)).
+`Pool` has nothing to change once made, since all its threads share it: a
+request that needs other settings says so with a `Call`
+([concurrency](concurrency.md)). An `AsyncPool` has the methods of this
+table; they do not wait, and change it for every thread
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 ## A call
 
@@ -353,7 +355,7 @@ threads share them: a request that needs other settings says so with a
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
 | `keepUnreadAnswer(Integer)` | null: the connection's | How many bytes of an answer to this request that cannot be read the exception keeps; 0 keeps nothing, over the connection ([above](#an-answer-that-cannot-be-read)). It can hold secrets. |
 | `identifierCheck(IdentifierCheck)` | null: the connection's | The same, for the response to this request. |
-| `exchangeTimeout(Duration)` | null: the connection's | The longest the exchange of this request may take, instead of the option `exchangeTimeout`; negative: no limit. When it passes the call fails with `TIMEOUT` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. |
+| `exchangeTimeout(Duration)` | null: the connection's | The longest the exchange of this request may take, instead of the option `exchangeTimeout`; negative: no limit. When it passes the call fails with `TIMEOUT` and the connection is closed; the server may still do what was asked. Over a transport of the program's own (`Client.over`) the call fails before anything is sent: such a transport cannot limit one exchange. An `AsyncPool` over one (`AsyncPool.over`) does limit it. |
 | `settings(Settings)` | | Sets the twelve of `Settings` at once (the rows above from `tagNames` to `identifierCheck`), from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call

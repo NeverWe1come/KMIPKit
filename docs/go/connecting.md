@@ -698,7 +698,9 @@ func withTicket(ctx context.Context, client *kmipkit.Client) error {
 `client.RemoveCredential(credential)` stops sending it: it removes every
 credential equal to the one given, added this way or given in the options,
 and says whether there was one. A program does this with the ticket of a
-*Login* after its *Logout*.
+*Login* after its *Logout*. An `AsyncPool` has both methods too, for every
+goroutine that shares it
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 `Password` prints as `<redacted>`, and no preview or trace shows a
 *Password*.
@@ -836,3 +838,6 @@ closed.
 
 `Exchange` runs on the goroutine that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).
+
+The same `Transport` serves an `AsyncPool`, with `kmipkit.AsyncPoolOver`:
+[over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).

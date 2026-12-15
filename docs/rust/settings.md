@@ -111,6 +111,10 @@ request while diagnosing ([diagnostics](diagnostics.md#an-answer-that-cannot-be-
 
 ## Changing a connected client
 
+`aio::Client` and `aio::Pool` have the same methods; on the pool they hold
+for the clients taken from then on
+([changing the pool](concurrency.md#changing-the-pool)).
+
 | Method | Changes |
 |---|---|
 | `client.set_settings(s)` | The settings of the connection from now on, over those it had; a call still comes first. `client.settings()` gives what the connection has, its profile's included. |

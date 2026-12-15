@@ -10,7 +10,6 @@ import "C"
 
 import (
 	"context"
-	"runtime/cgo"
 )
 
 // Retire is Client.Retire through the pool: it revokes the object id if it
@@ -37,7 +36,7 @@ func (p *AsyncPool) Retire(ctx context.Context, id ID, reason *Item, options ...
 		if a.err != nil {
 			return a.err
 		}
-		handle := cgo.NewHandle(pending)
+		handle := p.handle(pending)
 		var failure *C.kmip_error
 		status := C.kmipkit_go_async_retire(pool, text, r, C.uint32_t(told.state),
 			C.uintptr_t(handle), &failure)

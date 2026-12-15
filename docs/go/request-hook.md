@@ -115,6 +115,9 @@ func connectPoliced(options kmipkit.Options) (*kmipkit.Client, error) {
 On a client that exists, `client.SetRequestHook(hook)` sets another from
 its next request, and `client.SetRequestHook(nil)` stops asking. A client
 lent by a pool gets the pool's back when it is given back.
+`pool.SetRequestHook(hook)` does it on an `AsyncPool`, while requests run
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)): it is
+how one made with `AsyncPoolOver`, without `Options`, gets a hook.
 
 ## The rules in Go
 
@@ -124,7 +127,9 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
   goroutine using a `Pool`, perhaps several at once, so what it shares must
   be safe for them.
 - **With an `AsyncPool` it runs on the pool's thread**: it must not block,
-  nor wait for a `Pending` of the pool.
+  nor wait for a `Pending` of the pool. `ValidateRequest` and
+  `PreviewRequest` ask it on the goroutine that calls them, so it does not
+  use the pool at all.
 - **The message holds the request's values**, key material included for a
   *Register*: the bytes it was decoded from are erased when the hook
   returns, but the `Item` stays in memory until it is collected

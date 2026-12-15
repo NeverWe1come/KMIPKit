@@ -319,6 +319,63 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
   A request given after `Close` fails with
   `the asynchronous pool is closed`.
 
+### Changing the asynchronous pool
+
+What the `Options` said can be changed while the pool is used, with the
+methods of a connected client: `AddCredential`, `RemoveCredential`,
+`AddVendor`, `SetUnreadableAttributes`, `SetSettings`, `Settings`,
+`SetTrace` and `SetRequestHook`
+([what each does](settings.md#changing-a-connected-client)). To renew a
+ticket, for one:
+
+```go
+func renewTicket(pool *kmipkit.AsyncPool, old, renewed *kmipkit.Item) error {
+	// First the new one, so that no request goes without a ticket.
+	if err := pool.AddCredential(renewed); err != nil {
+		return err
+	}
+	_, err := pool.RemoveCredential(old)
+	return err
+}
+```
+
+- They send nothing and do not wait, whatever is in flight. Any goroutine
+  may call them, and so may the pool's trace. `SetTrace` and
+  `SetRequestHook` wait for the `ValidateRequest` and `PreviewRequest` in
+  progress, which ask the hook.
+- A change holds for the requests that take a connection after it, whoever
+  sends them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `SetTrace`
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
+
+### The asynchronous pool over a transport of your own
+
+`kmipkit.AsyncPoolOver(transport, version)` is `ClientOver` for an
+`AsyncPool`, with the same [`Transport`](connecting.md#custom-transports).
+Version 0 asks the other end.
+
+```go
+func poolOver(tunnel kmipkit.Transport) (*kmipkit.AsyncPool, error) {
+	return kmipkit.AsyncPoolOver(tunnel, kmipkit.Version21)
+}
+```
+
+- The pool has one connection. `Exchange` is called for one request at a
+  time, in a goroutine of its own, so it may block: the other goroutines go
+  on. The slice it is given is erased when it returns.
+- An exchange that is not answered in 120 seconds, or in the
+  `ExchangeTimeout` of its `CallOptions`, fails with `StatusTimeout`.
+  `Exchange` is not interrupted: the transport's `Close` should make it
+  return. What it returns then is dropped.
+- `Close`, if the transport has it, is called once: when an exchange fails
+  or runs out of time, before its request is answered, or when the pool is
+  closed. It runs on the pool's thread, or in the pool's `Close`: it must not
+  wait for long.
+- The pool cannot open the transport again: after a failure every request
+  fails with `StatusConnection` without sending anything. Make a new pool
+  over a new transport.
+
 The `AsyncPool` exists only when the native library was built with its
 asynchronous pool (the default) and the package without the tag
 `kmipkit_no_async` ([build tags](install.md#the-build-tags)). The
@@ -336,8 +393,9 @@ The library calls Go in four places: `Options.Trace`,
 | `Options.Trace` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it |
 | `Options.Trace` of an `AsyncPool` | the pool's thread (a C thread Go adopts for the call) |
 | `Options.RequestHook` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it, before the request is sent |
-| `Options.RequestHook` of an `AsyncPool` | the pool's thread |
-| `Transport.Exchange` | the goroutine that made the call, inside it |
+| `Options.RequestHook` of an `AsyncPool` | the pool's thread; in `ValidateRequest` and `PreviewRequest`, the goroutine that calls them |
+| `Transport.Exchange` of a `Client` | the goroutine that made the call, inside it |
+| `Transport.Exchange` of an `AsyncPool` | a goroutine of its own for each exchange |
 | `Handler` functions | the goroutine that called `Serve` |
 
 They may run at the same time on several goroutines when several calls do;
