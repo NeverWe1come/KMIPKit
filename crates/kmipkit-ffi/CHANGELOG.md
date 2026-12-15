@@ -58,6 +58,8 @@ says so, and the heading of the release gives the new number.
 
 ### Fixed
 
+- The header compiles after `<windows.h>`, whose macro `interface` broke the
+  two structures of *PKCS#11*.
 - `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size, as
   `kmip_verdict_fill` did: it is in memory already. They refused more than
   16 MiB, such as the request of a large *Sign*. What a server sends keeps

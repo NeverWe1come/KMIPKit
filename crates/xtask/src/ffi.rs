@@ -638,6 +638,9 @@ fn operations_header(operations: &[Operation], spec: &Spec) -> Result<String, St
          */\n\n\
          #ifndef KMIPKIT_OPERATIONS_H\n#define KMIPKIT_OPERATIONS_H\n\n\
          #ifndef KMIPKIT_H\n#error \"include kmipkit.h, not this file\"\n#endif\n\n\
+         /* <windows.h> defines `interface`, the name of a field here. To use that field\n\
+         \x20* after it, undefine the macro too. */\n\
+         #pragma push_macro(\"interface\")\n#undef interface\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
     );
     for operation in operations {
@@ -684,7 +687,10 @@ fn operations_header(operations: &[Operation], spec: &Spec) -> Result<String, St
             v = operation.variant,
         );
     }
-    out.push_str("#ifdef __cplusplus\n}\n#endif\n\n#endif /* KMIPKIT_OPERATIONS_H */\n");
+    out.push_str(
+        "#ifdef __cplusplus\n}\n#endif\n\n#pragma pop_macro(\"interface\")\n\n\
+         #endif /* KMIPKIT_OPERATIONS_H */\n",
+    );
     Ok(out)
 }
 
