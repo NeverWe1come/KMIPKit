@@ -296,22 +296,21 @@ static void steps(void)
           == KMIP_STATUS_OK);
     kmip_agility_guard_free(guard);
     kmip_agility_step step = KMIP_AGILITY_STEP_INIT;
-    CHECK(kmip_agility_steps_next(rotation, NULL, 0, NULL, false, &step, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_STATUS_OK);
     CHECK(step.operation == KMIP_OPERATION_LOCATE && step.items != NULL && step.json == NULL);
     kmip_agility_step_free(&step);
     /* Without its answer it still waits. */
-    CHECK(kmip_agility_steps_next(rotation, NULL, 0, NULL, false, &step, NULL)
-          == KMIP_STATUS_INVALID_ARGUMENT);
-    CHECK(kmip_agility_steps_next(rotation, NULL, 0, "no\xff", true, &step, NULL)
-          == KMIP_AGILITY_STATUS_SENDING);
-    CHECK(kmip_agility_steps_next(rotation, NULL, 0, "no", true, &step, NULL)
-          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_steps_answer(rotation, NULL, 0, "no\xff", true);
+    CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_AGILITY_STATUS_SENDING);
+    kmip_agility_steps_answer(rotation, NULL, 0, NULL, true);
+    CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
     CHECK(step.operation == 0 && step.unique_identifier == NULL);
     kmip_agility_steps_free(rotation);
     kmip_agility_steps_free(NULL);
     kmip_agility_step_free(NULL);
-    CHECK(kmip_agility_steps_next(NULL, NULL, 0, NULL, false, &step, NULL)
-          == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_steps_answer(NULL, NULL, 0, "no", true);
+    CHECK(kmip_agility_steps_next(NULL, &step, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
 }
 
 int main(void)

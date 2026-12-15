@@ -487,7 +487,7 @@ impl Guard {
     /// language that speaks KMIP `version`: how the C library runs
     /// [`key`](Guard::key), [`rotate`](Guard::rotate),
     /// [`rotate_if_due`](Guard::rotate_if_due),
-    /// [`inventory`](Guard::inventory), and can run
+    /// [`inventory`](Guard::inventory),
     /// [`migrate`](Guard::migrate), [`reencrypt`](Guard::reencrypt),
     /// [`sign_dual`](Guard::sign_dual) and
     /// [`verify_dual`](Guard::verify_dual). A program in Rust calls those.

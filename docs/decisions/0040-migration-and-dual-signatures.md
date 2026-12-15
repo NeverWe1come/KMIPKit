@@ -109,6 +109,15 @@ with two keys. Measured on Cosmian KMS 5.30.0:
     languages on it, as in 0039. Two things are new there: two requests that
     go in one message, and the rest of the fields of a request, which may
     have a plaintext and are not shown in a log.
+15. **In C and the languages on it.** A step points to the next request of
+    its message, so there may be any number, and each answer is given apart.
+    A request with a field its sender does not know is not sent: without the
+    field it would ask for something else. The keys of `Unfinished` and the
+    two checks are values of the error, not only text. A check nobody looked
+    at, or of a later library, is never valid. Every buffer of ours that had
+    a plaintext is wiped; what a language's own memory keeps is said in its
+    guide. *Cryptographic Parameters* are kept in C as TTLV, since an item of
+    the core's library means nothing to this one.
 
 ## What was considered and left out
 

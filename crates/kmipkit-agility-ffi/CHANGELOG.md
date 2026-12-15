@@ -12,6 +12,17 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Migration, re-encryption and two signatures (decision 0040), with the
+  program's client: `kmip_agility_migrate`, `kmip_agility_reencrypt`,
+  `kmip_agility_sign_dual` and `kmip_agility_verify_dual`, with the
+  structures `kmip_agility_encrypted`, `kmip_agility_sign_with` and
+  `kmip_agility_signature`, and `KMIP_AGILITY_OPTION_*` for what is not done
+  by default. New statuses, 131 to 134: `KMIP_AGILITY_STATUS_UNFINISHED`,
+  whose keys `kmip_agility_error_named`, `_replaced` and `_waiting` give,
+  `_PLAINTEXT_NEEDED`, `_WRONG_DATA` and `_NOT_VERIFIED`, with
+  `kmip_agility_error_check` and `_check_why`. New problems:
+  `KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`. The
+  example `policy_migrate.c`.
 - Keys by name, rotation and the inventory (decision 0039), with the
   program's client: `kmip_agility_key`, `kmip_agility_rotate`,
   `kmip_agility_rotate_if_due` and `kmip_agility_inventory`, written in the
@@ -19,9 +30,10 @@ A change to the library adds a line under **Unreleased** in the same commit.
   the identifiers of the new key, its problems (`KMIP_AGILITY_PROBLEM_*`)
   and the whole answer as JSON; the inventory is JSON. New statuses, 125 to
   130: `KMIP_AGILITY_STATUS_NOT_FOUND`, `_SEVERAL`, `_NOT_AS_RECIPE`,
-  `_NOT_KNOWN`, `_EXPIRED` and `_SENDING`. `kmip_agility_guard_start` and
-  `kmip_agility_steps_next` run the procedure a request at a time, for a
-  binding or an asynchronous client. The example `policy_rotate.c`.
+  `_NOT_KNOWN`, `_EXPIRED` and `_SENDING`. `kmip_agility_guard_start`,
+  `kmip_agility_steps_next` and `kmip_agility_steps_answer` run the procedure
+  a request at a time, or several in one message, for a binding or an
+  asynchronous client. The example `policy_rotate.c`.
 - Whether a KMS can make the keys of a policy's recipes, before it is
   published (decision 0038): `kmip_agility_policy_check` checks the KMS of a
   `kmip_agility_connection`; `kmip_agility_central_check` asks the programs

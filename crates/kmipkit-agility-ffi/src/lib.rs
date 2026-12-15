@@ -70,6 +70,7 @@ pub struct kmip_agility_error {
     line: usize,
     column: usize,
     key: CString,
+    found: Option<Box<steps::Found>>,
 }
 
 fn text(value: impl Into<Vec<u8>>) -> CString {
@@ -85,6 +86,8 @@ struct Failure {
     line: usize,
     column: usize,
     key: String,
+    /// The data of a failure with more than its text.
+    found: Option<Box<steps::Found>>,
 }
 
 impl Failure {
@@ -95,6 +98,7 @@ impl Failure {
             line: 0,
             column: 0,
             key: String::new(),
+            found: None,
         }
     }
 
@@ -112,6 +116,7 @@ impl From<PolicyError> for Failure {
                 line: problem.line,
                 column: problem.column,
                 key: problem.key,
+                found: None,
             },
             other => Failure::new(IO, other.to_string()),
         }
@@ -173,6 +178,7 @@ fn call(
             line: failure.line,
             column: failure.column,
             key: text(failure.key),
+            found: failure.found,
         });
         // SAFETY: the header says `error` is null or points to a pointer.
         unsafe { *error = Box::into_raw(boxed) };
@@ -1285,11 +1291,17 @@ mod tests {
     /// Every function of the ABI runs inside `catch_unwind` (and makes the
     /// stack ready, and reads the logs' environment): its body begins with
     /// `call(`, `guard_value(` or `guard_void(`, or hands everything to
-    /// `mark`, which does. A function added without one fails here.
+    /// `mark` or `found`, which do. A function added without one fails here.
     #[test]
     fn every_function_of_the_abi_catches_a_panic() {
         const EXPORTED: &str = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn ";
-        let starts = ["call(", "guard_value(", "guard_void(", "unsafe { mark("];
+        let starts = [
+            "call(",
+            "guard_value(",
+            "guard_void(",
+            "unsafe { mark(",
+            "unsafe { found(",
+        ];
         let (mut seen, mut bare) = (0, Vec::new());
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for file in std::fs::read_dir(src).unwrap() {

@@ -2,7 +2,7 @@
 
 The C library of [crypto-agility](../../docs/agility.md): policies kept
 outside the program, applied to every request a client sends, and keys made
-as their recipes say, found by name and rotated, behind the header
+as their recipes say, found by name, rotated and migrated, behind the header
 [`include/kmipkit_agility.h`](include/kmipkit_agility.h).
 
 It is a library of its own, `kmipkit_agility_c`, next to the core's
@@ -22,9 +22,11 @@ The guide: [Crypto-agility in C](../../docs/c/agility.md). The examples:
 the program runs), [`examples/central.c`](examples/central.c) (a central
 server, and a program that listens to it),
 [`examples/policy_check.c`](examples/policy_check.c) (whether the KMSs can
-make the keys of a policy) and
+make the keys of a policy),
 [`examples/policy_rotate.c`](examples/policy_rotate.c) (a key by its name,
-rotated, and the inventory). The tests
+rotated, and the inventory) and
+[`examples/policy_migrate.c`](examples/policy_migrate.c) (a key and its data
+moved to what the policy says now, and two signatures). The tests
 ([`tests/c.rs`](tests/c.rs)) build a C program with both libraries, shared
 and static, under the sanitizers, and run it against the fake server of the
 core's tests. Changes: [CHANGELOG.md](CHANGELOG.md).

@@ -75,6 +75,27 @@ extern "C" {
  * can be given without it. Its error is the one the caller has.
  */
 #define KMIP_AGILITY_STATUS_SENDING 130u
+/**
+ * There are keys of a migration that did not end, and they are not proved
+ * to be one the replacement of the other: kmip_agility_error_named,
+ * _replaced and _waiting say which. The data is under the replaced ones.
+ */
+#define KMIP_AGILITY_STATUS_UNFINISHED 131u
+/**
+ * The server does not re-encrypt without giving the plaintext to the
+ * program, which did not allow it (KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT).
+ */
+#define KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED 132u
+/**
+ * What the server encrypted under the new key is not the data, or cannot be
+ * decrypted: it is not given, and the program keeps the data it has.
+ */
+#define KMIP_AGILITY_STATUS_WRONG_DATA 133u
+/**
+ * The two signatures are not what was asked for: kmip_agility_error_check
+ * says what each is. They are not good.
+ */
+#define KMIP_AGILITY_STATUS_NOT_VERIFIED 134u
 
 /* ---- constants ---- */
 
@@ -85,6 +106,8 @@ extern "C" {
 #define KMIP_AGILITY_TAG_ATTRIBUTE "agility-policy"
 /** What is added to a name to name the public key of a pair. */
 #define KMIP_AGILITY_PUBLIC_SUFFIX "-public"
+/** What is added to a name while kmip_agility_migrate makes the new key. */
+#define KMIP_AGILITY_MIGRATING_SUFFIX "-migrating"
 
 /** The mode of a guard. Off: every request is sent as written. */
 #define KMIP_AGILITY_MODE_OFF 0u
@@ -130,13 +153,14 @@ extern "C" {
 #define KMIP_AGILITY_KEY_PAIR 2u
 
 /*
- * The problems of a rotation that was done (`problems` of a
- * kmip_agility_step), one bit for each kind.
+ * The problems of a rotation or a migration that made its key (`problems`
+ * of a kmip_agility_step), one bit for each kind.
  */
 
 /**
  * A new key does not have the name: another program rotated the key first,
- * or the server does not move names.
+ * or the server does not move names. A migration that stopped before its
+ * end always has it: call it again.
  */
 #define KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED 1u
 /** A new key is not Active, and does not wait for an Offset. */
@@ -152,7 +176,67 @@ extern "C" {
 #define KMIP_AGILITY_PROBLEM_NOT_MARKED 16u
 /** Something could not be read, so it is not known to be right. */
 #define KMIP_AGILITY_PROBLEM_UNREAD 32u
+/**
+ * Of a migration: the server made a key that is not what the recipe says.
+ * The name was not moved to it.
+ */
+#define KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE 64u
+/**
+ * Of a migration: the links between the two keys could not be written, or
+ * one has another: another program replaces the key too. The name was not
+ * moved.
+ */
+#define KMIP_AGILITY_PROBLEM_NOT_LINKED 128u
+/** Of a migration: the replaced key has other names, which lead to it. */
+#define KMIP_AGILITY_PROBLEM_OTHER_NAMES 256u
 /* Any other bit: a kind of a later library. */
+
+/*
+ * What a signature is, for kmip_agility_verify_dual. Only
+ * KMIP_AGILITY_CHECK_VALID is good: take any other number, also one that is
+ * not here, as not known.
+ */
+
+/* 0: it was not looked at. */
+/** The server says it is valid. */
+#define KMIP_AGILITY_CHECK_VALID 1u
+/** The server says it is not. */
+#define KMIP_AGILITY_CHECK_INVALID 2u
+/** The policies refuse its key or its parameters; the server was not asked. */
+#define KMIP_AGILITY_CHECK_DENIED 3u
+/**
+ * Not known: the server did not say, no policy is in force, or a key of the
+ * pair is Compromised, so anybody may have signed.
+ */
+#define KMIP_AGILITY_CHECK_UNKNOWN 4u
+
+/* The options of a task, together; 0, the default, is the safe one. */
+
+/**
+ * kmip_agility_reencrypt: the plaintext may come to this program and go
+ * back, the only way with a server that does not keep it between two
+ * requests of a message, as Cosmian KMS 5.30.0. It is never given, and is
+ * wiped in the memory of both libraries.
+ */
+#define KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT 1u
+/**
+ * kmip_agility_verify_dual: one valid signature is enough, for a verifier
+ * that does not know one of the algorithms. Who can forge either can forge
+ * the whole.
+ */
+#define KMIP_AGILITY_OPTION_ONE_IS_ENOUGH 2u
+/**
+ * kmip_agility_verify_dual: a signature counts although the policies refuse
+ * its key or its parameters today, or that is not known: for what was signed
+ * before they did.
+ */
+#define KMIP_AGILITY_OPTION_ACCEPT_DENIED 4u
+/**
+ * kmip_agility_verify_dual: a signature counts although the server does not
+ * say the private key of its public key, or its state: for public keys that
+ * were imported alone. Then nobody says that the private key is Compromised.
+ */
+#define KMIP_AGILITY_OPTION_WITHOUT_PRIVATE_KEY 8u
 
 /* ---- errors ---- */
 
@@ -169,6 +253,28 @@ size_t kmip_agility_error_line(const kmip_agility_error *error);
 size_t kmip_agility_error_column(const kmip_agility_error *error);
 /** The key of the policy it is in (`rules[2].allow`), or ""; null if `error` is null. */
 const char *kmip_agility_error_key(const kmip_agility_error *error);
+/**
+ * With KMIP_AGILITY_STATUS_UNFINISHED, the Active key that has the name, or
+ * null if none has it. Like those of the two functions after it, the text
+ * belongs to the error, and is null with any other status.
+ */
+const char *kmip_agility_error_named(const kmip_agility_error *error);
+/**
+ * The keys the new ones replace, from index 0 to the first null, and the one
+ * in use: the data is under them, and they are not to be destroyed. None:
+ * not known.
+ */
+const char *kmip_agility_error_replaced(const kmip_agility_error *error, size_t index);
+/** The new keys that wait for the name, the same way. */
+const char *kmip_agility_error_waiting(const kmip_agility_error *error, size_t index);
+/**
+ * With KMIP_AGILITY_STATUS_NOT_VERIFIED, what the signature `index` (0 or 1)
+ * is, KMIP_AGILITY_CHECK_*; 0 if it was not looked at: the same key or
+ * signature twice, or two keys of one kind.
+ */
+uint32_t kmip_agility_error_check(const kmip_agility_error *error, size_t index);
+/** Why it is denied or not known; "" if it is neither, null if not looked at. */
+const char *kmip_agility_error_check_why(const kmip_agility_error *error, size_t index);
 /** Frees an error. Null is accepted. */
 void kmip_agility_error_free(kmip_agility_error *error);
 /** Frees text this library returned as `char *`. Null is accepted. */
@@ -548,6 +654,16 @@ static inline char *kmip_agility_copy_(const char *text)
     return copy;
 }
 
+/** The attributes in `items`, a structure, for the caller to free. */
+static inline kmip_attributes *kmip_agility_listed_(const kmip_item *items)
+{
+    kmip_attributes *attributes = kmip_attributes_new();
+    for (size_t index = 0; index < kmip_item_count(items); index++) {
+        kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(items, index)));
+    }
+    return attributes;
+}
+
 /** A list of attributes from an Attributes structure in TTLV; null if empty. */
 static inline kmip_status kmip_agility_attributes_(
     const uint8_t *data,
@@ -564,12 +680,8 @@ static inline kmip_status kmip_agility_attributes_(
     if (status != KMIP_STATUS_OK) {
         return status;
     }
-    kmip_attributes *attributes = kmip_attributes_new();
-    for (size_t index = 0; index < kmip_item_count(structure); index++) {
-        kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(structure, index)));
-    }
+    *out = kmip_agility_listed_(structure);
     kmip_item_free(structure);
-    *out = attributes;
     return KMIP_STATUS_OK;
 }
 
@@ -658,7 +770,9 @@ static inline kmip_status kmip_agility_create_key(
  * The key in use is found by its name, and a rotation (Re-key, or Re-key
  * Key Pair) moves the name to the new key (docs/agility.md, "Keys by
  * name"). A program calls kmip_agility_key, kmip_agility_rotate,
- * kmip_agility_rotate_if_due and kmip_agility_inventory.
+ * kmip_agility_rotate_if_due and kmip_agility_inventory. Below them are
+ * kmip_agility_migrate, kmip_agility_reencrypt, kmip_agility_sign_dual and
+ * kmip_agility_verify_dual (decision 0040).
  *
  * The answers are JSON (UTF-8). A later version of the library may add a
  * key, or a word where this says which there are: ignore a key you do not
@@ -667,7 +781,7 @@ static inline kmip_status kmip_agility_create_key(
  * (KMIP_STATE_*, KMIP_OBJECT_TYPE_*, KMIP_CRYPTOGRAPHIC_ALGORITHM_*); null:
  * the server did not say it.
  *
- * A rotation is an object:
+ * A rotation or a migration is an object:
  *
  *     "created", "replaced"   the new key and the one it replaced:
  *                             {"unique_identifier": text (of a pair, the
@@ -676,8 +790,9 @@ static inline kmip_status kmip_agility_create_key(
  *     "problems"              an array of what is not as it should be after
  *                             it, empty if all is well: {"kind": "name not
  *                             moved", "not active", "dates", "replaced not
- *                             active", "not marked" or "unread", "message":
- *                             text}
+ *                             active", "not marked", "unread", "not as
+ *                             recipe", "not linked" or "other names",
+ *                             "message": text}
  *
  * An inventory is an object:
  *
@@ -713,6 +828,75 @@ static inline kmip_status kmip_agility_create_key(
 #define KMIP_AGILITY_TASK_ROTATE_IF_DUE 3u
 /** The inventory. */
 #define KMIP_AGILITY_TASK_INVENTORY 4u
+/** Replace a key that is not what its recipe says any more. */
+#define KMIP_AGILITY_TASK_MIGRATE 5u
+/** Encrypt data again, under the key in use. */
+#define KMIP_AGILITY_TASK_REENCRYPT 6u
+/** Sign with two keys. */
+#define KMIP_AGILITY_TASK_SIGN_DUAL 7u
+/** Verify the two signatures. */
+#define KMIP_AGILITY_TASK_VERIFY_DUAL 8u
+
+/**
+ * Data a key encrypted, and all that Decrypt needs: what a program keeps,
+ * whole. Bytes that are null are not there. In a task it is the caller's;
+ * in a step it belongs to the step.
+ */
+typedef struct kmip_agility_encrypted {
+    /** sizeof(kmip_agility_encrypted): set by its _INIT macro. */
+    size_t size;
+    /** The key: its identifier and not its name, which will lead to another. */
+    const char *unique_identifier;
+    kmip_bytes data;
+    kmip_bytes iv_counter_nonce;
+    kmip_bytes authenticated_encryption_tag;
+    kmip_bytes authenticated_encryption_additional_data;
+    /**
+     * The Cryptographic Parameters it was encrypted with, a structure in
+     * TTLV (kmip_item_encode); null: the key's own.
+     */
+    kmip_bytes cryptographic_parameters;
+} kmip_agility_encrypted;
+
+/** A key to sign with: the one in use of a name, made by a recipe. */
+typedef struct kmip_agility_sign_with {
+    /** sizeof(kmip_agility_sign_with): set by its _INIT macro. */
+    size_t size;
+    /** A recipe that makes a key pair. */
+    const char *recipe;
+    const char *name;
+    /** The Cryptographic Parameters to sign with, in TTLV; null: the key's. */
+    kmip_bytes cryptographic_parameters;
+} kmip_agility_sign_with;
+
+/** A signature, and what verifies it. Its pointers are as those above. */
+typedef struct kmip_agility_signature {
+    /** sizeof(kmip_agility_signature): set by its _INIT macro. */
+    size_t size;
+    /** The identifier of the public key of the one that signed. */
+    const char *public_key;
+    kmip_bytes signature;
+    /**
+     * The Cryptographic Parameters it was made with, in TTLV; null: the
+     * key's own. If they come with the data, trust them as little as the
+     * identifier: somebody else may choose a weak hash.
+     */
+    kmip_bytes cryptographic_parameters;
+} kmip_agility_signature;
+
+/** The three ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_AGILITY_ENCRYPTED_INIT \
+    ([] { kmip_agility_encrypted value = kmip_agility_encrypted(); value.size = sizeof(kmip_agility_encrypted); return value; }())
+#define KMIP_AGILITY_SIGN_WITH_INIT \
+    ([] { kmip_agility_sign_with value = kmip_agility_sign_with(); value.size = sizeof(kmip_agility_sign_with); return value; }())
+#define KMIP_AGILITY_SIGNATURE_INIT \
+    ([] { kmip_agility_signature value = kmip_agility_signature(); value.size = sizeof(kmip_agility_signature); return value; }())
+#else
+#define KMIP_AGILITY_ENCRYPTED_INIT { .size = sizeof(kmip_agility_encrypted) }
+#define KMIP_AGILITY_SIGN_WITH_INIT { .size = sizeof(kmip_agility_sign_with) }
+#define KMIP_AGILITY_SIGNATURE_INIT { .size = sizeof(kmip_agility_signature) }
+#endif
 
 /** What kmip_agility_run does. A field the task does not use is ignored. */
 typedef struct kmip_agility_task {
@@ -722,7 +906,7 @@ typedef struct kmip_agility_task {
     uint32_t kind;
     /** Keys asked for in each Locate of an inventory; 0: 500. */
     uint32_t page_size;
-    /** The recipe of a rotation. */
+    /** The recipe of the key. */
     const char *recipe;
     /** The name of the key. */
     const char *name;
@@ -731,6 +915,18 @@ typedef struct kmip_agility_task {
      * Null: none, and it is Active at once.
      */
     const uint32_t *offset;
+    /** KMIP_AGILITY_OPTION_*, of those tasks; another one is an error. */
+    uint32_t options;
+    /** What to encrypt again. */
+    const kmip_agility_encrypted *encrypted;
+    /** The Cryptographic Parameters to do it with, in TTLV; null: the key's. */
+    kmip_bytes cryptographic_parameters;
+    /** What is signed, or was. */
+    kmip_bytes data;
+    /** The two keys that sign. */
+    const kmip_agility_sign_with *keys[2];
+    /** The two signatures to verify. */
+    const kmip_agility_signature *signatures[2];
 } kmip_agility_task;
 
 /** A kmip_agility_task ready to be filled. */
@@ -751,7 +947,9 @@ typedef struct kmip_agility_step {
     /**
      * 0: the task is done. Otherwise the operation to send
      * (KMIP_OPERATION_*): Locate, Get Attributes, Activate, Re-key, Re-key
-     * Key Pair, Add Attribute or Modify Attribute.
+     * Key Pair, Add Attribute or Modify Attribute; and, of the tasks of
+     * decision 0040, Create, Create Key Pair, Delete Attribute, Encrypt,
+     * Decrypt, Sign or Signature Verify.
      */
     uint32_t operation;
     /** Maximum Items, of a Locate. */
@@ -761,26 +959,55 @@ typedef struct kmip_agility_step {
     /** Offset, of a Re-key or a Re-key Key Pair, if `has_offset`. */
     uint32_t offset;
     bool has_offset;
-    /** Done, of a rotation: KMIP_AGILITY_PROBLEM_*, together; 0: none. */
+    /** Done, of a rotation or a migration: KMIP_AGILITY_PROBLEM_*, together. */
     uint32_t problems;
     /**
      * Done: the key with the name, or the new one (of a pair, the private
-     * key); null for an inventory, and for a rotation that was not due.
-     * Otherwise the object of the request; null for a Locate.
+     * key); null if there was nothing to do, and for the other tasks.
+     * Otherwise the object of the request; null for a Locate, a Create and a
+     * Create Key Pair.
      */
     char *unique_identifier;
     /** Done: the public key of the new pair; null otherwise. */
     char *public_key;
     /**
      * An Attributes structure in TTLV, for kmip_item_decode: the attributes
-     * of a Locate; the references of a Get Attributes; the new attribute of
-     * an Add Attribute; the new one and then the current one of a Modify
-     * Attribute. Null when done.
+     * of a Locate or a Create; the references of a Get Attributes; the new
+     * attribute of an Add Attribute; the new one and then the current one of
+     * a Modify Attribute; the current one of a Delete Attribute. Null when
+     * done.
      */
     uint8_t *items;
     size_t items_len;
     /** Done: the rotation or the inventory (above); null otherwise. */
     char *json;
+    /**
+     * A Request Payload structure in TTLV with the other fields of the
+     * request, as KMIP writes them: the Object Type of a Create, the three
+     * lists of attributes of a Create Key Pair, the data, the parameters and
+     * the rest of the last four. It may have a plaintext: never log it.
+     * kmip_agility_step_free wipes it. Null when done.
+     */
+    uint8_t *fields;
+    size_t fields_len;
+    /** Whether the batch item says Ephemeral (kmip_batch_set_ephemeral). */
+    bool ephemeral;
+    /**
+     * The request that goes after this one in the same message (a batch):
+     * one names the output of another. Null: no more. There may be several.
+     * It is freed with this one.
+     */
+    struct kmip_agility_step *next;
+    /** Done: what was encrypted again; null if there was nothing to do. */
+    const kmip_agility_encrypted *encrypted;
+    /** Done: the two signatures, in the order of the keys; null otherwise. */
+    const kmip_agility_signature *signatures[2];
+    /** Done: what each signature is, KMIP_AGILITY_CHECK_*; 0 otherwise. */
+    uint32_t checks[2];
+    /** Why, if it is denied or not known. */
+    const char *check_whys[2];
+    /** The library's: what the five before it point to. */
+    void *owner;
 } kmip_agility_step;
 
 /** A kmip_agility_step ready to be filled. */
@@ -815,54 +1042,109 @@ kmip_status kmip_agility_guard_start(
     kmip_agility_error **error);
 
 /**
- * The next request in `out`, or what the task gave. The first time without
- * an answer: `payload` and `failure` null. Then with the answer of the
- * request given last: its Response Payload as the server sent it, in TTLV
- * (kmip_send_raw), or else `failure`, why there is none, and whether the
- * connection failed (kmip_error_is_connection_failure).
+ * Gives the answer of a request of the last step: its Response Payload as
+ * the server sent it, in TTLV (kmip_send_raw), or else `failure`, why there
+ * is none, and whether the connection failed
+ * (kmip_error_is_connection_failure). Of a step with `next`, the answer of
+ * each request in order, or one failure for all. Both are copied, and the
+ * copy of the payload wiped.
  *
- * A failure must be given too, whatever it is: after a Re-key it does not
- * end the task, it is one of the problems, and the new key is told.
- * KMIP_AGILITY_STATUS_SENDING is a failure that ends it. `out` starts as
- * KMIP_AGILITY_STEP_INIT and is emptied first, without freeing what it
- * pointed to. Once it fails or is done, the task has ended, except with
- * KMIP_STATUS_INVALID_ARGUMENT, which changes nothing: call again with the
- * answer.
+ * A failure must be given too, whatever it is: once the server made a key it
+ * does not end the task, it is one of the problems, and the new key is told.
  */
-kmip_status kmip_agility_steps_next(
+void kmip_agility_steps_answer(
     kmip_agility_steps *steps,
     const uint8_t *payload,
     size_t payload_len,
     const char *failure,
-    bool connection_lost,
+    bool connection_lost);
+
+/**
+ * The next request in `out`, or what the task gave: the first time without
+ * an answer, and then after that of the step before
+ * (kmip_agility_steps_answer). KMIP_AGILITY_STATUS_SENDING is a failure that
+ * ends the task. `out` starts as KMIP_AGILITY_STEP_INIT and is emptied
+ * first, without freeing what it pointed to. Once it fails or is done, the
+ * task has ended, except with KMIP_STATUS_INVALID_ARGUMENT, which drops the
+ * answers and changes nothing else: give them again, and call it again.
+ */
+kmip_status kmip_agility_steps_next(
+    kmip_agility_steps *steps,
     kmip_agility_step *out,
     kmip_agility_error **error);
 
 /** Frees a task under way, done or not. Null is accepted. */
 void kmip_agility_steps_free(kmip_agility_steps *steps);
 
-/** Sends the request of `step`, whose items are in `items`. */
-static inline kmip_status kmip_agility_send_(
-    kmip_client *client,
+/**
+ * How the request of a step goes: by itself, and `payload` is its answer, or
+ * added to `batch`, and `receipt` is for its answer.
+ */
+typedef struct kmip_agility_way_ {
+    kmip_client *client;
+    kmip_batch *batch;
+    size_t receipt;
+    kmip_item *payload;
+} kmip_agility_way_;
+
+/** Sends `request`, that of `step`, or adds it to the batch. */
+static inline kmip_status kmip_agility_go_(
+    kmip_agility_way_ *way,
     const kmip_agility_step *step,
-    const kmip_item *items,
-    kmip_item **payload,
+    const void *request,
     kmip_error **error)
 {
+    if (way->batch == NULL) {
+        return kmip_send_raw(way->client, step->operation, request, NULL, &way->payload, error);
+    }
+    kmip_status status =
+        kmip_batch_add(way->batch, step->operation, request, &way->receipt, error);
+    if (status == KMIP_STATUS_OK && step->ephemeral) {
+        status = kmip_batch_set_ephemeral(way->batch, way->receipt, error);
+    }
+    return status;
+}
+
+/**
+ * Sends the request of `step`, whose items are in `items` and the rest in
+ * `fields`. A field this header does not know is an error: without it the
+ * request would ask for something else.
+ */
+static inline kmip_status kmip_agility_send_(
+    kmip_agility_way_ *way,
+    const kmip_agility_step *step,
+    const kmip_item *items,
+    const kmip_item *fields,
+    kmip_error **error)
+{
+    /* The fields of the four last operations. */
+    const kmip_item *const parameters =
+        kmip_item_child(fields, KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+    const kmip_item *const input = kmip_item_child(fields, KMIP_TAG_DATA);
+    const kmip_item *const iv = kmip_item_child(fields, KMIP_TAG_IV_COUNTER_NONCE);
+    const kmip_item *const tag = kmip_item_child(fields, KMIP_TAG_AUTHENTICATED_ENCRYPTION_TAG);
+    const kmip_item *const additional =
+        kmip_item_child(fields, KMIP_TAG_AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA);
+    const kmip_item *const signature = kmip_item_child(fields, KMIP_TAG_SIGNATURE_DATA);
+    const kmip_bytes bytes = kmip_item_get_bytes(input);
+    kmip_data data = {bytes.data, bytes.len, KMIP_DATA_BYTES, 0};
+    uint32_t of = 0;
+    if (kmip_item_get_enumeration(input, &of)) {
+        data.kind = KMIP_DATA_OUTPUT_OF;
+        data.number = (int32_t)of;
+    }
+    size_t known = (parameters != NULL) + (size_t)(input != NULL);
+
     kmip_id id = {step->unique_identifier, KMIP_ID_TEXT, 0};
     const uint32_t *offset = step->has_offset ? &step->offset : NULL;
     switch (step->operation) {
     case KMIP_OPERATION_LOCATE: {
-        kmip_attributes *attributes = kmip_attributes_new();
-        for (size_t index = 0; index < kmip_item_count(items); index++) {
-            kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(items, index)));
-        }
+        kmip_attributes *attributes = kmip_agility_listed_(items);
         kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
         request.maximum_items = &step->maximum_items;
         request.offset_items = step->offset_items != 0 ? &step->offset_items : NULL;
         request.attributes = attributes;
-        kmip_status status =
-            kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        kmip_status status = kmip_agility_go_(way, step, &request, error);
         kmip_attributes_free(attributes);
         return status;
     }
@@ -880,46 +1162,271 @@ static inline kmip_status kmip_agility_send_(
         request.unique_identifier = id;
         request.attribute_references.items = references;
         request.attribute_references.count = count;
-        kmip_status status =
-            kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        kmip_status status = kmip_agility_go_(way, step, &request, error);
         free((void *)references);
         return status;
     }
     case KMIP_OPERATION_ACTIVATE: {
         kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
         request.unique_identifier = id;
-        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_RE_KEY: {
         kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
         request.unique_identifier = id;
         request.offset = offset;
-        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_RE_KEY_KEY_PAIR: {
         kmip_re_key_key_pair_request request = KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT;
         request.private_key_unique_identifier = id;
         request.offset = offset;
-        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_ADD_ATTRIBUTE: {
         kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
         request.unique_identifier = id;
         request.new_attribute = kmip_item_at(items, 0);
-        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_MODIFY_ATTRIBUTE: {
         kmip_modify_attribute_request request = KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT;
         request.unique_identifier = id;
         request.new_attribute = kmip_item_at(items, 0);
         request.current_attribute = kmip_item_at(items, 1);
-        return kmip_send_raw(client, step->operation, &request, NULL, payload, error);
+        return kmip_agility_go_(way, step, &request, error);
+    }
+    case KMIP_OPERATION_DELETE_ATTRIBUTE: {
+        kmip_delete_attribute_request request = KMIP_DELETE_ATTRIBUTE_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.current_attribute = kmip_item_at(items, 0);
+        return kmip_agility_go_(way, step, &request, error);
+    }
+    case KMIP_OPERATION_CREATE: {
+        kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+        if (kmip_item_count(fields) != 1 ||
+            !kmip_item_get_enumeration(kmip_item_child(fields, KMIP_TAG_OBJECT_TYPE),
+                                       &request.object_type)) {
+            break;
+        }
+        kmip_attributes *attributes = kmip_agility_listed_(items);
+        request.attributes = attributes;
+        kmip_status status = kmip_agility_go_(way, step, &request, error);
+        kmip_attributes_free(attributes);
+        return status;
+    }
+    case KMIP_OPERATION_CREATE_KEY_PAIR: {
+        const kmip_item *const common = kmip_item_child(fields, KMIP_TAG_COMMON_ATTRIBUTES);
+        const kmip_item *const private_ =
+            kmip_item_child(fields, KMIP_TAG_PRIVATE_KEY_ATTRIBUTES);
+        const kmip_item *const public_ = kmip_item_child(fields, KMIP_TAG_PUBLIC_KEY_ATTRIBUTES);
+        if (kmip_item_count(fields) !=
+            (size_t)(common != NULL) + (private_ != NULL) + (public_ != NULL)) {
+            break;
+        }
+        kmip_attributes *lists[3] = {kmip_agility_listed_(common),
+                                     kmip_agility_listed_(private_),
+                                     kmip_agility_listed_(public_)};
+        kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+        request.common_attributes = common != NULL ? lists[0] : NULL;
+        request.private_key_attributes = private_ != NULL ? lists[1] : NULL;
+        request.public_key_attributes = public_ != NULL ? lists[2] : NULL;
+        kmip_status status = kmip_agility_go_(way, step, &request, error);
+        for (size_t index = 0; index < 3; index++) {
+            kmip_attributes_free(lists[index]);
+        }
+        return status;
+    }
+    case KMIP_OPERATION_ENCRYPT: {
+        kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.cryptographic_parameters = parameters;
+        request.data = data;
+        request.iv_counter_nonce = kmip_item_get_bytes(iv);
+        request.authenticated_encryption_additional_data = kmip_item_get_bytes(additional);
+        known += (size_t)(iv != NULL) + (additional != NULL);
+        if (known != kmip_item_count(fields)) {
+            break;
+        }
+        return kmip_agility_go_(way, step, &request, error);
+    }
+    case KMIP_OPERATION_DECRYPT: {
+        kmip_decrypt_request request = KMIP_DECRYPT_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.cryptographic_parameters = parameters;
+        request.data = data;
+        request.iv_counter_nonce = kmip_item_get_bytes(iv);
+        request.authenticated_encryption_additional_data = kmip_item_get_bytes(additional);
+        request.authenticated_encryption_tag = kmip_item_get_bytes(tag);
+        known += (size_t)(iv != NULL) + (additional != NULL) + (tag != NULL);
+        if (known != kmip_item_count(fields)) {
+            break;
+        }
+        return kmip_agility_go_(way, step, &request, error);
+    }
+    case KMIP_OPERATION_SIGN: {
+        kmip_sign_request request = KMIP_SIGN_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.cryptographic_parameters = parameters;
+        request.data = data;
+        if (known != kmip_item_count(fields)) {
+            break;
+        }
+        return kmip_agility_go_(way, step, &request, error);
+    }
+    case KMIP_OPERATION_SIGNATURE_VERIFY: {
+        kmip_signature_verify_request request = KMIP_SIGNATURE_VERIFY_REQUEST_INIT;
+        request.unique_identifier = id;
+        request.cryptographic_parameters = parameters;
+        request.data = data;
+        request.signature_data = kmip_item_get_bytes(signature);
+        known += (size_t)(signature != NULL);
+        if (known != kmip_item_count(fields)) {
+            break;
+        }
+        return kmip_agility_go_(way, step, &request, error);
     }
     default:
-        /* Of a library later than this header. */
-        return KMIP_STATUS_INTERNAL;
+        break;
     }
+    /* Of a library later than this header. */
+    return KMIP_STATUS_INTERNAL;
 }
+
+/** Gives the library `payload`, or why there is none, and frees it. */
+static inline kmip_status kmip_agility_answer_(
+    kmip_agility_steps *steps,
+    kmip_status status,
+    kmip_item *payload,
+    kmip_error **why)
+{
+    kmip_buffer answer = KMIP_BUFFER_INIT;
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_item_encode(payload, KMIP_ENCODING_TTLV, &answer, why);
+    }
+    const char *failure = NULL;
+    if (status != KMIP_STATUS_OK) {
+        failure = *why != NULL ? kmip_error_message(*why) : "the request could not be made";
+    }
+    kmip_agility_steps_answer(steps, answer.data, answer.len, failure,
+                              kmip_error_is_connection_failure(*why));
+    kmip_buffer_free(&answer);
+    kmip_item_free(payload);
+    return status;
+}
+
+/**
+ * The answer of a Decrypt or an Encrypt of a batch as a payload: what the
+ * library reads of it, which is all but the identifier it asked with.
+ */
+static inline kmip_status kmip_agility_result_(
+    const kmip_batch_results *results,
+    size_t receipt,
+    uint32_t operation,
+    kmip_item **payload,
+    kmip_error **error)
+{
+    kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+    kmip_bytes data = {NULL, 0};
+    kmip_status status = KMIP_STATUS_INTERNAL; /* no other operation goes in one */
+    if (operation == KMIP_OPERATION_DECRYPT) {
+        status = kmip_batch_get(results, receipt, operation, &decrypted, error);
+        data = decrypted.data;
+    } else if (operation == KMIP_OPERATION_ENCRYPT) {
+        status = kmip_batch_get(results, receipt, operation, &encrypted, error);
+        data = encrypted.data;
+    }
+    if (status == KMIP_STATUS_OK) {
+        const kmip_bytes iv = encrypted.iv_counter_nonce;
+        const kmip_bytes tag = encrypted.authenticated_encryption_tag;
+        *payload = kmip_item_structure(KMIP_TAG_RESPONSE_PAYLOAD);
+        if (data.data != NULL) {
+            kmip_item_add(*payload, kmip_item_bytes(KMIP_TAG_DATA, data.data, data.len));
+        }
+        if (iv.data != NULL) {
+            kmip_item_add(*payload, kmip_item_bytes(KMIP_TAG_IV_COUNTER_NONCE, iv.data, iv.len));
+        }
+        if (tag.data != NULL) {
+            kmip_item_add(*payload, kmip_item_bytes(KMIP_TAG_AUTHENTICATED_ENCRYPTION_TAG,
+                                                    tag.data, tag.len));
+        }
+    }
+    kmip_response_free(&decrypted);
+    kmip_response_free(&encrypted);
+    return status;
+}
+
+/**
+ * Sends the requests of `step`, in one message if there are several, and
+ * gives the library their answers. `why` is the error of the first that
+ * failed.
+ */
+static inline kmip_status kmip_agility_exchange_(
+    kmip_client *client,
+    kmip_agility_steps *steps,
+    const kmip_agility_step *step,
+    kmip_error **why)
+{
+    size_t count = 0;
+    for (const kmip_agility_step *at = step; at != NULL; at = at->next) {
+        count++;
+    }
+    const bool together = count > 1 || step->ephemeral;
+    kmip_agility_way_ way = {client, NULL, 0, NULL};
+    size_t *const receipts = (size_t *)malloc(count * sizeof(size_t));
+    if (together) {
+        way.batch = kmip_batch_new(client);
+    }
+    kmip_status status = KMIP_STATUS_OK;
+    if (receipts == NULL || (together && way.batch == NULL)) {
+        status = KMIP_STATUS_INTERNAL;
+    }
+    size_t index = 0;
+    for (const kmip_agility_step *at = step; at != NULL && status == KMIP_STATUS_OK;
+         at = at->next) {
+        kmip_item *items = NULL;
+        kmip_item *fields = NULL;
+        status = kmip_item_decode(KMIP_ENCODING_TTLV, at->items, at->items_len, &items, why);
+        if (status == KMIP_STATUS_OK) {
+            status = kmip_item_decode(KMIP_ENCODING_TTLV, at->fields, at->fields_len, &fields, why);
+        }
+        if (status == KMIP_STATUS_OK) {
+            status = kmip_agility_send_(&way, at, items, fields, why);
+        }
+        receipts[index++] = way.receipt;
+        kmip_item_free(fields);
+        kmip_item_free(items);
+    }
+    kmip_batch_results *results = NULL;
+    if (status == KMIP_STATUS_OK && together) {
+        status = kmip_batch_send(way.batch, &results, why);
+    }
+    kmip_batch_free(way.batch);
+    if (status != KMIP_STATUS_OK || !together) {
+        /* One failure is the answer of all. */
+        status = kmip_agility_answer_(steps, status, way.payload, why);
+    } else {
+        index = 0;
+        for (const kmip_agility_step *at = step; at != NULL; at = at->next) {
+            kmip_item *payload = NULL;
+            kmip_error *its = NULL;
+            kmip_status got =
+                kmip_agility_result_(results, receipts[index++], at->operation, &payload, &its);
+            got = kmip_agility_answer_(steps, got, payload, &its);
+            if (status == KMIP_STATUS_OK) {
+                status = got;
+                *why = its;
+            } else {
+                kmip_error_free(its);
+            }
+        }
+    }
+    kmip_batch_results_free(results);
+    free(receipts);
+    return status;
+}
+
 
 /**
  * Does `task` with `client`, and fills `done`, to be freed with
@@ -928,13 +1435,14 @@ static inline kmip_status kmip_agility_send_(
  * two errors is set: `error` if sending failed, with its status, and
  * otherwise `agility_error` (KMIP_AGILITY_STATUS_NOT_FOUND and those after
  * it; KMIP_STATUS_REFUSED if no policy in force has the recipe). Either may
- * be null. KMIP_STATUS_INTERNAL with neither set: out of memory. If it
- * fails, no key was made, unless it was the Re-key that failed, and not
- * because the server or the hook refused it: without an answer that can be
- * read (KMIP_STATUS_CONNECTION, _TIMEOUT, _INVALID_RESPONSE, _PENDING and any
- * other) the server may have made the key. Before trying again, ask for the
- * key by name. Once the Re-key is answered it succeeds, and what failed
- * after it is in `problems`.
+ * be null. KMIP_STATUS_INTERNAL with neither set: out of memory. If a
+ * rotation or a migration fails, no key was made, unless it was the request
+ * that makes it that failed, and not because the server or the hook refused
+ * it: without an answer that can be read (KMIP_STATUS_CONNECTION, _TIMEOUT,
+ * _INVALID_RESPONSE, _PENDING and any other) the server may have made the
+ * key. Before trying a rotation again, ask for the key by name; a migration
+ * finds the key itself. Once the request is answered it succeeds, and what
+ * failed after it is in `problems`.
  */
 static inline kmip_status kmip_agility_run(
     kmip_client *client,
@@ -952,31 +1460,13 @@ static inline kmip_status kmip_agility_run(
     }
     kmip_status sending = KMIP_STATUS_OK;
     kmip_error *why = NULL;
-    status = kmip_agility_steps_next(steps, NULL, 0, NULL, false, done, agility_error);
+    status = kmip_agility_steps_next(steps, done, agility_error);
     while (status == KMIP_STATUS_OK && done->operation != 0) {
         kmip_error_free(why);
         why = NULL;
-        kmip_item *items = NULL;
-        kmip_item *payload = NULL;
-        kmip_buffer answer = KMIP_BUFFER_INIT;
-        sending = kmip_item_decode(KMIP_ENCODING_TTLV, done->items, done->items_len, &items, &why);
-        if (sending == KMIP_STATUS_OK) {
-            sending = kmip_agility_send_(client, done, items, &payload, &why);
-        }
-        if (sending == KMIP_STATUS_OK) {
-            sending = kmip_item_encode(payload, KMIP_ENCODING_TTLV, &answer, &why);
-        }
-        const char *failure = NULL;
-        if (sending != KMIP_STATUS_OK) {
-            failure = why != NULL ? kmip_error_message(why) : "the request could not be made";
-        }
+        sending = kmip_agility_exchange_(client, steps, done, &why);
         kmip_agility_step_free(done);
-        status = kmip_agility_steps_next(steps, answer.data, answer.len, failure,
-                                         kmip_error_is_connection_failure(why), done,
-                                         agility_error);
-        kmip_buffer_free(&answer);
-        kmip_item_free(payload);
-        kmip_item_free(items);
+        status = kmip_agility_steps_next(steps, done, agility_error);
     }
     kmip_agility_steps_free(steps);
     if (status == KMIP_AGILITY_STATUS_SENDING) {
@@ -1100,6 +1590,139 @@ static inline kmip_status kmip_agility_inventory(
     done.json = NULL;
     kmip_agility_step_free(&done);
     return status;
+}
+
+/**
+ * Replaces the Active key named `name` with one made as the recipe `recipe`
+ * says now, if it is not what the recipe says (its algorithm, length or
+ * usage mask, of either key of a pair). `migrated` starts as
+ * KMIP_AGILITY_STEP_INIT and is freed with kmip_agility_step_free; its
+ * `unique_identifier` is null if there was nothing to do.
+ *
+ * Look at `problems`: with KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED it stopped
+ * before its end, and calling it again goes on with the same new key. The
+ * old key is left Active and without the name, for the data under it
+ * (kmip_agility_reencrypt); nothing here revokes or destroys a key. While
+ * the name moves, for a moment no key has it. Fails as kmip_agility_run,
+ * and with KMIP_AGILITY_STATUS_UNFINISHED.
+ */
+static inline kmip_status kmip_agility_migrate(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    kmip_agility_step *migrated,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_MIGRATE;
+    task.recipe = recipe;
+    task.name = name;
+    return kmip_agility_run(client, guard, &task, migrated, agility_error, error);
+}
+
+/**
+ * Encrypts `encrypted`, which an old key did, under the key in use named
+ * `name`, made as `recipe` says now. `parameters` are the Cryptographic
+ * Parameters to do it with, or null for the key's own; for a mode with an
+ * IV, with Random IV. `options` is 0 or
+ * KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT: without it the plaintext does not
+ * leave the server, and one that cannot do it is
+ * KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED.
+ *
+ * `reencrypted` starts as KMIP_AGILITY_STEP_INIT and is freed with
+ * kmip_agility_step_free: its `encrypted` is the new data, null if that key
+ * had encrypted it already. Store it whole before letting go of the old.
+ * Nothing is given that was not checked: if it fails (as kmip_agility_run,
+ * and KMIP_AGILITY_STATUS_WRONG_DATA), keep the old data.
+ */
+static inline kmip_status kmip_agility_reencrypt(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const char *recipe,
+    const char *name,
+    const kmip_agility_encrypted *encrypted,
+    const kmip_item *parameters,
+    uint32_t options,
+    kmip_agility_step *reencrypted,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_buffer encoded = KMIP_BUFFER_INIT;
+    if (parameters != NULL) {
+        kmip_status status = kmip_item_encode(parameters, KMIP_ENCODING_TTLV, &encoded, error);
+        if (status != KMIP_STATUS_OK) {
+            return status;
+        }
+    }
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_REENCRYPT;
+    task.recipe = recipe;
+    task.name = name;
+    task.encrypted = encrypted;
+    task.cryptographic_parameters.data = encoded.data;
+    task.cryptographic_parameters.len = encoded.len;
+    task.options = options;
+    kmip_status status = kmip_agility_run(client, guard, &task, reencrypted, agility_error, error);
+    kmip_buffer_free(&encoded);
+    return status;
+}
+
+/**
+ * Signs `data` with the keys in use `one` and `other`, pairs of two kinds
+ * (algorithm or length). `signed_` starts as KMIP_AGILITY_STEP_INIT and is
+ * freed with kmip_agility_step_free: its `signatures` are the two, which a
+ * program keeps whole. If either fails it fails, as kmip_agility_run, and
+ * gives none.
+ */
+static inline kmip_status kmip_agility_sign_dual(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    const kmip_agility_sign_with *one,
+    const kmip_agility_sign_with *other,
+    kmip_bytes data,
+    kmip_agility_step *signed_,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_SIGN_DUAL;
+    task.keys[0] = one;
+    task.keys[1] = other;
+    task.data = data;
+    return kmip_agility_run(client, guard, &task, signed_, agility_error, error);
+}
+
+/**
+ * Verifies the two signatures of `data`: KMIP_STATUS_OK means that they are
+ * what `options` asks for, with 0 both valid, and any other status that they
+ * are not to be trusted. KMIP_AGILITY_STATUS_NOT_VERIFIED has in its error
+ * what each is (kmip_agility_error_check). `checked` starts as
+ * KMIP_AGILITY_STEP_INIT and is freed with kmip_agility_step_free: its
+ * `checks` say, with KMIP_AGILITY_OPTION_ONE_IS_ENOUGH, which is valid.
+ *
+ * Whose the keys are is the program's to know: identifiers that came with
+ * the data from somebody else prove nothing.
+ */
+static inline kmip_status kmip_agility_verify_dual(
+    kmip_client *client,
+    const kmip_agility_guard *guard,
+    kmip_bytes data,
+    const kmip_agility_signature *one,
+    const kmip_agility_signature *other,
+    uint32_t options,
+    kmip_agility_step *checked,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_VERIFY_DUAL;
+    task.data = data;
+    task.signatures[0] = one;
+    task.signatures[1] = other;
+    task.options = options;
+    return kmip_agility_run(client, guard, &task, checked, agility_error, error);
 }
 
 /* ---- the store ---- */

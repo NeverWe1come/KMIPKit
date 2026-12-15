@@ -16,7 +16,7 @@ written with the functions of `kmipkit.h`.
 
 It has what a program uses of the Rust crate: policies, signatures, the
 guard, keys by recipe, keys by name with their rotation and the inventory,
-the store, the central server with its commands, and whether a KMS can make
+migration, re-encryption and two signatures, the store, the central server with its commands, and whether a KMS can make
 the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
@@ -310,13 +310,157 @@ every page was read: yes
 both keys are in the inventory: yes
 ```
 
-These functions use one client, and wait. With an asynchronous pool, or a
-client of your own, drive the procedure yourself, as the header's
-`kmip_agility_run` does: `kmip_agility_guard_start` begins a
-`kmip_agility_task`, and `kmip_agility_steps_next` takes the answer of the
-last request, or why there is none, and gives the next one, until its
-`operation` is 0. Give it every failure: after a *Re-key* it does not end
-the rotation, and the identifier of the new key is not lost.
+These functions, and those of the next section, use one client, and wait.
+With an asynchronous pool, or a client of your own, drive the procedure
+yourself, as the header's `kmip_agility_run` does: `kmip_agility_guard_start`
+begins a `kmip_agility_task`, `kmip_agility_steps_next` gives a request, and
+`kmip_agility_steps_answer` takes its answer, or why there is none, until the
+`operation` of a step is 0. If a step has `next`, it and those after it go in
+one message (a batch), with *Ephemeral* on the ones that say so, and each has
+its answer. The `fields` of a request may have a plaintext: do not log them.
+Give it every failure: once the server made a key it does not end the
+procedure, and the identifier of the new key is not lost.
+
+## Migration, re-encryption and two signatures
+
+What each does, and what to be careful with, in every language:
+[another algorithm: migration](../agility.md#another-algorithm-migration).
+
+| Function | What it does |
+|---|---|
+| `kmip_agility_migrate(client, guard, recipe, name, &migrated, &agility_error, &error)` | Replaces the key `name` if it is not what the recipe says now. `migrated` is as `rotated` above; its `unique_identifier` is null if there was nothing to do. The new key is named with `KMIP_AGILITY_MIGRATING_SUFFIX` until it gets the name. |
+| `kmip_agility_reencrypt(client, guard, recipe, name, &encrypted, parameters, options, &reencrypted, &agility_error, &error)` | Encrypts under the key in use what an old key encrypted. `parameters` is a `kmip_item` with the *Cryptographic Parameters* for the new data (with GCM, CCM or CTR, with *Random IV*), or null for the key's own. `reencrypted.encrypted` is the new data, null if that key had encrypted it already. |
+| `kmip_agility_sign_dual(client, guard, &one, &other, data, &signed_, &agility_error, &error)` | Two signatures of `data`, with the keys of two `kmip_agility_sign_with` (a recipe, a name, and parameters if needed): `signed_.signatures`, in the same order. |
+| `kmip_agility_verify_dual(client, guard, data, one, other, options, &checked, &agility_error, &error)` | `KMIP_STATUS_OK` if the two are what `options` asks for, and only then. `checked.checks` says what each is. |
+
+Each result is a `kmip_agility_step`, from `KMIP_AGILITY_STEP_INIT`, freed with
+`kmip_agility_step_free`, and what it points to belongs to it. Two more
+structures go in and out, each from its `_INIT` macro:
+
+| Structure | What it has |
+|---|---|
+| `kmip_agility_encrypted` | All that *Decrypt* needs: `unique_identifier` of the key, `data`, `iv_counter_nonce`, `authenticated_encryption_tag`, `authenticated_encryption_additional_data` and `cryptographic_parameters`. Store all of it, and the old one until then. |
+| `kmip_agility_signature` | `public_key`, `signature` and `cryptographic_parameters`. |
+
+Their parameters are a structure in TTLV, from `kmip_item_encode`: bytes to
+store as they are. Bytes that are null are not there.
+
+With `options` 0 each is as safe as it can be:
+
+| Option | What it accepts |
+|---|---|
+| `KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT`, of `reencrypt` | The plaintext comes to this program and goes back. It is never given nor logged, and the two libraries wipe the memory it was in. |
+| `KMIP_AGILITY_OPTION_ONE_IS_ENOUGH`, of `verify_dual` | One valid signature. |
+| `KMIP_AGILITY_OPTION_ACCEPT_DENIED`, of `verify_dual` | A signature whose key or parameters the policies in force refuse, or when none is in force. |
+| `KMIP_AGILITY_OPTION_WITHOUT_PRIVATE_KEY`, of `verify_dual` | One whose private key the server does not say, as of a public key imported alone. |
+
+They fail as a rotation does, and with four statuses more. The functions read
+the data of the error, which belongs to it:
+
+| Status | What it is |
+|---|---|
+| `KMIP_AGILITY_STATUS_UNFINISHED` | Of a migration: there are keys of an earlier one it does not go on with. `kmip_agility_error_named(error)` is the key with the name, or null; `kmip_agility_error_replaced(error, index)` the old keys, from 0 to the first null: **the data is under them, do not destroy them**; `kmip_agility_error_waiting(error, index)` the new ones. The message says what to do. |
+| `KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
+| `KMIP_AGILITY_STATUS_WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
+| `KMIP_AGILITY_STATUS_NOT_VERIFIED` | The signatures are not what was asked for. `kmip_agility_error_check(error, index)` is what each is (`KMIP_AGILITY_CHECK_VALID`, `_INVALID`, `_DENIED`, `_UNKNOWN`; 0 if it was not looked at, being one key or one signature twice), and `kmip_agility_error_check_why` why. Take any other number as not known. |
+
+A migration has three kinds of problem more:
+`KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`
+([what to do with each](../agility.md#replacing-a-key)). With
+`KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED` it stopped before its end: call it
+again. If the request that makes the key fails without an answer, the server
+may have made it: the next call finds it and says so. A re-encryption and a
+verification change nothing on the server.
+
+[`policy_migrate.c`](../../crates/kmipkit-agility-ffi/examples/policy_migrate.c)
+does it all, in a policy that asks for 256 bits where it asked for 128. The
+migration:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_migrate.c#migrate -->
+```c
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_migrate(client, guard, "archive-dek", name, migrated, refused, error);
+}
+if (status == KMIP_STATUS_OK) {
+    /* The new key was made all the same: with a problem that the name
+     * did not move, migrate again goes on with it. */
+    printf("migrated: %s, with problems: %s\n",
+           migrated->unique_identifier != NULL ? "yes" : "no",
+           migrated->problems != 0 ? "yes" : "no");
+    kmip_agility_step again = KMIP_AGILITY_STEP_INIT;
+    status = kmip_agility_migrate(client, guard, "archive-dek", name, &again, refused, error);
+    printf("there is nothing more to migrate: %s\n",
+           status == KMIP_STATUS_OK && again.unique_identifier == NULL ? "yes" : "no");
+    kmip_agility_step_free(&again);
+}
+```
+
+What the old key encrypted, `kept`, under the new one:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_migrate.c#reencrypt -->
+```c
+/* First without the plaintext leaving the server; if it cannot, this
+ * program accepts that it comes and goes back. */
+kmip_agility_step moved = KMIP_AGILITY_STEP_INIT;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm, 0, &moved,
+                                    refused, error);
+}
+if (status == KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED) {
+    printf("the server needs the plaintext to come to the program\n");
+    kmip_agility_error_free(*refused);
+    *refused = NULL;
+    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm,
+                                    KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT, &moved, refused,
+                                    error);
+}
+if (status == KMIP_STATUS_OK && moved.encrypted != NULL) {
+    /* Here a program stores all of `moved.encrypted`, and only then
+     * drops `kept`. */
+    status = read_letter(client, moved.encrypted, gcm, error);
+}
+kmip_agility_step_free(&moved);
+```
+
+Two signatures, and whether both are good:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_migrate.c#sign -->
+```c
+kmip_agility_sign_with one = KMIP_AGILITY_SIGN_WITH_INIT;
+one.recipe = "archive-rsa";
+one.name = rsa;
+kmip_agility_sign_with other = KMIP_AGILITY_SIGN_WITH_INIT;
+other.recipe = "archive-ed25519";
+other.name = ed25519;
+const kmip_bytes contract = bytes_of("contract 1");
+kmip_agility_step dual = KMIP_AGILITY_STEP_INIT;
+kmip_status status =
+    kmip_agility_sign_dual(client, guard, &one, &other, contract, &dual, refused, error);
+if (status != KMIP_STATUS_OK) {
+    return status;
+}
+kmip_agility_step checked = KMIP_AGILITY_STEP_INIT;
+status = kmip_agility_verify_dual(client, guard, contract, dual.signatures[0],
+                                  dual.signatures[1], 0, &checked, refused, error);
+/* Only KMIP_STATUS_OK means that both are good. */
+if (status == KMIP_STATUS_OK) {
+    printf("the two signatures: %s, %s\n", check(checked.checks[0]), check(checked.checks[1]));
+}
+kmip_agility_step_free(&checked);
+```
+
+What it prints against Cosmian KMS 5.30.0, which does not keep the plaintext
+between two requests of a message:
+
+```text
+migrated: yes, with problems: no
+there is nothing more to migrate: yes
+the server needs the plaintext to come to the program
+the letter is read with the new key: yes
+the two signatures: valid, valid
+with one altered, refused: not valid, valid
+if one is enough: not valid, valid
+```
 
 ## Reporting what the policy found
 

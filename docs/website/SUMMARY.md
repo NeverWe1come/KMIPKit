@@ -679,3 +679,4 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [0037. The central server, version 2: each client gets its own policies, and nothing is deleted](../decisions/0037-the-central-server-who-gets-what.md)
   - [0038. The central server asks its programs what their KMS can do](../decisions/0038-the-central-server-asks-what-a-kms-can-do.md)
   - [0039. Keys by name, rotation and an inventory, as the policy says](../decisions/0039-keys-by-name-rotation-inventory.md)
+  - [0040. Migration: another algorithm, re-encryption and two signatures](../decisions/0040-migration-and-dual-signatures.md)

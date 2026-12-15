@@ -254,8 +254,9 @@ request for each key.
 
 ## Another algorithm: migration
 
-In Rust ([how](rust/agility.md#migration-re-encryption-and-two-signatures));
-the other languages come next. Why it is so:
+In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures) and
+[C](c/agility.md#migration-re-encryption-and-two-signatures); the other
+languages come next. Why it is so:
 [decision 0040](decisions/0040-migration-and-dual-signatures.md).
 
 ### Replacing a key
@@ -554,7 +555,7 @@ registers no KMS answers that it has none to check.
 | Language | Status | Page |
 |---|---|---|
 | Rust | Policies, recipes, rules, the guard, the store, signed policies, the central server, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: crate `kmipkit-agility` | [Crypto-agility in Rust](rust/agility.md) |
-| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
+| C | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, keys by name, rotation and the inventory, and migration, re-encryption and two signatures: library `kmipkit_agility_c`, next to the core's | [Crypto-agility in C](c/agility.md) |
 | Java | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `io.github.kmipkit:kmipkit-agility`, on the C library | [Crypto-agility in Java](java/agility.md) |
 | Python | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: package `kmipkit-agility` (module `kmipkit_agility`), on the C library | [Crypto-agility in Python](python/agility.md) |
 | Go | Policies, signatures, the guard, keys by recipe, the store, the central server and its commands, whether a KMS can make the keys, and keys by name, rotation and the inventory: module `github.com/NeverWe1come/KMIPKit/bindings/go-agility`, on the C library | [Crypto-agility in Go](go/agility.md) |
@@ -565,7 +566,7 @@ through a C ABI of its own, as they reach the library.
 ## What comes next
 
 [Migration, re-encryption and two signatures](#another-algorithm-migration)
-in C, Java, Python and Go. They are the last part of
+in Java, Python and Go. They are the last part of
 [decision 0036](decisions/0036-crypto-agility-a-package-of-its-own.md).
 
 ## What it is not

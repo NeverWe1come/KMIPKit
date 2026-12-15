@@ -94,6 +94,10 @@ fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
         let mut state = server.state.lock().unwrap();
         state.certifies = true; // answers Create Key Pair
         state.rekeyed_state = Some(State::PreActive); // the library activates it
+        state.signs = true;
+        // Cosmian KMS is the second kind: no output named, no tag asked for.
+        state.encrypts_names = name == "migration-forgets";
+        state.authenticates = name == "migration";
     }
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-{name}"));
     fs::create_dir_all(&directory).unwrap();
@@ -107,6 +111,7 @@ fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
     let program = directory.join(name);
     compile(&source, &program, link);
     let output = Command::new(&program)
+        .env("KMIP_TEST_RUN", name)
         .env("KMIP_TEST_PORT", server.port.to_string())
         .env(
             "KMIP_TEST_CA",
@@ -189,21 +194,46 @@ fn the_two_shared_libraries_in_one_program() {
     check(&creates);
 }
 
-/// `tests/c/rotation.c`: keys by name, rotation and the inventory. Each
-/// request passed the hook of the client once: the server received as many.
-#[test]
-fn a_rotation_with_the_client_of_the_other_library() {
-    let (printed, server) = run("rotation", "rotation", &shared(&library_dir()));
+/// `tests/c/<source>.c`, whose hook counted its requests: the server
+/// received as many, so each passed the hook once. Gives those with several
+/// items.
+fn counted(source: &str, name: &str) -> Vec<Vec<(Operation, bool)>> {
+    let (printed, server) = run(source, name, &shared(&library_dir()));
     let received = &server.state.lock().unwrap().received;
     let of_the_client = [Operation::Query, Operation::DiscoverVersions];
-    let sent = received
+    let sent: Vec<Vec<_>> = received
         .iter()
-        .filter(|message| {
-            let operation = message.batch_items[0].operation.known().unwrap();
-            !of_the_client.contains(&operation)
+        .map(|message| {
+            let items = message.batch_items.iter();
+            items
+                .map(|item| (item.operation.known().unwrap(), item.ephemeral.is_some()))
+                .collect()
         })
-        .count();
-    assert_eq!(printed, format!("{sent} requests\n"));
+        .filter(|items: &Vec<(Operation, bool)>| !of_the_client.contains(&items[0].0))
+        .collect();
+    assert_eq!(printed, format!("{} requests\n", sent.len()));
+    sent.into_iter().filter(|items| items.len() > 1).collect()
+}
+
+/// `tests/c/rotation.c`: keys by name, rotation and the inventory.
+#[test]
+fn a_rotation_with_the_client_of_the_other_library() {
+    assert_eq!(counted("rotation", "rotation"), Vec::<Vec<_>>::new());
+}
+
+/// `tests/c/migration.c`: the three procedures of decision 0040. Two or four
+/// requests go in one message, and the server is asked not to give the
+/// plaintext.
+#[test]
+fn a_migration_with_the_client_of_the_other_library() {
+    let pair = [(Operation::Decrypt, true), (Operation::Encrypt, false)];
+    let messages = counted("migration", "migration");
+    assert!(messages.contains(&pair.to_vec()), "{messages:?}");
+    assert!(messages.contains(&[pair, pair].concat()), "{messages:?}");
+    for message in messages {
+        assert!(message.chunks(2).all(|items| items == pair), "{message:?}");
+    }
+    counted("migration", "migration-forgets");
 }
 
 /// The header is also one a C++ program includes without a warning: the
@@ -221,7 +251,12 @@ fn the_header_is_accepted_by_a_c_plus_plus_compiler() {
                    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;\n    \
                    kmip_agility_step step = KMIP_AGILITY_STEP_INIT;\n    \
                    kmip_agility_run(nullptr, nullptr, &task, &step, nullptr, nullptr);\n    \
-                   kmip_agility_step_free(&step);\n}\n";
+                   kmip_agility_step_free(&step);\n    \
+                   kmip_agility_encrypted encrypted = KMIP_AGILITY_ENCRYPTED_INIT;\n    \
+                   kmip_agility_sign_with key = KMIP_AGILITY_SIGN_WITH_INIT;\n    \
+                   kmip_agility_signature signature = KMIP_AGILITY_SIGNATURE_INIT;\n    \
+                   task.encrypted = &encrypted;\n    task.keys[0] = &key;\n    \
+                   task.signatures[0] = &signature;\n}\n";
     fs::write(&source, program).unwrap();
     for standard in ["-std=c++11", "-std=c++17"] {
         let output = Command::new(&compiler)
@@ -274,6 +309,12 @@ fn run_example_with(name: &str, arguments: &[&Path], leaks: bool) -> String {
     let library = library_dir();
     let certificates = Certificates::new();
     let server = servers::serve(&certificates, 0);
+    {
+        let mut state = server.state.lock().unwrap();
+        (state.certifies, state.signs) = (true, true);
+        // As Cosmian KMS: the example then allows the plaintext to come.
+        (state.authenticates, state.encrypts_names) = (true, name == "policy_migrate");
+    }
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-example-{name}"));
     fs::create_dir_all(&directory).unwrap();
@@ -439,6 +480,22 @@ fn the_example_of_a_rotation_runs() {
     for line in &lines[3..] {
         assert!(line.ends_with(": yes"), "{printed}");
     }
+}
+
+/// `examples/policy_migrate.c`: a key replaced, its data under the new one,
+/// and two signatures, of which one altered is not enough.
+#[test]
+fn the_example_of_a_migration_runs() {
+    let printed = run_example("policy_migrate");
+    let expected = "migrated: yes, with problems: no
+there is nothing more to migrate: yes
+the server needs the plaintext to come to the program
+the letter is read with the new key: yes
+the two signatures: valid, valid
+with one altered, refused: not valid, valid
+if one is enough: not valid, valid
+";
+    assert_eq!(printed, expected);
 }
 
 /// `examples/central.c`: a central server and a store of the same program,
