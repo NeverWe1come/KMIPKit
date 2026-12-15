@@ -102,3 +102,11 @@ The [trace](diagnostics.md) shows the message as it was sent, filled.
 - **It is set where the client is made**, and every client of a pool
   made there asks it; or on a client that exists, which then asks the new
   one from its next request. Setting none stops asking.
+- **An asynchronous pool can change it while requests run**, in every
+  language: the requests that take a connection from then on ask the new
+  one. A request already on a connection was judged, or is judged, by the
+  one it had, so none is sent unjudged because of the change. It is how a
+  pool over a transport of the program, which is made without options, is
+  given a hook. The old one is let go once the requests sent before are
+  answered; in C, the program frees what it points to
+  ([when](c/pools.md#changing-the-pool)).

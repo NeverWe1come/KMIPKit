@@ -1528,9 +1528,18 @@ kmip_async_obtain_lease	AsyncPool.ObtainLeaseAsync
 kmip_async_ping	AsyncPool.PingAsync
 kmip_async_pkcs11	AsyncPool.Pkcs11Async
 kmip_async_poll	AsyncPool.PollAsync
+kmip_async_pool_add_credential	AsyncPool.AddCredential()
+kmip_async_pool_add_vendor	AsyncPool.AddVendor()
 kmip_async_pool_idle	AsyncPool.Idle
 kmip_async_pool_in_flight	AsyncPool.InFlight
 kmip_async_pool_new	AsyncPool.Open()
+kmip_async_pool_over	AsyncPool.Over()
+kmip_async_pool_remove_credential	AsyncPool.RemoveCredential()
+kmip_async_pool_set_request_hook	AsyncPool.SetRequestHook()
+kmip_async_pool_set_settings	AsyncPool.SetSettings()
+kmip_async_pool_set_trace	AsyncPool.SetTrace()
+kmip_async_pool_set_unreadable_attributes	AsyncPool.SetUnreadableAttributes()
+kmip_async_pool_settings	AsyncPool.Settings()
 kmip_async_pool_size	AsyncPool.Size
 kmip_async_pool_version	AsyncPool.Version
 kmip_async_process	AsyncPool.ProcessAsync
@@ -1558,6 +1567,8 @@ kmip_async_set_defaults	AsyncPool.SetDefaultsAsync
 kmip_async_set_endpoint_role	AsyncPool.SetEndpointRoleAsync
 kmip_async_sign	AsyncPool.SignAsync
 kmip_async_signature_verify	AsyncPool.SignatureVerifyAsync
+kmip_async_transport	IAsyncTransport
+kmip_async_transport.close	IAsyncTransport.Dispose()
 kmip_async_validate	AsyncPool.ValidateAsync
 kmip_attributes_add_boolean	Attributes.AddBoolean()
 kmip_attributes_add_bytes	Attributes.AddBytes()

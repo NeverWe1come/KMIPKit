@@ -68,6 +68,15 @@ static int failures = 0;
         kmip_error_free(error);                                               \
     } while (0)
 
+/* The call is refused for an argument of the caller; its last one is
+ * `&error`. */
+#define REFUSED(call)                                                         \
+    do {                                                                      \
+        kmip_error *error = NULL;                                             \
+        CHECK((call) == KMIP_STATUS_INVALID_ARGUMENT);                        \
+        kmip_error_free(error);                                               \
+    } while (0)
+
 static const char *env(const char *name)
 {
     const char *value = getenv(name);
@@ -2023,6 +2032,584 @@ static void test_async(void)
     pthread_mutex_destroy(&state.lock);
 }
 
+/* --- Changing an asynchronous pool, and a pool over a transport --------------- */
+
+/* A Credential of user name and password. */
+static kmip_item *password_of(const char *name)
+{
+    kmip_item *value = kmip_item_structure(KMIP_TAG_CREDENTIAL_VALUE);
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_USERNAME, name));
+    kmip_item_add(value, kmip_item_text(KMIP_TAG_PASSWORD, "hunter2"));
+    kmip_item *credential = kmip_item_structure(KMIP_TAG_CREDENTIAL);
+    kmip_item_add(credential, kmip_item_enumeration(KMIP_TAG_CREDENTIAL_TYPE,
+                                                    KMIP_CREDENTIAL_TYPE_USERNAME_AND_PASSWORD));
+    kmip_item_add(credential, value);
+    return credential;
+}
+
+/* How the requests given with it ended. */
+struct outcomes {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    int arrived;
+    kmip_status last;
+    char sent[8192];
+};
+
+static void outcomes_start(struct outcomes *outcomes)
+{
+    memset(outcomes, 0, sizeof *outcomes);
+    pthread_mutex_init(&outcomes->lock, NULL);
+    pthread_cond_init(&outcomes->changed, NULL);
+}
+
+static void outcomes_end(struct outcomes *outcomes)
+{
+    pthread_cond_destroy(&outcomes->changed);
+    pthread_mutex_destroy(&outcomes->lock);
+}
+
+static void on_outcome(void *user, kmip_status status, const void *response,
+                       const kmip_error *error)
+{
+    struct outcomes *outcomes = user;
+    CHECK((status == KMIP_STATUS_OK) == (response != NULL));
+    pthread_mutex_lock(&outcomes->lock);
+    outcomes->arrived++;
+    outcomes->last = status;
+    /* What the echo server says it received. */
+    const char *message = error != NULL ? kmip_error_result_message(error) : NULL;
+    snprintf(outcomes->sent, sizeof outcomes->sent, "%s", message != NULL ? message : "");
+    pthread_cond_signal(&outcomes->changed);
+    pthread_mutex_unlock(&outcomes->lock);
+}
+
+/* Waits until `count` requests have ended; returns how the last did. */
+static kmip_status outcome(struct outcomes *outcomes, int count)
+{
+    pthread_mutex_lock(&outcomes->lock);
+    while (outcomes->arrived < count) {
+        pthread_cond_wait(&outcomes->changed, &outcomes->lock);
+    }
+    kmip_status last = outcomes->last;
+    pthread_mutex_unlock(&outcomes->lock);
+    return last;
+}
+
+/* A small request, with the limit of `call` (may be NULL). */
+static void ask_versions(const kmip_async_pool *pool, const kmip_call *call,
+                         struct outcomes *outcomes)
+{
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    OK(kmip_async_send_with(pool, KMIP_OPERATION_DISCOVER_VERSIONS, &request, call, on_outcome,
+                            outcomes, &error));
+}
+
+/* Whether the pool says it would send `text`. */
+static bool would_send(const kmip_async_pool *pool, const char *text)
+{
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    char *message = NULL;
+    OK(kmip_async_request_preview(pool, KMIP_OPERATION_DISCOVER_VERSIONS, &request, NULL, &message,
+                                  &error));
+    bool found = message != NULL && strstr(message, text) != NULL;
+    kmip_string_free(message);
+    return found;
+}
+
+/* What a trace of a pool was told; read once its requests have ended. */
+struct told {
+    int requests;
+    int responses;
+    int with_eva;
+};
+
+static void on_told(void *user, const kmip_event *event)
+{
+    struct told *told = user;
+    told->requests += event->kind == KMIP_EVENT_REQUEST;
+    told->responses += event->kind == KMIP_EVENT_RESPONSE;
+    told->with_eva += event->kind == KMIP_EVENT_REQUEST && strstr(event->message, "eva") != NULL;
+}
+
+/* A request hook of a pool: counts what it is asked, and says `reason`. */
+struct judge {
+    pthread_mutex_t lock;
+    int asked;
+    const char *reason;
+};
+
+static void on_judged(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    struct judge *judge = user;
+    CHECK(message != NULL && len > 0);
+    pthread_mutex_lock(&judge->lock);
+    judge->asked++;
+    pthread_mutex_unlock(&judge->lock);
+    if (judge->reason != NULL) {
+        OK(kmip_verdict_refuse(verdict, judge->reason, NULL));
+    }
+}
+
+static struct judge *new_judge(const char *reason)
+{
+    struct judge *judge = calloc(1, sizeof *judge);
+    CHECK(judge != NULL);
+    pthread_mutex_init(&judge->lock, NULL);
+    judge->reason = reason;
+    return judge;
+}
+
+static void free_judge(struct judge *judge)
+{
+    pthread_mutex_destroy(&judge->lock);
+    free(judge);
+}
+
+/* A request hook that adds an identifier, `user`, to the payload. */
+static void on_filled(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    kmip_item *request = NULL;
+    OK(kmip_item_decode(KMIP_ENCODING_TTLV, message, len, &request, &error));
+    CHECK(kmip_item_add(kmip_item_find_mut(request, KMIP_TAG_REQUEST_PAYLOAD),
+                        kmip_item_text(KMIP_TAG_UNIQUE_IDENTIFIER, user)));
+    kmip_buffer filled = KMIP_BUFFER_INIT;
+    OK(kmip_item_encode(request, KMIP_ENCODING_TTLV, &filled, &error));
+    OK(kmip_verdict_fill(verdict, filled.data, filled.len, &error));
+    kmip_buffer_free(&filled);
+    kmip_item_free(request);
+}
+
+/* Each change of a pool is in the next request, over a connection that was
+ * open and idle. */
+static void test_async_pool_changes(void)
+{
+    struct outcomes outcomes;
+    outcomes_start(&outcomes);
+    kmip_options opts = options();
+    kmip_async_pool *pool = NULL;
+    OK(kmip_async_pool_new(&opts, 1, &pool, &error));
+    struct told told = {0};
+    OK(kmip_async_pool_set_trace(pool, on_told, &told, &error));
+    CHECK(kmip_async_pool_idle(pool) == 1);
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 1) == KMIP_STATUS_OK);
+    CHECK(told.requests == 1 && told.responses == 1 && told.with_eva == 0);
+
+    kmip_item *eva = password_of("eva");
+    bool removed = true;
+    OK(kmip_async_pool_remove_credential(pool, eva, &removed, &error));
+    CHECK(!removed);
+    OK(kmip_async_pool_add_credential(pool, eva, &error));
+    CHECK(would_send(pool, "eva"));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 2) == KMIP_STATUS_OK);
+    CHECK(told.requests == 2 && told.with_eva == 1);
+    OK(kmip_async_pool_remove_credential(pool, eva, &removed, &error));
+    CHECK(removed);
+    CHECK(!would_send(pool, "eva"));
+    /* No function: nobody is told. */
+    OK(kmip_async_pool_set_trace(pool, NULL, NULL, &error));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 3) == KMIP_STATUS_OK);
+    CHECK(told.requests == 2);
+
+    kmip_vendor vendor = KMIP_VENDOR_INIT;
+    vendor.product = "Cosmian KMS";
+    OK(kmip_async_pool_add_vendor(pool, &vendor, &error));
+    OK(kmip_async_pool_set_unreadable_attributes(pool, KMIP_UNREADABLE_ATTRIBUTES_KEEP, &error));
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    OK(kmip_async_pool_settings(pool, &settings, &error));
+    CHECK(settings.unreadable_attributes == KMIP_UNREADABLE_ATTRIBUTES_KEEP);
+
+    /* What is wrong is refused, and changes nothing. */
+    REFUSED(kmip_async_pool_add_credential(pool, NULL, &error));
+    REFUSED(kmip_async_pool_add_credential(NULL, eva, &error));
+    REFUSED(kmip_async_pool_remove_credential(NULL, eva, NULL, &error));
+    REFUSED(kmip_async_pool_add_vendor(pool, NULL, &error));
+    REFUSED(kmip_async_pool_set_unreadable_attributes(pool, 7, &error));
+    REFUSED(kmip_async_pool_set_settings(pool, NULL, &error));
+    REFUSED(kmip_async_pool_settings(NULL, &settings, &error));
+    REFUSED(kmip_async_pool_set_trace(NULL, on_told, &told, &error));
+    kmip_item_free(eva);
+    kmip_async_pool_free(pool);
+    CHECK(told.requests == 2);
+
+    /* The settings change how JSON is written over the open connection. */
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_ECHO_PORT"));
+    opts.encoding = KMIP_ENCODING_JSON;
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    pool = NULL;
+    OK(kmip_async_pool_new(&opts, 1, &pool, &error));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 4) == KMIP_STATUS_SERVER);
+    CHECK(strstr(outcomes.sent, "DiscoverVersions") != NULL);
+    settings = (kmip_settings)KMIP_SETTINGS_INIT;
+    settings.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
+    OK(kmip_async_pool_set_settings(pool, &settings, &error));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 5) == KMIP_STATUS_SERVER);
+    CHECK(outcomes.sent[0] != 0 && strstr(outcomes.sent, "DiscoverVersions") == NULL);
+    kmip_async_pool_free(pool);
+    outcomes_end(&outcomes);
+}
+
+/* A pool, and the hook its threads set again and again. */
+struct shared_pool {
+    const kmip_async_pool *pool;
+    struct judge *judge;
+};
+
+static void *change_and_ask(void *argument)
+{
+    const struct shared_pool *shared = argument;
+    const kmip_async_pool *pool = shared->pool;
+    struct outcomes outcomes;
+    outcomes_start(&outcomes);
+    kmip_item *credential = password_of("eva");
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    settings.mask_names = KMIP_MASK_NAMES_NUMBER;
+    for (int i = 0; i < 20; i++) {
+        bool removed = false;
+        OK(kmip_async_pool_add_credential(pool, credential, &error));
+        OK(kmip_async_pool_set_settings(pool, &settings, &error));
+        OK(kmip_async_pool_set_trace(pool, NULL, NULL, &error));
+        OK(kmip_async_pool_set_request_hook(pool, on_judged, shared->judge, &error));
+        ask_versions(pool, NULL, &outcomes);
+        /* Equal credentials go together: another thread may have removed it. */
+        OK(kmip_async_pool_remove_credential(pool, credential, &removed, &error));
+    }
+    CHECK(outcome(&outcomes, 20) == KMIP_STATUS_OK);
+    kmip_item_free(credential);
+    outcomes_end(&outcomes);
+    return NULL;
+}
+
+static void test_async_pool_changed_by_threads(void)
+{
+    kmip_options opts = options();
+    kmip_async_pool *pool = NULL;
+    OK(kmip_async_pool_new(&opts, 2, &pool, &error));
+    struct shared_pool shared = {pool, new_judge(NULL)};
+    pthread_t threads[4];
+    for (int i = 0; i < 4; i++) {
+        pthread_create(&threads[i], NULL, change_and_ask, &shared);
+    }
+    for (int i = 0; i < 4; i++) {
+        pthread_join(threads[i], NULL);
+    }
+    /* Not one request went unjudged while the hook was replaced. */
+    CHECK(shared.judge->asked == 80);
+    CHECK(!would_send(pool, "eva"));
+    kmip_async_pool_free(pool);
+    free_judge(shared.judge);
+}
+
+enum answers { AT_ONCE, LATER, FAILING, HELD };
+
+/* A transport of the test, over a handler in memory. */
+struct tunnel {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    enum answers how;
+    int asked;
+    int closed;
+    bool eva;
+    /* The reply of HELD, and the response that goes in it. */
+    kmip_async_reply *reply;
+    kmip_buffer response;
+    pthread_t thread;
+};
+
+static void tunnel_start(struct tunnel *tunnel, enum answers how)
+{
+    memset(tunnel, 0, sizeof *tunnel);
+    pthread_mutex_init(&tunnel->lock, NULL);
+    pthread_cond_init(&tunnel->changed, NULL);
+    tunnel->how = how;
+}
+
+static void tunnel_end(struct tunnel *tunnel)
+{
+    pthread_cond_destroy(&tunnel->changed);
+    pthread_mutex_destroy(&tunnel->lock);
+}
+
+/* Gives the answer kept, from whichever thread calls it. */
+static void answer_kept(struct tunnel *tunnel)
+{
+    kmip_async_reply_set(tunnel->reply, tunnel->response.data, tunnel->response.len);
+    kmip_buffer_free(&tunnel->response);
+    tunnel->reply = NULL;
+}
+
+static void *answer_later(void *argument)
+{
+    pause_ms(20);
+    answer_kept(argument);
+    return NULL;
+}
+
+static void tunnel_exchange(void *user, const uint8_t *request, size_t len,
+                            kmip_async_reply *reply)
+{
+    struct tunnel *tunnel = user;
+    struct received received = {0};
+    kmip_handler handler = handler_for(&received);
+    kmip_bytes message = {request, len};
+    uint32_t role = 0;
+    tunnel->response = (kmip_buffer)KMIP_BUFFER_INIT;
+    OK(kmip_respond(&handler, message, &tunnel->response, &role, &error));
+    bool eva = false;
+    for (size_t i = 0; i + 3 <= len; i++) {
+        eva = eva || memcmp(request + i, "eva", 3) == 0;
+    }
+    tunnel->reply = reply;
+    switch (tunnel->how) {
+    case AT_ONCE:
+        answer_kept(tunnel);
+        break;
+    case LATER:
+        pthread_create(&tunnel->thread, NULL, answer_later, tunnel);
+        break;
+    case FAILING:
+        kmip_async_reply_fail(reply, "the tunnel is down");
+        kmip_buffer_free(&tunnel->response);
+        break;
+    case HELD:
+        break;
+    }
+    pthread_mutex_lock(&tunnel->lock);
+    tunnel->asked++;
+    tunnel->eva = eva;
+    pthread_cond_signal(&tunnel->changed);
+    pthread_mutex_unlock(&tunnel->lock);
+}
+
+static void tunnel_close(void *user)
+{
+    struct tunnel *tunnel = user;
+    pthread_mutex_lock(&tunnel->lock);
+    tunnel->closed++;
+    pthread_mutex_unlock(&tunnel->lock);
+}
+
+static void wait_asked(struct tunnel *tunnel, int asked)
+{
+    pthread_mutex_lock(&tunnel->lock);
+    while (tunnel->asked < asked) {
+        pthread_cond_wait(&tunnel->changed, &tunnel->lock);
+    }
+    pthread_mutex_unlock(&tunnel->lock);
+}
+
+static kmip_async_transport tunnel_transport(struct tunnel *tunnel)
+{
+    kmip_async_transport transport = KMIP_ASYNC_TRANSPORT_INIT;
+    transport.user = tunnel;
+    transport.exchange = tunnel_exchange;
+    transport.close = tunnel_close;
+    return transport;
+}
+
+static kmip_async_pool *pool_over(struct tunnel *tunnel, uint32_t version)
+{
+    kmip_async_transport transport = tunnel_transport(tunnel);
+    kmip_async_pool *pool = NULL;
+    OK(kmip_async_pool_over(&transport, version, &pool, &error));
+    return pool;
+}
+
+/* The hook of a pool is set, replaced and taken away; the old one and its
+ * user are free once the requests sent before have ended. */
+static void test_async_pool_request_hook(void)
+{
+    struct outcomes outcomes;
+    struct tunnel tunnel;
+    outcomes_start(&outcomes);
+    tunnel_start(&tunnel, HELD);
+    kmip_async_pool *pool = pool_over(&tunnel, KMIP_VERSION_2_1);
+    struct judge *first = new_judge(NULL);
+    OK(kmip_async_pool_set_request_hook(pool, on_judged, first, &error));
+    ask_versions(pool, NULL, &outcomes);
+    wait_asked(&tunnel, 1);
+    CHECK(first->asked == 1);
+    /* Replaced while its request is in flight. */
+    struct judge *second = new_judge("this program never asks");
+    OK(kmip_async_pool_set_request_hook(pool, on_judged, second, &error));
+    ask_versions(pool, NULL, &outcomes);
+    answer_kept(&tunnel);
+    CHECK(outcome(&outcomes, 2) == KMIP_STATUS_REFUSED);
+    while (kmip_async_pool_in_flight(pool) != 0) {
+        pause_ms(1);
+    }
+    CHECK(first->asked == 1);
+    free_judge(first);
+    CHECK(tunnel.asked == 1 && second->asked == 1);
+
+    /* Checking a request asks it too, on this thread. */
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    CHECK(kmip_async_request_validate(pool, KMIP_OPERATION_DISCOVER_VERSIONS, &request, NULL,
+                                      NULL) == KMIP_STATUS_REFUSED);
+    CHECK(second->asked == 2);
+
+    tunnel.how = AT_ONCE;
+    OK(kmip_async_pool_set_request_hook(pool, on_filled, "eva", &error));
+    free_judge(second);
+    ask_versions(pool, NULL, &outcomes);
+    outcome(&outcomes, 3);
+    CHECK(tunnel.asked == 2 && tunnel.eva);
+    OK(kmip_async_pool_set_request_hook(pool, NULL, NULL, &error));
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 4) == KMIP_STATUS_OK);
+    CHECK(tunnel.asked == 3 && !tunnel.eva);
+    REFUSED(kmip_async_pool_set_request_hook(NULL, NULL, NULL, &error));
+    kmip_async_pool_free(pool);
+    tunnel_end(&tunnel);
+    outcomes_end(&outcomes);
+}
+
+static void test_async_transport(void)
+{
+    struct outcomes outcomes;
+    struct tunnel tunnel;
+    kmip_error *error = NULL;
+    kmip_async_pool *pool = NULL;
+
+    /* Answered inside `exchange`, and later from another thread; with the
+     * version asked, the first exchange is the agreement on it. */
+    static const enum answers ways[] = {AT_ONCE, LATER};
+    for (int i = 0; i < 2; i++) {
+        outcomes_start(&outcomes);
+        tunnel_start(&tunnel, ways[i]);
+        pool = pool_over(&tunnel, 0);
+        CHECK(kmip_async_pool_version(pool) != 0);
+        CHECK(kmip_async_pool_size(pool) == 1);
+        CHECK(tunnel.asked == 1);
+        if (ways[i] == LATER) {
+            pthread_join(tunnel.thread, NULL);
+        }
+        ask_versions(pool, NULL, &outcomes);
+        CHECK(outcome(&outcomes, 1) == KMIP_STATUS_OK);
+        if (ways[i] == LATER) {
+            pthread_join(tunnel.thread, NULL);
+        }
+        CHECK(tunnel.closed == 0);
+        kmip_async_pool_free(pool);
+        CHECK(tunnel.closed == 1);
+        tunnel_end(&tunnel);
+        outcomes_end(&outcomes);
+    }
+
+    /* A failure closes the transport, and nothing is sent after it. */
+    outcomes_start(&outcomes);
+    tunnel_start(&tunnel, FAILING);
+    pool = pool_over(&tunnel, KMIP_VERSION_2_1);
+    CHECK(tunnel.asked == 0 && kmip_async_pool_version(pool) == KMIP_VERSION_2_1);
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 1) == KMIP_STATUS_CONNECTION);
+    CHECK(tunnel.closed == 1);
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(outcome(&outcomes, 2) == KMIP_STATUS_CONNECTION);
+    CHECK(tunnel.asked == 1);
+    kmip_async_pool_free(pool);
+    CHECK(tunnel.closed == 1);
+    tunnel_end(&tunnel);
+
+    /* So it does when the version cannot be agreed, or is not one. */
+    kmip_async_transport transport = tunnel_transport(&tunnel);
+    tunnel_start(&tunnel, FAILING);
+    pool = NULL;
+    CHECK(kmip_async_pool_over(&transport, 0, &pool, &error) == KMIP_STATUS_CONNECTION);
+    CHECK(error != NULL && strstr(kmip_error_message(error), "the tunnel is down") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(pool == NULL && tunnel.closed == 1);
+    REFUSED(kmip_async_pool_over(&transport, 7, &pool, &error));
+    CHECK(tunnel.closed == 2);
+    /* Refused before it is taken: not closed. */
+    REFUSED(kmip_async_pool_over(NULL, 0, &pool, &error));
+    REFUSED(kmip_async_pool_over(&transport, 0, NULL, &error));
+    transport.exchange = NULL;
+    REFUSED(kmip_async_pool_over(&transport, 0, &pool, &error));
+    transport.size = 0;
+    REFUSED(kmip_async_pool_over(&transport, 0, &pool, &error));
+    CHECK(tunnel.closed == 2);
+    tunnel_end(&tunnel);
+
+    /* An answer that does not come is a timeout; given after the call ended
+     * and after the pool was freed, it is ignored and the reply freed. */
+    kmip_call soon = KMIP_CALL_INIT;
+    soon.exchange_timeout_ms = 50;
+    for (int freed = 0; freed < 2; freed++) {
+        outcomes_end(&outcomes);
+        outcomes_start(&outcomes);
+        tunnel_start(&tunnel, HELD);
+        pool = pool_over(&tunnel, KMIP_VERSION_2_1);
+        ask_versions(pool, &soon, &outcomes);
+        if (freed) {
+            /* Freeing waits for the call, which ends by its time. */
+            kmip_async_pool_free(pool);
+            CHECK(outcomes.arrived == 1 && outcomes.last == KMIP_STATUS_TIMEOUT);
+            answer_kept(&tunnel);
+        } else {
+            CHECK(outcome(&outcomes, 1) == KMIP_STATUS_TIMEOUT);
+            answer_kept(&tunnel);
+            kmip_async_pool_free(pool);
+        }
+        CHECK(tunnel.closed == 1);
+        tunnel_end(&tunnel);
+    }
+    outcomes_end(&outcomes);
+
+    /* Null is accepted. */
+    kmip_async_reply_set(NULL, NULL, 0);
+    kmip_async_reply_fail(NULL, NULL);
+}
+
+/* A request in flight keeps what the pool had; one that waits for the
+ * connection gets the change. Then the old trace can be freed. */
+static void test_async_pool_changes_in_flight(void)
+{
+    struct outcomes outcomes;
+    struct tunnel tunnel;
+    outcomes_start(&outcomes);
+    tunnel_start(&tunnel, HELD);
+    kmip_async_pool *pool = pool_over(&tunnel, KMIP_VERSION_2_1);
+    struct told *old = calloc(1, sizeof *old);
+    struct told new = {0};
+    OK(kmip_async_pool_set_trace(pool, on_told, old, &error));
+    ask_versions(pool, NULL, &outcomes);
+    wait_asked(&tunnel, 1);
+    ask_versions(pool, NULL, &outcomes);
+    CHECK(kmip_async_pool_in_flight(pool) == 2);
+    kmip_item *eva = password_of("eva");
+    OK(kmip_async_pool_add_credential(pool, eva, &error));
+    kmip_item_free(eva);
+    OK(kmip_async_pool_set_trace(pool, on_told, &new, &error));
+    CHECK(!tunnel.eva);
+    answer_kept(&tunnel);
+    wait_asked(&tunnel, 2);
+    CHECK(tunnel.eva);
+    answer_kept(&tunnel);
+    CHECK(outcome(&outcomes, 2) == KMIP_STATUS_OK);
+    while (kmip_async_pool_in_flight(pool) != 0) {
+        pause_ms(1);
+    }
+    CHECK(old->requests == 1 && old->responses == 1 && old->with_eva == 0);
+    free(old);
+    CHECK(new.requests == 1 && new.responses == 1 && new.with_eva == 1);
+    ask_versions(pool, NULL, &outcomes);
+    wait_asked(&tunnel, 3);
+    answer_kept(&tunnel);
+    kmip_async_pool_free(pool);
+    CHECK(new.requests == 2);
+    tunnel_end(&tunnel);
+    outcomes_end(&outcomes);
+}
+
 /* What the echo server received for a Create with a mask on `client`,
  * sent with `call` (may be NULL); the caller frees it. */
 static char *echoed_create(kmip_client *client, const kmip_call *call)
@@ -3258,6 +3845,11 @@ int main(void)
     test_identifier_check();
     test_profile_detect_and_load();
     test_async_check_inside();
+    test_async_pool_changes();
+    test_async_pool_changed_by_threads();
+    test_async_pool_request_hook();
+    test_async_transport();
+    test_async_pool_changes_in_flight();
     test_exchange_timeout();
     test_structures_from_named_fields();
     test_shortcuts();

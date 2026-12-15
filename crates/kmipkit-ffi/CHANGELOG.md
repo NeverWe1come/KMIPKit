@@ -21,6 +21,14 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- An asynchronous pool can be changed while it is used, from any thread:
+  `kmip_async_pool_add_credential`, `_remove_credential`, `_add_vendor`,
+  `_set_unreadable_attributes`, `_set_settings`, `_settings`, `_set_trace`
+  and `_set_request_hook`
+  ([decision 0041](../../docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+- An asynchronous pool over a transport of the program that does not block:
+  `kmip_async_pool_over` with a `kmip_async_transport`, which gives each
+  answer with `kmip_async_reply_set` or `kmip_async_reply_fail`.
 - `kmip_options.groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and
   `kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_*)` says what TLS

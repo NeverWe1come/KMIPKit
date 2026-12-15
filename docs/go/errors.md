@@ -215,7 +215,7 @@ is the program's to keep out of logs
 |---|---|---|---|---|
 | `StatusOK` | 0 | `OK` | Not a failure: no `*Error` has it. | |
 | `StatusConfiguration` | 1 | `CONFIGURATION` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses, a host that is not a name or an address alone (`kms.example.com:5696`). | No. |
-| `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use; for a client over a transport of the program's own (`ClientOver`), every call after an exchange that failed. | Perhaps. |
+| `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use; for a client or an asynchronous pool over a transport of the program's own (`ClientOver`, `AsyncPoolOver`), every call after an exchange that failed. | Perhaps. |
 | `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed (`Options.Timeout` for each read and write, `Options.ExchangeTimeout` for a whole exchange). From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`, or if it was the connection or its TLS handshake that took too long: `NothingWasSent`). |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |

@@ -1496,9 +1496,18 @@ kmip_async_obtain_lease	AsyncPool.obtainLease
 kmip_async_ping	AsyncPool.ping
 kmip_async_pkcs11	AsyncPool.pkcs11
 kmip_async_poll	AsyncPool.poll
+kmip_async_pool_add_credential	AsyncPool.addCredential
+kmip_async_pool_add_vendor	AsyncPool.addVendor
 kmip_async_pool_idle	AsyncPool.idle()
 kmip_async_pool_in_flight	AsyncPool.inFlight()
 kmip_async_pool_new	AsyncPool.open
+kmip_async_pool_over	AsyncPool.over
+kmip_async_pool_remove_credential	AsyncPool.removeCredential
+kmip_async_pool_set_request_hook	AsyncPool.setRequestHook
+kmip_async_pool_set_settings	AsyncPool.setSettings
+kmip_async_pool_set_trace	AsyncPool.setTrace
+kmip_async_pool_set_unreadable_attributes	AsyncPool.setUnreadableAttributes
+kmip_async_pool_settings	AsyncPool.settings()
 kmip_async_pool_size	AsyncPool.size()
 kmip_async_pool_version	AsyncPool.version()
 kmip_async_process	AsyncPool.process
@@ -1526,6 +1535,8 @@ kmip_async_set_defaults	AsyncPool.setDefaults
 kmip_async_set_endpoint_role	AsyncPool.setEndpointRole
 kmip_async_sign	AsyncPool.sign
 kmip_async_signature_verify	AsyncPool.signatureVerify
+kmip_async_transport	AsyncTransport
+kmip_async_transport.close	AsyncTransport.close()
 kmip_async_validate	AsyncPool.validate
 kmip_attributes_add_boolean	Attributes.addBoolean
 kmip_attributes_add_bytes	Attributes.addBytes

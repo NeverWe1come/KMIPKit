@@ -5,7 +5,7 @@ using System;
 namespace KmipKit;
 
 /// <summary>
-/// What a request hook (<see cref="ClientOptions.RequestHook"/>, <see cref="Client.SetRequestHook"/>) says of a
+/// What a request hook (<see cref="ClientOptions.RequestHook"/>, <see cref="Client.SetRequestHook"/>, <see cref="AsyncPool.SetRequestHook"/>) says of a
 /// request message: <see cref="Send"/> it as it is, <see cref="Refuse"/> it, or <see cref="Fill"/> it, sending
 /// another in its place (docs/csharp/request-hook.md).
 /// </summary>

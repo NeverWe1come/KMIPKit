@@ -579,7 +579,40 @@ internal static unsafe partial class Native
     internal static partial nuint kmip_async_pool_idle(nint poolPointer);
 
     [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_add_credential(nint poolPointer, nint credential, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_remove_credential(nint poolPointer, nint credential, nint removed, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_add_vendor(nint poolPointer, nint vendor, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_set_unreadable_attributes(nint poolPointer, uint unreadableAttributes, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_set_settings(nint poolPointer, nint settings, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_settings(nint poolPointer, nint settings, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_set_trace(nint poolPointer, nint trace, nint user, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_set_request_hook(nint poolPointer, nint hook, nint user, nint error);
+
+    [LibraryImport(LibraryName)]
     internal static partial void kmip_async_pool_free(nint pool);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_async_reply_set(nint reply, nint data, nuint len);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_async_reply_fail(nint reply, nint message);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_async_pool_over(nint transport, uint versionNumber, nint pool, nint error);
 
     [LibraryImport(LibraryName)]
     internal static partial uint kmip_async_send(nint poolPointer, uint operation, nint request, nint completion, nint user, nint error);
@@ -964,7 +997,18 @@ internal static unsafe partial class Native
         "kmip_async_pool_in_flight",
         "kmip_async_pool_size",
         "kmip_async_pool_idle",
+        "kmip_async_pool_add_credential",
+        "kmip_async_pool_remove_credential",
+        "kmip_async_pool_add_vendor",
+        "kmip_async_pool_set_unreadable_attributes",
+        "kmip_async_pool_set_settings",
+        "kmip_async_pool_settings",
+        "kmip_async_pool_set_trace",
+        "kmip_async_pool_set_request_hook",
         "kmip_async_pool_free",
+        "kmip_async_reply_set",
+        "kmip_async_reply_fail",
+        "kmip_async_pool_over",
         "kmip_async_send",
         "kmip_async_send_with",
         "kmip_async_send_raw",
@@ -1041,7 +1085,18 @@ internal static unsafe partial class Native
         ("kmip_async_pool_in_flight", "async"),
         ("kmip_async_pool_size", "async"),
         ("kmip_async_pool_idle", "async"),
+        ("kmip_async_pool_add_credential", "async"),
+        ("kmip_async_pool_remove_credential", "async"),
+        ("kmip_async_pool_add_vendor", "async"),
+        ("kmip_async_pool_set_unreadable_attributes", "async"),
+        ("kmip_async_pool_set_settings", "async"),
+        ("kmip_async_pool_settings", "async"),
+        ("kmip_async_pool_set_trace", "async"),
+        ("kmip_async_pool_set_request_hook", "async"),
         ("kmip_async_pool_free", "async"),
+        ("kmip_async_reply_set", "async"),
+        ("kmip_async_reply_fail", "async"),
+        ("kmip_async_pool_over", "async"),
         ("kmip_async_send", "async"),
         ("kmip_async_send_with", "async"),
         ("kmip_async_send_raw", "async"),

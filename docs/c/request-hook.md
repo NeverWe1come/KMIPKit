@@ -155,6 +155,11 @@ options.request_hook_user = "by-policy"; /* given back to `grouped` as `user` */
 valid as long as the client or the pool. On a client that exists,
 `kmip_client_set_request_hook(client, hook, user, &error)` sets another
 from its next request, and a null `hook` stops asking.
+`kmip_async_pool_set_request_hook(pool, hook, user, &error)` does it on an
+asynchronous pool, from any thread and while requests run; it says when the
+old hook and its `user` can be freed ([changing the
+pool](pools.md#changing-the-pool)). It is how a pool over a transport, made
+without options, gets a hook.
 
 A client with the hook above previews the group it adds
 (`kmip_request_preview`), and the trace shows it in the message sent.

@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Threading.Tasks;
 using KmipKit.Spec;
 
 namespace KmipKit;
@@ -21,7 +22,9 @@ internal static unsafe class Upcalls
     private static long _nextId;
     private static readonly ThreadLocal<int> InsideDepth = new();
 
-    internal static int RegisteredCount => Targets.Count;
+    /// <summary>Whether the library may still call <paramref name="target"/>: for the tests.</summary>
+    internal static bool IsRegistered(object target) => Targets.Values.Contains(target);
+
     internal static bool IsInside => InsideDepth.Value > 0;
 
     /// <summary>The number <paramref name="target"/> is found by; 0, which is nobody's, for null.</summary>
@@ -243,16 +246,155 @@ internal static unsafe class Upcalls
         });
     }
 
+    // ---- Asynchronous transport callbacks ----------------------------------
+
+    internal static nint AsyncTransportExchangePtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, nint, nuint, nint, void>)&OnAsyncTransportExchange;
+
+    internal static nint AsyncTransportClosePtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, void>)&OnAsyncTransportClose;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnAsyncTransportExchange(nint user, nint requestPtr, nuint len, nint reply)
+    {
+        Guarded(() =>
+        {
+            var answer = new Answer(reply);
+            try
+            {
+                if (Get(user) is not Carrier carrier)
+                {
+                    answer.Fail("transport is no longer registered");
+                    return;
+                }
+                // The bytes live only until this returns.
+                answer.Message = new ReadOnlySpan<byte>((void*)requestPtr, checked((int)len)).ToArray();
+                carrier.Answer = answer;
+                Task<byte[]>? exchange = carrier.Transport.ExchangeAsync(answer.Message);
+                if (exchange is null)
+                {
+                    answer.Fail("IAsyncTransport.ExchangeAsync returned null: it returns the task of the response");
+                }
+                else
+                {
+                    exchange.ContinueWith(
+                        answer.Give, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                }
+            }
+            catch (Exception failure)
+            {
+                answer.Fail(failure);
+            }
+        });
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnAsyncTransportClose(nint user)
+    {
+        Guarded(() =>
+        {
+            if (user != 0 && Targets.TryRemove(user, out var target) && target is Carrier carrier)
+            {
+                try
+                {
+                    carrier.Transport.Dispose();
+                }
+                finally
+                {
+                    // Nobody waits any more for one that ran out of time, and its task may never end.
+                    carrier.Answer?.Fail("the transport is closed");
+                }
+            }
+        });
+    }
+
+    /// <summary>An <see cref="IAsyncTransport"/> of the program, and the exchange it is in.</summary>
+    internal sealed class Carrier(IAsyncTransport transport)
+    {
+        private volatile Answer? _answer;
+
+        internal IAsyncTransport Transport { get; } = transport;
+
+        internal Answer? Answer
+        {
+            get => _answer;
+            set => _answer = value;
+        }
+    }
+
+    /// <summary>Where the answer to one exchange is given to the library, once: what comes after is dropped.</summary>
+    internal sealed class Answer(nint reply)
+    {
+        private nint _reply = reply;
+
+        /// <summary>
+        /// The whole request message, key material included: erased when the exchange ends, however it ends. What the
+        /// transport copied from it is the transport's.
+        /// </summary>
+        internal byte[] Message { get; set; } = [];
+
+        /// <summary>What the task of an exchange ended with.</summary>
+        internal void Give(Task<byte[]> ended)
+        {
+            if (ended.IsCompletedSuccessfully)
+            {
+                Give(ended.Result, () => "the task of IAsyncTransport.ExchangeAsync gave null: it gives the response "
+                    + "message, or fails to say there is none");
+            }
+            else
+            {
+                Fail(ended.Exception?.InnerException ?? new TaskCanceledException(ended));
+            }
+        }
+
+        internal void Fail(Exception failure) =>
+            Give(null, () => string.IsNullOrEmpty(failure.Message) ? failure.ToString() : failure.Message);
+
+        internal void Fail(string reason) => Give(null, () => reason);
+
+        private void Give(byte[]? response, Func<string> reason)
+        {
+            nint waiting = Interlocked.Exchange(ref _reply, 0);
+            if (waiting == 0)
+            {
+                return;
+            }
+            bool given = false;
+            try
+            {
+                using var arena = new MarshalArena();
+                if (response is not null)
+                {
+                    KmipBytes bytes = arena.WriteBytes(response);
+                    given = true;
+                    Native.kmip_async_reply_set(waiting, bytes.Data, bytes.Len);
+                }
+                else
+                {
+                    nint text = arena.WriteMessage(reason());
+                    given = true;
+                    Native.kmip_async_reply_fail(waiting, text);
+                }
+            }
+            catch when (!given)
+            {
+                // Saying why failed too (a Message that throws, no memory): it has failed all the same.
+                Native.kmip_async_reply_fail(waiting, 0);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(Message);
+            }
+        }
+    }
+
     // ---- Async completion callbacks ----------------------------------------
 
+    /// <summary>What ends a request, or a batch: the answer is a response, a payload, the results...</summary>
     internal delegate void CompletionHandler(uint status, nint response, nint error);
-    internal delegate void BatchCompletionHandler(uint status, nint results, nint error);
 
     internal static nint CompletionPtr =>
         (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint, nint, void>)&OnCompletion;
-
-    internal static nint BatchCompletionPtr =>
-        (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint, nint, void>)&OnBatchCompletion;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnCompletion(nint user, uint status, nint response, nint error)
@@ -262,18 +404,6 @@ internal static unsafe class Upcalls
             if (user != 0 && Targets.TryRemove(user, out var target) && target is CompletionHandler handler)
             {
                 handler(status, response, error);
-            }
-        });
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnBatchCompletion(nint user, uint status, nint results, nint error)
-    {
-        Guarded(() =>
-        {
-            if (user != 0 && Targets.TryRemove(user, out var target) && target is BatchCompletionHandler handler)
-            {
-                handler(status, results, error);
             }
         });
     }

@@ -67,6 +67,7 @@ trampolines in `Upcalls`:
 | `Action<Event>` trace callback | Any call on `Client`, `Pool`, or `AsyncPool`. |
 | `Func<Item, Verdict>` request hook | Any request of the `Client`, `Pool`, or `AsyncPool` it was given to, before it is sent ([checking requests](request-hook.md)). |
 | `ITransport.Exchange` / `Dispose` | Calls on `Client.Over(...)`. |
+| `IAsyncTransport.ExchangeAsync` / `Dispose` | Any request of a pool made with `AsyncPool.Over(...)`. |
 | `Handler` (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | `Client.Serve`, `Connection.Serve`, `Kmip.Respond`. |
 | `ProbeOptions.Progress` | `Probe.Run` / `Probe.Cleanup`. |
 | `LogSink` | Any native log line when `Kmip.EnableLogging` is active. |
@@ -79,12 +80,15 @@ Safety guarantees on every upcall:
   instead of deadlocking or corrupting memory, and so does calling
   `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
   `AsyncPool.Dispose()` from any callback of the library throws
-  `InvalidOperationException`.
+  `InvalidOperationException`. What an `AsyncPool` calls on its own thread may
+  [change the pool](concurrency.md#changing-the-asynchronous-pool) or send a
+  request, but not wait for an answer.
 - **No managed exception crosses into C:** every `[UnmanagedCallersOnly]`
   trampoline runs inside `Upcalls.Guarded(...)`. Trace, progress, and log
   exceptions are swallowed; what a request hook throws refuses the request, with
-  what it threw as the reason; `ITransport.Exchange` exceptions fail the call with
-  `KmipLibraryException`; `Handler` exceptions either translate `KmipRefusal` to
+  what it threw as the reason; what `ITransport.Exchange` or
+  `IAsyncTransport.ExchangeAsync` throws, or the task of the latter fails with,
+  fails the call with `KmipLibraryException`; `Handler` exceptions either translate `KmipRefusal` to
   the chosen KMIP `ResultReason` or redact unexpected exceptions to
   `ResultReason.GeneralFailure` with `"the client failed to handle the request"`,
   and write them to `System.Diagnostics.Trace`.
@@ -128,6 +132,7 @@ is what happens on the .NET side:
 | Temporary native memory allocated per call (`MarshalArena`) | Every native block (`NativeMemory.AllocZeroed`) — including UTF-8 strings, byte arrays, passwords, and request structs — is overwritten with `CryptographicOperations.ZeroMemory` in `MarshalArena.Dispose()` before calling `NativeMemory.Free`. |
 | Temporary native buffers from `ObjectKeyBytes` and `Item.Encode` | Wiped via `NativeRead.WipeBuffer` before calling `kmip_buffer_free`. |
 | Request `byte[]` passed to `ITransport.Exchange` | Wiped with `CryptographicOperations.ZeroMemory` in a `finally` block as soon as `Exchange` returns or throws. |
+| Request `byte[]` passed to `IAsyncTransport.ExchangeAsync` | The same, when its task ends, when it throws, or when the transport is closed. |
 | `UnreadAnswer` | Internal `_bytes` and `_textBytes` arrays are wiped with `CryptographicOperations.ZeroMemory` when you call `error.UnreadAnswer.Erase()`. |
 | Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done; note that `Response` and `Item` keep their own copies until garbage collected. |
 | Managed `string` values (`Password`, `KeyPassphrase`, `Pkcs12Password`, `UnreadAnswer.Text()`) | Immutable in .NET and cannot be erased until collected. |

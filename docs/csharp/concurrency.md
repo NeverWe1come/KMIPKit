@@ -147,15 +147,77 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   callback of the library (for instance, the trace callback of the `AsyncPool`,
   which runs on the pool's native thread), preventing a self-deadlock.
 
+### Changing the asynchronous pool
+
+What the options said can be changed while the pool is used, with the methods of
+a connected client: `AddCredential`, `RemoveCredential`, `AddVendor`,
+`SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
+`SetRequestHook` ([what each does](settings.md#changing-a-connected-client)). To
+renew a ticket, for one:
+
+```csharp
+static void RenewTicket(AsyncPool pool, Item old, Item renewed)
+{
+    // First the new one, so that no request goes without a ticket.
+    pool.AddCredential(renewed);
+    pool.RemoveCredential(old);
+}
+```
+
+- They send nothing and do not wait, whatever is in flight. Any thread may call
+  them, the library's own (a trace, for one) included.
+- A change holds for the requests that take a connection after it, whoever sends
+  them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `SetTrace`
+  returned, until each is answered. Then it is let go. So it is with the old
+  request hook: no request is sent unjudged because of the change.
+
+### The asynchronous pool over a transport of your own
+
+`AsyncPool.Over(transport, version)` is
+[`Client.Over`](connecting.md#custom-transports) for an `AsyncPool`. The
+transport is an `IAsyncTransport`: `ExchangeAsync` starts sending the message and
+returns the `Task<byte[]>` of the answer.
+
+```csharp
+sealed class Tunnel(Func<byte[], Task<byte[]>> carry) : IAsyncTransport
+{
+    public Task<byte[]> ExchangeAsync(byte[] request) => carry(request);
+}
+```
+
+```csharp
+await using var pool = AsyncPool.Over(new Tunnel(carry), KmipVersion.V2_1);
+```
+
+- The pool has one connection: `ExchangeAsync` is called for one request at a
+  time, on the library's thread, and must not block. The task may end at once or
+  later, on any thread.
+- What `ExchangeAsync` throws, or what its task fails with, fails the request
+  with `ErrorKind.Connection` and its message; so does an answer of null.
+- An exchange that is not answered in 120 seconds, or in the
+  `WithExchangeTimeout` of its `Call`, fails with `ErrorKind.Timeout`. An answer
+  that comes later is dropped.
+- The array `ExchangeAsync` is given is filled with zeros when the task ends, or
+  when the transport is closed.
+- `Dispose()` of the transport is called once: when an exchange fails or runs out
+  of time, before the task of its request ends, or when the pool is closed.
+- The pool cannot open the transport again: after a failure every request fails
+  with `ErrorKind.Connection` without sending anything. Make a new pool over a
+  new transport.
+- Without a version (null), `AsyncPool.Over` asks the other end and waits for the
+  answer: it must not need the thread that made the call.
+
 ## Which thread runs your callbacks
 
 | Callback | Runs on |
 |---|---|
 | `ClientOptions.Trace` / `Client.SetTrace` on a `Client` or `Pool` | The thread calling the client. |
-| `ClientOptions.Trace` on an `AsyncPool` | The native pool worker thread: must be fast, must not block, and must not dispose the pool. |
+| `ClientOptions.Trace` / `AsyncPool.SetTrace` on an `AsyncPool` | The native pool worker thread: must be fast, must not block, and must not dispose the pool. |
 | A request hook (`ClientOptions.RequestHook`, `Client.SetRequestHook`) of a `Client` or `Pool` | The thread calling the client, before the request is sent. |
-| A request hook of an `AsyncPool` | The native pool worker thread, with the same rules as its trace. |
+| A request hook of an `AsyncPool` | The native pool worker thread, with the same rules as its trace. In `ValidateRequest` and `PreviewRequest`, the thread that calls them. |
 | `ITransport.Exchange` / `Dispose` | The thread calling the client. |
+| `IAsyncTransport.ExchangeAsync` / `Dispose` | The native pool worker thread; `Dispose` also on the thread that closes the pool. Neither may block. |
 | `Handler` callbacks (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | The thread calling `Serve` or `Kmip.Respond`. |
 | `await` continuations on `AsyncPool` tasks | The .NET thread pool (`RunContinuationsAsynchronously`). |
 | `ProbeOptions.Progress` | The thread calling `Probe.Run` or `Probe.Cleanup`. |

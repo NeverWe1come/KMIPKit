@@ -235,8 +235,8 @@ and never held across unrelated I/O, increase pool size, or switch to
   `InvalidOperationException` (guarded by `HandleLock`). So does disposing a
   `Pool` from a callback of a client it lent.
 - Calling `AsyncPool.Dispose()` or `DisposeAsync()` from inside a callback of the
-  library (such as an `AsyncPool` trace callback, which runs on the native pool
-  thread) throws `InvalidOperationException` to prevent self-deadlock. Use `await using` (`DisposeAsync()`) from regular
+  library (such as the trace, the request hook or the transport of an `AsyncPool`, which
+  run on the native pool thread) throws `InvalidOperationException` to prevent self-deadlock. Use `await using` (`DisposeAsync()`) from regular
   application code.
 
 ## Globalization invariant mode

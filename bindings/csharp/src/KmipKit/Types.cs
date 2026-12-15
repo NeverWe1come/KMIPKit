@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace KmipKit;
 
@@ -580,6 +581,38 @@ public interface ITransport : IDisposable
 {
     /// <summary>Sends one TTLV request message and returns the complete TTLV response message.</summary>
     byte[] Exchange(byte[] request);
+
+    /// <summary>Closes the transport. Default implementation does nothing.</summary>
+    void IDisposable.Dispose() { }
+}
+
+/// <summary>
+/// What carries the messages of an asynchronous pool (<see cref="AsyncPool.Over"/>) instead of TLS: what
+/// <see cref="ITransport"/> is for a client, without blocking a thread.
+/// </summary>
+/// <remarks>
+/// The library calls it on the pool's thread, one exchange at a time. <see cref="IDisposable.Dispose"/> is called
+/// once: when an exchange has failed or run out of time, before the task of its request ends, or else when the pool
+/// is closed. It runs on the pool's thread, or on the one that closes the pool: it must not block, and must not close
+/// the pool.
+/// </remarks>
+public interface IAsyncTransport : IDisposable
+{
+    /// <summary>
+    /// Starts sending one TTLV request message, and returns at once with the task of the complete TTLV response
+    /// message. It must not block: every answer of the pool waits for the thread it runs on.
+    /// </summary>
+    /// <remarks>
+    /// An exception, a task that fails or is cancelled, or a null fails the request with
+    /// <see cref="ErrorKind.Connection"/>. An exchange not answered in 120 seconds, or in the
+    /// <see cref="Call.WithExchangeTimeout"/> of its request, fails with <see cref="ErrorKind.Timeout"/>; what the task
+    /// gives later is dropped.
+    /// </remarks>
+    /// <param name="request">
+    /// The message, key material included. It is filled with zeros as soon as the task ends, this throws, or the
+    /// transport is closed: copy what is to be kept after it (erasing that copy is then the program's).
+    /// </param>
+    Task<byte[]> ExchangeAsync(byte[] request);
 
     /// <summary>Closes the transport. Default implementation does nothing.</summary>
     void IDisposable.Dispose() { }

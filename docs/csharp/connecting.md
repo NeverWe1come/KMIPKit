@@ -394,7 +394,9 @@ client.AddCredential(cred);
 ```
 
 `client.RemoveCredential(cred)` stops sending it and returns `true` if at least
-one matching credential was removed (for example after `Logout`).
+one matching credential was removed (for example after `Logout`). An `AsyncPool`
+has both methods too, for every thread that shares it
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 `ClientOptions.ToString()` prints `Password=<set>`, and no preview or trace ever
 prints a *Password*.
@@ -508,3 +510,7 @@ copy anything that must outlive the call ([secrets](safety.md#secrets)).
 A client created with `Client.Over` cannot reconnect or retry on its own.
 `Exchange` runs synchronously on the calling thread inside the native call
 ([what such a callback may do](safety.md#functions-the-library-calls)).
+
+For an `AsyncPool` there is `IAsyncTransport`, whose `ExchangeAsync` returns the
+answer as a `Task<byte[]>`:
+[over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).

@@ -81,8 +81,12 @@ followed by `cargo xtask csharp` ([codegen.md](../codegen.md)).
   callback re-entry.
 - **Upcalls (`Upcalls.cs`).** Exposes static
   `[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]` trampolines for
-  traces, custom transports, async completions, server handlers, probe progress,
-  and native logs, backed by an integer-keyed `ConcurrentDictionary<nint, object>`.
+  traces, request hooks, custom transports, async completions, server handlers,
+  probe progress, and native logs, backed by an integer-keyed
+  `ConcurrentDictionary<nint, object>`. A trace or a request hook replaced on an
+  `AsyncPool` leaves the table with the last request that could call it: each
+  request, and each check or preview, holds the one the pool had, and that one
+  holds those that replaced it (`AsyncPool.Registered`).
 - **Error translation (`CNames.cs`).** Reads embedded `KmipKit.c-names.txt` to
   translate C identifiers inside error messages, hints, and logs into their C#
   equivalents.
@@ -105,6 +109,7 @@ dotnet test bindings/csharp/KmipKit.sln
 |---|---|
 | `ClientTest.cs` | Core lifecycle, keys, encryption/decryption, attributes, KMIP 3.0 over HTTPS/JSON, batches, `Pool`, retries, custom `ITransport`, errors, and object cleanup. |
 | `AsyncPoolTest.cs` | `AsyncPool` (`Open`, `OpenAsync`, `SendAsync`, `SendRawAsync`, `Batch.SendAsync`, `Retire`, `DetectProfileAsync`, `CancellationToken`, `DisposeAsync`, pool-thread dispose guard). |
+| `AsyncChangesTest.cs` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace and a request hook replaced while requests run, called by those that had them and let go after; `AsyncPool.Over` with a transport that answers at once, later, too late, with null, or fails in every way: closed once, its request erased. |
 | `ShortcutsTest.cs` | All 24 fluent shortcuts and refinements on `Client` and `AsyncPool`, wire parity against the echo server, batches, previews, and `Retire`. |
 | `ServeAndDiagnosticsTest.cs` | `Listener`, `Connection`, `Handler`, `KmipRefusal`, unexpected-exception redaction, `Client.Serve`, `Kmip.Respond`, traces, `ValidateRequest`/`PreviewRequest`, `KeepUnreadAnswer`/`UnreadAnswer`, `IdentifierCheck`, and native logging. |
 | `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup. |

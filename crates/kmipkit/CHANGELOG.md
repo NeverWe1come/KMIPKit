@@ -16,6 +16,14 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- An asynchronous pool can be changed while it is used: `aio::Pool` has
+  `add_credential`, `remove_credential`, `add_vendor`,
+  `set_unreadable_attributes`, `set_settings`, `settings`, `set_trace`,
+  `set_request_hook` and `clear_request_hook`, for the clients taken from then
+  on
+  ([decision 0041](../../docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+- `aio::Pool::over` and `aio::Pool::negotiate`: an asynchronous pool of one
+  connection over a transport of the program.
 - `s2c::Handler::on_message_extensions`: what a server adds to a request
   in a *Message Extension*, asked before anything of the message is
   performed; it returns the extensions of the response, or a `Refusal` of

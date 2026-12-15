@@ -13,10 +13,12 @@ import io.github.kmipkit.spec.Operation;
 import io.github.kmipkit.spec.Tag;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -146,6 +148,38 @@ class RequestHookTest {
                 assertTrue(refused.getMessage().contains((String) pair[1]), refused.getMessage());
             }
         }
+    }
+
+    /** Not even a failure that cannot say why lets the request go. */
+    @Test
+    void aHookWhoseFailureHasNoReadableMessageRefuses() throws Exception {
+        RequestHook fails = message -> {
+            throw new IllegalStateException() {
+                @Override
+                public String getMessage() {
+                    throw new IllegalStateException("not even a message");
+                }
+            };
+        };
+        AtomicInteger sent = new AtomicInteger();
+        try (Client client = Client.over(request -> {
+            sent.incrementAndGet();
+            return Kmip.respond(new Handler(), request).reply();
+        }, KmipVersion.V2_1)) {
+            client.setRequestHook(fails);
+            assertEquals(ErrorKind.REFUSED,
+                assertThrows(KmipException.class, () -> client.query(new QueryRequest())).kind());
+        }
+        try (AsyncPool pool = AsyncPool.over(request -> {
+            sent.incrementAndGet();
+            return CompletableFuture.completedFuture(Kmip.respond(new Handler(), request).reply());
+        }, KmipVersion.V2_1)) {
+            pool.setRequestHook(fails);
+            CompletionException failed =
+                assertThrows(CompletionException.class, () -> pool.query(new QueryRequest()).join());
+            assertEquals(ErrorKind.REFUSED, ((KmipException) failed.getCause()).kind());
+        }
+        assertEquals(0, sent.get());
     }
 
     @Test

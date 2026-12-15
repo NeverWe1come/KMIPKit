@@ -377,7 +377,9 @@ fn fields<'a>(
         let (name, rust_type) = whole
             .trim_start_matches("pub ")
             .trim_end_matches(',')
-            .split_once(": ")
+            // Without a space if rustfmt put the type on the next line.
+            .split_once(':')
+            .map(|(name, rust_type)| (name, rust_type.trim_start()))
             .ok_or_else(|| format!("`{whole}`: not a field"))?;
         found.push((
             std::mem::take(&mut docs),

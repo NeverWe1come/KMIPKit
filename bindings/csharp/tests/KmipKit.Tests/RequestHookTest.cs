@@ -26,10 +26,10 @@ public sealed class RequestHookTest
         ? Item.Structure(item.Tag, item.Children.Select(child => Changed(child, change)).ToList())
         : item);
 
-    private static Verdict Grouped(Item message) => Verdict.Fill(Changed(message, item =>
+    internal static Verdict Grouped(Item message) => Verdict.Fill(Changed(message, item =>
         item.Tag == Tag.Attributes ? item.With(Item.Text(Tag.ObjectGroup, "by-policy")) : item));
 
-    private static CreateRequest Aes() => new CreateRequest()
+    internal static CreateRequest Aes() => new CreateRequest()
         .WithObjectType(ObjectType.SymmetricKey)
         .WithAttributes(new Attributes()
             .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
@@ -81,7 +81,7 @@ public sealed class RequestHookTest
     }
 
     /// <summary>An exception that cannot even say what it is.</summary>
-    private sealed class Mute : Exception
+    internal sealed class Mute : Exception
     {
         public override string Message => throw new InvalidOperationException("no message");
     }

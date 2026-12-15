@@ -91,7 +91,7 @@ checks they are what the Rust source generates.
 | `kmip_id`, `kmip_data` | A text or a number, with a `kind` that says which ([identifiers](messages.md#identifiers-kmip_id), [data](messages.md#data-kmip_data)). |
 | `kmip_u32_list`, `kmip_text_list`... | `{ items; size_t count; }` ([lists](messages.md#lists)). |
 | An optional number | A pointer to one; null is absent. |
-| `size` (first field) | Of every structure passed by pointer (the values inside a structure, `kmip_bytes`, `kmip_id`, `kmip_data`, the lists, have none): every request and response, `kmip_buffer`, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor` (each element of a list), `kmip_transport`, `kmip_handler`, `kmip_probe_options`, and the lent `kmip_event`, `kmip_profile_entry`, `kmip_probe_finding`, `kmip_probe_object` and `kmip_probe_lost`. The binding sets it, in what it gives the library, to the size of the structure as its own layout has it, as the `_INIT` macro does in C; in what the library lends, the library has set it. |
+| `size` (first field) | Of every structure passed by pointer (the values inside a structure, `kmip_bytes`, `kmip_id`, `kmip_data`, the lists, have none): every request and response, `kmip_buffer`, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor` (each element of a list), `kmip_transport`, `kmip_async_transport`, `kmip_handler`, `kmip_probe_options`, and the lent `kmip_event`, `kmip_profile_entry`, `kmip_probe_finding`, `kmip_probe_object` and `kmip_probe_lost`. The binding sets it, in what it gives the library, to the size of the structure as its own layout has it, as the `_INIT` macro does in C; in what the library lends, the library has set it. |
 | `owner` (second field, after `size`) | Of every response: what its other fields point into, freed by `kmip_response_free`. |
 
 **What `size` buys.** The library reads only `size` bytes of a structure
@@ -137,15 +137,17 @@ binding is where the values live.
 
 ## Functions the library calls
 
-Four kinds of function of the program are called from inside the library.
+Five kinds of function of the program are called from inside the library.
 Each has a `user` pointer, given back as its first argument, which is how a
 binding finds its own object again.
 
 | Function type | Called on | Lives until |
 |---|---|---|
-| `kmip_trace_function` | The thread that makes the request. With a pool, any thread that uses it, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. |
+| `kmip_trace_function` | The thread that makes the request. With a pool, any thread that uses it, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. One replaced with `kmip_async_pool_set_trace`: every request sent before that call returned has completed. A binding that does not count them keeps it until the pool is freed. |
+| `kmip_request_hook` | As a trace; for an asynchronous pool, also the thread inside `kmip_async_request_validate` or `kmip_async_request_preview`. | As a trace. One replaced with `kmip_async_pool_set_request_hook`: also until those two calls in progress have returned. |
 | `kmip_completion`, `kmip_batch_completion` | The asynchronous pool's thread, named `kmipkit-async`: one per pool, started by the library. Once per request accepted. | It has been called. |
 | `exchange` and `close` of `kmip_transport` | The thread that uses the client. | `close` has been called. |
+| `exchange` and `close` of `kmip_async_transport` | The asynchronous pool's thread; `close` also on the thread inside `kmip_async_pool_free` or `kmip_async_pool_over`. | `close` has been called. The `kmip_async_reply` is the binding's until it gives it back, exactly once, from any thread, even after the pool was freed ([pools](pools.md#a-transport-of-your-own)). |
 | `on_put`, `on_notify`, `on_query`, `on_message` of `kmip_handler` | The thread inside `kmip_connection_serve`, `kmip_client_serve` or `kmip_respond`. | That call returns. |
 
 What that asks of a binding:

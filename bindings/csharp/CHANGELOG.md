@@ -47,5 +47,11 @@ the binary interface it was generated for (`Abi.AbiVersion`).
   a function that answers each request message with a `Verdict` (`Send`,
   `Refuse`, `Fill`). A refused request throws `ErrorKind.Refused`
   (docs/csharp/request-hook.md).
+- An `AsyncPool` can be changed while it is used, from any thread:
+  `AddCredential`, `RemoveCredential`, `AddVendor`, `SetUnreadableAttributes`,
+  `SetSettings`, `Settings`, `SetTrace` and `SetRequestHook`
+  (docs/csharp/concurrency.md).
+- `AsyncPool.Over`: an `AsyncPool` over a transport of the program, an
+  `IAsyncTransport`, whose `ExchangeAsync` returns a `Task<byte[]>`.
 - `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake may
   take. Unset, the listener's `Timeout` bounds it.

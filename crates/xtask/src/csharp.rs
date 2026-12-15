@@ -2081,6 +2081,7 @@ fn c_names(
         ("kmip_error", "KmipException"),
         ("kmip_error_status", "KmipException.Kind"),
         ("kmip_transport.close", "ITransport.Dispose()"),
+        ("kmip_async_transport.close", "IAsyncTransport.Dispose()"),
     ]
     .map(|(c, cs)| (c.into(), cs.into()))
     .into();

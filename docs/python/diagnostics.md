@@ -159,7 +159,9 @@ what the examples above write.
   `sys.unraisablehook` (by default, printed to standard error), and the
   request goes on.
 - `set_trace(None)` stops tracing. A pool's clients have the pool's trace;
-  `set_trace` on a lent client lasts until it is given back.
+  `set_trace` on a lent client lasts until it is given back. `set_trace` of
+  an `AsyncPool` holds for the requests sent from then on; those sent before
+  may still call the old function until they are answered.
 
 A trace is the program's, for one client, as events it can read field by
 field. What the library does, for every client at once and as lines for a

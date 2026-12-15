@@ -155,11 +155,14 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
   of an `AsyncPool` runs on the library's own thread, which every answer of
   the pool waits for: keep it quick
   ([which thread](concurrency.md#which-thread-runs-your-functions)).
-- **What it may do.** It cannot use the client it traces; what it throws is
+- **What it may do.** It cannot use the client it traces (the trace of an
+  `AsyncPool` may change the pool, not wait for it or close it); what it throws is
   dropped and the request goes on ([safety](safety.md#functions-the-library-calls)).
 - **Changing it.** `client.setTrace(function)` replaces it on a client that
   is connected, and `client.setTrace(null)` removes it. On a client lent by
-  a `Pool` that lasts until the client is given back.
+  a `Pool` that lasts until the client is given back. `setTrace` of an
+  `AsyncPool` does it for the requests sent from then on; those sent before
+  may still call the old function until they are answered.
 - **Secrets.** Every Byte String and Big Integer is shown as its size, and
   passwords are hidden. Identifiers, names and the server's messages are
   shown ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).

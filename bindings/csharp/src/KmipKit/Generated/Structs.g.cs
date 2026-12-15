@@ -330,6 +330,15 @@ internal unsafe struct KmipCall
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct KmipAsyncTransport
+{
+    public nuint Size;
+    public nint User;
+    public nint Exchange;
+    public nint Close;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KmipHandler
 {
     public nuint Size;

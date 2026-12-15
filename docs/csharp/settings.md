@@ -225,8 +225,9 @@ calls (on a `Pool`-lent `Client`, changes revert when the client is disposed):
 | `SetTrace(Action<Event>?)` | Installs, replaces, or clears (`null`) the trace callback. |
 | `SetRequestHook(Func<Item, Verdict>?)` | Installs, replaces, or clears (`null`) the request hook ([checking requests](request-hook.md)). |
 
-`Pool` and `AsyncPool` settings are fixed at creation; override per request
-using a `Call`.
+`Pool` settings are fixed at creation; override per request using a `Call`. An
+`AsyncPool` has the methods of this table; they do not wait, and change it for
+every thread ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
 
 ## A call
 
@@ -241,7 +242,7 @@ methods:
 | `Extensions` / `WithExtension(Item)` | none | Appends a vendor extension field to the request payload. |
 | `ValuesAsGiven` / `WithValuesAsGiven(bool)` | `false` | Sends enumeration values without version-table validation. |
 | `WithTagNames`, `WithEnumerationNames`, `WithMaskNames`, `WithExtensionNames`, `WithJsonNumbers`, `WithJsonDateTimes`, `WithStructureTypes`, `WithXmlNamespace`, `WithTextReading`, `WithUnreadableAttributes`, `WithIdentifierCheck`, `WithKeepUnreadAnswer` | `null` (inherit) | Same meaning as on `ClientOptions`, scoped to this call. |
-| `WithExchangeTimeout(TimeSpan?)` | `null` (inherit) | Per-call exchange deadline (`TimeSpan.Zero` refused; negative disables bound). |
+| `WithExchangeTimeout(TimeSpan?)` | `null` (inherit) | Per-call exchange deadline (`TimeSpan.Zero` refused; negative disables bound). Over a transport of the program's own, `Client.Over` refuses it before anything is sent, because such a transport cannot limit one exchange; `AsyncPool.Over` applies it. |
 | `WithSettings(Settings)` | | Applies all non-null fields from `Settings`. |
 
 ## A batch

@@ -118,6 +118,10 @@ On a client that exists, `client.SetRequestHook(hook)` sets another from its
 next request, and `client.SetRequestHook(null)` stops asking. A client lent by
 a pool gets the pool's back when it is disposed.
 
+`pool.SetRequestHook(hook)` does it on an `AsyncPool`, while requests run
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)): it is how
+one made with `AsyncPool.Over`, without options, gets a hook.
+
 ## The rules in C#
 
 Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:

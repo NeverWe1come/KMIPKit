@@ -110,8 +110,12 @@ Each callback receives an immutable `Event` record:
 - **Thread and re-entry rules.** On `Client` and `Pool`, the trace runs on the
   caller's thread; on `AsyncPool`, it runs on the native worker thread and must
   be fast and non-blocking. Never re-enter or dispose the traced client/pool
-  from inside the callback ([safety](safety.md#functions-the-library-calls)).
+  from inside the callback ([safety](safety.md#functions-the-library-calls)); the
+  trace of an `AsyncPool` may change the pool, not wait for it or close it.
   Exceptions thrown by a trace callback are caught and ignored.
+- **Changing it.** `SetTrace` of a `Client` changes it from its next request.
+  That of an `AsyncPool` does it for the requests sent from then on; those sent
+  before may still call the old function until they are answered.
 - **Secrets redacted.** Byte strings and big integers are replaced with lengths,
   and passwords are hidden
   ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
