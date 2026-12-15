@@ -159,9 +159,15 @@ something that has to be known), `EXPIRED` (the new key could not protect
 data) or `REFUSED` (no policy in force has the recipe); or what the request
 threw, as it is: the core's `KmipException`.
 
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
 Once the server has made the new key, a rotation does not throw, whatever
-the requests that follow do, not even for an `Error` of the program's hook:
-look at `problems()`.
+the requests that follow do, not even for an `Error`: look at `problems()`.
+Before it, and in the other methods, an `Error` is thrown as it is.
+`Thread.interrupt()` stops none of them: the client's timeouts bound each
+request.
 
 The texts of the problems and of the inventory come from the server: escape
 them before they go to a terminal, as the example does

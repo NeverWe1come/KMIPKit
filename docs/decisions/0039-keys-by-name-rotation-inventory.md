@@ -101,7 +101,10 @@ server, and *Re-key* moves it to the new key. What we measured:
    payload, or why there is none. It is the same Rust code as in Rust, with a
    third way of sending: no check is written twice, and each request passes
    the client's hook once. A failure of the caller is an answer too, so
-   after a *Re-key* it is a problem and the new key is told. A connection of
+   after a *Re-key* it is a problem and the new key is told. An order to stop
+   (Ctrl+C in Python, the end of `ctx` in Go, an `Error` in Java) is never
+   taken for another failure: the binding keeps it and gives it as it is, in
+   Python with the new key if there is one. A connection of
    this library's own, as the check of a policy opens, was not chosen: it
    would not be the program's, nor have its hook. Neither was a callback: it
    would cross each language's boundary twice, with an exception of the

@@ -184,9 +184,11 @@ Each problem has a kind and a text:
 | The mark was not written | The key is in use; the inventory says it was made under other policies. |
 | Something could not be read | It may be right or not. Look at the key. |
 
-Two cases stay open. If the connection is lost while *Re-key* is being
-answered, nobody knows whether it was done: before trying again, ask for the
-key by name and compare the identifier. And if the program stops between
+Two cases stay open. If *Re-key* itself fails, and not because the server or
+the request hook refused it, nobody knows whether it was done: the connection
+was lost, the time ran out, or the answer says it is pending or cannot be
+read. Before trying again, ask for the key by name and compare the
+identifier. And if the program stops between
 *Re-key* and *Activate*, on a server that leaves the new key *Pre-Active*,
 no *Active* key has the name: the error of asking by name has the identifier
 of the new key, and the program activates it. The library does not do it by
@@ -241,7 +243,9 @@ it was there. Some things to know when reading it:
 - A new version of a policy, even with one comment changed, turns the keys
   made before into "made under others". That alone is no reason to rotate.
 
-A key that cannot be read is listed with its error, and the others go on. The
+A key that cannot be read is listed with its error, and the others go on; if
+the connection is lost half way, or the client closed, each key left has that
+error. The
 inventory says it is not complete if it got fewer keys than the server says
 it has, or the same page again and again. A key others destroy between two
 pages may hide another: on a server that does not say how many keys it has,

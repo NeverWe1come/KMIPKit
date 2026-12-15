@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
@@ -34,7 +36,7 @@ recipes:
 `
 
 // connected is a guard and a client of it, whose hook keeps the operation
-// of each request, and runs before first if there is one.
+// of each request; it runs before first if there is one, and then during.
 type connected struct {
 	t      *testing.T
 	ctx    context.Context
@@ -42,6 +44,7 @@ type connected struct {
 	client *kmipkit.Client
 	sent   []kmipkit.Operation
 	before func() error
+	during func(kmipkit.Operation)
 }
 
 func connect(t *testing.T, port uint16) *connected {
@@ -55,7 +58,11 @@ func connect(t *testing.T, port uint16) *connected {
 				return kmipkit.Refuse(err.Error())
 			}
 		}
-		on.sent = append(on.sent, kmipkit.Operation(message.Find(kmipkit.TagOperation).Number))
+		operation := kmipkit.Operation(message.Find(kmipkit.TagOperation).Number)
+		on.sent = append(on.sent, operation)
+		if on.during != nil {
+			on.during(operation)
+		}
 		return on.guard.Decide(message)
 	})
 	options.Port = port
@@ -311,6 +318,63 @@ func TestWhatTheProgramEndsUnderWay(t *testing.T) {
 	on.guard.Close()
 	if _, err := on.guard.Key(on.ctx, on.client, "go-nobody"); !errors.Is(err, agility.ErrClosed) {
 		t.Fatalf("with the guard closed: %v", err)
+	}
+}
+
+// What ends with ctx says so, and not what the library makes of it: no key
+// with the name, or an inventory whose keys could not be read.
+func TestTheEndOfCtxIsNotTakenForAnotherFailure(t *testing.T) {
+	on := connect(t, needServer(t).port)
+	on.make("dek", "go-ctx-one")
+	on.make("dek", "go-ctx-two")
+	for what, test := range map[string]struct {
+		during kmipkit.Operation
+		task   func(context.Context) error
+	}{
+		"a key": {kmipkit.OperationLocate, func(ctx context.Context) error {
+			_, err := on.guard.Key(ctx, on.client, "go-ctx-nobody")
+			return err
+		}},
+		"a rotation": {kmipkit.OperationLocate, func(ctx context.Context) error {
+			_, err := on.guard.Rotate(ctx, on.client, "dek", "go-ctx-nobody", nil)
+			return err
+		}},
+		"an inventory": {kmipkit.OperationGetAttributes, func(ctx context.Context) error {
+			_, err := on.guard.Inventory(ctx, on.client, nil)
+			return err
+		}},
+	} {
+		ctx, cancel := context.WithCancel(on.ctx)
+		on.sent, on.during = nil, func(operation kmipkit.Operation) {
+			if operation == test.during {
+				cancel()
+			}
+		}
+		if err := test.task(ctx); !errors.Is(err, context.Canceled) || on.times(test.during) != 1 {
+			t.Errorf("%s: %v, sent %v", what, err, on.sent)
+		}
+		on.during = nil
+		cancel()
+	}
+}
+
+// The guard lives until the task ends, whoever else has it.
+func TestAGuardLivesAsLongAsItsTask(t *testing.T) {
+	policy := must(agility.PolicyFromYAML(recipes))
+	defer policy.Close()
+	guard := must(agility.NewGuard(policy, agility.ModeEnforce))
+	held, asked := weak.Make(guard), 0
+	client := must(kmipkit.Connect(needServer(t).options(func(*kmipkit.Item) kmipkit.Verdict {
+		asked++
+		runtime.GC()
+		if held.Value() == nil {
+			t.Error("the guard was collected under way")
+		}
+		return kmipkit.Send()
+	})))
+	defer client.Close()
+	if _, err := guard.Key(context.Background(), client, "go-nobody"); kindOf(err) != agility.StatusNotFound || asked == 0 {
+		t.Fatalf("%v, asked %d times", err, asked)
 	}
 }
 

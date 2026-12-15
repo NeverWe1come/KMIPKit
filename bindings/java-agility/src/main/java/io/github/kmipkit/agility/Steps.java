@@ -21,8 +21,10 @@ import io.github.kmipkit.Request;
 import io.github.kmipkit.spec.Operation;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Keys by name, rotation and the inventory: the library says each request
@@ -51,6 +53,13 @@ final class Steps {
      * not end the task, and otherwise it is thrown as it is.
      */
     static Done run(Guard guard, Client client, int kind, String recipe, String name, Integer offset, int pageSize) {
+        return run(guard, client.version().number(), request -> client.sendRaw(request),
+            kind, recipe, name, offset, pageSize);
+    }
+
+    /** The same, with {@code send} for a client of KMIP {@code version}. */
+    static Done run(Guard guard, int version, Function<Request<?>, Item> send, int kind, String recipe, String name,
+            Integer offset, int pageSize) {
         MemorySegment steps;
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment task = arena.allocate(Native.TASK);
@@ -62,7 +71,6 @@ final class Steps {
             task.set(ADDRESS, Native.offset(Native.TASK, "offset"),
                 offset == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, offset));
             MemorySegment out = arena.allocate(ADDRESS);
-            int version = client.version().number();
             Native.check(arena, error -> (int) Native.GUARD_START.invokeExact(
                 guard.pointer(), task, version, out, error), guard);
             steps = out.get(ADDRESS, 0);
@@ -70,9 +78,19 @@ final class Steps {
         try {
             byte[] payload = null;
             Throwable failure = null;
+            Error stopped = null;
             while (true) {
                 try (Arena arena = Arena.ofConfined()) {
-                    MemorySegment step = next(arena, steps, payload, failure);
+                    MemorySegment step;
+                    try {
+                        step = next(arena, steps, payload, failure);
+                    } catch (AgilityException ended) {
+                        // The library may take the failure for less than it is.
+                        if (stopped != null) {
+                            throw stopped;
+                        }
+                        throw ended;
+                    }
                     try {
                         if (step.get(JAVA_INT, Native.offset(Native.STEP, "operation")) == 0) {
                             String json = text(step, "json");
@@ -82,9 +100,15 @@ final class Steps {
                         payload = null;
                         failure = null;
                         try {
-                            payload = client.sendRaw(request(step)).encode(Encoding.TTLV);
-                        } catch (RuntimeException | Error why) {
+                            payload = send.apply(request(step)).encode(Encoding.TTLV);
+                        } catch (RuntimeException why) {
                             failure = why;
+                        } catch (Error why) {
+                            if (kind == KEY || kind == INVENTORY) {
+                                throw why;
+                            }
+                            failure = why;
+                            stopped = why;
                         }
                     } finally {
                         Native.run(Native.STEP_FREE, step);
@@ -93,6 +117,8 @@ final class Steps {
             }
         } finally {
             Native.run(Native.STEPS_FREE, steps);
+            // Until the end, for its listener to be told every finding.
+            Reference.reachabilityFence(guard);
         }
     }
 

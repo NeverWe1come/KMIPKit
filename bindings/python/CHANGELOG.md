@@ -32,7 +32,8 @@ of the package (docs/releases.md).
   take a function that answers each request message with `Send()`,
   `Refuse(reason)` or `Fill(message)`; anything else, `None` included,
   refuses it. A refused request raises
-  `kmipkit.Refused` (`Status.REFUSED`) (docs/python/request-hook.md).
+  `kmipkit.Refused` (`Status.REFUSED`) (docs/python/request-hook.md). A
+  `KeyboardInterrupt` or `SystemExit` raised in it is raised by the call.
 
 ### Changed
 

@@ -142,10 +142,20 @@ that has to be known), `EXPIRED` (the new key could not protect data) or
 `REFUSED` (no policy in force has the recipe); or what the request raised, as
 it is: the core's `KmipError` or `Refused`.
 
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
 Once the server has made the new key, a rotation does not raise, whatever
-the requests that follow do: look at `problems`. Only an order to stop,
-such as Ctrl+C, is always raised, and nothing is sent after it; if the new
-key exists, the attribute `rotated` of the exception has the `Rotated`.
+the requests that follow do: look at `problems`. Only what a signal raises,
+as Ctrl+C does, is always raised: once the request under way is answered or
+fails, so within the [timeouts](settings.md#timeouts) of the client, however
+many times it is pressed. Nothing is sent after it. If the server had made
+the new key, the attribute `rotated` of the exception has the `Rotated`; if
+it was the *Re-key* that failed, that error is its `__cause__`.
+
+While they run, the handler of each signal runs as ever, and only what it
+raises waits.
 
 The texts of the problems and of the inventory come from the server: escape
 them before they go to a terminal, as the example does with `!r`
@@ -230,7 +240,21 @@ the old key, DEACTIVATED: made under 'in force', allowed today, due: False
 
 These methods, like `create_key`, take a synchronous `Client`, and wait. A
 client lent by a `Pool` is one; an `AsyncPool` is not: call them in a thread
-(`asyncio.to_thread`) with a client of its own.
+(`asyncio.to_thread`) with a client of its own. Cancelling the task that
+awaits it does not stop the thread: the rotation goes on, and its `Rotated`
+is lost. Keep the task of the thread and await it through `asyncio.shield`, so
+that after a cancellation the program can still await the task itself:
+
+```python
+async def rotated_whole(client: Client, guard: Guard) -> Rotated:
+    task = asyncio.create_task(asyncio.to_thread(guard.rotate, client, "orders-dek", "orders"))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        rotated = await task
+        print(f"cancelled, and the new key is {rotated.created.unique_identifier}")
+        raise
+```
 
 ## Reporting what the policy found
 
