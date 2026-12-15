@@ -641,6 +641,8 @@ fn a_new_key_without_the_name_is_a_problem() {
 fn a_key_whose_dates_would_end_the_new_one_is_not_rotated() {
     let (mut client, shared, guard) = connected(Version::V2_1);
     let id = active(&mut client, &shared, &guard, "dek", "k").unique_identifier;
+    // Once: the clock may go on to the next second.
+    let far = days_ago(-400);
     for passed in [
         Attribute::ProtectStopDate(days_ago(1)),
         Attribute::DeactivationDate(days_ago(1)),
@@ -662,8 +664,8 @@ fn a_key_whose_dates_would_end_the_new_one_is_not_rotated() {
             &mut client,
             &id,
             match passed {
-                Attribute::ProtectStopDate(_) => Attribute::ProtectStopDate(days_ago(-400)),
-                _ => Attribute::DeactivationDate(days_ago(-400)),
+                Attribute::ProtectStopDate(_) => Attribute::ProtectStopDate(far),
+                _ => Attribute::DeactivationDate(far),
             },
         );
     }
@@ -677,7 +679,7 @@ fn a_key_whose_dates_would_end_the_new_one_is_not_rotated() {
     assert_eq!(rotated.problems, []);
     let new = rotated.created.unique_identifier;
     let stop = read(&mut client, &new, Tag::ProtectStopDate);
-    assert_eq!(stop, [Attribute::ProtectStopDate(days_ago(-400))]);
+    assert_eq!(stop, [Attribute::ProtectStopDate(far)]);
     // Before its next rotation, in 90 days.
     set(&mut client, &new, Attribute::ProtectStopDate(days_ago(-30)));
     let rotated = rotate(&guard, &mut client, "dek").unwrap();

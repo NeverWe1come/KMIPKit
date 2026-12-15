@@ -331,6 +331,7 @@ def central_and_store(folder: Path, server: Server) -> Iterator[tuple[CentralSer
             server.file("server.key"),
             server.file("ca.pem"),
             address="127.0.0.1:0",
+            every=timedelta(hours=1),  # what changes is seen by refresh(), and not before
         ) as central,
         Store(Source.central(connection(server, central.port))) as store,
     ):

@@ -1,0 +1,305 @@
+# Every setting
+
+Part of the [C# guide](../csharp.md). Every property and fluent setter of
+`ClientOptions`, `ListenerOptions`, `Call`, `Batch`, `Settings` and `Naming`,
+with its default. The semantics and defaults match every other language:
+[configuration.md](../configuration.md) explains when to change each; this page
+shows how C# spells them.
+
+```csharp
+static Pool OpenPool()
+{
+    var options = new ClientOptions("kms.example.com")
+        .WithCaFile("ca.pem")
+        .WithCertificateFile("client.pem")
+        .WithKeyFile("client.key")
+        .WithTimeout(TimeSpan.FromSeconds(10))
+        .WithConnectTimeout(TimeSpan.FromSeconds(2))
+        .WithRetry(Retry.Of(4, TimeSpan.FromMilliseconds(100))
+            .WithBackoff(2)
+            .MaxDelay(TimeSpan.FromSeconds(2))
+            .WithAlso(Operation.Encrypt))
+        .WithConnection(ConnectionMode.Persistent)
+        .WithPoolWait(TimeSpan.FromSeconds(5));
+    return Pool.Open(options, 8);
+}
+```
+
+A program setting only `Host` and certificates gets: port 5696, TTLV straight
+over TLS 1.2+, the newest common KMIP version, a persistent reconnecting
+connection, 30 s read/write timeout, 120 s exchange timeout, and one automatic
+retry of read-only requests.
+
+Every `With...` method returns the options instance for chaining; every setting
+also has a corresponding PascalCase property (`Host`, `Port`, `Timeout`, etc.).
+Options are read when `Client.Connect`, `Pool.Open`, or `AsyncPool.Open` is
+called.
+
+## Server address and client identity
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Host` / `WithHost(string)` | required | Hostname, IPv4 address, or bare IPv6 address (`::1`, `fe80::1%eth0`). Never include a port or brackets; invalid hosts fail with `ErrorKind.Configuration`. |
+| `Port` / `WithPort(int)` | `5696` (`0` = default) | Server TCP port (`0..65535`; out-of-range throws `ArgumentOutOfRangeException`). |
+| `CaFile` / `WithCaFile(string?)` | OpenSSL system CAs | Path to a PEM file of trusted CA certificates. Replaces system CAs when set. |
+| `CaPem` / `WithCaPem(byte[]?)` | `null` | Trusted CA certificates in PEM format in memory. |
+| `CertificateFile` / `WithCertificateFile(string?)`, `KeyFile` / `WithKeyFile(string?)` | `null` | Paths to client certificate chain and private key PEM files. |
+| `CertificatePem` / `WithCertificatePem(byte[]?)`, `KeyPem` / `WithKeyPem(byte[]?)` | `null` | Client certificate chain and private key PEM bytes in memory. |
+| `Pkcs12`, `Pkcs12Password` / `WithPkcs12(byte[]?, string?)` | `null` | Client certificate and key as a PKCS#12 archive and password (`null` if unprotected). |
+| `KeyPassphrase` / `WithKeyPassphrase(string?)` | `null` | Passphrase for an encrypted PEM private key; without it, an encrypted key fails with `ErrorKind.Configuration`. |
+| `ServerName` / `WithServerName(string?)` | `Host` (IPv6 without zone) | TLS SNI and certificate hostname when different from `Host`. |
+| `InsecureSkipVerification` / `WithInsecureSkipVerification(bool)` | `false` | Disables server certificate verification. For tests only. |
+| `Username`, `Password` / `WithCredential(string?, string?)` | `null` | KMIP *Username and Password* credential sent with every request. Other credentials: `client.AddCredential`. |
+
+See [Connecting](connecting.md) for usage examples.
+
+## Timeouts
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Timeout` / `WithTimeout(TimeSpan?)` | 30 seconds | Per-read and per-write socket timeout (including TLS handshake, and TCP connect unless `ConnectTimeout` is set). |
+| `ConnectTimeout` / `WithConnectTimeout(TimeSpan?)` | `Timeout` | TCP connect timeout per resolved address. |
+| `ExchangeTimeout` / `WithExchangeTimeout(TimeSpan?)` | 120 seconds | Total deadline for one full request+response exchange (writing request and reading entire response). Can also be overridden per call via `Call.WithExchangeTimeout` or `Batch.WithExchangeTimeout`. |
+| `PoolWait` / `WithPoolWait(TimeSpan?)` | infinite | Maximum wait in `Pool.Get()` before throwing `ErrorKind.PoolTimeout`. |
+
+How `TimeSpan?` values are interpreted:
+
+| Value | `Timeout`, `ConnectTimeout`, `ExchangeTimeout` | `PoolWait` |
+|---|---|---|
+| `null` | Library default. | Library default (wait forever). |
+| Negative (`TimeSpan.FromSeconds(-1)`) | Wait forever (no timeout bound). | Wait forever. |
+| `TimeSpan.Zero` | Refused with `ArgumentOutOfRangeException`. | Treated as 1 ms. |
+| Positive < 1 ms | Rounded up to 1 ms. | Rounded up to 1 ms. |
+
+## Retries
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Retry` / `WithRetry(Retry?)` | once, immediately, read-only operations | Retry policy when a connected client loses its connection. |
+| `ConnectRetry` / `WithConnectRetry(Retry?)` | `null` (single attempt) | Retry policy while establishing the initial connection ([connections.md](../connections.md#connecting-to-a-server-that-is-not-ready)). `Also` is ignored here. |
+
+`Retry` builders and methods:
+
+| Member | Default | Meaning |
+|---|---|---|
+| `Retry.Never()` | `0` attempts | Disable retries. |
+| `Retry.Times(uint attempts)` | `0` ms delay | Retry up to `attempts` times immediately. |
+| `Retry.Of(uint attempts, TimeSpan delay)` | | Retry up to `attempts` times starting with `delay`. |
+| `.Delay(TimeSpan)` | `0` ms | Initial wait before the first retry. |
+| `.WithBackoff(uint multiplier)` | `0` (meaning `2`) | Exponential backoff factor (`1` = fixed delay). |
+| `.MaxDelay(TimeSpan)` | `0` (meaning 30 s) | Cap on backoff delay. |
+| `.WithAlso(params uint[] operations)` | none | Additional `KmipKit.Spec.Operation` codes allowed to be retried beyond read-only operations. |
+
+## Connections
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Connection` / `WithConnection(ConnectionMode?)` | `ConnectionMode.Persistent` | Reuse the connection across requests (`Persistent`) or open/close per request (`PerRequest`). |
+| `Https` / `WithHttps(bool)` | `false` (raw TLS) | Send KMIP messages in HTTPS `POST` requests. |
+| `HttpsPath` / `WithHttpsPath(string?)` | `"/kmip"` | Request path when `Https` is `true`. |
+| `Encoding` / `WithEncoding(Encoding?)` | `Encoding.Ttlv` | Wire encoding: `Encoding.Ttlv`, `Encoding.Json`, or `Encoding.Xml`. |
+
+Pool capacity is passed as the `size` argument to `Pool.Open(options, size)` and
+`AsyncPool.Open(options, size)`.
+
+## What is accepted
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Versions` / `WithVersions(params KmipVersion[])` | `V2_0`, `V2_1`, `V3_0` | Allowed KMIP versions (empty negotiates newest common; one version pins without *Discover Versions*). |
+| `MaxMessageSize` / `WithMaxMessageSize(nuint)` | 16 MiB (`0` = default) | Maximum accepted response size in bytes. |
+| `MaxDepth` / `WithMaxDepth(nuint)` | 64 (`0` = default) | Maximum nesting depth (capped at 128 to prevent stack overflow). |
+| `MinimumTlsVersion` / `WithMinimumTlsVersion(TlsVersion?)` | `TlsVersion.Tls1_2` | Oldest TLS version accepted (`Tls1_2` or `Tls1_3`). |
+| `MaximumTlsVersion` / `WithMaximumTlsVersion(TlsVersion?)` | newest OpenSSL supports | Newest TLS version offered. |
+| `CipherList` / `WithCipherList(string?)` | OpenSSL default | OpenSSL TLS 1.2 cipher list. |
+| `CipherSuites` / `WithCipherSuites(string?)` | OpenSSL default | OpenSSL TLS 1.3 cipher suites. |
+| `Groups` / `WithGroups(string?)` | OpenSSL default | Key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `client.TlsDetails()` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
+
+## Server compatibility
+
+Where servers diverge from strict KMIP, the default is strict standard behavior
+([interop.md](../interop.md#standard-first-flexible-on-request)). Precedence
+order: **`Call` / `Batch` > `ClientOptions` > `Profile` > standard defaults**
+([profiles.md](../profiles.md#in-each-language)):
+
+```csharp
+static Client Cosmian(ClientOptions options)
+{
+    Profile profile = Profile.Find("Cosmian KMS", "5.30.0");
+    return Client.Connect(options
+        .WithProfile(profile)
+        .WithEnumerationNames(EnumerationNames.ByName)); // overrides profile
+}
+```
+
+| `Profile` member | Meaning |
+|---|---|
+| `Profile.All()` | All built-in and runtime-loaded profiles. |
+| `Profile.Find(product, version)` | Look up by display name (`"Cosmian KMS"`) or snake_case name (`"cosmian_kms"`) and exact `major.minor.patch` version. |
+| `Product`, `Version`, `Name`, `BuiltIn`, `Source` | Profile metadata. |
+| `Identifies()` | `ProfileIdentifies?` describing how the server identifies itself in *Query*. |
+| `Vendor()` | Associated `Vendor` (versioned when applicable), or `null`. |
+| `Entries()` | `IReadOnlyList<ProfileEntry>` (`Setting`, `Value`, `ValueName`, `Since`, `Until`, `Note`). |
+| `Settings()` | Combined `Settings` declared by this profile. |
+| `Negotiation()` | `Negotiation?` specified by this profile, or `null`. |
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Profile` / `WithProfile(Profile?)` | `null` (standard) | Applies all compatibility settings and vendor table for a known product and version. |
+| `TagNames` / `WithTagNames(TagNames?)` | `TagNames.ByName` | JSON/XML tag format: `ByName` or `Hexadecimal`. |
+| `EnumerationNames` / `WithEnumerationNames(EnumerationNames?)` | `EnumerationNames.ByName` | JSON/XML enumeration format: `ByName` or `Hexadecimal`. |
+| `MaskNames` / `WithMaskNames(MaskNames?)` | `MaskNames.ByName` | JSON/XML bitmask format: `ByName` (`"Encrypt\|Decrypt"`) or `Number` (`12`). |
+| `ExtensionNames` / `WithExtensionNames(ExtensionNames?)` | `ExtensionNames.Hexadecimal` | JSON/XML vendor item format: `Hexadecimal` or `ByName`. |
+| `JsonNumbers` / `WithJsonNumbers(JsonNumbers?)` | `JsonNumbers.Number` | JSON integer/boolean format: `Number` or `Hexadecimal`. |
+| `JsonDateTimes` / `WithJsonDateTimes(JsonDateTimes?)` | `JsonDateTimes.Text` | JSON Date-Time format: ISO-8601 `Text` or `Hexadecimal`. |
+| `StructureTypes` / `WithStructureTypes(StructureTypes?)` | `StructureTypes.Omitted` | Whether JSON/XML structures carry an explicit type (`Written` or `Omitted`). |
+| `XmlNamespace` / `WithXmlNamespace(XmlNamespace?)` | `XmlNamespace.Omitted` | Whether XML messages carry `urn:oasis:tc:kmip:xmlns` (`Written` or `Omitted`). |
+| `TextReading` / `WithTextReading(TextReading?)` | `TextReading.Lenient` | JSON/XML response parsing: `Lenient` or `Strict`. |
+| `UnreadableAttributes` / `WithUnreadableAttributes(UnreadableAttributes?)` | `UnreadableAttributes.Fail` | On malformed response attributes: `Fail` or `Keep` (placed in `Response.UnreadAttributes`). |
+| `IdentifierCheck` / `WithIdentifierCheck(IdentifierCheck?)` | `IdentifierCheck.Match` | Verify single-object responses echo the requested Unique Identifier (`Match` or `Off`; [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). |
+| `Negotiation` / `WithNegotiation(Negotiation?)` | `Negotiation.UnreadableIsRefusal` | During *Discover Versions*, treat unreadable answers as version refusal (`UnreadableIsRefusal`) or fail immediately (`OnlyRefusals`). Connection-only. |
+| `Vendors` / `WithVendor(Vendor)` | none (or profile's) | Register a vendor extension product ([vendor extensions](vendors.md)). |
+| `WithSettings(Settings)` | | Applies all non-null fields from a `Settings` instance. |
+
+Over TTLV, only `UnreadableAttributes`, `IdentifierCheck`, and
+`KeepUnreadAnswer` take effect.
+
+### Settings as one value
+
+`Settings` bundles the twelve settings shared by `ClientOptions`, `Call`,
+`Batch`, and `Client.SetSettings` (`TagNames`, `EnumerationNames`, `MaskNames`,
+`ExtensionNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`,
+`XmlNamespace`, `TextReading`, `UnreadableAttributes`, `IdentifierCheck`, and
+`KeepUnreadAnswer`). Use `settings.Or(fallback)` to merge defaults:
+
+```csharp
+var numbers = new Settings()
+    .WithMaskNames(MaskNames.Number)
+    .WithEnumerationNames(EnumerationNames.Hexadecimal);
+Settings merged = new Settings().WithMaskNames(MaskNames.ByName).Or(numbers);
+options.WithSettings(merged);
+```
+
+## Tracing and diagnostics
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `Trace` / `WithTrace(Action<Event>?)` | `null` | Callback invoked for every request, response, reconnection, retry, and failure ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `RequestHook` / `WithRequestHook(Func<Item, Verdict>?)` | `null` | Function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
+| `KeepUnreadAnswer` / `WithKeepUnreadAnswer(int?)` | `null` (off) | Maximum bytes kept of an unreadable response in `KmipException.UnreadAnswer` ([below](#an-answer-that-cannot-be-read)). `0` disables over a connection default; negative throws `ArgumentOutOfRangeException`. |
+
+### An answer that cannot be read
+
+When a server answer arrives whole but cannot be decoded as KMIP,
+`WithKeepUnreadAnswer(bytes)` retains up to `bytes` (capped at
+`UnreadAnswer.Max`, 1 MiB) inside `KmipLibraryException.UnreadAnswer`:
+
+```csharp
+using var client = Client.Connect(options.WithKeepUnreadAnswer(4096));
+```
+
+| Value | Effect |
+|---|---|
+| `null` | Inherit next level (off at connection level). |
+| `0` | Explicitly disable (useful on `Call` or `Batch` to override a connection setting). |
+| Positive `int` | Keep up to that many bytes (capped at 1 MiB). |
+| Negative `int` | Throws `ArgumentOutOfRangeException`. |
+
+Off by default and never enabled by any profile because an unreadable answer may
+contain keys or passwords. Call `error.UnreadAnswer?.Erase()` after inspection
+([secrets](safety.md#secrets)).
+
+## Changing a connected client
+
+After `Client.Connect`, these methods update the connection for subsequent
+calls (on a `Pool`-lent `Client`, changes revert when the client is disposed):
+
+| `Client` method | Effect |
+|---|---|
+| `SetSettings(Settings)` | Overrides compatibility settings from now on; unset fields stay unchanged. |
+| `Settings()` | Returns the effective `Settings` currently in force. |
+| `AddCredential(Item)` | Appends a KMIP Credential sent on subsequent requests. |
+| `RemoveCredential(Item)` | Removes all matching credentials; returns `true` if any were removed. |
+| `AddVendor(Vendor)` | Enables a vendor extension product on this connection. |
+| `SetUnreadableAttributes(UnreadableAttributes)` | Shorthand for updating `UnreadableAttributes`. |
+| `SetTrace(Action<Event>?)` | Installs, replaces, or clears (`null`) the trace callback. |
+| `SetRequestHook(Func<Item, Verdict>?)` | Installs, replaces, or clears (`null`) the request hook ([checking requests](request-hook.md)). |
+
+`Pool` settings are fixed at creation; override per request using a `Call`. An
+`AsyncPool` has the methods of this table; they do not wait, and change it for
+every thread ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
+
+## A call
+
+`Call` holds per-request overrides for `client.Send(request, call)`,
+`client.SendRaw(request, call)`, `client.ValidateRequest(request, call)`,
+`client.PreviewRequest(request, call)`, and the corresponding `AsyncPool`
+methods:
+
+| `Call` | Default | What it decides |
+|---|---|---|
+| `Asynchronous` / `WithAsynchronous(uint)` | `null` | *Asynchronous Indicator* (`KmipKit.Spec.AsynchronousIndicator`). |
+| `Extensions` / `WithExtension(Item)` | none | Appends a vendor extension field to the request payload. |
+| `ValuesAsGiven` / `WithValuesAsGiven(bool)` | `false` | Sends enumeration values without version-table validation. |
+| `WithTagNames`, `WithEnumerationNames`, `WithMaskNames`, `WithExtensionNames`, `WithJsonNumbers`, `WithJsonDateTimes`, `WithStructureTypes`, `WithXmlNamespace`, `WithTextReading`, `WithUnreadableAttributes`, `WithIdentifierCheck`, `WithKeepUnreadAnswer` | `null` (inherit) | Same meaning as on `ClientOptions`, scoped to this call. |
+| `WithExchangeTimeout(TimeSpan?)` | `null` (inherit) | Per-call exchange deadline (`TimeSpan.Zero` refused; negative disables bound). Over a transport of the program's own, `Client.Over` refuses it before anything is sent, because such a transport cannot limit one exchange; `AsyncPool.Over` applies it. |
+| `WithSettings(Settings)` | | Applies all non-null fields from `Settings`. |
+
+## A batch
+
+`Batch` exposes the same override methods (`WithOnError`, `WithAsynchronous`,
+`WithTagNames`, `WithEnumerationNames`, `WithMaskNames`, `WithExtensionNames`,
+`WithJsonNumbers`, `WithJsonDateTimes`, `WithStructureTypes`,
+`WithXmlNamespace`, `WithTextReading`, `WithUnreadableAttributes`,
+`WithKeepUnreadAnswer`, `WithIdentifierCheck`, `WithExchangeTimeout`,
+`WithSettings`), applied to the entire batch message and preserved if the batch
+is reused ([batches](batches.md#the-settings-of-a-batch)).
+
+## A listener
+
+`ListenerOptions` constructor takes the bind address (`"0.0.0.0:5696"` or
+`"127.0.0.1:0"`):
+
+| `ListenerOptions` | Default | What it decides |
+|---|---|---|
+| `CertificateFile` / `WithCertificateFile`, `KeyFile` / `WithKeyFile` | required (one form) | Listener certificate and private key PEM files. |
+| `CertificatePem` / `WithCertificatePem`, `KeyPem` / `WithKeyPem` | | Same, in memory. |
+| `Pkcs12`, `Pkcs12Password` / `WithPkcs12` | | Same, as PKCS#12. |
+| `KeyPassphrase` / `WithKeyPassphrase` | `null` | Passphrase for an encrypted PEM private key. |
+| `CaFile` / `WithCaFile`, `CaPem` / `WithCaPem` | required (one form) | Trusted CA certificates for verifying connecting servers. |
+| `InsecureAcceptAnyone` / `WithInsecureAcceptAnyone(bool)` | `false` | Accept any peer without client cert verification. Tests only. |
+| `Encoding` / `WithEncoding(Encoding?)` | `Encoding.Ttlv` | Wire encoding over raw TLS. |
+| `Https`, `HttpsPath` / `WithHttps(string? path = null)` | raw TLS | Accept HTTPS `POST` requests (default path `"/kmip"`). |
+| `Timeout` / `WithTimeout(TimeSpan?)` | 30 seconds | Read/write timeout on accepted connections (`TimeSpan.Zero` refused). |
+| `HandshakeTimeout` / `WithHandshakeTimeout(TimeSpan?)` | `Timeout` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond the `Timeout` of each read and write; `TimeSpan.Zero` refused. |
+| `AcceptTimeout` / `WithAcceptTimeout(TimeSpan?)` | 5 minutes | Timeout for `Listener.Accept()` (`TimeSpan.Zero` refused). |
+| `MaxMessageSize` / `WithMaxMessageSize(nuint)` | 16 MiB | Largest accepted request. |
+| `MaxDepth` / `WithMaxDepth(nuint)` | 64 (max 128) | Maximum structure nesting depth. |
+| `Naming` / `WithNaming(Naming?)` | standard | JSON/XML formatting and vendor names. |
+
+## Naming
+
+`Naming` configures JSON/XML serialization for `ListenerOptions.WithNaming`,
+`item.Encode(encoding, naming)`, and `Item.Decode(encoding, bytes, naming)`:
+
+| `Naming` | Default | Meaning |
+|---|---|---|
+| `Vendors` / `WithVendor(string)` | empty | Add a vendor product name (`Cosmian.Product`) understood during decoding. |
+| `VendorNames` / `WithVendorNames(bool)` | `false` | Write vendor items by name instead of hex. |
+| `HexadecimalEnumerations` / `WithHexadecimalEnumerations(bool)` | `false` | Write KMIP enumerations in hex. |
+| `HexadecimalTags` / `WithHexadecimalTags(bool)` | `false` | Write KMIP tags in hex. |
+| `MaskNumbers` / `WithMaskNumbers(bool)` | `false` | Write bitmasks as integers. |
+| `HexadecimalNumbers` / `WithHexadecimalNumbers(bool)` | `false` | JSON: write integers/booleans as hex strings. |
+| `HexadecimalDateTimes` / `WithHexadecimalDateTimes(bool)` | `false` | JSON: write Date-Times as hex strings. |
+| `StructureTypes` / `WithStructureTypes(bool)` | `false` | Include explicit `Structure` type. |
+| `XmlNamespace` / `WithXmlNamespace(bool)` | `false` | XML: emit KMIP namespace. |
+| `StrictReading` / `WithStrictReading(bool)` | `false` | Enforce strict JSON/XML reading. |
+
+## What `ToString()` shows
+
+`ClientOptions.ToString()` and `ListenerOptions.ToString()` print non-secret
+settings and redact sensitive fields as `<set>`:
+
+```text
+ClientOptions[Host=kms.example.com, KeyPem=<set>, Pkcs12=<set>, KeyPassphrase=<set>, Username=ana, Password=<set>]
+```

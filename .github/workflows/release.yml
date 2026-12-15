@@ -1,11 +1,11 @@
 name: Release
 
-# The tags and GitHub releases of the seven packages: the Rust crate, the C
-# library, C++, Java, Python, Go and the profile probe, each with its own
+# The tags and GitHub releases of the eight packages: the Rust crate, the C
+# library, Java, C#, C++, Python, Go and the profile probe, each with its own
 # version (docs/releases.md; decisions 0021 and 0033).
 #
 # By itself: when a workflow it waits for finishes on a push to main, to a
-# release/ or to a hotfix/ branch, and all of them (CI, C++, Java, Python, Go,
+# release/ or to a hotfix/ branch, and all of them (CI, Java, C#, C++, Python, Go,
 # Dependencies) have succeeded on that commit, each package whose version
 # has no tag yet, and which has been released before, is built, tagged and
 # released. From main, and from a release/ branch of any other name than
@@ -52,7 +52,7 @@ on:
   # fork") is ignored for this file in the project's settings on SonarCloud
   # (docs/evaluating/security.md, "SonarCloud").
   workflow_run:
-    workflows: [CI, C++, Java, Python, Go, Dependencies]
+    workflows: [CI, Java, C#, C++, Python, Go, Dependencies]
     types: [completed]
     branches: [main, 'release/**', 'hotfix/**']
   workflow_dispatch:
@@ -60,7 +60,7 @@ on:
       package:
         description: "The package to build (and release, with publish). crates: kmipkit and kmipkit-probe to crates.io again, once tagged"
         type: choice
-        options: [all, rust, c, cpp, java, python, go, probe, crates]
+        options: [all, rust, c, java, csharp, cpp, python, go, probe, crates]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -78,7 +78,7 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
   # The workflows that must have succeeded on the commit, by name.
-  REQUIRED: CI C++ Java Python Go Dependencies
+  REQUIRED: CI Java C# C++ Python Go Dependencies
   # The Rust that builds every file of a release: a version, not "stable",
   # so that what is released does not change with a compiler nobody chose,
   # and the crates.io job packages with the compiler the `rust` job used.
@@ -334,7 +334,7 @@ jobs:
           fi
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
-          for package in rust c cpp java python go probe; do
+          for package in rust c java csharp cpp python go probe; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
             # First how to install it and where the other languages are,
             # then its changelog section.
@@ -351,7 +351,7 @@ jobs:
               echo "KMIP 2.0, 2.1 and 3.0 (3.0 as in the OASIS draft). Built from $SHA."
               case "$package" in
                 c) echo "Binary interface: ABI $abi (\`KMIP_ABI_VERSION\`). OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
-                cpp|java|go) echo "Needs \`kmipkit_c\` of ABI $abi, this release or a newer one of that ABI; at this commit the C library is $c_version: $c_release." ;;
+                java|csharp|cpp|go) echo "Needs \`kmipkit_c\` of ABI $abi, this release or a newer one of that ABI; at this commit the C library is $c_version: $c_release." ;;
                 python) echo "The wheels carry \`kmipkit_c\` $c_version (ABI $abi), built from this commit; the sdist needs a \`kmipkit_c\` of ABI $abi: $c_release." ;;
                 rust) echo "The C library and the bindings are released apart (docs/releases.md)." ;;
                 probe) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
@@ -825,6 +825,34 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  csharp:
+    name: C#
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.build), 'csharp')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - name: Package
+        env:
+          VERSION: ${{ fromJSON(needs.plan.outputs.versions).csharp }}
+        run: |
+          mkdir -p out
+          dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -o out -p:ContinuousIntegrationBuild=true
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-csharp
+          path: out/
+          if-no-files-found: error
+
   python:
     name: Python
     needs: [plan, c]
@@ -917,7 +945,7 @@ jobs:
   # Tags and releases: only when something is to be released.
   publish:
     name: tag and release
-    needs: [plan, rust, c, c-sbom, cpp, java, python, probe]
+    needs: [plan, rust, c, c-sbom, java, csharp, cpp, python, probe]
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       !contains(needs.*.result, 'failure')
@@ -946,7 +974,7 @@ jobs:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          for package in rust c cpp java python go probe; do
+          for package in rust c java csharp cpp python go probe; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             mkdir -p "files/$package"
             case "$package" in
@@ -981,10 +1009,10 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
-          declare -A prefix=([rust]=rust-v [c]=c-v [cpp]=cpp-v [java]=java-v [python]=python-v [go]=bindings/go/v [probe]=probe-v)
-          declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [cpp]="C++20 binding kmipkit-cpp" [java]="Java" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe")
+          declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [csharp]=csharp-v [cpp]=cpp-v [python]=python-v [go]=bindings/go/v [probe]=probe-v)
+          declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [csharp]="C#" [cpp]="C++20 binding kmipkit-cpp" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe")
           released=() failed=()
-          for package in rust c cpp java python go probe; do
+          for package in rust c java csharp cpp python go probe; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
@@ -1365,4 +1393,40 @@ jobs:
             echo
             echo "proxy.golang.org has \`$MODULE@v$VERSION\` (from the tag \`bindings/go/v$VERSION\`): \`go get $MODULE@v$VERSION\` fetches it."
             echo "[pkg.go.dev](https://pkg.go.dev/$MODULE@v$VERSION) lists it once it has read it from the proxy, usually within minutes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  nuget:
+    name: NuGet
+    needs: [plan, publish]
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' &&
+      contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp')
+    runs-on: ubuntu-latest
+    environment:
+      name: nuget
+      url: https://www.nuget.org/packages/KmipKit/${{ fromJSON(needs.plan.outputs.versions).csharp }}
+    permissions: {}
+    env:
+      VERSION: ${{ fromJSON(needs.plan.outputs.versions).csharp }}
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-csharp
+          path: dist
+      - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          dotnet nuget push "dist/KmipKit.$VERSION.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "$NUGET_API_KEY" \
+            --skip-duplicate
+          {
+            echo "## NuGet"
+            echo
+            echo "Published [KmipKit $VERSION](https://www.nuget.org/packages/KmipKit/$VERSION)."
           } >> "$GITHUB_STEP_SUMMARY"

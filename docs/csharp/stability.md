@@ -1,0 +1,87 @@
+# Stability of the C# interface
+
+Part of the [C# guide](../csharp.md). What can be relied on today, what can
+change, and how releases work for `KmipKit` on .NET. Project-wide release
+policies are in [releases](../releases.md) and
+[governance](../evaluating/governance.md#releases-and-versions).
+
+## Current status
+
+| | Today |
+|---|---|
+| Version | `0.1.0` in `bindings/csharp/src/KmipKit/KmipKit.csproj`, independent of the C library's version ([releases](../releases.md#each-package-has-its-own-version)). |
+| Release line | Tagged `csharp-vX.Y.Z` (`csharp-v0.1.0` for the initial release). The release workflow builds `KmipKit.X.Y.Z.nupkg` (`dotnet pack -c Release -p:ContinuousIntegrationBuild=true`), attaches it to the GitHub release, and publishes it to NuGet ([releases](../releases.md#nuget)). |
+| Changelog | [`bindings/csharp/CHANGELOG.md`](../../bindings/csharp/CHANGELOG.md): Keep a Changelog format, with unreleased work under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While `0.x`, a PATCH release never breaks compatibility; a MINOR release may break and documents migration in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). |
+| The package and `kmipkit_c` | Released apart. `KmipKit` is generated for `Abi.AbiVersion` (`1`) and verifies `kmip_abi_version()` on load, refusing mismatched ABIs with `InvalidOperationException` ([the library and the package](install.md#the-library-and-the-package)). |
+
+## What does not change
+
+| What | Why it can be relied on |
+|---|---|
+| `ErrorKind` numeric values (`error.Kind.Number()`) | Never changed or reused; new kinds take the next available number ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). |
+| Error origin (`Origin.Server` vs `Origin.Library`, `KmipServerException` vs `KmipLibraryException`) | Part of the stable contract ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). |
+| `KmipKit.Spec.*` constants | Generated directly from the OASIS KMIP specification tables (`spec/`). |
+| Standard-first defaults | Standard KMIP is always the default; server-specific workarounds are opt-in settings or profiles ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
+| .NET 8 LTS target | Targets `net8.0` with `IsAotCompatible=true` and zero external NuGet runtime dependencies. |
+
+## What can change
+
+While `0.x`, MINOR releases may rename or adjust types, properties, or fluent
+methods, or add new constructor parameters on generated response classes when
+the KMIP specification or C ABI gains fields. Prefer reading response
+properties (`response.UniqueIdentifier`, `response.Data`) rather than invoking
+response constructors directly so additive fields never break your code.
+
+KMIP 3.0 is still a draft at OASIS and may evolve with the specification.
+Server profile YAML `format: 1` is settled ([format](../profiles/format.md)).
+For [the probe](probe.md), branch on `ProbeExit`, `ProbeOutcome`,
+`ProbeRemains`, `ProbeVerdict`, and setting/value names; human-readable report
+prose may change between versions.
+
+## How the interface grows without breaking
+
+| Addition | Impact on existing C# code |
+|---|---|
+| New KMIP or vendor enumeration values | None: enumerations are `uint`, so unknown values pass through unchanged. |
+| New `ErrorKind` value | Add a `default` / `_` arm when switching on `error.Kind`. |
+| New exception wording or hints | `Message`, `Hint`, and `Detail` are for humans: branch on exception type, `Kind`, and `ResultReason`. |
+| New `ClientOptions` / `Call` / `Settings` property | Additive; unset properties keep standard defaults. |
+| New operation or shortcut | Additive methods on `Client`, `AsyncPool`, `IOperations`, `IAsyncOperations`, `IShortcuts`, `IAsyncShortcuts`. |
+
+```csharp
+static string Advice(KmipException error) => error.Kind switch
+{
+    ErrorKind.Connection or ErrorKind.Timeout => "the server may be down: try later",
+    ErrorKind.Server => $"the server refused: {error.ResultMessage}",
+    _ => error.Message,
+};
+```
+
+## .NET runtime support
+
+`KmipKit` targets **`net8.0`** (.NET 8 LTS), which runs on .NET 8 and newer
+runtimes (.NET 9, .NET 10, etc.). CI builds and tests against .NET 8 (`8.0.x`)
+on Linux x86-64, macOS arm64, and Windows x86-64
+([where it is tested](install.md#where-it-is-tested)).
+
+## Upgrading from one release to another
+
+1. Read [`bindings/csharp/CHANGELOG.md`](../../bindings/csharp/CHANGELOG.md)
+   (and `crates/kmipkit-ffi/CHANGELOG.md` if updating `kmipkit_c`).
+2. Bump the `KmipKit` `<PackageReference>` version and rebuild.
+3. Ensure your deployed `kmipkit_c` binary has the matching `Abi.AbiVersion`
+   and is at least the C release the package was generated against. A newer
+   `kmipkit_c` of the same ABI can be upgraded independently to pick up core or
+   OpenSSL fixes ([releases](../releases.md#which-packages-a-change-releases)).
+4. Test against your target KMIP server before rolling out.
+
+## Known gaps
+
+- No prebuilt native library is bundled inside the `KmipKit` NuGet package
+  (ship `kmipkit_c` from the C release archive or build from source).
+- No prebuilt C release archives for Alpine/musl, 32-bit systems, or Windows
+  ARM64 ([building from source](install.md#building-from-source)).
+- No hosted HTML API docs website (XML docs `KmipKit.xml` are bundled in the
+  NuGet package for IDE tooling).
+- No backport branches while `0.x`.

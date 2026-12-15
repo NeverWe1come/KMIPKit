@@ -45,7 +45,7 @@ grows.
   built as part of the CMake build.
 - **Verification battery** (`verifications/cpp/`): the full multi-transport,
   multi-version interoperability battery (`kmipkit-verify-cpp`), compared row-for-row
-  against Rust, C, Java, Python and Go via `cargo xtask verify`. It shares with the C
+  against Rust, C, Java, C#, Python and Go via `cargo xtask verify`. It shares with the C
   one everything that makes no request, the catalogue of the report among it.
 - **Repository checks** (`cargo xtask check`): verifies ASCII-only literals in
   `bindings/cpp/include` and `bindings/cpp/src`, version agreement between `CMakeLists.txt`

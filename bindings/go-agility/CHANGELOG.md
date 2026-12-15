@@ -53,3 +53,11 @@ A change to the module adds a line under **Unreleased** in the same commit.
   policies in force at once (`kmip_agility_guard_policies`). A finding or
   change is read only as far as the library's structure goes (`size`).
   A listener may use its own guard or store.
+
+### Fixed
+
+- A version of a policy refused for another policy of the set (both have a
+  recipe of one name, or a rule of one refuses a recipe of the other) is
+  tried again when the set changes. It stayed out until a restart, or a
+  newer version, even once the other policy had changed, and so a recipe
+  could not move to a policy read before the one that had it.

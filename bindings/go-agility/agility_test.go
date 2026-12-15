@@ -380,6 +380,7 @@ func centralAndStore(t *testing.T, folder string) (*agility.CentralServer, *agil
 	central := must(agility.StartCentral(&agility.CentralOptions{
 		Folder: folder, CertificateFile: s.file("server.pem"), KeyFile: s.file("server.key"),
 		CAFile: s.file("ca.pem"), Address: "127.0.0.1:0",
+		Every: time.Hour, // what changes is seen by Refresh, and not before
 	}))
 	store := must(agility.NewStore(must(agility.SourceCentral(s.connection(central.Port()))), nil))
 	// In this order: the store first.

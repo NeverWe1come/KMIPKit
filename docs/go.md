@@ -44,8 +44,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **State** | Version 0.4.0 (`kmipkit.ModuleVersion`), the fourth release: the tag `bindings/go/v0.4.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against three real servers so far ([what was tested](interop.md)). See [stability](go/stability.md). |
 | **License** | Apache-2.0. |
 
-Using it from another language: [Rust](rust.md), [C](c-abi.md), [C++](cpp.md),
-[Java](java.md), [Python](python.md).
+Using it from another language: [Rust](rust.md), [C](c-abi.md), [Java](java.md), [C#](csharp.md), [C++](cpp.md), [Python](python.md).
 
 ## Installation
 

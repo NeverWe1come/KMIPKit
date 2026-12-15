@@ -1360,6 +1360,9 @@ fn push(
             return;
         }
     }
+    if !send_refused(state, number, cn, &mut client, &mut sent) {
+        return;
+    }
     // One check at a time, as the store makes them.
     let mut checks: VecDeque<Asked> = VecDeque::new();
     loop {
@@ -1373,9 +1376,16 @@ fn push(
                 if !send(state, number, cn, &mut client, &mut sent, &name) {
                     return;
                 }
+                if !sent.refused.contains(&name)
+                    && !send_refused(state, number, cn, &mut client, &mut sent)
+                {
+                    return;
+                }
             }
             Ok(Order::Withdraw(name)) => {
-                if !withdraw(state, number, &mut client, &mut sent, &name) {
+                if !withdraw(state, number, &mut client, &mut sent, &name)
+                    || !send_refused(state, number, cn, &mut client, &mut sent)
+                {
                     return;
                 }
             }
@@ -1414,10 +1424,30 @@ fn push(
 struct Sent {
     /// The version last sent of each policy.
     versions: HashMap<String, String>,
+    /// The policies whose version last sent the client refused.
+    refused: Vec<String>,
 }
 
-/// Sends the version in force of `name`, unless it was sent already, and
-/// keeps the answer. Whether the connection is still usable.
+/// Sends again the versions the client refused, once another policy of its
+/// set changed: it tries them again then, and the answer says whether they
+/// are in force now. Whether the connection is still usable.
+fn send_refused(
+    state: &State,
+    number: u64,
+    cn: Option<&str>,
+    client: &mut Client,
+    sent: &mut Sent,
+) -> bool {
+    for name in sent.refused.clone() {
+        if !send(state, number, cn, client, sent, &name) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Sends the version in force of `name`, unless it was sent already and not
+/// refused, and keeps the answer. Whether the connection is still usable.
 fn send(
     state: &State,
     number: u64,
@@ -1435,10 +1465,12 @@ fn send(
     let Some(published) = lock(&state.policies).get(name).cloned() else {
         return true;
     };
-    let replaced = sent.versions.get(name).cloned();
-    if replaced.as_deref() == Some(published.id.as_str()) {
+    let last = sent.versions.get(name).cloned();
+    let same = last.as_ref() == Some(&published.id);
+    if same && !sent.refused.iter().any(|refused| refused == name) {
         return true;
     }
+    let replaced = last.filter(|_| !same);
     let put = PutRequest {
         unique_identifier: published.id.clone().into(),
         put_function: if replaced.is_some() {
@@ -1466,6 +1498,10 @@ fn send(
         }
     }
     sent.versions.insert(name.to_string(), published.id.clone());
+    sent.refused.retain(|refused| refused != name);
+    if matches!(answer, Answer::Refused(_)) {
+        sent.refused.push(name.to_string());
+    }
     let delivery = Delivery {
         policy: name.to_string(),
         object: published.id,
@@ -1483,6 +1519,7 @@ fn send(
 /// version last sent and a new *Last Change Date*): it reads what it is
 /// given again. Whether the connection is still usable.
 fn withdraw(state: &State, number: u64, client: &mut Client, sent: &mut Sent, name: &str) -> bool {
+    sent.refused.retain(|refused| refused != name);
     let Some(id) = sent.versions.remove(name) else {
         return true;
     };

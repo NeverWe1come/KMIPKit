@@ -50,6 +50,8 @@ enum Source {
     Toml(&'static str, &'static str),
     /// The `<version>` after the first `<artifactId>` of a pom.
     Pom(&'static str),
+    /// The `<Version>` element of a `.csproj` file.
+    Csproj(&'static str),
     /// `project(<name> VERSION x ...)` in a CMakeLists.txt file.
     Cmake(&'static str),
     /// `<prefix>"x"` on a line of a source file.
@@ -57,7 +59,7 @@ enum Source {
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 7] = [
+pub const PACKAGES: [Package; 8] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -71,16 +73,22 @@ pub const PACKAGES: [Package; 7] = [
         source: Source::Toml("crates/kmipkit-ffi/Cargo.toml", "[package]"),
     },
     Package {
-        name: "cpp",
-        tag_prefix: "cpp-v",
-        changelog: "bindings/cpp/CHANGELOG.md",
-        source: Source::Cmake("bindings/cpp/CMakeLists.txt"),
-    },
-    Package {
         name: "java",
         tag_prefix: "java-v",
         changelog: "bindings/java/CHANGELOG.md",
         source: Source::Pom("bindings/java/pom.xml"),
+    },
+    Package {
+        name: "csharp",
+        tag_prefix: "csharp-v",
+        changelog: "bindings/csharp/CHANGELOG.md",
+        source: Source::Csproj("bindings/csharp/src/KmipKit/KmipKit.csproj"),
+    },
+    Package {
+        name: "cpp",
+        tag_prefix: "cpp-v",
+        changelog: "bindings/cpp/CHANGELOG.md",
+        source: Source::Cmake("bindings/cpp/CMakeLists.txt"),
     },
     Package {
         name: "python",
@@ -165,6 +173,15 @@ impl Package {
                 });
                 (file, found)
             }
+            Source::Csproj(file) => {
+                let text = read(root, file)?;
+                let found = text.find("<Version>").and_then(|start| {
+                    let open = start + "<Version>".len();
+                    let close = text[open..].find("</Version>")?;
+                    Some(text[open..open + close].trim().to_string())
+                });
+                (file, found)
+            }
             Source::Cmake(file) => {
                 let text = read(root, file)?;
                 let found = text.lines().find_map(|line| {
@@ -196,6 +213,7 @@ impl Package {
         match self.source {
             Source::Toml(file, _)
             | Source::Pom(file)
+            | Source::Csproj(file)
             | Source::Cmake(file)
             | Source::Line(file, _) => file,
         }
@@ -386,11 +404,6 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             registry: None,
             guide: "docs/c/building.md#from-a-release-archive",
         },
-        "cpp" => Install {
-            language: "C++",
-            registry: None,
-            guide: "docs/cpp/install.md",
-        },
         "java" => Install {
             language: "Java",
             registry: Some((
@@ -400,6 +413,19 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
                 ),
             )),
             guide: "docs/java/install.md",
+        },
+        "csharp" => Install {
+            language: "C#",
+            registry: Some((
+                "NuGet",
+                format!("https://www.nuget.org/packages/KmipKit/{version}"),
+            )),
+            guide: "docs/csharp/install.md",
+        },
+        "cpp" => Install {
+            language: "C++",
+            registry: None,
+            guide: "docs/cpp/install.md",
         },
         "python" => Install {
             language: "Python",
@@ -509,16 +535,21 @@ fn head(
              `kmipkit_c-{version}-windows-x86_64.zip`, and unpack it anywhere: it holds the \
              headers, the shared and static library and a pkg-config file. ABI {abi}.\n"
         )),
-        "cpp" => out.push_str(&format!(
-            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
-             `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
-             CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
-        )),
         "java" => out.push_str(&format!(
             "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
              <artifactId>kmipkit</artifactId>\n  <version>{version}</version>\n</dependency>\n```\n\n\
              The jar holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
              {c_archives}.\n"
+        )),
+        "csharp" => out.push_str(&format!(
+            "```bash\ndotnet add package KmipKit --version {version}\n```\n\n\
+             The NuGet package holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
+             {c_archives}.\n"
+        )),
+        "cpp" => out.push_str(&format!(
+            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
+             `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
+             CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
         )),
         "python" => out.push_str(&format!(
             "```bash\npip install kmipkit=={version}\n```\n\nThe wheels (Linux, macOS, Windows) \
@@ -805,8 +836,8 @@ mod tests {
             assert!(package.tag(&version).ends_with(&version));
             notes(&root(), package, true).unwrap();
         }
-        assert_eq!(PACKAGES[5].tag("1.2.3"), "bindings/go/v1.2.3");
-        assert_eq!(PACKAGES[2].tag("1.2.3"), "cpp-v1.2.3");
+        assert_eq!(PACKAGES[4].tag("1.2.3"), "cpp-v1.2.3");
+        assert_eq!(PACKAGES[6].tag("1.2.3"), "bindings/go/v1.2.3");
     }
 
     #[test]
@@ -838,6 +869,8 @@ mod tests {
         let java = head("java", "0.1.0", &others, None, "1", "o/r");
         assert!(java.contains("<version>0.1.0</version>"));
         assert!(java.contains("a build of it from the source"));
+        let csharp = head("csharp", "0.1.0", &others, None, "1", "o/r");
+        assert!(csharp.contains("dotnet add package KmipKit --version 0.1.0"));
         let python = head("python", "0.1.0", &others, None, "1", "o/r");
         assert!(python.contains("pip install kmipkit==0.1.0"));
         let c = head("c", "0.1.1", &others, Some("0.1.1"), "1", "o/r");

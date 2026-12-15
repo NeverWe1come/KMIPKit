@@ -1,0 +1,320 @@
+# Requests, responses, attributes and items
+
+Part of the [C# guide](../csharp.md). How KMIP concepts look in C#: operation
+fields, object attributes, and arbitrary KMIP structures.
+
+This page covers the request form: a request class per operation, with a
+property and fluent `With...` setter per field, passed to the operation's method
+on `Client` or `AsyncPool`. The [shortcuts](shortcuts.md)
+(`client.CreateAesKey(256).WithName("k").Send()`) build the same request objects
+for the 24 operations programs write most. Use the request form when:
+
+- calling an operation with no shortcut (*Query*, *Export*, *Import*, *Derive
+  Key*, *Check*, *Poll*...);
+- setting a field no shortcut covers, when `.With(req => ...)` on a shortcut is
+  not simpler;
+- writing generic code over any operation with `client.Send(request)`;
+- building a request in one place and sending it in another, or reusing it.
+
+[`bindings/csharp/examples/Diagnostics.cs`](../../bindings/csharp/examples/Diagnostics.cs)
+is written in the request form.
+
+## Main types
+
+| C# | What it is | In C |
+|---|---|---|
+| `client.Create(request)`, `client.Get(request)`... | One method per operation (`IOperations`; on `AsyncPool`, `IAsyncOperations` with `CreateAsync`, `GetAsync`...). | `kmip_create`... |
+| `client.CreateAesKey(256)`, `client.Get(key)`... | A shortcut building a request as Rust does ([shortcuts](shortcuts.md)); `.Request` exposes the underlying request. | `kmip_create_request_set_aes_key`... |
+| `CreateRequest`, `CreateResponse`... | The request class (`Request<TResponse>`) and immutable response class (`Response`) of each operation. | `kmip_create_request`... |
+| `client.Send(request)`, `client.Send(request, call)` | Sends any `Request<TResponse>` and returns `TResponse` (`SendAsync` on `AsyncPool`). | `kmip_send_with` |
+| `client.SendRaw(request)`, `client.SendRaw(request, call)` | Sends any `Request` and returns the raw decoded Response Payload `Item` ([below](#payloads-the-library-does-not-read)). | `kmip_send_raw` |
+| `Id` | A *Unique Identifier*: server text, batch placeholder/index, or KMIP 3.0 reference/name. | `kmip_id` |
+| `OperationData` | Data for cryptographic operations: raw `byte[]`, batch output reference, or batch index. | `kmip_data` |
+| `Attributes` | The attributes of an object: an ordered list of `Item`s. | `kmip_attributes` |
+| `Item` | Any KMIP TTLV item (scalar or structure). | `kmip_item` |
+| `KmipKit.Spec` | Every tag, enumeration and mask of the specification as `uint` constants. | `KMIP_*` |
+| `Kmip` | Library loading, logging, tag/value names, vendor lookups, key extraction, stateless replies. | `kmip_tag_name`... |
+
+`client.Create(request)` and `client.Send(request)` do the same thing. `Send`
+also accepts a [`Call`](#more-than-the-fields-a-call) and works generically over
+`Request<TResponse>`.
+
+## The fields of an operation
+
+Every request class inherits from `Request<TResponse>` (which inherits from
+`Request`) and exposes both get/set properties and chainable `With...` methods
+in PascalCase. Every response class inherits from `Response` and exposes
+read-only properties, value equality (`IEquatable<T>`), and non-mutating
+`With...` copy methods (useful when customizing `QueryResponse` in a `Handler`).
+
+| Field of KMIP | In a request (property / `With...`) | In a response (property) |
+|---|---|---|
+| *Unique Identifier* | `Id?` (implicit conversion from `string`) | `Id?` (`id.Text` is the text) |
+| An enumeration or bitmask | `uint` (constants in `KmipKit.Spec`); `0` if absent | `uint`; `0` if absent |
+| An optional integer, long, or boolean | `int?`, `long?`, `bool?`; `null` if absent | `int?`, `long?`, `bool?` |
+| Text | `string?` | `string?` |
+| Bytes (*IV/Counter/Nonce*...) | `byte[]?` | `byte[]?` |
+| *Data* | `OperationData?` (implicit conversion from `byte[]`) | `byte[]?` |
+| *Attributes* | `Attributes?` | `Attributes?` |
+| A structure (*Cryptographic Parameters*...), managed object | `Item?` | `Item?` |
+| Repeated fields | `IReadOnlyList<T>?` | `IReadOnlyList<T>` (empty if absent) |
+
+```csharp
+Item parameters = new CryptographicParameters()
+    .WithBlockCipherMode(BlockCipherMode.Gcm)
+    .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
+    .ToItem();
+
+EncryptResponse encrypted = client.Encrypt(new EncryptRequest()
+    .WithUniqueIdentifier(key)
+    .WithCryptographicParameters(parameters)
+    .WithData(System.Text.Encoding.UTF8.GetBytes("hello")));
+byte[] ciphertext = encrypted.Data!;
+```
+
+Requests are plain mutable C# objects: you can build one once and send it
+multiple times or modify it between calls. Responses are completely managed
+copies: nothing inside a response points to native memory, and it remains valid
+after the client is disposed.
+
+Enumerations and masks are `uint` constants rather than C# `enum`s so that
+values the binding does not know yet (vendor extensions or newer KMIP editions)
+pass through unchanged. `Kmip.ValueName(Tag.State, value)` returns the
+specification name of a value, `Kmip.TagName(tag)` returns the name of a tag,
+and `Kmip.MaskDescribe(Tag.CryptographicUsageMask, bits)` formats mask bits
+joined by `" | "`.
+
+### Identifiers
+
+An identifier is normally a text assigned by the server (`Id.Of("...")`, or a
+plain `string` via implicit conversion). Where KMIP supports other forms, `Id`
+provides static factories:
+
+| Form | Meaning | KMIP |
+|---|---|---|
+| `"7c2e..."` or `Id.Of("7c2e...")` | The object with that server-assigned identifier (`IdKind.Text`). | all |
+| `Id.Placeholder()` or `Id.Placeholder(UniqueIdentifier.IdPlaceholder)` | The *ID Placeholder*: object produced by the preceding batch item ([batches](batches.md)). | all |
+| `Id.Index(n)` | The nth identifier in a batch (`IdKind.Index`). | all |
+| `Id.Reference(text)` | A KMIP 3.0 Reference (`IdKind.Reference`). | 3.0 |
+| `Id.Name(text)` | A KMIP 3.0 Name Reference (`IdKind.Name`). | 3.0 |
+
+A form unsupported by the negotiated KMIP version is refused locally before
+anything is sent. In a response, `id.Text` returns the identifier string and
+`id.ToString()` formats it.
+
+### Fields of every response
+
+Inherited from `Response`:
+
+| Property | Meaning |
+|---|---|
+| `RawTtlv`, `RawJson`, `RawXml` | A copy of the raw response message in the connection's encoding; `null` in the other two ([diagnostics](diagnostics.md#the-raw-message)). |
+| `Extensions` | Vendor extension items returned alongside standard fields ([vendor extensions](vendors.md)). |
+| `UnreadAttributes` | Attributes kept unread when `UnreadableAttributes.Keep` is active ([interop.md](../interop.md#standard-first-flexible-on-request)). |
+
+## Attributes
+
+Everything a server stores about an object besides its raw bytes is an
+attribute: name, state, algorithm, length, usage mask, dates, links. `Attributes`
+implements `IEnumerable<Item>` and provides fluent `Add...` methods:
+
+```csharp
+var attributes = new Attributes()
+    .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+    .AddInteger(Tag.CryptographicLength, 256)
+    .AddUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+    .AddName("backups")
+    .AddText(Tag.ObjectGroup, "finance")
+    .AddBoolean(Tag.Sensitive, true);
+
+Item? group = attributes.First(Tag.ObjectGroup);
+Console.WriteLine($"{attributes.Count} {group?.TextValue} {attributes.Name()}");
+```
+
+| Method | For |
+|---|---|
+| `AddInteger`, `AddLongInteger`, `AddEnumeration`, `AddMask`, `AddUsage`, `AddBoolean`, `AddText`, `AddBytes`, `AddDateTime`, `AddInterval` | Scalar attributes of the corresponding KMIP type (`AddDateTime` accepts Unix seconds `long` or `DateTimeOffset`). |
+| `AddName(text, nameType)` | The *Name* attribute (defaults to `NameType.UninterpretedTextString`). |
+| `AddItem(item)` | Structured attributes (*Link*, *Digest*...) or vendor attributes built as an `Item`. |
+| `AddRaw(item)` | Any `Item`, sent verbatim without client-side attribute validation. |
+
+Attributes are validated against the negotiated KMIP version when the request is
+sent or validated, not when added; a mismatch throws `KmipLibraryException`
+(`ErrorKind.InvalidRequest`). `AddRaw` bypasses that check for non-standard
+server attributes.
+
+Responses return the same `Attributes` class: inspect it with `First(tag)`,
+`All(tag)`, `At(index)`, `Count`, `IsEmpty`, `Name()`, or `foreach`. See
+[Keys](keys.md#attributes) for reading and modifying attributes on the server.
+
+## Items: any structure of KMIP
+
+An `Item` is an immutable tagged KMIP value (scalar or structure of child
+items) holding no native memory between calls:
+
+```csharp
+Item pss = Item.Structure(Tag.CryptographicParameters,
+    Item.Enumeration(Tag.PaddingMethod, PaddingMethod.Pss),
+    Item.Integer(Tag.SaltLength, 32));
+
+Item? salt = pss.Child(Tag.SaltLength);
+Console.WriteLine($"{salt?.IntegerValue} {salt?.Type == ItemType.Integer}");
+foreach (Item child in pss.Children)
+{
+    Console.WriteLine(Kmip.TagName(child.Tag));
+}
+Console.WriteLine(pss.Describe());                                  // secrets redacted
+byte[] asJson = pss.Encode(Encoding.Json);                          // TTLV, JSON or XML
+Console.WriteLine(Item.Decode(Encoding.Json, asJson).Equals(pss));  // True
+Console.WriteLine(Kmip.MaskDescribe(Tag.CryptographicUsageMask, 12)); // "Encrypt | Decrypt"
+```
+
+| Build | Read |
+|---|---|
+| `Item.Structure(tag, items...)`, `item.With(child)` | `IsStructure`, `Children`, `Child(tag)`, `ChildrenWith(tag)`, `Find(tag)` (recursive), `At(index)`, `Count` |
+| `Item.Integer`, `Item.Mask` | `IntegerValue` (`int?`) |
+| `Item.LongInteger` | `LongValue` (`long?`) |
+| `Item.DateTime` (`long` seconds or `DateTimeOffset`), `Item.DateTimeExtended` (`long` microseconds) | `DateTimeValue` (`long?`) |
+| `Item.Interval` (`uint` seconds) | `IntervalValue` (`uint?`) |
+| `Item.Enumeration` | `EnumerationValue` (`uint?`) |
+| `Item.Bool` | `BooleanValue` (`bool?`) |
+| `Item.Text`, `Item.Identifier`, `Item.Reference`, `Item.NameReference` | `TextValue` (`string?`) |
+| `Item.Bytes`, `Item.BigInteger` | `BytesValue` (`byte[]?`, cloned copy) |
+
+- Structure children may be added in any order; the library serializes them in
+  specification order.
+- `Equals` and `GetHashCode` compare `Tag`, `Type`, and value recursively.
+- `ToString()` and `Describe()` show byte lengths and redact passwords, never
+  revealing secret bytes ([secrets](safety.md#secrets)).
+- Inside a hand-built structure, build identifiers with
+  `client.UniqueIdentifier(tag, text)` (or `Item.UniqueIdentifier(tag, text, version)`)
+  so the item uses `TextString` in KMIP 2.x and `Identifier` in KMIP 3.0.
+- `client.KeyBytes(managedObject)` (or `managedObject.KeyBytes(version)`)
+  extracts raw key bytes from an unwrapped managed object
+  ([keys](keys.md#importing-and-exporting-keys)).
+
+### The structures every program builds
+
+Common KMIP structures have typed builders so you do not have to assemble raw
+tags by hand:
+
+| Structure | In C# |
+|---|---|
+| *Cryptographic Parameters* | `new CryptographicParameters().WithBlockCipherMode(...).WithTagLength(16).ToItem()`: properties and `With...` setters for all fields, including KMIP 3.0 fields. |
+| *Revocation Reason* | `Structures.RevocationReason(code, message)` |
+| *Name* | `Structures.Name(value)` (for `AddAttribute`/`SetAttribute`; inside `Attributes`, use `AddName`) |
+| *Attribute Reference* | `Structures.AttributeReference(attributeTag)` |
+| *Cryptographic Domain Parameters* | `Structures.CryptographicDomainParameters(recommendedCurve, qlength)` (`qlength` defaults to `0`) |
+| *Key Block* and managed objects for *Register* | `Structures.KeyBlock(format, material, algorithm, length)`; `Structures.SymmetricKey`, `PrivateKey`, `PublicKey`, `SecretData`, `Certificate` ([keys](keys.md#importing-and-exporting-keys)) |
+| *Protocol Version* | `item.ProtocolVersionValue()` reads a `ProtocolVersion(Major, Minor)` from *Discover Versions* |
+| Cosmian KMS *Certificate Attributes* | `KmipKit.Vendors.CosmianCertificateAttributes` ([vendors](vendors.md#cosmian-kms-certificate-attributes)) |
+
+```csharp
+Item gcm = new CryptographicParameters()
+    .WithBlockCipherMode(BlockCipherMode.Gcm)
+    .WithTagLength(16)
+    .ToItem();
+Item reason = Structures.RevocationReason(RevocationReasonCode.KeyCompromise, "laptop lost");
+```
+
+Every builder returns a standard `Item` that can be inspected, extended with
+`.With(...)`, or passed anywhere an `Item` is accepted.
+
+## More than the fields: a `Call`
+
+`Call` carries per-request options alongside a request in `client.Send(request, call)`
+or `pool.SendAsync(request, call)`:
+
+```csharp
+static void Later(Client client, string key, Item vendorField)
+{
+    var call = new Call()
+        .WithAsynchronous(AsynchronousIndicator.Optional) // server may defer execution
+        .WithExtension(vendorField)                       // vendor field appended to payload
+        .WithValuesAsGiven(true);                         // send enumerations unchecked
+    try
+    {
+        client.Send(new DestroyRequest().WithUniqueIdentifier(key), call);
+    }
+    catch (KmipServerException pending) when (pending.Kind == ErrorKind.Pending)
+    {
+        client.Poll(new PollRequest()
+            .WithAsynchronousCorrelationValue(pending.CorrelationValue));
+    }
+}
+```
+
+Shortcuts accept a `Call` via `.WithCall(call)`, and expose
+`.WithAsynchronous(...)` and `.WithExtensionField(...)` directly
+([shortcuts](shortcuts.md#what-a-request-is-sent-with)). See
+[settings](settings.md#a-call) and
+[batches and asynchronous operations](batches.md#asynchronous-operations).
+
+### How this request is written
+
+A `Call` also overrides wire formatting and response handling for that single
+request, taking precedence over `ClientOptions` and any server profile
+([profiles.md](../profiles.md#in-each-language)): `WithTagNames`,
+`WithEnumerationNames`, `WithMaskNames`, `WithExtensionNames`,
+`WithJsonNumbers`, `WithJsonDateTimes`, `WithStructureTypes`,
+`WithXmlNamespace`, `WithTextReading`, `WithUnreadableAttributes`,
+`WithKeepUnreadAnswer`, `WithIdentifierCheck`, `WithExchangeTimeout`, or all
+settings at once via `WithSettings(Settings)`.
+
+The same `Call` can be passed to `client.ValidateRequest(request, call)` and
+`client.PreviewRequest(request, call)`:
+
+```csharp
+static void MaskAsNumber(Client client, CreateRequest request)
+{
+    var numbers = new Call().WithMaskNames(MaskNames.Number);
+    client.ValidateRequest(request, numbers);
+    Console.WriteLine(client.PreviewRequest(request, numbers));
+    client.Send(request, numbers);
+}
+```
+
+A `Call` cannot change connection-level properties: TLS, transport, encoding,
+or KMIP version.
+
+## Payloads the library does not read
+
+`client.SendRaw(request)` (or `SendRaw(request, call)`) sends the request and
+returns the decoded Response Payload as a raw `Item` without mapping it into a
+typed response class. Use it when a server replies with a non-standard payload
+that causes `Send` to fail with `ErrorKind.InvalidResponse`. Nothing is moved to
+`UnreadAttributes` even if `UnreadableAttributes.Keep` is set
+([profiles](../profiles.md#what-a-raw-send-gives)):
+
+```csharp
+Item payload = client.SendRaw(new GetRequest().WithUniqueIdentifier(key));
+Console.WriteLine(payload.Describe());
+```
+
+`AsyncPool.SendRawAsync(request, call, cancellationToken)` does the same
+asynchronously:
+
+```csharp
+Item payload = await pool.SendRawAsync(new GetRequest().WithUniqueIdentifier(key));
+Console.WriteLine(payload.Describe());
+```
+
+If the response cannot be decoded as KMIP at all (corrupt TTLV or non-KMIP
+JSON/XML), `SendRaw` fails too; enable `KeepUnreadAnswer` to inspect the raw
+bytes in `ex.UnreadAnswer` ([exceptions](errors.md#the-answer-that-could-not-be-read)).
+
+## Names
+
+All identifiers follow C# PascalCase derived from the KMIP specification:
+
+| KMIP | C# |
+|---|---|
+| The operation *Re-key Key Pair* | `client.ReKeyKeyPair(new ReKeyKeyPairRequest())`, `ReKeyKeyPairResponse` |
+| The field *Unique Identifier* | `UniqueIdentifier`, `WithUniqueIdentifier(...)` |
+| The tag *Cryptographic Usage Mask* | `Tag.CryptographicUsageMask` |
+| The value *Symmetric Key* of *Object Type* | `ObjectType.SymmetricKey` |
+| The bit *Encrypt* of *Cryptographic Usage Mask* | `CryptographicUsageMask.Encrypt` |
+| *Import*, and *PKCS#11* *Interface* | `client.Import(...)`, `Pkcs11Request.Interface` / `WithInterface(...)` |
+
+No KMIP protocol number is typed by hand anywhere: all constants are generated
+from `spec/` ([how it is made](internals.md#what-is-generated)).

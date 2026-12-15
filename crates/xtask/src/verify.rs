@@ -1,7 +1,7 @@
 //! `cargo xtask verify`: the verification of a server with the programs of
 //! every language, one after another, and whether they say the same.
 //!
-//! The five programs of `verifications/` are built each time, the library
+//! The seven programs of `verifications/` are built each time, the library
 //! they load first: a program or a library left from before a change would
 //! measure something else, and the report would not say it. What is built
 //! already takes seconds.
@@ -25,7 +25,7 @@ usage: cargo xtask verify [--languages LIST] [--build-only] [--output DIR] OPTIO
 Builds the verification programs, runs them one after another against a KMIP
 server, and compares what they say.
 
-  --languages LIST  which, separated by commas: rust, c, cpp, java, python, go. Default: all
+  --languages LIST  which, separated by commas: rust, c, java, csharp, cpp, python, go. Default: all
   --build-only      build them, and run nothing
   --output DIR      where the reports go, each in a directory with the name of its
                     language, next to comparison.md. Default: target/verify
@@ -51,18 +51,20 @@ const OUTCOMES: [&str; 7] = [
 enum Language {
     Rust,
     C,
-    Cpp,
     Java,
+    CSharp,
+    Cpp,
     Python,
     Go,
 }
 
 impl Language {
-    const ALL: [Language; 6] = [
+    const ALL: [Language; 7] = [
         Language::Rust,
         Language::C,
-        Language::Cpp,
         Language::Java,
+        Language::CSharp,
+        Language::Cpp,
         Language::Python,
         Language::Go,
     ];
@@ -71,8 +73,9 @@ impl Language {
         match self {
             Language::Rust => "rust",
             Language::C => "c",
-            Language::Cpp => "cpp",
             Language::Java => "java",
+            Language::CSharp => "csharp",
+            Language::Cpp => "cpp",
             Language::Python => "python",
             Language::Go => "go",
         }
@@ -195,7 +198,7 @@ fn asked(arguments: &[String]) -> Result<Asked, String> {
                         .find(|language| language.key() == key)
                         .ok_or_else(|| {
                             format!(
-                                "--languages {key}: it is one of rust, c, cpp, java, python, go"
+                                "--languages {key}: it is one of rust, c, java, csharp, cpp, python, go"
                             )
                         })?;
                     if !asked.languages.contains(&language) {
@@ -345,6 +348,20 @@ impl Tools<'_> {
                     .arg("--enable-native-access=ALL-UNNAMED")
                     .arg("-jar")
                     .arg(project.join("target/kmipkit-verify.jar"));
+                Ok(command)
+            }
+            Language::CSharp => {
+                let dotnet = tool("DOTNET", "dotnet");
+                let csproj = project.join("KmipKit.Verify/KmipKit.Verify.csproj");
+                build(
+                    Command::new(&dotnet)
+                        .args(["build", "-nologo"])
+                        .arg(&csproj),
+                )?;
+                let mut command = Command::new(&dotnet);
+                command
+                    .arg(project.join("KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll"))
+                    .env("KMIPKIT_LIBRARY", self.library_file());
                 Ok(command)
             }
             Language::Python => {

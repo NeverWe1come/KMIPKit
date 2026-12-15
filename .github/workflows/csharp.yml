@@ -1,0 +1,129 @@
+name: C#
+
+# The C# (.NET 8) binding (bindings/csharp) and the verification battery
+# written with it (verifications/csharp). docs/csharp.md says how they are
+# made and tested.
+
+on:
+  push:
+    branches: [main, 'release/**', 'hotfix/**']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays: a new .NET SDK, Rust or OpenSSL on the runners can break what
+    # no commit touched.
+    - cron: '53 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  checks:
+    name: generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The generated C# files are up to date
+        run: cargo xtask csharp --check
+
+  test:
+    name: test / ${{ matrix.os }} / .NET ${{ matrix.dotnet }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        dotnet: ['8.0.x']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      - name: Build the library and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      - name: Put OpenSSL in PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'C:\Program Files\OpenSSL\bin' >> "$GITHUB_PATH"
+      - name: Build, test, pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build bindings/csharp/KmipKit.sln
+          dotnet test bindings/csharp/KmipKit.sln --no-build --logger "console;verbosity=normal"
+          dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -o bindings/csharp/nupkg
+
+  verifier:
+    name: battery (C#) / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the battery
+        run: dotnet build verifications/csharp/KmipKit.Verify/KmipKit.Verify.csproj
+      - name: Start the battery
+        run: |
+          set -euo pipefail
+          export KMIPKIT_LIBRARY="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so"
+          run() {
+            dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll "$@"
+          }
+          run --help
+          if run --host 127.0.0.1 --tls-port 1 --claims verifications/claims/cosmian-kms-5.30.0.claims; then
+            echo "the battery says it ran without a server" >&2
+            exit 1
+          fi
+          verifications/check-options.sh dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll
+
+  passed:
+    name: C# passed
+    needs: [checks, test, verifier]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done

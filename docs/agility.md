@@ -475,7 +475,10 @@ policy, or a KMS's every *Opaque Object* would be read.
   with the same text, as when the server changed an attribute, is not a
   new version; with signatures, only if its signature is good too.
 - **A new version is checked whole** before it is put in force. An invalid
-  one is reported once, and the previous one stays.
+  one is reported once, and the previous one stays. It is tried again when
+  another policy of the set changes, since it may have been refused for that
+  one: a recipe can move from one policy to another, whichever of the two
+  versions comes first. Versions that only go together go in together.
 - **A local floor**, a policy of the program's own, is put under every
   policy of the store: its rules come first and always apply, so no policy
   from outside can lower it, and a policy whose recipes break it is

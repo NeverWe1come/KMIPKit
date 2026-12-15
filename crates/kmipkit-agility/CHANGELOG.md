@@ -183,6 +183,13 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 Found in review before the first release:
 
+- A version of a policy refused for another policy of the set (both have a
+  recipe of one name, or a rule of one refuses a recipe of the other) is
+  tried again when the set changes. It stayed out until a restart, or a
+  newer version, even once the other policy had changed, and so a recipe
+  could not move to a policy read before the one that had it. The
+  central server sends it again then, so its status is not left at
+  `refused`.
 - Rules no longer let a request through for want of reading its field: a
   *Rotate Name* of KMIP 2.x is compared by its text, as a *Name* is; a
   value of KMIP 3.0's Identifier, Reference and Name Reference types is a

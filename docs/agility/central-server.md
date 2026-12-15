@@ -30,7 +30,9 @@ The program applies every policy it is sent, all at once: a new policy
 joins its set. The store answers a version it cannot put in force with
 *Invalid Field* and the reason (invalid, not signed, not later than the
 version in force, below its floor, at odds with another policy of its
-set), and keeps the previous one. A *Notify* from a server makes the store
+set), and keeps the previous one. When another policy of the set changes,
+the store tries the refused version again, and the server sends it again to
+know whether it is in force now. A *Notify* from a server makes the store
 read its set again.
 
 The server also answers batches as KMIP says: a *Get* or *Get Attributes*

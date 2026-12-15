@@ -5,11 +5,11 @@ Protocol: the protocol key managers and HSMs speak, so that an application
 can create, find, use and retire keys that never leave the server
 ([what KMIP is, in one page](docs/kmip.md)).
 
-One library written in Rust, and the same library from **C**, **C++**, **Java**,
-**Python** and **Go**.
+One library written in Rust, and the same library from **C**, **Java**, **C#**,
+**C++**, **Python** and **Go**.
 
 > **Status: version 0.4.0, the fourth release.**
-> Each package (Rust, C, C++, Java, Python, Go) has its own version, changelog and tag, and CI builds and
+> Each package (Rust, C, Java, C#, C++, Python, Go) has its own version, changelog and tag, and CI builds and
 > publishes its releases ([versions and releases](docs/releases.md)). Every
 > operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested against the
 > OASIS test cases; three real servers have been tested so far (Cosmian KMS
@@ -40,13 +40,14 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 |---|---|---|---|
 | Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
 | C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
-| C++ | A C++20 compiler, CMake 3.20+ | `kmipkit-cpp` (`find_package(kmipkit-cpp)` / `pkg-config`), and the C library | [docs/cpp.md](docs/cpp.md) |
 | Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
+| C# (.NET) | .NET 8 (LTS) or later (NativeAOT compatible) | `dotnet add package KmipKit` (NuGet), and the C library | [docs/csharp.md](docs/csharp.md) |
+| C++ | A C++20 compiler, CMake 3.20+ | `kmipkit-cpp` (`find_package(kmipkit-cpp)` / `pkg-config`), and the C library | [docs/cpp.md](docs/cpp.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
 | Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, and the C library | [docs/go.md](docs/go.md) |
 
 Every language has every operation, setting and feature of the Rust library,
-its own guide and examples, and the same verification of a server. C, C++, Java, Python and
+its own guide and examples, and the same verification of a server. C, Java, C#, C++, Python and
 Go call one native library, `kmipkit_c`, which is the Rust library behind a C
 header; none of them adds a dependency beyond its language's standard
 library.
@@ -89,8 +90,8 @@ let encrypted = client.encrypt(&key, b"the data to protect").send()?;
 ```
 
 No tags, no TTLV, no batch items: every operation of the specification has
-a call of this shape. A first program in [C](docs/c-abi.md), [C++](docs/cpp.md),
-[Java](docs/java.md), [Python](docs/python.md) and [Go](docs/go.md) is at
+a call of this shape. A first program in [C](docs/c-abi.md),
+[Java](docs/java.md), [C#](docs/csharp.md), [C++](docs/cpp.md), [Python](docs/python.md) and [Go](docs/go.md) is at
 the top of each guide.
 
 ### Try it now, without a KMIP server
@@ -138,13 +139,15 @@ From there:
 
 - The guide of your language starts from a program like this one and goes
   on to everything else: [Rust](docs/rust.md), [C](docs/c-abi.md),
-  [Java](docs/java.md), [Python](docs/python.md), [Go](docs/go.md).
+  [Java](docs/java.md), [C#](docs/csharp.md), [C++](docs/cpp.md), [Python](docs/python.md), [Go](docs/go.md).
 - Complete programs, one per task (connecting, the life of a key,
   encrypting, signing, exporting a wrapped key, certificates, pools,
   diagnostics), are in
   [`crates/kmipkit/examples/`](crates/kmipkit/examples/README.md), and in
   [C](crates/kmipkit-ffi/examples/README.md),
   [Java](bindings/java/examples/README.md),
+  [C#](bindings/csharp/examples/README.md),
+  [C++](bindings/cpp/examples/README.md),
   [Python](bindings/python/examples/README.md) and
   [Go](bindings/go/examples/README.md).
 
@@ -153,9 +156,9 @@ From there:
 | You | Start at |
 |---|---|
 | Write Rust | [docs/rust.md](docs/rust.md) |
-| Write C or C++, or a binding for another language | [docs/c-abi.md](docs/c-abi.md) |
-| Write Java, Python or Go | [docs/java.md](docs/java.md), [docs/python.md](docs/python.md), [docs/go.md](docs/go.md) |
-| Look for one operation | Its page, with a basic and an advanced example, in [Rust](docs/rust/operations.md), [C](docs/c/operations.md), [Java](docs/java/operations.md), [Python](docs/python/operations.md) or [Go](docs/go/operations.md) |
+| Write C, or a binding for another language | [docs/c-abi.md](docs/c-abi.md) |
+| Write Java, C#, C++, Python or Go | [docs/java.md](docs/java.md), [docs/csharp.md](docs/csharp.md), [docs/cpp.md](docs/cpp.md), [docs/python.md](docs/python.md), [docs/go.md](docs/go.md) |
+| Look for one operation | Its page, with a basic and an advanced example, in [Rust](docs/rust/operations.md), [C](docs/c/operations.md), [Java](docs/java/operations.md), [C#](docs/csharp/operations.md), [C++](docs/cpp/operations.md), [Python](docs/python/operations.md) or [Go](docs/go/operations.md) |
 | Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
 | Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
 | Want to know what a server really does | [`verifications/`](verifications/README.md): some 580 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |
@@ -174,7 +177,7 @@ whole documentation, with a sidebar and search, is also a website:
 | `crates/kmipkit` | The Rust library. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
 | `crates/kmipkit-probe` | The [probe](docs/probe.md), which measures what a server needs and writes its profile: a crate and a program, and part of the C library. |
-| `bindings/` | The Java, Python and Go bindings, on the C ABI. |
+| `bindings/` | The Java, C#, C++, Python and Go bindings, on the C ABI. |
 | `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification: the one source of every protocol number, in every language. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP. |

@@ -20,15 +20,20 @@
 /docs/c-abi.md                      @garaguv
 /docs/c/                            @garaguv
 
-# C++.
-/bindings/cpp/                      @garaguv
-/docs/cpp.md                        @garaguv
-/docs/cpp/                          @garaguv
-
 # Java.
 /bindings/java/                     @garaguv
 /docs/java.md                       @garaguv
 /docs/java/                         @garaguv
+
+# C#.
+/bindings/csharp/                   @garaguv
+/docs/csharp.md                     @garaguv
+/docs/csharp/                       @garaguv
+
+# C++.
+/bindings/cpp/                      @garaguv
+/docs/cpp.md                        @garaguv
+/docs/cpp/                          @garaguv
 
 # Python.
 /bindings/python/                   @garaguv

@@ -25,6 +25,8 @@ Apache License, Version 2.0. Where it is declared:
 | `Cargo.toml` (`[workspace.package]`) | `license = "Apache-2.0"`, inherited by every crate. |
 | `crates/kmipkit/LICENSE` | A copy of the text, which `cargo package` puts in the crate published on crates.io. |
 | `bindings/java/pom.xml` | `<license><name>Apache-2.0</name>`; the build copies the root `LICENSE` into the jar and the sources jar as `META-INF/LICENSE`. |
+| `bindings/csharp/src/KmipKit/KmipKit.csproj` | `<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>`; `dotnet pack` copies the root `LICENSE` into the `.nupkg`. |
+| `bindings/cpp/LICENSE` | A copy of the text, which goes in the source archive of a release. |
 | `bindings/python/pyproject.toml` | `license = "Apache-2.0"`, with a copy of the text in `bindings/python/LICENSE` |
 | `bindings/go/LICENSE` | A copy of the text, where Go's tools look for it. |
 

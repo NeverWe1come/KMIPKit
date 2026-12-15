@@ -55,7 +55,7 @@ What holds the number: `cargo xtask ffi` writes the interface as a list
 to `crates/kmipkit-ffi/abi.txt` (CI fails if it is not current, so every
 change of the ABI shows in review), and the release of the C library
 fails if that list breaks the one of the last release under the same
-number (`cargo xtask ffi --since`). The Java, Python and Go bindings
+number (`cargo xtask ffi --since`). The Java, C#, C++, Python and Go bindings
 refuse a library of another ABI ([configuration](../configuration.md#loading-the-library-bindings)).
 
 ## What does not change
