@@ -148,7 +148,8 @@ deleted.
 Not changes of a decision, but things an old record could not know:
 
 - [0002](0002-scope.md) names C, Java and Python after Rust. All three
-  exist, and Go was added with them ([0020](0020-the-bindings.md)). Its
+  exist, and Go was added with them ([0020](0020-the-bindings.md)), and C# and
+  C++ later. Its
   last paragraph says the library will be tested against the KMIP profiles
   to state which it meets: no such statement has been made
   ([adoption](../evaluating/adoption.md#what-it-is-and-what-it-is-not)).

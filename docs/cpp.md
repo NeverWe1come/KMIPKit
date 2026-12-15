@@ -36,7 +36,7 @@ kmipkit::Secret encrypt_with_new_key(
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external C++ runtime dependencies: only the C++20 STL and `kmipkit_c`. |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
-| **State** | Version 0.1.0, packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), tag `cpp-v0.1.0`, with a [changelog](../bindings/cpp/CHANGELOG.md). Alpha: while it is 0.x, a MINOR release may change the interface. See [stability](cpp/stability.md). |
+| **State** | Version 0.1.0, not released yet: it is built from this repository, and its first release will be tagged `cpp-v0.1.0`. Packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), with a [changelog](../bindings/cpp/CHANGELOG.md). Alpha: while it is 0.x, a MINOR release may change the interface. See [stability](cpp/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

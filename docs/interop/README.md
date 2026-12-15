@@ -3,7 +3,7 @@
 The KMIP servers KMIPKit has been run against, one page for each: what the
 server does with every operation, object, algorithm and attribute of KMIP,
 measured with the [verification programs](../../verifications/README.md) in
-the five languages, and what a program needs to know before it uses that
+Rust, C, Java, Python and Go (those of C# and C++ came after these reports), and what a program needs to know before it uses that
 server.
 
 | Server | KMIP versions | Transports and encodings | Checks that pass | Profile |
@@ -40,7 +40,7 @@ sent and what came back.
 ## Another server
 
 [adding-a-server.md](../adding-a-server.md) goes step by step: preparing the
-server, the probe, the verification in the five languages, reading the
+server, the probe, the verification in the seven languages, reading the
 results and where each thing is written. The report has the same shape for
 every server, so they can be compared. How the library deals with a server
 that is not strict, and the record of every test against a real server, are

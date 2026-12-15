@@ -64,7 +64,7 @@ kmip_response_free(&response);
 The request and the response are `void *`: the library trusts the
 operation number to say which structures they are. A binding that gives
 the response structure of another operation corrupts memory; the
-generated code of the three bindings pairs them by construction.
+generated code of the bindings pairs them by construction.
 
 `kmip_request_validate`, `kmip_request_preview`, `kmip_send_raw` and
 `kmip_async_send_raw` take the same operation number and request, and
@@ -78,9 +78,9 @@ macro does; the library writes only the fields that fit in it.
 Everything a binding marshals is in the three headers, and they keep to a
 small part of C that a program can read: `typedef struct name { fields }
 name;`, function types `typedef void (*name)(...)`, `#define` numbers, and
-the declarations of the functions. The generators of the Java and Python
-bindings parse them (`crates/xtask/src/java.rs`, `python_c.rs`); Go's cgo
-reads them with the C compiler. **Read the layout from the headers, never
+the declarations of the functions. The generators of the Java, C# and Python
+bindings parse them (`crates/xtask/src/java.rs`, `csharp.rs`, `python_c.rs`);
+the C++ binding and Go's cgo read them with the compiler. **Read the layout from the headers, never
 from the Rust source**: the headers are what the C compiler sees, and CI
 checks they are what the Rust source generates.
 
@@ -116,7 +116,7 @@ was generated against or a newer one of the same ABI
 The rules are the C programmer's ([memory](memory.md)); what changes for a
 binding is where the values live.
 
-- **Copy out of C.** The three bindings read a response into values of
+- **Copy out of C.** The bindings read a response into values of
   their language and free it at once with `kmip_response_free`; an item,
   the results of a batch and an error the same. Native memory then lives
   for one call, and nothing the collector does can leave a pointer into
@@ -156,11 +156,14 @@ What that asks of a binding:
 - **A thread the language did not start.** The completions of an
   asynchronous pool arrive on `kmipkit-async`, which is neither the
   language's nor the program's. The language must accept a call from such
-  a thread: an upcall stub in Java, a `CFUNCTYPE` in Python (which takes
+  a thread: an upcall stub in Java, an `[UnmanagedCallersOnly]` method in
+  C#, a plain function in C++, a `CFUNCTYPE` in Python (which takes
   the interpreter lock), an exported function in Go.
 - **Keep the function and its `user` alive.** A function pointer made for
   a closure, and the object `user` names, must not be collected while the
-  library may call them. Java makes its stubs in a global arena; Go gives
+  library may call them. Java makes its stubs in a global arena; the
+  methods C# gives are static, and `user` is a number, the key of a table;
+  C++ keeps the object on the heap until the last call; Go gives
   C a `cgo.Handle`, a small integer, instead of a Go pointer; Python keeps
   the `CFUNCTYPE` object of each function referenced for as long as C may
   call it.
@@ -170,7 +173,7 @@ What that asks of a binding:
   to the caller's side.
 - **Return soon from a completion.** The pool's one thread delivers every
   answer: hand the response to the language's own machinery
-  (`CompletableFuture`, an `asyncio` future, a channel) and return.
+  (`CompletableFuture`, `Task`, `std::future`, an `asyncio` future, a channel) and return.
 - **What a callback is called with is lent.** Copy what is kept before
   returning ([what is lent](memory.md#what-is-lent)).
 
@@ -188,10 +191,11 @@ nothing was sent, and the server's *Result Reason*, all of which the
 
 The library writes its messages and hints with the names of the C ABI
 (`kmip_options.timeout_ms`, `KMIP_UNREADABLE_ATTRIBUTES_KEEP`). A binding
-replaces them with its own names: the three bindings do it with a table
+replaces them with its own names: the bindings do it with a table
 from C names to theirs that their generators write
-(`hints_gen.go` in Go, `_names.py` in Python, `c-names.txt`, read by
-`CNames.java`, in Java), so the hints
+(`c-names.txt` in Java and C#, read by `CNames.java` and `CNames.cs`,
+`src/generated/c_names.cpp` in C++, `_names.py` in Python, `hints_gen.go`
+in Go), so the hints
 stay right when the ABI changes.
 
 ## What is generated, and what is written by hand
@@ -226,9 +230,11 @@ those are decided once, by the library.
   report against a server must have the same numbers as the Rust report
   against the same server ([`verifications/c`](../../verifications/c/README.md)
   is the one in C).
-- **The documentation.** Each binding checks the code of its guide:
+- **The documentation.** A binding checks the code of its guide:
   `GuideTest` and `ExamplesTest` in Java, `docs_test.go` in Go, the docs
-  test of Python ([testing.md](../testing.md)).
+  test of Python. C# and C++ build their example programs, and C# runs some
+  (`ExamplesTest`), but nothing compiles the blocks of their guides yet
+  ([testing.md](../testing.md#the-examples-of-the-documentation)).
 - **Everything Rust can do.** A binding is complete or it is not done:
   every operation, setting, pool, batch, trace, vendor extension, the
   listener and the asynchronous pool.

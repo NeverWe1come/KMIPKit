@@ -294,8 +294,8 @@ GitHub release, then publishes to the registries
 When CI, Java, C#, C++, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
 A version without its dated section is never released. Then it publishes
-the crates to crates.io, the Python package to PyPI and
-the jar to Maven Central, each after the maintainer approves its job
+the crates to crates.io, the Python package to PyPI,
+the jar to Maven Central and the C# package to NuGet, each after the maintainer approves its job
 ([registries](docs/releases.md#registries)); the Go module needs only its
 tag. A dry run by hand,
 `gh workflow run release.yml -f package=all -f publish=false`, builds the

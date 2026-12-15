@@ -24,7 +24,7 @@ reading; nothing is a plan.
 
 - **What it is.** A KMIP client for KMIP 2.0, 2.1 and 3.0: every
   operation, TTLV, JSON and XML, over TLS and HTTPS, from Rust, C, Java,
-  Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
+  C#, C++, Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
   cases; young in every other way. Version 0.4.0, the fourth release
@@ -44,7 +44,7 @@ reading; nothing is a plan.
 ### Architecture board: is it coherent with our stack, what does it bring in, does it duplicate something?
 
 - **One core.** The Rust library is the only implementation. C is the
-  same library behind a generated header; Java, Python and Go call that C
+  same library behind a generated header; Java, C#, C++, Python and Go call that C
   library with their language's own mechanism. No logic is written twice
   ([diagram](adoption.md#one-core-under-every-language),
   [architecture](../architecture.md)).
@@ -53,7 +53,7 @@ reading; nothing is a plan.
   release and in every Python wheel
   ([which and why](../releases.md#openssl-in-the-prebuilt-libraries)). In
   Rust, 15 linked crates (21 with the optional asynchronous client). In
-  Java, Python and Go: one native library and no package
+  Java, C#, C++, Python and Go: one native library and no other package
   ([the tree, justified](supply-chain.md#the-dependency-tree)).
 - **What it does not bring.** No HTTP library, no logging library (its
   logs go to the `log` facade, to the logger the program chooses), no
@@ -63,7 +63,7 @@ reading; nothing is a plan.
   copy of their own. In a product that is rustls-only it adds OpenSSL, by
   a recorded decision ([0008](../decisions/0008-tls-with-openssl.md)).
 - **Platforms.** Tested on Linux, macOS and Windows on every change;
-  Rust 1.94+, Java 22+, Python 3.10+, Go 1.24+
+  Rust 1.94+, Java 22+, .NET 8+, C++20, Python 3.10+, Go 1.24+
   ([platforms](../platforms.md)).
 
 ### Application security: vulnerability history, supply chain, attack surface, transitive dependencies?
@@ -89,8 +89,9 @@ reading; nothing is a plan.
 - **Supply chain.** crates.io only, lock file committed, `--locked`
   builds, cargo-deny daily against RustSec, Dependabot weekly, actions
   pinned by commit, CodeQL, SonarCloud and zizmor. No secret in any workflow that
-  checks a change; the release workflow's registry jobs have five, in
-  GitHub environments that need the maintainer's approval
+  checks a change; the release workflow's registry jobs use five, in
+  GitHub environments that need the maintainer's approval, and a sixth for
+  NuGet, not set up yet
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
 - **Verifying a build.** Every file of a release has its SHA-256 in
@@ -130,10 +131,10 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** Six packages, each with its own version, changelog and
-  tag, built and published by CI; four releases of five of them so far,
-  0.1.0, 0.2.0, 0.3.0 and 0.4.0, and two, 0.1.0 and 0.2.0, of the sixth,
-  the profile probe
+- **Releases.** Eight packages, each with its own version, changelog and
+  tag, built and published by CI; four releases of five of them so far
+  (Rust, C, Java, Python and Go), 0.1.0, 0.2.0, 0.3.0 and 0.4.0, two, 0.1.0
+  and 0.2.0, of the profile probe, and none yet of C# and C++
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
@@ -151,8 +152,8 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag | Four of each of the first five packages: 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tags `rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`, `bindings/go/v0.4.0` for the latest; two of the profile probe, 0.1.0 and 0.2.0, `probe-v0.2.0` the latest. No release history beyond those, all of 2026-12-10 to 2026-12-12. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
+| A release, a tag | Four of each of the first five packages: 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tags `rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`, `bindings/go/v0.4.0` for the latest; two of the profile probe, 0.1.0 and 0.2.0, `probe-v0.2.0` the latest. None yet of C# and C++. No release history beyond those, all of 2026-12-10 to 2026-12-12. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. C# is not on NuGet yet, and C++ has no release. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
 | Signed artifacts, checksums, an SBOM, SLSA provenance | Every release has `SHA256SUMS`, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. No SLSA level is claimed. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet beyond a check of branch names on pull requests. [Governance](governance.md#how-changes-are-made) |
@@ -165,11 +166,11 @@ the current state is described.
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
 | More than two real servers tested | Three: Cosmian KMS 5.30.0, Utimaco ESKM 8.54.9 and the PQCToday KMIP server 0.17.0, a laboratory server of KMIP 3.0 only. [Interop](../interop/README.md) |
 | Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met two servers (Utimaco ESKM and PQCToday), over TTLV; no server tested offers XML. |
-| Benchmarks | On two small machines of AWS (2 processors each): the library's own time, and the transports, profiles, batches, connections and concurrency against a server that answers at once and against Cosmian KMS 5.30.0. Not yet for the C, Java, Python and Go bindings, nor on machines big enough to find the library's own limit with many connections. [Performance](../performance.md) |
+| Benchmarks | On two small machines of AWS (2 processors each): the library's own time, and the transports, profiles, batches, connections and concurrency against a server that answers at once and against Cosmian KMS 5.30.0. Not yet for C nor the Java, C#, C++, Python and Go bindings, nor on machines big enough to find the library's own limit with many connections. [Performance](../performance.md) |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
-| Static analysis of the Java and C code | CodeQL covers Rust and the workflows; SonarCloud covers Rust, Python, Go and the workflows. [Security](security.md#sonarcloud) |
-| Hosted API documentation | Rust: docs.rs builds it from the published crate. Go: pkg.go.dev, from the module. Java: the Javadoc is a jar on Maven Central, not a site of the project. C and Python: none hosted apart from their guides, which are on [the website](https://garaguv.github.io/KMIPKit/) with the rest of the documentation; and `cargo doc` in a clone. [API references](../README.md#api-references) |
+| Static analysis of the Java, C, C# and C++ code | CodeQL covers Rust and the workflows; SonarCloud covers Rust, Python, Go and the workflows. What SonarCloud does with the C# and the C++ has not been checked. [Security](security.md#sonarcloud) |
+| Hosted API documentation | Rust: docs.rs builds it from the published crate. Go: pkg.go.dev, from the module. Java: the Javadoc is a jar on Maven Central, not a site of the project. C, C#, C++ and Python: none hosted apart from their guides, which are on [the website](https://garaguv.github.io/KMIPKit/) with the rest of the documentation; and `cargo doc` in a clone. [API references](../README.md#api-references) |
 
 ## Checking it yourself
 
