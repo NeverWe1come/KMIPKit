@@ -21,8 +21,10 @@ make -C bindings/go-agility test
 The guide: [Crypto-agility in Go](../../docs/go/agility.md). The examples:
 [`examples/policy`](examples/policy/main.go) (a policy, keys by recipe),
 [`examples/store`](examples/store/main.go) (a store of a folder, changed
-while the program runs) and [`examples/central`](examples/central/main.go)
-(a central server, and a program that listens to it). The tests run the
+while the program runs), [`examples/central`](examples/central/main.go)
+(a central server, and a program that listens to it) and
+[`examples/policy_check`](examples/policy_check/main.go) (whether the KMSs
+can make the keys of a policy). The tests run the
 package and the examples against the fake server of the core's tests, and
 check that the guide shows what the package has. Changes:
 [CHANGELOG.md](CHANGELOG.md).

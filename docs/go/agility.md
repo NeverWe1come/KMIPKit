@@ -55,7 +55,8 @@ replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => ../KMIPKit/bindin
 | `Finding`, `FindingKind` | What a rule did or found: the policy, the rule, its kind (`FindingRefused`, `FindingWarned`, `FindingFilled`, `FindingUnavailable`, `FindingNotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked; 0 or another number is a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created`, `KeyRequest` | The key `CreateKey` made; the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
 | `Source` (`SourceFolder`, `SourceKMIP`, `SourceCentral`), `Connection`, `NewStore`, `Store`, `StoreOptions`, `Unavailable` (`KeepLast`, `RefuseAll`), `Change`, `ChangeKind` (`ChangeApplied`, `ChangeInvalid`, `ChangeUnavailable`, `ChangeAvailable`, `ChangeDeprecated`, `ChangeWithdrawn`, `ChangeKept`), `Stored` | Policies kept outside the program, kept up to date. |
-| `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore` | The central server, and its commands. |
+| `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore`, `CheckWithServer` | The central server, and its commands. |
+| `KMSReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `LoadProfileFile`, `LoadProfileText` | Load a [server profile](../profiles/format.md) into the agility library, for `Connection.ProfileProduct`. Each library has its own: one loaded with the core's `kmipkit.LoadProfileFile` is not seen here, so a program that needs one in both loads it in both. |
 | `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
 
@@ -69,7 +70,7 @@ following it.
 
 What C cannot be given is an `*Error` of `StatusInvalidArgument`, before
 anything is called: a text with a zero byte (C would cut it short there),
-a nil argument, a negative cap of `CentralOptions`, a `Connection`
+a nil argument, a negative cap of `CentralOptions`, a negative wait, a `Connection`
 without `CertificateFile` and `KeyFile`. A verdict, or a kind of key
 request, of a later library that this package does not know is a
 refusal, never a request sent as written.
@@ -339,6 +340,83 @@ if _, err := store.Refresh(); err != nil {
 }
 ```
 
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.Check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `*KMSReport`, or an `*Error` of one of the core's statuses if the KMS cannot be asked. |
+| `store.CheckWith(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
+| `central.Check(policy, cn, atMost)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `atMost` (an hour at most; 0 does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `StatusInvalidPolicy` if the text `policy` is not valid. |
+| `CheckWithServer(state, policy, cn, atMost)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `StatusFailed`, and why, if the policy is not valid or no server answers. |
+| `KMSReport` | What the server says it is (`VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion`, "" for what it does not say), the `Version` of KMIP, `Measured` (`MeasuredOn`: the `Product` and the `Version` whose verification it was compared with, or nil) and `Recipes`, in the policy's order. |
+| `RecipeCheck`, `Capability` | `Recipe` (its name), `Can` (`CapabilityYes`, `CapabilityNo` or `CapabilityUnknown`; an answer of a later library is `CapabilityUnknown`) and `Why`. |
+| `CheckAnswer` | `CN`, `Connection` (its number in the server's status, or 0), `Outcome` and `HasTrouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
+| `CheckOutcome`, `CheckState`, `KMSCheck` | `State` (`CheckDone`, `CheckNoConnections`, `CheckInvalid`, `CheckUnsupported`, `CheckNotConnected`, `CheckNoAnswer`, `CheckFailed`; `CheckOther`, one of a later library), `Connections` (with `CheckDone`, a `KMSCheck` for each: its `Name`, and its `Report` or the `Failure` that says why there is none) and `Why` (with `CheckInvalid` and `CheckFailed`). |
+
+The example checks its own KMS, and then has a central server ask
+([`examples/policy_check`](../../bindings/go-agility/examples/policy_check/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_check/main.go#alone -->
+```go
+policy, err := agility.PolicyFromYAML(next)
+if err != nil {
+	return err
+}
+defer policy.Close()
+report, err := policy.Check(kms)
+if err != nil {
+	return err
+}
+show("", report)
+```
+
+and the server:
+
+<!-- go-example: bindings/go-agility/examples/policy_check/main.go#ask -->
+```go
+// The program says which of its KMSs may be checked: here two names for
+// one KMS.
+for _, name := range []string{"main", "backup"} {
+	if err := store.CheckWith(name, kms); err != nil {
+		return err
+	}
+}
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+// The server asks every program, for 30 seconds at most. Just started,
+// the program may not listen yet: asked again, for 10 seconds.
+for range 100 {
+	answers, err := central.Check(next, "*", 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if len(answers) == 0 || answers[0].Outcome.State == agility.CheckNotConnected {
+		time.Sleep(100 * time.Millisecond)
+		continue
+	}
+	for _, answer := range answers {
+		fmt.Printf("%s: %s\n", answer.CN, answer.Outcome.State)
+		for _, checked := range answer.Outcome.Connections {
+			if checked.Report == nil {
+				fmt.Printf("  %s: not checked: %s\n", checked.Name, checked.Failure)
+				continue
+			}
+			fmt.Printf("  %s: KMIP %s\n", checked.Name, checked.Report.Version)
+			show("    ", checked.Report)
+		}
+	}
+	return nil
+}
+```
+
 ## Running the examples
 
 From `bindings/go-agility`, after `make`, against any KMS named as for the
@@ -350,6 +428,6 @@ export PKG_CONFIG_PATH=$PWD/../go/.pkgconfig
 go run ./examples/policy ../../docs/agility/samples/payments.yaml
 ```
 
-`examples/central` also needs `CENTRAL_CERT` and `CENTRAL_KEY`, the
+`examples/central` and `examples/policy_check` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
 central server's certificate for `localhost` and its key, signed by the
 authority of `KMIP_CA`, and the server's folder as its argument.

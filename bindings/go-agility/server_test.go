@@ -18,6 +18,7 @@ import (
 	"time"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	agility "github.com/NeverWe1come/KMIPKit/bindings/go-agility"
 )
 
 // repository is the root of the repository.
@@ -106,6 +107,14 @@ func startServer() (*testServer, string) {
 }
 
 func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }
+
+// connection is a connection of a store to port, as the program "client".
+func (s *testServer) connection(port uint16) agility.Connection {
+	return agility.Connection{
+		Host: "localhost", Port: port, CAFile: s.file("ca.pem"),
+		CertificateFile: s.file("client.pem"), KeyFile: s.file("client.key"),
+	}
+}
 
 // options are those of the server, KMIP 2.1, every request through hook.
 func (s *testServer) options(hook kmipkit.RequestHook) *kmipkit.Options {

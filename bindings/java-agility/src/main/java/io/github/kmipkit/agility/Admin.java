@@ -6,11 +6,14 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The commands of whoever administers a central server's folder: check it,
- * deprecate a policy, restore it (docs/agility/central-server.md). A policy
+ * deprecate a policy, restore it, ask what the KMSs of the programs can do
+ * (docs/agility/central-server.md). A policy
  * is never deleted: deprecated, it is no longer applied.
  */
 public final class Admin {
@@ -62,6 +65,30 @@ public final class Admin {
      */
     public static Path restore(Path folder, String name, SigningKey signing) {
         return mark(Native.RESTORE, folder, name, signing);
+    }
+
+    /**
+     * Has the central server that runs with the state folder {@code state},
+     * in this process or another, do what {@link CentralServer#check} does,
+     * as the command {@code kmipkit-agility-server check}: the question is
+     * left in that folder, where the caller must be able to write.
+     *
+     * @param state the server's state folder
+     * @param policy the text of a policy, which need not be published nor signed
+     * @param cn the Common Names, where {@code *} stands for any text
+     * @param wait how long the answers are waited for, an hour at most
+     * @return one answer for each program, in the order of the names
+     * @throws AgilityException {@link AgilityException#FAILED} if the policy
+     *     is not valid or no server answers
+     */
+    public static List<CheckAnswer> checkWithServer(Path state, String policy, String cn, Duration wait) {
+        long millis = Native.millis(Objects.requireNonNull(wait, "wait"), "the wait");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.CHECK_WITH_SERVER.invokeExact(Native.c(arena, state),
+                Native.c(arena, policy), Native.c(arena, cn), millis, out, error));
+            return CheckAnswer.all(Native.owned(out.get(ADDRESS, 0)));
+        }
     }
 
     private static Path mark(MethodHandle command, Path folder, String name, SigningKey signing) {

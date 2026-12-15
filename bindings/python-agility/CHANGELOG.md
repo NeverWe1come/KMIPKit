@@ -12,6 +12,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published: `Policy.check`, `Store.check_with`, `CentralServer.check` and
+  `check_with_server`, with their answers (`KmsReport`, `RecipeCheck`,
+  `Capability`, `MeasuredOn`, `CheckAnswer`, `CheckOutcome`, `CheckState`,
+  `KmsCheck`). The example `policy_check.py`.
 - The package, on the C library `kmipkit_agility_c`: policies (`Policy`),
   signing and trusted keys, the guard (`Guard`: the request hook of a
   client, keys by recipe, findings, the mark), the store (`Store`, `Source`,

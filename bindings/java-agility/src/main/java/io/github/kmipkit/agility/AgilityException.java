@@ -35,7 +35,10 @@ public final class AgilityException extends RuntimeException {
     public static final int SIGNATURE = 122;
     /** A store's source could not give its policies the first time. */
     public static final int UNAVAILABLE = 123;
-    /** {@link Admin#deprecate} or {@link Admin#restore} could not write the new version. */
+    /**
+     * {@link Admin#deprecate} or {@link Admin#restore} could not write the new
+     * version, or {@link Admin#checkWithServer} has no answers.
+     */
     public static final int FAILED = 124;
 
     /** The status. */

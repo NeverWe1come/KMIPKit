@@ -257,6 +257,18 @@ class Store(Owned):
         finally:
             lib().kmip_agility_changes_free(changes)
 
+    def check_with(self, name: str, connection: Connection) -> None:
+        """Lets a central server ask whether the KMS of `connection` can make
+        the keys of a policy (`CentralServer.check`). The store opens the
+        connection for each check; the server is told `name`, what the KMS
+        says it is and what it can do. The same name again replaces it. Only
+        a store of `Source.central` is ever asked."""
+        check(
+            lambda error: lib().kmip_agility_store_check_with(
+                self._handle, _c(name), byref(connection._c()), error
+            )
+        )
+
     def on_change(self, listener: Callable[[Change], None] | None) -> None:
         """Calls `listener(change)` with every change from now on, on the
         store's thread (or the one that calls `refresh`); None stops it, and

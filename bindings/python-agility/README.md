@@ -26,8 +26,9 @@ The guide:
 [Crypto-agility in Python](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python/agility.md).
 The examples, in [`examples/`](https://github.com/NeverWe1come/KMIPKit/tree/main/bindings/python-agility/examples):
 `policy.py` (a policy, keys by recipe), `store.py` (a store of a folder,
-changed while the program runs) and `central.py` (a central server, and a
-program that listens to it). The tests run the package and the examples
+changed while the program runs), `central.py` (a central server, and a
+program that listens to it) and `policy_check.py` (whether the KMSs can make
+the keys of a policy). The tests run the package and the examples
 against the fake server of the core's tests, and check that the guide
 shows what the package has. Changes:
 [CHANGELOG.md](https://github.com/NeverWe1come/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).

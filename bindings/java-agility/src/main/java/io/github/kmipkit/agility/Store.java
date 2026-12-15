@@ -294,6 +294,24 @@ public final class Store extends Owned {
     }
 
     /**
+     * Lets a central server ask whether the KMS of {@code connection} can
+     * make the keys of a policy ({@link CentralServer#check}). The store
+     * opens the connection for each check; the server is told {@code name},
+     * what the KMS says it is and what it can do. Only a store of
+     * {@link Source#central} is ever asked.
+     *
+     * @param name the name the server is told; the same one again replaces it
+     * @param connection how to connect to the KMS (copied now)
+     */
+    public void checkWith(String name, Connection connection) {
+        Objects.requireNonNull(name, "name");
+        try (Arena arena = Arena.ofConfined()) {
+            Native.check(arena, error -> (int) Native.STORE_CHECK_WITH.invokeExact(
+                pointer(), Native.c(arena, name), connection.toNative(arena), error), this);
+        }
+    }
+
+    /**
      * Calls {@code listener} with every change from now on, on the thread
      * that read the policy: the store's, the program's ({@link #refresh},
      * the first {@link #guard}), or the connection to a central server,

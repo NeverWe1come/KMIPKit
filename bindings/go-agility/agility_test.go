@@ -369,14 +369,30 @@ func TestTheStore(t *testing.T) {
 	}
 }
 
-func TestTheCentralServer(t *testing.T) {
+// centralAndStore is a central server of folder, with the policy payments
+// given to the program "client", and a store of that program.
+func centralAndStore(t *testing.T, folder string) (*agility.CentralServer, *agility.Store) {
+	t.Helper()
 	s := needServer(t)
-	folder := t.TempDir()
 	write(t, folder, version(1, "DES"))
 	clients := "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n"
-	if err := os.WriteFile(filepath.Join(folder, "clients.yaml"), []byte(clients), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	check(t, os.WriteFile(filepath.Join(folder, "clients.yaml"), []byte(clients), 0o600))
+	central := must(agility.StartCentral(&agility.CentralOptions{
+		Folder: folder, CertificateFile: s.file("server.pem"), KeyFile: s.file("server.key"),
+		CAFile: s.file("ca.pem"), Address: "127.0.0.1:0",
+	}))
+	store := must(agility.NewStore(must(agility.SourceCentral(s.connection(central.Port()))), nil))
+	// In this order: the store first.
+	t.Cleanup(func() {
+		store.Close()
+		central.Close()
+	})
+	return central, store
+}
+
+func TestTheCentralServer(t *testing.T) {
+	folder := t.TempDir()
+	central, store := centralAndStore(t, folder)
 	if mistakes := must(agility.Validate(folder, "", nil, "")); len(mistakes) != 0 {
 		t.Fatalf("mistakes %v", mistakes)
 	}
@@ -384,16 +400,6 @@ func TestTheCentralServer(t *testing.T) {
 		t.Fatal("a folder that does not exist has no mistake")
 	}
 
-	central := must(agility.StartCentral(&agility.CentralOptions{
-		Folder: folder, CertificateFile: s.file("server.pem"), KeyFile: s.file("server.key"),
-		CAFile: s.file("ca.pem"), Address: "127.0.0.1:0",
-	}))
-	defer central.Close()
-	store := must(agility.NewStore(must(agility.SourceCentral(agility.Connection{
-		Host: "localhost", Port: central.Port(), CAFile: s.file("ca.pem"),
-		CertificateFile: s.file("client.pem"), KeyFile: s.file("client.key"),
-	})), nil))
-	defer store.Close()
 	guard := must(store.Guard(agility.ModeEnforce))
 	defer guard.Close()
 	if !strings.HasPrefix(central.Address(), "127.0.0.1:") || serial(t, guard) != 1 {

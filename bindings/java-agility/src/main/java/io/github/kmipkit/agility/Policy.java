@@ -7,6 +7,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A policy, read and checked (docs/agility/policy-format.md): what may be
@@ -84,6 +85,26 @@ public final class Policy extends Owned {
             Native.check(arena, error -> (int) Native.POLICY_FROM_SIGNED_YAML.invokeExact(
                 Native.c(arena, text), Native.pointers(arena, keys), (long) keys.size(), out, error), keys);
             return new Policy(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Whether the KMS of {@code connection} can make the key of each recipe,
+     * as far as can be known without making one: only a <em>Query</em> is
+     * sent, on a connection of its own, and the policy is not applied
+     * (docs/agility.md#can-the-kms-do-it).
+     *
+     * @param connection how to connect to the KMS
+     * @return the report
+     * @throws AgilityException with one of the core's statuses if the KMS
+     *     cannot be asked
+     */
+    public KmsReport check(Connection connection) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.POLICY_CHECK.invokeExact(
+                pointer(), connection.toNative(arena), out, error), this);
+            return KmsReport.of((Map<?, ?>) Json.read(Native.owned(out.get(ADDRESS, 0))));
         }
     }
 

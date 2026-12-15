@@ -21,9 +21,11 @@ mvn -f bindings/java-agility/pom.xml install
 The guide: [Crypto-agility in Java](../../docs/java/agility.md). The
 examples: [`examples/PolicyExample.java`](examples/PolicyExample.java) (a
 policy, keys by recipe), [`examples/StoreExample.java`](examples/StoreExample.java)
-(a store of a folder, changed while the program runs) and
+(a store of a folder, changed while the program runs),
 [`examples/CentralExample.java`](examples/CentralExample.java) (a central
-server, and a program that listens to it). The tests run the package and
+server, and a program that listens to it) and
+[`examples/PolicyCheckExample.java`](examples/PolicyCheckExample.java)
+(whether the KMSs can make the keys of a policy). The tests run the package and
 the examples against the fake server of the core's tests, and check that
 the guide shows what the package has. Changes: [CHANGELOG.md](CHANGELOG.md).
 

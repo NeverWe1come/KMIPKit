@@ -14,6 +14,7 @@ from . import _ffi
 from ._ffi import lib
 from ._owned import Owned, made, owned_text, strings
 from ._owned import c_text as _c
+from .checks import CheckAnswer, answers_of, asked, wait_ms
 from .errors import check
 from .policy import SigningKey, TrustedKey, keys_array
 from .store import _ms
@@ -110,6 +111,25 @@ class CentralServer(Owned):
         result: dict[str, Any] = json.loads(owned_text(out))
         return result
 
+    def check(self, policy: str, cn: str, wait: timedelta) -> list[CheckAnswer]:
+        """Asks the programs that listen, and whose Common Name matches `cn`
+        (where `*` stands for any text), whether the KMSs they registered
+        with `Store.check_with` can make the keys of `policy`: the text of a
+        policy, which need not be published nor signed, and which no program
+        applies. It waits for the answers at most `wait`, an hour at most;
+        zero does not wait. One answer for each program, in the order of the
+        names. `AgilityError` with `INVALID_POLICY` if the policy is not
+        valid."""
+        return answers_of(
+            asked(
+                lib().kmip_agility_central_check,
+                self._handle,
+                _c(policy),
+                _c(cn),
+                wait_ms(wait),
+            )
+        )
+
     def close(self) -> None:
         """Stops it: it closes its connections and stops reading."""
         super().close()
@@ -161,3 +181,16 @@ def deprecate(folder: str | os.PathLike[str], name: str, signing: SigningKey | N
 def restore(folder: str | os.PathLike[str], name: str, signing: SigningKey | None = None) -> Path:
     """Restores the deprecated policy `name` of `folder`. The file written."""
     return _mark("kmip_agility_restore", folder, name, signing)
+
+
+def check_with_server(
+    state: str | os.PathLike[str], policy: str, cn: str, wait: timedelta
+) -> list[CheckAnswer]:
+    """Has the central server that runs with the state folder `state`, in
+    this process or another, do what `CentralServer.check` does, as the
+    command `kmipkit-agility-server check`: the question is left in that
+    folder, where the caller must be able to write. `AgilityError` with
+    `FAILED` if the policy is not valid or no server answers."""
+    return answers_of(
+        asked(lib().kmip_agility_check_with_server, _c(state), _c(policy), _c(cn), wait_ms(wait))
+    )

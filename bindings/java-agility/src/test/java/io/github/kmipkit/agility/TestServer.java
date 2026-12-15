@@ -77,6 +77,24 @@ final class TestServer {
         return directory.resolve(name);
     }
 
+    /** A connection of a store to {@code port}, as the program "client". */
+    Connection connection(int port) {
+        return new Connection("localhost").port(port).caFile(file("ca.pem"))
+            .identityFiles(file("client.pem"), file("client.key"));
+    }
+
+    /**
+     * A central server of {@code folder}, with the policy payments given to
+     * the program "client".
+     */
+    CentralServer central(Path folder) throws Exception {
+        AgilityTest.write(folder, AgilityTest.version(1, "DES"));
+        Files.writeString(folder.resolve("clients.yaml"),
+            "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+        return CentralServer.builder(folder, file("server.pem"), file("server.key"), file("ca.pem"))
+            .address("127.0.0.1:0").start();
+    }
+
     /** Options for the TLS server, with the client's certificate. */
     ClientOptions options() {
         return new ClientOptions()

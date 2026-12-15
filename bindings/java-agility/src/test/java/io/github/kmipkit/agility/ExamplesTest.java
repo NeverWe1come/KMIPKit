@@ -88,13 +88,30 @@ class ExamplesTest {
         assertTrue(lines.get(5).startsWith("made "), lines.toString());
     }
 
-    @Test
-    void theCentralServer(@TempDir Path folder) throws Exception {
+    /** {@code folder}, with the sample policy given to every program. */
+    private static String central(Path folder) throws IOException {
         Files.copy(TestServer.repository().resolve("docs/agility/samples/payments.yaml"),
             folder.resolve("payments.yaml"));
         Files.writeString(folder.resolve("clients.yaml"),
             "format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n");
-        List<String> lines = run("CentralExample", folder.toString());
+        return folder.toString();
+    }
+
+    @Test
+    void theCheck(@TempDir Path folder) throws Exception {
+        // The fake server does not say what it is: no recipe is a yes.
+        List<String> lines = run("PolicyCheckExample", central(folder));
+        assertEquals(12, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("next-dek: UNKNOWN, "), lines.toString());
+        assertTrue(lines.get(2).startsWith("next-signing: NO, "), lines.toString());
+        assertEquals("client: CHECKED", lines.get(3));
+        assertEquals("  main: KMIP 2.1", lines.get(4));
+        assertEquals("  backup: KMIP 2.1", lines.get(8));
+    }
+
+    @Test
+    void theCentralServer(@TempDir Path folder) throws Exception {
+        List<String> lines = run("CentralExample", central(folder));
         assertTrue(lines.get(0).startsWith("the central server listens on 127.0.0.1:"), lines.toString());
         assertTrue(lines.get(1).startsWith("made ") && lines.get(1).endsWith(" as the recipe says"));
         assertEquals("the server pushed 1 new version(s)", lines.get(2));

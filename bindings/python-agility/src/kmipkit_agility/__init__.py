@@ -8,7 +8,17 @@ object's `close()` must not run while another call on it does.
 """
 
 from ._ffi import load_library
-from .central import CentralServer, deprecate, restore, validate
+from .central import CentralServer, check_with_server, deprecate, restore, validate
+from .checks import (
+    Capability,
+    CheckAnswer,
+    CheckOutcome,
+    CheckState,
+    KmsCheck,
+    KmsReport,
+    MeasuredOn,
+    RecipeCheck,
+)
 from .errors import (
     CONFIGURATION,
     FAILED,
@@ -63,23 +73,32 @@ __all__ = [
     "TAG_VENDOR",
     "UNAVAILABLE",
     "AgilityError",
+    "Capability",
     "CentralServer",
     "Change",
     "ChangeKind",
+    "CheckAnswer",
+    "CheckOutcome",
+    "CheckState",
     "Connection",
     "Created",
     "Finding",
     "FindingKind",
     "Guard",
+    "KmsCheck",
+    "KmsReport",
+    "MeasuredOn",
     "Mode",
     "Policy",
     "PolicyTag",
+    "RecipeCheck",
     "SigningKey",
     "Source",
     "Store",
     "Stored",
     "TrustedKey",
     "Unavailable",
+    "check_with_server",
     "deprecate",
     "load_library",
     "load_profile",

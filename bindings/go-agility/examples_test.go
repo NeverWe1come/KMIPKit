@@ -65,14 +65,31 @@ func TestTheExampleOfAStore(t *testing.T) {
 	}
 }
 
-func TestTheExampleOfACentralServer(t *testing.T) {
+// centralFolder is the folder of a central server for an example: the
+// sample policy, given to every program.
+func centralFolder(t *testing.T) string {
+	t.Helper()
 	folder := t.TempDir()
 	sample, err := os.ReadFile(filepath.Join(repository, "docs", "agility", "samples", "payments.yaml"))
 	check(t, err)
 	check(t, os.WriteFile(filepath.Join(folder, "payments.yaml"), sample, 0o600))
 	check(t, os.WriteFile(filepath.Join(folder, "clients.yaml"),
 		[]byte("format: 1\nclients:\n  - cn: \"*\"\n    policies: [payments]\n"), 0o600))
-	lines := run(t, "central", folder)
+	return folder
+}
+
+func TestTheExampleOfACheck(t *testing.T) {
+	// The fake server does not say what it is: no recipe is a yes.
+	lines := run(t, "policy_check", centralFolder(t))
+	if len(lines) != 12 || !strings.HasPrefix(lines[0], "next-dek: unknown, ") ||
+		!strings.HasPrefix(lines[2], "next-signing: no, ") || lines[3] != "client: checked" ||
+		lines[4] != "  main: KMIP 2.1" || lines[8] != "  backup: KMIP 2.1" {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfACentralServer(t *testing.T) {
+	lines := run(t, "central", centralFolder(t))
 	if len(lines) < 5 || !strings.HasPrefix(lines[0], "the central server listens on 127.0.0.1:") ||
 		!strings.HasPrefix(lines[1], "made ") || !strings.HasSuffix(lines[1], " as the recipe says") ||
 		lines[2] != "the server pushed 1 new version(s)" ||

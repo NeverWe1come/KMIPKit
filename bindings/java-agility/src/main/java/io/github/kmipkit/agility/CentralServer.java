@@ -254,6 +254,29 @@ public final class CentralServer extends Owned {
         }
     }
 
+    /**
+     * Asks the programs that listen, and whose Common Name matches
+     * {@code cn}, whether the KMSs they registered ({@link Store#checkWith})
+     * can make the keys of {@code policy}. No program applies it.
+     *
+     * @param policy the text of a policy, which need not be published nor signed
+     * @param cn the Common Names, where {@code *} stands for any text
+     * @param wait how long the answers are waited for, an hour at most; zero
+     *     does not wait
+     * @return one answer for each program, in the order of the names
+     * @throws AgilityException {@link AgilityException#INVALID_POLICY} if the
+     *     policy is not valid
+     */
+    public List<CheckAnswer> check(String policy, String cn, Duration wait) {
+        long millis = Native.millis(Objects.requireNonNull(wait, "wait"), "the wait");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.CENTRAL_CHECK.invokeExact(
+                pointer(), Native.c(arena, policy), Native.c(arena, cn), millis, out, error), this);
+            return CheckAnswer.all(Native.owned(out.get(ADDRESS, 0)));
+        }
+    }
+
     /** Stops it: the port is released, the connections that listen are closed. */
     @Override
     public void close() {

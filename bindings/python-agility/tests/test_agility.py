@@ -3,10 +3,12 @@ kmipkit-agility-ffi and the Java ones do."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import gc
 import subprocess
 import time
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -303,35 +305,42 @@ def test_the_store(tmp_path: Path, server: Server) -> None:
     assert profile.value.status == agility.CONFIGURATION
 
 
-def test_the_central_server(tmp_path: Path, server: Server) -> None:
-    write(tmp_path, version(1, "DES"))
-    (tmp_path / "clients.yaml").write_text(
+def connection(server: Server, port: int) -> Connection:
+    """A connection of a store to `port`, as the program "client"."""
+    return Connection(
+        "localhost",
+        port=port,
+        ca_file=server.file("ca.pem"),
+        certificate_file=server.file("client.pem"),
+        key_file=server.file("client.key"),
+    )
+
+
+@contextlib.contextmanager
+def central_and_store(folder: Path, server: Server) -> Iterator[tuple[CentralServer, Store]]:
+    """A central server of `folder`, with the policy payments given to the
+    program "client", and a store of that program."""
+    write(folder, version(1, "DES"))
+    (folder / "clients.yaml").write_text(
         "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n"
     )
-    assert agility.validate(tmp_path) == []
-    assert agility.validate(tmp_path / "nothing") != []
-
     with (
         CentralServer(
-            tmp_path,
+            folder,
             server.file("server.pem"),
             server.file("server.key"),
             server.file("ca.pem"),
             address="127.0.0.1:0",
         ) as central,
-        Store(
-            Source.central(
-                Connection(
-                    "localhost",
-                    port=central.port,
-                    ca_file=server.file("ca.pem"),
-                    certificate_file=server.file("client.pem"),
-                    key_file=server.file("client.key"),
-                )
-            )
-        ) as store,
-        store.guard() as guard,
+        Store(Source.central(connection(server, central.port))) as store,
     ):
+        yield central, store
+
+
+def test_the_central_server(tmp_path: Path, server: Server) -> None:
+    with central_and_store(tmp_path, server) as (central, store), store.guard() as guard:
+        assert agility.validate(tmp_path) == []
+        assert agility.validate(tmp_path / "nothing") != []
         assert central.address.startswith("127.0.0.1:"), central.address
         assert serial(guard) == 1
 

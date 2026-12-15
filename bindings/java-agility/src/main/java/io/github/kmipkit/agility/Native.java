@@ -440,6 +440,10 @@ final class Native {
     static final MethodHandle STORED_FINGERPRINT =
         function("kmip_agility_stored_fingerprint", of(ADDRESS, ADDRESS, JAVA_LONG));
     static final MethodHandle STORED_FREE = function("kmip_agility_stored_free", ofVoid(ADDRESS));
+    static final MethodHandle POLICY_CHECK =
+        function("kmip_agility_policy_check", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle STORE_CHECK_WITH =
+        function("kmip_agility_store_check_with", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle STORE_REFRESH =
         function("kmip_agility_store_refresh", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle CHANGES_COUNT = function("kmip_agility_changes_count", of(JAVA_LONG, ADDRESS));
@@ -480,5 +484,9 @@ final class Native {
         function("kmip_agility_central_refresh", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle CENTRAL_STATUS =
         function("kmip_agility_central_status", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle CENTRAL_CHECK = function(
+        "kmip_agility_central_check", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle CHECK_WITH_SERVER = function(
+        "kmip_agility_check_with_server", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
     static final MethodHandle CENTRAL_FREE = function("kmip_agility_central_free", ofVoid(ADDRESS));
 }

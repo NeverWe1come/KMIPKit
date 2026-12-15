@@ -25,6 +25,29 @@ func TestAVerdictThisPackageDoesNotKnowRefuses(t *testing.T) {
 	}
 }
 
+func TestAnAnswerThisPackageDoesNotKnowIsNotLost(t *testing.T) {
+	answers, err := readCheck[[]CheckAnswer](`[
+		{"cn": "a", "connection": null, "trouble": true, "outcome": {"state": "asleep", "since": 3}},
+		{"cn": "b", "connection": 7, "trouble": false, "outcome": {"state": "checked", "connections": [
+			{"name": "main", "vendor": null, "server": null, "product": null, "server_version": null,
+			 "kmip": "4.1", "measured": null, "recipes": [{"recipe": "dek", "can": "maybe", "why": "who knows"}]}]}}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answers[0]; got.Outcome.State != CheckOther || got.Connection != 0 || !got.HasTrouble {
+		t.Fatalf("an unknown state: %+v", got)
+	}
+	report := answers[1].Outcome.Connections[0].Report
+	if report.Version != 0x401 || report.Measured != nil ||
+		report.Recipes[0] != (RecipeCheck{Recipe: "dek", Can: CapabilityUnknown, Why: "who knows"}) {
+		t.Fatalf("an unknown answer: %+v", report)
+	}
+	var failed *Error
+	if _, err := readCheck[[]CheckAnswer]("nothing"); !errors.As(err, &failed) || failed.Kind != StatusInternal {
+		t.Fatalf("not JSON: %v", err)
+	}
+}
+
 func TestOnlyTheFieldsThatFitAreRead(t *testing.T) {
 	if !fits(16, 8, 8) || fits(15, 8, 8) {
 		t.Fatal("fits")

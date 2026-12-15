@@ -13,7 +13,9 @@ nothing behind. Not an example itself.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+from pathlib import Path
 
 from kmipkit import Attributes, Client, KmipError, Options, RequestHook, RevocationReason
 from kmipkit.constants import ObjectType, RevocationReasonCode, Tag
@@ -50,6 +52,17 @@ def options(request_hook: RequestHook | None = None) -> Options:
     if port is not None:
         settings.port = int(port)
     return settings
+
+
+def central_folder(folder: Path) -> Path:
+    """`folder`, made the folder of a central server: the sample policy,
+    and a clients.yaml that gives it to every program."""
+    samples = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples"
+    shutil.copy(samples / "payments.yaml", folder)
+    (folder / "clients.yaml").write_text(
+        'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n'
+    )
+    return folder
 
 
 def unique_name(what: str) -> str:

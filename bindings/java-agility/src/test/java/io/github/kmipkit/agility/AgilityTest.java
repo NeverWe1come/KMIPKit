@@ -280,18 +280,11 @@ class AgilityTest {
     @Test
     void theCentralServer(@TempDir Path folder) throws Exception {
         TestServer server = TestServer.get();
-        write(folder, version(1, "DES"));
-        Files.writeString(folder.resolve("clients.yaml"),
-            "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
-        assertEquals(List.of(), Admin.validate(folder, null, List.of(), null));
-        assertFalse(Admin.validate(folder.resolve("nothing"), null, List.of(), null).isEmpty());
-
-        try (CentralServer central = CentralServer.builder(folder, server.file("server.pem"),
-                 server.file("server.key"), server.file("ca.pem")).address("127.0.0.1:0").start();
-             Store store = Store.of(Source.central(new Connection("localhost").port(central.port())
-                 .caFile(server.file("ca.pem"))
-                 .identityFiles(server.file("client.pem"), server.file("client.key"))));
+        try (CentralServer central = server.central(folder);
+             Store store = Store.of(Source.central(server.connection(central.port())));
              Guard guard = store.guard(Mode.ENFORCE)) {
+            assertEquals(List.of(), Admin.validate(folder, null, List.of(), null));
+            assertFalse(Admin.validate(folder.resolve("nothing"), null, List.of(), null).isEmpty());
             assertTrue(central.address().startsWith("127.0.0.1:"), central.address());
             assertEquals(1, serial(guard));
 

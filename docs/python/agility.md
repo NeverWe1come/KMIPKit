@@ -43,7 +43,8 @@ looks.
 | `Finding` | What a rule did or found: the policy, the rule, its kind (a `FindingKind`: `REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`, `NOT_MARKED`: the program wrote the attribute the mark goes in, and the object was sent unmarked; a plain number for a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created` | The key `create_key` made; `key_request` gives the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
 | `Source`, `Connection`, `Store`, `Change` (its `ChangeKind`), `Stored`, `Unavailable` | Policies kept outside the program, kept up to date. |
-| `CentralServer`, `validate`, `deprecate`, `restore` | The central server, and its commands. |
+| `CentralServer`, `validate`, `deprecate`, `restore`, `check_with_server` | The central server, and its commands. |
+| `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `load_profile(path)`, `load_profile_text(text)` | Load a [server profile](../profiles/format.md) into the agility library, for `profile` of `Connection`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
 | `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
 
@@ -58,7 +59,7 @@ only by `close()`.
 
 What C cannot be given is refused before anything is called, with a
 `ValueError`: a text with a zero byte (C would cut it short there), a port
-out of 0-65535, a negative cap of `CentralServer`, a `Connection` without
+out of 0-65535, a negative cap of `CentralServer`, a negative wait, a `Connection` without
 `certificate_file` and `key_file`. A verdict, or a kind of key request, of
 a later library that this package does not know is a refusal
 (`AgilityError` of status `INTERNAL` for the key request), never a request
@@ -252,6 +253,63 @@ print(f"the server pushed {len(central.refresh())} new version(s)")
 store.refresh()
 ```
 
+## Whether a KMS can make the keys
+
+Before a policy is published, a check says whether a KMS can make the keys
+of its recipes: *yes*, *no* or *unknown*, and why
+([what each means](../agility.md#can-the-kms-do-it)). Only a *Query* is
+sent to the KMS, and the policy is not applied.
+
+| Item | What it is |
+|---|---|
+| `policy.check(connection)` | Checks the KMS of a `Connection`, on a connection of its own. Returns a `KmsReport`. `AgilityError` with one of the core's statuses if the KMS cannot be asked. |
+| `store.check_with(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
+| `central.check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait`, a `timedelta` (an hour at most; zero does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `INVALID_POLICY` if the text `policy` is not valid. |
+| `check_with_server(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `FAILED`, and why, if the policy is not valid or no server answers. |
+| `KmsReport` | What the server says it is (`vendor_identification`, `server_name`, `product_name`, `server_version`, None for what it does not say), the `version` of KMIP, `measured` (`MeasuredOn`: the `product` and the `version` whose verification it was compared with, or None) and `recipes`, in the policy's order. |
+| `RecipeCheck`, `Capability` | `recipe` (its name), `can` (`YES`, `NO` or `UNKNOWN`; an answer of a later library is `UNKNOWN`) and `why`. |
+| `CheckAnswer` | `cn`, `connection` (its number in the server's status, or None), `outcome` and `has_trouble`: it did not answer, or one of its KMSs could not be asked or answers *no* for a recipe. |
+| `CheckOutcome`, `CheckState`, `KmsCheck` | `state` (`CHECKED`, `NO_CONNECTIONS`, `INVALID`, `UNSUPPORTED`, `NOT_CONNECTED`, `NO_ANSWER`, `FAILED`; `OTHER`, one of a later library), `connections` (with `CHECKED`, a `KmsCheck` for each: its `name`, and its `report` or the `error` that says why there is none) and `why` (with `INVALID` and `FAILED`). |
+
+The example checks its own KMS, and then has a central server ask
+([`policy_check.py`](../../bindings/python-agility/examples/policy_check.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_check.py#alone -->
+```python
+with Policy.from_yaml(NEXT) as policy:
+    show("", policy.check(kms))
+```
+
+and the server:
+
+<!-- python-example: bindings/python-agility/examples/policy_check.py#ask -->
+```python
+# The program says which of its KMSs may be checked: here two names
+# for one KMS.
+for name in ("main", "backup"):
+    store.check_with(name, kms)
+with store.guard():
+    # The server asks every program, for 30 seconds at most. Just
+    # started, the program may not listen yet: asked again, for 10
+    # seconds.
+    for _ in range(100):
+        answers = central.check(NEXT, "*", timedelta(seconds=30))
+        if answers and answers[0].outcome.state is not CheckState.NOT_CONNECTED:
+            break
+        time.sleep(0.1)
+    else:
+        print("error: the program does not listen to the server", file=sys.stderr)
+        return 1
+for answer in answers:
+    print(f"{answer.cn}: {answer.outcome.state.value}")
+    for checked in answer.outcome.connections:
+        if checked.report is None:
+            print(f"  {checked.name}: not checked: {checked.error}")
+        else:
+            print(f"  {checked.name}: KMIP {checked.report.version}")
+            show("    ", checked.report)
+```
+
 ## Running the examples
 
 From the root of the repository, after building as above, against any KMS
@@ -262,6 +320,7 @@ named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
 python bindings/python-agility/examples/policy.py docs/agility/samples/payments.yaml
 ```
 
-`central.py` also needs `CENTRAL_CERT` and `CENTRAL_KEY`, the central
-server's certificate for `localhost` and its key, signed by the authority of
-`KMIP_CA`, and the server's folder as its argument.
+`central.py` and `policy_check.py` also need `CENTRAL_CERT` and
+`CENTRAL_KEY`, the central server's certificate for `localhost` and its key,
+signed by the authority of `KMIP_CA`. They make the server's folder
+themselves.

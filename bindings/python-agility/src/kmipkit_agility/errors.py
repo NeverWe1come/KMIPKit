@@ -28,7 +28,8 @@ IO = 121
 SIGNATURE = 122
 #: A store's source could not give its policies the first time.
 UNAVAILABLE = 123
-#: `deprecate` or `restore` could not write the new version.
+#: `deprecate` or `restore` could not write the new version; or
+#: `check_with_server` has no answers.
 FAILED = 124
 
 

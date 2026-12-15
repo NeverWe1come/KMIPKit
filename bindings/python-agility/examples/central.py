@@ -17,28 +17,20 @@ certificate (KMIP_CERT).
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-from _common import options, required, retire, symmetric_key, unique_name
+from _common import central_folder, options, required, retire, symmetric_key, unique_name
 from kmipkit import Client, Refused
 from kmipkit.constants import CryptographicAlgorithm
 
 from kmipkit_agility import CentralServer, Connection, Mode, Source, Store
 
-SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples" / "payments.yaml"
-
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="kmipkit-example-central") as made:
-        folder = Path(made)
-        shutil.copy(SAMPLE, folder)
-        (folder / "clients.yaml").write_text(
-            'format: 1\nclients:\n  - cn: "*"\n    policies: [payments]\n'
-        )
-        return run(folder)
+        return run(central_folder(Path(made)))
 
 
 def run(folder: Path) -> int:
