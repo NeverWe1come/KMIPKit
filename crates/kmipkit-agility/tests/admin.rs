@@ -254,7 +254,7 @@ fn the_status_says_where_each_program_stands() {
     let guard = store.guard(Mode::Enforce).unwrap();
     let applied = eventually("both applied", || {
         let status = server.status();
-        let client = status.clients.last()?.clone();
+        let client = status.clients.first()?.clone();
         (client.policies.len() == 2
             && client
                 .policies
@@ -270,7 +270,7 @@ fn the_status_says_where_each_program_stands() {
     server.refresh();
     eventually("payments deprecated there", || {
         let status = server.status();
-        let client = status.clients.last()?.clone();
+        let client = status.clients.first()?.clone();
         client
             .policies
             .contains(&("payments".to_string(), PolicyState::Deprecated))
@@ -328,11 +328,13 @@ fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
     let server = server(&certificates, &folder).start().unwrap();
     let store = store(&certificates, &server).signed_by(trusted).build();
     let guard = store.guard(Mode::Enforce).unwrap();
-    eventually("listening", || {
+    // Not only listening: the server asks for a policy back on a connection
+    // where it sent it.
+    eventually("both sent", || {
         server
             .clients()
             .iter()
-            .any(|client| client.listening)
+            .any(|client| client.deliveries.len() == 2)
             .then_some(())
     });
     everyone(&folder, "base");
@@ -341,7 +343,7 @@ fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
         let status = server.status();
         status
             .clients
-            .last()?
+            .first()?
             .policies
             .iter()
             .find(|(name, _)| name == "payments")
@@ -406,7 +408,7 @@ fn a_store_that_refused_the_last_version_still_says_it_keeps_the_policy() {
         let status = server.status();
         status
             .clients
-            .last()?
+            .first()?
             .policies
             .iter()
             .find_map(|(_, state)| matches!(state, PolicyState::Refused(_)).then_some(()))
@@ -424,7 +426,7 @@ fn a_store_that_refused_the_last_version_still_says_it_keeps_the_policy() {
         let status = server.status();
         status
             .clients
-            .last()?
+            .first()?
             .policies
             .iter()
             .find_map(|(name, state)| {
