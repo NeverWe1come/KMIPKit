@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -13,6 +14,11 @@
 #include "kmipkit/options.hpp"
 
 namespace kmipkit {
+
+namespace detail {
+struct ConnectionState;
+struct ListenerState;
+} // namespace detail
 
 /// Exception thrown from a `Handler` callback to refuse a server-to-client request
 /// with a specific KMIP `ResultReason` and optional message sent back to the server.
@@ -42,12 +48,14 @@ struct Handler {
     /// Called when the server sends a `Notify` event. Throw `Refusal` to reject.
     std::function<void(const NotifyRequest&)> on_notify{};
 
-    /// Called when the server queries this client's capabilities. Return a `QueryResponse`
-    /// or throw `Refusal`.
-    std::function<QueryResponse(const QueryRequest&, Version)> on_query{};
+    /// Called when the server queries this client's capabilities, with the version of KMIP of
+    /// the message and the library's answer, for the function to change what it wants of it.
+    /// Throw `Refusal` to reject. Without this function the library's answer is sent.
+    std::function<void(const QueryRequest&, Version, QueryResponse& answer)> on_query{};
 
-    /// Optional notification invoked for every incoming server message with its operation code.
-    std::function<void(spec::Operation)> on_message{};
+    /// Told the version of KMIP of each message of the server, before the functions above are
+    /// called for its requests.
+    std::function<void(Version)> on_message{};
 };
 
 /// An accepted TLS/HTTPS connection from a KMIP server sending requests to the client.
@@ -68,14 +76,15 @@ public:
     /// Serves incoming server-to-client requests until the peer disconnects or roles restore.
     ServeEnd serve(const Handler& handler);
 
-    /// Closes the connection early.
-    void close() noexcept;
+    /// Closes the connection, once the call another thread is making with it ends. Throws
+    /// `LibraryError` if this thread is serving with it (from a function of its handler).
+    void close();
 
 private:
     friend class Listener;
-    explicit Connection(void* raw_handle) noexcept;
+    explicit Connection(std::shared_ptr<detail::ConnectionState> state) noexcept;
 
-    void* handle_{nullptr};
+    std::shared_ptr<detail::ConnectionState> state_;
 };
 
 /// Listening TLS/HTTPS socket accepting server-initiated KMIP connections.
@@ -96,22 +105,28 @@ public:
     /// Accepts the next incoming connection (or throws `TimeoutError` / `ListenerClosedError`).
     [[nodiscard]] Connection accept() const;
 
-    /// Interrupts any blocked `accept()` and closes the listening socket.
-    void close() noexcept;
+    /// Interrupts any blocked `accept()`, waits for it to return (it throws
+    /// `ListenerClosedError`) and releases the port. Every `accept()` after it throws the
+    /// same. Closing twice does nothing. Throws `LibraryError` if this thread is accepting.
+    void close();
 
 private:
-    explicit Listener(void* raw_handle) noexcept;
+    explicit Listener(std::shared_ptr<detail::ListenerState> state) noexcept;
 
-    void* handle_{nullptr};
+    std::shared_ptr<detail::ListenerState> state_;
 };
 
-/// Processes a single raw server-to-client request message offline using `handler`
-/// and returns the encoded KMIP response bytes and how the exchange ended.
+/// The answer to one request message of a server.
 struct RespondResult {
+    /// The response message, in TTLV.
     std::vector<std::uint8_t> response{};
-    ServeEnd end{ServeEnd::Closed};
+    /// The role this side has after it: `Server`, which answers, until the server gives the
+    /// roles back with *Set Endpoint Role*.
+    spec::EndpointRole role{spec::EndpointRole::Server};
 };
 
+/// Answers one request message of a server (TTLV) with `handler`, for whoever carries the
+/// messages on its own.
 [[nodiscard]] RespondResult respond(
     const Handler& handler, std::span<const std::uint8_t> request_bytes);
 

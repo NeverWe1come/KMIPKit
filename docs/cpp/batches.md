@@ -39,21 +39,26 @@ Each `results.get(receipt)` returns the typed response or rethrows the specific
 `kmipkit::Error` for that batch item if it failed while earlier or later items
 succeeded under `BatchErrorContinuationOption::Continue`.
 
+`batch.settings(...)`, `batch.call_options(...)` and `batch.asynchronous(...)`
+add up: each keeps what the others said. Sending a batch empties it. One whose
+client or pool is closed throws, and keeps its requests.
+
 `Batch` can also be executed asynchronously via `async_pool.batch()` and
 `batch.send_async(stop_token)`, returning `std::future<BatchResults>`.
 
 ## Asynchronous operations
 
 When a server defers long-running operations (such as key generation or
-approval-gated requests), send the request with `CallOptions{.asynchronous = true}`:
+approval-gated requests), say with `CallOptions::asynchronous` that it may answer later
+(`Optional`), must (`Mandatory`) or must not (`Prohibited`):
 
 ```cpp
 kmipkit::CallOptions call{};
-call.asynchronous = true;
+call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
 
 try {
     auto res = client.send(req, call);
-    // Server answered synchronously despite asynchronous indicator
+    // The server did it at once
 } catch (const kmipkit::PendingError& pending) {
     kmipkit::PollRequest poll_req{};
     poll_req.asynchronous_correlation_value = pending.correlation_value();

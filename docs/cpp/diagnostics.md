@@ -34,13 +34,18 @@ kmipkit::ScopedLogger logger(
     });
 ```
 
+Without a function, `set_logger(LogLevel::Debug)` writes to the standard error.
+`set_logger(LogLevel::Off)` turns the logs off. The function may be called from
+several threads at once. Assigning a new `ScopedLogger` to another leaves the
+new one in force.
+
 Log messages never include key material, passwords, or plaintext data.
 
 ## Tracing exchanges
 
 Attach a `TraceCallback` on `ClientOptions::trace` (or `client.set_trace(...)`)
 to observe every request, response, retry, and reconnect event with elapsed
-duration and error hints.
+duration and error hints. A probe has no trace: `Probe::run` refuses one.
 
 ## Keeping unreadable responses
 

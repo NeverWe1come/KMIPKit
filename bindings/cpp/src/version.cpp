@@ -1,6 +1,7 @@
 #include "kmipkit/version.hpp"
 #include "kmipkit/errors.hpp"
 #include "kmipkit/secret.hpp"
+#include "detail/arena.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -30,6 +31,10 @@ bool Secret::constant_time_equals(std::span<const std::uint8_t> other) const noe
         diff |= static_cast<std::uint8_t>(data_[i] ^ other[i]);
     }
     return diff == 0;
+}
+
+std::string library_version() {
+    return detail::get_text(kmip_library_version());
 }
 
 std::uint32_t abi_version() noexcept {
@@ -82,14 +87,27 @@ std::string value_name(Tag tag, std::uint32_t value) {
     return name != nullptr ? std::string(name) : std::string{};
 }
 
+std::string mask_describe(Tag tag, std::uint32_t bits) {
+    char* names = kmip_mask_describe(spec::to_raw(tag), bits);
+    std::string out = detail::get_text(names);
+    kmip_string_free(names);
+    return out;
+}
+
+std::optional<Tag> link_tag(spec::LinkType type, Version version) {
+    const std::uint32_t tag =
+        kmip_link_tag(spec::to_raw(type), static_cast<std::uint32_t>(version));
+    return tag != 0u ? std::optional<Tag>(spec::tag_from_raw(tag)) : std::nullopt;
+}
+
 std::string version_name(Version version) {
     const char* name = kmip_version_name(static_cast<std::uint32_t>(version));
     return name != nullptr ? std::string(name) : std::string{};
 }
 
 std::string vendor_product(std::string_view vendor) {
-    std::string key(vendor);
-    const char* name = kmip_vendor_product(key.c_str());
+    detail::Arena arena;
+    const char* name = kmip_vendor_product(arena.c_str(vendor));
     return name != nullptr ? std::string(name) : std::string{};
 }
 
@@ -106,37 +124,18 @@ std::vector<std::string> vendor_products() {
 }
 
 std::uint32_t vendor_tag(std::string_view vendor, std::string_view name) {
-    std::string v(vendor);
-    std::string n(name);
-    return kmip_vendor_tag(v.c_str(), n.c_str());
+    detail::Arena arena;
+    return kmip_vendor_tag(arena.c_str(vendor), arena.c_str(name));
 }
 
 std::uint32_t vendor_value(std::string_view vendor, Tag tag, std::string_view name) {
-    std::string v(vendor);
-    std::string n(name);
-    return kmip_vendor_value(v.c_str(), spec::to_raw(tag), n.c_str());
+    detail::Arena arena;
+    return kmip_vendor_value(arena.c_str(vendor), spec::to_raw(tag), arena.c_str(name));
 }
 
 std::string_view to_string(ErrorKind kind) noexcept {
-    switch (kind) {
-    case ErrorKind::Ok: return "ok";
-    case ErrorKind::Configuration: return "configuration";
-    case ErrorKind::Connection: return "connection";
-    case ErrorKind::Timeout: return "timeout";
-    case ErrorKind::Tls: return "tls";
-    case ErrorKind::InvalidRequest: return "invalid_request";
-    case ErrorKind::InvalidResponse: return "invalid_response";
-    case ErrorKind::Server: return "server";
-    case ErrorKind::Pending: return "pending";
-    case ErrorKind::NotPerformed: return "not_performed";
-    case ErrorKind::PoolTimeout: return "pool_timeout";
-    case ErrorKind::NoCommonVersion: return "no_common_version";
-    case ErrorKind::Http: return "http";
-    case ErrorKind::ListenerClosed: return "listener_closed";
-    case ErrorKind::InvalidArgument: return "invalid_argument";
-    case ErrorKind::Internal: return "internal";
-    }
-    return "unknown";
+    const char* name = kmip_status_name(static_cast<kmip_status>(kind));
+    return name != nullptr ? name : "UNKNOWN";
 }
 
 std::string_view to_string(ErrorOrigin origin) noexcept {

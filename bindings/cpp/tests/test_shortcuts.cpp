@@ -87,7 +87,34 @@ int main() {
                        spec::CryptographicUsageMask::Decrypt)
                 .send();
             KMIP_CHECK(!reg.unique_identifier.empty());
+            KMIP_CHECK(
+                client.key_bytes(client.get(reg.unique_identifier.text).send().object) ==
+                Secret(raw_key));
             client.retire(reg.unique_identifier.text);
+
+            (void)error_of([&] {
+                (void)client.register_object(Structures::name("not a managed object"));
+            });
+        }},
+        {"calls_carry_what_they_are_given", [&] {
+            auto client = Client::over(std::make_unique<LoopBack>());
+            const auto attributes =
+                Attributes{}.add_raw(Item::text(Tag::ObjectGroup, "a")).object_group("b");
+            const auto create = client.create(spec::ObjectType::SymmetricKey).attributes(attributes);
+            KMIP_CHECK(create.request().attributes.is_raw(0));
+            KMIP_CHECK(!create.request().attributes.is_raw(1));
+
+            KMIP_CHECK(client.re_key("k").name("n").request().attributes->name() == "n");
+            KMIP_CHECK(client.certify("k").name("n").request().attributes->name() == "n");
+            const auto pair = client.create_key_pair(spec::CryptographicAlgorithm::RSA, 2048)
+                                  .attribute(Item::text(Tag::ObjectGroup, "g"));
+            KMIP_CHECK(pair.request().common_attributes->get(Tag::ObjectGroup) != nullptr);
+            const auto revoke =
+                client
+                    .revoke("k", Structures::revocation_reason(
+                                     spec::RevocationReasonCode::KeyCompromise))
+                    .compromised_at(std::chrono::system_clock::time_point(std::chrono::seconds(7)));
+            KMIP_CHECK(revoke.request().compromise_occurrence_date == 7);
         }},
     });
 }

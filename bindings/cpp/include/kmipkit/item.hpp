@@ -20,7 +20,8 @@ namespace kmipkit {
 /// A KMIP TTLV item (structure, scalar, text string, byte string, date/time, etc.).
 ///
 /// `Item` is a pure C++ value type: native C handles never escape past a single call.
-/// Call `wipe()` to overwrite byte strings and nested child items with zeros.
+/// Its text and bytes are overwritten with zeros when it is destroyed or assigned to;
+/// `wipe()` does it before.
 class Item {
 public:
     using Value = std::variant<
@@ -71,6 +72,13 @@ public:
     [[nodiscard]] static Item date_time(Tag tag, std::chrono::system_clock::time_point tp);
     [[nodiscard]] static Item date_time_extended(Tag tag, std::int64_t unix_microseconds);
     [[nodiscard]] static Item interval(Tag tag, std::uint32_t seconds);
+    /// The identifier of an object, in the type KMIP 3.0 gives it. For any version, see
+    /// `Structures::unique_identifier`.
+    [[nodiscard]] static Item identifier(Tag tag, std::string value);
+    /// A Reference (KMIP 3.0).
+    [[nodiscard]] static Item reference(Tag tag, std::string value);
+    /// A Name Reference (KMIP 3.0): the *Name* of an object.
+    [[nodiscard]] static Item name_reference(Tag tag, std::string name);
 
     /// Appends a child item to a structure item and returns `*this`.
     Item& add(Item child);
@@ -81,8 +89,10 @@ public:
     [[nodiscard]] Tag tag() const noexcept { return tag_; }
     [[nodiscard]] ItemType type() const noexcept { return type_; }
 
+    /// The items of a structure; of any other item, none.
     [[nodiscard]] const std::vector<Item>& children() const noexcept;
-    [[nodiscard]] std::vector<Item>& children() noexcept;
+    /// The items of a structure, to change them. Throws `LibraryError` if this is not one.
+    [[nodiscard]] std::vector<Item>& children();
     [[nodiscard]] std::size_t count() const noexcept;
     [[nodiscard]] const Item& at(std::size_t index) const;
 
@@ -98,11 +108,13 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> as_enumeration() const noexcept;
     [[nodiscard]] std::optional<std::uint32_t> as_mask() const noexcept;
     [[nodiscard]] std::optional<bool> as_boolean() const noexcept;
+    /// The text of a Text String, Identifier, Reference or Name Reference.
     [[nodiscard]] std::optional<std::string_view> as_text() const noexcept;
     [[nodiscard]] std::optional<std::span<const std::uint8_t>> as_bytes() const noexcept;
     [[nodiscard]] std::optional<std::int64_t> as_date_time() const noexcept;
     [[nodiscard]] std::optional<std::uint32_t> as_interval() const noexcept;
-    [[nodiscard]] std::optional<ProtocolVersion> as_protocol_version() const noexcept;
+    /// The version a *Protocol Version* item says; of any other item, none.
+    [[nodiscard]] std::optional<ProtocolVersion> as_protocol_version() const;
 
     /// Human-readable description of the item tree (safe for logs; masks key material).
     [[nodiscard]] std::string describe() const;
@@ -124,7 +136,13 @@ public:
     /// Overwrites sensitive byte/text contents recursively with zeros.
     void wipe() noexcept;
 
+    /// The same tag, type and value.
+    bool operator==(const Item& other) const;
+
 private:
+    static Item make(Tag tag, ItemType type, Value value);
+    void wipe_own() noexcept;
+
     bool empty_{true};
     Tag tag_{static_cast<Tag>(0u)};
     ItemType type_{ItemType::Structure};

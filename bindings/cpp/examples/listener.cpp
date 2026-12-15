@@ -23,11 +23,9 @@ int main() {
     handler.on_put = [](const PutRequest& req) {
         std::cout << "Received Put for " << req.unique_identifier.text << '\n';
     };
-    handler.on_query = [](const QueryRequest&, Version) {
-        QueryResponse res{};
-        res.operations = {spec::Operation::Notify, spec::Operation::Put, spec::Operation::Query};
-        res.vendor_identification = "KMIPKit C++ Example Client";
-        return res;
+    handler.on_query = [](const QueryRequest&, Version, QueryResponse& answer) {
+        // The library has answered with what it supports: this only adds who it is.
+        answer.vendor_identification = "KMIPKit C++ Example Client";
     };
 
     auto conn = listener.accept();

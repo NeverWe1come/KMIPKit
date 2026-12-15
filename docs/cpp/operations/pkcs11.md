@@ -36,7 +36,7 @@ Pass an explicit interface name and input parameter buffer to a PKCS#11 call and
 
 ```cpp
 kmipkit::PKCS11Request req{};
-req.interface = "PKCS 11";
+req.interface_ = "PKCS 11";
 req.function = static_cast<std::uint32_t>(kmipkit::spec::PKCS11Function::CGetInfo);
 req.input_parameters = kmipkit::Secret(data);
 
@@ -50,7 +50,7 @@ res.wipe();
 
 | Field | Type | What it is |
 |---|---|---|
-| `interface` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `interface_` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
 | `function` | `std::uint32_t` | **Required.** *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
 | `correlation_value` | `std::optional<std::vector<std::uint8_t>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
 | `input_parameters` | `std::optional<Secret>` | *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says. |
@@ -59,7 +59,7 @@ res.wipe();
 
 | Field | Type | What it is |
 |---|---|---|
-| `interface` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `interface_` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
 | `function` | `std::uint32_t` | *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
 | `correlation_value` | `std::optional<std::vector<std::uint8_t>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
 | `output_parameters` | `std::optional<Secret>` | *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says. |

@@ -1,10 +1,11 @@
 #include "kmipkit/item.hpp"
 #include "kmipkit/errors.hpp"
+#include "kmipkit/version.hpp"
 #include "detail/arena.hpp"
 #include "detail/convert.hpp"
 
 #include <chrono>
-#include <stdexcept>
+#include <cstdio>
 #include <utility>
 
 #include "kmipkit.h"
@@ -18,87 +19,76 @@ const std::vector<Item> kEmptyChildren{};
 } // namespace
 
 Item::Item(const Item&) = default;
-Item::Item(Item&&) noexcept = default;
-Item& Item::operator=(Item&&) noexcept = default;
-Item::~Item() noexcept = default;
 
-Item& Item::operator=(const Item& other) {
-    if (this != &other) {
-        Item copy(other);
-        *this = std::move(copy);
-    }
+Item::Item(Item&& other) noexcept
+    : empty_(other.empty_), tag_(other.tag_), type_(other.type_), value_(std::move(other.value_)) {
+    other.wipe_own();
+}
+
+Item& Item::operator=(Item&& other) noexcept {
+    // What this item had is wiped with `taken`, which also makes it safe to take a child.
+    Item taken(std::move(other));
+    std::swap(empty_, taken.empty_);
+    std::swap(tag_, taken.tag_);
+    std::swap(type_, taken.type_);
+    std::swap(value_, taken.value_);
     return *this;
 }
 
-Item Item::structure(Tag tag, std::vector<Item> children) {
+Item& Item::operator=(const Item& other) {
+    return *this = Item(other);
+}
+
+Item::~Item() noexcept {
+    wipe_own();
+}
+
+bool Item::operator==(const Item& other) const = default;
+
+Item Item::make(Tag tag, ItemType type, Value value) {
     Item it;
     it.empty_ = false;
     it.tag_ = tag;
-    it.type_ = ItemType::Structure;
-    it.value_ = std::move(children);
+    it.type_ = type;
+    it.value_ = std::move(value);
+    if (auto* text = std::get_if<std::string>(&value)) {
+        secure_erase(*text); // A short string is copied, not moved.
+    }
     return it;
+}
+
+Item Item::structure(Tag tag, std::vector<Item> children) {
+    return make(tag, ItemType::Structure, std::move(children));
 }
 
 Item Item::integer(Tag tag, std::int32_t value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::Integer;
-    it.value_ = value;
-    return it;
+    return make(tag, ItemType::Integer, value);
 }
 
 Item Item::long_integer(Tag tag, std::int64_t value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::LongInteger;
-    it.value_ = value;
-    return it;
+    return make(tag, ItemType::LongInteger, value);
 }
 
 Item Item::big_integer(Tag tag, std::span<const std::uint8_t> bytes) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::BigInteger;
-    it.value_ = std::vector<std::uint8_t>(bytes.begin(), bytes.end());
-    return it;
+    return make(
+        tag, ItemType::BigInteger, std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
 }
 
 Item Item::enumeration(Tag tag, std::uint32_t value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::Enumeration;
-    it.value_ = value;
-    return it;
+    return make(tag, ItemType::Enumeration, value);
 }
 
 Item Item::mask(Tag tag, std::uint32_t value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::Integer;
-    it.value_ = static_cast<std::int32_t>(value);
-    return it;
+    return make(tag, ItemType::Integer, static_cast<std::int32_t>(value));
 }
 
 Item Item::boolean(Tag tag, bool value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::Boolean;
-    it.value_ = value;
-    return it;
+    return make(tag, ItemType::Boolean, value);
 }
 
 Item Item::text(Tag tag, std::string value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::TextString;
-    it.value_ = std::move(value);
+    Item it = make(tag, ItemType::TextString, std::move(value));
+    secure_erase(value);
     return it;
 }
 
@@ -107,12 +97,7 @@ Item Item::bytes(Tag tag, std::span<const std::uint8_t> value) {
 }
 
 Item Item::bytes(Tag tag, std::vector<std::uint8_t> value) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::ByteString;
-    it.value_ = std::move(value);
-    return it;
+    return make(tag, ItemType::ByteString, std::move(value));
 }
 
 Item Item::bytes(Tag tag, const Secret& value) {
@@ -120,36 +105,32 @@ Item Item::bytes(Tag tag, const Secret& value) {
 }
 
 Item Item::date_time(Tag tag, std::int64_t unix_seconds) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::DateTime;
-    it.value_ = unix_seconds;
-    return it;
+    return make(tag, ItemType::DateTime, unix_seconds);
 }
 
 Item Item::date_time(Tag tag, std::chrono::system_clock::time_point tp) {
-    const auto secs =
-        std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
-    return date_time(tag, static_cast<std::int64_t>(secs));
+    return date_time(
+        tag, std::chrono::floor<std::chrono::seconds>(tp).time_since_epoch().count());
 }
 
 Item Item::date_time_extended(Tag tag, std::int64_t unix_microseconds) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::DateTimeExtended;
-    it.value_ = unix_microseconds;
-    return it;
+    return make(tag, ItemType::DateTimeExtended, unix_microseconds);
 }
 
 Item Item::interval(Tag tag, std::uint32_t seconds) {
-    Item it;
-    it.empty_ = false;
-    it.tag_ = tag;
-    it.type_ = ItemType::Interval;
-    it.value_ = seconds;
-    return it;
+    return make(tag, ItemType::Interval, seconds);
+}
+
+Item Item::identifier(Tag tag, std::string value) {
+    return make(tag, ItemType::Identifier, std::move(value));
+}
+
+Item Item::reference(Tag tag, std::string value) {
+    return make(tag, ItemType::Reference, std::move(value));
+}
+
+Item Item::name_reference(Tag tag, std::string name) {
+    return make(tag, ItemType::NameReference, std::move(name));
 }
 
 Item& Item::add(Item child) {
@@ -168,8 +149,12 @@ const std::vector<Item>& Item::children() const noexcept {
     return kEmptyChildren;
 }
 
-std::vector<Item>& Item::children() noexcept {
-    return std::get<std::vector<Item>>(value_);
+std::vector<Item>& Item::children() {
+    auto* list = std::get_if<std::vector<Item>>(&value_);
+    if (list == nullptr) {
+        throw LibraryError(ErrorKind::InvalidArgument, "the Item is not a structure");
+    }
+    return *list;
 }
 
 std::size_t Item::count() const noexcept {
@@ -257,10 +242,8 @@ std::optional<bool> Item::as_boolean() const noexcept {
 }
 
 std::optional<std::string_view> Item::as_text() const noexcept {
-    if (type_ == ItemType::TextString) {
-        if (const auto* v = std::get_if<std::string>(&value_)) {
-            return std::string_view(*v);
-        }
+    if (const auto* v = std::get_if<std::string>(&value_)) {
+        return std::string_view(*v);
     }
     return std::nullopt;
 }
@@ -292,33 +275,25 @@ std::optional<std::uint32_t> Item::as_interval() const noexcept {
     return std::nullopt;
 }
 
-std::optional<ProtocolVersion> Item::as_protocol_version() const noexcept {
-    if (type_ != ItemType::Structure) {
+std::optional<ProtocolVersion> Item::as_protocol_version() const {
+    if (empty_) {
         return std::nullopt;
     }
-    const Item* maj = child(Tag::ProtocolVersionMajor);
-    const Item* min = child(Tag::ProtocolVersionMinor);
-    if (maj == nullptr || min == nullptr) {
+    const detail::ItemPtr native = detail::to_c_item(*this);
+    std::uint32_t version = 0;
+    if (!kmip_item_get_protocol_version(native.get(), &version)) {
         return std::nullopt;
     }
-    auto maj_v = maj->as_integer();
-    auto min_v = min->as_integer();
-    if (!maj_v || !min_v) {
-        return std::nullopt;
-    }
-    return ProtocolVersion{*maj_v, *min_v};
+    return ProtocolVersion{
+        static_cast<std::int32_t>(version >> 8u), static_cast<std::int32_t>(version & 0xFFu)};
 }
 
 std::string Item::describe() const {
     if (empty_) {
         return {};
     }
-    kmip_item* native = detail::to_c_item(*this);
-    if (native == nullptr) {
-        return {};
-    }
-    char* desc = kmip_item_describe(native);
-    kmip_item_free(native);
+    const detail::ItemPtr native = detail::to_c_item(*this);
+    char* desc = kmip_item_describe(native.get());
     if (desc == nullptr) {
         return {};
     }
@@ -386,36 +361,26 @@ Item Item::decode(Encoding encoding, std::string_view text, const Naming* naming
 }
 
 void Item::wipe() noexcept {
-    if (auto* b = std::get_if<std::vector<std::uint8_t>>(&value_)) {
-        if (!b->empty()) {
-            secure_zero(b->data(), b->size());
-            b->clear();
-        }
-    } else if (auto* s = std::get_if<std::string>(&value_)) {
-        if (!s->empty()) {
-            secure_zero(s->data(), s->size());
-            s->clear();
-        }
-    } else if (auto* list = std::get_if<std::vector<Item>>(&value_)) {
+    wipe_own();
+    if (auto* list = std::get_if<std::vector<Item>>(&value_)) {
         for (auto& child : *list) {
             child.wipe();
         }
     }
 }
 
+void Item::wipe_own() noexcept {
+    if (auto* bytes = std::get_if<std::vector<std::uint8_t>>(&value_)) {
+        secure_erase(*bytes);
+    } else if (auto* text = std::get_if<std::string>(&value_)) {
+        secure_erase(*text);
+    }
+}
+
 void ResponseInfo::wipe() noexcept {
-    if (!raw_ttlv.empty()) {
-        secure_zero(raw_ttlv.data(), raw_ttlv.size());
-        raw_ttlv.clear();
-    }
-    if (!raw_json.empty()) {
-        secure_zero(raw_json.data(), raw_json.size());
-        raw_json.clear();
-    }
-    if (!raw_xml.empty()) {
-        secure_zero(raw_xml.data(), raw_xml.size());
-        raw_xml.clear();
-    }
+    raw_ttlv.wipe();
+    raw_json.wipe();
+    raw_xml.wipe();
     for (auto& ext : extensions) {
         ext.wipe();
     }
@@ -425,6 +390,28 @@ void ResponseInfo::wipe() noexcept {
 }
 
 namespace detail {
+
+namespace {
+
+std::string item_text(const kmip_item* item) {
+    const kmip_bytes b = kmip_item_get_text(item);
+    return b.data != nullptr ? std::string(reinterpret_cast<const char*>(b.data), b.len)
+                             : std::string{};
+}
+
+/// How an error names an item.
+std::string label(const Item& item) {
+    const std::string name = tag_name(item.tag());
+    if (!name.empty()) {
+        return name;
+    }
+    char hexadecimal[16];
+    std::snprintf(hexadecimal, sizeof(hexadecimal), "0x%06X",
+                  static_cast<unsigned>(spec::to_raw(item.tag())));
+    return hexadecimal;
+}
+
+} // namespace
 
 Item get_item(const kmip_item* item) {
     if (item == nullptr) {
@@ -466,14 +453,10 @@ Item get_item(const kmip_item* item) {
         kmip_item_get_boolean(item, &v);
         return Item::boolean(tag, v);
     }
-    case ItemType::TextString: {
-        const kmip_bytes b = kmip_item_get_text(item);
-        return Item::text(
-            tag,
-            b.data != nullptr
-                ? std::string(reinterpret_cast<const char*>(b.data), b.len)
-                : std::string{});
-    }
+    case ItemType::TextString: return Item::text(tag, item_text(item));
+    case ItemType::Identifier: return Item::identifier(tag, item_text(item));
+    case ItemType::Reference: return Item::reference(tag, item_text(item));
+    case ItemType::NameReference: return Item::name_reference(tag, item_text(item));
     case ItemType::ByteString: {
         const kmip_bytes b = kmip_item_get_bytes(item);
         return Item::bytes(tag, get_bytes(b));
@@ -516,50 +499,70 @@ std::vector<Item> get_items(kmip_item_list list) {
     return out;
 }
 
-kmip_item* to_c_item(const Item& item) {
+ItemPtr to_c_item(const Item& item) {
     if (item.empty()) {
-        return nullptr;
+        throw_argument("an Item with nothing in it cannot be used");
     }
     const std::uint32_t tag = spec::to_raw(item.tag());
+    const auto bytes = item.as_bytes().value_or(std::span<const std::uint8_t>{});
+    Arena arena;
+    const char* text = nullptr;
+    if (const auto given = item.as_text()) {
+        text = arena.c_str(*given);
+    }
+    kmip_item* made = nullptr;
     switch (item.type()) {
-    case ItemType::Structure: {
-        kmip_item* s = kmip_item_structure(tag);
-        for (const auto& child : item.children()) {
-            kmip_item* c = to_c_item(child);
-            if (c != nullptr) {
-                kmip_item_add(s, c);
-            }
-        }
-        return s;
-    }
+    case ItemType::Structure: made = kmip_item_structure(tag); break;
     case ItemType::Integer:
-        return kmip_item_integer(tag, item.as_integer().value_or(0));
+        made = kmip_item_integer(tag, item.as_integer().value_or(0));
+        break;
     case ItemType::LongInteger:
-        return kmip_item_long_integer(tag, item.as_long_integer().value_or(0));
-    case ItemType::BigInteger: {
-        auto b = item.as_bytes().value_or(std::span<const std::uint8_t>{});
-        return kmip_item_big_integer(tag, b.data(), b.size());
-    }
+        made = kmip_item_long_integer(tag, item.as_long_integer().value_or(0));
+        break;
+    case ItemType::BigInteger:
+        made = kmip_item_big_integer(tag, bytes.data(), bytes.size());
+        break;
     case ItemType::Enumeration:
-        return kmip_item_enumeration(tag, item.as_enumeration().value_or(0u));
+        made = kmip_item_enumeration(tag, item.as_enumeration().value_or(0u));
+        break;
     case ItemType::Boolean:
-        return kmip_item_boolean(tag, item.as_boolean().value_or(false));
-    case ItemType::TextString: {
-        std::string txt(item.as_text().value_or(std::string_view{}));
-        return kmip_item_text(tag, txt.c_str());
-    }
-    case ItemType::ByteString: {
-        auto b = item.as_bytes().value_or(std::span<const std::uint8_t>{});
-        return kmip_item_bytes(tag, b.data(), b.size());
-    }
+        made = kmip_item_boolean(tag, item.as_boolean().value_or(false));
+        break;
+    case ItemType::TextString: made = kmip_item_text(tag, text); break;
+    case ItemType::ByteString: made = kmip_item_bytes(tag, bytes.data(), bytes.size()); break;
     case ItemType::DateTime:
-        return kmip_item_date_time(tag, item.as_date_time().value_or(0));
+        made = kmip_item_date_time(tag, item.as_date_time().value_or(0));
+        break;
     case ItemType::DateTimeExtended:
-        return kmip_item_date_time_extended(tag, item.as_date_time().value_or(0));
+        made = kmip_item_date_time_extended(tag, item.as_date_time().value_or(0));
+        break;
     case ItemType::Interval:
-        return kmip_item_interval(tag, item.as_interval().value_or(0u));
+        made = kmip_item_interval(tag, item.as_interval().value_or(0u));
+        break;
+    case ItemType::Identifier: made = kmip_item_identifier(tag, text); break;
+    case ItemType::Reference: made = kmip_item_reference(tag, text); break;
+    case ItemType::NameReference: made = kmip_item_name_reference(tag, text); break;
     }
-    return nullptr;
+    if (made == nullptr) {
+        throw_argument("the item " + label(item) +
+                       " cannot be made: its tag is not one, or its text is not UTF-8");
+    }
+    ItemPtr out(made);
+    for (const auto& child : item.children()) {
+        // kmip_item_add takes the child whatever happens.
+        if (!kmip_item_add(made, to_c_item(child).release())) {
+            throw_argument("the item " + label(child) + " cannot be put in " + label(item));
+        }
+    }
+    return out;
+}
+
+Item owned_item(kmip_item* made, const char* what) {
+    const ItemPtr item(made);
+    if (!item) {
+        throw_argument(std::string(what) + " is not a valid item");
+    }
+    return get_item(item.get());
 }
 
 ResponseInfo get_response_info(
@@ -569,25 +572,21 @@ ResponseInfo get_response_info(
     kmip_item_list extensions,
     kmip_item_list unread_attributes) {
     ResponseInfo info{};
-    info.raw_ttlv = get_bytes(raw_ttlv);
-    info.raw_json = get_bytes(raw_json);
-    info.raw_xml = get_bytes(raw_xml);
+    info.raw_ttlv = get_secret(raw_ttlv);
+    info.raw_json = get_secret(raw_json);
+    info.raw_xml = get_secret(raw_xml);
     info.extensions = get_items(extensions);
     info.unread_attributes = get_items(unread_attributes);
     return info;
 }
 
 const kmip_item* Arena::item(const Item& value) {
-    kmip_item* c = to_c_item(value);
-    adopt(c);
-    return c;
+    // A field that was not given: the library says which one is missing.
+    return value.empty() ? nullptr : adopt(to_c_item(value));
 }
 
 const kmip_item* Arena::optional_item(const std::optional<Item>& value) {
-    if (!value.has_value()) {
-        return nullptr;
-    }
-    return item(*value);
+    return value.has_value() ? adopt(to_c_item(*value)) : nullptr;
 }
 
 kmip_item_list Arena::items(const std::vector<Item>& values) {
@@ -597,7 +596,7 @@ kmip_item_list Arena::items(const std::vector<Item>& values) {
     }
     auto** arr = alloc_array<const kmip_item*>(values.size());
     for (std::size_t i = 0; i < values.size(); ++i) {
-        arr[i] = item(values[i]);
+        arr[i] = adopt(to_c_item(values[i]));
     }
     out.items = arr;
     out.count = values.size();

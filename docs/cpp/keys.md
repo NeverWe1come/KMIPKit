@@ -56,8 +56,7 @@ auto found = client.locate()
 Build managed objects using `Structures::key_block` +
 `Structures::symmetric_key` (or `public_key`, `private_key`, `secret_data`,
 `opaque_object`), upload them with `register_object`, and extract raw key
-material from a *Get* response with `Item::find_key_bytes` or inspecting the
-`KeyBlock` structure:
+material from a *Get* response with `client.key_bytes(object)`:
 
 ```cpp
 kmipkit::Secret raw_key(std::vector<std::uint8_t>(32, 0x42));
@@ -75,11 +74,13 @@ auto registered = client.register_object(std::move(obj))
     .send();
 
 auto got = client.get(registered.unique_identifier).send();
+kmipkit::Secret key_bytes = client.key_bytes(got.object);
 ```
 
 To export a key wrapped under a Key Encryption Key (KEK), set
 `key_wrapping_specification` on `GetRequest` or `ExportRequest` using
-`Structures::key_wrapping_specification(...)` (see
+`Structures::key_wrapping_specification(...)`, whose last argument is the KMIP
+version to write it for (`client.version()`; see
 [`wrap_export.cpp`](../../bindings/cpp/examples/wrap_export.cpp)).
 
 ## Certificates

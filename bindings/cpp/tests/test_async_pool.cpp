@@ -1,7 +1,10 @@
 #include "test_harness.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <future>
 #include <stop_token>
+#include <thread>
 #include <vector>
 
 using namespace kmipkit;
@@ -91,6 +94,69 @@ int main() {
                 threw_closed = (err.kind() == ErrorKind::InvalidArgument);
             }
             KMIP_CHECK(threw_closed);
+        }},
+        {"a_batch_follows_its_moved_pool_and_keeps_what_was_not_sent", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            auto batch = pool.batch();
+            auto receipt = batch.add(query_operations());
+            auto moved = std::move(pool);
+
+            std::stop_source stopped;
+            stopped.request_stop();
+            (void)error_of<TimeoutError>(
+                [&] { (void)batch.send_async(stopped.get_token()).get(); }, ErrorKind::Timeout);
+            KMIP_CHECK(!batch.send_async().get().get(receipt).operations.empty());
+            (void)error_of([&] { (void)batch.send_async(); });
+
+            auto late = moved.batch();
+            (void)late.add(query_operations());
+            moved.close();
+            (void)error_of([&] { (void)late.send_async().get(); });
+            (void)error_of([&] { (void)late.send_async().get(); });
+        }},
+        {"what_cannot_be_sent_is_an_error_of_the_future", [&] {
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            CallOptions call{};
+            call.extensions = {Item{}};
+            auto answer = pool.send(query_operations(), call);
+            (void)error_of<InvalidArgumentError>(
+                [&] { (void)answer.get(); }, ErrorKind::InvalidArgument);
+        }},
+        {"closing_waits_for_answers_and_not_for_itself", [&] {
+            AsyncPool* self = nullptr;
+            std::atomic<int> refused{0};
+            auto options = server.tls_options();
+            options.trace = [&](const TraceEvent&) {
+                if (self != nullptr) {
+                    (void)error_of([&] { self->close(); });
+                    refused.fetch_add(1);
+                }
+            };
+            auto pool = AsyncPool::open(options, 2);
+            self = &pool;
+            KMIP_CHECK(!pool.query(query_operations()).get().operations.empty());
+            KMIP_CHECK(refused.load() >= 1);
+
+            // Every request is answered or refused, whatever closes meanwhile.
+            std::vector<std::thread> senders;
+            for (int i = 0; i < 4; ++i) {
+                senders.emplace_back([&] {
+                    for (int n = 0; n < 25; ++n) {
+                        try {
+                            (void)pool.query(query_operations()).get();
+                        } catch (const LibraryError&) {
+                        }
+                        (void)pool.in_flight();
+                    }
+                });
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            pool.close();
+            pool.close();
+            for (auto& sender : senders) {
+                sender.join();
+            }
+            KMIP_CHECK_EQ(pool.size(), std::size_t{0});
         }},
     });
 }

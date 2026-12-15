@@ -43,10 +43,9 @@ Item CryptographicParameters::to_item() const {
     c.external_mu = arena.optional_bool(external_mu);
     c.random = arena.bytes(random);
 
-    kmip_item* raw = kmip_item_cryptographic_parameters(&c);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_cryptographic_parameters(&c),
+        "the Cryptographic Parameters");
 }
 
 namespace Structures {
@@ -56,10 +55,9 @@ Item cryptographic_parameters(const CryptographicParameters& params) {
 }
 
 Item cryptographic_domain_parameters(spec::RecommendedCurve curve, std::int32_t q_length) {
-    kmip_item* raw = kmip_item_cryptographic_domain_parameters(spec::to_raw(curve), q_length);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_cryptographic_domain_parameters(spec::to_raw(curve), q_length),
+        "the Cryptographic Domain Parameters");
 }
 
 Item key_block(
@@ -67,54 +65,44 @@ Item key_block(
     std::span<const std::uint8_t> material,
     std::optional<spec::CryptographicAlgorithm> algorithm,
     std::optional<std::int32_t> length) {
-    kmip_item* raw = kmip_item_key_block(
-        spec::to_raw(format),
-        material.data(),
-        material.size(),
-        algorithm ? spec::to_raw(*algorithm) : 0u,
-        length.value_or(0));
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_key_block(
+            spec::to_raw(format),
+            material.data(),
+            material.size(),
+            algorithm ? spec::to_raw(*algorithm) : 0u,
+            length.value_or(0)),
+        "the Key Block");
 }
 
 Item symmetric_key(Item key_block_item) {
-    kmip_item* kb = detail::to_c_item(key_block_item);
-    kmip_item* raw = kmip_item_symmetric_key(kb);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_symmetric_key(detail::to_c_item(key_block_item).release()),
+        "the Symmetric Key");
 }
 
 Item public_key(Item key_block_item) {
-    kmip_item* kb = detail::to_c_item(key_block_item);
-    kmip_item* raw = kmip_item_public_key(kb);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_public_key(detail::to_c_item(key_block_item).release()),
+        "the Public Key");
 }
 
 Item private_key(Item key_block_item) {
-    kmip_item* kb = detail::to_c_item(key_block_item);
-    kmip_item* raw = kmip_item_private_key(kb);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_private_key(detail::to_c_item(key_block_item).release()),
+        "the Private Key");
 }
 
 Item certificate(spec::CertificateType type, std::span<const std::uint8_t> value) {
-    kmip_item* raw = kmip_item_certificate(spec::to_raw(type), value.data(), value.size());
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_certificate(spec::to_raw(type), value.data(), value.size()),
+        "the Certificate");
 }
 
 Item secret_data(spec::SecretDataType type, Item key_block_item) {
-    kmip_item* kb = detail::to_c_item(key_block_item);
-    kmip_item* raw = kmip_item_secret_data(spec::to_raw(type), kb);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_secret_data(spec::to_raw(type), detail::to_c_item(key_block_item).release()),
+        "the Secret Data");
 }
 
 Item opaque_object(std::uint32_t opaque_data_type, std::span<const std::uint8_t> value) {
@@ -125,57 +113,45 @@ Item opaque_object(std::uint32_t opaque_data_type, std::span<const std::uint8_t>
 }
 
 Item revocation_reason(spec::RevocationReasonCode code, std::optional<std::string_view> message) {
-    std::string msg;
-    const char* msg_ptr = nullptr;
-    if (message.has_value()) {
-        msg = std::string(*message);
-        msg_ptr = msg.c_str();
-    }
-    kmip_item* raw = kmip_item_revocation_reason(spec::to_raw(code), msg_ptr);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    detail::Arena arena;
+    return detail::owned_item(
+        kmip_item_revocation_reason(spec::to_raw(code), message ? arena.c_str(*message) : nullptr),
+        "the Revocation Reason");
 }
 
 Item link(spec::LinkType type, std::string_view linked_object_identifier, Version version) {
-    std::string id(linked_object_identifier);
-    kmip_item* raw =
-        kmip_item_link(spec::to_raw(type), id.c_str(), static_cast<std::uint32_t>(version));
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    detail::Arena arena;
+    return detail::owned_item(
+        kmip_item_link(
+            spec::to_raw(type),
+            arena.c_str(linked_object_identifier),
+            static_cast<std::uint32_t>(version)),
+        "the Link");
 }
 
 Item name(std::string_view value) {
-    std::string v(value);
-    kmip_item* raw = kmip_item_name(v.c_str());
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    detail::Arena arena;
+    return detail::owned_item(kmip_item_name(arena.c_str(value)), "the Name");
 }
 
 Item attribute_reference(Tag tag) {
-    kmip_item* raw = kmip_item_attribute_reference(spec::to_raw(tag));
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_attribute_reference(spec::to_raw(tag)),
+        "the Attribute Reference");
 }
 
-Item custom_attribute_reference(std::string_view name_value) {
-    std::string n(name_value);
-    kmip_item* raw = kmip_item_name_reference(spec::to_raw(Tag::AttributeReference), n.c_str());
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+Item custom_attribute_reference(std::string_view vendor, std::string_view name_value) {
+    return Item::structure(
+        Tag::AttributeReference,
+        {Item::text(Tag::VendorIdentification, std::string(vendor)),
+         Item::text(Tag::AttributeName, std::string(name_value))});
 }
 
 Item unique_identifier(std::string_view value, Version version) {
-    std::string v(value);
-    kmip_item* raw = kmip_item_unique_identifier(
-        spec::to_raw(Tag::UniqueIdentifier), v.c_str(), static_cast<std::uint32_t>(version));
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    detail::Arena arena;
+    return detail::owned_item(
+        kmip_item_unique_identifier(
+        spec::to_raw(Tag::UniqueIdentifier), arena.c_str(value), static_cast<std::uint32_t>(version)), "the Unique Identifier");
 }
 
 Item username_password_credential(std::string_view username, std::string_view password) {
@@ -193,12 +169,13 @@ Item key_wrapping_specification(
     spec::WrappingMethod method,
     std::string_view encryption_key_id,
     std::optional<CryptographicParameters> encryption_params,
-    std::optional<spec::EncodingOption> encoding_option) {
+    std::optional<spec::EncodingOption> encoding_option,
+    Version version) {
     Item spec_item = Item::structure(Tag::KeyWrappingSpecification);
     spec_item.add(Item::enumeration(Tag::WrappingMethod, method));
 
     Item enc_info = Item::structure(Tag::EncryptionKeyInformation);
-    enc_info.add(Item::text(Tag::UniqueIdentifier, std::string(encryption_key_id)));
+    enc_info.add(unique_identifier(encryption_key_id, version));
     if (encryption_params.has_value()) {
         enc_info.add(encryption_params->to_item());
     }
@@ -210,48 +187,42 @@ Item key_wrapping_specification(
     return spec_item;
 }
 
-std::optional<spec::ObjectType> object_type_of(const Item& object) noexcept {
+Secret key_bytes(const Item& object, Version version) {
+    const detail::ItemPtr native = detail::to_c_item(object);
+    kmip_buffer buffer = {};
+    buffer.size = sizeof(buffer);
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_object_key_bytes(
+        native.get(), static_cast<std::uint32_t>(version), &buffer, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    Secret out(std::span<const std::uint8_t>(buffer.data, buffer.len));
+    kmip_buffer_free(&buffer); // Erases it.
+    return out;
+}
+
+std::optional<spec::ObjectType> object_type_of(const Item& object) {
     if (object.empty()) {
         return std::nullopt;
     }
-    kmip_item* raw = detail::to_c_item(object);
-    if (raw == nullptr) {
-        return std::nullopt;
-    }
-    const std::uint32_t ot = kmip_item_object_type(raw);
-    kmip_item_free(raw);
-    if (ot == 0u) {
-        return std::nullopt;
-    }
-    return static_cast<spec::ObjectType>(ot);
+    return detail::get_optional_enum<spec::ObjectType>(
+        kmip_item_object_type(detail::to_c_item(object).get()));
 }
 
-std::optional<spec::LinkType> link_type_of(const Item& link_item) noexcept {
+std::optional<spec::LinkType> link_type_of(const Item& link_item) {
     if (link_item.empty()) {
         return std::nullopt;
     }
-    kmip_item* raw = detail::to_c_item(link_item);
-    if (raw == nullptr) {
-        return std::nullopt;
-    }
-    const std::uint32_t lt = kmip_item_link_type(raw);
-    kmip_item_free(raw);
-    if (lt == 0u) {
-        return std::nullopt;
-    }
-    return static_cast<spec::LinkType>(lt);
+    return detail::get_optional_enum<spec::LinkType>(
+        kmip_item_link_type(detail::to_c_item(link_item).get()));
 }
 
 std::optional<std::string> linked_object_of(const Item& link_item) {
     if (link_item.empty()) {
         return std::nullopt;
     }
-    kmip_item* raw = detail::to_c_item(link_item);
-    if (raw == nullptr) {
-        return std::nullopt;
-    }
-    char* id = kmip_item_copy_linked_object(raw);
-    kmip_item_free(raw);
+    char* id = kmip_item_copy_linked_object(detail::to_c_item(link_item).get());
     if (id == nullptr) {
         return std::nullopt;
     }
@@ -293,10 +264,9 @@ Item CertificateAttributes::to_item() const {
     c.issuer_dc = arena.optional_text(issuer_dc);
     c.issuer_dn_qualifier = arena.optional_text(issuer_dn_qualifier);
 
-    kmip_item* raw = kmip_item_cosmian_certificate_attributes(&c);
-    Item out = detail::get_item(raw);
-    kmip_item_free(raw);
-    return out;
+    return detail::owned_item(
+        kmip_item_cosmian_certificate_attributes(&c),
+        "the Certificate Attributes");
 }
 
 } // namespace vendors::cosmian

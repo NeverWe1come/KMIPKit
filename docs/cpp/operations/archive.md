@@ -35,7 +35,7 @@ Archive an object asynchronously and inspect whether the server queued it:
 kmipkit::ArchiveRequest req{};
 req.unique_identifier = kmipkit::Id::of(key);
 kmipkit::CallOptions call{};
-call.asynchronous = true;
+call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
 
 try {
     auto res = client.send(req, call);

@@ -21,13 +21,13 @@ language and when to change it, see [configuration.md](../configuration.md).
 | `https` / `https_path` | `bool` / `std::optional<std::string>` | `false` / `"/kmip"` | Use HTTPS transport and request path. |
 | `encoding` | `Encoding` | `Encoding::Ttlv` | Wire encoding (`Ttlv`, `Json`, `Xml`). |
 | `versions` | `std::vector<Version>` | `{}` (all) | Allowed KMIP protocol versions in preference order. |
-| `timeout` / `connect_timeout` / `exchange_timeout` | `std::optional<std::chrono::milliseconds>` | library default | Overall, connect, and per-exchange timeouts. |
-| `pool_wait` | `std::optional<std::chrono::milliseconds>` | library default | Maximum wait in `Pool::get()`. |
+| `timeout` / `connect_timeout` / `exchange_timeout` | `std::optional<std::chrono::milliseconds>` | library default | Overall, connect, and per-exchange timeouts. Negative: no limit. Zero is refused. |
+| `pool_wait` | `std::optional<std::chrono::milliseconds>` | library default | Maximum wait in `Pool::get()`. Negative: for ever. Zero: does not wait. |
 | `max_message_size` / `max_depth` | `std::size_t` | `0` (library default) | Incoming message size and TTLV nesting limits. |
 | `username` / `password` | `std::optional<std::string>` / `std::optional<Secret>` | `std::nullopt` | Username/password KMIP credential. |
 | `vendors` | `std::vector<Vendor>` | `{}` | Vendor extension tables enabled on the connection. |
 | `connection` | `std::optional<ConnectionMode>` | library default | Connection reuse / reconnect mode. |
-| `retry` / `connect_retry` | `std::optional<RetryPolicy>` | library default | Retry policies for requests and initial connect. |
+| `retry` / `connect_retry` | `std::optional<RetryPolicy>` | library default | Retry policies for requests and initial connect. A negative delay is refused. |
 | `trace` | `TraceCallback` | empty | Per-connection trace event callback. |
 | `profile_product` / `profile_version` | `std::optional<std::string>` | `std::nullopt` | Server profile (`with_profile(Profile)` sets both). |
 
@@ -45,10 +45,10 @@ standard KMIP defaults.
 
 Per-request overrides passed to `client.send(req, call)`,
 `client.send_raw(req, call)`, `batch.call_options(call)`, or
-`.call_options(call)` on any shortcut:
+`.call(call)` on any shortcut:
 
-- `asynchronous` (`std::optional<bool>`) — request asynchronous server execution.
+- `asynchronous` (`std::optional<spec::AsynchronousIndicator>`) — whether the server may answer later: `Optional`, `Mandatory` or `Prohibited`.
 - `extensions` (`std::vector<Item>`) — vendor extension items appended to the payload.
 - `values_as_given` (`bool`) — preserve supplied enum/mask integers verbatim.
-- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`) — per-call timeout.
+- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`) — per-call timeout; zero is refused.
 - All 12 `Settings` fields (or apply a bundle via `call.with_settings(s)`).

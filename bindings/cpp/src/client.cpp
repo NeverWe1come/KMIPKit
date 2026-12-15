@@ -3,133 +3,85 @@
 #include "kmipkit/version.hpp"
 #include "detail/arena.hpp"
 #include "detail/convert.hpp"
+#include "detail/state.hpp"
 
 #include <cstring>
-#include <mutex>
 #include <utility>
 
 #include "kmipkit.h"
 
 namespace kmipkit {
 
-struct Client::State {
-    std::mutex trace_mutex;
-    TraceCallback trace;
-    std::unique_ptr<CustomTransport> transport;
+namespace detail {
+// Generated in src/generated/operations.cpp:
+DestroyResponse from_c(const kmip_destroy_response& c);
+} // namespace detail
 
-    static void trace_trampoline(void* user, const kmip_event* ev) {
-        if (user == nullptr || ev == nullptr) {
-            return;
-        }
-        auto* state = static_cast<State*>(user);
-        TraceCallback cb;
-        {
-            std::lock_guard<std::mutex> lock(state->trace_mutex);
-            cb = state->trace;
-        }
-        if (!cb) {
-            return;
-        }
-        try {
-            cb(detail::event_from_c(*ev));
-        } catch (...) {
-            // Never allow C++ exceptions to unwind across C callbacks.
-        }
+namespace {
+
+void transport_exchange_trampoline(
+    void* user, const std::uint8_t* data, std::size_t len, kmip_reply* reply) {
+    auto* transport = static_cast<CustomTransport*>(user);
+    try {
+        auto response = transport->exchange(std::span<const std::uint8_t>(data, len));
+        kmip_reply_set(reply, response.data(), response.size());
+        secure_erase(response);
+    } catch (const std::exception& ex) {
+        kmip_reply_fail(reply, ex.what());
+    } catch (...) {
+        kmip_reply_fail(reply, "custom transport threw an unknown exception");
     }
-
-    static void transport_exchange_trampoline(
-        void* user, const std::uint8_t* data, std::size_t len, kmip_reply* reply) {
-        auto* state = static_cast<State*>(user);
-        if (state == nullptr || !state->transport) {
-            kmip_reply_fail(reply, "custom transport is not available");
-            return;
-        }
-        try {
-            auto response = state->transport->exchange(std::span<const std::uint8_t>(data, len));
-            kmip_reply_set(reply, response.data(), response.size());
-        } catch (const std::exception& ex) {
-            kmip_reply_fail(reply, ex.what());
-        } catch (...) {
-            kmip_reply_fail(reply, "custom transport threw an unknown exception");
-        }
-    }
-
-    static void transport_close_trampoline(void* user) {
-        auto* state = static_cast<State*>(user);
-        if (state != nullptr && state->transport) {
-            state->transport->close();
-        }
-    }
-};
-
-Client::Client(void* raw_handle, std::shared_ptr<State> state, bool pooled) noexcept
-    : handle_(raw_handle),
-      pooled_(pooled),
-      state_(std::move(state)),
-      mutex_(std::make_unique<std::mutex>()) {}
-
-Client::Client(Client&& other) noexcept
-    : handle_(other.handle_),
-      pooled_(other.pooled_),
-      state_(std::move(other.state_)),
-      mutex_(std::move(other.mutex_)) {
-    other.handle_ = nullptr;
-    other.pooled_ = false;
 }
 
-Client& Client::operator=(Client&& other) noexcept {
-    if (this != &other) {
-        close();
-        handle_ = other.handle_;
-        pooled_ = other.pooled_;
-        state_ = std::move(other.state_);
-        mutex_ = std::move(other.mutex_);
-        other.handle_ = nullptr;
-        other.pooled_ = false;
+void transport_close_trampoline(void* user) {
+    static_cast<CustomTransport*>(user)->close();
+}
+
+} // namespace
+
+void detail::close_client(const std::shared_ptr<ClientState>& state) {
+    if (!state) {
+        return;
     }
+    const Use client(state);
+    kmip_client_free(client->handle.exchange(nullptr));
+    client->trace = nullptr;
+    client->transport.reset();
+    client->pool.reset();
+}
+
+Client::Client(std::shared_ptr<detail::ClientState> state) noexcept : state_(std::move(state)) {}
+
+Client::Client(Client&& other) noexcept = default;
+
+Client& Client::operator=(Client&& other) noexcept {
+    Client taken(std::move(other));
+    std::swap(state_, taken.state_);
     return *this;
 }
 
 Client::~Client() noexcept {
-    close();
+    try {
+        close();
+    } catch (...) {
+        // Destroyed by a function its own call runs: that call frees it when it ends.
+    }
 }
 
-void Client::close() noexcept {
-    if (handle_ == nullptr) {
-        return;
-    }
-    if (mutex_) {
-        std::lock_guard<std::mutex> lock(*mutex_);
-        if (handle_ != nullptr) {
-            kmip_client_free(static_cast<kmip_client*>(handle_));
-            handle_ = nullptr;
-        }
-    } else {
-        kmip_client_free(static_cast<kmip_client*>(handle_));
-        handle_ = nullptr;
-    }
-    state_.reset();
+void Client::close() {
+    detail::close_client(state_);
 }
 
-void* Client::require_handle() const {
-    if (handle_ == nullptr) {
-        throw LibraryError(ErrorKind::InvalidArgument, "Client is closed");
-    }
-    return handle_;
+bool Client::is_open() const noexcept {
+    return state_ && state_->handle != nullptr;
 }
 
 Client Client::connect(const ClientOptions& options) {
     check_abi();
-    auto state = std::make_shared<State>();
-    kmip_trace_function trace_fn = nullptr;
-    void* trace_user = nullptr;
-    if (options.trace) {
-        state->trace = options.trace;
-        trace_fn = &State::trace_trampoline;
-        trace_user = state.get();
-    }
+    auto state = std::make_shared<detail::ClientState>();
+    state->trace = options.trace;
     detail::Arena arena;
-    kmip_options c_opts = arena.build_options(options, trace_fn, trace_user);
+    kmip_options c_opts = arena.build_options(options, state->trace);
     kmip_client* client = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_connect(&c_opts, &client, &err);
@@ -139,45 +91,59 @@ Client Client::connect(const ClientOptions& options) {
         }
         detail::throw_error(st, err);
     }
-    return Client(client, std::move(state), false);
+    state->handle = client;
+    return Client(std::move(state));
 }
 
-Client Client::over(std::unique_ptr<CustomTransport> transport, Version version) {
+Client Client::over(std::unique_ptr<CustomTransport> transport, std::optional<Version> version) {
     check_abi();
     if (!transport) {
         throw LibraryError(ErrorKind::InvalidArgument, "CustomTransport must not be null");
     }
-    auto state = std::make_shared<State>();
+    auto state = std::make_shared<detail::ClientState>();
     state->transport = std::move(transport);
 
     kmip_transport c_transport = {};
     c_transport.size = sizeof(c_transport);
-    c_transport.user = state.get();
-    c_transport.exchange = &State::transport_exchange_trampoline;
-    c_transport.close = &State::transport_close_trampoline;
+    c_transport.user = state->transport.get();
+    c_transport.exchange = &transport_exchange_trampoline;
+    c_transport.close = &transport_close_trampoline;
 
     kmip_client* client = nullptr;
     kmip_error* err = nullptr;
-    const kmip_status st =
-        kmip_client_over(&c_transport, static_cast<std::uint32_t>(version), &client, &err);
+    const kmip_status st = kmip_client_over(
+        &c_transport, version ? static_cast<std::uint32_t>(*version) : 0u, &client, &err);
     if (st != KMIP_STATUS_OK) {
         if (client != nullptr) {
             kmip_client_free(client);
         }
         detail::throw_error(st, err);
     }
-    return Client(client, std::move(state), false);
+    state->handle = client;
+    return Client(std::move(state));
 }
 
 Version Client::version() const {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     return static_cast<Version>(kmip_client_version(c));
 }
 
+Secret Client::key_bytes(const Item& object) const {
+    return Structures::key_bytes(object, version());
+}
+
+Item Client::unique_identifier(Tag tag, std::string_view text) const {
+    detail::Arena arena;
+    return detail::owned_item(
+        kmip_item_unique_identifier(
+            spec::to_raw(tag), arena.c_str(text), static_cast<std::uint32_t>(version())),
+        "the identifier");
+}
+
 Settings Client::settings() const {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     kmip_settings cs = {};
     cs.size = sizeof(cs);
     kmip_error* err = nullptr;
@@ -189,8 +155,8 @@ Settings Client::settings() const {
 }
 
 void Client::set_settings(const Settings& s) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_client_set_settings(c, arena.settings(s), &err);
@@ -200,8 +166,8 @@ void Client::set_settings(const Settings& s) {
 }
 
 void Client::set_unreadable_attributes(UnreadableAttributes mode) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     kmip_error* err = nullptr;
     const kmip_status st =
         kmip_client_set_unreadable_attributes(c, static_cast<std::uint32_t>(mode), &err);
@@ -211,32 +177,20 @@ void Client::set_unreadable_attributes(UnreadableAttributes mode) {
 }
 
 void Client::set_trace(TraceCallback callback) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
-    if (!state_) {
-        state_ = std::make_shared<State>();
-    }
+    const detail::Use use(state_);
+    auto* c = use.handle();
+    use->trace = std::move(callback);
     kmip_error* err = nullptr;
-    kmip_status st = KMIP_STATUS_OK;
-    if (callback) {
-        {
-            std::lock_guard<std::mutex> tlock(state_->trace_mutex);
-            state_->trace = std::move(callback);
-        }
-        st = kmip_client_set_trace(c, &State::trace_trampoline, state_.get(), &err);
-    } else {
-        st = kmip_client_set_trace(c, nullptr, nullptr, &err);
-        std::lock_guard<std::mutex> tlock(state_->trace_mutex);
-        state_->trace = {};
-    }
+    const kmip_status st = kmip_client_set_trace(
+        c, use->trace ? &detail::trace_trampoline : nullptr, &use->trace, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
 }
 
 void Client::add_credential(const Item& credential) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_client_add_credential(c, arena.item(credential), &err);
@@ -246,8 +200,8 @@ void Client::add_credential(const Item& credential) {
 }
 
 bool Client::remove_credential(const Item& credential) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     bool removed = false;
     kmip_error* err = nullptr;
@@ -260,8 +214,8 @@ bool Client::remove_credential(const Item& credential) {
 }
 
 void Client::add_vendor(const Vendor& vendor) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_vendor cv = {};
     cv.size = sizeof(cv);
@@ -278,8 +232,8 @@ void Client::add_vendor(const Vendor& vendor) {
 }
 
 DetectedProfile Client::detect_profile() {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     kmip_detected* detected = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_profile_detect(c, &detected, &err);
@@ -295,21 +249,21 @@ DetectedProfile Client::detect_profile() {
 }
 
 Batch Client::batch() {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     kmip_batch* b = kmip_batch_new(c);
     if (b == nullptr) {
         throw LibraryError(ErrorKind::Internal, "failed to create Batch");
     }
-    return Batch(b, this, nullptr);
+    return Batch(b, state_, nullptr);
 }
 
 DestroyResponse Client::retire(
     std::string_view unique_identifier,
     std::optional<Item> revocation_reason,
     std::optional<spec::State> known_state) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_destroy_response c_res = {};
     c_res.size = sizeof(c_res);
@@ -328,21 +282,13 @@ DestroyResponse Client::retire(
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
-    DestroyResponse out{};
-    out.unique_identifier = detail::get_id(c_res.unique_identifier);
-    out.info = detail::get_response_info(
-        c_res.raw_ttlv,
-        c_res.raw_json,
-        c_res.raw_xml,
-        c_res.extensions,
-        c_res.unread_attributes);
-    return out;
+    return detail::from_c(c_res);
 }
 
 void Client::send_c(
     std::uint32_t op, const void* c_request, void* c_response, const CallOptions& call) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_error* err = nullptr;
     const kmip_status st =
@@ -353,8 +299,8 @@ void Client::send_c(
 }
 
 Item Client::send_raw_c(std::uint32_t op, const void* c_request, const CallOptions& call) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_item* raw_item = nullptr;
     kmip_error* err = nullptr;
@@ -373,8 +319,8 @@ Item Client::send_raw_c(std::uint32_t op, const void* c_request, const CallOptio
 
 void Client::validate_request_c(
     std::uint32_t op, const void* c_request, const CallOptions& call) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     kmip_error* err = nullptr;
     const kmip_status st =
@@ -386,8 +332,8 @@ void Client::validate_request_c(
 
 std::string Client::preview_request_c(
     std::uint32_t op, const void* c_request, const CallOptions& call) {
-    std::lock_guard<std::mutex> lock(*mutex_);
-    auto* c = static_cast<kmip_client*>(require_handle());
+    const detail::Use use(state_);
+    auto* c = use.handle();
     detail::Arena arena;
     char* text = nullptr;
     kmip_error* err = nullptr;

@@ -93,21 +93,21 @@ void run_messages(const Options& opts, std::size_t cfg_idx, const Config& cfg, R
 
     exec("Asynchronous Indicator: Prohibited", [](Session& s) {
         kmipkit::CallOptions call{};
-        call.asynchronous = false;
+        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Prohibited;
         (void)s.client().discover_versions({}, call);
         return Outcome::pass();
     });
 
     exec("Asynchronous Indicator: Optional", [](Session& s) {
         kmipkit::CallOptions call{};
-        call.asynchronous = true;
+        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
         (void)s.client().discover_versions({}, call);
         return Outcome::pass();
     });
 
     exec("Asynchronous Indicator: Mandatory", [](Session& s) {
         kmipkit::CallOptions call{};
-        call.asynchronous = true;
+        call.asynchronous = kmipkit::spec::AsynchronousIndicator::Mandatory;
         (void)s.client().discover_versions({}, call);
         return Outcome::pass();
     });

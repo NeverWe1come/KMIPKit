@@ -43,6 +43,8 @@ target_link_libraries(kmipkit-verify-cpp PRIVATE
 
 if(MSVC)
     target_compile_options(kmipkit-verify-cpp PRIVATE /W4 /WX /utf-8)
+    # std::getenv is the portable one.
+    target_compile_definitions(kmipkit-verify-cpp PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(kmipkit-verify-cpp PRIVATE -Wall -Wextra -Wpedantic -Werror)
     if(KMIPKIT_VERIFY_SANITIZE)

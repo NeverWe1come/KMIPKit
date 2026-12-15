@@ -53,9 +53,14 @@ auto enc = client.encrypt(key, data).cryptographic_parameters(gcm).send();
 | `mac(id, data)` | MAC | `client.mac(key, msg).send()` |
 | `mac_verify(id, data, mac)` | MAC Verify | `client.mac_verify(key, msg, tag).send()` |
 
-Every builder also provides `.call_options(CallOptions)`, `.settings(Settings)`,
-and `.with([](auto& req) { ... })` so you can set any extra KMIP field without
-leaving the fluent form.
+Every builder also takes what is said for one call: `.call(CallOptions)`,
+`.settings(Settings)`, one method for each setting (`.mask_names(...)`,
+`.json_numbers(...)`, `.text_reading(...)`...), `.values_as_given()`,
+`.extension(item)`, `.asynchronous(indicator)` and `.exchange_timeout(...)`.
+`.name(...)` names the new object of *Create*, *Create Key Pair*, *Register*,
+*Re-key* and *Certify*, and `.compromised_at(when)` goes with *Revoke*. For any
+other field, take the request with `.into_request()`, change it and send it
+with `client.send(req)`.
 
 ## Retiring an object
 

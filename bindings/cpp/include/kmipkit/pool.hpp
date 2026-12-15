@@ -9,10 +9,15 @@
 
 namespace kmipkit {
 
+namespace detail {
+struct PoolState;
+} // namespace detail
+
 /// Thread-safe synchronous connection pool lending RAII `Client` handles.
 ///
 /// A `Client` borrowed from `Pool::get()` or `Pool::try_get()` is automatically
-/// returned to the pool when destroyed (or closed).
+/// returned to the pool when destroyed (or closed). It can outlive the `Pool` object:
+/// the connections are then closed when the last borrowed client is.
 class Pool {
 public:
     Pool(const Pool&) = delete;
@@ -36,15 +41,15 @@ public:
     /// Number of currently idle connections in the pool.
     [[nodiscard]] std::size_t idle() const noexcept;
 
-    /// Closes the pool and releases idle connections.
-    void close() noexcept;
+    /// Closes the clients it lent (waiting for a call another thread is making with one),
+    /// then the pool. Closing twice does nothing. Throws `LibraryError` if this thread is in
+    /// a call of the pool or of a client it lent (from its trace, for one).
+    void close();
 
 private:
-    struct State;
-    Pool(void* raw_handle, std::shared_ptr<State> state) noexcept;
+    explicit Pool(std::shared_ptr<detail::PoolState> state) noexcept;
 
-    void* handle_{nullptr};
-    std::shared_ptr<State> state_;
+    std::shared_ptr<detail::PoolState> state_;
 };
 
 } // namespace kmipkit

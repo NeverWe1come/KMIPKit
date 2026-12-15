@@ -115,7 +115,7 @@ kmip_probe_options build_probe_options(
     detail::Arena& arena,
     kmip_options& conn_storage,
     const std::function<void(std::uint64_t, std::string_view)>* progress_cb) {
-    conn_storage = arena.build_options(opts.connection, nullptr, nullptr);
+    conn_storage = arena.build_options(opts.connection, opts.connection.trace);
     kmip_probe_options c = {};
     c.size = sizeof(c);
     c.connection = &conn_storage;
@@ -253,10 +253,11 @@ std::int32_t Probe::command(const std::vector<std::string>& args, const ProbeSto
     throw LibraryError(
         ErrorKind::Configuration, "kmipkit_c was built without probe support (KMIP_NO_PROBE)");
 #else
+    detail::Arena arena;
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const auto& a : args) {
-        argv.push_back(a.c_str());
+        argv.push_back(arena.c_str(a));
     }
     std::int32_t code = 1;
     kmip_error* err = nullptr;

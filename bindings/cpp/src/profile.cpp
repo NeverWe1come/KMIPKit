@@ -94,10 +94,28 @@ DetectedProfile detected_from_c(const kmip_detected* d) {
             out.profiles.push_back(profile_from_c(p));
         }
     }
-    if (const kmip_profile* near = kmip_detected_nearest(d); near != nullptr) {
-        out.nearest = profile_from_c(near);
+    if (const kmip_profile* nearest = kmip_detected_nearest(d); nearest != nullptr) {
+        out.nearest = profile_from_c(nearest);
     }
     return out;
+}
+
+void Arena::write(const QueryResponse& answer, kmip_query_response& c) {
+    c.operations = u32_list(answer.operations);
+    c.object_types = u32_list(answer.object_types);
+    c.vendor_identification = optional_text(answer.vendor_identification);
+    c.server_information = optional_item(answer.server_information);
+    c.application_namespaces = texts(answer.application_namespaces);
+    c.extension_information = items(answer.extension_information);
+    c.attestation_types = u32_list(answer.attestation_types);
+    c.rng_parameters = items(answer.rng_parameters);
+    c.profile_information = items(answer.profile_information);
+    c.validation_information = items(answer.validation_information);
+    c.capability_information = items(answer.capability_information);
+    c.client_registration_methods = u32_list(answer.client_registration_methods);
+    c.defaults_information = optional_item(answer.defaults_information);
+    c.protection_storage_masks = u32_list(answer.protection_storage_masks);
+    c.credential_information = optional_item(answer.credential_information);
 }
 
 } // namespace detail
@@ -117,12 +135,11 @@ std::vector<Profile> Profile::all() {
 
 Profile Profile::find(std::string_view product, std::optional<std::string_view> version) {
     check_abi();
-    std::string prod(product);
-    std::string ver = version ? std::string(*version) : std::string{};
+    detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st =
-        kmip_profile_find(prod.c_str(), version ? ver.c_str() : nullptr, &out, &err);
+        kmip_profile_find(arena.c_str(product), version ? arena.c_str(*version) : nullptr, &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -131,11 +148,10 @@ Profile Profile::find(std::string_view product, std::optional<std::string_view> 
 
 void Profile::check(std::string_view product, std::optional<std::string_view> version) {
     check_abi();
-    std::string prod(product);
-    std::string ver = version ? std::string(*version) : std::string{};
+    detail::Arena arena;
     kmip_error* err = nullptr;
     const kmip_status st =
-        kmip_profile_check(prod.c_str(), version ? ver.c_str() : nullptr, &err);
+        kmip_profile_check(arena.c_str(product), version ? arena.c_str(*version) : nullptr, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -151,12 +167,11 @@ Profile Profile::from_string(std::string_view yaml, std::optional<std::string_vi
 
 Profile Profile::load(std::string_view path, std::optional<std::string_view> version) {
     check_abi();
-    std::string p(path);
-    std::string v = version ? std::string(*version) : std::string{};
+    detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st =
-        kmip_profile_load_file(p.c_str(), version ? v.c_str() : nullptr, &out, &err);
+        kmip_profile_load_file(arena.c_str(path), version ? arena.c_str(*version) : nullptr, &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -165,12 +180,11 @@ Profile Profile::load(std::string_view path, std::optional<std::string_view> ver
 
 Profile Profile::load_text(std::string_view yaml, std::optional<std::string_view> version) {
     check_abi();
-    std::string y(yaml);
-    std::string v = version ? std::string(*version) : std::string{};
+    detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st =
-        kmip_profile_load_text(y.c_str(), version ? v.c_str() : nullptr, &out, &err);
+        kmip_profile_load_text(arena.c_str(yaml), version ? arena.c_str(*version) : nullptr, &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -179,9 +193,9 @@ Profile Profile::load_text(std::string_view yaml, std::optional<std::string_view
 
 void Profile::validate(std::string_view yaml) {
     check_abi();
-    std::string y(yaml);
+    detail::Arena arena;
     kmip_error* err = nullptr;
-    const kmip_status st = kmip_profile_validate(y.c_str(), &err);
+    const kmip_status st = kmip_profile_validate(arena.c_str(yaml), &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -192,20 +206,7 @@ DetectedProfile Profile::identify(const QueryResponse& answer) {
     detail::Arena arena;
     kmip_query_response c_res = {};
     c_res.size = sizeof(c_res);
-    c_res.operations = arena.u32_list(answer.operations);
-    c_res.object_types = arena.u32_list(answer.object_types);
-    c_res.vendor_identification = arena.optional_text(answer.vendor_identification);
-    c_res.server_information = arena.optional_item(answer.server_information);
-    c_res.application_namespaces = arena.texts(answer.application_namespaces);
-    c_res.extension_information = arena.items(answer.extension_information);
-    c_res.attestation_types = arena.u32_list(answer.attestation_types);
-    c_res.rng_parameters = arena.items(answer.rng_parameters);
-    c_res.profile_information = arena.items(answer.profile_information);
-    c_res.validation_information = arena.items(answer.validation_information);
-    c_res.capability_information = arena.items(answer.capability_information);
-    c_res.client_registration_methods = arena.u32_list(answer.client_registration_methods);
-    c_res.defaults_information = arena.optional_item(answer.defaults_information);
-    c_res.protection_storage_masks = arena.u32_list(answer.protection_storage_masks);
+    arena.write(answer, c_res);
 
     kmip_detected* detected = nullptr;
     kmip_error* err = nullptr;

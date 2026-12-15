@@ -167,6 +167,9 @@ enum class ItemType : std::uint32_t {
     DateTime = 0x09u,
     Interval = 0x0Au,
     DateTimeExtended = 0x0Bu,
+    Identifier = 0x0Cu,    ///< KMIP 3.0
+    Reference = 0x0Du,     ///< KMIP 3.0
+    NameReference = 0x0Eu, ///< KMIP 3.0
 };
 
 /// Kind of KMIP identifier in `Id`.

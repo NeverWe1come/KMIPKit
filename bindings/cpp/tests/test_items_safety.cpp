@@ -1,10 +1,61 @@
 #include "test_harness.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <new>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace kmipkit;
 using namespace kmipkit::test;
+
+#ifdef __GNUC__
+// GCC takes the malloc of the operator new below, once inlined, for another allocator.
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+
+// Every block this program frees is searched for this secret first.
+constexpr std::string_view kSecret = "correct horse battery staple";
+static std::atomic<int> freed_with_the_secret{0};
+constexpr std::size_t kHeader = alignof(std::max_align_t);
+
+void* operator new(std::size_t size) {
+    auto* block = static_cast<unsigned char*>(std::malloc(size + kHeader));
+    if (block == nullptr) {
+        throw std::bad_alloc();
+    }
+    std::memcpy(block, &size, sizeof(size));
+    return block + kHeader;
+}
+
+void operator delete(void* pointer) noexcept {
+    if (pointer == nullptr) {
+        return;
+    }
+    auto* bytes = static_cast<unsigned char*>(pointer);
+    std::size_t size = 0;
+    std::memcpy(&size, bytes - kHeader, sizeof(size));
+    if (std::search(bytes, bytes + size, kSecret.begin(), kSecret.end()) != bytes + size) {
+        ++freed_with_the_secret;
+    }
+    std::free(bytes - kHeader);
+}
+
+void operator delete(void* pointer, std::size_t) noexcept { operator delete(pointer); }
+
+namespace {
+
+/// Answers what is not a message, with the secret in it.
+struct Nonsense : CustomTransport {
+    std::vector<std::uint8_t> exchange(std::span<const std::uint8_t>) override {
+        return {kSecret.begin(), kSecret.end()};
+    }
+};
+
+} // namespace
 
 int main() {
     return run_suite("ItemsAndSafety", {
@@ -31,6 +82,16 @@ int main() {
             auto vendors = vendor_products();
             KMIP_CHECK(!vendors.empty());
             KMIP_CHECK(!vendor_product("cosmian").empty());
+
+            KMIP_CHECK(!library_version().empty());
+            KMIP_CHECK_EQ(
+                mask_describe(Tag::CryptographicUsageMask, spec::to_raw(mask)),
+                std::string("Encrypt | Decrypt"));
+            KMIP_CHECK(mask_describe(Tag::ObjectType, 1u).empty());
+            KMIP_CHECK(link_tag(spec::LinkType::PublicKeyLink, Version::V2_1) == Tag::Link);
+            KMIP_CHECK(
+                link_tag(spec::LinkType::PublicKeyLink, Version::V3_0) == Tag::PublicKeyLink);
+            KMIP_CHECK_EQ(to_string(ErrorKind::PoolTimeout), std::string_view("POOL_TIMEOUT"));
         }},
         {"item_roundtrip_ttlv_json_xml_and_wipe", [&] {
             Item root = Item::structure(Tag::Attributes);
@@ -56,6 +117,105 @@ int main() {
             const Item* km = root.child(Tag::KeyMaterial);
             KMIP_CHECK(km != nullptr);
             KMIP_CHECK(km->as_bytes()->empty());
+        }},
+        {"only_a_structure_has_children", [&] {
+            Item number = Item::integer(Tag::BatchCount, 1);
+            (void)error_of([&] { (void)number.children(); });
+            KMIP_CHECK(std::as_const(number).children().empty());
+            Item structure = Item::structure(Tag::Attributes);
+            structure.children().push_back(std::move(number));
+            KMIP_CHECK_EQ(structure.count(), std::size_t{1});
+        }},
+        {"the_identifiers_of_kmip_3_are_read_and_written", [&] {
+            const std::vector<std::uint8_t> wire = {
+                0x42, 0x00, 0x94, 0x0C, 0, 0, 0, 2, 'i', 'd', 0, 0, 0, 0, 0, 0};
+            const Item id = Item::decode(Encoding::Ttlv, wire);
+            KMIP_CHECK(id == Item::identifier(Tag::UniqueIdentifier, "id"));
+            KMIP_CHECK(id != Item::text(Tag::UniqueIdentifier, "id"));
+            KMIP_CHECK(id.as_text() == std::string_view("id"));
+            KMIP_CHECK(id.encode(Encoding::Ttlv) == wire);
+            for (const Item& item : {Item::reference(Tag::UniqueIdentifier, "r"),
+                                     Item::name_reference(Tag::UniqueIdentifier, "n")}) {
+                KMIP_CHECK(Item::decode(Encoding::Ttlv, item.encode(Encoding::Ttlv)) == item);
+            }
+            KMIP_CHECK(
+                Structures::unique_identifier("id", Version::V3_0) == id);
+        }},
+        {"what_cannot_be_written_is_refused", [&] {
+            const auto refused = [](const std::function<void()>& body) {
+                const auto error =
+                    error_of<InvalidArgumentError>(body, ErrorKind::InvalidArgument);
+                KMIP_CHECK(error.nothing_was_sent());
+                KMIP_CHECK_EQ(error.message().rfind("KMIPKit: ", 0), std::size_t{0});
+            };
+            const auto encode = [](const Item& child) {
+                (void)Item::structure(Tag::Attributes, {child}).encode(Encoding::Ttlv);
+            };
+            refused([&] { encode(Item{}); });
+            refused([&] { encode(Item::integer(static_cast<Tag>(1u), 1)); });
+            refused([&] { encode(Item::text(Tag::ObjectGroup, std::string("a\0b", 3))); });
+            refused([&] { encode(Item::text(Tag::ObjectGroup, "\xFF")); });
+            refused([] { (void)Structures::name(std::string_view("a\0b", 3)); });
+            refused([] { (void)Structures::symmetric_key(Item{}); });
+            refused([] { (void)vendor_product(std::string_view("cosmian\0", 8)); });
+        }},
+        {"only_a_protocol_version_says_one", [&] {
+            const std::vector<Item> numbers = {
+                Item::integer(Tag::ProtocolVersionMajor, 1),
+                Item::integer(Tag::ProtocolVersionMinor, 4)};
+            KMIP_CHECK(
+                Item::structure(Tag::ProtocolVersion, numbers).as_protocol_version() ==
+                (ProtocolVersion{1, 4}));
+            KMIP_CHECK(!Item::structure(Tag::Attributes, numbers).as_protocol_version());
+            KMIP_CHECK(!Item{}.as_protocol_version());
+        }},
+        {"attributes_keep_which_are_raw", [&] {
+            Attributes list({Item::integer(Tag::CryptographicLength, 256)});
+            list.add_raw(Item::text(Tag::ObjectGroup, "a"));
+            list.append(list);
+            KMIP_CHECK_EQ(list.size(), std::size_t{4});
+            KMIP_CHECK(!list.is_raw(0) && list.is_raw(1) && !list.is_raw(2) && list.is_raw(3));
+            KMIP_CHECK_EQ(list.all(Tag::ObjectGroup).size(), std::size_t{2});
+
+            using std::chrono::system_clock;
+            list.add_date_time(
+                Tag::ActivationDate, system_clock::time_point(std::chrono::milliseconds(-500)));
+            KMIP_CHECK(list.get(Tag::ActivationDate)->as_date_time() == -1);
+
+            const Attributes vendor = Attributes{}.custom("example", "tier", "gold");
+            KMIP_CHECK(
+                vendor.at(0) ==
+                Item::structure(
+                    Tag::Attribute,
+                    {Item::text(Tag::VendorIdentification, "example"),
+                     Item::text(Tag::AttributeName, "tier"),
+                     Item::text(Tag::AttributeValue, "gold")}));
+        }},
+        {"freed_memory_has_no_secret", [&] {
+            const std::span<const std::uint8_t> bytes(
+                reinterpret_cast<const std::uint8_t*>(kSecret.data()), kSecret.size());
+            freed_with_the_secret = 0;
+            {
+                Item item = Structures::username_password_credential("user", kSecret);
+                (void)Structures::object_type_of(item); // To C and back.
+                Item copy = item;
+                copy = Item::bytes(Tag::KeyMaterial, bytes);
+                copy = Item::integer(Tag::BatchCount, 1);
+
+                std::vector<std::uint8_t> kept(bytes.begin(), bytes.end());
+                UnreadAnswer answer(
+                    std::move(kept), kSecret.size(), Encoding::Ttlv, std::string{});
+                answer = UnreadAnswer{};
+
+                ResponseInfo info{};
+                info.raw_ttlv = Secret(bytes);
+            }
+            KMIP_CHECK_EQ(freed_with_the_secret.load(), 0);
+            {
+                auto client = Client::over(std::make_unique<Nonsense>());
+                (void)error_of<Error>([&] { (void)client.query({}); }, ErrorKind::InvalidResponse);
+            }
+            KMIP_CHECK_EQ(freed_with_the_secret.load(), 0);
         }},
         {"secret_wipes_and_constant_time_equals", [&] {
             Secret s1("super-secret-value");
@@ -84,6 +244,27 @@ int main() {
             auto link = Structures::link(spec::LinkType::PublicKeyLink, "pub-123");
             KMIP_CHECK(Structures::link_type_of(link) == spec::LinkType::PublicKeyLink);
             KMIP_CHECK(Structures::linked_object_of(link) == std::optional<std::string>("pub-123"));
+            KMIP_CHECK_EQ(
+                Attributes{}.link(spec::LinkType::PublicKeyLink, "p", Version::V3_0).at(0).tag(),
+                Tag::PublicKeyLink);
+
+            const auto wrapping = Structures::key_wrapping_specification(
+                spec::WrappingMethod::Encrypt, "kek", {}, {}, Version::V3_0);
+            KMIP_CHECK(
+                *wrapping.find(Tag::UniqueIdentifier) ==
+                Item::identifier(Tag::UniqueIdentifier, "kek"));
+
+            const auto key = Structures::symmetric_key(Structures::key_block(
+                spec::KeyFormatType::Raw, std::vector<std::uint8_t>{1, 2, 3}));
+            KMIP_CHECK(Structures::key_bytes(key, Version::V2_1) == Secret({1, 2, 3}));
+            (void)error_of<InvalidArgumentError>(
+                [] {
+                    (void)Structures::key_bytes(
+                        Structures::certificate(
+                            spec::CertificateType::X509, std::vector<std::uint8_t>{1}),
+                        Version::V2_1);
+                },
+                ErrorKind::InvalidArgument);
         }},
         {"settings_or_else_merges_only_unset_fields", [&] {
             Settings a{};

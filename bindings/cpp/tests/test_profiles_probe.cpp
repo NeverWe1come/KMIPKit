@@ -67,6 +67,10 @@ int main() {
             auto report = Probe::run(opts);
             KMIP_CHECK(!report.report_markdown.empty());
             KMIP_CHECK(!report.run_id.empty());
+
+            // A probe has no trace: the library says so, instead of nothing being called.
+            opts.connection.trace = [](const TraceEvent&) {};
+            (void)error_of<Error>([&] { (void)Probe::run(opts); }, ErrorKind::InvalidArgument);
         }},
     });
 }

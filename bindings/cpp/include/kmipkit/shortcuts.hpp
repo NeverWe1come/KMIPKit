@@ -69,6 +69,38 @@ public:
         return self();
     }
 
+    Derived& json_numbers(JsonNumbers v) {
+        call_.json_numbers = v;
+        return self();
+    }
+
+    Derived& json_date_times(JsonDateTimes v) {
+        call_.json_date_times = v;
+        return self();
+    }
+
+    Derived& structure_types(StructureTypes v) {
+        call_.structure_types = v;
+        return self();
+    }
+
+    Derived& xml_namespace(XmlNamespace v) {
+        call_.xml_namespace = v;
+        return self();
+    }
+
+    Derived& text_reading(TextReading v) {
+        call_.text_reading = v;
+        return self();
+    }
+
+    /// Sends the enumeration values and masks of the request as they are, without checking
+    /// that the version of KMIP has them.
+    Derived& values_as_given(bool value = true) {
+        call_.values_as_given = value;
+        return self();
+    }
+
     Derived& unreadable_attributes(UnreadableAttributes v) {
         call_.unreadable_attributes = v;
         return self();
@@ -89,8 +121,8 @@ public:
         return self();
     }
 
-    Derived& asynchronous(bool value = true) {
-        call_.asynchronous = value;
+    Derived& asynchronous(spec::AsynchronousIndicator indicator) {
+        call_.asynchronous = indicator;
         return self();
     }
 
@@ -116,6 +148,11 @@ public:
 
 protected:
     Derived& self() noexcept { return static_cast<Derived&>(*this); }
+
+    /// The attributes of a field that may have none, made if it has.
+    static Attributes& present(std::optional<Attributes>& list) {
+        return list ? *list : list.emplace();
+    }
 
     Request request_;
     CallOptions call_{};
@@ -161,9 +198,7 @@ public:
     }
 
     CreateCall& attributes(Attributes attrs) {
-        for (auto& item : attrs.items()) {
-            this->request_.attributes.add_item(item);
-        }
+        this->request_.attributes.append(std::move(attrs));
         return *this;
     }
 
@@ -183,55 +218,38 @@ public:
 
     CreateKeyPairCall& name(std::string_view value,
                             spec::NameType type = spec::NameType::UninterpretedTextString) {
-        ensure_common().name(value, type);
+        this->present(this->request_.common_attributes).name(value, type);
         return *this;
     }
 
     CreateKeyPairCall& curve(spec::RecommendedCurve value, std::int32_t q_length = 0) {
-        ensure_common().cryptographic_domain_parameters(value, q_length);
+        this->present(this->request_.common_attributes).cryptographic_domain_parameters(value, q_length);
         return *this;
     }
 
     CreateKeyPairCall& usage(
         spec::CryptographicUsageMask private_usage, spec::CryptographicUsageMask public_usage) {
-        ensure_private().usage(private_usage);
-        ensure_public().usage(public_usage);
+        this->present(this->request_.private_key_attributes).usage(private_usage);
+        this->present(this->request_.public_key_attributes).usage(public_usage);
         return *this;
     }
 
+    /// An attribute of both keys: `common_attribute`.
+    CreateKeyPairCall& attribute(Item item) { return common_attribute(std::move(item)); }
+
     CreateKeyPairCall& common_attribute(Item item) {
-        ensure_common().add_item(std::move(item));
+        this->present(this->request_.common_attributes).add_item(std::move(item));
         return *this;
     }
 
     CreateKeyPairCall& private_attribute(Item item) {
-        ensure_private().add_item(std::move(item));
+        this->present(this->request_.private_key_attributes).add_item(std::move(item));
         return *this;
     }
 
     CreateKeyPairCall& public_attribute(Item item) {
-        ensure_public().add_item(std::move(item));
+        this->present(this->request_.public_key_attributes).add_item(std::move(item));
         return *this;
-    }
-
-private:
-    Attributes& ensure_common() {
-        if (!this->request_.common_attributes) {
-            this->request_.common_attributes = Attributes{};
-        }
-        return *this->request_.common_attributes;
-    }
-    Attributes& ensure_private() {
-        if (!this->request_.private_key_attributes) {
-            this->request_.private_key_attributes = Attributes{};
-        }
-        return *this->request_.private_key_attributes;
-    }
-    Attributes& ensure_public() {
-        if (!this->request_.public_key_attributes) {
-            this->request_.public_key_attributes = Attributes{};
-        }
-        return *this->request_.public_key_attributes;
     }
 };
 
@@ -264,9 +282,7 @@ public:
     }
 
     RegisterCall& attributes(Attributes attrs) {
-        for (const auto& item : attrs.items()) {
-            this->request_.attributes.add_item(item);
-        }
+        this->request_.attributes.append(std::move(attrs));
         return *this;
     }
 };
@@ -371,9 +387,9 @@ public:
         return *this;
     }
 
-    GetAttributesCall& custom_attribute(std::string_view name) {
+    GetAttributesCall& custom_attribute(std::string_view vendor, std::string_view name) {
         this->request_.attribute_references.push_back(
-            Structures::custom_attribute_reference(name));
+            Structures::custom_attribute_reference(vendor, name));
         return *this;
     }
 };
@@ -388,6 +404,12 @@ public:
     RevokeCall& compromise_occurrence_date(std::int64_t unix_seconds) {
         this->request_.compromise_occurrence_date = unix_seconds;
         return *this;
+    }
+
+    /// Since when the object may be compromised: its *Compromise Occurrence Date*.
+    RevokeCall& compromised_at(std::chrono::system_clock::time_point when) {
+        return compromise_occurrence_date(
+            std::chrono::floor<std::chrono::seconds>(when).time_since_epoch().count());
     }
 };
 
@@ -417,11 +439,14 @@ public:
         return *this;
     }
 
+    ReKeyCall& name(std::string_view value,
+                    spec::NameType type = spec::NameType::UninterpretedTextString) {
+        this->present(this->request_.attributes).name(value, type);
+        return *this;
+    }
+
     ReKeyCall& attribute(Item item) {
-        if (!this->request_.attributes) {
-            this->request_.attributes = Attributes{};
-        }
-        this->request_.attributes->add_item(std::move(item));
+        this->present(this->request_.attributes).add_item(std::move(item));
         return *this;
     }
 };
@@ -444,11 +469,14 @@ public:
         return *this;
     }
 
+    CertifyCall& name(std::string_view value,
+                      spec::NameType type = spec::NameType::UninterpretedTextString) {
+        this->present(this->request_.attributes).name(value, type);
+        return *this;
+    }
+
     CertifyCall& attribute(Item item) {
-        if (!this->request_.attributes) {
-            this->request_.attributes = Attributes{};
-        }
-        this->request_.attributes->add_item(std::move(item));
+        this->present(this->request_.attributes).add_item(std::move(item));
         return *this;
     }
 };

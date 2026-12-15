@@ -35,19 +35,20 @@ Error::Error(Fields fields)
 
 namespace {
 
-Error::Fields make_library_fields(ErrorKind kind, std::string message, std::string hint) {
+Error::Fields make_library_fields(ErrorKind kind, const std::string& message, std::string hint) {
     Error::Fields f{};
     f.kind = kind;
     f.origin = ErrorOrigin::Library;
-    f.message = std::move(message);
+    f.message = "KMIPKit: " + message; // As every message of the library.
     f.hint = std::move(hint);
+    f.nothing_was_sent = kind == ErrorKind::InvalidArgument || kind == ErrorKind::ListenerClosed;
     return f;
 }
 
 } // namespace
 
-LibraryError::LibraryError(ErrorKind kind, std::string message, std::string hint)
-    : Error(make_library_fields(kind, std::move(message), std::move(hint))) {}
+LibraryError::LibraryError(ErrorKind kind, const std::string& message, std::string hint)
+    : Error(make_library_fields(kind, message, std::move(hint))) {}
 
 namespace detail {
 
@@ -90,10 +91,12 @@ Error::Fields build_error_fields(kmip_status status, const kmip_error* err) {
 
     if (err != nullptr) {
         if (const char* msg = kmip_error_message(err); msg != nullptr) {
-            fields.message = translate_c_names(msg);
+            // A server's is as it is: the names in it, if any, are its own words.
+            fields.message =
+                fields.origin == ErrorOrigin::Server ? std::string(msg) : translate_c_names(msg);
         }
         if (const char* det = kmip_error_detail(err); det != nullptr) {
-            fields.detail = translate_c_names(det);
+            fields.detail = det;
         }
         if (const char* h = kmip_error_hint(err); h != nullptr) {
             fields.hint = translate_c_names(h);
@@ -166,6 +169,18 @@ Error::Fields build_error_fields(kmip_status status, const kmip_error* err) {
 std::exception_ptr make_error_ptr(kmip_status status, const kmip_error* err) {
     try {
         throw_fields(build_error_fields(status, err));
+    } catch (...) {
+        return std::current_exception();
+    }
+}
+
+void throw_argument(const std::string& message) {
+    throw_fields(make_library_fields(ErrorKind::InvalidArgument, message, {}));
+}
+
+std::exception_ptr binding_error(ErrorKind kind, const std::string& message, std::string hint) {
+    try {
+        throw_fields(make_library_fields(kind, message, std::move(hint)));
     } catch (...) {
         return std::current_exception();
     }

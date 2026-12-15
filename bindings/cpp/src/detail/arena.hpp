@@ -1,8 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -14,6 +14,7 @@
 #include "kmipkit/options.hpp"
 #include "kmipkit/secret.hpp"
 #include "kmipkit/types.hpp"
+#include "detail/convert.hpp"
 
 #include "kmipkit.h"
 
@@ -28,21 +29,11 @@ public:
     Arena& operator=(const Arena&) = delete;
 
     ~Arena() noexcept {
-        for (kmip_attributes* a : owned_attributes_) {
-            kmip_attributes_free(a);
-        }
-        for (kmip_item* it : owned_items_) {
-            kmip_item_free(it);
-        }
         for (auto& buf : raw_buffers_) {
-            if (!buf.empty()) {
-                secure_zero(buf.data(), buf.size());
-            }
+            secure_erase(buf);
         }
         for (auto& s : strings_) {
-            if (!s.empty()) {
-                secure_zero(s.data(), s.size());
-            }
+            secure_erase(s);
         }
     }
 
@@ -64,6 +55,9 @@ public:
     }
 
     const char* c_str(std::string_view sv) {
+        if (sv.find('\0') != std::string_view::npos) {
+            throw_argument("a text has a NUL character (U+0000), which a C text cannot hold");
+        }
         auto& s = strings_.emplace_back(sv.data(), sv.size());
         return s.c_str();
     }
@@ -118,7 +112,11 @@ public:
         if (!value.has_value()) {
             return kmip_id{};
         }
-        return id(*value);
+        kmip_id out = id(*value);
+        if (value->empty()) {
+            out.text = ""; // Not null, which is "no identifier": the ID Placeholder.
+        }
+        return out;
     }
 
     kmip_id_list ids(const std::vector<Id>& values) {
@@ -135,40 +133,28 @@ public:
         return out;
     }
 
+    /// A copy with an address, also of nothing: null says that there are no bytes at all.
+    kmip_bytes present(std::span<const std::uint8_t> v) {
+        auto* copy = alloc_array<std::uint8_t>(v.size() + 1u);
+        std::copy(v.begin(), v.end(), copy);
+        return kmip_bytes{copy, v.size()};
+    }
+
+    /// A field that is not optional: empty is not given.
     kmip_bytes bytes(const std::vector<std::uint8_t>& v) {
-        kmip_bytes out{};
-        if (!v.empty()) {
-            auto* copy = alloc_array<std::uint8_t>(v.size());
-            std::memcpy(copy, v.data(), v.size());
-            out.data = copy;
-            out.len = v.size();
-        }
-        return out;
+        return v.empty() ? kmip_bytes{} : present(v);
     }
 
     kmip_bytes optional_bytes(const std::optional<std::vector<std::uint8_t>>& v) {
-        if (!v.has_value()) {
-            return kmip_bytes{};
-        }
-        return bytes(*v);
+        return v.has_value() ? present(*v) : kmip_bytes{};
     }
 
     kmip_bytes secret(const Secret& s) {
-        kmip_bytes out{};
-        if (!s.empty()) {
-            auto* copy = alloc_array<std::uint8_t>(s.size());
-            std::memcpy(copy, s.data(), s.size());
-            out.data = copy;
-            out.len = s.size();
-        }
-        return out;
+        return bytes(s.bytes());
     }
 
     kmip_bytes optional_secret(const std::optional<Secret>& s) {
-        if (!s.has_value()) {
-            return kmip_bytes{};
-        }
-        return secret(*s);
+        return s.has_value() ? present(s->span()) : kmip_bytes{};
     }
 
     kmip_bytes_list bytes_list(const std::vector<std::vector<std::uint8_t>>& list) {
@@ -178,7 +164,7 @@ public:
         }
         auto* arr = alloc_array<kmip_bytes>(list.size());
         for (std::size_t i = 0; i < list.size(); ++i) {
-            arr[i] = bytes(list[i]);
+            arr[i] = present(list[i]);
         }
         out.items = arr;
         out.count = list.size();
@@ -192,7 +178,7 @@ public:
         }
         auto* arr = alloc_array<kmip_bytes>(list.size());
         for (std::size_t i = 0; i < list.size(); ++i) {
-            arr[i] = secret(list[i]);
+            arr[i] = present(list[i].span());
         }
         out.items = arr;
         out.count = list.size();
@@ -207,7 +193,7 @@ public:
         out.kind = static_cast<std::uint32_t>(d->kind);
         out.number = d->number;
         if (d->kind == DataKind::Bytes) {
-            kmip_bytes b = secret(d->bytes);
+            kmip_bytes b = present(d->bytes.span());
             out.data = b.data;
             out.len = b.len;
         }
@@ -284,27 +270,25 @@ public:
     const kmip_settings* settings(const Settings& s);
     const kmip_naming* naming(const Naming& n);
     const kmip_retry* retry(const std::optional<RetryPolicy>& r);
-    kmip_options build_options(
-        const ClientOptions& opts, kmip_trace_function trace_fn, void* trace_user);
+    /// `trace` is where the callback lives as long as the connection.
+    kmip_options build_options(const ClientOptions& opts, const TraceCallback& trace);
+    /// Fills every field of `c` but its `size`.
+    void write(const QueryResponse& answer, kmip_query_response& c);
     kmip_listener_options build_listener_options(const ListenerOptions& opts);
 
-    void adopt(kmip_item* it) {
-        if (it != nullptr) {
-            owned_items_.push_back(it);
-        }
-    }
-
-    void adopt(kmip_attributes* attrs) {
-        if (attrs != nullptr) {
-            owned_attributes_.push_back(attrs);
-        }
+    const kmip_item* adopt(ItemPtr item) {
+        return owned_items_.emplace_back(std::move(item)).get();
     }
 
 private:
     std::deque<std::vector<std::uint8_t>> raw_buffers_;
     std::deque<std::string> strings_;
-    std::vector<kmip_item*> owned_items_;
-    std::vector<kmip_attributes*> owned_attributes_;
+    struct FreeAttributes {
+        void operator()(kmip_attributes* list) const noexcept { kmip_attributes_free(list); }
+    };
+
+    std::vector<ItemPtr> owned_items_;
+    std::vector<std::unique_ptr<kmip_attributes, FreeAttributes>> owned_attributes_;
 };
 
 /// RAII guard calling `kmip_response_free` on a C response struct.

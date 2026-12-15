@@ -12,7 +12,7 @@ Every failure in `kmipkit::cpp` throws `kmipkit::Error` (which derives from
 | `NotPerformedError` | A batch item was not performed because an earlier item failed. |
 | `ConfigurationError` | Invalid client, TLS, or profile configuration before connecting. |
 | `ConnectionError` | TCP connection failed or dropped unexpectedly. |
-| `TimeoutError` | Connect or exchange timed out. |
+| `TimeoutError` | Connect or exchange timed out, or the `std::stop_token` of an `AsyncPool` call was stopped before sending. |
 | `TlsError` | TLS handshake or certificate verification failed. |
 | `HttpError` | HTTPS transport returned an HTTP-level error. |
 | `InvalidRequestError` | Request failed validation or is unsupported in the negotiated KMIP version (`is_not_in_version()`). |
@@ -20,7 +20,7 @@ Every failure in `kmipkit::cpp` throws `kmipkit::Error` (which derives from
 | `PoolTimeoutError` | `Pool::get()` timed out waiting for a free connection. |
 | `NoCommonVersionError` | Client and server share no compatible KMIP version. |
 | `ListenerClosedError` | `Listener::accept()` returned because `close()` was called. |
-| `InvalidArgumentError` | Invalid argument passed to the binding. |
+| `InvalidArgumentError` | Invalid argument passed to the binding: nothing was sent. |
 | `InternalError` | Unexpected internal error. |
 | `LibraryError` | Binding-level error such as ABI version mismatch or using a closed handle. |
 
@@ -46,7 +46,7 @@ try {
 
 ## Accessors on `kmipkit::Error`
 
-- `what()` / `message()` — diagnostic message.
+- `what()` / `message()` — diagnostic message. It starts with `KMIPKit: ` or, if the server sent it, `KMIP server: `; the words of a server are never changed.
 - `kind()` — `kmipkit::ErrorKind` enum (identical numbering across all KMIPKit bindings).
 - `origin()` / `from_server()` / `from_library()` — whether the server or the local library produced the error.
 - `hint()` — actionable suggestion translated to C++ names (`ClientOptions::ca_file`, `Profile::find`, ...).

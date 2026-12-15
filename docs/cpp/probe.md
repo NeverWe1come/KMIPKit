@@ -32,6 +32,8 @@ std::cout << report.report_markdown << '\n';
 auto profile = Profile::from_string(report.profile_yaml);
 ```
 
+`opts.connection` has no `trace`: `Probe::run` refuses one.
+
 To interrupt a long probe cleanly from another thread, pass a
 `kmipkit::ProbeStop` via `opts.stop` and call `stop.stop()`.
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -38,6 +39,12 @@ std::string translate_c_names(std::string_view text);
 
 /// Builds an `std::exception_ptr` for a C status + borrowed `kmip_error*` (does NOT free `err`).
 std::exception_ptr make_error_ptr(kmip_status status, const kmip_error* err);
+
+/// Throws `InvalidArgumentError`: the binding was given something it cannot use.
+[[noreturn]] void throw_argument(const std::string& message);
+
+/// Builds an error of the binding itself, of the class of its kind.
+std::exception_ptr binding_error(ErrorKind kind, const std::string& message, std::string hint = {});
 
 // ---- C -> C++ value conversions ----
 
@@ -212,8 +219,17 @@ ResponseInfo get_response_info(
     kmip_item_list extensions,
     kmip_item_list unread_attributes);
 
-kmip_item* to_c_item(const Item& item);
-kmip_attributes* to_c_attributes(const Attributes& attrs);
+struct FreeItem {
+    void operator()(kmip_item* item) const noexcept { kmip_item_free(item); }
+};
+using ItemPtr = std::unique_ptr<kmip_item, FreeItem>;
+
+/// `item` for the library, never null. Throws `InvalidArgumentError` if it, or one inside it,
+/// cannot be made.
+ItemPtr to_c_item(const Item& item);
+/// The item the library made, which is freed. Throws `InvalidArgumentError`, naming it with
+/// `what`, if it is null: it could not be made.
+Item owned_item(kmip_item* made, const char* what);
 Settings get_settings(const kmip_settings& c);
 TraceEvent event_from_c(const kmip_event& ev);
 Profile profile_from_c(const kmip_profile* p);

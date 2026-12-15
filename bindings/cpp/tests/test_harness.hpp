@@ -46,6 +46,38 @@ struct AssertionFailed : std::runtime_error {
         }                                                                              \
     } while (0)
 
+/// The error `body` throws, of the class and the kind expected.
+template <typename Expected = LibraryError, typename Body>
+Expected error_of(Body&& body, ErrorKind kind = ErrorKind::InvalidArgument) {
+    try {
+        body();
+    } catch (const Expected& ex) {
+        if (ex.kind() != kind) {
+            throw AssertionFailed(std::string("an error of another kind: ") + ex.what());
+        }
+        return ex;
+    }
+    throw AssertionFailed("no error was thrown");
+}
+
+/// A transport that answers in the process what `handler` says.
+class LoopBack : public CustomTransport {
+public:
+    explicit LoopBack(Handler handler = {}) : handler_(std::move(handler)) {}
+    std::vector<std::uint8_t> exchange(std::span<const std::uint8_t> request) override {
+        return respond(handler_, request).response;
+    }
+
+private:
+    Handler handler_;
+};
+
+inline QueryRequest query_operations() {
+    QueryRequest query{};
+    query.query_functions = {spec::QueryFunction::QueryOperations};
+    return query;
+}
+
 inline std::vector<std::uint8_t> read_file_bytes(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {

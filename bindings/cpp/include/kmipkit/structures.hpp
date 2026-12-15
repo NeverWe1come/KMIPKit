@@ -67,6 +67,7 @@ namespace Structures {
 [[nodiscard]] Item revocation_reason(
     spec::RevocationReasonCode code, std::optional<std::string_view> message = std::nullopt);
 
+/// A link, with the tag `version` gives it: KMIP 3.0 has an attribute for each type of link.
 [[nodiscard]] Item link(
     spec::LinkType type,
     std::string_view linked_object_identifier,
@@ -74,24 +75,33 @@ namespace Structures {
 
 [[nodiscard]] Item name(std::string_view value);
 [[nodiscard]] Item attribute_reference(Tag tag);
-[[nodiscard]] Item custom_attribute_reference(std::string_view name);
+/// Names a *Vendor Attribute* (`Attributes::custom`) by its *Vendor Identification* and name.
+[[nodiscard]] Item custom_attribute_reference(
+    std::string_view vendor, std::string_view name);
 [[nodiscard]] Item unique_identifier(
     std::string_view value, Version version = Version::V2_1);
 
 [[nodiscard]] Item username_password_credential(
     std::string_view username, std::string_view password);
 
+/// `version` is the one of the client that sends it: KMIP 3.0 gives the identifier another type.
 [[nodiscard]] Item key_wrapping_specification(
     spec::WrappingMethod method,
     std::string_view encryption_key_id,
     std::optional<CryptographicParameters> encryption_params = std::nullopt,
-    std::optional<spec::EncodingOption> encoding_option = std::nullopt);
+    std::optional<spec::EncodingOption> encoding_option = std::nullopt,
+    Version version = Version::V2_1);
+
+/// The key or secret inside an object a *Get* returned, as bytes, as long as it is not wrapped;
+/// `version` is the one of the client that got it (`Client::key_bytes` says it on its own).
+/// Throws `InvalidArgumentError`, saying why, if the object has no key in bytes.
+[[nodiscard]] Secret key_bytes(const Item& object, Version version);
 
 /// Returns the `ObjectType` implied by a managed object item, if recognized.
-[[nodiscard]] std::optional<spec::ObjectType> object_type_of(const Item& object) noexcept;
+[[nodiscard]] std::optional<spec::ObjectType> object_type_of(const Item& object);
 
 /// Returns the `LinkType` of a `Link` structure item, if present.
-[[nodiscard]] std::optional<spec::LinkType> link_type_of(const Item& link_item) noexcept;
+[[nodiscard]] std::optional<spec::LinkType> link_type_of(const Item& link_item);
 
 /// Returns the linked object identifier from a `Link` structure item, if present.
 [[nodiscard]] std::optional<std::string> linked_object_of(const Item& link_item);

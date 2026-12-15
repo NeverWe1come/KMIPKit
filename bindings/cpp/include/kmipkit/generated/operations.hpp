@@ -1912,7 +1912,7 @@ struct PKCS11Request {
     /// *PKCS#11 Interface*: the name of the interface (the default one of
     /// PKCS#11 3.0, if absent).
     /// `std::nullopt` if absent.
-    std::optional<std::string> interface{};
+    std::optional<std::string> interface_{};
     /// *PKCS#11 Function*: the function, numbered as in the PKCS#11
     /// profile.
     std::uint32_t function{};
@@ -1935,7 +1935,7 @@ struct PKCS11Response {
     /// *PKCS#11 Interface*: the name of the interface (the default one of
     /// PKCS#11 3.0, if absent).
     /// `std::nullopt` if absent.
-    std::optional<std::string> interface{};
+    std::optional<std::string> interface_{};
     /// *PKCS#11 Function*: the function, numbered as in the PKCS#11
     /// profile.
     std::uint32_t function{};

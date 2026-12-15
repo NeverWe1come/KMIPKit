@@ -28,6 +28,22 @@ Vendor extensions returned by a server are available in
 `response.info.extensions` on every typed response struct, or inside the `Item`
 returned by `send_raw`.
 
+### Vendor attributes by vendor and name
+
+The other form of a vendor's attribute is the standard *Vendor Attribute*,
+which names itself by its *Vendor Identification* and *Attribute Name*.
+`Attributes::custom` builds one, and `Structures::custom_attribute_reference`
+the reference that *Get Attributes* and *Delete Attribute* take:
+
+```cpp
+const auto tier = kmipkit::Attributes{}.custom("example", "tier", "gold");
+client.add_attribute(key, tier.at(0)).send();
+
+auto read = client.get_attributes(key).custom_attribute("example", "tier").send();
+client.delete_attribute(
+    key, kmipkit::Structures::custom_attribute_reference("example", "tier")).send();
+```
+
 ## Runtime vendor lookup
 
 You can also query vendor tables dynamically through the metadata helpers in

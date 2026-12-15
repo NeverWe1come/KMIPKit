@@ -34,20 +34,21 @@ public:
 
     UnreadAnswer(const UnreadAnswer&) = default;
     UnreadAnswer(UnreadAnswer&&) noexcept = default;
-    UnreadAnswer& operator=(const UnreadAnswer&) = default;
-    UnreadAnswer& operator=(UnreadAnswer&&) noexcept = default;
+    /// The bytes and text it had are erased with `other`.
+    UnreadAnswer& operator=(UnreadAnswer other) noexcept {
+        std::swap(bytes_, other.bytes_);
+        std::swap(original_length_, other.original_length_);
+        std::swap(encoding_, other.encoding_);
+        std::swap(text_, other.text_);
+        return *this;
+    }
 
     ~UnreadAnswer() noexcept { erase(); }
 
     /// Overwrites the kept bytes and formatted text with zeros in place.
     void erase() noexcept {
-        if (!bytes_.empty()) {
-            secure_zero(bytes_.data(), bytes_.size());
-        }
-        if (!text_.empty()) {
-            secure_zero(text_.data(), text_.size());
-            text_.clear();
-        }
+        secure_zero(bytes_.data(), bytes_.size());
+        secure_erase(text_);
     }
 
     [[nodiscard]] const std::vector<std::uint8_t>& bytes() const noexcept { return bytes_; }
@@ -195,7 +196,7 @@ public:
 /// Thrown when the C++ binding itself cannot load or match `kmipkit_c` or a handle is misused.
 class LibraryError : public Error {
 public:
-    LibraryError(ErrorKind kind, std::string message, std::string hint = {});
+    LibraryError(ErrorKind kind, const std::string& message, std::string hint = {});
 };
 
 } // namespace kmipkit

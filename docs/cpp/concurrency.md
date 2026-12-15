@@ -27,7 +27,9 @@ auto pool = Pool::open(client_options, /*size=*/8);
 ```
 
 Inspect capacity and idle connections with `pool.size()` and `pool.idle()`,
-and release idle connections early with `pool.close()`.
+and close the pool early with `pool.close()`: it waits for the calls in
+progress, and closes the clients still borrowed. `pool_wait` is how long
+`get()` waits for a free connection; zero does not wait.
 
 ## Without blocking: the asynchronous pool
 
@@ -54,10 +56,12 @@ auto r2 = f2.get();
 ### Cancellation
 
 Pass a C++20 `std::stop_token` (from `std::stop_source`) to any `AsyncPool`
-operation to cancel it cooperatively before submission or while in flight:
+operation. It is looked at once, before sending: if it was stopped, the future
+throws `TimeoutError` and nothing is sent. A call already sent is not
+cancelled; bound it with an exchange timeout.
 
 ```cpp
 std::stop_source stop;
-auto fut = async_pool.send(req, kmipkit::CallOptions{}, stop.get_token());
 stop.request_stop();
+auto fut = async_pool.send(req, kmipkit::CallOptions{}, stop.get_token());
 ```

@@ -1,15 +1,32 @@
 #include "detail/arena.hpp"
 #include "detail/convert.hpp"
+#include "detail/state.hpp"
 
 #include "kmipkit.h"
 
 namespace kmipkit::detail {
 
+namespace {
+
+/// A timeout as the library takes it: 0 is not given, negative is for ever.
+std::int64_t timeout(const std::optional<std::chrono::milliseconds>& given, const char* name) {
+    if (!given) {
+        return 0;
+    }
+    if (given->count() == 0) {
+        throw_argument(std::string(name) + " of zero would fail at once: a negative duration "
+                       "waits for ever, none is the default");
+    }
+    return given->count();
+}
+
+} // namespace
+
 const kmip_call* Arena::call_options(const CallOptions& call) {
     auto* c = alloc<kmip_call>();
     c->size = sizeof(kmip_call);
     if (call.asynchronous.has_value()) {
-        c->asynchronous = *call.asynchronous ? 1u : 2u;
+        c->asynchronous = spec::to_raw(*call.asynchronous);
     }
     c->extensions = items(call.extensions);
     c->values_as_given = call.values_as_given;
@@ -39,9 +56,7 @@ const kmip_call* Arena::call_options(const CallOptions& call) {
     if (call.identifier_check) {
         c->identifier_check = static_cast<std::uint32_t>(*call.identifier_check);
     }
-    if (call.exchange_timeout.has_value()) {
-        c->exchange_timeout_ms = call.exchange_timeout->count();
-    }
+    c->exchange_timeout_ms = timeout(call.exchange_timeout, "exchange_timeout");
     return c;
 }
 
@@ -91,6 +106,9 @@ const kmip_retry* Arena::retry(const std::optional<RetryPolicy>& r) {
     }
     auto* c = alloc<kmip_retry>();
     c->size = sizeof(kmip_retry);
+    if (r->delay.count() < 0 || r->max_delay.count() < 0) {
+        throw_argument("the delays of a retry cannot be negative");
+    }
     c->attempts = r->attempts;
     c->delay_ms = static_cast<std::uint64_t>(r->delay.count());
     c->backoff = r->backoff;
@@ -99,8 +117,7 @@ const kmip_retry* Arena::retry(const std::optional<RetryPolicy>& r) {
     return c;
 }
 
-kmip_options Arena::build_options(
-    const ClientOptions& opts, kmip_trace_function trace_fn, void* trace_user) {
+kmip_options Arena::build_options(const ClientOptions& opts, const TraceCallback& trace) {
     kmip_options c = {};
     c.size = sizeof(c);
     if (!opts.host.empty()) {
@@ -130,10 +147,13 @@ kmip_options Arena::build_options(
     c.https_path = optional_text(opts.https_path);
     c.encoding = static_cast<std::uint32_t>(opts.encoding);
     c.versions = u32_list(opts.versions);
-    if (opts.timeout) c.timeout_ms = opts.timeout->count();
-    if (opts.connect_timeout) c.connect_timeout_ms = opts.connect_timeout->count();
-    if (opts.exchange_timeout) c.exchange_timeout_ms = opts.exchange_timeout->count();
-    if (opts.pool_wait) c.pool_wait_ms = opts.pool_wait->count();
+    c.timeout_ms = timeout(opts.timeout, "timeout");
+    c.connect_timeout_ms = timeout(opts.connect_timeout, "connect_timeout");
+    c.exchange_timeout_ms = timeout(opts.exchange_timeout, "exchange_timeout");
+    if (opts.pool_wait) {
+        // 0 is the default for the library: not waiting is the shortest wait.
+        c.pool_wait_ms = opts.pool_wait->count() == 0 ? 1 : opts.pool_wait->count();
+    }
     c.max_message_size = opts.max_message_size;
     c.max_depth = opts.max_depth;
     c.username = optional_text(opts.username);
@@ -156,8 +176,10 @@ kmip_options Arena::build_options(
     if (opts.connection) c.connection = static_cast<std::uint32_t>(*opts.connection);
     c.retry = retry(opts.retry);
     c.connect_retry = retry(opts.connect_retry);
-    c.trace = trace_fn;
-    c.trace_user = trace_user;
+    if (trace) {
+        c.trace = &trace_trampoline;
+        c.trace_user = const_cast<TraceCallback*>(&trace);
+    }
     c.profile_product = optional_text(opts.profile_product);
     c.profile_version = optional_text(opts.profile_version);
 
@@ -208,8 +230,8 @@ kmip_listener_options Arena::build_listener_options(const ListenerOptions& opts)
     c.encoding = static_cast<std::uint32_t>(opts.encoding);
     c.https = opts.https;
     c.https_path = optional_text(opts.https_path);
-    if (opts.timeout) c.timeout_ms = opts.timeout->count();
-    if (opts.accept_timeout) c.accept_timeout_ms = opts.accept_timeout->count();
+    c.timeout_ms = timeout(opts.timeout, "timeout");
+    c.accept_timeout_ms = timeout(opts.accept_timeout, "accept_timeout");
     c.max_message_size = opts.max_message_size;
     c.max_depth = opts.max_depth;
     if (opts.naming.has_value()) {

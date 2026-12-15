@@ -19,18 +19,14 @@ the answer, for example to say its name.
 
 ## Basic example
 
-Answer a server's *Query* request by setting `Handler::on_query`:
+Say who the client is, in the answer the library has made, with `Handler::on_query`:
 
 ```cpp
 kmipkit::Handler handler{};
-handler.on_query = [](const kmipkit::QueryRequest&, kmipkit::Version) {
-    kmipkit::QueryResponse res{};
-    res.operations = {
-        kmipkit::spec::Operation::Put,
-        kmipkit::spec::Operation::Notify,
-    };
-    res.vendor_identification = "example-cpp-client";
-    return res;
+handler.on_query = [](const kmipkit::QueryRequest&,
+                      kmipkit::Version,
+                      kmipkit::QueryResponse& answer) {
+    answer.vendor_identification = "example-cpp-client";
 };
 ```
 
@@ -40,16 +36,18 @@ Tailor the *Query* answer to the requested functions and the connection's KMIP v
 
 ```cpp
 kmipkit::Handler handler{};
-handler.on_query = [](const kmipkit::QueryRequest& req, kmipkit::Version ver) {
-    kmipkit::QueryResponse res{};
-    for (auto fn : req.query_functions) {
-        if (fn == kmipkit::spec::QueryFunction::QueryOperations) {
-            res.operations = {kmipkit::spec::Operation::Put, kmipkit::spec::Operation::Notify};
-        } else if (fn == kmipkit::spec::QueryFunction::QueryServerInformation) {
-            res.vendor_identification = "example-cpp-client/" + kmipkit::version_name(ver);
+handler.on_query = [](const kmipkit::QueryRequest& req,
+                      kmipkit::Version version,
+                      kmipkit::QueryResponse& answer) {
+    for (auto function : req.query_functions) {
+        if (function == kmipkit::spec::QueryFunction::QueryOperations) {
+            answer.operations = {
+                kmipkit::spec::Operation::Put, kmipkit::spec::Operation::Notify};
+        } else if (function == kmipkit::spec::QueryFunction::QueryServerInformation) {
+            answer.vendor_identification =
+                "example-cpp-client/" + kmipkit::version_name(version);
         }
     }
-    return res;
 };
 ```
 

@@ -20,7 +20,8 @@ namespace kmipkit {
 class Attributes {
 public:
     Attributes() = default;
-    explicit Attributes(std::vector<Item> items) : items_(std::move(items)) {}
+    explicit Attributes(std::vector<Item> items) 
+        : items_(std::move(items)), raw_flags_(items_.size(), false) {}
 
     // ---- Fluent builders ----
 
@@ -46,8 +47,12 @@ public:
     Attributes& cryptographic_domain_parameters(
         spec::RecommendedCurve curve, std::int32_t q_length = 0);
     Attributes& cryptographic_parameters(Item params);
-    Attributes& link(spec::LinkType type, std::string_view linked_object_identifier);
-    Attributes& custom(std::string_view name, std::string_view value);
+    Attributes& link(
+        spec::LinkType type,
+        std::string_view linked_object_identifier,
+        Version version = Version::V2_1);
+    /// A *Vendor Attribute*: a text of `vendor` (its *Vendor Identification*) with a name.
+    Attributes& custom(std::string_view vendor, std::string_view name, std::string_view value);
     Attributes& add_integer(Tag tag, std::int32_t value);
     Attributes& add_long_integer(Tag tag, std::int64_t value);
     Attributes& add_enumeration(Tag tag, std::uint32_t value);
@@ -56,9 +61,13 @@ public:
     Attributes& add_text(Tag tag, std::string_view value);
     Attributes& add_bytes(Tag tag, std::span<const std::uint8_t> value);
     Attributes& add_date_time(Tag tag, std::int64_t unix_seconds);
+    Attributes& add_date_time(Tag tag, std::chrono::system_clock::time_point tp);
     Attributes& add_interval(Tag tag, std::uint32_t seconds);
     Attributes& add_item(Item item);
+    /// An attribute sent as it is, without checking it against the specification.
     Attributes& add_raw(Item raw_attribute);
+    /// Adds those of another list, in its order.
+    Attributes& append(Attributes other);
 
     // ---- Readers ----
 
@@ -69,6 +78,8 @@ public:
 
     /// Finds the first attribute item matching `tag`, or `nullptr` if absent.
     [[nodiscard]] const Item* get(Tag tag) const noexcept;
+    /// Every attribute with `tag` (an object may have several *Name* or *Link*).
+    [[nodiscard]] std::vector<const Item*> all(Tag tag) const;
 
     /// Returns the first `Name` attribute's text value, if present.
     [[nodiscard]] std::optional<std::string> name() const;

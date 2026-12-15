@@ -31,8 +31,24 @@ handler.on_notify = [](const kmipkit::NotifyRequest& req) {
 };
 ```
 
-If `on_query` is left unset, the library answers *Query* and *Discover Versions*
-with its built-in capabilities automatically.
+The library answers *Query* and *Discover Versions* by itself. `on_query`, if
+set, receives that answer and changes what it wants of it. `on_message` is told
+the KMIP version of each message before the other functions are called:
+
+```cpp
+handler.on_query = [](const kmipkit::QueryRequest&,
+                      kmipkit::Version,
+                      kmipkit::QueryResponse& answer) {
+    answer.vendor_identification = "example-cpp-client";
+};
+handler.on_message = [](kmipkit::Version version) {
+    std::cout << "KMIP " << kmipkit::version_name(version) << '\n';
+};
+```
+
+A program that carries the messages on its own calls
+`kmipkit::respond(handler, request)`: it returns the `response` and the `role`
+this side has after it (`Client` once the server gives the roles back).
 
 ## Listening for server connections
 

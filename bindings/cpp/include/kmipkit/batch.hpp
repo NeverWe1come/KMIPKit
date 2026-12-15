@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <memory>
 #include <stop_token>
 #include <variant>
 #include <vector>
@@ -20,6 +21,11 @@ namespace kmipkit {
 class Client;
 class AsyncPool;
 class Batch;
+
+namespace detail {
+struct ClientState;
+struct AsyncPoolState;
+} // namespace detail
 
 /// Typed receipt returned when adding an operation to a `Batch`.
 template <typename Response>
@@ -41,7 +47,7 @@ public:
     [[nodiscard]] std::size_t count() const noexcept { return items_.size(); }
 
     /// Raw wire bytes of the full batch response in the given encoding, if available.
-    [[nodiscard]] std::vector<std::uint8_t> raw(Encoding encoding) const {
+    [[nodiscard]] Secret raw(Encoding encoding) const {
         switch (encoding) {
         case Encoding::Ttlv: return raw_ttlv_;
         case Encoding::Json: return raw_json_;
@@ -76,9 +82,9 @@ private:
     using Slot = std::variant<std::any, std::exception_ptr>;
 
     std::vector<Slot> items_{};
-    std::vector<std::uint8_t> raw_ttlv_{};
-    std::vector<std::uint8_t> raw_json_{};
-    std::vector<std::uint8_t> raw_xml_{};
+    Secret raw_ttlv_{};
+    Secret raw_json_{};
+    Secret raw_xml_{};
 };
 
 /// Builds and sends multiple KMIP operations in a single request message.
@@ -95,8 +101,8 @@ public:
     /// Sets how the server continues after a failed item in the batch.
     Batch& error_continuation(spec::BatchErrorContinuationOption option);
 
-    /// Sets the asynchronous indicator for the batch.
-    Batch& asynchronous(bool value);
+    /// Says whether the server may answer later.
+    Batch& asynchronous(spec::AsynchronousIndicator indicator);
 
     /// Sets per-batch call options (settings, extensions, timeout).
     Batch& call_options(const CallOptions& call);
@@ -131,14 +137,18 @@ private:
     friend class Client;
     friend class AsyncPool;
 
-    Batch(void* raw_batch, Client* owner_client, const AsyncPool* owner_pool) noexcept;
+    Batch(
+        void* raw_batch,
+        std::shared_ptr<detail::ClientState> client,
+        std::shared_ptr<detail::AsyncPoolState> pool) noexcept;
+    void* require_handle() const;
     std::size_t add_c(std::uint32_t op, const void* c_request, Extractor extractor);
     static BatchResults materialize_c(
         const void* c_results, const std::vector<Extractor>& extractors);
 
     void* handle_{nullptr};
-    Client* client_{nullptr};
-    const AsyncPool* async_pool_{nullptr};
+    std::shared_ptr<detail::ClientState> client_;
+    std::shared_ptr<detail::AsyncPoolState> async_pool_;
     std::vector<Extractor> extractors_{};
 };
 

@@ -12,6 +12,20 @@ namespace kmipkit {
 /// Overwrites `len` bytes at `ptr` with zeros in a way the compiler may not optimize away.
 void secure_zero(void* ptr, std::size_t len) noexcept;
 
+/// Overwrites `bytes` with zeros and empties it.
+inline void secure_erase(std::vector<std::uint8_t>& bytes) noexcept {
+    secure_zero(bytes.data(), bytes.size());
+    bytes.clear();
+}
+
+/// Overwrites `text` with zeros, with what a short string it held before left behind, and
+/// empties it.
+inline void secure_erase(std::string& text) noexcept {
+    text.resize(text.capacity());
+    secure_zero(text.data(), text.size());
+    text.clear();
+}
+
 /// Byte buffer holding sensitive material (keys, plaintexts, passwords) that
 /// wipes its contents in place when destroyed, reassigned, or cleared.
 class Secret {

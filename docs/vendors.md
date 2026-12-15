@@ -67,7 +67,7 @@ Every language takes both forms
 ([shortcuts](shortcuts.md#a-tag-or-an-attribute-reference)): the
 reference is an item in the bindings, a structure of `AttributeReference` with a text
 of `VendorIdentification` and one of `AttributeName`
-([Rust](rust/vendors.md#vendor-attributes-by-vendor-and-name), [C](c/vendors.md#vendor-attributes-by-vendor-and-name), [Java](java/vendors.md#vendor-attributes-by-vendor-and-name),
+([Rust](rust/vendors.md#vendor-attributes-by-vendor-and-name), [C](c/vendors.md#vendor-attributes-by-vendor-and-name), [C++](cpp/vendors.md#vendor-attributes-by-vendor-and-name), [Java](java/vendors.md#vendor-attributes-by-vendor-and-name),
 [Python](python/vendors.md#vendor-attributes-by-vendor-and-name),
 [Go](go/vendors.md#vendor-attributes-by-vendor-and-name)).
 

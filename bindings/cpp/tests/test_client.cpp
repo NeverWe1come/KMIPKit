@@ -217,5 +217,169 @@ int main() {
                 KMIP_CHECK(state->closed.load());
             }
         }},
+        {"a_moved_client_is_refused_and_its_batch_still_works", [&] {
+            auto client = Client::connect(server.tls_options());
+            auto batch = client.batch();
+            auto receipt = batch.add(query_operations());
+            auto moved = std::move(client);
+            KMIP_CHECK(!client.is_open());
+            (void)error_of([&] { (void)client.version(); });
+            (void)error_of([&] { (void)client.batch(); });
+            client.close();
+            KMIP_CHECK(!batch.send().get(receipt).operations.empty());
+
+            auto late = moved.batch();
+            (void)late.add(query_operations());
+            moved = Client::connect(server.tls_options());
+            (void)error_of([&] { (void)late.send(); });
+        }},
+        {"a_function_the_client_calls_cannot_use_or_close_it", [&] {
+            Client* self = nullptr;
+            int refused = 0;
+            const auto attempt = [&] {
+                (void)error_of([&] { (void)self->query(query_operations()); });
+                (void)error_of([&] { self->close(); });
+                KMIP_CHECK(self->is_open());
+                ++refused;
+            };
+            Handler handler{};
+            handler.on_query = [&](const QueryRequest&, Version, QueryResponse&) {
+                attempt();
+            };
+            auto client = Client::over(std::make_unique<LoopBack>(handler));
+            self = &client;
+            client.set_trace([&](const TraceEvent&) { attempt(); });
+            (void)client.query(query_operations());
+            KMIP_CHECK(refused >= 3); // the request, the handler and the response
+            client.set_trace({});
+            const int before = refused;
+            (void)client.query(query_operations());
+            KMIP_CHECK_EQ(refused, before + 1);
+        }},
+        {"empty_is_not_the_same_as_absent", [&] {
+            auto client = Client::over(std::make_unique<LoopBack>());
+            EncryptRequest request{};
+            request.data = OperationData{};
+            request.iv_counter_nonce.emplace();
+            request.authenticated_encryption_additional_data.emplace();
+            const std::string preview = client.preview_request(request);
+            KMIP_CHECK(preview.find("UniqueIdentifier") == std::string::npos);
+            KMIP_CHECK(preview.find("Data: (0 bytes") != std::string::npos);
+            KMIP_CHECK(preview.find("IVCounterNonce") != std::string::npos);
+            KMIP_CHECK(
+                preview.find("AuthenticatedEncryptionAdditionalData") != std::string::npos);
+            // An empty identifier is not "the last object of the batch".
+            KMIP_CHECK(
+                client.destroy("").preview().find("UniqueIdentifier") != std::string::npos);
+        }},
+        {"what_a_call_says_is_what_is_sent", [&] {
+            auto client = Client::over(std::make_unique<LoopBack>());
+            using spec::AsynchronousIndicator;
+            for (const auto indicator :
+                 {AsynchronousIndicator::Mandatory,
+                  AsynchronousIndicator::Optional,
+                  AsynchronousIndicator::Prohibited}) {
+                const auto preview = client.destroy("id").asynchronous(indicator).preview();
+                KMIP_CHECK(
+                    preview.find(
+                        "AsynchronousIndicator: " +
+                        std::string(spec::to_string(indicator))) != std::string::npos);
+            }
+            DecryptRequest previous{};
+            previous.unique_identifier = Id::placeholder(spec::UniqueIdentifier::CreateKeyPair);
+            previous.data = OperationData::output_of(spec::Data::Encrypt);
+            auto kmip3 = Client::over(std::make_unique<LoopBack>(), Version::V3_0);
+            const std::string preview = kmip3.preview_request(previous);
+            KMIP_CHECK(preview.find("UniqueIdentifier: CreateKeyPair") != std::string::npos);
+            KMIP_CHECK(preview.find("Data: Encrypt") != std::string::npos);
+            KMIP_CHECK(
+                kmip3.unique_identifier(Tag::UniqueIdentifier, "x") ==
+                Item::identifier(Tag::UniqueIdentifier, "x"));
+
+            // The server is asked for the version.
+            KMIP_CHECK_EQ(
+                Client::over(std::make_unique<LoopBack>(), std::nullopt).version(), Version::V3_0);
+        }},
+        {"durations_that_mean_nothing_are_refused", [&] {
+            const auto refused = [](const ClientOptions& options) {
+                (void)error_of<InvalidArgumentError>(
+                    [&] { (void)Client::connect(options); }, ErrorKind::InvalidArgument);
+            };
+            auto options = server.tls_options();
+            options.timeout = std::chrono::milliseconds(0);
+            refused(options);
+            options = server.tls_options();
+            options.retry = RetryPolicy{.delay = std::chrono::milliseconds(-1)};
+            refused(options);
+
+            // Zero is a wait of the pool: none.
+            options = server.tls_options();
+            options.pool_wait = std::chrono::milliseconds(0);
+            auto pool = Pool::open(options, 1);
+            auto lent = pool.get();
+            const auto before = std::chrono::steady_clock::now();
+            (void)error_of<PoolTimeoutError>([&] { (void)pool.get(); }, ErrorKind::PoolTimeout);
+            KMIP_CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(5));
+        }},
+        {"the_settings_of_a_batch_add_up", [&] {
+            auto options = server.tls_options(server.echo_port);
+            options.versions = {Version::V2_1};
+            options.encoding = Encoding::Json;
+            auto client = Client::connect(options);
+            auto batch = client.batch();
+            CallOptions call{};
+            call.mask_names = MaskNames::Number;
+            Settings settings{};
+            settings.tag_names = TagNames::Hexadecimal;
+            batch.call_options(call).settings(settings);
+            auto receipt = batch.add(client.create_aes_key(256)
+                                         .usage(spec::CryptographicUsageMask::Encrypt)
+                                         .request());
+            const auto results = batch.send();
+            std::string echoed;
+            try {
+                (void)results.get(receipt);
+            } catch (const ServerError& error) {
+                echoed = error.result_message();
+            }
+            KMIP_CHECK(echoed.find("0x42002C") != std::string::npos);
+            KMIP_CHECK(echoed.find("\"Encrypt\"") == std::string::npos);
+        }},
+        {"a_lent_client_outlives_its_pool_and_close_closes_it", [&] {
+            auto events = std::make_shared<std::atomic<int>>(0);
+            auto options = server.tls_options();
+            options.trace = [events](const TraceEvent&) { events->fetch_add(1); };
+            auto orphan = [&] { return Pool::open(options, 1).get(); }();
+            KMIP_CHECK(!orphan.query(query_operations()).operations.empty());
+            KMIP_CHECK(events->load() >= 2);
+            orphan.close();
+            KMIP_CHECK_EQ(events.use_count(), 2L); // ours and the options'
+
+            auto pool = Pool::open(server.tls_options(), 1);
+            auto lent = pool.get();
+            // Waits for the connection this thread has, which closing gives back.
+            std::thread waits([&] { (void)error_of([&] { (void)pool.get(); }); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            pool.close();
+            waits.join();
+            KMIP_CHECK(!lent.is_open());
+            (void)error_of([&] { (void)lent.version(); });
+            (void)error_of([&] { (void)pool.get(); });
+            pool.close();
+        }},
+        {"the_trace_of_a_pool_cannot_close_it", [&] {
+            Pool* self = nullptr;
+            int refused = 0;
+            auto options = server.tls_options();
+            options.trace = [&](const TraceEvent&) {
+                (void)error_of([&] { self->close(); });
+                ++refused;
+            };
+            auto pool = Pool::open(options, 1);
+            self = &pool;
+            auto client = pool.get();
+            KMIP_CHECK(!client.query(query_operations()).operations.empty());
+            KMIP_CHECK(refused >= 2);
+        }},
     });
 }

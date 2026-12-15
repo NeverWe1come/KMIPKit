@@ -21,7 +21,7 @@ bindings ([decision 0020](../decisions/0020-the-bindings.md)):
    - `src/generated/operations.cpp`
    - `src/generated/c_names.cpp`
 2. **Hand-written C++20 runtime** (`include/kmipkit/*.hpp`, `src/*.cpp`,
-   `src/detail/{arena,convert}.hpp`): RAII handles, `Secret`, typed exceptions,
+   `src/detail/{arena,convert,state}.hpp`): RAII handles, `Secret`, typed exceptions,
    `Item`, `Attributes`, `Structures`, `Client`, `Pool`, `AsyncPool`, `Batch`,
    `Listener`, `Probe`, `Logs`, and the 24 fluent shortcuts.
 
@@ -30,9 +30,10 @@ from `spec/` or `crates/kmipkit-ffi`.
 
 ## Testing
 
-- **CTest integration suite** (`bindings/cpp/tests/`): 6 test executables
+- **CTest integration suite** (`bindings/cpp/tests/`): 7 test executables
   (`test_client`, `test_async_pool`, `test_shortcuts`, `test_profiles_probe`,
-  `test_serve_diagnostics`, `test_items_safety`) compiled with `-Wall -Wextra
+  `test_serve_diagnostics`, `test_items_safety`, and `test_windows_macros`, which
+  only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
   -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.
 - **Runnable examples** (`bindings/cpp/examples/`): all 14 example binaries are
   built as part of the CMake build.

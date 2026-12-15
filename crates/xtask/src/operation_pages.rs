@@ -690,9 +690,8 @@ impl Sources {
             .iter()
             .map(|field| {
                 let name = match self.language {
-                    Language::Rust | Language::C | Language::Cpp | Language::Python => {
-                        field.name.clone()
-                    }
+                    Language::Rust | Language::C | Language::Python => field.name.clone(),
+                    Language::Cpp => cpp::member(&field.name).to_string(),
                     Language::Java => java::lower_camel(&field.name),
                     Language::Go => go::field_name(&field.name),
                 };

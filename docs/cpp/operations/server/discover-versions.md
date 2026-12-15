@@ -18,14 +18,12 @@ the server's list that it has. There is nothing to write in the program.
 
 ## Basic example
 
-The library answers server-sent *Discover Versions* automatically; observe incoming messages via `Handler::on_message`:
+The library answers server-sent *Discover Versions* automatically; `Handler::on_message` is told the KMIP version of each message that arrives:
 
 ```cpp
 kmipkit::Handler handler{};
-handler.on_message = [](kmipkit::spec::Operation op) {
-    if (op == kmipkit::spec::Operation::DiscoverVersions) {
-        std::cout << "Server asked for supported KMIP versions\n";
-    }
+handler.on_message = [](kmipkit::Version version) {
+    std::cout << "Server speaks KMIP " << kmipkit::version_name(version) << '\n';
 };
 ```
 

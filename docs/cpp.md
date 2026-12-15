@@ -169,7 +169,8 @@ auto created2 = client.create(req);
   ([errors](cpp/errors.md)).
 - **Protocol constants** live in `kmipkit::spec` (`spec::Tag`, `spec::ObjectType`,
   `spec::CryptographicUsageMask`, ...). Bitmasks support `|`, `&`, `^`, `~`,
-  and `has(...)`.
+  and `has(...)`. The field `interface` of *PKCS#11* is `interface_`: the other
+  name is a macro of `windows.h`.
 - **C++ keywords**: `register`, `export` and `import` are named
   `register_object`, `export_object` and `import_object` on `Client`, `AsyncPool`
   and `Batch`.

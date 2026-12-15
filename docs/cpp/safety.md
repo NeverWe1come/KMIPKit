@@ -10,6 +10,14 @@ Every native handle (`Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`,
 on a closed or moved-from handle throws `kmipkit::LibraryError` rather than
 dereferencing null or freed memory.
 
+Objects may be destroyed in any order: a borrowed `Client` keeps its `Pool`
+alive, and a `Batch` keeps its client or pool. `pool.close()` waits for the
+calls in progress of other threads and closes the clients still borrowed.
+
+A function that the library calls (trace, transport, handler) cannot use or
+close the client or connection it runs under: that would wait for itself, so it
+throws `LibraryError`. Destroying an object from there is allowed.
+
 Response structs, `Item` trees, `Attributes`, `BatchResults`, and `Error`
 objects copy all data into standard C++ containers before returning, so they
 remain valid after the `Client` or `Pool` that produced them is destroyed.
@@ -29,7 +37,7 @@ compiled `.cpp` translation units, preventing macro leakage into user code.
 | `AsyncPool` | Thread-safe: concurrent calls returning `std::future<T>` from any thread. |
 | `Listener` | `close()` may be called from another thread while `accept()` is blocked. |
 | `ProbeStop` | Thread-safe: `stop()` may be called from any thread. |
-| `set_logger` / `ScopedLogger` | Process-wide; synchronized internally. |
+| `set_logger` / `ScopedLogger` | Process-wide; synchronized internally, also from inside a callback. From outside, it waits for the calls of the previous logger: hold no lock that it takes. |
 
 ## Callbacks and exceptions
 
@@ -44,6 +52,9 @@ so internal details are never leaked and undefined behavior never occurs across
 
 Sensitive byte buffers (key material, plaintext, passwords, PEM private keys,
 PKCS#12 passphrases) are held in `kmipkit::Secret`. `Secret` zeroes its buffer
-with `secure_zero` on destruction, move-out, or explicit `.wipe()`. Every
+with `secure_zero` on destruction, reassignment, or explicit `.wipe()`. An
+`Item` does the same with its text and bytes, and the raw bytes of a response
+are a `Secret`. Plain copies are yours to erase: `Item::encode`,
+`Secret::to_utf8`, and a preview. Every
 request struct, response struct, `ClientOptions`, `ListenerOptions`, and
 `UnreadAnswer` also provides `.wipe()` / `.erase()` to clear secrets in place.

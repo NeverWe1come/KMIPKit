@@ -35,7 +35,7 @@ Recover an archived object asynchronously and poll if the restore is deferred:
 kmipkit::RecoverRequest req{};
 req.unique_identifier = kmipkit::Id::of(key);
 kmipkit::CallOptions call{};
-call.asynchronous = true;
+call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
 
 try {
     (void)client.send(req, call);

@@ -19,7 +19,7 @@ program, which can send requests again.
 
 ## Basic example
 
-When the server sends *Set Endpoint Role* (`Client`), `serve()` automatically ends and returns `ServeEnd::RoleReturned`:
+When the server sends *Set Endpoint Role* (`Client`), `serve()` automatically ends and returns `ServeEnd::RolesRestored`:
 
 ```cpp
 kmipkit::Handler handler{};
@@ -35,19 +35,15 @@ if (end == kmipkit::ServeEnd::RolesRestored) {
 
 ## Advanced example
 
-Accept a server connection on a `Listener` and observe when the server concludes role exchange:
+Accept a server connection on a `Listener` and see how it ended:
 
 ```cpp
 kmipkit::Handler handler{};
-handler.on_message = [](kmipkit::spec::Operation op) {
-    if (op == kmipkit::spec::Operation::SetEndpointRole) {
-        std::cout << "Server changed endpoint role\n";
-    }
-};
 
 auto conn = listener.accept();
-auto end = conn.serve(handler);
-(void)end;
+if (conn.serve(handler) == kmipkit::ServeEnd::RolesRestored) {
+    std::cout << "Server gave the roles back\n";
+}
 ```
 
 <!-- generated: reference -->

@@ -895,6 +895,14 @@ fn generate_operations_hpp(
     Ok(out)
 }
 
+/// The C++ member of a field of C: its name, unless it is a macro of windows.h.
+pub(crate) fn member(name: &str) -> &str {
+    match name {
+        "interface" => "interface_",
+        _ => name,
+    }
+}
+
 fn write_payload_struct(
     out: &mut String,
     name: &str,
@@ -912,7 +920,8 @@ fn write_payload_struct(
         let _ = writeln!(
             out,
             "    {} {}{{}};",
-            field.crossing.cpp_type, field.field.name
+            field.crossing.cpp_type,
+            member(&field.field.name)
         );
     }
     if is_response {
@@ -1021,7 +1030,7 @@ fn generate_operations_cpp(
             out.push_str("    (void)value;\n");
         } else {
             for f in &req_fields {
-                let v = format!("value.{}", f.field.name);
+                let v = format!("value.{}", member(&f.field.name));
                 let expr = f.crossing.put.replace("{v}", &v);
                 let _ = writeln!(out, "    c->{} = {expr};", f.field.name);
             }
@@ -1037,7 +1046,7 @@ fn generate_operations_cpp(
         for f in &res_fields {
             let c_expr = format!("c.{}", f.field.name);
             let expr = f.crossing.get.replace("{c}", &c_expr);
-            let _ = writeln!(out, "    out.{} = {expr};", f.field.name);
+            let _ = writeln!(out, "    out.{} = {expr};", member(&f.field.name));
         }
         out.push_str(
             "    out.info = detail::get_response_info(\n\
@@ -1058,7 +1067,7 @@ fn generate_operations_cpp(
             for f in &req_fields {
                 let c_expr = format!("c.{}", f.field.name);
                 let expr = f.crossing.get.replace("{c}", &c_expr);
-                let _ = writeln!(out, "    out.{} = {expr};", f.field.name);
+                let _ = writeln!(out, "    out.{} = {expr};", member(&f.field.name));
             }
         }
         out.push_str("    return out;\n}\n");
@@ -1207,7 +1216,7 @@ fn generate_operations_cpp(
 
 fn write_wipe_body(out: &mut String, fields: &[CppField<'_>], is_response: bool) {
     for f in fields {
-        let name = &f.field.name;
+        let name = member(&f.field.name);
         match f.crossing.wipe {
             Some(WipeKind::Member) => {
                 let _ = writeln!(out, "    {name}.wipe();");

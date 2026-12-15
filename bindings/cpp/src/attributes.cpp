@@ -55,9 +55,7 @@ Attributes& Attributes::activation_date(std::int64_t unix_seconds) {
 }
 
 Attributes& Attributes::activation_date(std::chrono::system_clock::time_point tp) {
-    const auto secs =
-        std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
-    return activation_date(static_cast<std::int64_t>(secs));
+    return add_date_time(Tag::ActivationDate, tp);
 }
 
 Attributes& Attributes::deactivation_date(std::int64_t unix_seconds) {
@@ -93,12 +91,15 @@ Attributes& Attributes::cryptographic_parameters(Item params) {
     return add_item(std::move(params));
 }
 
-Attributes& Attributes::link(spec::LinkType type, std::string_view linked_object_identifier) {
-    return add_item(Structures::link(type, linked_object_identifier));
+Attributes& Attributes::link(
+    spec::LinkType type, std::string_view linked_object_identifier, Version version) {
+    return add_item(Structures::link(type, linked_object_identifier, version));
 }
 
-Attributes& Attributes::custom(std::string_view name_value, std::string_view value) {
+Attributes& Attributes::custom(
+    std::string_view vendor, std::string_view name_value, std::string_view value) {
     Item attr = Item::structure(Tag::Attribute);
+    attr.add(Item::text(Tag::VendorIdentification, std::string(vendor)));
     attr.add(Item::text(Tag::AttributeName, std::string(name_value)));
     attr.add(Item::text(Tag::AttributeValue, std::string(value)));
     return add_item(std::move(attr));
@@ -136,6 +137,10 @@ Attributes& Attributes::add_date_time(Tag tag, std::int64_t unix_seconds) {
     return add_item(Item::date_time(tag, unix_seconds));
 }
 
+Attributes& Attributes::add_date_time(Tag tag, std::chrono::system_clock::time_point tp) {
+    return add_item(Item::date_time(tag, tp));
+}
+
 Attributes& Attributes::add_interval(Tag tag, std::uint32_t seconds) {
     return add_item(Item::interval(tag, seconds));
 }
@@ -150,6 +155,24 @@ Attributes& Attributes::add_raw(Item raw_attribute) {
     items_.push_back(std::move(raw_attribute));
     raw_flags_.push_back(true);
     return *this;
+}
+
+Attributes& Attributes::append(Attributes other) {
+    for (std::size_t i = 0; i < other.size(); ++i) {
+        items_.push_back(std::move(other.items_[i]));
+        raw_flags_.push_back(other.raw_flags_[i]);
+    }
+    return *this;
+}
+
+std::vector<const Item*> Attributes::all(Tag tag) const {
+    std::vector<const Item*> out;
+    for (const auto& it : items_) {
+        if (it.tag() == tag) {
+            out.push_back(&it);
+        }
+    }
+    return out;
 }
 
 const Item* Attributes::get(Tag tag) const noexcept {
@@ -256,25 +279,16 @@ std::optional<Attributes> get_optional_attributes(const kmip_attributes* attrs) 
     return get_attributes(attrs);
 }
 
-kmip_attributes* to_c_attributes(const Attributes& attrs) {
-    kmip_attributes* c = kmip_attributes_new();
-    for (std::size_t i = 0; i < attrs.size(); ++i) {
-        kmip_item* it = to_c_item(attrs.at(i));
-        if (it == nullptr) {
-            continue;
-        }
-        if (attrs.is_raw(i)) {
-            kmip_attributes_add_raw(c, it);
-        } else {
-            kmip_attributes_add_item(c, it);
+const kmip_attributes* Arena::attributes(const Attributes& value) {
+    kmip_attributes* c = owned_attributes_.emplace_back(kmip_attributes_new()).get();
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        // Both take the item they are given, whatever happens.
+        kmip_item* it = to_c_item(value.at(i)).release();
+        if (!(value.is_raw(i) ? kmip_attributes_add_raw(c, it)
+                              : kmip_attributes_add_item(c, it))) {
+            throw_argument("the attribute at " + std::to_string(i) + " cannot be added");
         }
     }
-    return c;
-}
-
-const kmip_attributes* Arena::attributes(const Attributes& value) {
-    kmip_attributes* c = to_c_attributes(value);
-    adopt(c);
     return c;
 }
 

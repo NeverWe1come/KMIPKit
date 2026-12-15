@@ -1172,7 +1172,7 @@ PingRequest from_c(const kmip_ping_request& c) {
 kmip_pkcs11_request* to_c(const PKCS11Request& value, Arena& arena) {
     auto* c = arena.alloc<kmip_pkcs11_request>();
     c->size = sizeof(kmip_pkcs11_request);
-    c->interface = arena.optional_text(value.interface);
+    c->interface = arena.optional_text(value.interface_);
     c->function = value.function;
     c->correlation_value = arena.optional_bytes(value.correlation_value);
     c->input_parameters = arena.optional_secret(value.input_parameters);
@@ -1181,7 +1181,7 @@ kmip_pkcs11_request* to_c(const PKCS11Request& value, Arena& arena) {
 
 PKCS11Response from_c(const kmip_pkcs11_response& c) {
     PKCS11Response out{};
-    out.interface = detail::get_optional_text(c.interface);
+    out.interface_ = detail::get_optional_text(c.interface);
     out.function = c.function;
     out.correlation_value = detail::get_optional_bytes(c.correlation_value);
     out.output_parameters = detail::get_optional_secret(c.output_parameters);
@@ -1193,7 +1193,7 @@ PKCS11Response from_c(const kmip_pkcs11_response& c) {
 
 PKCS11Request from_c(const kmip_pkcs11_request& c) {
     PKCS11Request out{};
-    out.interface = detail::get_optional_text(c.interface);
+    out.interface_ = detail::get_optional_text(c.interface);
     out.function = c.function;
     out.correlation_value = detail::get_optional_bytes(c.correlation_value);
     out.input_parameters = detail::get_optional_secret(c.input_parameters);

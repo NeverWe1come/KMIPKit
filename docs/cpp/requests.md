@@ -26,7 +26,8 @@ std::cout << res.unique_identifier.text << '\n';
 
 Every response also carries a `ResponseInfo info` field containing:
 
-- `raw_ttlv`, `raw_json`, `raw_xml` — raw response payload bytes when available.
+- `raw_ttlv`, `raw_json`, `raw_xml` — raw response bytes when available, each a
+  `Secret` (they hold the same keys and data as the response).
 - `extensions` — any vendor extension items returned by the server.
 - `unread_attributes` — attributes preserved when `unreadable_attributes = UnreadableAttributes::Keep`.
 
@@ -37,9 +38,13 @@ batch item index (KMIP 3.0), or by name/reference:
 
 ```cpp
 auto by_text = kmipkit::Id::of("key-1234");
-auto placeholder = kmipkit::Id::placeholder();
+auto placeholder = kmipkit::Id::placeholder(); // or another spec::UniqueIdentifier value
 auto by_index = kmipkit::Id::at_index(0);
 ```
+
+In the same way, the data of a cryptographic operation in a batch can be what
+an earlier operation gave: `OperationData::output_of(spec::Data::Decrypt)`, or
+`OperationData::output_of(index)` for the nth data of the batch.
 
 Shortcut methods on `Client` and `AsyncPool` have overloads accepting both
 `std::string_view` and `kmipkit::Id`.
@@ -64,8 +69,11 @@ Typed fluent builders (`name`, `cryptographic_algorithm`, `cryptographic_length`
 and low-level TTLV helpers (`add_integer`, `add_long_integer`,
 `add_enumeration`, `add_mask`, `add_boolean`, `add_text`, `add_bytes`,
 `add_date_time`, `add_interval`, `add_item`) cover every KMIP attribute.
+`link(type, id, version)` takes the version of the client, since KMIP 3.0 has an
+attribute for each type of link. `append(other)` adds the attributes of another
+list, and `add_raw(item)` adds one that is sent without being checked.
 Inspect attributes returned by *Get Attributes* via `attrs.items()`,
-`attrs.get(tag)`, `attrs.state()`, `attrs.name()`, and `attrs.usage()`.
+`attrs.get(tag)`, `attrs.all(tag)`, `attrs.state()`, `attrs.name()`, and `attrs.usage()`.
 
 ## Items: any structure of KMIP
 
@@ -89,7 +97,30 @@ Use `kmipkit::Structures` helpers for common KMIP objects (`key_block`,
 `opaque_object`, `revocation_reason`, `link`, `name`, `attribute_reference`,
 `unique_identifier`, `username_password_credential`,
 `key_wrapping_specification`) and `kmipkit::CryptographicParameters` for
-cipher/hash/padding parameters.
+cipher/hash/padding parameters. Those with an identifier inside (`link`,
+`unique_identifier`, `key_wrapping_specification`) take the KMIP version to
+write it for, `client.version()`.
+
+The identifiers of KMIP 3.0 have types of their own (`Item::identifier`,
+`Item::reference`, `Item::name_reference`); `as_text()` reads them as it reads
+a Text String. Two items are equal (`==`) if their tag, type and value are.
+
+An item that cannot be written throws `InvalidArgumentError`, and nothing is
+sent: an empty `Item` inside another, a tag that is not one, or a text that is
+not UTF-8 or has a NUL character.
+
+### The key inside an object
+
+`client.key_bytes(object)` gives the key or secret of an object that *Get*
+returned, as a `Secret`, and `Structures::key_bytes(object, version)` does it
+without a client. It throws `InvalidArgumentError`, saying why, if the object
+has no key in bytes (a wrapped key, a certificate).
+
+### The names of the specification
+
+`tag_name`, `value_name`, `mask_describe`, `version_name` and `link_tag`
+(`kmipkit/version.hpp`) say how the specification calls a number, and
+`library_version()` which `kmipkit_c` is running.
 
 ## More than the fields: a call
 
@@ -100,7 +131,7 @@ items, server-compatibility settings, or an exchange timeout), pass
 
 ```cpp
 kmipkit::CallOptions call{};
-call.asynchronous = true;
+call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
 call.extensions.push_back(
     kmipkit::vendors::cosmian::CertificateAttributes{.subject_cn = "app.example"}.to_item());
 

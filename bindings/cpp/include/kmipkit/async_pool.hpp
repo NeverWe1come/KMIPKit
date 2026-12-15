@@ -25,7 +25,7 @@ namespace kmipkit {
 /// Asynchronous KMIP connection pool backed by `kmip_async_pool`.
 ///
 /// Operations return `std::future<Response>` and accept an optional `std::stop_token`
-/// for cooperative pre-submission/in-flight cancellation.
+/// that is looked at before the request is sent: a request already sent is not cancelled.
 class AsyncPool {
 public:
     AsyncPool(const AsyncPool&) = delete;
@@ -37,10 +37,13 @@ public:
     /// Opens an asynchronous pool of up to `size` connections using `options`.
     [[nodiscard]] static AsyncPool open(const ClientOptions& options, std::size_t size);
 
-    /// Closes the pool and waits for native teardown.
-    void close() noexcept;
+    /// Waits until every request given has been answered, then closes the connections and
+    /// stops the library's thread. A request sent meanwhile fails. Closing twice does
+    /// nothing; the second waits for the first. Throws `LibraryError` if called from a
+    /// function the library calls (its trace), where it would wait for itself.
+    void close();
 
-    [[nodiscard]] bool is_open() const noexcept { return handle_ != nullptr; }
+    [[nodiscard]] bool is_open() const noexcept;
     [[nodiscard]] Version version() const;
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::size_t idle() const noexcept;
@@ -175,13 +178,9 @@ public:
 
 private:
     friend class Batch;
-    struct State;
 
-    AsyncPool(void* raw_handle, std::shared_ptr<State> state) noexcept;
+    explicit AsyncPool(std::shared_ptr<detail::AsyncPoolState> state) noexcept;
 
-    void* require_handle() const;
-
-    using RawParser = std::function<void(const void* raw_response)>;
     void submit_c(
         std::uint32_t op,
         const void* c_request,
@@ -226,11 +225,7 @@ private:
     std::string preview_request_c(
         std::uint32_t op, const void* c_request, const CallOptions& call) const;
 
-    std::future<BatchResults> send_batch_c(
-        void* raw_batch, std::vector<Batch::Extractor> extractors, std::stop_token stop) const;
-
-    void* handle_{nullptr};
-    std::shared_ptr<State> state_;
+    std::shared_ptr<detail::AsyncPoolState> state_;
 };
 
 } // namespace kmipkit

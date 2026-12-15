@@ -19,7 +19,11 @@ struct LogRecord {
 /// Callback receiving native KMIPKit log records.
 using LogCallback = std::function<void(const LogRecord&)>;
 
-/// Installs (or clears when empty/Off) the global native log sink and level.
+/// Turns the library's logs on, from the most important down to `level`, or off. Each line goes
+/// to `callback`, from any thread and from several at once, or to the standard error if it is
+/// empty. Once this returns, the callback given before is called no more: it waits for its
+/// calls in progress (but not when called from a callback of the library), so hold no lock the
+/// callback takes.
 void set_logger(LogLevel level, LogCallback callback = {});
 
 /// Returns the active native log level.

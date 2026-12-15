@@ -35,11 +35,10 @@ struct Id {
         return Id{std::move(name), IdKind::Name, 0};
     }
 
-    [[nodiscard]] static Id placeholder() noexcept {
-        return Id{
-            {},
-            IdKind::Placeholder,
-            static_cast<std::int32_t>(spec::UniqueIdentifier::IDPlaceholder)};
+    /// The object an earlier item of the batch made or found.
+    [[nodiscard]] static Id placeholder(
+        spec::UniqueIdentifier which = spec::UniqueIdentifier::IDPlaceholder) noexcept {
+        return Id{{}, IdKind::Placeholder, static_cast<std::int32_t>(which)};
     }
 
     [[nodiscard]] static Id at_index(std::int32_t index) noexcept {
@@ -71,10 +70,12 @@ struct OperationData {
         return OperationData{Secret(text), DataKind::Bytes, 0};
     }
 
-    [[nodiscard]] static OperationData output_of_previous() noexcept {
-        return OperationData{{}, DataKind::OutputOf, 0};
+    /// What the last `operation` of the batch gave.
+    [[nodiscard]] static OperationData output_of(spec::Data operation) noexcept {
+        return OperationData{{}, DataKind::OutputOf, static_cast<std::int32_t>(operation)};
     }
 
+    /// The nth data of the batch.
     [[nodiscard]] static OperationData output_of(std::int32_t batch_index) noexcept {
         return OperationData{{}, DataKind::Index, batch_index};
     }
@@ -152,7 +153,9 @@ struct Settings {
 
 /// Per-call options overriding connection defaults for a single request or batch.
 struct CallOptions {
-    std::optional<bool> asynchronous{};
+    /// Whether the server may answer later: Optional lets it, Mandatory requires it, Prohibited
+    /// forbids it.
+    std::optional<spec::AsynchronousIndicator> asynchronous{};
     std::vector<Item> extensions{};
     bool values_as_given{false};
     std::optional<TagNames> tag_names{};
@@ -189,9 +192,9 @@ struct CallOptions {
 /// Metadata present on every KMIP response: raw wire bytes, vendor extensions,
 /// and attributes that could not be parsed (when `UnreadableAttributes::Keep` is set).
 struct ResponseInfo {
-    std::vector<std::uint8_t> raw_ttlv{};
-    std::vector<std::uint8_t> raw_json{};
-    std::vector<std::uint8_t> raw_xml{};
+    Secret raw_ttlv{};
+    Secret raw_json{};
+    Secret raw_xml{};
     std::vector<Item> extensions{};
     std::vector<Item> unread_attributes{};
 

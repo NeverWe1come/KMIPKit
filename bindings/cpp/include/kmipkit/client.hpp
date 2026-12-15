@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,11 +21,18 @@
 
 namespace kmipkit {
 
+namespace detail {
+struct ClientState;
+} // namespace detail
+
 /// Synchronous KMIP client connected to a KMIP 2.0, 2.1, or 3.0 server.
 ///
 /// Move-only RAII wrapper around `kmip_client`. Calls on a single `Client` are
 /// serialized with an internal mutex so concurrent calls from multiple threads
 /// cannot corrupt native state; use `Pool` or `AsyncPool` for parallel throughput.
+///
+/// A function the library calls during a call of a client (its trace, its transport, the
+/// handler it serves with) cannot use or close that client: it gets a `LibraryError`.
 class Client {
 public:
     Client(const Client&) = delete;
@@ -38,18 +44,29 @@ public:
     /// Connects to a KMIP server using `options`.
     [[nodiscard]] static Client connect(const ClientOptions& options);
 
-    /// Opens a client speaking `version` over a user-supplied `CustomTransport`.
+    /// Opens a client speaking `version` over a user-supplied `CustomTransport`; with
+    /// `std::nullopt` it asks the server which.
     [[nodiscard]] static Client over(
-        std::unique_ptr<CustomTransport> transport, Version version = Version::V2_1);
+        std::unique_ptr<CustomTransport> transport,
+        std::optional<Version> version = Version::V2_1);
 
-    /// Closes the connection and releases native resources immediately.
-    void close() noexcept;
+    /// Closes the connection, or gives it back to its pool, once the call another thread is
+    /// making with it ends. Closing twice does nothing. Throws `LibraryError` if this thread
+    /// is in a call of this client.
+    void close();
 
     /// Returns true if the client still holds an open native handle.
-    [[nodiscard]] bool is_open() const noexcept { return handle_ != nullptr; }
+    [[nodiscard]] bool is_open() const noexcept;
 
     /// Negotiated KMIP protocol version of this connection.
     [[nodiscard]] Version version() const;
+
+    /// The key or secret inside an object this client got (`Structures::key_bytes`).
+    [[nodiscard]] Secret key_bytes(const Item& object) const;
+
+    /// The identifier of an object inside a structure built by hand, in the type the version of
+    /// this client gives it (`Structures::unique_identifier`).
+    [[nodiscard]] Item unique_identifier(Tag tag, std::string_view text) const;
 
     /// Current effective server-compatibility settings of this connection.
     [[nodiscard]] Settings settings() const;
@@ -192,12 +209,9 @@ public:
 
 private:
     friend class Pool;
-    friend class Batch;
 
-    struct State;
-    Client(void* raw_handle, std::shared_ptr<State> state, bool pooled = false) noexcept;
+    explicit Client(std::shared_ptr<detail::ClientState> state) noexcept;
 
-    void* require_handle() const;
     void send_c(
         std::uint32_t op, const void* c_request, void* c_response, const CallOptions& call);
     Item send_raw_c(std::uint32_t op, const void* c_request, const CallOptions& call);
@@ -205,10 +219,7 @@ private:
     std::string preview_request_c(
         std::uint32_t op, const void* c_request, const CallOptions& call);
 
-    void* handle_{nullptr};
-    bool pooled_{false};
-    std::shared_ptr<State> state_;
-    mutable std::unique_ptr<std::mutex> mutex_;
+    std::shared_ptr<detail::ClientState> state_;
 };
 
 } // namespace kmipkit

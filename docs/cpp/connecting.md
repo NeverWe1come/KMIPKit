@@ -66,6 +66,15 @@ Additional KMIP credentials (such as a ticket from *Login* or a
 connection with `client.add_credential(item)` and removed with
 `client.remove_credential(item)`.
 
+`Structures::username_password_credential` copies the password into an `Item`,
+which erases it when destroyed.
+
+## A transport of your own
+
+`Client::over(transport, version)` speaks KMIP over a
+`kmipkit::CustomTransport` instead of TLS. `version` is 2.1 if not given; with
+`std::nullopt` the client asks the server.
+
 ## KMIP version negotiation
 
 By default `Client::connect` runs *Discover Versions* and chooses the highest
