@@ -29,6 +29,7 @@ add_executable(kmipkit-verify-cpp
     checks_algorithms.cpp
     checks_attributes.cpp
     checks_versions.cpp
+    checks_agility.cpp
 )
 
 target_compile_definitions(kmipkit-verify-cpp PRIVATE VERIFY_LANGUAGE="cpp")

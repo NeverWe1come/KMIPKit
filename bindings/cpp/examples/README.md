@@ -23,7 +23,7 @@ Every example reads connection settings from environment variables (`KMIP_HOST`,
 | Example | What it shows |
 |---|---|
 | `quickstart.cpp` | Connect, create an AES-256 key, activate, encrypt, decrypt, retire |
-| `connect.cpp` | TLS, mTLS, HTTPS, encodings (TTLV/JSON/XML), version negotiation |
+| `connect.cpp` | TLS, mTLS, HTTPS, encodings (TTLV/JSON/XML), version negotiation, what TLS agreed on |
 | `key_lifecycle.cpp` | Create, inspect attributes, activate, re-key, revoke, destroy |
 | `encrypt.cpp` | AES-GCM and AES-CBC encryption and decryption |
 | `sign.cpp` | Create an EC/RSA key pair, sign bytes, verify the signature |
@@ -32,6 +32,8 @@ Every example reads connection settings from environment variables (`KMIP_HOST`,
 | `pool.cpp` | Synchronous connection pool across worker threads |
 | `async_pool.cpp` | Asynchronous pool with `std::future` and concurrent operations |
 | `batch.cpp` | Multi-operation batch using `Batch::id_placeholder()` |
+| `reencrypt.cpp` | Change the key under encrypted data without the plaintext reaching the program (`Batch::ephemeral`) |
+| `request_hook.cpp` | A rule every request passes before it leaves: refuse it, or add fields to it |
 | `profiles.cpp` | Built-in server compatibility profiles, detection, and per-call overrides |
 | `diagnostics.cpp` | Native logging (`ScopedLogger`), trace callbacks, previews, `UnreadAnswer` |
 | `probe.cpp` | Running `Probe::run` against a server |

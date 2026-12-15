@@ -1,0 +1,8 @@
+format: 1
+name: payments
+serial: 1
+rules:
+  - rule: no-des
+    field: Cryptographic Algorithm
+    deny: [DES]
+# kmipkit-signature: Dqr0sgkWtSAK/WFirr3AYIaZOr9BD8To7mUq3MjILgzW4IzEWaWme5l7Kn16h+vKrd/shRJQGNsRWNv7NSPCBw==

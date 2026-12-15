@@ -30,12 +30,12 @@ from `spec/` or `crates/kmipkit-ffi`.
 
 ## Testing
 
-- **CTest integration suite** (`bindings/cpp/tests/`): 7 test executables
+- **CTest integration suite** (`bindings/cpp/tests/`): 8 test executables
   (`test_client`, `test_async_pool`, `test_shortcuts`, `test_profiles_probe`,
-  `test_serve_diagnostics`, `test_items_safety`, and `test_windows_macros`, which
+  `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, and `test_windows_macros`, which
   only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
   -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.
-- **Runnable examples** (`bindings/cpp/examples/`): all 14 example binaries are
+- **Runnable examples** (`bindings/cpp/examples/`): all 16 example binaries are
   built as part of the CMake build.
 - **Verification battery** (`verifications/cpp/`): the full multi-transport,
   multi-version interoperability battery (`kmipkit-verify-cpp`), compared row-for-row

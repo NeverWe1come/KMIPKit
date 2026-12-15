@@ -14,7 +14,7 @@ library handles the versions *of KMIP* is another page:
 |---|---|
 | Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), the sixth, `0.2.0`. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. |
-| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0)). |
+| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
@@ -27,7 +27,7 @@ library handles the versions *of KMIP* is another page:
 | `cpp` | The C++20 binding `kmipkit-cpp`: CMake source archive | [`bindings/cpp/CMakeLists.txt`](../bindings/cpp/CMakeLists.txt) and `kBindingVersion` | `cpp-vX.Y.Z` | [CHANGELOG](../bindings/cpp/CHANGELOG.md) |
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
-| `go` | The module `github.com/NeverWe1come/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
+| `go` | The module `github.com/garaguv/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
 | `probe` | The [profile probe](probe.md): the crate and the program `kmipkit-probe` | [`crates/kmipkit-probe/Cargo.toml`](../crates/kmipkit-probe/Cargo.toml) | `probe-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-probe/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
@@ -36,6 +36,12 @@ module that is not at the root of its repository:
 for the tag `bindings/go/v0.4.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
+
+The versions of the module up to 0.4.0 have the path
+`github.com/NeverWe1come/KMIPKit/bindings/go`, from the name the account had
+then. The first release after it has the path in `go.mod`: that release
+changes the path in every `go get` and `go install` of the documentation,
+with its version.
 
 `cargo xtask release versions` prints them, with `ready` when the changelog
 has the dated section of the version and `unreleased` when it has not: the
@@ -220,6 +226,11 @@ gh attestation verify kmipkit_c-0.2.0-linux-x86_64.tar.gz \
   --repo NeverWe1come/KMIPKit
 ```
 
+The account that has this repository was `NeverWe1come` until December 2026
+and is `garaguv` now. An attestation keeps the name the repository had:
+for a release up to 0.4.0 (0.2.0 of the probe) give the old one, as above,
+and for a later one `--repo garaguv/KMIPKit`.
+
 `gh attestation verify` succeeds only for a file built by a workflow of
 this repository, and prints the workflow and the commit. The SBOM lists
 every crate compiled into the file, with its version and licence.
@@ -360,7 +371,7 @@ It was done so on 2026-12-11:
    `kmipkit-probe`, made for this and revoked after:
 
    ```sh
-   git clone --branch probe-v0.1.0 https://github.com/NeverWe1come/KMIPKit && cd KMIPKit
+   git clone --branch probe-v0.1.0 https://github.com/garaguv/KMIPKit && cd KMIPKit
    cargo publish -p kmipkit-probe --locked --dry-run     # packs it and compiles it
    sha256sum target/package/kmipkit-probe-0.1.0.crate    # the one in the release's SHA256SUMS
    cargo login                                           # asks for the token
@@ -388,7 +399,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
-| `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
+| `go` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
 
 Each language's install page says how to install from the registry, and
@@ -460,14 +471,14 @@ any protection.
 
 As last checked, on 2026-12-12, after the fourth release (0.4.0 of the
 first five packages and 0.2.0 of the probe, run
-[48992733955](https://github.com/NeverWe1come/KMIPKit/actions/runs/48992733955),
+[48992733955](https://github.com/garaguv/KMIPKit/actions/runs/48992733955),
 and its crates to crates.io, run
-[48996692511](https://github.com/NeverWe1come/KMIPKit/actions/runs/48996692511)):
+[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511)):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`NeverWe1come/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | Nothing. |
-| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | Nothing. |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | The trusted publisher of both crates was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
+| PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
@@ -528,7 +539,7 @@ After the first release, the move to trusted publishing (done for
 both on 2026-12-11):
 
 1. On crates.io, each crate, *Settings > Trusted Publishing >
-   Add*, *GitHub*: *Repository owner* `NeverWe1come`, *Repository name*
+   Add*, *GitHub*: *Repository owner* `garaguv`, *Repository name*
    `KMIPKit`, *Workflow filename* `release.yml`, *Environment*
    `crates-io`.
 2. In GitHub, delete the secret `CARGO_REGISTRY_TOKEN` of the environment
@@ -554,7 +565,7 @@ Before the first release (both done: [what is set up](#what-is-set-up)):
 1. On [pypi.org](https://pypi.org), the maintainer's account (PyPI asks for
    two-factor authentication), *Your account > Publishing*: add a pending
    publisher, *GitHub*: *PyPI Project Name* `kmipkit`, *Owner*
-   `NeverWe1come`, *Repository name* `KMIPKit`, *Workflow name*
+   `garaguv`, *Repository name* `KMIPKit`, *Workflow name*
    `release.yml`, *Environment name* `pypi`.
 2. Make the environment `pypi` in GitHub ([above](#environments-and-secrets)).
 
@@ -671,7 +682,7 @@ coordinates, so that Maven and Gradle point their users at the new ones
 Nothing to upload: the tag `bindings/go/vX.Y.Z` is the release, and
 proxy.golang.org reads the module from the repository when it is asked for
 it. The job `go-proxy` asks it at once
-(`GOPROXY=https://proxy.golang.org go list -m github.com/NeverWe1come/KMIPKit/bindings/go@vX.Y.Z`),
+(`GOPROXY=https://proxy.golang.org go list -m github.com/garaguv/KMIPKit/bindings/go@vX.Y.Z`),
 so that the proxy keeps the version and [pkg.go.dev](https://pkg.go.dev)
 learns of it from the proxy. Its summary says what the proxy answered.
 Nothing to set up.

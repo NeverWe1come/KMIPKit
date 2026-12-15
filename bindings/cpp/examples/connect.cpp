@@ -9,6 +9,10 @@ int main() {
 
     auto client = Client::connect(opts);
     std::cout << "Connected using KMIP " << version_name(client.version()) << '\n';
+    // `opts.groups = "X25519MLKEM768:x25519"` offers a post-quantum key exchange first.
+    if (const auto tls = client.tls_details()) {
+        std::cout << tls->version << ", key exchange group " << tls->group.value_or("none") << '\n';
+    }
 
     auto dv = client.discover_versions({});
     std::cout << "Server supports " << dv.protocol_versions.size() << " protocol version(s)\n";

@@ -1,0 +1,336 @@
+# The central server of policies
+
+A small server that holds the policies of many programs and pushes each
+new version to them as soon as it is written, over standard KMIP
+([decision 0036](../decisions/0036-crypto-agility-a-package-of-its-own.md),
+point 5, as [decision 0037](../decisions/0037-the-central-server-who-gets-what.md)
+amends it). Each program is given the policies its line of
+[`clients.yaml`](clients-format.md) says, by the Common Name of its
+certificate, and applies them all. Each program answers whether it put
+each version in force, and the server keeps the answer. It is optional: a program can read its
+policies from a folder, or from its KMS, without it
+([the store](../agility.md#where-policies-are-kept-the-store)).
+
+## What happens, in KMIP
+
+| Step | KMIP |
+|---|---|
+| The program's store opens a connection, with mutual TLS | as any client |
+| It reads every policy the server gives it: only those its line of `clients.yaml` names | *Locate* (the *Opaque Objects*), *Get Attributes* (*Name*, *Digest*), *Get* |
+| A program whose Common Name has no line is refused, and its connection closed | *Permission Denied*, with the reason |
+| Then, on a connection of its own, it hands the server its turn | *Set Endpoint Role*: the roles swap, and the connection stays open |
+| The server sends every version in force of what it gives the program, then each new one, and each policy given to it later | *Put*, the policy as an *Opaque Object* with its *Name*, *Digest* and *Last Change Date*; *Put Function* `New` the first time, `Replace` after |
+| A policy no longer given to the program | *Notify*, with the version last sent and a new *Last Change Date*: the program reads its set again, and stops applying it |
+| The store answers | success: in force (or already was); a failure with its reason and message: refused, and why |
+| Whoever administers the server asks what the KMSs can do of a policy | *Query* with a *Message Extension* ([below](#asking-what-the-kmss-can-do)); asked again until it is answered, and the policies go first |
+| When it has nothing to send, the server asks whether the store is there | *Query*, every 10 seconds |
+| After a lost connection, the store reads its set again, then listens | as above: what changed meanwhile is not missed |
+
+The program applies every policy it is sent, all at once: a new policy
+joins its set. The store answers a version it cannot put in force with
+*Invalid Field* and the reason (invalid, not signed, not later than the
+version in force, below its floor, at odds with another policy of its
+set), and keeps the previous one. A *Notify* from a server makes the store
+read its set again.
+
+The server also answers batches as KMIP says: a *Get* or *Get Attributes*
+without an identifier reads what the *Locate* before it found (the *ID
+Placeholder*), and a failure stops the batch unless the client asked to go
+on. A version replaced lately is still read by *Get* and *Get Attributes*
+(the last two of each policy), so a store that located it just before
+reads it whole; *Locate* finds only the version in force.
+
+The periodic refresh of the store stays on, if it was asked for, and is the
+same KMIP on the first connection: a version missed while the second
+connection was down is read then. The connection is TTLV over TLS: the
+HTTPS transport has no connection to hand over.
+
+## Running it
+
+The program `kmipkit-agility-server`, from the crate `kmipkit-agility`:
+
+```bash
+cargo install --path crates/kmipkit-agility --bin kmipkit-agility-server
+```
+
+```bash
+kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem --key server.key --ca clients-ca.pem
+```
+
+| Option | What it is | Default |
+|---|---|---|
+| `--folder <folder>` | The policies: every `*.yaml` and `*.yml` file, each the policy its `name:` says; read again every `--every`. And `clients.yaml`, the assignments | required |
+| `--clients <file>` | The assignments, if not the folder's `clients.yaml` ([its format](clients-format.md)) | `<folder>/clients.yaml` |
+| `--state <folder>` | The server's own folder: the history, the journal and the status ([what it keeps](#what-the-server-keeps)). It must be writable, or the server does not start | `<folder>/.state` |
+| `--certificate <file>` | The server's certificate in PEM, and the chain after it | required |
+| `--key <file>` | Its private key in PEM | required |
+| `--ca <file>` | The authorities the programs' certificates must be signed by, in PEM | required |
+| `--address <host:port>` | Where to listen | `0.0.0.0:5696` |
+| `--every <seconds>` | How often the folder is read | 1 |
+| `--ping <seconds>` | How often each store that listens is asked whether it is there | 10 |
+| `--timeout <seconds>` | How long each read and write may wait, and so a program's next request | 10 |
+| `--handshake-timeout <seconds>` | How long a whole TLS handshake may take, however its bytes are spread | 5 |
+| `--handshakes <number>` | How many TLS handshakes are made at once, each on a thread of its own; a connection past it is closed | 64 |
+| `--handshakes-per-address <number>` | How many of them from one address | 8 |
+| `--max-connections <number>` | How many connections are kept open at once; past it, new ones wait | 2048 |
+| `--trusted <public.pem>` | Publish only policies signed by this key; can be given more than once | none: no signature asked for |
+| `--help` | The options | |
+
+Without valid assignments it does not start, and says the shortest that
+would do (every program, every policy). It prints `listening on <address>`
+and runs until it is stopped. Its log
+goes to the standard error: a line for each version published or left
+out, each connection, and each answer of a program. `KMIPKIT_LOG=debug`
+for more, `KMIPKIT_LOG=warn` for less; `info` by default.
+
+### Commands
+
+The same program, with a command first, does what an administrator does
+by hand, without the network:
+
+```bash
+kmipkit-agility-server validate --folder /etc/kmipkit/policies --trusted signing.pub.pem --state /var/lib/kmipkit
+kmipkit-agility-server deprecate payments --folder /etc/kmipkit/policies --sign-with signing.pem
+kmipkit-agility-server restore payments --folder /etc/kmipkit/policies --sign-with signing.pem
+kmipkit-agility-server status --state /var/lib/kmipkit
+kmipkit-agility-server check next.yaml --cn 'pay-*' --state /var/lib/kmipkit
+```
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `validate --folder <f> [--clients <file>] [--trusted <key>]... [--state <s>]` | Checks the folder as the server would publish it: each file (format, names, rules, recipes, and the signature with `--trusted`), two files with one `name:`, `clients.yaml` and that each policy it names exists, each set of policies it gives a program (two recipes of one name, a recipe another policy refuses), and, with `--state`, that no serial goes below the one published last. It writes nothing, not even in `--state`. One line per mistake, as a compiler writes them (`policies/payments.yaml:14:17: rules[0].deny: "ECD" is not a value of ...`): for CI, before publishing | 0 if all is valid, 1 if not |
+| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one (refused at the largest serial there is), `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
+| `restore <policy> --folder <f> [--sign-with <key>]` | The same, taking `deprecated` away | 0, or 2 with why |
+| `status (--state <s> \| --folder <f>)` | Shows what the running server knows (its `status.json`): each policy, each program and where it stands with each policy it is given, and what is wrong | 1 if a version or a program was refused, or something is wrong: ready for an alarm |
+| `check <file.yaml> --cn <pattern> (--state <s> \| --folder <f>) [--wait <seconds>]` | Has the running server ask the programs whose Common Name matches the pattern (`*` for any text) whether their KMSs can make the keys of the policy ([below](#asking-what-the-kmss-can-do)). `--wait` is how long to wait for them: 30 seconds by default, an hour at most | 0 if every program asked answered and no answer is *no*; 1 if not, if no program matches, or if no server runs; 2 if the policy is not valid |
+
+`status` shows:
+
+```text
+POLICIES
+  base  base-4f0c2b1e9a77d310  serial 3  in force  for 12 days
+  payments  payments-91ab33f0c2d4e5f6  serial 8  deprecated  for 2 h
+
+CLIENTS
+  pay-01  line 2  connected 3 h  base: applied  payments: deprecated
+  pay-07  line 1  connected 3 h  base: applied  payments-pqc: refused (below the local floor: ...)
+  bill-03  line 2  gone 14 min  base: applied  payments: pending
+  lab-9  no line  gone 2 min  refused
+
+PROBLEMS
+  policy "payments": 2 files say name: payments, /etc/kmipkit/policies/old.yaml, /etc/kmipkit/policies/pay.yaml; neither is published; the version published stays
+```
+
+A program stands, with each policy: `applied` (the version published is
+in force there), `deprecated` (the deprecated version was taken: it no
+longer applies the policy), `refused` (and why), `kept` (no longer given
+to it, and kept, and why: with signatures, only a signed deprecation
+takes a policy away; or its line is gone and it can no longer read its
+policies), or `pending` (no answer for the version published yet).
+
+### Asking what the KMSs can do
+
+`check` asks before a policy is published. The file need not be in the
+folder, nor signed. No program applies it, and nothing is made on a KMS
+([what the answers mean](../agility.md#can-the-kms-do-it)).
+
+```text
+pay-01  connection 2
+  main: Cosmian KMS 5.30.0, KMIP 2.1, compared with Cosmian KMS 5.30.0
+    next-dek      yes      verified on Cosmian KMS 5.30.0 over KMIP 2.1
+    next-legacy   no       Cosmian KMS 5.30.0 over KMIP 2.1 refused it when verified
+    next-signing  no       KMIP 2.1 does not have Cryptographic Algorithm ML-DSA-65: the library does not send it
+pay-02  connection 5  registers no KMS to check
+pay-07  not connected
+```
+
+A program is shown even if it has nothing to say:
+
+| It shows | Why | Fails the command |
+|---|---|---|
+| its KMSs, each apart | The program registered them (`store.check_with(name, connect)` in Rust, [its like in each language](../agility.md#can-the-kms-do-it)) and checked them | if a recipe is *no* |
+| `main: not checked: ...` | That KMS cannot be reached, or refused the *Query*; or its report is of a later version of the library. Only the kind of failure is told (the settings, the connection, TLS, a timeout...): the whole error is in the log of the program | yes |
+| `registers no KMS to check` | The program registered none | no |
+| `does not know how to check` | An older version of the library, or another program | yes |
+| `cannot read the policy: ...` | The program's version of the library does not accept it | yes |
+| `could not answer: ...` | It refused the question, or its answer cannot be read. Or it was not asked: it still listens, but `clients.yaml` gives it no line any more, and it is sent no policy, the one under check neither | yes |
+| `no answer` | It did not answer within `--wait`. A KMS that does not respond takes as long as its client waits (30 seconds by default): give it more | yes |
+| `not connected` | The server knows the program, from a connection it had since it started or from a name without `*` in `clients.yaml`, and it does not listen now | yes |
+
+How it travels:
+
+| Step | How |
+|---|---|
+| The command asks the server | A file in `checks/`, in the state folder: the server takes no orders over the network. The answers come back in another, and both are removed |
+| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit_agility`: one Text String (*Attribute Value*) of JSON, `{"check": <number>, "policy": <text>}` |
+| The program checks | On a thread of its own, one check at a time, each KMS with a *Query* |
+| It answers | In a *Message Extension* too: `{"state": "pending"}` until it ends, and the server asks again, 100 milliseconds later and up to a second; then `checked`, with a report for each KMS, `no connections`, or `invalid` and why |
+
+In a Rust program, the same server is `CentralServer`
+([in Rust](../rust/agility.md#a-central-server)), which also gives what it
+knows of each program.
+
+## Writing policies
+
+Whoever administers the policies writes them in the server's folder, as
+for a store of a folder:
+
+- **One file per policy**, named as you like, ending in `.yaml` or
+  `.yml`: the policy is the `name:` inside. Two files that say the same
+  name are both left out, and logged, and the version published stays.
+  Files in folders of the folder are not read. A link to a file is
+  read as the file (as Kubernetes mounts a ConfigMap); a folder, a pipe or
+  anything else that is not a file is left out, and logged once.
+- **Write a new version whole**: to another file in the folder, whose
+  name does not end in `.yaml` or `.yml` (`.payments.yaml.new`), then
+  renamed over the old one. A file read half written is invalid at best.
+- **Each new version is checked** before it is published: an invalid file
+  is logged once and left out, and the version published stays. With
+  `--trusted`, an unsigned one too.
+- **Each version is an object of its own**: its *Unique Identifier* is the
+  name and the start of its SHA-256 (`payments-26cb2313bcb69d98`).
+- **Who is given what is `clients.yaml`**, in the same folder
+  ([its format](clients-format.md)): the first line whose `cn` matches the
+  Common Name of a program's certificate decides. It is read again with
+  the folder: what a change gives a program that listens is sent to it,
+  and what it takes away, told (*Notify*). Assignments that name a policy
+  no file says are not put in force: logged, and the last valid ones
+  stay.
+- **A file removed** takes nothing away: while the assignments name it,
+  its last version stays published, and assignments may still name it. To take a policy away from the programs,
+  deprecate it (`deprecate`, which writes a new version with
+  `deprecated: true`), or take it out of their lines. Nothing is deleted:
+  `restore` brings it back.
+- **The serial never goes down**: a version whose `serial` is below that
+  of the version published last (with `--trusted`, also the same) is not
+  published: an old file put back by mistake. The server remembers the
+  last across restarts, from its journal.
+- **A restart takes nothing away either**: if, when it starts, the file of
+  a policy is wrong, older, gone while the assignments name it, or one of
+  two with its name, the version published last is published again from
+  the history, and the log says so. A journal whose last line was cut
+  short (the server stopped while writing it) loses that line, with a
+  warning.
+- **Raise `serial`** with every version if the programs ask for signed
+  policies: they refuse a version that is not later than theirs.
+
+The server accepts no policy over the network: whoever can write in its
+folder decides, and nobody else.
+
+## What the server keeps
+
+The server writes nothing but its state folder: `--state`, `.state` in
+the folder of the policies by default. If that folder cannot be written in
+(a Kubernetes ConfigMap is read only), give it another one with `--state`:
+it does not start without one it can write in.
+
+```text
+policies/
+  clients.yaml
+  pay.yaml                     name: payments
+  .state/                      the server's
+    history/payments/0007-26cb2313bcb69d98.yaml
+    history/payments/0008-91ab33f0c2d4e5f6.yaml
+    journal.jsonl
+    status.json
+    checks/
+```
+
+- **`history/`**: each version published, byte for byte, signature
+  included, named by its serial and the start of its SHA-256. Plain
+  files: open them, compare them, copy them. Nothing is removed from it;
+  whoever administers the server prunes it if it grows.
+- **`journal.jsonl`**: a line for each version published: when, the
+  policy, the version, its serial, whether it is a deprecation, and the
+  file it came from. The server reads it at start to know the last
+  serial of each policy.
+- **`status.json`**: what the server knows now (below), rewritten whole
+  within a second of each change.
+- **`checks/`**: the questions of the command `check` and their answers,
+  for as long as they last. A file there that is no question is removed
+  with a line in the log, and one left for two hours is removed too.
+
+A version is **in force** if it is the last of its policy and not
+deprecated, **deprecated** if it is the last and says so, and
+**replaced** otherwise: all three are read off the journal.
+
+## What the server knows of each program
+
+For each connection: who opened it (the subject of its certificate), from
+where, whether it is open, whether it listens, the policies its line of
+`clients.yaml` gives it (none, if no line matches: it was refused), and,
+for each policy, the version last sent and the answer: in force, refused
+and why, kept, or not delivered because the connection ended. `status`
+and `status.json` show it for each program that listens or was refused. The last
+256 connections that ended are kept too.
+
+## Programs
+
+A program reads its policies from the server with
+`Source::central(connect)` instead of `Source::kmip(connect, names)`, where
+`connect` opens a connection to the server
+([in Rust](../rust/agility.md#a-central-server)). Two connections, both
+opened by the program, so that firewalls and NAT are no obstacle.
+
+- **When the connection is lost**, the store opens it again after a wait
+  that doubles from 1 second to 5 minutes, less a random part of up to
+  half, so that a thousand programs do not all come back at once. The
+  waits are a setting of the store.
+- **A server that says nothing** for longer than the client's timeout (30
+  seconds by default) is taken for gone, and the connection opened again:
+  keep `--ping` well under it.
+- **The server's certificate** must be one the program's client trusts,
+  for the name it connects to.
+- **A dropped store** refuses what the server sends from then on; the
+  server closes its connection at its next question.
+
+## Security
+
+- **Whoever controls the server, or its folder, controls the cryptography
+  of every program that listens to it.** Give each program a
+  [floor](../agility.md#where-policies-are-kept-the-store) of what must
+  never be allowed, and sign the policies
+  ([signed policies](policy-format.md#signed-policies)) with a key the
+  server does not hold: then a server taken can only send what was signed,
+  and no older version than the one in force.
+- **Mutual TLS**: the server accepts only programs whose certificate is
+  signed by an authority of `--ca`, and the programs only a server their
+  client trusts. In Rust, a listener that accepts anyone
+  (`insecure_accept_anyone`) keeps the server from starting.
+- **A program sees only the policies its line gives it**: it cannot list
+  or read the others. Who a program is, is the Common Name of its
+  certificate, so whoever signs the certificates decides who is who: use
+  an authority of its own for the programs of the policy server, not the
+  one of the KMS. A program can answer as it likes, and its answers are
+  kept under its certificate's subject.
+- **A check tells the server what KMSs a program uses**: the name it gave
+  each, the product and the version, or the kind of failure if it could
+  not be asked: never the text of the error, which may have paths and
+  addresses of the program. Only those it registered with
+  `check_with`, and a program that registers none tells nothing. Whoever
+  can write in the state folder can ask. A program's answer is not
+  trusted: at most 1 MiB of it is read, and it is shown with its control
+  characters escaped.
+- **A connection that says nothing is closed**: within 5 seconds if its
+  TLS handshake has not ended (`--handshake-timeout`, all told, however
+  its bytes are spread), within 10 if it has and sends no request
+  (`--timeout`), and when it does not answer the server's question if it
+  listens. At most 64 handshakes are made at once, 8 from one address; a
+  connection past those is closed at once. Many addresses can still take
+  them all for 5 seconds at a time: keep the port behind a firewall where
+  others than the programs can reach it.
+- A policy in the client is a guard rail for the program, not a security
+  boundary ([what a policy is not](policy-format.md#what-a-policy-is-not)).
+
+## Limits
+
+It is small on purpose: one thread and one TLS connection per program
+that listens, plus one per program that reads, closed when left idle. It
+suits hundreds or a few thousands of programs, not a hundred thousand.
+Past `--max-connections`, new connections wait; the system's limit of open
+files must allow them (on Linux and macOS, `ulimit -n`: 1024 by default on
+many systems, about 500 programs). After an error accepting (out of open
+files, say), the server pauses, up to a second, and logs it once.
+Each server reads its own folder: two servers behind one name need the
+same folder, copied or shared, and a program listens to one of them at a
+time.

@@ -1,0 +1,36 @@
+[package]
+name = "kmipkit-agility-ffi"
+description = "The C ABI of kmipkit-agility: policies kept outside the program, behind a C header."
+# The version of the C library of agility, released as `c-agility-vX.Y.Z`.
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "kmipkit_agility_c"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# `profile-files`: kmip_agility_profile_load_file and _text, as in the core.
+kmipkit = { path = "../kmipkit", features = ["profile-files"] }
+kmipkit-agility = { path = "../kmipkit-agility" }
+# The logger of `KMIPKIT_LOG` (src/lib.rs, `logs`).
+log = "0.4"
+# The message of a decision, wiped before it is freed.
+zeroize = "1"
+
+# The workspace forbids `unsafe`; a C ABI is made of it. Like kmipkit-ffi,
+# this crate allows it (docs/decisions/0019-the-c-abi.md).
+[lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dev-dependencies]
+openssl = "0.10"

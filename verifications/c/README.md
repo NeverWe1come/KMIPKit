@@ -81,6 +81,7 @@ reported at the end.
 | `checks_algorithms.c` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks_attributes.c` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks_versions.c` | What each KMIP version defines of its own: links and groups in each, the additions of 2.1, and those of 3.0 (users, groups, credentials, key encapsulation) | `checks/versions.rs` |
+| `checks_agility.c` | Crypto-agility: Re-key and where the Name goes, finding the key in use, re-encrypting in one batch, replacement links, Rotate Automatic, Quantum Safe, and whether Protect Stop Date and Set Constraints are applied, and where the Application Specific Information that kmipkit-agility writes in each object is kept | `checks/agility.rs` |
 | `util.c`, `verify.h`, `checks.h` | Text, lists, and what the files share | |
 
 [`verifications/cpp`](../cpp/README.md) compiles `main.c`, `options.c`,

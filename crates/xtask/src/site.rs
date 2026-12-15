@@ -39,7 +39,7 @@ const MERMAID_VERSION: &str = "11.17.2";
 const MERMAID_SHA256: &str = "581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8";
 
 /// Where a file of the repository that is not a page is linked to.
-const REPOSITORY: &str = "https://github.com/NeverWe1come/KMIPKit";
+const REPOSITORY: &str = "https://github.com/garaguv/KMIPKit";
 const BRANCH: &str = "main";
 
 /// The configuration of the site, from the root of the repository.

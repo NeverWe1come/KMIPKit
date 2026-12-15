@@ -11,7 +11,7 @@ setting, no import. The page is for a program that uses what one product
 adds. To use it, read [Sending](#sending), [Receiving](#receiving) and
 [What is included](#what-is-included), then the vendors page of your
 language, which has the code ([Rust](rust/vendors.md), [C](c/vendors.md),
-[Java](java/vendors.md), [Python](python/vendors.md), [Go](go/vendors.md));
+[C++](cpp/vendors.md), [Java](java/vendors.md), [Python](python/vendors.md), [Go](go/vendors.md));
 the rest is how it is built and how to add a vendor.
 
 ```

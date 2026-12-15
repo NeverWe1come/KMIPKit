@@ -44,7 +44,9 @@ auto by_index = kmipkit::Id::at_index(0);
 
 In the same way, the data of a cryptographic operation in a batch can be what
 an earlier operation gave: `OperationData::output_of(spec::Data::Decrypt)`, or
-`OperationData::output_of(index)` for the nth data of the batch.
+`OperationData::output_of(index)` for the nth data of the batch. To keep that
+output on the server too, mark the earlier request ephemeral
+([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).
 
 Shortcut methods on `Client` and `AsyncPool` have overloads accepting both
 `std::string_view` and `kmipkit::Id`.
@@ -104,6 +106,11 @@ write it for, `client.version()`.
 The identifiers of KMIP 3.0 have types of their own (`Item::identifier`,
 `Item::reference`, `Item::name_reference`); `as_text()` reads them as it reads
 a Text String. Two items are equal (`==`) if their tag, type and value are.
+
+`child(tag)` looks directly inside a structure and `find(tag)` at any depth;
+`find`, `at(index)` and `children()` of an item that is not `const` give the
+items inside to change in place. `Item::decode` reads TTLV of any size, and JSON
+or XML up to 16 MiB.
 
 An item that cannot be written throws `InvalidArgumentError`, and nothing is
 sent: an empty `Item` inside another, a tag that is not one, or a text that is

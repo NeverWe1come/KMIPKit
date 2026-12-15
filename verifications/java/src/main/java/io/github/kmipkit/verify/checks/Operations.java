@@ -151,7 +151,7 @@ public final class Operations {
     // ---- What the checks of this file share
 
     /** A list of texts as Rust prints one for debugging: ["a", "b"]. */
-    private static String quoted(List<String> list) {
+    static String quoted(List<String> list) {
         List<String> parts = new ArrayList<>();
         for (String text : list) {
             parts.add("\"" + text + "\"");
@@ -160,7 +160,7 @@ public final class Operations {
     }
 
     /** The identifiers of a response as the Rust verifier prints them: [Id("a"), Id("b")]. */
-    private static String idsLine(List<Id> ids) {
+    static String idsLine(List<Id> ids) {
         List<String> parts = new ArrayList<>();
         for (Id id : ids) {
             parts.add("Id(\"" + (id.text() != null ? id.text() : "") + "\")");
@@ -174,7 +174,7 @@ public final class Operations {
     }
 
     /** Whether the identifiers are this one and no other. */
-    private static boolean onlyId(List<Id> ids, String id) {
+    static boolean onlyId(List<Id> ids, String id) {
         return ids.size() == 1 && id.equals(ids.get(0).text());
     }
 
@@ -834,7 +834,7 @@ public final class Operations {
         }
     }
 
-    private static void addAttribute(Session s, String id, Item attribute) throws Fail {
+    static void addAttribute(Session s, String id, Item attribute) throws Fail {
         s.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(id).newAttribute(attribute));
     }
 
@@ -1832,7 +1832,7 @@ public final class Operations {
     }
 
     /** Set Constraints; null clears them. */
-    private static void setConstraints(Session s, String step, Item constraints) throws Fail {
+    static void setConstraints(Session s, String step, Item constraints) throws Fail {
         s.go(step, new SetConstraintsRequest().constraints(constraints));
     }
 

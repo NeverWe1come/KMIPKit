@@ -29,6 +29,8 @@ bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximu
             const int32_t *offset_items, kmip_locate_response *found);
 /* Re-key, with an Offset or without (NULL). */
 bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id);
+/* Set Constraints; NULL clears them. */
+bool set_constraints(session *s, const char *step, const kmip_item *constraints);
 /* Set Defaults; NULL returns the server to its own. */
 bool set_defaults(session *s, const char *step, const kmip_item *defaults);
 /* Defaults Information with a Cryptographic Length of 256 for symmetric

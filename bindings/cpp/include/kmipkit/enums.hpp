@@ -150,6 +150,7 @@ enum class ErrorKind : std::uint32_t {
     NoCommonVersion = 11u,
     Http = 12u,
     ListenerClosed = 13u,
+    Refused = 14u,
     InvalidArgument = 100u,
     Internal = 101u,
 };

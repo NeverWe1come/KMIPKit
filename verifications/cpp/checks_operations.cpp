@@ -1946,10 +1946,13 @@ void delegated_login(Session& s) {
     s.go("Delegated Login", DelegatedLoginRequest{.rights = rights});
 }
 
-/// Set Constraints; nothing clears them.
+} // namespace
+
 void set_constraints(Session& s, const std::string& step, const std::optional<Item>& constraints) {
     s.go(step, SetConstraintsRequest{.constraints = constraints});
 }
+
+namespace {
 
 Item get_constraints(Session& s) {
     return s.go("Get Constraints", GetConstraintsRequest{}).constraints.value_or(Item{});

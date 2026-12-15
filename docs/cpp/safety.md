@@ -14,7 +14,7 @@ Objects may be destroyed in any order: a borrowed `Client` keeps its `Pool`
 alive, and a `Batch` keeps its client or pool. `pool.close()` waits for the
 calls in progress of other threads and closes the clients still borrowed.
 
-A function that the library calls (trace, transport, handler) cannot use or
+A function that the library calls (trace, request hook, transport, handler) cannot use or
 close the client or connection it runs under: that would wait for itself, so it
 throws `LibraryError`. Destroying an object from there is allowed.
 
@@ -42,9 +42,10 @@ compiled `.cpp` translation units, preventing macro leakage into user code.
 ## Callbacks and exceptions
 
 Exceptions thrown from C++ callbacks passed across the FFI boundary
-(`Handler`, `TraceCallback`, `LogCallback`, `CustomTransport`) are caught
+(`Handler`, `TraceCallback`, `RequestHook`, `LogCallback`, `CustomTransport`) are caught
 before crossing back into C: `Refusal` exceptions in `Handler` turn into the
-corresponding KMIP refusal; any other exception is redacted to a generic error
+corresponding KMIP refusal, and what a request hook throws refuses the request,
+with its `what()` as the reason; any other exception is redacted to a generic error
 so internal details are never leaked and undefined behavior never occurs across
 `extern "C"`.
 

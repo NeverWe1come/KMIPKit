@@ -350,6 +350,7 @@ static int run_verification(char **problem)
         checks_algorithms(&s);
         checks_attributes(&s);
         checks_versions(&s);
+        checks_agility(&s);
         size_t passed = 0, flexible = 0;
         for (size_t i = 0; i < s.records.count; i++) {
             const outcome *o = &s.records.items[i].outcome;

@@ -138,6 +138,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 | `MaximumTLSVersion` | the newest | The newest TLS offered: `TLS12` to see whether a server accepts TLS 1.2. |
 | `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
+| `Groups` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `Client.TLSDetails` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 
 ## Server compatibility
 
@@ -270,6 +271,7 @@ A `Vendor`:
 | `Options` | Default | What it decides |
 |---|---|---|
 | `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `RequestHook` | `nil`: nothing | A `kmipkit.RequestHook` asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
 | `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
 Unless its logs are turned on
@@ -349,6 +351,7 @@ What can change after `Connect`:
 | `AddCredential(item)` | One more credential sent with every request from now on. |
 | `AddVendor(vendor)` | One more product the server is: from now on, requests are checked against its version and its names in JSON and XML are written and read as it does, as `Options.Vendors` does from the start. |
 | `SetTrace(func)` | Another trace function, or `nil` for none. |
+| `SetRequestHook(hook)` | Another request hook, or `nil` for none ([checking requests](request-hook.md)). |
 
 ```go
 func numbersFromNowOn(client *kmipkit.Client) error {
@@ -440,6 +443,7 @@ with the same fields as `CallOptions`, besides its own two
 | `HTTPSPath` | `/kmip` | The path of those requests. |
 | `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever. |
 | `AcceptTimeout` | 0: 5 minutes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.Close()` interrupts the wait either way. |
+| `HandshakeTimeout` | 0: `Timeout` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond `Timeout` for each read and write. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
 | `MaxDepth` | 64 levels | The most deeply nested request read. At most 128. |
 | `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
@@ -472,7 +476,7 @@ form.
 `fmt` prints an `Options` as any struct, except the secrets: `KeyPEM`,
 `PKCS12`, `PKCS12Password`, `KeyPassphrase` and `Password` print as `<redacted>`
 ([secrets](safety.md#secrets)). `encoding/json` cannot encode an `Options`
-at all, because `Trace` is a function (even when `nil`): a configuration
+at all, because `Trace` and `RequestHook` are functions (even when `nil`): a configuration
 file is read into a struct of your own and copied into `Options`.
 
 An item in `CallOptions` or anywhere else prints as items do: sizes of

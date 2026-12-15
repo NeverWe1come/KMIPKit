@@ -126,6 +126,25 @@ int main() {
             structure.children().push_back(std::move(number));
             KMIP_CHECK_EQ(structure.count(), std::size_t{1});
         }},
+        {"an_item_inside_another_is_changed_in_place", [&] {
+            Item message = Item::structure(
+                Tag::RequestPayload, {Item::structure(Tag::Attributes), Item::boolean(Tag::Sensitive, true)});
+            message.find(Tag::Attributes)->add(Item::integer(Tag::CryptographicLength, 256));
+            message.at(1) = Item::boolean(Tag::Sensitive, false);
+            KMIP_CHECK(
+                message ==
+                Item::structure(
+                    Tag::RequestPayload,
+                    {Item::structure(
+                         Tag::Attributes, {Item::integer(Tag::CryptographicLength, 256)}),
+                     Item::boolean(Tag::Sensitive, false)}));
+            KMIP_CHECK(message.find(Tag::Digest) == nullptr);
+        }},
+        {"ttlv_of_any_size_is_read", [&] {
+            const Item large = Item::bytes(
+                Tag::Data, std::vector<std::uint8_t>((std::size_t{16} << 20) + 1));
+            KMIP_CHECK(Item::decode(Encoding::Ttlv, large.encode(Encoding::Ttlv)) == large);
+        }},
         {"the_identifiers_of_kmip_3_are_read_and_written", [&] {
             const std::vector<std::uint8_t> wire = {
                 0x42, 0x00, 0x94, 0x0C, 0, 0, 0, 2, 'i', 'd', 0, 0, 0, 0, 0, 0};
@@ -214,6 +233,14 @@ int main() {
             {
                 auto client = Client::over(std::make_unique<Nonsense>());
                 (void)error_of<Error>([&] { (void)client.query({}); }, ErrorKind::InvalidResponse);
+            }
+            KMIP_CHECK_EQ(freed_with_the_secret.load(), 0);
+            {
+                // The message a request hook is given, and the one it gives back.
+                auto client = Client::over(std::make_unique<LoopBack>());
+                client.set_request_hook(
+                    [](Item message) { return Verdict::fill(std::move(message)); });
+                (void)client.encrypt("k", bytes).preview();
             }
             KMIP_CHECK_EQ(freed_with_the_secret.load(), 0);
         }},

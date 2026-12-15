@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // Over the asynchronous pool: DetectProfile, and its answer to Query,

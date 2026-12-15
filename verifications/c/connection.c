@@ -49,6 +49,7 @@ bool connection_open(transport t, uint32_t version, way w, const reach *r, void 
         options.host = r->address;
     }
     options.cipher_list = option("cipher-list");
+    options.groups = r->groups;
     options.insecure_skip_verification = option("insecure") != NULL;
     options.timeout_ms = timeout_option();
     options.connection = connection_option();

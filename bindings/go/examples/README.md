@@ -14,18 +14,20 @@ the package is [`docs/go.md`](../../../docs/go.md).
 | Example | What it shows |
 |---|---|
 | [`quickstart`](quickstart/main.go) | The first request: connect, create a key, read it back, destroy it. A whole program that uses nothing of the others, to copy as the `main.go` of a new module. |
-| [`connect`](connect/main.go) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a new server. |
+| [`connect`](connect/main.go) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first** against a new server. |
 | [`key_lifecycle`](key_lifecycle/main.go) | Create a key, find it by name, activate it, rotate it, and retire it with `client.Retire` (revoked only if Active, then destroyed). |
 | [`encrypt`](encrypt/main.go) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign`](sign/main.go) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export`](wrap_export/main.go) | Take a key out of the server wrapped with another key (AES Key Wrap). |
 | [`certificate`](certificate/main.go) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`batch`](batch/main.go) | Several requests in one message: create a key and read it back in one round trip (the ID Placeholder); each request's own outcome. |
+| [`reencrypt`](reencrypt/main.go) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one (`batch.Ephemeral`). |
 | [`pool`](pool/main.go) | Share a pool of connections between goroutines; retries. |
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
 | [`profiles`](profiles/main.go) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it (`client.DetectProfile()`), which it prints. |
 | [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_SLOG` set for `kmipkit.EnableLogging`). The request is written in the request form, every field by hand, beside the shortcut that builds it. |
 | [`probe`](probe/main.go) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/go/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. The command [`cmd/kmipkit-probe`](../cmd/kmipkit-probe/main.go) is the same as a program. |
+| [`request_hook`](request_hook/main.go) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`Options.RequestHook`, [the guide](../../../docs/go/request-hook.md)). |
 | [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped (five minutes with no server is `StatusTimeout`, and it accepts again; `StatusListenerClosed` ends it); uses nothing of the others. |
 
 ## Building them
@@ -75,8 +77,8 @@ reads its own:
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
 Without a server of your own, the test server of the repository answers
-`quickstart`, `batch`, `pool`, `async_pool`, `diagnostics` and `profiles`
-(its HTTPS port as the second server of `profiles`). It carries out
+`quickstart`, `batch`, `reencrypt`, `pool`, `async_pool`, `diagnostics`,
+`request_hook` and `profiles` (its HTTPS port as the second server of `profiles`). It carries out
 *Create*, *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*,
 *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
 *Encrypt* and *Decrypt* (a XOR with the key, not a cipher), *Discover
@@ -106,4 +108,4 @@ object); it is not an example.
 | Date | Server | Result |
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
-| every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |
+| every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch`, `reencrypt`, `request_hook` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |

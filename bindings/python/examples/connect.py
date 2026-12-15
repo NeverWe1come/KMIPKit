@@ -44,6 +44,7 @@ def example() -> None:
     #   options.encoding = Encoding.JSON            JSON instead of TTLV
     #   options.versions = [Version.V2_1]           do not ask, speak this version
     #   options.username, options.password          a user name and password too
+    #   options.groups = "X25519MLKEM768:x25519"    a post-quantum key exchange first
     if "KMIP_PORT" in os.environ:
         options.port = int(os.environ["KMIP_PORT"])
 
@@ -52,6 +53,11 @@ def example() -> None:
     with Client(options) as client:
         # A `Version`: printed as people write it, "2.1".
         print(f"connected to {host}, speaking KMIP {client.version}")
+        # What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)
+        # when both ends have OpenSSL 3.5 or something like it.
+        tls = client.tls_details
+        if tls is not None:
+            print(f"TLS: {tls.version}, {tls.cipher_suite}, group {tls.group or 'none'}")
 
         versions = client.discover_versions()
         spoken = []

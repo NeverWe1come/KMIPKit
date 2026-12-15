@@ -66,14 +66,16 @@ void Pool::close() {
     const std::unique_lock<std::shared_mutex> lock(state->mutex);
     kmip_pool_free(std::exchange(state->handle, nullptr));
     state->trace = nullptr;
+    state->hook = nullptr;
 }
 
 Pool Pool::open(const ClientOptions& options, std::size_t size) {
     check_abi();
     auto state = std::make_shared<detail::PoolState>();
     state->trace = options.trace;
+    state->hook = options.request_hook;
     detail::Arena arena;
-    kmip_options c_opts = arena.build_options(options, state->trace);
+    kmip_options c_opts = arena.build_options(options, state->trace, state->hook);
     kmip_pool* pool = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_pool_new(&c_opts, size, &pool, &err);

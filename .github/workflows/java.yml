@@ -78,8 +78,8 @@ jobs:
       # The tests start the fake servers of the Rust tests
       # (crates/kmipkit-test-server); they build it themselves too, but here a
       # failure to build it shows as such and not as a failed test.
-      - name: Build the library and the test server
-        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      - name: Build the libraries and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi -p kmipkit-test-server --locked
       # Windows looks for the DLLs a library needs where the program (java,
       # the test server) is and in PATH, not next to the library.
       - name: Put OpenSSL in PATH
@@ -92,6 +92,9 @@ jobs:
       - name: Lint, test, package
         shell: bash
         run: mvn -B -ntp -f bindings/java/pom.xml install
+      - name: Lint, test, package (crypto-agility)
+        shell: bash
+        run: mvn -B -ntp -f bindings/java-agility/pom.xml install
       # Where a JVM that died was, and in whose code: it writes it in a file,
       # and Maven only says that it died.
       - name: What a JVM that crashed left
@@ -99,7 +102,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          for file in bindings/java/hs_err_pid*.log bindings/java/target/surefire-reports/*.dump*; do
+          for file in bindings/java/hs_err_pid*.log bindings/java/target/surefire-reports/*.dump* bindings/java-agility/hs_err_pid*.log bindings/java-agility/target/surefire-reports/*.dump*; do
             echo "== $file"
             head -n 250 "$file"
           done

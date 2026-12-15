@@ -70,6 +70,9 @@ ClientOptions client_options(transport t, std::uint32_t version, way w, const re
         options.host = r.address;
     }
     options.cipher_list = given("cipher-list");
+    if (r.groups != nullptr) {
+        options.groups = r.groups;
+    }
     options.insecure_skip_verification = option("insecure") != nullptr;
     if (const std::int64_t timeout = timeout_option(); timeout != 0) {
         options.timeout = std::chrono::milliseconds(timeout);

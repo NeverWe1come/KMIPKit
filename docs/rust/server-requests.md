@@ -14,6 +14,15 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*. The module is `kmipkit::s2c`.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library understands none: it ignores them, unless one is
+marked critical; then the whole message is refused with *Unknown Message
+Extension*, as KMIP asks, and nothing of it is performed. A handler that
+knows some overrides `Handler::on_message_extensions`, which is asked
+before anything is performed and returns the extensions to answer with, or
+a `Refusal`; it gives those it does not know to
+`s2c::default_message_extensions`.
+
 A handler that needs the KMIP version a message is written in (to convert
 the payloads further) also overrides `Handler::on_message(version)`,
 called before the requests of each message are answered; by default it
@@ -121,6 +130,7 @@ of that authority gets in**: what arrives here is key material to trust.
 | `.encoding(Encoding::..)` | TTLV | The encoding of the messages, straight over TLS. |
 | `.https()`, `.https_path(path)` | straight over TLS | Messages arrive as HTTPS `POST` requests to `/kmip` or `path`, each in the encoding its `Content-Type` says. |
 | `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits forever. |
+| `.handshake_timeout(Some(d))` / `None` | the `timeout` | How long the whole TLS handshake with a server that connected may take, however its bytes are spread: whoever sends one now and then cannot hold the connection. `None` bounds only each read and write. |
 | `.accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`) | How long `listener.accept()` waits for a server to connect before it fails with a timeout (`is_accept_timeout`). The listener is still usable: accept again. `None` waits for as long as it takes; closing the listener interrupts it either way ([stopping](#stopping)). |
 | `.limits(limits)` | 16 MiB, 64 levels | The largest and most deeply nested request read: `Limits::default()` with the fields changed. The depth is at most `Limits::DEEPEST` (128). |
 | `.naming(Naming)` | the forms of the standard, KMIP's names only | How the responses are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood. To answer a server in the forms the client uses with it, give the client's settings: `.naming(settings.naming(&products))` ([profiles.md](../profiles.md)). Nothing changes in TTLV. |
@@ -158,6 +168,13 @@ loop {
     });
 }
 ```
+
+`accept` makes the TLS handshake on the thread that accepts: a slow server
+holds that thread for up to the `handshake_timeout`. To keep accepting
+meanwhile, take the connection before its handshake with
+`listener.incoming()`, which also tells where it came from
+(`incoming.peer_addr()`), and make the handshake on the connection's
+thread with `incoming.handshake()`.
 
 ### Stopping
 

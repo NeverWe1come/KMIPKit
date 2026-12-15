@@ -270,8 +270,9 @@ public:
     const kmip_settings* settings(const Settings& s);
     const kmip_naming* naming(const Naming& n);
     const kmip_retry* retry(const std::optional<RetryPolicy>& r);
-    /// `trace` is where the callback lives as long as the connection.
-    kmip_options build_options(const ClientOptions& opts, const TraceCallback& trace);
+    /// `trace` and `hook` are where the callbacks live as long as the connection.
+    kmip_options build_options(
+        const ClientOptions& opts, const TraceCallback& trace, const RequestHook& hook);
     /// Fills every field of `c` but its `size`.
     void write(const QueryResponse& answer, kmip_query_response& c);
     kmip_listener_options build_listener_options(const ListenerOptions& opts);

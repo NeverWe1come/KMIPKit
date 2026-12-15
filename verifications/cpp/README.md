@@ -66,7 +66,7 @@ options, the records and the report are the same by construction.
 | `harness.hpp`, `harness.cpp` | `Session` and `Fail`, and the connection: the functions `connection_*` that `../c/verify.h` asks of each program |
 | `kit.hpp`, `kit.cpp` | Steps many checks share: create, activate, register, read, compare |
 | `checks.hpp` | What the files of checks use of each other |
-| `checks_*.cpp` | The checks: connection, messages, operations, objects, algorithms, attributes, versions. Each is the counterpart of the C file of the same name, with the same checks in the same order |
+| `checks_*.cpp` | The checks: connection, messages, operations, objects, algorithms, attributes, versions, crypto-agility. Each is the counterpart of the C file of the same name, with the same checks in the same order |
 
 A check is a function `void body(Session&)` given to `Session::check()`. It
 passes if it returns; a step that fails throws `Fail`, which says why.

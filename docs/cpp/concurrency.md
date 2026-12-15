@@ -31,6 +31,9 @@ and close the pool early with `pool.close()`: it waits for the calls in
 progress, and closes the clients still borrowed. `pool_wait` is how long
 `get()` waits for a free connection; zero does not wait.
 
+What is set on a borrowed client (`set_trace`, `set_request_hook`,
+`add_credential`...) lasts until it is returned: the next one gets the pool's.
+
 ## Without blocking: the asynchronous pool
 
 `kmipkit::AsyncPool` is backed by the asynchronous Tokio runtime inside
@@ -52,6 +55,11 @@ auto r2 = f2.get();
 `AsyncPool` also supports `send(req, call_opts, stop_token)`,
 `send_raw(req, call_opts, stop_token)`, `batch()` + `send_async(stop_token)`,
 `detect_profile(stop_token)`, and `retire(id, reason, state, stop_token)`.
+
+A [request hook](request-hook.md) and a trace of an `AsyncPool` run on the
+library's own thread: they must be quick and must not block, nor wait for a
+future of the pool. Those of a `Client` or a `Pool` run on the thread that makes
+the call.
 
 ### Cancellation
 

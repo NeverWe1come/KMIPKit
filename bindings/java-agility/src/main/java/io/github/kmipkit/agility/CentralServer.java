@@ -1,0 +1,285 @@
+package io.github.kmipkit.agility;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A central server of policies (docs/agility/central-server.md): it serves
+ * the policies of its folder to the programs {@code clients.yaml} names, by
+ * the Common Name of their certificates, and pushes each new version. It
+ * serves on threads of its own until it is closed.
+ */
+public final class CentralServer extends Owned {
+    private final String address;
+
+    private CentralServer(MemorySegment pointer) {
+        super(pointer, Native.CENTRAL_FREE);
+        this.address = Native.text((MemorySegment) Native.get(Native.CENTRAL_ADDRESS, pointer));
+    }
+
+    /**
+     * How a central server of {@code folder} starts.
+     *
+     * @param folder the folder of the policies
+     * @param certificate the server's certificate, PEM
+     * @param key its key, PEM
+     * @param caFile the authorities of the clients' certificates, PEM: every
+     *     client shows a certificate
+     * @return the builder
+     */
+    public static Builder builder(Path folder, Path certificate, Path key, Path caFile) {
+        return new Builder(folder, certificate, key, caFile);
+    }
+
+    /** How a central server starts; every setting but the four given has a default. */
+    public static final class Builder {
+        private final Path folder;
+        private final Path certificate;
+        private final Path key;
+        private final Path caFile;
+        private String address;
+        private Duration every;
+        private Duration pingEvery;
+        private List<TrustedKey> signedBy = List.of();
+        private Path clients;
+        private Path state;
+        private long handshakes;
+        private long handshakesPerAddress;
+        private Duration handshakeTimeout;
+        private long maxConnections;
+
+        private Builder(Path folder, Path certificate, Path key, Path caFile) {
+            this.folder = Objects.requireNonNull(folder, "folder");
+            this.certificate = Objects.requireNonNull(certificate, "certificate");
+            this.key = Objects.requireNonNull(key, "key");
+            this.caFile = Objects.requireNonNull(caFile, "caFile");
+        }
+
+        /**
+         * Where it listens; {@code 0.0.0.0:5696} by default. Port 0 is any free port.
+         *
+         * @param address host and port
+         * @return this builder
+         */
+        public Builder address(String address) {
+            this.address = address;
+            return this;
+        }
+
+        /**
+         * How often it reads the folder; every second by default.
+         *
+         * @param every how often
+         * @return this builder
+         */
+        public Builder every(Duration every) {
+            this.every = every;
+            return this;
+        }
+
+        /**
+         * How often it asks each client something; every 10 seconds by default.
+         *
+         * @param every how often
+         * @return this builder
+         */
+        public Builder pingEvery(Duration every) {
+            this.pingEvery = every;
+            return this;
+        }
+
+        /**
+         * Publish only policies signed by one of {@code keys}.
+         *
+         * @param keys the keys
+         * @return this builder
+         */
+        public Builder signedBy(List<TrustedKey> keys) {
+            this.signedBy = List.copyOf(keys);
+            return this;
+        }
+
+        /**
+         * The assignments; {@code clients.yaml} in the folder by default.
+         *
+         * @param file the file
+         * @return this builder
+         */
+        public Builder clients(Path file) {
+            this.clients = file;
+            return this;
+        }
+
+        /**
+         * The state folder; {@code .state} in the folder by default.
+         *
+         * @param folder the folder
+         * @return this builder
+         */
+        public Builder state(Path folder) {
+            this.state = folder;
+            return this;
+        }
+
+        /**
+         * TLS handshakes at once, and from one address; 64 and 8 by default.
+         *
+         * @param total at once
+         * @param perAddress from one address
+         * @return this builder
+         */
+        public Builder handshakes(long total, long perAddress) {
+            this.handshakes = Native.count(total, "handshakes");
+            this.handshakesPerAddress = Native.count(perAddress, "handshakes per address");
+            return this;
+        }
+
+        /**
+         * How long a handshake may take; 5 seconds by default.
+         *
+         * @param timeout the time
+         * @return this builder
+         */
+        public Builder handshakeTimeout(Duration timeout) {
+            this.handshakeTimeout = timeout;
+            return this;
+        }
+
+        /**
+         * Connections open at once; 2048 by default.
+         *
+         * @param max how many
+         * @return this builder
+         */
+        public Builder maxConnections(long max) {
+            this.maxConnections = Native.count(max, "max connections");
+            return this;
+        }
+
+        /**
+         * Starts it: it reads the folder and {@code clients.yaml}, and fails
+         * if they cannot be published, or if it cannot listen.
+         *
+         * @return the server
+         */
+        public CentralServer start() {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment options = arena.allocate(Native.CENTRAL_OPTIONS);
+                options.set(JAVA_LONG, 0, Native.CENTRAL_OPTIONS.byteSize());
+                set(options, "folder", Native.c(arena, folder));
+                set(options, "certificate_file", Native.c(arena, certificate));
+                set(options, "key_file", Native.c(arena, key));
+                set(options, "ca_file", Native.c(arena, caFile));
+                set(options, "address", Native.c(arena, address));
+                set(options, "every_ms", Native.millis(every, "every"));
+                set(options, "ping_ms", Native.millis(pingEvery, "ping every"));
+                set(options, "signed_by", Native.pointers(arena, signedBy));
+                set(options, "signed_by_count", signedBy.size());
+                set(options, "clients_file", Native.c(arena, clients));
+                set(options, "state_folder", Native.c(arena, state));
+                set(options, "handshakes", handshakes);
+                set(options, "handshakes_per_address", handshakesPerAddress);
+                set(options, "handshake_timeout_ms", Native.millis(handshakeTimeout, "the handshake timeout"));
+                set(options, "max_connections", maxConnections);
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error), this);
+                return new CentralServer(out.get(ADDRESS, 0));
+            }
+        }
+
+        private static void set(MemorySegment options, String field, MemorySegment value) {
+            options.set(ADDRESS, Native.offset(Native.CENTRAL_OPTIONS, field), value);
+        }
+
+        private static void set(MemorySegment options, String field, long value) {
+            options.set(JAVA_LONG, Native.offset(Native.CENTRAL_OPTIONS, field), value);
+        }
+    }
+
+    /**
+     * Where it listens ({@code 127.0.0.1:5696}): with port 0 asked for, the port given.
+     *
+     * @return host and port
+     */
+    public String address() {
+        return address;
+    }
+
+    /**
+     * Its port.
+     *
+     * @return the port
+     */
+    public int port() {
+        try {
+            return Short.toUnsignedInt((short) Native.get(Native.CENTRAL_PORT, pointer()));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    /**
+     * Reads the folder now, as it does every so often, and pushes what changed.
+     *
+     * @return the names of the policies with a new version
+     */
+    public List<String> refresh() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.CENTRAL_REFRESH.invokeExact(pointer(), out, error), this);
+            return Native.strings(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * What it knows now, in the JSON of its {@code status.json}: the
+     * policies and their state, each program and the state of each of its
+     * policies there.
+     *
+     * @return the JSON
+     */
+    public String status() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.CENTRAL_STATUS.invokeExact(pointer(), out, error), this);
+            return Native.owned(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Asks the programs that listen, and whose Common Name matches
+     * {@code cn}, whether the KMSs they registered ({@link Store#checkWith})
+     * can make the keys of {@code policy}. No program applies it.
+     *
+     * @param policy the text of a policy, which need not be published nor signed
+     * @param cn the Common Names, where {@code *} stands for any text
+     * @param wait how long the answers are waited for, an hour at most; zero
+     *     does not wait
+     * @return one answer for each program, in the order of the names
+     * @throws AgilityException {@link AgilityException#INVALID_POLICY} if the
+     *     policy is not valid
+     */
+    public List<CheckAnswer> check(String policy, String cn, Duration wait) {
+        long millis = Native.millis(Objects.requireNonNull(wait, "wait"), "the wait");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.check(arena, error -> (int) Native.CENTRAL_CHECK.invokeExact(
+                pointer(), Native.c(arena, policy), Native.c(arena, cn), millis, out, error), this);
+            return CheckAnswer.all(Native.owned(out.get(ADDRESS, 0)));
+        }
+    }
+
+    /** Stops it: the port is released, the connections that listen are closed. */
+    @Override
+    public void close() {
+        super.close();
+    }
+}

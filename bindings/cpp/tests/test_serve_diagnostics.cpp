@@ -5,6 +5,11 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+
 using namespace kmipkit;
 using namespace kmipkit::test;
 
@@ -114,6 +119,36 @@ int main() {
                 [&] { (void)waited.accept(); }, ErrorKind::ListenerClosed);
             KMIP_CHECK_EQ(waited.port(), std::uint16_t{0});
             waited.close();
+        }},
+        {"the_handshake_timeout_bounds_a_silent_server", [&] {
+            ListenerOptions opts{};
+            opts.certificate_file = (server.dir / "server.pem").string();
+            opts.key_file = (server.dir / "server.key").string();
+            opts.ca_file = (server.dir / "ca.pem").string();
+            opts.handshake_timeout = std::chrono::milliseconds(0);
+            (void)error_of<InvalidArgumentError>(
+                [&] { (void)Listener::bind(opts); }, ErrorKind::InvalidArgument);
+#ifndef _WIN32
+            opts.handshake_timeout = std::chrono::milliseconds(300);
+            auto listener = Listener::bind(opts);
+            const int silent = socket(AF_INET, SOCK_STREAM, 0);
+            sockaddr_in to{};
+            to.sin_family = AF_INET;
+            to.sin_port = htons(listener.port());
+            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            KMIP_CHECK_EQ(connect(silent, reinterpret_cast<const sockaddr*>(&to), sizeof(to)), 0);
+            const auto started = std::chrono::steady_clock::now();
+            bool failed = false;
+            try {
+                (void)listener.accept();
+            } catch (const Error&) {
+                failed = true;
+            }
+            close(silent);
+            // Long before the 30 seconds of `timeout`.
+            KMIP_CHECK(failed);
+            KMIP_CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(10));
+#endif
         }},
         {"a_handler_cannot_use_or_close_the_connection_it_serves", [&] {
             ListenerOptions opts{};

@@ -75,8 +75,9 @@ type Batch struct {
 }
 
 type batchEntry struct {
-	request  Request
-	response Response
+	request   Request
+	response  Response
+	ephemeral bool
 }
 
 // Receipt is what a request added to a batch is asked for with.
@@ -89,8 +90,27 @@ func NewBatch() *Batch { return &Batch{} }
 // batch is sent (nil if only its success matters), which must be of the
 // same operation.
 func (b *Batch) Add(request Request, response Response) Receipt {
-	b.entries = append(b.entries, batchEntry{request, response})
+	b.entries = append(b.entries, batchEntry{request: request, response: response})
 	return Receipt(len(b.entries) - 1)
+}
+
+// Ephemeral asks the server not to return the Data output of the request
+// receipt was given for (Ephemeral): what it makes stays on the server,
+// for a later request of the batch to name (DataOutputOf). So a key can be
+// changed under encrypted data without the plaintext reaching the
+// program: Decrypt with the old key, ephemeral, then Encrypt with the new
+// one of the output of that Decrypt. The response of that request then has
+// no Data.
+//
+// KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the Ephemeral
+// enumeration Data. It fails if receipt is beyond the requests of this
+// batch; a receipt of another batch is not detected.
+func (b *Batch) Ephemeral(receipt Receipt) error {
+	if receipt < 0 || int(receipt) >= len(b.entries) {
+		return argumentError("the receipt is not of a request of this batch")
+	}
+	b.entries[receipt].ephemeral = true
+	return nil
 }
 
 // Len is how many requests the batch has.
@@ -221,6 +241,11 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 		var receipt C.size_t
 		if status := C.kmip_batch_add(batch, C.uint32_t(entry.request.Op()), request, &receipt, &failure); status != C.KMIP_STATUS_OK {
 			return nil, newError(status, failure)
+		}
+		if entry.ephemeral {
+			if status := C.kmip_batch_set_ephemeral(batch, receipt, &failure); status != C.KMIP_STATUS_OK {
+				return nil, newError(status, failure)
+			}
 		}
 		sent.receipts = append(sent.receipts, receipt)
 	}

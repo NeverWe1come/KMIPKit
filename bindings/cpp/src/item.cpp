@@ -165,6 +165,10 @@ const Item& Item::at(std::size_t index) const {
     return children().at(index);
 }
 
+Item& Item::at(std::size_t index) {
+    return const_cast<Item&>(std::as_const(*this).at(index));
+}
+
 const Item* Item::child(Tag tag) const noexcept {
     for (const auto& c : children()) {
         if (c.tag_ == tag) {
@@ -184,6 +188,10 @@ const Item* Item::find(Tag tag) const noexcept {
         }
     }
     return nullptr;
+}
+
+Item* Item::find(Tag tag) noexcept {
+    return const_cast<Item*>(std::as_const(*this).find(tag));
 }
 
 std::vector<const Item*> Item::children_with(Tag tag) const {

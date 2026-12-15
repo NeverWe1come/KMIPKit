@@ -21,7 +21,7 @@ your data. Stated as it is.
 ## Who maintains it
 
 One maintainer: the owner of the repository,
-[NeverWe1come](https://github.com/NeverWe1come) on GitHub. Every commit so
+[garaguv](https://github.com/garaguv) on GitHub. Every commit so
 far is his (`git shortlog -sn` shows it). There is no second maintainer, no
 company, foundation or sponsor named behind the project, and no list of
 adopters.

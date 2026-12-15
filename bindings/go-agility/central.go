@@ -1,0 +1,242 @@
+package agility
+
+// #include <stdlib.h>
+// #include "kmipkit_agility.h"
+import "C"
+
+import (
+	"runtime"
+	"time"
+	"unsafe"
+)
+
+// CentralOptions is how a central server starts; the zero value of each
+// field but the first four is its default.
+type CentralOptions struct {
+	// Folder is the folder of its policies and clients.yaml.
+	Folder string
+	// CertificateFile and KeyFile are its certificate and key.
+	CertificateFile string
+	KeyFile         string
+	// CAFile is the authority the programs' certificates are signed by.
+	CAFile string
+	// Address is where it listens; "": 0.0.0.0:5696. Port 0 is any free port.
+	Address string
+	// Every is how often it reads the folder; 0: every second.
+	Every time.Duration
+	// PingEvery is how often it asks each client something; 0: every 10 seconds.
+	PingEvery time.Duration
+	// SignedBy are the keys every policy must be signed by; none: no
+	// signature asked for.
+	SignedBy []*TrustedKey
+	// Clients is the assignments; "": clients.yaml in the folder.
+	Clients string
+	// State is the folder where it keeps the serials it published; "":
+	// .state in the folder.
+	State string
+	// Handshakes and HandshakesPerAddress are the TLS handshakes at once,
+	// in all and from one address; 0: 64 and 8.
+	Handshakes           int
+	HandshakesPerAddress int
+	// HandshakeTimeout is how long a handshake may take; 0: 5 seconds.
+	HandshakeTimeout time.Duration
+	// MaxConnections is the connections open at once; 0: 2048.
+	MaxConnections int
+}
+
+// CentralServer is a central server of policies
+// (docs/agility/central-server.md): it reads a folder, and gives each
+// client, known by the CN of its certificate, the policies clients.yaml
+// assigns it, over KMIP with mutual TLS, pushing each new version. It runs
+// until Close.
+type CentralServer struct {
+	owned[*C.kmip_agility_central]
+}
+
+// StartCentral starts a central server. It fails if the folder or its
+// clients.yaml cannot be published.
+func StartCentral(options *CentralOptions) (*CentralServer, error) {
+	if options == nil {
+		return nil, argument("the options are nil")
+	}
+	handshakes, err := count("Handshakes", options.Handshakes)
+	if err != nil {
+		return nil, err
+	}
+	perAddress, err := count("HandshakesPerAddress", options.HandshakesPerAddress)
+	if err != nil {
+		return nil, err
+	}
+	connections, err := count("MaxConnections", options.MaxConnections)
+	if err != nil {
+		return nil, err
+	}
+	keys, release, err := trusted(options.SignedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	array, free := pointers(keys)
+	defer free()
+	var texts cstrings
+	defer texts.free()
+	c := C.kmip_agility_central_options{
+		size:                   C.size_t(unsafe.Sizeof(C.kmip_agility_central_options{})),
+		folder:                 texts.of(options.Folder),
+		certificate_file:       texts.of(options.CertificateFile),
+		key_file:               texts.of(options.KeyFile),
+		ca_file:                texts.of(options.CAFile),
+		address:                texts.of(options.Address),
+		every_ms:               milliseconds(options.Every),
+		ping_ms:                milliseconds(options.PingEvery),
+		signed_by:              array,
+		signed_by_count:        C.size_t(len(keys)),
+		clients_file:           texts.of(options.Clients),
+		state_folder:           texts.of(options.State),
+		handshakes:             handshakes,
+		handshakes_per_address: perAddress,
+		handshake_timeout_ms:   milliseconds(options.HandshakeTimeout),
+		max_connections:        connections,
+	}
+	if texts.err != nil {
+		return nil, texts.err
+	}
+	var out *C.kmip_agility_central
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_central_start(&c, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	s := &CentralServer{}
+	own(s, &s.owned, out, func(q *C.kmip_agility_central) { C.kmip_agility_central_free(q) })
+	return s, nil
+}
+
+// Address is where it listens, as host:port.
+func (s *CentralServer) Address() string {
+	pointer, err := s.get()
+	if err != nil {
+		return ""
+	}
+	defer runtime.KeepAlive(s)
+	return C.GoString(C.kmip_agility_central_address(pointer))
+}
+
+// Port is the port it listens on.
+func (s *CentralServer) Port() uint16 {
+	pointer, err := s.get()
+	if err != nil {
+		return 0
+	}
+	defer runtime.KeepAlive(s)
+	return uint16(C.kmip_agility_central_port(pointer))
+}
+
+// Refresh reads the folder now, as it does every Every, and pushes what
+// changed: the names of the policies it pushed.
+func (s *CentralServer) Refresh() ([]string, error) {
+	pointer, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.KeepAlive(s)
+	var out *C.kmip_agility_strings
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_central_refresh(pointer, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return listOf(out), nil
+}
+
+// Status is what it publishes and who is connected, in JSON, as its
+// status.json says it.
+func (s *CentralServer) Status() (string, error) {
+	pointer, err := s.get()
+	if err != nil {
+		return "", err
+	}
+	defer runtime.KeepAlive(s)
+	var out *C.char
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_central_status(pointer, &out, e)
+	}); err != nil {
+		return "", err
+	}
+	return taken(out), nil
+}
+
+// Close stops it: it closes its connections and stops reading.
+func (s *CentralServer) Close() error {
+	s.close()
+	return nil
+}
+
+// Validate checks a folder as a central server would publish it, without
+// starting anything: each file (with keys, its signature), that no two say
+// the same name, the assignments (clients, or clients.yaml in the folder
+// if ""), and with the server's state folder, that no serial goes down.
+// One line per mistake, as a compiler writes them; none if it can be
+// published.
+func Validate(folder, clients string, keys []*TrustedKey, state string) ([]string, error) {
+	held, release, err := trusted(keys)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	array, free := pointers(held)
+	defer free()
+	var texts cstrings
+	defer texts.free()
+	cFolder, cClients, cState := texts.of(folder), texts.of(clients), texts.of(state)
+	if texts.err != nil {
+		return nil, texts.err
+	}
+	var out *C.kmip_agility_strings
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_validate(cFolder, cClients, array, C.size_t(len(held)), cState, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	return listOf(out), nil
+}
+
+// Deprecate deprecates the policy name of folder: a new version of its
+// file, with deprecated: true and its serial raised by one; a signed one is
+// signed again with signing (nil otherwise). The file written. A policy is
+// never deleted: deprecated, it is no longer applied.
+func Deprecate(folder, name string, signing *SigningKey) (string, error) {
+	return mark(folder, name, signing, false)
+}
+
+// Restore restores the deprecated policy name of folder. The file written.
+func Restore(folder, name string, signing *SigningKey) (string, error) {
+	return mark(folder, name, signing, true)
+}
+
+func mark(folder, name string, signing *SigningKey, restore bool) (string, error) {
+	var key *C.kmip_agility_signing_key
+	if signing != nil {
+		var err error
+		if key, err = signing.get(); err != nil {
+			return "", err
+		}
+		defer runtime.KeepAlive(signing)
+	}
+	var texts cstrings
+	defer texts.free()
+	cFolder, cName := texts.of(folder), texts.of(name)
+	if texts.err != nil {
+		return "", texts.err
+	}
+	var written *C.char
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		if restore {
+			return C.kmip_agility_restore(cFolder, cName, key, &written, e)
+		}
+		return C.kmip_agility_deprecate(cFolder, cName, key, &written, e)
+	}); err != nil {
+		return "", err
+	}
+	return taken(written), nil
+}

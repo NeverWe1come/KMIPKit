@@ -50,7 +50,7 @@ cmake --install bindings/cpp/build --prefix /usr/local
 | `KMIPKIT_C_INCLUDE_DIR` | auto-detected | Directory containing `kmipkit.h`. |
 | `KMIPKIT_C_LIBRARY` | auto-detected | Path to `libkmipkit_c.so` / `.dylib` / `kmipkit_c.dll.lib`. |
 | `KMIPKIT_CPP_BUILD_TESTS` | `ON` when top-level | Build CTest integration suites under `tests/`. |
-| `KMIPKIT_CPP_BUILD_EXAMPLES` | `ON` when top-level | Build the 14 examples under `examples/`. |
+| `KMIPKIT_CPP_BUILD_EXAMPLES` | `ON` when top-level | Build the 16 examples under `examples/`. |
 | `KMIPKIT_CPP_WARNINGS_AS_ERRORS` | `ON` | Compile with `-Werror` / `/WX`. |
 
 ## Using `kmipkit::cpp` in your project

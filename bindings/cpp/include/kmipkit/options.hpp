@@ -11,6 +11,7 @@
 #include "kmipkit/enums.hpp"
 #include "kmipkit/logs.hpp"
 #include "kmipkit/profile.hpp"
+#include "kmipkit/request_hook.hpp"
 #include "kmipkit/secret.hpp"
 #include "kmipkit/types.hpp"
 
@@ -37,6 +38,11 @@ struct ClientOptions {
     bool insecure_skip_verification{false};
     std::optional<std::string> cipher_list{};
     std::optional<std::string> cipher_suites{};
+    /// The key exchange groups to offer, in order of preference, in OpenSSL's syntax:
+    /// `"X25519MLKEM768:x25519"`. None: OpenSSL's list. A hybrid post-quantum group needs
+    /// OpenSSL 3.5 or later; one this OpenSSL does not have is a `ConfigurationError` when
+    /// connecting. `Client::tls_details` says which one TLS agreed on.
+    std::optional<std::string> groups{};
     std::optional<TlsVersion> minimum_tls_version{};
     std::optional<TlsVersion> maximum_tls_version{};
 
@@ -60,6 +66,10 @@ struct ClientOptions {
     std::optional<RetryPolicy> retry{};
     std::optional<RetryPolicy> connect_retry{};
     TraceCallback trace{};
+    /// Asked about every request message before it leaves: to send it, refuse it (the call throws
+    /// `RefusedError` and nothing is sent) or send it with fields added. Every client of a pool
+    /// asks it. Empty: nothing is asked.
+    RequestHook request_hook{};
 
     std::optional<std::string> profile_product{};
     std::optional<std::string> profile_version{};
@@ -130,8 +140,14 @@ struct ListenerOptions {
     Encoding encoding{Encoding::Ttlv};
     bool https{false};
     std::optional<std::string> https_path{};
+    /// How long to wait for a server to speak, and for its whole TLS handshake. None: 30
+    /// seconds; negative: for ever.
     std::optional<std::chrono::milliseconds> timeout{};
     std::optional<std::chrono::milliseconds> accept_timeout{};
+    /// How long the whole TLS handshake with a server that connected may take, however its reads
+    /// and writes are spread: past it, the handshake fails and the connection is closed. None:
+    /// `timeout`; negative: no bound beyond `timeout` for each read and write.
+    std::optional<std::chrono::milliseconds> handshake_timeout{};
     std::size_t max_message_size{0};
     std::size_t max_depth{0};
     std::optional<Naming> naming{};

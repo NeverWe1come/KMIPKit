@@ -429,6 +429,10 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
     if rest == "profile_detect" {
         candidates.push(("Client".to_string(), "detectProfile".to_string()));
     }
+    // What TLS agreed on is read all at once (`client.tlsDetails()`).
+    if rest == "client_copy_tls_detail" {
+        candidates.push(("Client".to_string(), "tlsDetails".to_string()));
+    }
     let classes: [(&str, &str, &str); 12] = [
         ("async_pool_", "AsyncPool", ""),
         ("async_request_", "AsyncPool", "Request"),

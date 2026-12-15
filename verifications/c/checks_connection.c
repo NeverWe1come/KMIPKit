@@ -1,10 +1,13 @@
 /*
- * The connection itself: the versions of TLS the server accepts, and whether
- * it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
- * later; the library offers nothing older.
+ * The connection itself: the versions of TLS the server accepts, whether it
+ * agrees on a hybrid post-quantum key exchange, and whether it can be
+ * reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or later;
+ * the library offers nothing older.
  *
  * The counterpart of verifications/rust/src/checks/connection.rs.
  */
+
+#include <string.h>
 
 #include "checks.h"
 
@@ -35,6 +38,24 @@ static bool tls_1_3(session *s, const void *argument)
     return connection_query(s);
 }
 
+/* The hybrid post-quantum group alone, and TLS 1.3, which it needs. */
+static bool tls_1_3_x25519mlkem768(session *s, const void *argument)
+{
+    (void)argument;
+    reach r = {0};
+    r.minimum_tls = KMIP_TLS_1_3;
+    r.groups = "X25519MLKEM768";
+    session_reach(s, r);
+    if (!connection_query(s)) {
+        return false;
+    }
+    const char *group =
+        keep_string(s, kmip_client_copy_tls_detail(session_client(s), KMIP_TLS_DETAIL_GROUP));
+    return ensure(s, group != NULL && strcmp(group, "X25519MLKEM768") == 0,
+                  "the connection agreed on %s",
+                  group != NULL ? keep_format(s, "Some(\"%s\")", group) : "None");
+}
+
 static bool ipv6(session *s, const void *argument)
 {
     const char *address = argument;
@@ -51,6 +72,12 @@ void checks_connection(session *s)
           "Query (Server Information), offering TLS 1.2 at most", tls_1_2, NULL);
     check(s, AREA, "TLS 1.3", "nothing older accepted",
           "Query (Server Information), accepting TLS 1.3 only", tls_1_3, NULL);
+    if (hybrid_group_available()) {
+        check(s, AREA, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+              "Query (Server Information), offering TLS 1.3 and the key exchange group "
+              "X25519MLKEM768 only",
+              tls_1_3_x25519mlkem768, NULL);
+    }
     const char *address = ipv6_address();
     if (address == NULL) {
         return;

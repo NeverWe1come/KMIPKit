@@ -45,7 +45,7 @@ import (
 	"runtime"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // selectedTransports are the transports --transports names; TTLV over TLS,
@@ -266,6 +266,7 @@ func runVerification() (int, error) {
 		checksAlgorithms(s)
 		checksAttributes(s)
 		checksVersions(s)
+		checksAgility(s)
 		passed, flexible := 0, 0
 		for _, r := range s.records {
 			if r.outcome.isPass() {

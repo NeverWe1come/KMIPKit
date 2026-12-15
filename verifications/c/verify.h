@@ -180,6 +180,9 @@ typedef struct reach {
      * certificate is still checked against --server-name or --host. */
     const char *address;
     bool no_credential; /* no credential, even if --username gives one */
+    /* The TLS key exchange groups to offer, in OpenSSL's syntax, kept by the
+     * caller; NULL: OpenSSL's list. */
+    const char *groups;
 } reach;
 
 /* What the options of the connection say, each as it is by default if it is
@@ -190,6 +193,9 @@ uint32_t connection_option(void); /* KMIP_CONNECTION_* */
 /* An IPv6 address of the server: --ipv6-host, or one --host is or has. NULL,
  * said once, if there is none. */
 const char *ipv6_address(void);
+/* Whether this OpenSSL has X25519MLKEM768, the hybrid post-quantum group:
+ * since 3.5. If not, it is said once. */
+bool hybrid_group_available(void);
 const char *https_path(void);
 /* The whole of a file, for the caller to free(); ends the program if it
  * cannot be read. */
@@ -215,7 +221,8 @@ typedef enum area {
     AREA_DERIVATION,
     AREA_WRAPPING,
     AREA_ATTRIBUTE,
-    AREA_VERSION
+    AREA_VERSION,
+    AREA_AGILITY
 } area;
 
 /* What a check found. */
@@ -579,6 +586,7 @@ void checks_objects(session *s);
 void checks_algorithms(session *s);
 void checks_attributes(session *s);
 void checks_versions(session *s);
+void checks_agility(session *s);
 
 #ifdef __cplusplus
 }

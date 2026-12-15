@@ -4,7 +4,7 @@ C++20 client library for **KMIP 2.0, 2.1, and 3.0** over the KMIPKit C ABI (`kmi
 
 ## Features
 
-- **Full KMIP 2.0 / 2.1 / 3.0 parity**: all 66 KMIP operations (client-to-server and server-to-client), 24 fluent shortcuts, batching with typed receipts, TTLV / JSON / XML encodings over TLS and HTTPS.
+- **Full KMIP 2.0 / 2.1 / 3.0 parity**: all 66 KMIP operations (client-to-server and server-to-client), 24 fluent shortcuts, batching with typed receipts, a hook that checks every request before it leaves, TTLV / JSON / XML encodings over TLS and HTTPS.
 - **Idiomatic C++20 API**: strict RAII (`Client`, `Pool`, `AsyncPool`, `Listener`, `Batch`, `Secret`), typed exception hierarchy (`kmipkit::Error` and subclasses with `ErrorOrigin` and `UnreadAnswer`), `std::future<T>` + `std::stop_token` asynchronous pool, C++20 designated initializers, and clean public headers that never leak C macros.
 - **Zero external dependencies**: builds with CMake 3.20+ and any C++20 compiler (GCC, Clang, MSVC) against `kmipkit_c`.
 

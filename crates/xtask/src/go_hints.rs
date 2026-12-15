@@ -444,7 +444,12 @@ pub(super) fn file(
                 }
             }
         }
-        candidates.push(camel(function.trim_start_matches("kmip_")));
+        // A function of the client before a function of the package of the
+        // same name: `kmip_send` is `Client.Send`, not the `Send` of a
+        // request hook's verdict.
+        let plain = camel(function.trim_start_matches("kmip_"));
+        candidates.push(format!("Client.{plain}"));
+        candidates.push(plain);
         let found = candidates
             .into_iter()
             .find_map(|name| go.function(&name))

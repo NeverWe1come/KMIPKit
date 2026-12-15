@@ -1286,6 +1286,13 @@ fn generate_c_names_cpp(
         ("kmip_client_settings", "Client::settings"),
         ("kmip_client_set_settings", "Client::set_settings"),
         ("kmip_client_set_trace", "Client::set_trace"),
+        ("kmip_client_set_request_hook", "Client::set_request_hook"),
+        ("kmip_client_copy_tls_detail", "Client::tls_details"),
+        ("kmip_request_hook", "RequestHook"),
+        ("kmip_verdict", "Verdict"),
+        ("kmip_verdict_refuse", "Verdict::refuse"),
+        ("kmip_verdict_fill", "Verdict::fill"),
+        ("KMIP_STATUS_REFUSED", "ErrorKind::Refused"),
         (
             "kmip_client_set_unreadable_attributes",
             "Client::set_unreadable_attributes",
@@ -1327,6 +1334,7 @@ fn generate_c_names_cpp(
             "Batch::error_continuation",
         ),
         ("kmip_batch_set_asynchronous", "Batch::asynchronous"),
+        ("kmip_batch_set_ephemeral", "Batch::ephemeral"),
         ("kmip_listener_bind", "Listener::bind"),
         ("kmip_listener_accept", "Listener::accept"),
         ("kmip_listener_free", "~Listener"),
@@ -1345,6 +1353,29 @@ fn generate_c_names_cpp(
         ("kmip_probe_command", "Probe::command"),
         ("kmip_log_set", "set_logger"),
         ("kmip_options", "ClientOptions"),
+        // Durations, which have no unit in their name.
+        ("kmip_options.timeout_ms", "ClientOptions.timeout"),
+        (
+            "kmip_options.connect_timeout_ms",
+            "ClientOptions.connect_timeout",
+        ),
+        (
+            "kmip_options.exchange_timeout_ms",
+            "ClientOptions.exchange_timeout",
+        ),
+        ("kmip_options.pool_wait_ms", "ClientOptions.pool_wait"),
+        (
+            "kmip_listener_options.timeout_ms",
+            "ListenerOptions.timeout",
+        ),
+        (
+            "kmip_listener_options.accept_timeout_ms",
+            "ListenerOptions.accept_timeout",
+        ),
+        (
+            "kmip_listener_options.handshake_timeout_ms",
+            "ListenerOptions.handshake_timeout",
+        ),
         ("kmip_call", "CallOptions"),
         ("kmip_settings", "Settings"),
         ("kmip_naming", "Naming"),

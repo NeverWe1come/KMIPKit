@@ -1,0 +1,658 @@
+//! A procedure of a [`Guard`] a request at a time, for a client that is not
+//! this library's: that of C, and of the languages on top of it
+//! (decision 0039). The procedure and its checks are those of
+//! [`Guard::rotate`] and the others; only the sending is the caller's.
+
+use std::fmt;
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
+
+use kmipkit::protocol::operations::{Operation, Payload, Response};
+use kmipkit::protocol::{Identifier, attributes::Attribute};
+use kmipkit::spec::{self, Enumeration, State, Tag};
+use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::{Error, Secret, Version};
+use serde_json::{Value as Json, json};
+
+use crate::rotation::{AnyClient, Failed, key};
+use crate::{
+    Created, Encrypted, Guard, Inventory, InventoryKey, InventoryOptions, KeyError, KeySignature,
+    MadeUnder, ReencryptOptions, RotateOptions, Rotated, RotationProblemKind, RulesToday, SignWith,
+    SignatureCheck, VerifyOptions,
+};
+
+/// Which procedure [`Guard::steps`] runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Asked {
+    /// [`Guard::key`].
+    Key {
+        /// The name of the key.
+        name: String,
+    },
+    /// [`Guard::rotate`], or [`Guard::rotate_if_due`].
+    Rotate {
+        /// The recipe of the key.
+        recipe: String,
+        /// The name of the key.
+        name: String,
+        /// How it is done.
+        options: RotateOptions,
+        /// Whether only a key that is due is rotated.
+        if_due: bool,
+    },
+    /// [`Guard::inventory`].
+    Inventory(InventoryOptions),
+    /// [`Guard::migrate`].
+    Migrate {
+        /// The recipe of the key.
+        recipe: String,
+        /// The name of the key.
+        name: String,
+    },
+    /// [`Guard::reencrypt`].
+    Reencrypt {
+        /// The recipe of the key in use.
+        recipe: String,
+        /// Its name.
+        name: String,
+        /// The data.
+        data: Encrypted,
+        /// How it is done.
+        options: ReencryptOptions,
+    },
+    /// [`Guard::sign_dual`].
+    SignDual {
+        /// The two keys.
+        keys: [SignWith; 2],
+        /// What is signed.
+        data: Secret<Vec<u8>>,
+    },
+    /// [`Guard::verify_dual`].
+    VerifyDual {
+        /// What was signed.
+        data: Secret<Vec<u8>>,
+        /// The two signatures.
+        signatures: [KeySignature; 2],
+        /// What is asked for.
+        options: VerifyOptions,
+    },
+}
+
+/// A request to send, and all it has: the fields not named here are absent.
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Step {
+    /// The operation: *Locate*, *Get Attributes*, *Activate*, *Re-key*,
+    /// *Re-key Key Pair*, *Add Attribute* or *Modify Attribute*; and, of the
+    /// procedures of decision 0040, *Create*, *Create Key Pair*, *Delete
+    /// Attribute*, *Encrypt*, *Decrypt*, *Sign* or *Signature Verify*.
+    pub operation: spec::Operation,
+    /// The object it is about (of a pair, the private key); `None` for a
+    /// *Locate*, a *Create* and a *Create Key Pair*.
+    pub unique_identifier: Option<String>,
+    /// *Offset*, of a *Re-key*.
+    pub offset: Option<u32>,
+    /// *Maximum Items*, of a *Locate*.
+    pub maximum_items: Option<i32>,
+    /// *Offset Items*, of a *Locate*.
+    pub offset_items: Option<i32>,
+    /// The attributes of a *Locate* or a *Create*; the *Attribute
+    /// References* of a *Get Attributes*; the new attribute and, in a *Modify
+    /// Attribute*, the current one after it; the current one of a *Delete
+    /// Attribute*.
+    pub items: Vec<Ttlv>,
+    /// The other fields of the *Request Payload*, as KMIP writes them: the
+    /// *Object Type* of a *Create*, the three lists of attributes of a
+    /// *Create Key Pair*, the data, the parameters, the IV and the rest of
+    /// the operations that encrypt or sign. **They may have a plaintext**:
+    /// they are erased when dropped, and not to be logged.
+    pub fields: Vec<Ttlv>,
+    /// Whether the server is asked not to return the *Data* (*Ephemeral*, in
+    /// its batch item).
+    pub ephemeral: bool,
+}
+
+/// Without the values, which may be a plaintext.
+impl fmt::Debug for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let fields: Vec<_> = self.fields.iter().map(|field| field.tag).collect();
+        f.debug_struct("Step")
+            .field("operation", &self.operation)
+            .field("unique_identifier", &self.unique_identifier)
+            .field("items", &self.items)
+            .field("fields", &fields)
+            .field("ephemeral", &self.ephemeral)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Step {
+    /// The step of a request with the fields `payload`.
+    fn of(operation: spec::Operation, payload: Vec<Ttlv>) -> Result<Step, Error> {
+        let mut step = Step {
+            operation,
+            unique_identifier: None,
+            offset: None,
+            maximum_items: None,
+            offset_items: None,
+            items: Vec::new(),
+            fields: Vec::new(),
+            ephemeral: false,
+        };
+        for field in payload {
+            match (field.tag.known(), &field.value) {
+                (
+                    Some(Tag::UniqueIdentifier | Tag::PrivateKeyUniqueIdentifier),
+                    Value::TextString(id) | Value::Identifier(id),
+                    // A zero byte would be lost in C, and name another object.
+                ) if !id.contains('\0') => step.unique_identifier = Some(id.clone()),
+                (Some(Tag::UniqueIdentifier | Tag::PrivateKeyUniqueIdentifier), _) => {
+                    return Err(Error::UnexpectedResponse(
+                        "the identifier it gave of an object is not a text that can be sent"
+                            .to_string(),
+                    ));
+                }
+                (Some(Tag::Offset), Value::Interval(seconds)) => step.offset = Some(*seconds),
+                (Some(Tag::MaximumItems), Value::Integer(most)) => step.maximum_items = Some(*most),
+                (Some(Tag::OffsetItems), Value::Integer(past)) => step.offset_items = Some(*past),
+                (Some(Tag::Attributes | Tag::CurrentAttribute), Value::Structure(items)) => {
+                    step.items.extend_from_slice(items);
+                }
+                // First, also where the specification puts it after the
+                // current one.
+                (Some(Tag::NewAttribute), Value::Structure(new)) => {
+                    step.items.splice(0..0, new.iter().cloned());
+                }
+                (Some(Tag::AttributeReference), _) => step.items.push(field),
+                _ => step.fields.push(field),
+            }
+        }
+        Ok(step)
+    }
+}
+
+/// What became of the request of a [`Step`].
+#[derive(Clone, Copy)]
+#[non_exhaustive]
+pub enum SendAnswer<'a> {
+    /// The server did it: the *Response Payload* as it sent it, in TTLV.
+    Payload(&'a [u8]),
+    /// There is no answer.
+    Failed {
+        /// Why, in words.
+        message: &'a str,
+        /// Whether the connection failed: an inventory then asks no more.
+        connection_lost: bool,
+    },
+    /// To [`Next::SendTogether`]: the answer of each request, in order.
+    Together(&'a [SendAnswer<'a>]),
+}
+
+/// Without what the server sent, which may be a plaintext.
+impl fmt::Debug for SendAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SendAnswer::Payload(bytes) => write!(f, "Payload({} bytes)", bytes.len()),
+            SendAnswer::Failed {
+                message,
+                connection_lost,
+            } => f
+                .debug_struct("Failed")
+                .field("message", message)
+                .field("connection_lost", connection_lost)
+                .finish(),
+            SendAnswer::Together(all) => f.debug_tuple("Together").field(all).finish(),
+        }
+    }
+}
+
+/// What comes next in a procedure.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Next {
+    /// Send this request, and give its answer to [`Steps::next`].
+    Send(Step),
+    /// Send these in one message (a batch), since one names the output of
+    /// another, and give the answer of each ([`SendAnswer::Together`]), or
+    /// one failure for all.
+    SendTogether(Vec<Step>),
+    /// It is done.
+    Done(Box<Done>),
+}
+
+/// What a procedure gave.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Done {
+    /// The key in use, or the new key of a rotation or a migration; `None`
+    /// if there was nothing to do, and for the other procedures.
+    pub key: Option<Created>,
+    /// The [`Rotated`] of a rotation or a migration, or the [`Inventory`], as
+    /// JSON: its format is in `kmipkit_agility.h`, where a key may be added,
+    /// not changed.
+    pub json: Option<String>,
+    /// The kinds of the problems of a rotation or a migration, as in
+    /// [`Rotated::problems`].
+    pub problems: Vec<RotationProblemKind>,
+    /// What [`Guard::reencrypt`] gave; `None` if there was nothing to do.
+    pub encrypted: Option<Encrypted>,
+    /// What [`Guard::sign_dual`] gave.
+    pub signatures: Option<[KeySignature; 2]>,
+    /// What [`Guard::verify_dual`] gave: the signatures are what was asked
+    /// for.
+    pub checks: Option<[SignatureCheck; 2]>,
+}
+
+impl Done {
+    /// With the new key of a rotation, or nothing if none was done.
+    fn rotated(rotated: Option<Rotated>) -> Done {
+        let problems = rotated.iter().flat_map(|it| &it.problems);
+        Done {
+            problems: problems.map(|problem| problem.kind).collect(),
+            json: rotated.as_ref().map(|it| rotated_json(it).to_string()),
+            key: rotated.map(|rotated| rotated.created),
+            ..Done::default()
+        }
+    }
+}
+
+/// Why a procedure gave nothing.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum StepsError {
+    /// The failure the caller has just told, and no key was made, unless it
+    /// is the answer of the request that makes it that was lost.
+    Sending,
+    /// Any other, as the functions of [`Guard`] fail.
+    Key(KeyError),
+    /// [`Steps::next`] was called without the answer it waits for, or after
+    /// the end. Nothing changed: it can be called again with the answer.
+    Misused(&'static str),
+}
+
+impl fmt::Display for StepsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StepsError::Sending => f.write_str("a request of the procedure failed"),
+            StepsError::Key(error) => error.fmt(f),
+            StepsError::Misused(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for StepsError {}
+
+/// Where a procedure leaves its request and finds the answer.
+#[derive(Default)]
+pub(crate) struct Mail(Mutex<Letters>);
+
+#[derive(Default)]
+struct Letters {
+    requests: Vec<Step>,
+    answer: Option<Answers>,
+}
+
+/// The fields of the answer of each request, or why it has none; or why
+/// there is none at all.
+type Answers = Result<Vec<Result<Vec<Ttlv>, Failed>>, Failed>;
+
+impl Mail {
+    fn open(&self) -> MutexGuard<'_, Letters> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Leaves `request`, and waits for its answer.
+    pub(crate) async fn exchange<O: Operation>(
+        &self,
+        request: &O,
+        version: Version,
+    ) -> Result<O::Response, Failed> {
+        let mut answers = self.answers(vec![step(request, version)?]).await?;
+        read::<O>(answers.next(), version)
+    }
+
+    /// The same with pairs of requests of one message, the first of each
+    /// *Ephemeral*.
+    pub(crate) async fn exchange_pairs<A: Operation, B: Operation>(
+        &self,
+        pairs: &[(A, B)],
+        version: Version,
+    ) -> Result<Vec<(A::Response, B::Response)>, Failed> {
+        let mut steps = Vec::new();
+        for (first, second) in pairs {
+            let mut first = step(first, version)?;
+            first.ephemeral = true;
+            steps.extend([first, step(second, version)?]);
+        }
+        let mut answers = self.answers(steps).await?;
+        let mut both = Vec::new();
+        for _ in pairs {
+            let first = read::<A>(answers.next(), version)?;
+            both.push((first, read::<B>(answers.next(), version)?));
+        }
+        Ok(both)
+    }
+
+    async fn answers(
+        &self,
+        requests: Vec<Step>,
+    ) -> Result<impl Iterator<Item = Result<Vec<Ttlv>, Failed>> + use<>, Failed> {
+        self.open().requests = requests;
+        let answers = poll_fn(|_| match self.open().answer.take() {
+            Some(answer) => Poll::Ready(answer),
+            None => Poll::Pending,
+        })
+        .await?;
+        Ok(answers.into_iter())
+    }
+}
+
+fn step<O: Operation>(request: &O, version: Version) -> Result<Step, Error> {
+    let payload = request.encode(version).map_err(Error::InvalidRequest)?;
+    Step::of(O::OPERATION, payload)
+}
+
+/// The answer of a request of `O`. An attribute that cannot be read is kept
+/// apart, as the library's clients are told to.
+fn read<O: Operation>(
+    answer: Option<Result<Vec<Ttlv>, Failed>>,
+    version: Version,
+) -> Result<O::Response, Failed> {
+    let mut fields = answer.unwrap_or(Err(Error::NotPerformed.into()))?;
+    let unread = Attribute::take_unreadable(&mut fields, version);
+    let mut response = O::Response::decode(&fields, version).map_err(Error::InvalidResponse)?;
+    response.set_unread_attributes(unread);
+    Ok(response)
+}
+
+type Procedure = Pin<Box<dyn Future<Output = Result<Done, KeyError>> + Send>>;
+
+/// A procedure under way ([`Guard::steps`]). It has the guard's policies
+/// with it: the guard may be dropped before it ends.
+pub struct Steps {
+    /// `None` once it ended.
+    procedure: Option<Procedure>,
+    mail: Arc<Mail>,
+    /// How many requests wait for an answer.
+    waits: usize,
+}
+
+impl fmt::Debug for Steps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Steps")
+            .field("ended", &self.procedure.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Steps {
+    /// Goes on to the next request, or to the end: with `None` the first
+    /// time, and then with the answer of the request it gave. A failure is
+    /// an answer too, and after a *Re-key* it must be given: it ends in
+    /// [`Rotated::problems`], and the identifier of the new key is not lost.
+    pub fn next(&mut self, answer: Option<SendAnswer<'_>>) -> Result<Next, StepsError> {
+        let Some(procedure) = &mut self.procedure else {
+            return Err(StepsError::Misused("the procedure ended already"));
+        };
+        let misused = match &answer {
+            None if self.waits > 0 => Some("the procedure waits for the answer of its request"),
+            Some(_) if self.waits == 0 => Some("an answer was given before any request"),
+            Some(SendAnswer::Together(all))
+                if self.waits == 1
+                    || all.len() != self.waits
+                    || all.iter().any(|one| matches!(one, SendAnswer::Together(_))) =>
+            {
+                Some("as many answers have to be given as requests were to be sent")
+            }
+            Some(SendAnswer::Payload(_)) if self.waits > 1 => {
+                Some("one answer was given for several requests")
+            }
+            _ => None,
+        };
+        if let Some(why) = misused {
+            return Err(StepsError::Misused(why));
+        }
+        let failed = |answer: &SendAnswer<'_>| matches!(answer, SendAnswer::Failed { .. });
+        let told = match &answer {
+            Some(SendAnswer::Together(all)) => all.iter().any(failed),
+            Some(answer) => failed(answer),
+            None => false,
+        };
+        self.mail.open().answer = answer.map(|answer| match answer {
+            SendAnswer::Together(all) => Ok(all.iter().map(one).collect()),
+            SendAnswer::Payload(_) => Ok(vec![one(&answer)]),
+            SendAnswer::Failed { .. } => Err(one(&answer).expect_err("a failure")),
+        });
+        let result = procedure
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        match result {
+            Poll::Pending => {
+                let mut steps = std::mem::take(&mut self.mail.open().requests);
+                self.waits = steps.len();
+                Ok(match steps.len() {
+                    1 => Next::Send(steps.remove(0)),
+                    _ => Next::SendTogether(steps),
+                })
+            }
+            Poll::Ready(result) => {
+                self.procedure = None;
+                result
+                    .map(|done| Next::Done(Box::new(done)))
+                    .map_err(|error| match error {
+                        KeyError::Client(_) if told => StepsError::Sending,
+                        error => StepsError::Key(error),
+                    })
+            }
+        }
+    }
+}
+
+/// The answer of one request.
+fn one(answer: &SendAnswer<'_>) -> Result<Vec<Ttlv>, Failed> {
+    match answer {
+        SendAnswer::Payload(bytes) => Ok(fields(bytes)?),
+        SendAnswer::Failed {
+            message,
+            connection_lost,
+        } => Err(Failed::There {
+            message: message.to_string(),
+            lost: *connection_lost,
+        }),
+        SendAnswer::Together(_) => unreachable!("Steps::next refused it"),
+    }
+}
+
+/// The fields of the *Response Payload* in `bytes`.
+fn fields(bytes: &[u8]) -> Result<Vec<Ttlv>, Error> {
+    let mut limits = ttlv::Limits::default();
+    limits.max_message_size = limits.max_message_size.max(bytes.len());
+    let payload = ttlv::decode_with(bytes, &limits).map_err(|error| Error::Decode {
+        error,
+        answer: None,
+    })?;
+    match &payload.value {
+        Value::Structure(fields) => Ok(fields.clone()),
+        _ => Err(Error::UnexpectedResponse(
+            "its payload is not a structure".to_string(),
+        )),
+    }
+}
+
+impl Guard {
+    /// What `asked` says, a request at a time, for a client of another
+    /// language that speaks KMIP `version`: how the C library runs
+    /// [`key`](Guard::key), [`rotate`](Guard::rotate),
+    /// [`rotate_if_due`](Guard::rotate_if_due),
+    /// [`inventory`](Guard::inventory),
+    /// [`migrate`](Guard::migrate), [`reencrypt`](Guard::reencrypt),
+    /// [`sign_dual`](Guard::sign_dual) and
+    /// [`verify_dual`](Guard::verify_dual). A program in Rust calls those.
+    pub fn steps(&self, asked: Asked, version: Version) -> Steps {
+        let mail = Arc::new(Mail::default());
+        let (guard, its) = (self.clone(), Arc::clone(&mail));
+        let procedure = async move {
+            let client = &mut AnyClient::Steps(version, &its);
+            match asked {
+                Asked::Key { name } => {
+                    let found = key(client, &name).await?;
+                    Ok(Done {
+                        key: Some(Created {
+                            unique_identifier: found,
+                            public_key: None,
+                        }),
+                        ..Done::default()
+                    })
+                }
+                Asked::Rotate {
+                    recipe,
+                    name,
+                    options,
+                    if_due,
+                } => {
+                    let rotated = if if_due {
+                        guard.rotated_if_due(client, &recipe, &name, options).await
+                    } else {
+                        let rotated = guard.rotated(client, &recipe, &name, options);
+                        rotated.await.map(Some)
+                    }?;
+                    Ok(Done::rotated(rotated))
+                }
+                Asked::Migrate { recipe, name } => {
+                    let migrated = guard.migrated(client, &recipe, &name).await?;
+                    Ok(Done::rotated(migrated))
+                }
+                Asked::Reencrypt {
+                    recipe,
+                    name,
+                    data,
+                    options,
+                } => Ok(Done {
+                    encrypted: guard
+                        .reencrypted(client, &recipe, &name, &data, &options)
+                        .await?,
+                    ..Done::default()
+                }),
+                Asked::SignDual { keys, data } => Ok(Done {
+                    signatures: Some(guard.signed_dual(client, &keys, &data).await?),
+                    ..Done::default()
+                }),
+                Asked::VerifyDual {
+                    data,
+                    signatures,
+                    options,
+                } => {
+                    let checks = guard.verified_dual(client, &data, &signatures, options);
+                    Ok(Done {
+                        checks: Some(checks.await?),
+                        ..Done::default()
+                    })
+                }
+                Asked::Inventory(options) => {
+                    let inventory = guard.inventory_of(client, options).await?;
+                    Ok(Done {
+                        json: Some(inventory_json(&inventory).to_string()),
+                        ..Done::default()
+                    })
+                }
+            }
+        };
+        Steps {
+            procedure: Some(Box::pin(procedure)),
+            mail,
+            waits: 0,
+        }
+    }
+}
+
+// ---- the results as JSON, whose format is in kmipkit_agility.h ----
+
+fn number(value: Option<impl Enumeration>) -> Json {
+    value.map(Enumeration::value).into()
+}
+
+fn both(key: &Created, state: Option<State>, public_state: Option<State>) -> Json {
+    json!({
+        "unique_identifier": key.unique_identifier.to_string(),
+        "public_key": key.public_key.as_ref().map(Identifier::to_string),
+        "state": number(state),
+        "public_state": number(public_state),
+    })
+}
+
+fn rotated_json(rotated: &Rotated) -> Json {
+    let problems: Vec<Json> = rotated
+        .problems
+        .iter()
+        .map(|problem| json!({ "kind": kind_word(problem.kind), "message": problem.message }))
+        .collect();
+    json!({
+        "created": both(&rotated.created, rotated.state, rotated.public_state),
+        "replaced": both(
+            &rotated.replaced,
+            rotated.replaced_state,
+            rotated.replaced_public_state,
+        ),
+        "problems": problems,
+    })
+}
+
+fn kind_word(kind: RotationProblemKind) -> &'static str {
+    match kind {
+        RotationProblemKind::NameNotMoved => "name not moved",
+        RotationProblemKind::NotActive => "not active",
+        RotationProblemKind::Dates => "dates",
+        RotationProblemKind::ReplacedNotActive => "replaced not active",
+        RotationProblemKind::NotMarked => "not marked",
+        RotationProblemKind::Unread => "unread",
+        RotationProblemKind::NotAsRecipe => "not as recipe",
+        RotationProblemKind::NotLinked => "not linked",
+        RotationProblemKind::OtherNames => "other names",
+    }
+}
+
+fn inventory_json(inventory: &Inventory) -> Json {
+    let keys: Vec<Json> = inventory.keys.iter().map(key_json).collect();
+    json!({ "complete": inventory.complete, "keys": keys })
+}
+
+fn key_json(key: &InventoryKey) -> Json {
+    let policies: Vec<Json> = key
+        .policies
+        .iter()
+        .map(|policy| {
+            json!({ "name": policy.name, "version": policy.version, "serial": policy.serial })
+        })
+        .collect();
+    let today = match &key.today {
+        RulesToday::Allowed => json!({ "rules": "allowed" }),
+        RulesToday::Refused {
+            policy,
+            rule,
+            message,
+        } => json!({ "rules": "refused", "policy": policy, "rule": rule, "why": message }),
+        RulesToday::Unknown(why) => json!({ "rules": "unknown", "why": why }),
+    };
+    json!({
+        "unique_identifier": key.unique_identifier.to_string(),
+        "object_type": key.object_type.value(),
+        "names": key.names,
+        "state": number(key.state),
+        "algorithm": key.algorithm.map(|algorithm| algorithm.value()),
+        "length": key.length,
+        "made_under": match key.made_under {
+            MadeUnder::InForce => "in force",
+            MadeUnder::Other => "other",
+            MadeUnder::Unmarked => "unmarked",
+            MadeUnder::Unknown => "unknown",
+        },
+        "policies": policies,
+        "recipe": key.recipe,
+        "today": today,
+        "due": key.due,
+        "error": key.error,
+    })
+}

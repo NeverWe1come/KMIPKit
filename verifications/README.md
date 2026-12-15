@@ -130,7 +130,7 @@ the check got (what the server does once it can read the request), with
 the standard way's failure as a note ("the standard way: ...") when it was
 another.
 
-The five programs do the same the flexible way: enumeration values in
+The programs do the same the flexible way: enumeration values in
 hexadecimal, masks as numbers (`MaskNames::Number`; `MaskNames.NUMBER` in
 Java and Python, `MaskNamesNumber` in Go, `KMIP_MASK_NAMES_NUMBER` in C),
 and unreadable attributes kept apart. By default the library writes masks
@@ -241,12 +241,14 @@ a run against a server shows a check that one program lacks.
 ## Status
 
 Two servers have been verified, with the five programs
-([the record](../docs/interop.md#servers-tested)). On 2026-12-11 every
-check had the same outcome in the five.
+([the record](../docs/interop.md#servers-tested)). Every check had the
+same outcome in the five: against Cosmian KMS on 2026-12-13, with the table
+*Crypto-agility* and its checks of *Application Specific Information*;
+against Utimaco ESKM on 2026-12-11, before that table existed.
 
-- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3510
-  checks, 1726 pass the standard way and 753 more only the flexible way, 425
-  are refused, 4 are library errors, 305 wrong results and 297 not in the
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3618
+  checks, 1772 pass the standard way and 773 more only the flexible way, 443
+  are refused, 4 are library errors, 320 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
 - **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746

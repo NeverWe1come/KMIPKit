@@ -11,6 +11,7 @@
 
 #include "kmipkit/errors.hpp"
 #include "kmipkit/logs.hpp"
+#include "kmipkit/request_hook.hpp"
 #include "kmipkit/transport.hpp"
 
 #include "kmipkit.h"
@@ -44,11 +45,15 @@ private:
     static inline thread_local const Inside* top_ = nullptr;
 };
 
-/// What a thread is `Inside` of while the library calls a trace or a logger.
+/// What a thread is `Inside` of while the library calls a trace, a request hook or a logger.
 inline constexpr char kCallback = 0;
 
 /// The `kmip_trace_function` of every trace: `user` is the `TraceCallback`.
 void trace_trampoline(void* user, const kmip_event* ev);
+
+/// The `kmip_request_hook` of every request hook: `user` is the `RequestHook`.
+void request_hook_trampoline(
+    void* user, const std::uint8_t* message, std::size_t len, kmip_verdict* verdict);
 
 [[noreturn]] inline void throw_closed(const char* what) {
     throw LibraryError(ErrorKind::InvalidArgument, std::string(what) + " is closed");
@@ -58,8 +63,8 @@ void trace_trampoline(void* user, const kmip_event* ev);
     throw LibraryError(
         ErrorKind::InvalidArgument,
         std::string(what) +
-            " is in a call on this thread: a function the library calls (trace, transport, "
-            "handler, logger) cannot use or close what it runs under");
+            " is in a call on this thread: a function the library calls (trace, request "
+            "hook, transport, handler, logger) cannot use or close what it runs under");
 }
 
 struct PoolState;
@@ -70,6 +75,7 @@ struct ClientState {
     std::atomic<kmip_client*> handle{nullptr};
     std::shared_ptr<PoolState> pool; // of a lent client: freed after it
     TraceCallback trace;
+    RequestHook hook;
     std::unique_ptr<CustomTransport> transport;
 
     ~ClientState() noexcept { kmip_client_free(handle); }
@@ -130,6 +136,7 @@ struct SharedState {
 
 struct PoolState : SharedState<kmip_pool> {
     TraceCallback trace;
+    RequestHook hook;
     std::mutex lent_mutex;
     std::vector<std::weak_ptr<ClientState>> lent;
 
@@ -143,6 +150,7 @@ struct ListenerState : SharedState<kmip_listener> {
 #ifndef KMIP_NO_ASYNC
 struct AsyncPoolState : SharedState<kmip_async_pool> {
     TraceCallback trace;
+    RequestHook hook;
     std::mutex freeing;
 
     ~AsyncPoolState() noexcept { kmip_async_pool_free(handle); }

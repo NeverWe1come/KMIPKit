@@ -199,6 +199,7 @@ void AsyncPool::close() {
     // Waits for the answers, without the lock.
     kmip_async_pool_free(pool);
     state->trace = nullptr;
+    state->hook = nullptr;
 }
 
 bool AsyncPool::is_open() const noexcept {
@@ -209,8 +210,9 @@ AsyncPool AsyncPool::open(const ClientOptions& options, std::size_t size) {
     check_abi();
     std::shared_ptr<detail::AsyncPoolState> state(new detail::AsyncPoolState, &let_go);
     state->trace = options.trace;
+    state->hook = options.request_hook;
     detail::Arena arena;
-    kmip_options c_opts = arena.build_options(options, state->trace);
+    kmip_options c_opts = arena.build_options(options, state->trace, state->hook);
     kmip_error* err = nullptr;
     const kmip_status st = kmip_async_pool_new(&c_opts, size, &state->handle, &err);
     if (st != KMIP_STATUS_OK) {

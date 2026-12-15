@@ -65,6 +65,7 @@ add_library(kmipkit_cpp STATIC
     src/options.cpp
     src/profile.cpp
     src/logs.cpp
+    src/request_hook.cpp
     src/batch.cpp
     src/client.cpp
     src/shortcuts.cpp

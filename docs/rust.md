@@ -236,7 +236,7 @@ let key = response.unique_identifier;   // a response type per operation
 - **A response** has the fields the specification gives that operation, with
   Rust types: `response.unique_identifier`, `response.object`,
   `response.data`.
-- **An error** is a `kmipkit::Error`. `error.kind()` says which of thirteen
+- **An error** is a `kmipkit::Error`. `error.kind()` says which of fourteen
   kinds it is, and `error.hint()` what may fix it
   ([errors](rust/errors.md)).
 - **Nothing of the protocol shows** unless you ask for it: no tags, no TTLV,
@@ -292,6 +292,12 @@ of it is needed to start.
 | Use it from `async` code | [Asynchronous code](rust/concurrency.md#asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
 | Measure what a server needs beyond the standard, and write its profile: the crate and the command `kmipkit-probe` | [The probe](probe.md), [from Rust](probe.md#from-rust) | [in that page](probe.md#from-rust) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](rust/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.rs`](../crates/kmipkit/examples/reencrypt.rs) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](rust/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.rs`](../crates/kmipkit/examples/connect.rs) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](rust/request-hook.md) | [`request_hook.rs`](../crates/kmipkit/examples/request_hook.rs) |
+| Change algorithms without changing the program: a policy file says how each key is made and what is refused (the crate `kmipkit-agility`) | [Crypto-agility in Rust](rust/agility.md), [the format of a policy](agility/policy-format.md) | [`policy.rs`](../crates/kmipkit-agility/examples/policy.rs), [`policy_rollout.rs`](../crates/kmipkit-agility/examples/policy_rollout.rs) |
+| Ask for a key by its name, rotate it and list the keys that are no longer as the policy says | [Keys by name, rotation and the inventory](rust/agility.md#keys-by-name-rotation-and-the-inventory) | [`policy_rotate.rs`](../crates/kmipkit-agility/examples/policy_rotate.rs) |
+| Replace a key by one of another algorithm or length, encrypt its data again, and sign with two algorithms | [Migration, re-encryption and two signatures](rust/agility.md#migration-re-encryption-and-two-signatures) | [`policy_migrate.rs`](../crates/kmipkit-agility/examples/policy_migrate.rs) |
 | Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
 
 ## Reference

@@ -1,0 +1,229 @@
+# Changelog: `kmipkit-agility`
+
+All notable changes to the crate `kmipkit-agility` (`crates/kmipkit-agility`)
+are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility. While the version is 0.x, a MINOR version may break.
+
+A change to the crate adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+### Added
+
+- Migration, re-encryption and two signatures (decision 0040).
+  `Guard::migrate` replaces a key that is not what its recipe says any more,
+  with another algorithm, length or usage mask: a new key, named with
+  `MIGRATING_SUFFIX`, linked to the old one, activated and read again before
+  it gets the name; calling it again goes on with it. It gives a `Rotated`,
+  with the new kinds `NotAsRecipe`, `NotLinked` and `OtherNames`, and never
+  destroys, revokes or deactivates a key. It reads who has the name after
+  each request that moves it, and gives it back to the old key if the new one
+  did not get it. `Guard::reencrypt` (`Encrypted`,
+  `ReencryptOptions`) encrypts data of an old key under the one in use, in
+  the server or, only if the program allows it, through the program, and
+  gives nothing it did not check: also that the IV of GCM, CCM and CTR came,
+  and that the tag depends on the additional data. `Guard::sign_dual` and
+  `Guard::verify_dual` (`SignWith`, `KeySignature`, `VerifyOptions`,
+  `SignatureCheck`) work with two signatures of two algorithms; a pair with
+  either key *Compromised* never counts. The rules are applied to how it was
+  signed with the real key and with what the parameters mean (the hash of
+  *SHA-1 with RSA Encryption*); what a rule looks at and nobody says is
+  `Unknown`, but for the hash of Ed25519, Ed448, ML-DSA and SLH-DSA, which have
+  none apart. `sign_dual` and `reencrypt` ask the same before they use the key.
+  New `KeyError`s: `Unfinished`, with
+  the identifiers of the keys (`Unfinished`), `PlaintextNeeded`, `WrongData`
+  and `NotVerified`, with the check of each signature.
+  With the feature `tokio`, each has its `_async`; for another language's
+  client, `Asked` has the four, `Next::SendTogether` and
+  `SendAnswer::Together` two requests of one message, and `Step` the
+  `fields` and `ephemeral`. Example `policy_migrate`.
+- Whether a KMS can make the keys of a policy's recipes, before it is
+  published (decision 0038): *yes*, *no* or *unknown*, and why, from its
+  *Query* and from what the verification measured on its product; nothing
+  is made on it, and the policy is not applied. `Policy::check`
+  (`KmsReport`, `RecipeCheck`, `Capability`, `MeasuredOn`) checks one;
+  `CentralServer::check` (`CheckAnswer`, `CheckOutcome`, `KmsCheck`) asks
+  the programs that listen about the KMSs they registered with
+  `Store::check_with`; and `kmipkit-agility-server check`, or
+  `check_with_server`, asks a server that runs, through its state folder.
+  `KmsReport::to_json` and `CheckAnswer::to_json` give what the C library
+  gives. Example `policy_check`.
+- `Guard::steps` (`Asked`, `Steps`, `Step`, `SendAnswer`, `Next`, `Done`,
+  `StepsError`): a key by name, a rotation or an inventory a request at a
+  time, for the client of another language. It is how the C library does
+  them; a program in Rust calls `Guard::rotate` and the others.
+- Keys by name, rotation and an inventory (decision 0039). `Guard::key`
+  gives the one *Active* key with a name. `Guard::rotate` (`RotateOptions`,
+  `Rotated`) gives it new material with *Re-key* or *Re-key Key Pair*, if it
+  is what the recipe says and its dates let the new key protect data, leaves
+  the new key *Active* with the mark of the policies in force, and never
+  destroys or revokes the old one; what is not as it should be then is in its
+  answer (`RotationProblem`, `RotationProblemKind`). These fail with a
+  `KeyError`, which says whether there is no such key, there are several or
+  it is not the recipe's, and becomes a `kmipkit::Error` with `?`.
+  `Guard::rotate_if_due` does it when the key is older than the
+  `rotate_every` of its recipe (`90 days`, `12 hours`; new in the format,
+  `Recipe::rotate_every`). `Guard::inventory` (`InventoryOptions`,
+  `Inventory`, `InventoryKey`, `MadeUnder`, `RulesToday`, `MarkedPolicy`)
+  only reads: under which policies each key was made, whether the rules would
+  allow it today and whether it is due. With the feature `tokio`, each has
+  its `_async`. Example `policy_rotate`.
+- A `require` rule on an attribute does not refuse a *Re-key* or a *Re-key
+  Key Pair*, which copy the attributes of the key, unless the rule names that
+  operation.
+- `Guard::key_request` and `KeyRequest`: the request `create_key` sends,
+  with the mark, to send it another way (a batch, a pool, another
+  language's library).
+- The mark of the policies: the guard writes in each object made under its
+  policies which ones they were (name, version, serial) and, for a key
+  made by recipe, which recipe, in *Application Specific Information*
+  with the namespace `kmipkit-agility` (`Guard::set_tag`, `PolicyTag`,
+  `TAG_NAMESPACE`, `TAG_VENDOR`): in Enforce mode in each request that
+  makes an object, and in every key `create_key` makes; never over the
+  program's, never in a *Locate*, and unseen by the rules.
+  `Policy::version`: the first 16 digits of the SHA-256 of its text, the
+  digits the central server names its versions with. Example `policy_tag`.
+- The crate: policies kept outside the program, in a YAML format of its
+  own (`docs/agility/policy-format.md`, `format: 1`), read strictly and
+  checked whole, with **recipes** (how each kind of key is made: `Policy`,
+  `Recipe`, `Makes`) and **rules** on any field of any operation, by the
+  names of the specification (`allow`, `deny`, `warn`, `require`, `fill`;
+  scoped by `operations`, `object_types`, `names` and `when`). Rules look
+  at the request only, and fill fields in only in requests that make an
+  object. A recipe its own rules refuse, as the request that makes it,
+  makes the policy invalid.
+- `Guard`: a policy applied to every request of a client through its
+  request hook, in `Mode::Enforce`, `Mode::Warn` or `Mode::Off` (the
+  default); what it
+  does is logged (`LOG_TARGET`) and given to `Guard::on_finding` as a
+  `Finding`. `Guard::set_policy` and `Guard::set_mode` change them while the
+  program runs.
+- A program applies a set of policies, every one at once (decision 0037):
+  a request must pass the rules of all, the recipes are those of all (two
+  with one name, or one another policy refuses, do not go together), and
+  each refusal and `Finding` names the policy of its rule.
+  `Store::guard(mode)` takes no name; `Guard::policies` and
+  `Store::policies` (`StoredPolicy`) say what is held. The key
+  `deprecated: true` (`Policy::deprecated`) takes a policy out of the set
+  (`ChangeKind::Deprecated`); a policy a central server no longer gives
+  is withdrawn (`ChangeKind::Withdrawn`), or, with signatures, kept
+  (`ChangeKind::Kept`); a file removed from a folder, or the folder
+  emptied, takes nothing away.
+  `StoreBuilder::remember_serials(path)` keeps the highest serial taken
+  of each signed policy in a file, so that a restart takes no older
+  version.
+  `Source::kmip(connect, names)` names the policies to read on a KMS;
+  `Source::central` reads every policy the server gives, and listens once
+  the first guard has read them.
+- `Store`: policies read from a `Source` (`Source::folder`: every
+  `*.yaml` and `*.yml` file of a folder, each the policy its `name:` says,
+  whatever the file is called; or
+  `Source::kmip`: an *Opaque Object* found by name on a KMIP server), kept
+  up to date by fingerprint on a thread of its own (`StoreBuilder::every`)
+  or by `Store::refresh`, each new version checked whole before it is put
+  in force in the guards it gives (`Store::guard`); a local floor no policy
+  can lower (`StoreBuilder::floor`, `Policy::under`); what to do when a
+  policy cannot be had (`WhenUnavailable`, `FindingKind::Unavailable`); and
+  what it did, logged and given to `Store::on_change` as a `Change` (a
+  listener that panics is logged, and the store goes on).
+- The central server of policies (`CentralServer`, and the program
+  `kmipkit-agility-server`): it reads the policies from a folder of its
+  own, checks each new version, gives them over KMIP (*Locate*, *Get
+  Attributes*, *Get*) and pushes them (*Put*) to the stores that hand it
+  their turn (*Set Endpoint Role*), keeping who each program is and what it
+  answered (`ClientReport`, `Delivery`, `Answer`). `Source::central`: a
+  store that reads from it and listens, opening a lost connection again
+  after a wait that grows (`StoreBuilder::reconnect_between`). A
+  `Source::kmip` whose connection the server closed while idle opens it
+  again at once. The server gives each program only what its line of
+  `clients.yaml` names, by the Common Name of its certificate (decision
+  0037; `CentralBuilder::clients`, `CLIENTS_FILE`,
+  `ClientReport::policies`, docs/agility/clients-format.md): the first
+  line that matches decides; a program with no line is refused
+  (*Permission Denied*); a policy given later is sent (*Put*), one no
+  longer given is told (*Notify*), and the store reads its set again,
+  as it does each time its listening connection comes back. The
+  assignments are required and checked against the folder: invalid ones
+  keep the server from starting, or, later, are logged while the last
+  valid ones stay, and a policy file removed while assigned stays
+  published. The server makes each TLS handshake on a thread of its own,
+  within a deadline all told (`CentralBuilder::handshake_timeout`, 5 s),
+  at most `CentralBuilder::handshakes` (64) at once and
+  `handshakes_per_address` (8) from one address, keeps at most
+  `CentralBuilder::max_connections` open, answers batches with the *ID
+  Placeholder* and stops them at a failure, and still gives the versions
+  replaced lately to *Get*.
+  It writes nothing but its state folder (`CentralBuilder::state`,
+  `.state` in the folder of the policies by default), where it keeps each version
+  published (`history/`), a line for each (`journal.jsonl`), and what it
+  knows now (`status.json`, `CentralServer::status`, `Status`); it
+  publishes no version whose serial is below the one published last
+  (with signatures, nor the same), across restarts. `validate`,
+  `deprecate` and `restore`, and the program's commands of the same
+  names and `status`, do by hand what an administrator does. A store
+  with signatures that keeps a policy no longer given answers the
+  *Notify* with why (`Answer::Kept`); asking a guard for a recipe of a
+  deprecated policy says it is deprecated.
+- Signed policies, optional: `StoreBuilder::signed_by` with a `TrustedKey`
+  (any key OpenSSL verifies with), `Policy::from_signed_yaml`, and
+  `SigningKey::sign` (or `sign_with`, naming the digest) for whoever signs.
+  A key that signs a digest names it in the signature line (`sha256:`),
+  SHA-256 when the line names none. The signature is the policy's last
+  line (`SIGNATURE_PREFIX`), over the bytes before it; the `openssl`
+  command line makes the same signatures. A signed policy is replaced only
+  by one with a higher `serial` (`Policy::serial`), a new optional key of
+  the format.
+- `Guard::create_key`, and `Guard::create_key_async` with the feature
+  `tokio`: a key, or a key pair, made as a recipe says; the public key of a
+  pair is named with `PUBLIC_SUFFIX` after the name given.
+
+### Fixed
+
+Found in review before the first release:
+
+- Rules no longer let a request through for want of reading its field: a
+  *Rotate Name* of KMIP 2.x is compared by its text, as a *Name* is; a
+  value of KMIP 3.0's Identifier, Reference and Name Reference types is a
+  text; a field whose type the library cannot tell takes values of one
+  type only, and no range, and a number or a boolean of it matches a text
+  written the same. The type of a field inside a structure (*Tag Length*)
+  is the one the library reads it with there. A policy named `""` is
+  refused.
+- A `fill` rule for one key of a pair fills that key's attributes in, not
+  those common to both.
+- `Guard::new` and `Guard::set_policy` do not apply a deprecated policy.
+- A store with signatures no longer takes the same text with its signature
+  taken away or forged as the version in force; with `remember_serials`,
+  a signed policy no longer given at a restart, and not deprecated, makes
+  the first guard fail (the file of serials says which were deprecated). A
+  deprecated policy no longer given is not reported kept.
+- `WhenUnavailable::Refuse` also refuses while a policy of a folder is gone,
+  cannot be read, or is said by two files, and a folder of files that
+  cannot be read no longer lifts it.
+- A *Digest* without its value no longer freezes a policy read from a KMS.
+  `Source::kmip` with no names fails instead of reading every *Opaque
+  Object*.
+- A store listening to a central server reads its set again when the
+  server first speaks on a connection: a policy withdrawn before is
+  withdrawn.
+- The mark: a request where the program wrote its own *Application
+  Specific Information* (or vendor attribute, with
+  `PolicyTag::VendorAttribute`) is sent unmarked, with a finding of the new
+  kind `FindingKind::NotMarked`, instead of being refused by the request
+  hook. A *Description* mark no longer keeps a vendor mark out.
+- The central server refuses to start with a listener that accepts anyone,
+  and a certificate without a Common Name matches no line of
+  `clients.yaml`. It starts when a published policy's file is gone or
+  wrong (the history publishes it), logs a file without a name once, sets
+  and empties the *ID Placeholder* after a *Locate* as KMIP says, refuses a
+  negative *Offset Items* or *Maximum Items*, keeps the roles on a
+  *Set Endpoint Role* of *Client*, gives back the *Client Correlation
+  Value*, and no longer panics on a clock less than a second old.
+- `validate` writes nothing; a journal line whose version the server did
+  not write is refused; `deprecate` and `restore` refuse the largest
+  serial.
+- Signatures: an RSA-PSS key bound to another digest is taken; an
+  encrypted signing key is refused without a password being asked for;
+  the `--sign-with` key is erased from memory after use.

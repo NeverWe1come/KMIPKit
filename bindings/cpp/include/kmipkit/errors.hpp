@@ -183,6 +183,13 @@ public:
     using Error::Error;
 };
 
+/// The request hook (`ClientOptions::request_hook`) refused the request, or gave back one that
+/// changes what the program wrote. Nothing was sent; the message carries the hook's reason.
+class RefusedError : public Error {
+public:
+    using Error::Error;
+};
+
 class InvalidArgumentError : public Error {
 public:
     using Error::Error;

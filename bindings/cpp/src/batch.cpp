@@ -78,6 +78,16 @@ Batch& Batch::call_options(const CallOptions& call) {
     return *this;
 }
 
+Batch& Batch::set_ephemeral(std::size_t receipt) {
+    auto* batch = static_cast<kmip_batch*>(require_handle());
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_batch_set_ephemeral(batch, receipt, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+    return *this;
+}
+
 std::size_t Batch::add_c(std::uint32_t op, const void* c_request, Extractor extractor) {
     auto* batch = static_cast<kmip_batch*>(require_handle());
     std::size_t receipt = 0;

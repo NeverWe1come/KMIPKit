@@ -361,6 +361,15 @@ class GuideTest {
                 }
             }
         });
+        cases.put("request-hook", () -> {
+            RequestHook noDestroy = message -> RequestHookTest.operationsOf(message).contains(
+                io.github.kmipkit.spec.Operation.DESTROY)
+                ? Verdict.refuse("this program never destroys keys")
+                : Verdict.send();
+            try (Client client = Client.connect(server.options().requestHook(noDestroy))) {
+                client.destroy("nothing").send();
+            }
+        });
         cases.put("unknown-profile", () -> Profile.find("Cosmian KMS", "5.31.0"));
         cases.put("pool", () -> {
             try (Pool pool = Pool.open(server.options().poolWait(Duration.ofMillis(200)), 1);

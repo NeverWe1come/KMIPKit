@@ -10,6 +10,7 @@ things ([decision 0028](decisions/0028-shortcuts-in-every-binding.md)):
 | Language | The same request | The whole list, with the Rust name of each |
 |---|---|---|
 | Rust | `client.create_aes_key(256).name("backups").usage(ENCRYPT \| DECRYPT).send()?` | [rust/shortcuts.md](rust/shortcuts.md) |
+| C++ | `client.create_aes_key(256).name("backups").usage(Encrypt \| Decrypt).send()` | [cpp/shortcuts.md](cpp/shortcuts.md) |
 | Java | `client.createAesKey(256).name("backups").usage(ENCRYPT \| DECRYPT).send()` | [java/shortcuts.md](java/shortcuts.md) |
 | Python | `client.create_aes_key(256, name="backups", usage=ENCRYPT \| DECRYPT)` | [python/shortcuts.md](python/shortcuts.md) |
 | Go | `client.CreateAESKey(ctx, 256, kmipkit.WithName("backups"), kmipkit.WithUsage(...))` | [go/shortcuts.md](go/shortcuts.md) |
@@ -64,13 +65,14 @@ the client, as Rust does.
 | Language | Start | Add | Send | A result |
 |---|---|---|---|---|
 | Rust | `client.batch()` | `batch.add(&call.into_request())?` | `batch.send()?` | `results.get(&receipt)?` |
+| C++ | `client.batch()` | `batch.add(request)`, or `batch.add_<operation>(request)` | `batch.send()` | `results.get(receipt)` |
 | Java | `client.batch()` | `batch.add(call.request())` | `batch.send()` | `results.get(receipt)` |
 | Python | `Batch()` | `batch.create_aes_key(...)`, one method per operation | `client.send_batch(batch)` | `results.get(receipt)` |
 | Go | `kmipkit.NewBatch()` | `batch.Add(kmipkit.New...Request(...), &response)` | `client.SendBatch(ctx, batch)` | `results.Err(receipt)`, the response already filled |
 | C | `kmip_batch_new(client)` | `kmip_batch_add_<operation>(batch, &request, &receipt, &error)` | `kmip_batch_send(batch, &results, &error)` | `kmip_batch_get_<operation>(results, receipt, &response, &error)` |
 
 Each guide's batches page has the whole of it:
-[Rust](rust/batches.md), [Java](java/batches.md),
+[Rust](rust/batches.md), [C++](cpp/batches.md), [Java](java/batches.md),
 [Python](python/batches.md), [Go](go/batches.md), [C](c/batches.md).
 
 ## Retiring an object

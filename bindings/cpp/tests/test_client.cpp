@@ -150,6 +150,59 @@ int main() {
 
             client.retire(created.unique_identifier.text);
         }},
+        {"an_ephemeral_request_keeps_its_data_on_the_server", [&] {
+            auto client = Client::connect(server.tls_options());
+            const auto usage =
+                spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt;
+            const Id old = client.create_aes_key(256).usage(usage).send().unique_identifier;
+            const Id fresh = client.create_aes_key(256).usage(usage).send().unique_identifier;
+            (void)client.activate(old).send();
+            (void)client.activate(fresh).send();
+            const std::vector<std::uint8_t> secret = {'s', 'e', 'c', 'r', 'e', 't'};
+            const Secret stored = client.encrypt(old, secret).send().data.value();
+
+            auto batch = client.batch();
+            auto decrypted = batch.add(client.decrypt(old, stored.span()).request());
+            auto encrypted = batch.add(
+                client.encrypt(fresh, OperationData::output_of(spec::Data::Decrypt)).request());
+            batch.ephemeral(decrypted);
+            (void)error_of<InvalidArgumentError>(
+                [&] { batch.ephemeral(Receipt<DecryptResponse>(5)); },
+                ErrorKind::InvalidArgument);
+            const auto results = batch.send();
+            KMIP_CHECK(!results.get(decrypted).data.has_value());
+            const Secret again = results.get(encrypted).data.value();
+            KMIP_CHECK(client.decrypt(fresh, again.span())
+                           .send()
+                           .data.value()
+                           .constant_time_equals(secret));
+            (void)error_of([&] { batch.ephemeral(decrypted); }); // sent already
+
+            // The same from a pool.
+            auto pool = AsyncPool::open(server.tls_options(), 1);
+            auto later = pool.batch();
+            auto opened = later.add(client.decrypt(old, stored.span()).request());
+            later.ephemeral(opened);
+            KMIP_CHECK(!later.send_async().get().get(opened).data.has_value());
+            (void)client.retire(old.text);
+            (void)client.retire(fresh.text);
+        }},
+        {"tls_offers_the_groups_given_and_says_what_it_agreed_on", [&] {
+            auto options = server.tls_options();
+            options.groups = "secp384r1";
+            auto client = Client::connect(options);
+            const auto details = client.tls_details();
+            KMIP_CHECK(details.has_value());
+            KMIP_CHECK_EQ(details->version, "TLSv1.3");
+            KMIP_CHECK(details->cipher_suite.has_value());
+            KMIP_CHECK_EQ(details->group, "secp384r1");
+            client.close();
+            (void)error_of([&] { (void)client.tls_details(); });
+            options.groups = "NO-SUCH-GROUP";
+            (void)error_of<ConfigurationError>(
+                [&] { (void)Client::connect(options); }, ErrorKind::Configuration);
+            KMIP_CHECK(!Client::over(std::make_unique<LoopBack>()).tls_details().has_value());
+        }},
         {"pool_threads_and_try_get", [&] {
             auto pool = Pool::open(server.tls_options(), 2);
             KMIP_CHECK_EQ(pool.size(), std::size_t{2});

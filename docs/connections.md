@@ -6,7 +6,7 @@ again and nothing else, and shares a few connections among many threads.
 All of it is the same in every language. The settings are named as in Rust,
 as in [configuration.md](configuration.md); each language's connecting page
 shows them in its own code ([Rust](rust/connecting.md#timeouts-retries-and-reconnection),
-[C](c/connecting.md), [Java](java/connecting.md), [Python](python/connecting.md),
+[C](c/connecting.md), [C++](cpp/connecting.md), [Java](java/connecting.md), [Python](python/connecting.md),
 [Go](go/connecting.md)). The reasons are in
 [decision 0014](decisions/0014-connections-reconnect-retry-pool.md).
 
@@ -25,7 +25,7 @@ handed from one thread to another, but two threads cannot use it at once;
 to use the server from several threads at once, use a
 [pool](#a-pool-for-several-threads). How each language holds this is in its
 concurrency page ([Rust](rust/concurrency.md#one-client-one-connection),
-[Java](java/concurrency.md), [Python](python/concurrency.md),
+[C++](cpp/concurrency.md), [Java](java/concurrency.md), [Python](python/concurrency.md),
 [Go](go/concurrency.md)); in C, the caller keeps the rule.
 
 Everything on this page is a setting of the client, said once where the
@@ -193,7 +193,7 @@ past which the request fails with the kind `PoolTimeout`.
   of work, not for the life of a thread, or the other threads wait.
 
 Each language's page shows it in code: [Rust](rust/concurrency.md#a-pool-for-several-threads),
-[C](c/pools.md#a-pool-for-several-threads), [Java](java/concurrency.md),
+[C](c/pools.md#a-pool-for-several-threads), [C++](cpp/concurrency.md), [Java](java/concurrency.md),
 [Python](python/concurrency.md), [Go](go/concurrency.md).
 
 ## From asynchronous code
@@ -207,11 +207,12 @@ per request, the trace.
 |---|---|---|
 | Rust | A second client, `kmipkit::aio::Client`, and its pool `aio::Pool`, on tokio, behind the feature `tokio` ([decision 0015](decisions/0015-async-is-a-second-client.md)) | [Rust concurrency](rust/concurrency.md#asynchronous-code) |
 | C | `kmip_async_pool`: a request returns at once, and a function of the program is called with the response | [C pools](c/pools.md) |
+| C++ | `AsyncPool`, whose methods return a `std::future` | [C++ concurrency](cpp/concurrency.md) |
 | Java | `AsyncPool`, whose methods return a `CompletableFuture` | [Java concurrency](java/concurrency.md) |
 | Python | `AsyncPool`, whose methods are coroutines for `asyncio` | [Python concurrency](python/concurrency.md) |
 | Go | `AsyncPool`, whose requests wait on a channel, in Go, without an OS thread each | [Go concurrency](go/concurrency.md) |
 
-The asynchronous pools of C, Java, Python and Go are the Rust
+The asynchronous pools of C, C++, Java, Python and Go are the Rust
 asynchronous pool, behind the C ABI: one thread of the library drives
 their connections. What cancelling a call does, and on which thread a
 program's functions run, is in each language's page.

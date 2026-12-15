@@ -14,6 +14,11 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the
+whole message is refused with *Unknown Message Extension*, as KMIP asks,
+and nothing of it is performed.
+
 A `*kmipkit.Handler` says what to do with them. It serves in one of three
 places: connections a server opens to a `Listener`, the client's own
 connection (`client.Serve`), or message by message (`kmipkit.Respond`).
@@ -54,7 +59,7 @@ import (
 	"os"
 	"strconv"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
 
 // onPut is what this program does with an object a server pushes: it
@@ -327,7 +332,7 @@ func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *k
 ```
 
 A handshake under way when the listener is closed is finished first; it
-has `ListenerOptions.Timeout`, which also bounds how long `Serve` waits for
+has `ListenerOptions.Timeout` for the whole handshake, which also bounds how long `Serve` waits for
 a server's next request (30 seconds unless said otherwise; negative: for
 ever): past it, `Serve` fails with `StatusTimeout`.
 

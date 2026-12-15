@@ -1,0 +1,134 @@
+package io.github.kmipkit.agility;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.KmipVersion;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * What a KMS can do of a policy: asked by the program, by a central server
+ * and through its state folder.
+ */
+class CheckTest {
+    private static final String ASKED = """
+        format: 1
+        name: asked
+        recipes:
+          dek:
+            object_type: Symmetric Key
+            attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+          signing:
+            object_type: Key Pair
+            attributes: {Cryptographic Algorithm: ML-DSA-65}
+        """;
+
+    private static final Duration LONG = Duration.ofSeconds(10);
+
+    /**
+     * The fake server does not say what it is: AES is not known, and KMIP
+     * 2.1 does not have ML-DSA-65.
+     */
+    private static void check(KmsReport report) {
+        assertEquals(KmipVersion.V2_1, report.version());
+        assertNull(report.measured());
+        assertEquals(List.of("dek", "signing"), report.recipes().stream().map(RecipeCheck::recipe).toList());
+        assertEquals(List.of(Capability.UNKNOWN, Capability.NO),
+            report.recipes().stream().map(RecipeCheck::can).toList());
+        assertTrue(report.recipes().stream().noneMatch(recipe -> recipe.why().isEmpty()));
+    }
+
+    @Test
+    void whetherAKmsCanMakeTheKeys(@TempDir Path folder) throws Exception {
+        TestServer server = TestServer.get();
+        Connection kms = server.connection(server.port);
+        Connection gone = server.connection(1); // nothing listens there
+        try (Policy policy = Policy.fromYaml(ASKED)) {
+            check(policy.check(kms));
+            assertEquals(ErrorKind.CONNECTION.number(),
+                assertThrows(AgilityException.class, () -> policy.check(gone)).status());
+        }
+        try (CentralServer central = server.central(folder);
+             Store store = Store.of(Source.central(server.connection(central.port())));
+             Guard guard = store.guard(Mode.ENFORCE)) {
+            assertNotNull(guard);
+            // The program listens a moment after its first guard is made.
+            List<CheckAnswer> answers = central.check(ASKED, "client", LONG);
+            for (int tries = 0; tries < 100
+                    && answers.get(0).outcome().state() == CheckOutcome.State.NOT_CONNECTED; tries++) {
+                Thread.sleep(100);
+                answers = central.check(ASKED, "client", LONG);
+            }
+            assertEquals(CheckOutcome.State.NO_CONNECTIONS, answers.get(0).outcome().state());
+            assertFalse(answers.get(0).hasTrouble());
+
+            store.checkWith("main", kms);
+            store.checkWith("gone", gone);
+            Path state = folder.resolve(".state");
+            for (List<CheckAnswer> asked : List.of(central.check(ASKED, "cli*", LONG),
+                    Admin.checkWithServer(state, ASKED, "*", LONG))) {
+                assertEquals(1, asked.size());
+                CheckAnswer answer = asked.get(0);
+                assertEquals("client", answer.cn());
+                assertTrue(answer.connection() > 0 && answer.hasTrouble());
+                assertEquals(CheckOutcome.State.CHECKED, answer.outcome().state());
+                assertEquals(List.of("main", "gone"),
+                    answer.outcome().connections().stream().map(KmsCheck::name).toList());
+                check(answer.outcome().connections().get(0).report());
+                assertNull(answer.outcome().connections().get(0).error());
+                assertNull(answer.outcome().connections().get(1).report());
+                assertEquals("could not connect, or the connection was lost",
+                    answer.outcome().connections().get(1).error());
+            }
+            assertEquals(List.of(), central.check(ASKED, "nobody", Duration.ZERO));
+
+            AgilityException invalid = assertThrows(AgilityException.class,
+                () -> central.check("format: 2\n", "*", LONG));
+            assertEquals(AgilityException.INVALID_POLICY, invalid.status());
+            assertEquals(1, invalid.line());
+            assertEquals(AgilityException.FAILED, assertThrows(AgilityException.class,
+                () -> Admin.checkWithServer(state, "format: 2\n", "*", Duration.ofSeconds(2))).status());
+
+            // What cannot cross is refused before C is called.
+            Duration negative = Duration.ofSeconds(-1);
+            assertThrows(IllegalArgumentException.class, () -> central.check(ASKED, "*", negative));
+            assertThrows(IllegalArgumentException.class,
+                () -> Admin.checkWithServer(state, ASKED, "*", negative));
+            assertThrows(NullPointerException.class, () -> central.check(ASKED, "*", null));
+            assertThrows(IllegalArgumentException.class, () -> central.check(ASKED, "*\0", LONG));
+            assertThrows(IllegalArgumentException.class, () -> store.checkWith("main\0", kms));
+        }
+    }
+
+    @Test
+    void whatANewerLibraryAnswersIsNotLost() {
+        List<CheckAnswer> answers = CheckAnswer.all("""
+            [{"cn": "a", "connection": null, "trouble": true, "outcome": {"state": "asleep", "since": [-3, {}, []]}},
+             {"cn": "b", "connection": 7, "trouble": false, "outcome": {"state": "checked", "connections": [
+               {"name": "main", "vendor": "\\u00e1\\n\\"\\\\/", "server": null, "product": null, "server_version": null,
+                "kmip": "4.1", "measured": {"product": "P", "version": "1"},
+                "recipes": [{"recipe": "dek", "can": "maybe", "why": "who knows"}]}]}}]
+            """);
+        assertEquals(new CheckAnswer("a", null,
+            new CheckOutcome(CheckOutcome.State.OTHER, List.of(), null), true), answers.get(0));
+        assertEquals(7, answers.get(1).connection());
+        assertEquals(new KmsReport("\u00e1\n\"\\/", null, null, null, null, new MeasuredOn("P", "1"),
+            List.of(new RecipeCheck("dek", Capability.UNKNOWN, "who knows"))),
+            answers.get(1).outcome().connections().get(0).report());
+        assertEquals(Map.of(), Json.read(" {} "));
+        for (String broken : List.of("", "{", "[1,", "\"a", "{\"a\" 1}", "[] []", "\"\\u12", "nothing")) {
+            assertEquals(AgilityException.INTERNAL,
+                assertThrows(AgilityException.class, () -> Json.read(broken)).status(), broken);
+        }
+    }
+}

@@ -16,9 +16,9 @@ create-missing = false
 
 [output.html]
 site-url = "/KMIPKit/"
-git-repository-url = "https://github.com/NeverWe1come/KMIPKit"
+git-repository-url = "https://github.com/garaguv/KMIPKit"
 # `{path}` starts with `src/`, which `cargo xtask site` takes out.
-edit-url-template = "https://github.com/NeverWe1come/KMIPKit/edit/main/{path}"
+edit-url-template = "https://github.com/garaguv/KMIPKit/edit/main/{path}"
 # Mermaid, at the version and SHA-256 of crates/xtask/src/site.rs, and
 # what draws the diagrams with it.
 additional-js = ["mermaid.min.js", "mermaid-init.js"]

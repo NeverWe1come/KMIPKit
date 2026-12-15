@@ -142,6 +142,7 @@ executor)` (`ForkJoinPool.commonPool()` if not given).
 | `maximumTlsVersion(TlsVersion)` | the newest | The newest TLS offered: `TLS_1_2` to see whether a server accepts TLS 1.2. |
 | `cipherList(String)` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `cipherSuites(String)` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
+| `groups(String)` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `client.tlsDetails()` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 
 ## Server compatibility
 
@@ -247,6 +248,7 @@ static Client numbers(ClientOptions options, Call call) {
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
 | `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
+| `requestHook(RequestHook)` | nothing | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). |
 | `keepUnreadAnswer(Integer)` | null: off | Keeps up to this many bytes of an answer that arrived whole and cannot be read in the exception, for `unreadAnswer()` ([below](#an-answer-that-cannot-be-read)). 0 keeps nothing. It can hold secrets. |
 
 ### An answer that cannot be read
@@ -310,6 +312,7 @@ connection itself (TLS, the transport, the encoding, the version and
 | `addVendor(Vendor)` | One more product the server is, as the option `vendor` says from the start: a request that uses what its version does not have fails without being sent, and from now on its names in JSON and XML (tags, enumerations...) are written and read as that product does. |
 | `setUnreadableAttributes(UnreadableAttributes)` | As the option; the same as `setSettings(new Settings().unreadableAttributes(..))`. |
 | `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
+| `setRequestHook(RequestHook)` | Another request hook, or null for none ([checking requests](request-hook.md)). |
 
 ```java
 static void numbersFromNowOn(Client client, CreateRequest request) {
@@ -395,6 +398,7 @@ the system choose one, which `listener.port()` then says.
 | `https(String)` | straight over TLS | Messages arrive as HTTPS `POST` requests to this path (null: `/kmip`), each in the encoding its `Content-Type` says. |
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever; zero is refused. |
 | `acceptTimeout(Duration)` | 5 minutes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative waits forever; zero is refused. `listener.close()` interrupts the wait either way. |
+| `handshakeTimeout(Duration)` | the `timeout` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond the `timeout` of each read and write; zero is refused. |
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
 | `maxDepth(long)` | 64 levels | The most deeply nested request read. At most 128. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |

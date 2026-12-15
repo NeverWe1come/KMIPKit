@@ -12,6 +12,7 @@ import io.github.kmipkit.QueryRequest;
 import io.github.kmipkit.QueryResponse;
 import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.verify.checks.Agility;
 import io.github.kmipkit.verify.checks.Algorithms;
 import io.github.kmipkit.verify.checks.Attributes;
 import io.github.kmipkit.verify.checks.Connection;
@@ -291,6 +292,7 @@ public final class Main {
             Algorithms.run(s);
             Attributes.run(s);
             Versions.run(s);
+            Agility.run(s);
             long passed = s.records().stream().filter(x -> x.outcome().isPass()).count();
             long flexible = s.records().stream().filter(x -> x.outcome().isPass() && !x.outcome().isStandardPass())
                 .count();

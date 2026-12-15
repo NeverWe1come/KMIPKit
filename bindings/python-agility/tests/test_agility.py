@@ -1,0 +1,606 @@
+"""The package against the fake server, as the C tests of
+kmipkit-agility-ffi and the Java ones do."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import gc
+import subprocess
+import time
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from kmipkit import Attributes, Client, Item, Options, Refused
+from kmipkit.constants import CryptographicAlgorithm, ObjectType, Operation, Tag, Version
+from kmipkit.operations import CreateKeyPairRequest, CreateRequest, GetAttributesRequest
+
+import kmipkit_agility as agility
+from kmipkit_agility import (
+    AgilityError,
+    CentralServer,
+    ChangeKind,
+    Connection,
+    FindingKind,
+    Guard,
+    Mode,
+    Policy,
+    PolicyTag,
+    SigningKey,
+    Source,
+    Store,
+    TrustedKey,
+    Unavailable,
+)
+
+from .conftest import Server
+
+POLICY = """\
+format: 1
+name: payments
+serial: 7
+recipes:
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+  payments-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: RSA
+      Cryptographic Length: 3072
+rules:
+  - rule: no-short-aes
+    field: Cryptographic Length
+    deny: [128]
+"""
+
+INVALID = (
+    "format: 1\nname: payments\nserial: 3\nrules:\n  - rule: x\n    field: Nothing\n    deny: [1]\n"
+)
+
+
+def version(serial: int, denied: str) -> str:
+    return (
+        f"format: 1\nname: payments\nserial: {serial}\n"
+        f"rules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: [{denied}]\n"
+    )
+
+
+def aes(length: int) -> CreateRequest:
+    return CreateRequest(
+        object_type=ObjectType.SYMMETRIC_KEY,
+        attributes=Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, length),
+    )
+
+
+def options(server: Server, **changes: object) -> Options:
+    base = Options(
+        host="localhost",
+        port=server.port,
+        ca_file=server.file("ca.pem"),
+        certificate_file=server.file("client.pem"),
+        key_file=server.file("client.key"),
+        timeout_ms=10_000,
+    )
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+def test_policies(tmp_path: Path) -> None:
+    with Policy.from_yaml(POLICY) as policy:
+        assert policy.name == "payments"
+        assert policy.serial == 7
+        assert len(policy.version) == 16
+        assert not policy.deprecated
+        assert policy.recipes == ["payments-dek", "payments-signing"]
+    with pytest.raises(AgilityError) as invalid:
+        Policy.from_yaml(INVALID)
+    assert invalid.value.status == agility.INVALID_POLICY
+    assert invalid.value.line > 0, invalid.value
+    assert invalid.value.key, invalid.value
+    with pytest.raises(AgilityError) as missing:
+        Policy.from_file(tmp_path / "nothing.yaml")
+    assert missing.value.status == agility.IO
+    (tmp_path / "payments.yaml").write_text(POLICY)
+    assert Policy.from_file(tmp_path / "payments.yaml").name == "payments"
+    closed = Policy.from_yaml(POLICY)
+    closed.close()
+    closed.close()
+    with pytest.raises(ValueError, match="closed"):
+        Guard(closed)
+
+
+def keys(folder: Path, name: str) -> tuple[bytes, bytes]:
+    """A new EC key pair, made by openssl: the private and public keys in PEM."""
+    private = folder / f"{name}.key"
+    subprocess.run(
+        [
+            "openssl",
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-out",
+            str(private),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    public = subprocess.run(
+        ["openssl", "pkey", "-in", str(private), "-pubout"], check=True, capture_output=True
+    ).stdout
+    return private.read_bytes(), public
+
+
+def test_signatures(tmp_path: Path) -> None:
+    private, public = keys(tmp_path, "ours")
+    _, other = keys(tmp_path, "theirs")
+    with (
+        SigningKey(private) as signing,
+        TrustedKey(public) as trusted,
+        TrustedKey(other) as stranger,
+    ):
+        signed = signing.sign(POLICY)
+        assert Policy.from_signed_yaml(signed, [trusted]).name == "payments"
+        for text, by in ((signed, stranger), (POLICY, trusted)):
+            with pytest.raises(AgilityError) as refused:
+                Policy.from_signed_yaml(text, [by])
+            assert refused.value.status == agility.INVALID_POLICY, refused.value
+    with pytest.raises(AgilityError) as unreadable:
+        SigningKey(b"not a key")
+    assert unreadable.value.status == agility.SIGNATURE
+
+
+def marked(client: Client, identifier: str) -> bool:
+    """Whether the object `identifier` has the mark of the policies."""
+    payload = client.send_raw(
+        GetAttributesRequest(
+            unique_identifier=identifier,
+            attribute_references=[
+                Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.APPLICATION_SPECIFIC_INFORMATION)
+            ],
+        )
+    )
+    attributes = payload.child(Tag.ATTRIBUTES)
+    assert attributes is not None
+    for information in attributes.children(Tag.APPLICATION_SPECIFIC_INFORMATION):
+        namespace = information.child(Tag.APPLICATION_NAMESPACE)
+        if namespace is not None and namespace.get_text() == agility.TAG_NAMESPACE:
+            return True
+    return False
+
+
+def test_the_guard(server: Server) -> None:
+    findings: list[agility.Finding] = []
+    with (
+        Policy.from_yaml(POLICY) as policy,
+        Guard(policy) as guard,
+        Client(options(server, request_hook=guard.hook)) as client,
+    ):
+        guard.on_finding(findings.append)
+        assert guard.mode == Mode.ENFORCE
+        assert guard.tag == PolicyTag.APPLICATION_SPECIFIC_INFORMATION
+
+        # Allowed, and marked.
+        allowed = client.send(aes(256)).unique_identifier
+        assert marked(client, str(allowed))
+
+        # Refused by the rule: nothing is sent.
+        with pytest.raises(Refused, match="no-short-aes") as refused:
+            client.send(aes(128))
+        assert refused.value.nothing_was_sent
+        [finding] = findings
+        assert finding.kind == FindingKind.REFUSED
+        assert finding.policy == "payments"
+        assert finding.rule == "no-short-aes"
+        assert finding.operation == Operation.CREATE
+        assert finding.enforced
+
+        # Warn mode: sent as written, and reported.
+        guard.mode = Mode.WARN
+        client.send(aes(128))
+        assert len(findings) == 2
+        assert not findings[1].enforced
+
+        # Without a listener, nothing is told.
+        guard.on_finding(None)
+        client.send(aes(128))
+        assert len(findings) == 2
+        guard.mode = Mode.ENFORCE
+
+        # A key by recipe, with the recipe in its mark.
+        created = guard.create_key(client, "payments-dek", "orders")
+        assert created.public_key is None
+        assert marked(client, created.unique_identifier)
+
+        # A recipe no policy has: refused before anything is sent.
+        with pytest.raises(AgilityError) as unknown:
+            guard.create_key(client, "nothing", "x")
+        assert unknown.value.status == agility.REFUSED
+
+        # A pair, to send another way.
+        pair = guard.key_request("payments-signing", "signer", Version.V2_1)
+        assert isinstance(pair, CreateKeyPairRequest)
+        assert pair.common_attributes is not None
+
+        # The policy in force, and another one.
+        assert [held.name for held in guard.policies()] == ["payments"]
+        with Policy.from_yaml(version(1, "DES")) as other:
+            guard.set_policy(other)
+        client.send(aes(128))
+
+        # The mark nowhere.
+        guard.tag = PolicyTag.OFF
+        assert guard.tag == PolicyTag.OFF
+        assert not marked(client, str(client.send(aes(256)).unique_identifier))
+
+
+def write(folder: Path, text: str) -> None:
+    temporary = folder / ".payments.yaml.new"
+    # As written: on Windows, text mode would turn each newline into \r\n,
+    # and a signed policy changed after it was signed is refused.
+    temporary.write_text(text, newline="")
+    temporary.replace(folder / "payments.yaml")
+
+
+def serial(guard: Guard) -> int:
+    policies = guard.policies()
+    return policies[0].serial if policies else 0
+
+
+def test_the_store(tmp_path: Path, server: Server) -> None:
+    write(tmp_path, version(1, "DES"))
+    told: list[agility.Change] = []
+    with Store(Source.folder(tmp_path)) as store:
+        store.on_change(told.append)
+        with store.guard() as guard:
+            assert [change.kind for change in told] == [ChangeKind.APPLIED]
+            [stored] = store.policies()
+            assert stored.policy.name == "payments"
+            assert len(stored.fingerprint) == 64
+
+            assert store.refresh() == []
+            write(tmp_path, version(2, "DES, 3DES"))
+            [change] = store.refresh()
+            assert change.kind == ChangeKind.APPLIED
+            assert change.policy == "payments"
+            assert serial(guard) == 2
+
+            write(tmp_path, INVALID)
+            assert store.refresh()[0].kind == ChangeKind.INVALID
+            assert serial(guard) == 2
+            store.on_change(None)
+            write(tmp_path, version(4, "DES"))
+            store.refresh()
+            assert len(told) == 3
+
+    # A folder that does not exist: the first guard says so.
+    with Store(Source.folder(tmp_path / "nothing"), when_unavailable=Unavailable.REFUSE) as store:
+        with pytest.raises(AgilityError) as unavailable:
+            store.guard()
+        assert unavailable.value.status == agility.UNAVAILABLE
+
+    # A source given to a store cannot be used again.
+    source = Source.folder(tmp_path)
+    Store(source).close()
+    with pytest.raises(ValueError, match="closed"):
+        Store(source)
+
+    # A profile that does not exist.
+    nowhere = Connection(
+        "localhost",
+        certificate_file=server.file("client.pem"),
+        key_file=server.file("client.key"),
+        profile=("Nothing", "1"),
+    )
+    with pytest.raises(AgilityError) as profile:
+        Source.central(nowhere)
+    assert profile.value.status == agility.CONFIGURATION
+
+
+def connection(server: Server, port: int) -> Connection:
+    """A connection of a store to `port`, as the program "client"."""
+    return Connection(
+        "localhost",
+        port=port,
+        ca_file=server.file("ca.pem"),
+        certificate_file=server.file("client.pem"),
+        key_file=server.file("client.key"),
+    )
+
+
+@contextlib.contextmanager
+def central_and_store(folder: Path, server: Server) -> Iterator[tuple[CentralServer, Store]]:
+    """A central server of `folder`, with the policy payments given to the
+    program "client", and a store of that program."""
+    write(folder, version(1, "DES"))
+    (folder / "clients.yaml").write_text(
+        "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n"
+    )
+    with (
+        CentralServer(
+            folder,
+            server.file("server.pem"),
+            server.file("server.key"),
+            server.file("ca.pem"),
+            address="127.0.0.1:0",
+        ) as central,
+        Store(Source.central(connection(server, central.port))) as store,
+    ):
+        yield central, store
+
+
+def test_the_central_server(tmp_path: Path, server: Server) -> None:
+    with central_and_store(tmp_path, server) as (central, store), store.guard() as guard:
+        assert agility.validate(tmp_path) == []
+        assert agility.validate(tmp_path / "nothing") != []
+        assert central.address.startswith("127.0.0.1:"), central.address
+        assert serial(guard) == 1
+
+        # Deprecated: no longer applied.
+        written = agility.deprecate(tmp_path, "payments")
+        assert written.name == "payments.yaml"
+        assert central.refresh() == ["payments"]
+        store.refresh()
+        assert serial(guard) == 0
+
+        # Restored: applied again, a later serial.
+        agility.restore(tmp_path, "payments")
+        assert central.refresh() == ["payments"]
+        store.refresh()
+        assert serial(guard) == 3
+
+        with pytest.raises(AgilityError) as failed:
+            agility.deprecate(tmp_path, "nothing")
+        assert failed.value.status == agility.FAILED
+        status = central.status()
+        assert "payments" in str(status) and "client" in str(status), status
+
+
+def test_listeners_are_replaced_and_a_closed_guard_refuses(server: Server) -> None:
+    first: list[agility.Finding] = []
+    second: list[agility.Finding] = []
+    with Policy.from_yaml(POLICY) as policy:
+        guard = Guard(policy)
+    with Client(options(server, request_hook=guard.hook)) as client:
+        guard.on_finding(first.append)
+        guard.on_finding(second.append)
+        with pytest.raises(Refused):
+            client.send(aes(128))
+        assert (len(first), len(second)) == (0, 1)
+
+        # Closed, it refuses everything: the policies are always followed.
+        guard.close()
+        with pytest.raises(Refused, match="closed"):
+            client.send(aes(256))
+
+
+def test_a_store_reads_on_its_own_and_its_guards_keep_it(tmp_path: Path) -> None:
+    private, public = keys(tmp_path, "ours")
+    folder = tmp_path / "policies"
+    folder.mkdir()
+    serials = tmp_path / "serials.json"
+    with SigningKey(private) as signing, TrustedKey(public) as trusted:
+        write(folder, signing.sign(version(1, "DES")))
+        with Policy.from_yaml(version(1, "DES")) as floor:
+            # Nothing but the guard holds the store: it still reads every 20 ms.
+            guard = Store(
+                Source.folder(folder),
+                every=timedelta(milliseconds=20),
+                floor=floor,
+                signed_by=[trusted],
+                remember_serials=serials,
+            ).guard()
+        gc.collect()
+        write(folder, signing.sign(version(2, "DES")))
+    deadline = time.monotonic() + 10
+    while serial(guard) != 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert serial(guard) == 2
+    assert "payments" in serials.read_text()
+    guard.close()
+
+
+def test_the_options_of_a_central_server_arrive(tmp_path: Path, server: Server) -> None:
+    folder, elsewhere = tmp_path / "policies", tmp_path / "elsewhere"
+    folder.mkdir()
+    elsewhere.mkdir()
+    write(folder, version(1, "DES"))
+    clients = elsewhere / "who.yaml"
+    clients.write_text("format: 1\nclients:\n  - cn: client\n    policies: [payments]\n")
+    with CentralServer(
+        folder,
+        server.file("server.pem"),
+        server.file("server.key"),
+        server.file("ca.pem"),
+        address="127.0.0.1:0",
+        every=timedelta(seconds=30),
+        ping_every=timedelta(seconds=30),
+        clients=clients,
+        state=elsewhere / "state",
+        handshakes=(4, 2),
+        handshake_timeout=timedelta(seconds=2),
+        max_connections=8,
+    ) as central:
+        assert central.status()
+    assert (elsewhere / "state" / "status.json").is_file()
+
+
+def test_what_cannot_cross_is_refused(tmp_path: Path, server: Server) -> None:
+    # A zero byte, which C would cut the text short at.
+    with pytest.raises(ValueError, match="zero byte"):
+        Policy.from_yaml(POLICY + "\0# more")
+    with pytest.raises(ValueError, match="zero byte"):
+        Source.folder(str(tmp_path) + "\0/elsewhere")
+    with pytest.raises(ValueError, match="zero byte"):
+        agility.deprecate(tmp_path, "payments\0-staging")
+    # Every connection is mutual TLS; a port is a port.
+    with pytest.raises(ValueError, match="mutual TLS"):
+        Connection("localhost", certificate_file=server.file("client.pem"), key_file=None)  # type: ignore[arg-type]
+    for port in (-1, 65536, 70000):
+        with pytest.raises(ValueError, match="port"):
+            Connection(
+                "localhost",
+                certificate_file=server.file("client.pem"),
+                key_file=server.file("client.key"),
+                port=port,
+            )
+    # A negative cap is not a huge one.
+    for caps in ({"max_connections": -1}, {"handshakes": (-1, 8)}):
+        with pytest.raises(ValueError, match="negative"):
+            CentralServer(
+                tmp_path,
+                server.file("server.pem"),
+                server.file("server.key"),
+                server.file("ca.pem"),
+                address="127.0.0.1:0",
+                **caps,
+            )
+
+
+def test_a_signing_key_is_read_from_a_buffer_the_program_wipes(tmp_path: Path) -> None:
+    private, _ = keys(tmp_path, "ours")
+    pem = bytearray(private)
+    with SigningKey(pem) as signing:
+        pem[:] = bytes(len(pem))
+        assert signing.sign(POLICY).startswith(POLICY)
+    with SigningKey(memoryview(private)):
+        pass
+    # The copy C was given is wiped, when it fails too.
+    from kmipkit_agility.policy import _from_pem
+
+    given: list[Any] = []
+
+    def refuses(array: Any, length: int, *_: Any) -> int:
+        assert bytes(array) == private and length == len(private)
+        given.append(array)
+        raise RuntimeError("refused")
+
+    with pytest.raises(RuntimeError, match="refused"):
+        _from_pem(refuses, private)
+    assert not any(given[0])
+
+
+def test_what_a_newer_library_says_is_not_lost() -> None:
+    from kmipkit import Refuse, Send
+
+    from kmipkit_agility import _ffi
+    from kmipkit_agility._owned import known
+    from kmipkit_agility.guard import _id_text, _is_key, _verdict, fits
+
+    def no_message() -> bytes:
+        raise AssertionError("no message to read")
+
+    # A verdict this package does not know refuses.
+    refused = _verdict(3, None, no_message)
+    assert isinstance(refused, Refuse) and "(3)" in refused.reason, refused
+    assert _verdict(3, b"why", no_message) == Refuse("why")
+    assert isinstance(_verdict(0, None, no_message), Send)
+    # Neither a key nor a pair is not made as a pair.
+    assert _is_key(1) and not _is_key(2)
+    with pytest.raises(AgilityError, match=r"\(3\)") as unknown:
+        _is_key(3)
+    assert unknown.value.status == agility.INTERNAL
+    # Only the fields within the size the library gave are read.
+    older = _ffi.Finding(size=_ffi.Finding.kind.offset)
+    assert fits(older, "rule") and not fits(older, "kind")
+    # A kind it does not know is its number, not an exception.
+    assert known(FindingKind, 5) is FindingKind.NOT_MARKED
+    assert known(FindingKind, 0) == 0
+    assert known(ChangeKind, 8) == 8
+    assert known(Mode, 7) == 7
+    # An identifier is its text.
+    from kmipkit import Id
+
+    assert _id_text(Id.reference("k1")) == "k1"
+    assert _id_text("k2") == "k2"
+    assert _id_text(Id.placeholder()) == ""
+
+
+def test_an_object_the_program_marked_itself_is_found_not_marked(server: Server) -> None:
+    findings: list[agility.Finding] = []
+    with (
+        Policy.from_yaml(POLICY) as policy,
+        Guard(policy) as guard,
+        Client(options(server, request_hook=guard.hook)) as client,
+    ):
+        guard.on_finding(findings.append)
+        request = aes(256)
+        assert request.attributes is not None
+        request.attributes.add_item(
+            Item.structure(
+                Tag.APPLICATION_SPECIFIC_INFORMATION,
+                Item.text(Tag.APPLICATION_NAMESPACE, "billing"),
+                Item.text(Tag.APPLICATION_DATA, "acct-42"),
+            )
+        )
+        client.send(request)
+        assert [finding.kind for finding in findings] == [FindingKind.NOT_MARKED]
+
+
+def test_a_profile_is_loaded_into_the_agility_library(server: Server) -> None:
+    from .conftest import ROOT
+
+    file = ROOT / "crates" / "kmipkit" / "tests" / "profile-files" / "example-kms.yaml"
+    connection = Connection(
+        "localhost",
+        certificate_file=server.file("client.pem"),
+        key_file=server.file("client.key"),
+        profile=("Example KMS", "1.2.0"),
+    )
+    with pytest.raises(AgilityError) as missing:
+        Source.central(connection)
+    assert missing.value.status == agility.CONFIGURATION
+    agility.load_profile(file)
+    Source.central(connection).close()
+    agility.load_profile_text(file.read_text(encoding="utf-8"))
+    with pytest.raises(AgilityError) as refused:
+        agility.load_profile_text("format: 1\nnothing: here\n")
+    assert refused.value.status == agility.INVALID_ARGUMENT
+
+
+def test_a_listener_uses_its_own_guard_or_store_but_does_not_change_itself(
+    tmp_path: Path, server: Server
+) -> None:
+    said: list[object] = []
+    with (
+        Policy.from_yaml(POLICY) as policy,
+        Guard(policy, Mode.WARN) as guard,
+        Client(options(server, request_hook=guard.hook)) as client,
+    ):
+
+        def found(finding: agility.Finding) -> None:
+            said.append([held.name for held in guard.policies()])
+            try:
+                guard.on_finding(None)
+            except AgilityError as error:
+                said.append(error.status)
+
+        guard.on_finding(found)
+        client.send(aes(128))
+        client.send(aes(128))
+    assert said == [["payments"], agility.INVALID_ARGUMENT] * 2
+
+    said.clear()
+    write(tmp_path, version(1, "DES"))
+    with Store(Source.folder(tmp_path)) as store:
+
+        def changed(change: agility.Change) -> None:
+            said.append(store.refresh())
+            try:
+                store.on_change(None)
+            except AgilityError as error:
+                said.append(error.status)
+
+        store.on_change(changed)
+        store.guard().close()
+        # Without this, the listener would keep the store (and it, the listener).
+        store.on_change(None)
+    assert said == [[], agility.INVALID_ARGUMENT]

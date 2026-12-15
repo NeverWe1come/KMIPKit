@@ -474,6 +474,43 @@ fn a_handshake_that_does_not_end() {
     drop(silent);
 }
 
+/// Something connects and sends a byte now and then, each within the
+/// timeout of a read: the handshake ends all the same, at its own deadline.
+#[test]
+fn a_handshake_has_a_deadline_however_its_bytes_are_spread() {
+    let certificates = Certificates::new();
+    let config = listener_config(&certificates)
+        .timeout(Some(Duration::from_millis(300)))
+        .handshake_timeout(Some(Duration::from_millis(600)));
+    let listener = Listener::bind("127.0.0.1:0", &config).unwrap();
+    let address = listener.local_addr().unwrap();
+    let trickle = thread::spawn(move || {
+        let mut tcp = TcpStream::connect(address).unwrap();
+        // The start of a TLS record, a byte every 100 ms, for 3 seconds.
+        for byte in [0x16u8, 0x03, 0x01, 0x40, 0x00].iter().cycle().take(30) {
+            if tcp.write_all(&[*byte]).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    });
+    // The server is known before the handshake.
+    let incoming = listener.incoming().unwrap();
+    assert_eq!(
+        incoming.peer_addr().unwrap().ip(),
+        std::net::Ipv4Addr::LOCALHOST
+    );
+    let started = Instant::now();
+    let error = incoming.handshake().unwrap_err();
+    let took = started.elapsed();
+    assert!(
+        matches!(&error, transport::Error::Handshake(why) if why.contains("did not end in time")),
+        "{error:?}"
+    );
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    trickle.join().unwrap();
+}
+
 #[test]
 fn closing_the_listener_interrupts_an_accept_that_waits() {
     let certificates = Certificates::new();

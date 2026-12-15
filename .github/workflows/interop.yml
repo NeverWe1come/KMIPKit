@@ -7,6 +7,8 @@ name: Interop
 # A difference is a change of the library, of a battery or of the server to
 # look at; when it is meant, the published report is made again
 # (verifications/cosmian/README.md). The reports are an artifact of the run.
+# A second job runs the examples of crypto-agility of the five languages
+# against the same server (verifications/cosmian/agility-examples.sh).
 
 on:
   workflow_dispatch:
@@ -89,3 +91,49 @@ jobs:
           path: ${{ runner.temp }}/verify
           if-no-files-found: ignore
           retention-days: 30
+
+  # The examples of crypto-agility of the five languages against the same
+  # server: each package makes its keys there as the policy says, refuses
+  # what it forbids and follows a new version
+  # (verifications/cosmian/agility-examples.sh).
+  agility:
+    name: crypto-agility examples / Cosmian KMS 5.30.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          # Maven Central answers 429 to runners at times (java.yml).
+          cache: maven # zizmor: ignore[cache-poisoning] nothing here is published
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Start Cosmian KMS
+        run: verifications/cosmian/start.sh "$RUNNER_TEMP/certs"
+      - name: Build the packages
+        run: |
+          cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
+          mvn -B -ntp -q -f bindings/java/pom.xml install -DskipTests
+          mvn -B -ntp -q -f bindings/java-agility/pom.xml install -DskipTests
+          make -C bindings/go-agility
+          cd bindings/python-agility
+          uv venv --python 3.10
+          uv pip install --only-binary :all: --build-constraints ../python/requirements-build.txt --no-deps -e . -e ../python # NOSONAR
+      - name: Run the examples
+        run: verifications/cosmian/agility-examples.sh "$RUNNER_TEMP/certs"
+      - name: The server's log
+        if: failure()
+        run: docker logs cosmian-kms 2>&1 | tail -200

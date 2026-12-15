@@ -18,6 +18,7 @@ language and when to change it, see [configuration.md](../configuration.md).
 | `insecure_skip_verification` | `bool` | `false` | Skip TLS server certificate verification (testing only). |
 | `minimum_tls_version` / `maximum_tls_version` | `std::optional<TlsVersion>` | library default | Allowed TLS protocol version range. |
 | `cipher_list` / `cipher_suites` | `std::optional<std::string>` | library default | TLS 1.2 cipher list and TLS 1.3 cipher suites. |
+| `groups` | `std::optional<std::string>` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `Client::tls_details` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 | `https` / `https_path` | `bool` / `std::optional<std::string>` | `false` / `"/kmip"` | Use HTTPS transport and request path. |
 | `encoding` | `Encoding` | `Encoding::Ttlv` | Wire encoding (`Ttlv`, `Json`, `Xml`). |
 | `versions` | `std::vector<Version>` | `{}` (all) | Allowed KMIP protocol versions in preference order. |
@@ -29,6 +30,7 @@ language and when to change it, see [configuration.md](../configuration.md).
 | `connection` | `std::optional<ConnectionMode>` | library default | Connection reuse / reconnect mode. |
 | `retry` / `connect_retry` | `std::optional<RetryPolicy>` | library default | Retry policies for requests and initial connect. A negative delay is refused. |
 | `trace` | `TraceCallback` | empty | Per-connection trace event callback. |
+| `request_hook` | `RequestHook` | empty | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `Client::set_request_hook` changes it later. |
 | `profile_product` / `profile_version` | `std::optional<std::string>` | `std::nullopt` | Server profile (`with_profile(Profile)` sets both). |
 
 ## Server compatibility

@@ -1,7 +1,8 @@
 /*
- * The connection itself: the versions of TLS the server accepts, and whether
- * it can be reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or
- * later; the library offers nothing older. The counterpart of
+ * The connection itself: the versions of TLS the server accepts, whether it
+ * agrees on a hybrid post-quantum key exchange, and whether it can be
+ * reached at an IPv6 address. The KMIP Profiles require TLS 1.2 or later;
+ * the library offers nothing older. The counterpart of
  * ../c/checks_connection.c.
  */
 
@@ -30,6 +31,20 @@ void tls_1_3(Session& s) {
     query_reaching(s, how);
 }
 
+/// The hybrid post-quantum group alone, and TLS 1.3, which it needs.
+void tls_1_3_x25519mlkem768(Session& s) {
+    struct reach how{};
+    how.minimum_tls = static_cast<std::uint32_t>(TlsVersion::Tls1_3);
+    how.groups = "X25519MLKEM768";
+    query_reaching(s, how);
+    const auto details = s.client().tls_details();
+    const auto group = details ? details->group : std::nullopt;
+    ensure(group == "X25519MLKEM768", [&] {
+        return std::format(
+            "the connection agreed on {}", group ? std::format("Some(\"{}\")", *group) : "None");
+    });
+}
+
 void ipv6(Session& s, const char* address) {
     s.note(std::format("address: {}", address));
     struct reach how{};
@@ -50,6 +65,13 @@ void checks_connection(session* raw) {
     s.check(
         AREA, "TLS 1.3", "nothing older accepted",
         "Query (Server Information), accepting TLS 1.3 only", tls_1_3);
+    if (hybrid_group_available()) {
+        s.check(
+            AREA, "TLS 1.3 with X25519MLKEM768", "the hybrid post-quantum group alone",
+            "Query (Server Information), offering TLS 1.3 and the key exchange group "
+            "X25519MLKEM768 only",
+            tls_1_3_x25519mlkem768);
+    }
     const char* address = ipv6_address();
     if (address == nullptr) {
         return;

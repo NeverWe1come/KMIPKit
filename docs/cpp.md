@@ -48,7 +48,7 @@ Build `kmipkit_c` (or download a C release archive for your platform) and build
 `bindings/cpp` with CMake 3.20+:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo build -p kmipkit-ffi --release
 cmake -S bindings/cpp -B bindings/cpp/build -DCMAKE_BUILD_TYPE=Release
@@ -165,7 +165,7 @@ auto created2 = client.create(req);
 - **Errors** throw `kmipkit::Error` (subclass of `std::runtime_error`), with
   typed subclasses matching every `ErrorKind` (`ServerError`, `PendingError`,
   `ConfigurationError`, `ConnectionError`, `TlsError`, `TimeoutError`,
-  `InvalidRequestError`, `InvalidResponseError`, `LibraryError`, ...)
+  `InvalidRequestError`, `InvalidResponseError`, `RefusedError`, `LibraryError`, ...)
   ([errors](cpp/errors.md)).
 - **Protocol constants** live in `kmipkit::spec` (`spec::Tag`, `spec::ObjectType`,
   `spec::CryptographicUsageMask`, ...). Bitmasks support `|`, `&`, `^`, `~`,
@@ -210,6 +210,9 @@ examples: [all operations](cpp/operations.md), including
 |---|---|---|
 | Every `ClientOptions`, `PoolOptions` and `CallOptions` field | [Every setting](cpp/settings.md) | [`profiles.cpp`](../bindings/cpp/examples/profiles.cpp) |
 | Send several requests in one message; handle asynchronous responses | [Batches and asynchronous operations](cpp/batches.md) | [`batch.cpp`](../bindings/cpp/examples/batch.cpp) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](cpp/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.cpp`](../bindings/cpp/examples/reencrypt.cpp) |
+| Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](cpp/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.cpp`](../bindings/cpp/examples/connect.cpp) |
+| Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](cpp/request-hook.md) | [`request_hook.cpp`](../bindings/cpp/examples/request_hook.cpp) |
 | Share connections across threads with `Pool` and `AsyncPool` | [Threads, pools and futures](cpp/concurrency.md) | [`pool.cpp`](../bindings/cpp/examples/pool.cpp), [`async_pool.cpp`](../bindings/cpp/examples/async_pool.cpp) |
 | Answer server-to-client *Put*, *Notify* and *Query* | [Answering the server](cpp/server-requests.md) | [`listener.cpp`](../bindings/cpp/examples/listener.cpp) |
 | Measure server quirks and generate a profile YAML | [The probe](cpp/probe.md) | [`probe.cpp`](../bindings/cpp/examples/probe.cpp) |

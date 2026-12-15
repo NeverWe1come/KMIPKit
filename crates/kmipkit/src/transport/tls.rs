@@ -11,7 +11,7 @@
 //! called, a server certificate that chains to a trusted authority and
 //! matches the server's name.
 //!
-//! [decision 0008]: https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0008-tls-with-openssl.md
+//! [decision 0008]: https://github.com/garaguv/KMIPKit/blob/main/docs/decisions/0008-tls-with-openssl.md
 //!
 //! ```no_run
 //! use kmipkit::transport::tls::{TlsConfig, TlsTransport};
@@ -35,7 +35,7 @@ use openssl::error::ErrorStack;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
 use openssl::ssl::{
-    HandshakeError, SslConnector, SslContextBuilder, SslMethod, SslStream, SslVerifyMode,
+    HandshakeError, SslConnector, SslContextBuilder, SslMethod, SslRef, SslStream, SslVerifyMode,
     SslVersion,
 };
 use openssl::x509::store::{X509Store, X509StoreBuilder};
@@ -138,6 +138,7 @@ pub struct TlsConfig {
     verify: bool,
     cipher_list: Option<String>,
     cipher_suites: Option<String>,
+    groups: Option<String>,
     timeout: Option<Duration>,
     /// `None` until set: opening the connection then takes `timeout`.
     connect_timeout: Option<Option<Duration>>,
@@ -186,6 +187,7 @@ impl TlsConfig {
             verify: true,
             cipher_list: None,
             cipher_suites: None,
+            groups: None,
             timeout: Some(DEFAULT_TIMEOUT),
             connect_timeout: None,
             exchange_timeout: Some(DEFAULT_EXCHANGE_TIMEOUT),
@@ -309,6 +311,24 @@ impl TlsConfig {
     pub fn cipher_suites(mut self, suites: impl Into<String>) -> TlsConfig {
         self.context = None;
         self.cipher_suites = Some(suites.into());
+        self
+    }
+
+    /// The key exchange groups to offer, in order of preference, separated
+    /// by colons, in OpenSSL's syntax (for example
+    /// `"X25519MLKEM768:x25519"`): those of TLS 1.3 and the curves of
+    /// ECDHE in TLS 1.2. The names are those of the IANA registry of TLS
+    /// Supported Groups, which [`TlsDetails::group`] gives back, and
+    /// OpenSSL's aliases (`P-256`). A hybrid post-quantum group such as
+    /// `X25519MLKEM768` needs OpenSSL 3.5 or later. With only such groups a
+    /// server that has none of them refuses TLS 1.3, but TLS 1.2 can still
+    /// agree on a key exchange without a group (RSA, finite-field
+    /// Diffie-Hellman): to require a hybrid group, set
+    /// [`minimum_version`](TlsConfig::minimum_version) to TLS 1.3 too, and
+    /// check [`TlsDetails::group`]. The default is OpenSSL's list.
+    pub fn groups(mut self, groups: impl Into<String>) -> TlsConfig {
+        self.context = None;
+        self.groups = Some(groups.into());
         self
     }
 
@@ -510,6 +530,11 @@ impl TlsConfig {
         if let Some(suites) = &self.cipher_suites {
             builder.set_ciphersuites(suites).map_err(invalid(
                 "the TLS 1.3 cipher suites are not ones OpenSSL accepts",
+            ))?;
+        }
+        if let Some(groups) = &self.groups {
+            builder.set_groups_list(groups).map_err(invalid(
+                "the key exchange groups are not ones this OpenSSL has",
             ))?;
         }
         if !self.authorities.is_empty() {
@@ -898,6 +923,7 @@ impl fmt::Debug for TlsConfig {
             .field("verify", &self.verify)
             .field("cipher_list", &self.cipher_list)
             .field("cipher_suites", &self.cipher_suites)
+            .field("groups", &self.groups)
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.time_to_connect())
             .field("exchange_timeout", &self.exchange_timeout)
@@ -1002,6 +1028,136 @@ impl TlsTransport {
             .current_cipher()
             .map(|cipher| cipher.name())
     }
+
+    /// What TLS agreed on for this connection: version, cipher suite and
+    /// key exchange group.
+    pub fn details(&self) -> TlsDetails {
+        TlsDetails::of(self.stream.ssl())
+    }
+}
+
+/// What TLS agreed on for a connection: the version, the cipher suite and
+/// the key exchange group. [`Client::tls_details`](crate::Client::tls_details)
+/// gives it for the connection a client has open; a program checks with it
+/// that a server accepted what was asked of it, such as a post-quantum
+/// group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TlsDetails {
+    /// The version, as OpenSSL names it: `"TLSv1.3"`, `"TLSv1.2"`.
+    pub version: String,
+    /// The cipher suite, by its OpenSSL name (`"TLS_AES_256_GCM_SHA384"`,
+    /// `"ECDHE-RSA-AES256-GCM-SHA384"`).
+    pub cipher_suite: Option<String>,
+    /// The key exchange group, by its name in the IANA registry of TLS
+    /// Supported Groups, the name [`TlsConfig::groups`] takes:
+    /// `"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`. A group the library
+    /// has no name for is its number, `"0x11ee"`. `None` when the key
+    /// exchange used no group (TLS 1.2 with RSA key transport or finite-field
+    /// Diffie-Hellman).
+    pub group: Option<String>,
+}
+
+impl TlsDetails {
+    pub(crate) fn of(ssl: &SslRef) -> TlsDetails {
+        // The crate openssl has no call for the negotiated group, and the
+        // library has no unsafe code: OpenSSL (3.0 and later) writes it in
+        // the session, as field [19] (kex_group), which is read from there.
+        // The serialised session holds its secrets: wiped when dropped.
+        let group = ssl
+            .session()
+            .and_then(|session| session.to_der().ok().map(Zeroizing::new))
+            .and_then(|der| session_group(&der))
+            .map(group_name);
+        TlsDetails {
+            version: ssl.version_str().to_owned(),
+            cipher_suite: ssl.current_cipher().map(|cipher| cipher.name().to_owned()),
+            group,
+        }
+    }
+}
+
+/// The key exchange group OpenSSL wrote in a session it serialised
+/// (`i2d_SSL_SESSION`): a SEQUENCE whose element `[19] EXPLICIT INTEGER` is
+/// the group's number. `None` if it is not there or the DER is not as
+/// expected.
+fn session_group(der: &[u8]) -> Option<u16> {
+    /// The tag and the contents of the DER element at the start of `der`,
+    /// and what follows it.
+    fn element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+        let (&tag, rest) = der.split_first()?;
+        let (&first, rest) = rest.split_first()?;
+        let (length, rest) = if first < 0x80 {
+            (usize::from(first), rest)
+        } else {
+            let count = usize::from(first & 0x7f);
+            if count == 0 || count > 4 || rest.len() < count {
+                return None;
+            }
+            let (bytes, rest) = rest.split_at(count);
+            let length = bytes.iter().fold(0usize, |n, &b| n << 8 | usize::from(b));
+            (length, rest)
+        };
+        (rest.len() >= length).then(|| (tag, &rest[..length], &rest[length..]))
+    }
+    const SEQUENCE: u8 = 0x30;
+    const INTEGER: u8 = 0x02;
+    // Context-specific, constructed, number 19.
+    const KEX_GROUP: u8 = 0xa0 | 19;
+    let (SEQUENCE, mut fields, _) = element(der)? else {
+        return None;
+    };
+    while !fields.is_empty() {
+        let (tag, contents, rest) = element(fields)?;
+        if tag == KEX_GROUP {
+            let (INTEGER, number, _) = element(contents)? else {
+                return None;
+            };
+            // A group number has two bytes, after the zero that keeps the
+            // integer positive.
+            let number = number.strip_prefix(&[0]).unwrap_or(number);
+            return match *number {
+                [low] => Some(u16::from(low)),
+                [high, low] => Some(u16::from_be_bytes([high, low])),
+                _ => None,
+            }
+            .filter(|&group| group != 0);
+        }
+        fields = rest;
+    }
+    None
+}
+
+/// The name of a key exchange group in the IANA registry of TLS Supported
+/// Groups, or its number in hexadecimal if it is not one of those named
+/// here.
+fn group_name(group: u16) -> String {
+    let name = match group {
+        23 => "secp256r1",
+        24 => "secp384r1",
+        25 => "secp521r1",
+        26 => "brainpoolP256r1",
+        27 => "brainpoolP384r1",
+        28 => "brainpoolP512r1",
+        29 => "x25519",
+        30 => "x448",
+        31 => "brainpoolP256r1tls13",
+        32 => "brainpoolP384r1tls13",
+        33 => "brainpoolP512r1tls13",
+        256 => "ffdhe2048",
+        257 => "ffdhe3072",
+        258 => "ffdhe4096",
+        259 => "ffdhe6144",
+        260 => "ffdhe8192",
+        0x0200 => "MLKEM512",
+        0x0201 => "MLKEM768",
+        0x0202 => "MLKEM1024",
+        0x11eb => "SecP256r1MLKEM768",
+        0x11ec => "X25519MLKEM768",
+        0x11ed => "SecP384r1MLKEM1024",
+        _ => return format!("{group:#06x}"),
+    };
+    name.to_owned()
 }
 
 /// A TCP connection whose reads and writes go on when a signal interrupts
@@ -1288,6 +1444,10 @@ impl Transport for TlsTransport {
         Some(self.encoding)
     }
 
+    fn tls_details(&self) -> Option<TlsDetails> {
+        Some(self.details())
+    }
+
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let received = self.exchange_keeping_text(request)?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));
@@ -1347,6 +1507,40 @@ impl fmt::Debug for TlsTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The group is read from field [19] of the session, wherever it is,
+    /// and nothing else is taken for it.
+    #[test]
+    fn the_group_is_read_from_the_session() {
+        // SEQUENCE { INTEGER 1, [5] { INTEGER 18 }, [19] { INTEGER 0x11ec } }
+        let hybrid = [
+            0x30, 0x0f, 0x02, 0x01, 0x01, 0xa5, 0x03, 0x02, 0x01, 0x12, 0xb3, 0x05, 0x02, 0x03,
+            0x00, 0x11, 0xec,
+        ];
+        assert_eq!(session_group(&hybrid), Some(0x11ec));
+        assert_eq!(group_name(0x11ec), "X25519MLKEM768");
+        let classic = [0x30, 0x08, 0x02, 0x01, 0x01, 0xb3, 0x03, 0x02, 0x01, 0x1d];
+        assert_eq!(
+            session_group(&classic).map(group_name).as_deref(),
+            Some("x25519")
+        );
+        assert_eq!(group_name(0x11ee), "0x11ee");
+        // Without the field, with a group of 0 (none), cut short, or not a
+        // SEQUENCE: no group.
+        assert_eq!(session_group(&[0x30, 0x03, 0x02, 0x01, 0x01]), None);
+        assert_eq!(
+            session_group(&[0x30, 0x05, 0xb3, 0x03, 0x02, 0x01, 0x00]),
+            None
+        );
+        assert_eq!(session_group(&classic[..9]), None);
+        assert_eq!(session_group(&[0x31, 0x00]), None);
+        // A length in the long form.
+        let long = [0x30, 0x81, 0x05, 0xb3, 0x03, 0x02, 0x01, 0x17];
+        assert_eq!(
+            session_group(&long).map(group_name).as_deref(),
+            Some("secp256r1")
+        );
+    }
 
     #[test]
     fn the_zone_of_an_ipv6_host_is_not_the_name_of_the_server() {

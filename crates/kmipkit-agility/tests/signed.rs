@@ -1,0 +1,531 @@
+//! Signed policies: what a signing key signs, what a trusted key accepts,
+//! and a store that asks for signatures.
+
+mod common;
+
+use std::path::Path;
+
+use common::{folder, write};
+use kmipkit::Version;
+use kmipkit::client::Verdict;
+use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
+use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ObjectType, Operation, Tag};
+use kmipkit::ttlv::{Ttlv, Value};
+use kmipkit_agility::{
+    ChangeKind, Guard, Mode, Policy, PolicyError, SIGNATURE_PREFIX, SigningKey, Source, Store,
+    StoreError, TrustedKey,
+};
+use openssl::pkey::PKey;
+
+const POLICY: &str = "format: 1
+name: payments
+rules:
+  - rule: no-des
+    field: Cryptographic Algorithm
+    deny: [DES]
+";
+
+/// A new Ed25519 key pair: the signing key and its public key.
+fn keys() -> (SigningKey, TrustedKey) {
+    let key = PKey::generate_ed25519().unwrap();
+    let signing = SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+    let trusted = TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
+    (signing, trusted)
+}
+
+fn invalid(result: Result<Policy, PolicyError>) -> String {
+    match result {
+        Err(PolicyError::Invalid(problem)) => problem.message,
+        other => panic!("not refused as invalid: {other:?}"),
+    }
+}
+
+#[test]
+fn a_signed_policy_is_the_text_and_a_last_line() {
+    let (signing, trusted) = keys();
+    let signed = signing.sign(POLICY).unwrap();
+    assert!(signed.starts_with(POLICY));
+    let last = signed.lines().last().unwrap();
+    assert!(last.starts_with(SIGNATURE_PREFIX), "{last}");
+    assert!(signed.ends_with('\n'));
+    // It is still a policy: the line is a comment.
+    Policy::from_yaml(&signed).unwrap();
+    let policy = Policy::from_signed_yaml(&signed, std::slice::from_ref(&trusted)).unwrap();
+    assert_eq!(policy.name(), "payments");
+
+    // Signing again replaces the signature; a text without a final newline
+    // gets one.
+    assert_eq!(signing.sign(&signed).unwrap(), signed);
+    let bare = POLICY.trim_end();
+    assert_eq!(signing.sign(bare).unwrap(), signed);
+}
+
+#[test]
+fn a_policy_changed_unsigned_or_signed_by_another_key_is_invalid() {
+    let (signing, trusted) = keys();
+    let (other, other_trusted) = keys();
+    let signed = signing.sign(POLICY).unwrap();
+
+    let changed = signed.replace("[DES]", "[RC4]");
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            &changed,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("changed after it was signed")
+    );
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            POLICY,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("is not signed")
+    );
+    let by_other = other.sign(POLICY).unwrap();
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            &by_other,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("not one of a trusted key")
+    );
+    let garbled = format!("{POLICY}{SIGNATURE_PREFIX}not base64!\n");
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            &garbled,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("is not signed")
+    );
+
+    // Two trusted keys: either signs, as while the signing key is changed.
+    let both = [trusted, other_trusted];
+    Policy::from_signed_yaml(&signed, &both).unwrap();
+    Policy::from_signed_yaml(&by_other, &both).unwrap();
+}
+
+#[test]
+fn any_key_openssl_verifies_with_is_taken() {
+    let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+    let p256 = openssl::ec::EcKey::generate(
+        &openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1).unwrap(),
+    )
+    .unwrap();
+    let p256 = PKey::from_ec_key(p256).unwrap();
+    let ed448 = PKey::generate_ed448().unwrap();
+    for (key, digest, line) in [
+        (&rsa, None, "# kmipkit-signature: sha256:"),
+        (&rsa, Some("sha384"), "# kmipkit-signature: sha384:"),
+        (&p256, None, "# kmipkit-signature: sha256:"),
+        (&p256, Some("sha3-256"), "# kmipkit-signature: sha3-256:"),
+        (&ed448, None, "# kmipkit-signature: "),
+    ] {
+        let signing = SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+        let trusted = TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
+        let signed = match digest {
+            None => signing.sign(POLICY).unwrap(),
+            Some(digest) => signing.sign_with(POLICY, Some(digest)).unwrap(),
+        };
+        let last = signed.lines().last().unwrap();
+        assert!(last.starts_with(line), "{last}");
+        Policy::from_signed_yaml(&signed, &[trusted]).unwrap();
+    }
+    let error = TrustedKey::from_pem(b"not a key").unwrap_err();
+    assert!(error.to_string().contains("not a public key"), "{error}");
+}
+
+#[test]
+fn a_digest_is_named_by_its_openssl_name_only() {
+    let (signing, trusted) = keys();
+    let error = signing.sign_with(POLICY, Some("sha 256")).unwrap_err();
+    assert!(
+        error.to_string().contains("not the name of a digest"),
+        "{error}"
+    );
+    let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+    let error = SigningKey::from_pem(&rsa.private_key_to_pem_pkcs8().unwrap())
+        .unwrap()
+        .sign_with(POLICY, Some("no-such-digest"))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("not a digest this OpenSSL knows"),
+        "{error}"
+    );
+    // A line that names an unknown digest, or a digest for a key that
+    // signs the text itself, is refused.
+    let signed = signing.sign(POLICY).unwrap();
+    let renamed = signed.replace("# kmipkit-signature: ", "# kmipkit-signature: whirl-9:");
+    assert!(
+        invalid(Policy::from_signed_yaml(
+            &renamed,
+            std::slice::from_ref(&trusted)
+        ))
+        .contains("does not know")
+    );
+    let renamed = signed.replace("# kmipkit-signature: ", "# kmipkit-signature: sha256:");
+    assert!(
+        invalid(Policy::from_signed_yaml(&renamed, &[trusted]))
+            .contains("not one of a trusted key")
+    );
+}
+
+#[test]
+fn a_store_that_asks_for_signatures_takes_only_signed_versions() {
+    let (signing, trusted) = keys();
+    let folder = folder("store");
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+
+    write(&folder, "payments", POLICY);
+    let error = store.guard(Mode::Enforce).unwrap_err();
+    assert!(matches!(error, StoreError::Invalid(_)), "{error}");
+    assert!(error.to_string().contains("is not signed"), "{error}");
+
+    write(&folder, "payments", &signing.sign(POLICY).unwrap());
+    let guard = store.guard(Mode::Enforce).unwrap();
+
+    // Someone changes the file without the key: refused, the signed
+    // version stays.
+    let tampered = signing.sign(POLICY).unwrap().replace("[DES]", "[RC4]");
+    write(&folder, "payments", &tampered);
+    let changes = store.refresh();
+    assert_eq!(changes[0].kind, ChangeKind::Invalid);
+    assert!(
+        changes[0].message.contains("changed after it was signed"),
+        "{}",
+        changes[0].message
+    );
+    assert!(refused(&guard, CryptographicAlgorithm::Des));
+    assert!(!refused(&guard, CryptographicAlgorithm::Rc4));
+
+    write(
+        &folder,
+        "payments",
+        &signing
+            .sign(
+                &POLICY
+                    .replace("[DES]", "[DES, RC4]")
+                    .replace("name: payments\n", "name: payments\nserial: 2\n"),
+            )
+            .unwrap(),
+    );
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+    assert!(refused(&guard, CryptographicAlgorithm::Rc4));
+}
+
+fn refused(guard: &Guard, algorithm: CryptographicAlgorithm) -> bool {
+    let message = RequestMessage::new(
+        Version::V2_1,
+        vec![RequestBatchItem::new(
+            Operation::Create,
+            vec![
+                Ttlv::new(
+                    Tag::ObjectType,
+                    Value::Enumeration(ObjectType::SymmetricKey.value()),
+                ),
+                Ttlv::structure(
+                    Tag::Attributes,
+                    vec![Ttlv::new(
+                        Tag::CryptographicAlgorithm,
+                        Value::Enumeration(algorithm.value()),
+                    )],
+                ),
+            ],
+        )],
+    );
+    matches!(guard.decide(&message), Verdict::Refuse(_))
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// A key OpenSSL may not know (ML-DSA, ML-KEM need 3.5): `None` then, and
+/// the test says it was skipped.
+fn newer_key(name: &str) -> Option<Result<TrustedKey, String>> {
+    let pem = fixture(name);
+    if PKey::public_key_from_pem(&pem).is_err() {
+        eprintln!("skipped: this OpenSSL cannot read {name}");
+        return None;
+    }
+    Some(TrustedKey::from_pem(&pem).map_err(|error| error.to_string()))
+}
+
+#[test]
+fn signatures_made_by_the_openssl_command_line_are_accepted() {
+    let text = String::from_utf8(fixture("signed-by-openssl-ed.yaml")).unwrap();
+    let trusted = TrustedKey::from_pem(&fixture("ed25519.pub")).unwrap();
+    let policy = Policy::from_signed_yaml(&text, &[trusted]).unwrap();
+    assert_eq!(policy.serial(), 1);
+
+    if let Some(trusted) = newer_key("ml-dsa-65.pub") {
+        let text = String::from_utf8(fixture("signed-by-openssl-mldsa.yaml")).unwrap();
+        Policy::from_signed_yaml(&text, &[trusted.unwrap()]).unwrap();
+    }
+}
+
+#[test]
+fn signatures_with_a_digest_made_by_the_openssl_command_line_are_accepted() {
+    for (signed, key) in [
+        ("signed-by-openssl-rsa-pss.yaml", "rsa-pss.pub"),
+        ("signed-by-openssl-ecdsa.yaml", "ecdsa-p384.pub"),
+    ] {
+        let text = String::from_utf8(fixture(signed)).unwrap();
+        let trusted = TrustedKey::from_pem(&fixture(key)).unwrap();
+        Policy::from_signed_yaml(&text, &[trusted]).unwrap();
+    }
+    // SM2 is taken as a key; its signatures name their digest (sm3:).
+    TrustedKey::from_pem(&fixture("sm2.pub")).unwrap();
+}
+
+#[test]
+fn keys_that_do_not_verify_are_refused_when_given() {
+    if let Some(result) = newer_key("ml-kem-768.pub") {
+        let error = result.unwrap_err();
+        assert!(error.contains("does not verify signatures"), "{error}");
+    }
+    let x25519 = PKey::generate_x25519().unwrap();
+    let error = TrustedKey::from_pem(&x25519.public_key_to_pem().unwrap()).unwrap_err();
+    assert!(
+        error.to_string().contains("does not verify signatures"),
+        "{error}"
+    );
+}
+
+#[test]
+fn signing_keeps_crlf_and_drops_blank_lines_and_an_old_signature() {
+    let (signing, trusted) = keys();
+    let crlf = POLICY.replace('\n', "\r\n");
+    let signed = signing.sign(&crlf).unwrap();
+    assert!(
+        !signed.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+    assert!(signed.ends_with("\r\n"));
+    Policy::from_signed_yaml(&signed, std::slice::from_ref(&trusted)).unwrap();
+    assert_eq!(signing.sign(&signed).unwrap(), signed);
+
+    let with_blank = format!("{}\n\n", signing.sign(POLICY).unwrap());
+    let again = signing.sign(&with_blank).unwrap();
+    assert_eq!(again.matches(SIGNATURE_PREFIX).count(), 1);
+    assert_eq!(again, signing.sign(POLICY).unwrap());
+
+    // Anything but base64 after the prefix is not a signature line.
+    let spaced = signing.sign(POLICY).unwrap().replace('\n', " \n");
+    let message = invalid(Policy::from_signed_yaml(
+        &spaced,
+        std::slice::from_ref(&trusted),
+    ));
+    assert!(message.contains("is not signed"), "{message}");
+}
+
+/// The policy as version `serial`, denying `deny`, signed.
+fn version(signing: &SigningKey, serial: u64, deny: &str) -> String {
+    let text = POLICY.replace("[DES]", deny).replace(
+        "name: payments\n",
+        &format!("name: payments\nserial: {serial}\n"),
+    );
+    signing.sign(&text).unwrap()
+}
+
+#[test]
+fn an_older_signed_version_cannot_come_back() {
+    let (signing, trusted) = keys();
+    let folder = folder("rollback");
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    write(&folder, "payments", &version(&signing, 2, "[DES, RC4]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+
+    // Version 1, signed then, comes back: refused, version 2 stays.
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
+    let changes = store.refresh();
+    assert_eq!(changes[0].kind, ChangeKind::Invalid);
+    assert!(
+        changes[0].message.contains("serial 1 is not above 2"),
+        "{}",
+        changes[0].message
+    );
+    assert!(refused(&guard, CryptographicAlgorithm::Rc4));
+    // Another text under the same serial is refused too.
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Invalid);
+    write(&folder, "payments", &version(&signing, 3, "[DES]"));
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+    assert!(!refused(&guard, CryptographicAlgorithm::Rc4));
+}
+
+#[test]
+fn the_same_policy_signed_again_is_not_a_new_version() {
+    let (signing, trusted) = keys();
+    let (other, other_trusted) = keys();
+    let folder = folder("resigned");
+    write(&folder, "payments", &signing.sign(POLICY).unwrap());
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .signed_by(other_trusted)
+        .build();
+    let _guard = store.guard(Mode::Enforce).unwrap();
+    // The same text signed by the other key: another file, the same policy.
+    write(&folder, "payments", &other.sign(POLICY).unwrap());
+    assert!(store.refresh().is_empty());
+}
+
+#[test]
+fn a_tampered_signed_policy_is_not_read_the_first_time_either() {
+    let (signing, trusted) = keys();
+    let folder = folder("first-tampered");
+    write(
+        &folder,
+        "payments",
+        &signing.sign(POLICY).unwrap().replace("[DES]", "[RC4]"),
+    );
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let error = store.guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error.to_string().contains("changed after it was signed"),
+        "{error}"
+    );
+}
+
+#[test]
+fn remembered_serials_keep_an_older_version_out_after_a_restart() {
+    let (signing, trusted) = keys();
+    let folder = folder("serials");
+    let serials = folder.join("serials").join("kmipkit-serials.json");
+    std::fs::create_dir_all(serials.parent().unwrap()).unwrap();
+    let store = |trusted: &TrustedKey| {
+        Store::builder(Source::folder(&folder))
+            .signed_by(trusted.clone())
+            .remember_serials(&serials)
+            .build()
+    };
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
+    store(&trusted).guard(Mode::Enforce).unwrap();
+    let kept = std::fs::read_to_string(&serials).unwrap();
+    assert!(kept.contains("\"payments\""), "{kept}");
+    assert!(kept.contains("\"serial\": 2"), "{kept}");
+
+    // The program starts again, and finds an older version signed then.
+    write(&folder, "payments", &version(&signing, 1, "[DES]"));
+    let error = store(&trusted).guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("older than the version with serial 2"),
+        "{error}"
+    );
+    // Another version with the same serial is refused too.
+    write(&folder, "payments", &version(&signing, 2, "[DES, RC4]"));
+    store(&trusted).guard(Mode::Enforce).unwrap_err();
+    // The version it had, or a later one, is taken.
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
+    store(&trusted).guard(Mode::Enforce).unwrap();
+    write(&folder, "payments", &version(&signing, 3, "[DES]"));
+    let running = store(&trusted);
+    running.guard(Mode::Enforce).unwrap();
+    assert!(
+        std::fs::read_to_string(&serials)
+            .unwrap()
+            .contains("\"serial\": 3")
+    );
+
+    // A file of serials that cannot be read stops the first guard.
+    std::fs::write(&serials, "not json").unwrap();
+    let error = store(&trusted).guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error.to_string().contains("not a file of serials"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_same_text_with_its_signature_taken_away_or_forged_is_invalid() {
+    let (signing, trusted) = keys();
+    let folder = folder("stripped");
+    let signed = signing.sign(POLICY).unwrap();
+    write(&folder, "payments", &signed);
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    let _guard = store.guard(Mode::Enforce).unwrap();
+    let (body, _) = signed.rsplit_once(SIGNATURE_PREFIX).unwrap();
+    for tampered in [body.to_string(), format!("{body}{SIGNATURE_PREFIX}AAAA\n")] {
+        write(&folder, "payments", &tampered);
+        let changes = store.refresh();
+        assert_eq!(changes[0].kind, ChangeKind::Invalid, "{tampered}");
+    }
+    // The fingerprint in force is still the signed file's.
+    write(&folder, "payments", &signed);
+    assert!(store.refresh().is_empty());
+}
+
+#[test]
+fn a_remembered_policy_gone_at_a_restart_is_unavailable_unless_deprecated() {
+    let (signing, trusted) = keys();
+    let folder = folder("serials-gone");
+    let serials = folder.join("serials").join("kmipkit-serials.json");
+    std::fs::create_dir_all(serials.parent().unwrap()).unwrap();
+    let store = || {
+        Store::builder(Source::folder(&folder))
+            .signed_by(trusted.clone())
+            .remember_serials(&serials)
+            .build()
+    };
+    let other = signing
+        .sign(&common::policy("other", "RC4", "AES"))
+        .unwrap();
+    write(&folder, "other", &other);
+    write(&folder, "payments", &version(&signing, 2, "[DES]"));
+    store().guard(Mode::Enforce).unwrap();
+
+    // Gone while the program was stopped: not silently dropped.
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    let error = store().guard(Mode::Enforce).unwrap_err();
+    assert!(
+        matches!(&error, StoreError::Unavailable(why) if why.contains("not given: payments")),
+        "{error}"
+    );
+
+    // A signed deprecation, taken, lets it go.
+    let deprecated = signing
+        .sign(&POLICY.replace(
+            "name: payments\n",
+            "name: payments\nserial: 3\ndeprecated: true\n",
+        ))
+        .unwrap();
+    write(&folder, "payments", &deprecated);
+    store().guard(Mode::Enforce).unwrap();
+    std::fs::remove_file(folder.join("payments.yaml")).unwrap();
+    store().guard(Mode::Enforce).unwrap();
+}
+
+#[test]
+fn an_rsa_pss_key_bound_to_another_digest_is_taken() {
+    // Made by `openssl genpkey -algorithm RSA-PSS -pkeyopt
+    // rsa_pss_keygen_md:sha384 -pkeyopt rsa_pss_keygen_mgf1_md:sha384`.
+    TrustedKey::from_pem(&fixture("rsa-pss-sha384.pub")).unwrap();
+}
+
+#[test]
+fn an_encrypted_signing_key_is_refused_without_asking_for_its_password() {
+    let key = PKey::generate_ed25519().unwrap();
+    let pem = key
+        .private_key_to_pem_pkcs8_passphrase(openssl::symm::Cipher::aes_256_cbc(), b"secret")
+        .unwrap();
+    let error = SigningKey::from_pem(&pem).unwrap_err();
+    assert!(error.to_string().contains("encrypted"), "{error}");
+}

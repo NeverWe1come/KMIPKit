@@ -117,7 +117,8 @@ const kmip_retry* Arena::retry(const std::optional<RetryPolicy>& r) {
     return c;
 }
 
-kmip_options Arena::build_options(const ClientOptions& opts, const TraceCallback& trace) {
+kmip_options Arena::build_options(
+    const ClientOptions& opts, const TraceCallback& trace, const RequestHook& hook) {
     kmip_options c = {};
     c.size = sizeof(c);
     if (!opts.host.empty()) {
@@ -137,6 +138,7 @@ kmip_options Arena::build_options(const ClientOptions& opts, const TraceCallback
     c.insecure_skip_verification = opts.insecure_skip_verification;
     c.cipher_list = optional_text(opts.cipher_list);
     c.cipher_suites = optional_text(opts.cipher_suites);
+    c.groups = optional_text(opts.groups);
     if (opts.minimum_tls_version) {
         c.minimum_tls_version = static_cast<std::uint32_t>(*opts.minimum_tls_version);
     }
@@ -179,6 +181,10 @@ kmip_options Arena::build_options(const ClientOptions& opts, const TraceCallback
     if (trace) {
         c.trace = &trace_trampoline;
         c.trace_user = const_cast<TraceCallback*>(&trace);
+    }
+    if (hook) {
+        c.request_hook = &request_hook_trampoline;
+        c.request_hook_user = const_cast<RequestHook*>(&hook);
     }
     c.profile_product = optional_text(opts.profile_product);
     c.profile_version = optional_text(opts.profile_version);
@@ -232,6 +238,7 @@ kmip_listener_options Arena::build_listener_options(const ListenerOptions& opts)
     c.https_path = optional_text(opts.https_path);
     c.timeout_ms = timeout(opts.timeout, "timeout");
     c.accept_timeout_ms = timeout(opts.accept_timeout, "accept_timeout");
+    c.handshake_timeout_ms = timeout(opts.handshake_timeout, "handshake_timeout");
     c.max_message_size = opts.max_message_size;
     c.max_depth = opts.max_depth;
     if (opts.naming.has_value()) {

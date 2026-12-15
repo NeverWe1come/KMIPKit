@@ -39,7 +39,7 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 | Language | It needs | Install | Guide |
 |---|---|---|---|
 | Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
-| C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
+| C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
 | C++ | A C++20 compiler, CMake 3.20+ | `kmipkit-cpp` (`find_package(kmipkit-cpp)` / `pkg-config`), and the C library | [docs/cpp.md](docs/cpp.md) |
 | Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
@@ -104,7 +104,7 @@ enough for a first request, not a server to keep keys in. You need Rust and Open
 Ubuntu, the packages `libssl-dev` and `pkg-config`).
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
 ```
@@ -165,7 +165,7 @@ From there:
 
 Everything else is in the index, [docs/README.md](docs/README.md). The
 whole documentation, with a sidebar and search, is also a website:
-<https://neverwe1come.github.io/KMIPKit/>.
+<https://garaguv.github.io/KMIPKit/>.
 
 ## What is in the repository
 
@@ -183,7 +183,7 @@ whole documentation, with a sidebar and search, is also a website:
 | `tests/vectors/oasis/` | The 609 test cases OASIS publishes with KMIP, unchanged. |
 | `crates/xtask`, `crates/kmipkit-test-server` | The repository's tooling (code generation, checks) and the server of the tests. |
 | `crates/kmipkit-bench` | How fast the library is: the program behind [docs/performance.md](docs/performance.md). |
-| `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records; `docs/website/`, how they become [the website](https://neverwe1come.github.io/KMIPKit/). |
+| `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records; `docs/website/`, how they become [the website](https://garaguv.github.io/KMIPKit/). |
 
 To build and test everything Rust in it (Rust 1.94 or later, OpenSSL):
 

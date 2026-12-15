@@ -8,6 +8,11 @@ supports. The program says what to do with *Put* and *Notify* in a
 requests arrive over a connection the server opens to a `Listener` of the
 program, or over the client's own connection after the two exchange roles.
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the
+whole message is refused with *Unknown Message Extension*, as KMIP asks,
+and nothing of it is performed.
+
 | To | Read |
 |---|---|
 | Accept the connections a server opens | [Running a listener](#running-a-listener) |
@@ -218,6 +223,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
 | `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: forever. |
 | `accept_timeout_ms` | `0`: 5 minutes | How long `accept` waits for a server to connect before it raises `TimeoutFailure` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.close()` interrupts the wait either way. |
+| `handshake_timeout_ms` | `0`: `timeout_ms` | How long the whole TLS handshake with a server that connected may take, however its reads and writes are spread: past it, the handshake fails and the connection is closed, so that whoever sends a byte now and then cannot hold it. Negative: no bound beyond `timeout_ms` for each read and write. |
 | `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. The depth is at most 128. |
 | `naming` | `None`: the standard's forms, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a [`Naming`](settings.md#naming) ([below](#how-the-answers-are-written)). |
 
@@ -317,7 +323,7 @@ def stop(listener: Listener, accepting: list[threading.Thread]) -> None:
 ```
 
 A handshake under way when the listener is closed is finished first; it has
-`timeout_ms`. `Connection.close()` waits for a `serve` in progress, which
+`timeout_ms` for the whole handshake. `Connection.close()` waits for a `serve` in progress, which
 ends when the server closes the connection or `timeout_ms` passes without a
 request.
 

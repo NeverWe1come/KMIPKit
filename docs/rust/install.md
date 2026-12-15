@@ -67,7 +67,7 @@ from the repository on GitHub:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
+kmipkit = { git = "https://github.com/garaguv/KMIPKit" }
 ```
 
 Cargo finds the crate `kmipkit` inside the repository by its name, fetches
@@ -86,7 +86,7 @@ Clone the repository next to your project and depend on the clone by
 path, which is what to do to work on the crate itself:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+git clone https://github.com/garaguv/KMIPKit
 ```
 
 ```toml

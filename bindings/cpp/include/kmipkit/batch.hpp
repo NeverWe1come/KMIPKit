@@ -121,6 +121,20 @@ public:
 
 #include "kmipkit/generated/batch_ops.inc"
 
+    /// Asks the server not to return the *Data* output of the request `receipt` was given for
+    /// (*Ephemeral*): what it makes stays on the server, for a later request of the batch to name
+    /// (`OperationData::output_of`). So a key can be changed under encrypted data without the
+    /// plaintext reaching the program: *Decrypt* with the old key, ephemeral, then *Encrypt* with
+    /// the new one of the output of that *Decrypt*. The response of that request then has no
+    /// data.
+    ///
+    /// Throws `InvalidArgumentError` if `receipt` is beyond the requests of this batch; a receipt
+    /// of another batch is not detected.
+    template <typename Response>
+    Batch& ephemeral(Receipt<Response> receipt) {
+        return set_ephemeral(receipt.index());
+    }
+
     /// Sends the batch synchronously (for batches created from `Client::batch()`).
     [[nodiscard]] BatchResults send();
 
@@ -142,6 +156,7 @@ private:
         std::shared_ptr<detail::ClientState> client,
         std::shared_ptr<detail::AsyncPoolState> pool) noexcept;
     void* require_handle() const;
+    Batch& set_ephemeral(std::size_t receipt);
     std::size_t add_c(std::uint32_t op, const void* c_request, Extractor extractor);
     static BatchResults materialize_c(
         const void* c_results, const std::vector<Extractor>& extractors);

@@ -68,9 +68,16 @@ int main() {
             KMIP_CHECK(!report.report_markdown.empty());
             KMIP_CHECK(!report.run_id.empty());
 
-            // A probe has no trace: the library says so, instead of nothing being called.
+            // A probe has no trace and no request hook: the library says so, instead of nothing being called.
             opts.connection.trace = [](const TraceEvent&) {};
             (void)error_of<Error>([&] { (void)Probe::run(opts); }, ErrorKind::InvalidArgument);
+            opts.connection.trace = {};
+            opts.connection.request_hook = [](const Item&) { return Verdict::send(); };
+            const auto refused =
+                error_of<Error>([&] { (void)Probe::run(opts); }, ErrorKind::InvalidArgument);
+            KMIP_CHECK(
+                refused.message().find("connection.request_hook is not for a probe") !=
+                std::string::npos);
         }},
     });
 }

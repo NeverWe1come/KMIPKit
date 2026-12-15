@@ -35,6 +35,8 @@ LocateResponse locate(
     std::optional<std::int32_t> offset_items = {});
 /// Re-key, with an Offset or without.
 std::string re_key(Session& s, const std::string& old, std::optional<std::uint32_t> offset = {});
+/// Set Constraints; nothing clears them.
+void set_constraints(Session& s, const std::string& step, const std::optional<Item>& constraints);
 /// Set Defaults; nothing returns the server to its own.
 void set_defaults(Session& s, const std::string& step, const std::optional<Item>& defaults);
 /// Defaults Information with a Cryptographic Length of 256 for symmetric keys.

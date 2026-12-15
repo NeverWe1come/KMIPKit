@@ -18,7 +18,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | Example | What it shows |
 |---|---|
 | [`quickstart.py`](quickstart.py) | The first request: connect, create a key, read it back, destroy it. One file that uses nothing of the others, to copy as the start of a project. |
-| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a new server.** |
+| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers; print the TLS version, cipher suite and key exchange group agreed on. **Run this first against a new server.** |
 | [`key_lifecycle.py`](key_lifecycle.py) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`encrypt.py`](encrypt.py) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.py`](sign.py) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -27,10 +27,12 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | [`pool.py`](pool.py) | Share a pool of connections between threads; retries. |
 | [`async_pool.py`](async_pool.py) | The asynchronous pool from `asyncio`: requests in flight without blocking the event loop. |
 | [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
+| [`reencrypt.py`](reencrypt.py) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. Runs until stopped (Ctrl+C): five minutes with no server is a `TimeoutFailure`, and it accepts again; in a program where another thread calls `listener.close()`, `ListenerClosed` ends the loop. |
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it, which the program only prints. |
 | [`probe.py`](probe.py) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/python/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_PYTHON` set for `kmipkit.enable_logging`). Written with the request form (`operations.CreateRequest`), the one example that is. |
+| [`request_hook.py`](request_hook.py) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`Options.request_hook`, [the guide](../../../docs/python/request-hook.md)). |
 
 ## Running them
 
@@ -80,8 +82,8 @@ No KMIP server at hand? The test server of the repository answers *Create*,
 *Decrypt* (a XOR with the key, not a cipher), *Discover Versions* and
 *Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)): enough for
-`quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`
-and `profiles.py` (its HTTPS port as the second server). The others need
+`quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`,
+`request_hook.py`, `reencrypt.py` and `profiles.py` (its HTTPS port as the second server). The others need
 what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
 wrapping, certificates). It makes its own certificates in the
 directory given, prints `ready <TLS port> <HTTPS port>`, and stops when its

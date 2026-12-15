@@ -793,6 +793,40 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ITEM_AT_MUT =
+        Library.function("kmip_item_at_mut", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The item at {@code index} of a structure the caller owns, to change it
+     * ({@code kmip_item_add}), or null. It belongs to the structure and is not
+     * freed. It lasts until the structure itself is next changed: adding to
+     * the structure may move its items, so ask for the item again after it.
+     */
+    static MemorySegment kmip_item_at_mut(MemorySegment item, long index) {
+        try {
+            return (MemorySegment) KMIP_ITEM_AT_MUT.invokeExact(item, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_FIND_MUT =
+        Library.function("kmip_item_find_mut", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+
+    /**
+     * What {@code kmip_item_find} finds, in an item the caller owns, to change it
+     * ({@code kmip_item_add}); null if there is none. It belongs to {@code item} and is
+     * not freed. It lasts until a structure that holds it is next changed:
+     * adding to one may move its items, so find it again after that.
+     */
+    static MemorySegment kmip_item_find_mut(MemorySegment item, int tag) {
+        try {
+            return (MemorySegment) KMIP_ITEM_FIND_MUT.invokeExact(item, tag);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ITEM_GET_INTEGER =
         Library.function("kmip_item_get_integer", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
 
@@ -962,7 +996,8 @@ final class Native {
 
     /**
      * Reads an item from one of the three encodings. {@code out} receives an item
-     * for the caller to free.
+     * for the caller to free. TTLV may have any size, and JSON and XML up to
+     * 16 MiB.
      */
     static int kmip_item_decode(int encodingNumber, MemorySegment data, long len, MemorySegment out, MemorySegment error) {
         try {
@@ -1750,6 +1785,42 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_VERDICT_REFUSE =
+        Library.function("kmip_verdict_refuse", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Refuses the request a request hook was asked about: the call fails with
+     * {@code KMIP_STATUS_REFUSED}, whose message carries {@code reason} (UTF-8, required),
+     * and nothing is sent. Only during the call of the hook.
+     */
+    static int kmip_verdict_refuse(MemorySegment verdict, MemorySegment reason, MemorySegment error) {
+        try {
+            return (int) KMIP_VERDICT_REFUSE.invokeExact(verdict, reason, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_VERDICT_FILL =
+        Library.function("kmip_verdict_fill", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Sends, in place of the request a request hook was asked about, the
+     * request message {@code message} (TTLV, {@code len} bytes, read before this returns):
+     * the same message with fields added. Only its batch items are taken, and
+     * they may only add to what the program wrote; anything else fails the
+     * call with {@code KMIP_STATUS_REFUSED}. A message that is not a KMIP request
+     * fails here with {@code KMIP_STATUS_INVALID_ARGUMENT}, and the request is then
+     * refused, not sent as it was. Only during the call of the hook.
+     */
+    static int kmip_verdict_fill(MemorySegment verdict, MemorySegment message, long len, MemorySegment error) {
+        try {
+            return (int) KMIP_VERDICT_FILL.invokeExact(verdict, message, len, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_PROFILE_CHECK =
         Library.function("kmip_profile_check", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -2100,6 +2171,26 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_CLIENT_COPY_TLS_DETAIL =
+        Library.function("kmip_client_copy_tls_detail", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+
+    /**
+     * What TLS agreed on for the connection the client has open, as text for
+     * the caller to free with {@code kmip_string_free}: {@code detail} is one of
+     * {@code KMIP_TLS_DETAIL_*}. Over HTTPS, that of the last connection opened.
+     * Null when no connection is open (after a failure, until the next request
+     * opens another), when the transport is not TLS, when the key exchange used
+     * no group (TLS 1.2 with RSA key transport or finite-field Diffie-Hellman),
+     * or when {@code detail} is not one of those.
+     */
+    static MemorySegment kmip_client_copy_tls_detail(MemorySegment client, int detail) {
+        try {
+            return (MemorySegment) KMIP_CLIENT_COPY_TLS_DETAIL.invokeExact(client, detail);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_CLIENT_ADD_CREDENTIAL =
         Library.function("kmip_client_add_credential", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -2216,6 +2307,22 @@ final class Native {
     static int kmip_client_set_trace(MemorySegment client, MemorySegment trace, MemorySegment user, MemorySegment error) {
         try {
             return (int) KMIP_CLIENT_SET_TRACE.invokeExact(client, trace, user, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CLIENT_SET_REQUEST_HOOK =
+        Library.function("kmip_client_set_request_hook", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Sets the function asked about every request message from now on
+     * ({@code kmip_options.request_hook}); null stops asking, and every request is
+     * sent as the program wrote it.
+     */
+    static int kmip_client_set_request_hook(MemorySegment client, MemorySegment hook, MemorySegment user, MemorySegment error) {
+        try {
+            return (int) KMIP_CLIENT_SET_REQUEST_HOOK.invokeExact(client, hook, user, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -2641,6 +2748,27 @@ final class Native {
     static int kmip_batch_add(MemorySegment batchPointer, int operation, MemorySegment request, MemorySegment receipt, MemorySegment error) {
         try {
             return (int) KMIP_BATCH_ADD.invokeExact(batchPointer, operation, request, receipt, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_BATCH_SET_EPHEMERAL =
+        Library.function("kmip_batch_set_ephemeral", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Asks the server not to return the <em>Data</em> output of the request with
+     * receipt {@code receipt} (<em>Ephemeral</em>): what it makes stays on the server, for a
+     * later request of the batch to name ({@code KMIP_DATA_OUTPUT_OF}). So a key can
+     * be changed under encrypted data without the plaintext reaching the
+     * program: <em>Decrypt</em> with the old key, ephemeral, then <em>Encrypt</em> with the
+     * new one of the output of that <em>Decrypt</em>. Its response then has no data.
+     * Fails if {@code receipt} is beyond the requests of this batch; a receipt of
+     * another batch is not detected.
+     */
+    static int kmip_batch_set_ephemeral(MemorySegment batchPointer, long receipt, MemorySegment error) {
+        try {
+            return (int) KMIP_BATCH_SET_EPHEMERAL.invokeExact(batchPointer, receipt, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -4105,6 +4233,21 @@ final class Native {
         FunctionDescriptor.ofVoid(ADDRESS, ADDRESS);
 
     /**
+     * A request hook: asked about every request message before it leaves,
+     * with the {@code request_hook_user} given with it, the message in TTLV
+     * (without the credentials of its header; the bytes live only during the
+     * call), and the verdict to fill. It is not asked about the messages that
+     * agree on the KMIP version. It is called by the thread that makes the
+     * call; the clients of a pool each call it, perhaps at the same time, and
+     * those of an asynchronous client or pool call it on the thread of the
+     * pool. So it must be quick and must not block. The function and its
+     * {@code user} must stay valid as long as the client or the pool they were
+     * given to. {@code kmipkit-agility} gives one; a program can write its own.
+     */
+    static final FunctionDescriptor KMIP_REQUEST_HOOK =
+        FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS);
+
+    /**
      * Called when a request is answered, on the thread of the pool, with the
      * {@code user} given with the request: {@code status} says how it went; if it went
      * well {@code response} points to the response structure of the operation (a
@@ -4241,6 +4384,8 @@ final class Native {
         "kmip_item_at",
         "kmip_item_child",
         "kmip_item_find",
+        "kmip_item_at_mut",
+        "kmip_item_find_mut",
         "kmip_item_get_integer",
         "kmip_item_get_long_integer",
         "kmip_item_get_enumeration",
@@ -4300,6 +4445,8 @@ final class Native {
         "kmip_attributes_at",
         "kmip_attributes_get",
         "kmip_attributes_copy_name",
+        "kmip_verdict_refuse",
+        "kmip_verdict_fill",
         "kmip_profile_check",
         "kmip_profile_count",
         "kmip_profile_at",
@@ -4321,6 +4468,7 @@ final class Native {
         "kmip_connect",
         "kmip_client_free",
         "kmip_client_version",
+        "kmip_client_copy_tls_detail",
         "kmip_client_add_credential",
         "kmip_client_remove_credential",
         "kmip_client_add_vendor",
@@ -4328,6 +4476,7 @@ final class Native {
         "kmip_client_set_settings",
         "kmip_client_settings",
         "kmip_client_set_trace",
+        "kmip_client_set_request_hook",
         "kmip_pool_new",
         "kmip_pool_get",
         "kmip_pool_try_get",
@@ -4354,6 +4503,7 @@ final class Native {
         "kmip_batch_set_asynchronous",
         "kmip_batch_set_call",
         "kmip_batch_add",
+        "kmip_batch_set_ephemeral",
         "kmip_batch_send",
         "kmip_batch_get",
         "kmip_batch_results_count",

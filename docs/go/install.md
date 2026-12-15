@@ -35,7 +35,7 @@ source.
 
 Each release of the C library, `c-vX.Y.Z` (the latest is `c-v0.4.0`), has
 an archive per platform on its
-[GitHub release](https://github.com/NeverWe1come/KMIPKit/releases):
+[GitHub release](https://github.com/garaguv/KMIPKit/releases):
 `kmipkit_c-0.4.0-<platform>.tar.gz` for `linux-x86_64`, `linux-aarch64`,
 `macos-arm64` and `macos-x86_64`, and `kmipkit_c-0.4.0-windows-x86_64.zip`
 ([what it holds](../releases.md#what-a-release-contains),
@@ -46,7 +46,7 @@ so it needs the library 0.4.0 or newer.
 No Rust, cargo or clone is needed:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
 tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz      # the directory kmipkit_c-0.4.0-linux-x86_64
 ```
 
@@ -89,7 +89,7 @@ change not released yet: build it from a clone, at the tag of a release
 its headers ([platforms.md](../platforms.md#what-every-language-needs)).
 
 ```bash
-git clone --branch c-v0.4.0 https://github.com/NeverWe1come/KMIPKit
+git clone --branch c-v0.4.0 https://github.com/garaguv/KMIPKit
 make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 
@@ -111,6 +111,12 @@ export LD_LIBRARY_PATH=$HOME/.local/lib              # for running, on Linux
 ```bash
 go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0
 ```
+
+The path `github.com/NeverWe1come/KMIPKit/bindings/go` is that of the
+versions up to 0.4.0: the GitHub account was renamed after them. From the
+next release on it is `github.com/garaguv/KMIPKit/bindings/go`, the path the
+code in this repository has, and a program that moves to it changes its
+imports.
 
 `@v0.4.0` is the tag `bindings/go/v0.4.0`, published with 0.4.0. When it
 made the tag, the release workflow asked proxy.golang.org for the version,
@@ -137,7 +143,7 @@ tag, so `go get` resolved a pseudo-version of the default branch):
 | 1.27.5 | the default proxy | Works. |
 | 1.24.13 | from Git itself (`GOPROXY=direct`) | Works. |
 | 1.27.5 | from Git itself (`GOPROXY=direct`) | Works. |
-| 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
+| 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/garaguv` | Works. |
 
 So `go get` works through the public proxy and where Go fetches from Git
 itself ([what was tried](../decisions/0025-publishing-to-registries.md#record-before-the-first-release));
@@ -157,9 +163,9 @@ module example.com/app
 
 go 1.24
 
-require github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0
+require github.com/garaguv/KMIPKit/bindings/go v0.0.0
 
-replace github.com/NeverWe1come/KMIPKit/bindings/go => ../KMIPKit/bindings/go
+replace github.com/garaguv/KMIPKit/bindings/go => ../KMIPKit/bindings/go
 ```
 
 or, to keep `go.mod` free of a local path, a workspace (`go work init .`,

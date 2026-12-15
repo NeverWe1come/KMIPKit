@@ -89,7 +89,7 @@ newer) and Windows x86-64. [releases.md](releases.md#what-a-release-contains)
 has the table and which OpenSSL each uses. Every release publishes them
 (the latest, 0.4.0): the archives `kmipkit_c-0.4.0-<platform>.tar.gz`
 (`.zip` on Windows) on the GitHub release
-[`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0),
+[`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 and the wheels on [PyPI](https://pypi.org/project/kmipkit/). The program
 [`kmipkit-probe`](probe.md) will have archives for the same five platforms
 from its first release on.

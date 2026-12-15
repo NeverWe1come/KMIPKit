@@ -46,6 +46,11 @@ handler.on_message = [](kmipkit::Version version) {
 };
 ```
 
+A server may put a *Message Extension*, what a vendor adds to KMIP, in a
+request. The library ignores them, unless one is marked critical: then the whole
+message is refused with *Unknown Message Extension*, as KMIP asks, and nothing
+of it is performed.
+
 A program that carries the messages on its own calls
 `kmipkit::respond(handler, request)`: it returns the `response` and the `role`
 this side has after it (`Client` once the server gives the roles back).
@@ -68,6 +73,13 @@ std::cout << "Listening on port " << listener.port() << '\n';
 auto conn = listener.accept();
 auto end = conn.serve(handler);
 ```
+
+`accept()` makes the TLS handshake too, so a server that connects holds it.
+`lopts.handshake_timeout` is how long the whole handshake may take, however its
+reads and writes are spread: past it, the handshake fails and the connection is
+closed, so that whoever sends a byte now and then cannot hold it. Unset, it is
+`lopts.timeout`; negative, there is no bound beyond `timeout` for each read and
+write; zero is refused.
 
 ## Answering on the client's connection
 

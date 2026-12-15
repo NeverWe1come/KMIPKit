@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -367,6 +368,17 @@ static bool resolve_ipv6(const char *host, char *buffer, size_t size)
     return ok;
 }
 
+/* Says once why a row has no check, if --only does not leave it out. */
+static void not_tried(bool *said, const char *row, const char *why)
+{
+    const char *only = option("only");
+    if ((only == NULL || strstr(row, only) != NULL) && !*said) {
+        *said = true;
+        printf("%s: not tried: %s\n", row, why);
+        fflush(stdout);
+    }
+}
+
 const char *ipv6_address(void)
 {
     const char *given = option("ipv6-host");
@@ -385,11 +397,16 @@ const char *ipv6_address(void)
         return address;
     }
     static bool said = false;
-    const char *only = option("only");
-    if ((only == NULL || strstr("IPv6", only) != NULL) && !said) {
-        said = true;
-        printf("IPv6: not tried: --host has no IPv6 address, and --ipv6-host gives none\n");
-        fflush(stdout);
-    }
+    not_tried(&said, "IPv6", "--host has no IPv6 address, and --ipv6-host gives none");
     return NULL;
+}
+
+bool hybrid_group_available(void)
+{
+    if (OpenSSL_version_num() >= 0x30500000UL) {
+        return true;
+    }
+    static bool said = false;
+    not_tried(&said, "TLS 1.3 with X25519MLKEM768", "this OpenSSL is older than 3.5");
+    return false;
 }

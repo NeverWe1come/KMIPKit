@@ -21,6 +21,9 @@ client.validate_request(req);
 std::cout << client.preview_request(req) << '\n';
 ```
 
+Both show what the [request hook](request-hook.md) makes of the request, if the
+client has one; a refusal throws `RefusedError`.
+
 ## The library's logs
 
 Install a structured log sink process-wide via `kmipkit::set_logger` or the

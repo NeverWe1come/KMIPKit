@@ -115,7 +115,8 @@ kmip_probe_options build_probe_options(
     detail::Arena& arena,
     kmip_options& conn_storage,
     const std::function<void(std::uint64_t, std::string_view)>* progress_cb) {
-    conn_storage = arena.build_options(opts.connection, opts.connection.trace);
+    conn_storage = arena.build_options(
+        opts.connection, opts.connection.trace, opts.connection.request_hook);
     kmip_probe_options c = {};
     c.size = sizeof(c);
     c.connection = &conn_storage;

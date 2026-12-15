@@ -176,6 +176,9 @@ public enum Transport {
         if (Options.option("cipher-list") != null) {
             options.cipherList(Options.option("cipher-list"));
         }
+        if (reach.groups() != null) {
+            options.groups(reach.groups());
+        }
         options.insecureSkipVerification(Options.option("insecure") != null);
         if (Options.option("timeout") != null) {
             options.timeout(Duration.ofSeconds(numberOption("timeout", 30, 86400, "a number of seconds")));

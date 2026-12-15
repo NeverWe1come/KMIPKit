@@ -95,11 +95,15 @@ public:
     [[nodiscard]] std::vector<Item>& children();
     [[nodiscard]] std::size_t count() const noexcept;
     [[nodiscard]] const Item& at(std::size_t index) const;
+    /// The same, to change it in place.
+    [[nodiscard]] Item& at(std::size_t index);
 
     /// Returns the first direct child with the given tag, or `nullptr` if absent.
     [[nodiscard]] const Item* child(Tag tag) const noexcept;
     /// Searches this item and all descendants depth-first for the first item with `tag`.
     [[nodiscard]] const Item* find(Tag tag) const noexcept;
+    /// The same, to change it in place: adding to a structure that holds it may move it.
+    [[nodiscard]] Item* find(Tag tag) noexcept;
     /// Returns all direct children matching `tag`.
     [[nodiscard]] std::vector<const Item*> children_with(Tag tag) const;
 
@@ -123,7 +127,8 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> encode(
         Encoding encoding, const Naming* naming = nullptr) const;
 
-    /// Decodes TTLV, JSON, or XML bytes into an `Item`.
+    /// Decodes TTLV, JSON, or XML bytes into an `Item`: TTLV of any size, JSON and XML up to
+    /// 16 MiB.
     [[nodiscard]] static Item decode(
         Encoding encoding,
         std::span<const std::uint8_t> bytes,

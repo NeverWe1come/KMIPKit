@@ -1,0 +1,511 @@
+"""The guard: policies applied to every request of a client."""
+
+from __future__ import annotations
+
+import threading
+from ctypes import addressof, byref, c_void_p, sizeof, string_at
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Any
+
+from kmipkit import Attributes, Client, Fill, Id, Item, Refuse, Send, Verdict
+from kmipkit.constants import Version
+from kmipkit.operations import CreateKeyPairRequest, CreateRequest
+
+from . import _ffi
+from ._ffi import lib
+from ._owned import Owned, c_bytes, c_text, known, made, wipe
+from .errors import INTERNAL, AgilityError, SignatureCheck, check
+from .migration import (
+    ACCEPT_DENIED,
+    ONE_IS_ENOUGH,
+    THROUGH_THE_CLIENT,
+    WITHOUT_PRIVATE_KEY,
+    Encrypted,
+    KeySignature,
+    SignWith,
+    encrypted_to_c,
+    parameters,
+    sign_with_to_c,
+    signature_to_c,
+)
+from .policy import Policy
+from .rotation import (
+    INVENTORY,
+    KEY,
+    MIGRATE,
+    REENCRYPT,
+    ROTATE,
+    ROTATE_IF_DUE,
+    SIGN_DUAL,
+    VERIFY_DUAL,
+    Created,
+    Done,
+    Inventory,
+    Rotated,
+    inventory_of,
+    rotated_of,
+    run,
+)
+
+#: The namespace of the mark in an *Application Specific Information*.
+TAG_NAMESPACE = "kmipkit-agility"
+#: The vendor of the mark as a vendor attribute.
+TAG_VENDOR = "kmipkit"
+#: The name of the mark as a vendor attribute.
+TAG_ATTRIBUTE = "agility-policy"
+#: What the name of the public key of a pair ends with.
+PUBLIC_SUFFIX = "-public"
+#: What is added to a name while `Guard.migrate` makes the new key.
+MIGRATING_SUFFIX = "-migrating"
+
+
+class Mode(IntEnum):
+    """What a guard does with what its policies find."""
+
+    #: Nothing: every request is sent as it is.
+    OFF = 0
+    #: Only report: what would be refused or filled in is sent as it is.
+    WARN = 1
+    #: Refuse what the policies do not allow, and fill in what they say.
+    ENFORCE = 2
+
+
+class PolicyTag(IntEnum):
+    """Where a guard writes, in each object it makes, which policies it was
+    made under (docs/agility.md)."""
+
+    #: An *Application Specific Information* of namespace `kmipkit-agility` (the default).
+    APPLICATION_SPECIFIC_INFORMATION = 0
+    #: A vendor attribute `kmipkit` / `agility-policy`.
+    VENDOR_ATTRIBUTE = 1
+    #: The *Description*.
+    DESCRIPTION = 2
+    #: Nowhere.
+    OFF = 3
+
+
+class FindingKind(IntEnum):
+    """What a finding is."""
+
+    #: The request was refused, or would have been.
+    REFUSED = 1
+    #: A rule of `effect: warn` matched.
+    WARNED = 2
+    #: A field was filled in, or would have been.
+    FILLED = 3
+    #: The policy could not be had, and the store refuses.
+    UNAVAILABLE = 4
+    #: The object was sent unmarked: the program wrote the attribute the mark
+    #: goes in (`Guard.tag`) itself. The rule is "".
+    NOT_MARKED = 5
+
+
+def fits(structure: Any, name: str) -> bool:
+    """Whether the field `name` is in the structure the library lent, whose
+    `size` says how much of it there is: an older library's is smaller."""
+    field = getattr(type(structure), name)
+    return bool(field.offset + field.size <= structure.size)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """What a rule of a policy did or found in a request: the policy's
+    `name`, the rule's `rule` ("" for `UNAVAILABLE` and `NOT_MARKED`), what
+    it is (a number for a kind of a later library), the operation (an
+    `Operation`, or 0), a message, and whether it was applied (false in
+    `Mode.WARN` for a refusal or a field filled in)."""
+
+    policy: str
+    rule: str
+    kind: FindingKind | int
+    operation: int
+    message: str
+    enforced: bool
+
+
+def _text(value: bytes | None) -> str:
+    return "" if value is None else value.decode("utf-8", "replace")
+
+
+class Guard(Owned):
+    """Policies applied to every request of the clients it is the request
+    hook of (`hook`), and keys made by recipe (`create_key`). Its methods may
+    be called from any thread, but `close()` must not run while another
+    call on it does, nor while a client may still send through it.
+
+        with Policy.from_file("payments.yaml") as policy, Guard(policy) as guard:
+            with Client.connect(options, request_hook=guard.hook) as client:
+                key = guard.create_key(client, "payments-dek", "orders-2026")
+    """
+
+    def __init__(self, policy: Policy, mode: Mode = Mode.ENFORCE) -> None:
+        """A guard with `policy` (copied: close yours when you like) in `mode`."""
+        self._init(made(lib().kmip_agility_guard_new, policy._handle, int(mode)))
+
+    def _init(self, handle: int, store: object = None) -> None:
+        super().__init__(handle, "kmip_agility_guard_free")
+        self._listener: Any = None
+        self._lock = threading.Lock()
+        # A guard of a store follows it only while the store lives.
+        self._store = store
+
+    @classmethod
+    def _of(cls, handle: int, store: object) -> Guard:
+        guard = cls.__new__(cls)
+        guard._init(handle, store)
+        return guard
+
+    def set_policy(self, policy: Policy) -> None:
+        """Puts `policy` (copied) in force, alone, for the requests from now on."""
+        check(
+            lambda error: lib().kmip_agility_guard_set_policy(self._handle, policy._handle, error)
+        )
+
+    @property
+    def mode(self) -> Mode | int:
+        """The mode; setting it changes it for the requests from now on. A
+        number for one of a later library."""
+        return known(Mode, lib().kmip_agility_guard_mode(self._handle))  # type: ignore[no-any-return]
+
+    @mode.setter
+    def mode(self, mode: Mode) -> None:
+        check(lambda error: lib().kmip_agility_guard_set_mode(self._handle, int(mode), error))
+
+    @property
+    def tag(self) -> PolicyTag | int:
+        """Where the guard writes the mark of the policies; a number for a
+        place of a later library."""
+        return known(PolicyTag, lib().kmip_agility_guard_tag(self._handle))  # type: ignore[no-any-return]
+
+    @tag.setter
+    def tag(self, tag: PolicyTag) -> None:
+        check(lambda error: lib().kmip_agility_guard_set_tag(self._handle, int(tag), error))
+
+    def policies(self) -> list[Policy]:
+        """The policies in force, by name: copies, for the caller to close."""
+        # Taken at once: a store may change them between two calls.
+        stored = c_void_p(made(lib().kmip_agility_guard_policies, self._handle))
+        try:
+            return [
+                Policy._copy(lib().kmip_agility_stored_policy(stored, index))
+                for index in range(lib().kmip_agility_stored_count(stored))
+            ]
+        finally:
+            lib().kmip_agility_stored_free(stored)
+
+    def on_finding(self, listener: Any) -> None:
+        """Calls `listener(finding)` with every finding from now on, on the
+        thread that sends the request, before it is sent; None stops it, and
+        once that returns it is called no more. It must be quick and must not
+        block; what it raises is ignored. It may use its guard (a request of
+        its own is decided, and its findings told, on the same thread), but
+        not change its own listener (`AgilityError` with `INVALID_ARGUMENT`)
+        nor close it."""
+        if listener is None:
+            function = _ffi.FindingListener()
+        else:
+
+            def told(user: Any, pointer: Any) -> None:
+                del user
+                try:
+                    finding = pointer.contents
+                    # Only the fields that fit in the library's structure are there.
+                    listener(
+                        Finding(
+                            _text(finding.policy if fits(finding, "policy") else None),
+                            _text(finding.rule if fits(finding, "rule") else None),
+                            known(FindingKind, finding.kind if fits(finding, "kind") else 0),
+                            int(finding.operation) if fits(finding, "operation") else 0,
+                            _text(finding.message if fits(finding, "message") else None),
+                            bool(finding.enforced) if fits(finding, "enforced") else False,
+                        )
+                    )
+                except Exception:  # noqa: BLE001 - nothing may cross into the library
+                    pass
+
+            function = _ffi.FindingListener(told)
+        with self._lock:
+            check(
+                lambda error: lib().kmip_agility_guard_on_finding(
+                    self._handle, function, None, error
+                )
+            )
+            # The old one is called no more: it may go.
+            self._listener = function
+
+    def decide(self, message: Item) -> Verdict:
+        """What the policies say of `message`: the request hook's answer."""
+        data = message.encode()
+        decision = _ffi.Decision(size=sizeof(_ffi.Decision))
+        check(
+            lambda error: lib().kmip_agility_guard_decide(
+                self._handle, data, len(data), byref(decision), error
+            )
+        )
+        try:
+            return _verdict(
+                decision.verdict,
+                None if not decision.reason else string_at(decision.reason),
+                lambda: string_at(decision.message, decision.message_len),
+            )
+        finally:
+            lib().kmip_agility_decision_free(byref(decision))
+
+    @property
+    def hook(self) -> Any:
+        """The request hook of this guard, for `request_hook` of the client's
+        options or `client.set_request_hook`. A message the guard cannot
+        read is refused, not sent: the policies are always followed."""
+        return self.decide
+
+    def key_request(
+        self, recipe: str, name: str, version: Version
+    ) -> CreateRequest | CreateKeyPairRequest:
+        """The request `create_key` sends: the key the recipe `recipe` says,
+        named `name`, in the KMIP version `version`, with the mark of the
+        policies; to send another way (in a batch, through a pool).
+        `AgilityError` with `REFUSED` if no policy in force has the recipe."""
+        made_request = _ffi.KeyRequest(size=sizeof(_ffi.KeyRequest))
+        check(
+            lambda error: lib().kmip_agility_guard_key_request(
+                self._handle,
+                c_text(recipe),
+                c_text(name),
+                int(version),
+                byref(made_request),
+                error,
+            )
+        )
+        try:
+            attributes = _attributes(made_request.attributes, made_request.attributes_len)
+            if _is_key(made_request.kind):
+                return CreateRequest(object_type=made_request.object_type, attributes=attributes)
+            return CreateKeyPairRequest(
+                common_attributes=attributes,
+                private_key_attributes=_attributes(
+                    made_request.private_key_attributes, made_request.private_key_attributes_len
+                ),
+                public_key_attributes=_attributes(
+                    made_request.public_key_attributes, made_request.public_key_attributes_len
+                ),
+            )
+        finally:
+            lib().kmip_agility_key_request_free(byref(made_request))
+
+    def create_key(self, client: Client, recipe: str, name: str) -> Created:
+        """Makes the key the recipe `recipe` of a policy in force says, named
+        `name` (a pair: the private key `name`, the public key `name` +
+        `PUBLIC_SUFFIX`), with `client`, whose hook this guard should be."""
+        request = self.key_request(recipe, name, client.version)
+        if isinstance(request, CreateRequest):
+            return Created(_id_text(client.send(request).unique_identifier))
+        response = client.send(request)
+        return Created(
+            _id_text(response.private_key_unique_identifier),
+            _id_text(response.public_key_unique_identifier),
+        )
+
+    def key(self, client: Client, name: str) -> str:
+        """The *Unique Identifier* of the *Active* key named `name`; of a
+        pair, the private key's, and `name` + `PUBLIC_SUFFIX` leads to the
+        public one. `AgilityError` with `NOT_FOUND` or `SEVERAL` if it is not
+        one key, and `NOT_KNOWN` if the server did not look at the name. It
+        asks the server each time, so it follows a rotation. `client` sends
+        each request, and its hook sees it, as in the methods that follow."""
+        return run(self._handle, client, KEY, name=name).key or ""
+
+    def rotate(self, client: Client, recipe: str, name: str, offset: int | None = None) -> Rotated:
+        """Gives the key named `name`, made as the recipe `recipe` says, new
+        material with *Re-key* (*Re-key Key Pair* for a pair): a new key,
+        *Active*, that has its name. With `offset`, in seconds, it is *Active*
+        only once they pass. The old key is left as the server leaves it.
+
+        Look at `Rotated.problems`: once the server made the new key this
+        does not fail, whatever happens to the requests that follow (the
+        connection, the client closed, a hook that raises). Before it,
+        `AgilityError` (`NOT_FOUND`, `SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN`,
+        `EXPIRED`; `REFUSED` if no policy in force has the recipe), or what
+        the request raised. If that was the *Re-key*, and not a refusal, the
+        server may have made the key: ask `key` before trying again.
+
+        What a signal raises (`KeyboardInterrupt`, with Ctrl+C) is always
+        raised, once the request under way is answered or fails, so within
+        the timeouts of the client, and nothing is sent after it. If the
+        server had made the new key, its attribute `rotated` has what this
+        would return."""
+        done = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
+        return rotated_of(done.answer)
+
+    def rotate_if_due(
+        self, client: Client, recipe: str, name: str, offset: int | None = None
+    ) -> Rotated | None:
+        """`rotate` if the key is older than the `rotate_every` of its
+        recipe; None if it is not, or the recipe has none. Nothing calls it
+        by itself: call it from one program, or one scheduled task."""
+        done = run(self._handle, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset)
+        return None if done.answer is None else rotated_of(done.answer)
+
+    def migrate(self, client: Client, recipe: str, name: str) -> Rotated | None:
+        """Replaces the *Active* key named `name` with a new one, made as the
+        recipe `recipe` says now, if it is not what the recipe says (its
+        algorithm, length or usage mask, of either key of a pair); None if it
+        is. The old key is left *Active* and without the name, for the data
+        under it (`reencrypt`); nothing here revokes or destroys a key.
+
+        Look at `Rotated.problems`: once the server made the new key this
+        does not fail. With `NAME_NOT_MOVED` it stopped before its end: call
+        it again, and it goes on with the same key. While the name moves, for
+        a moment no key has it.
+
+        Before the new key, it fails as `rotate` does, and with `UNFINISHED`
+        if there are keys of an earlier migration it cannot go on with
+        (`AgilityError.unfinished`). If the request that makes the key fails
+        without an answer, the server may have made it: the next call finds
+        it and says so. What a signal raises is as in `rotate`: its attribute
+        `rotated` has the new key, if it was made, and no key may have the
+        name until this is called again."""
+        done = run(self._handle, client, MIGRATE, recipe=recipe, name=name)
+        return None if done.answer is None else rotated_of(done.answer)
+
+    def reencrypt(
+        self,
+        client: Client,
+        recipe: str,
+        name: str,
+        data: Encrypted,
+        *,
+        cryptographic_parameters: Item | None = None,
+        through_the_client: bool = False,
+    ) -> Encrypted | None:
+        """Encrypts `data`, which an old key did, under the key in use named
+        `name`, which has to be what the recipe says now; None if that key
+        encrypted it already. Store what it gives whole before letting go of
+        `data`: nothing is given that was not checked, and if it fails `data`
+        is as good as before.
+
+        `cryptographic_parameters` are those of the new data, None for the
+        key's own; for a mode with an IV, with `random_iv`. The plaintext does
+        not leave the server, and `AgilityError` is `PLAINTEXT_NEEDED` if it
+        cannot do it, as Cosmian KMS 5.30.0. With `through_the_client` it
+        comes to this program and goes back. It is never given nor logged;
+        the memory of the C libraries is wiped, but Python cannot wipe the
+        `bytes` it was in, which stay until that memory is used again.
+
+        `WRONG_DATA` if what the server encrypted is not the same data."""
+        keep: list[Any] = []
+        return run(
+            self._handle,
+            client,
+            REENCRYPT,
+            recipe=recipe,
+            name=name,
+            encrypted=encrypted_to_c(data, keep),
+            cryptographic_parameters=parameters(cryptographic_parameters, keep),
+            options=THROUGH_THE_CLIENT if through_the_client else 0,
+        ).encrypted
+
+    def sign_dual(
+        self, client: Client, keys: tuple[SignWith, SignWith], data: bytes
+    ) -> tuple[KeySignature, KeySignature]:
+        """Signs `data` with the keys in use of two recipes, of different
+        kinds (algorithm or length): two signatures, in the order of `keys`,
+        for the program to keep both. If either fails it fails, and gives
+        none."""
+        keep: list[Any] = []
+        one, other = (sign_with_to_c(key, keep) for key in keys)
+        done = self._of_data(client, SIGN_DUAL, data, keys=(one, other))
+        assert done.signatures is not None
+        return done.signatures
+
+    def verify_dual(
+        self,
+        client: Client,
+        data: bytes,
+        signatures: tuple[KeySignature, KeySignature],
+        *,
+        one_is_enough: bool = False,
+        accept_denied: bool = False,
+        without_private_key: bool = False,
+    ) -> tuple[SignatureCheck, SignatureCheck]:
+        """Verifies the two signatures of `data`. It returns only if they are
+        what was asked for, by default both valid; otherwise `AgilityError`
+        with `NOT_VERIFIED`, and what each is in `AgilityError.checks`. What it
+        returns says, with `one_is_enough`, which is valid.
+
+        `one_is_enough`: for a verifier that does not know one of the
+        algorithms; who can forge either can forge the whole. `accept_denied`:
+        a signature counts although the policies refuse its key or its
+        parameters today, or none is in force. `without_private_key`: also if
+        the server does not say the private key, as of a public key imported
+        alone; then nobody says that it is *Compromised*.
+
+        Whose the keys are is the program's to know: identifiers that came
+        with the data from somebody else prove nothing."""
+        keep: list[Any] = []
+        one, other = (signature_to_c(signature, keep) for signature in signatures)
+        options = (
+            (ONE_IS_ENOUGH if one_is_enough else 0)
+            | (ACCEPT_DENIED if accept_denied else 0)
+            | (WITHOUT_PRIVATE_KEY if without_private_key else 0)
+        )
+        signed = (one, other)
+        return self._of_data(client, VERIFY_DUAL, data, signatures=signed, options=options).checks
+
+    def _of_data(self, client: Client, kind: int, data: bytes, **fields: Any) -> Done:
+        """A task with `data`, whose copy for C is wiped."""
+        held, length = c_bytes(data)
+        try:
+            lent = _ffi.Bytes(addressof(held), length)
+            return run(self._handle, client, kind, data=lent, **fields)
+        finally:
+            wipe(held)
+
+    def inventory(self, client: Client, page_size: int = 500) -> Inventory:
+        """The keys `client` sees, and of each, which policies it was made
+        under, whether the rules would allow it today and whether it is due
+        to rotate. It only reads: `page_size` keys in each *Locate*, then a
+        request for each key. It fails only if the keys cannot be listed."""
+        return inventory_of(run(self._handle, client, INVENTORY, page_size=page_size).answer)
+
+    def close(self) -> None:
+        """Frees it; its listener is called no more."""
+        super().close()
+        self._listener = None
+
+
+def _is_key(kind: int) -> bool:
+    """Whether a key request of `kind` is of a key (1), not of a pair (2);
+    any other is an error."""
+    if kind not in (1, 2):
+        raise AgilityError(
+            INTERNAL, f"kmipkit-agility: a kind of key request this package does not know ({kind})"
+        )
+    return kind == 1
+
+
+def _verdict(verdict: int, reason: bytes | None, message: Any) -> Verdict:
+    """The verdict of the guard's: sent as written only when it says so (0),
+    filled (2) with `message()`; any other is refused, one this package does
+    not know too."""
+    if verdict == 0:
+        return Send()
+    if verdict == 2:
+        return Fill(Item.decode(message()))
+    if reason is not None:
+        return Refuse(reason.decode("utf-8", "replace"))
+    return Refuse(f"kmipkit-agility: a verdict this package does not know ({verdict})")
+
+
+def _id_text(identifier: str | Id | None) -> str:
+    """The text of a *Unique Identifier*: "" for one of a form without text."""
+    if identifier is None or isinstance(identifier, str):
+        return identifier or ""
+    return identifier.text or ""
+
+
+def _attributes(data: int | None, length: int) -> Attributes | None:
+    if not data or not length:
+        return None
+    structure = Item.decode(string_at(data, length))
+    return Attributes(*structure)
