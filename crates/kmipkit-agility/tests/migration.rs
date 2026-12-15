@@ -918,6 +918,15 @@ fn a_name_that_waits_on_another_key_is_not_taken() {
     assert_eq!(names(&mut client, &new), [waiting]);
 }
 
+/// A server that gave the key its name and did not take the other from it.
+#[test]
+fn the_key_in_use_does_not_wait_for_its_own_name() {
+    let (mut client, _, guard) = connected(Version::V2_1);
+    let key = active(&mut client, &guard, "dek", "k").unique_identifier;
+    add(&mut client, &key, named(&format!("k{MIGRATING_SUFFIX}")));
+    assert_eq!(guard.migrate(&mut client, "dek", "k").unwrap(), None);
+}
+
 #[test]
 fn the_mark_follows_the_policies_in_force() {
     let (mut client, _, guard) = connected(Version::V2_1);

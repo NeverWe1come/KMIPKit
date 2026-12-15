@@ -630,7 +630,11 @@ a key and, if needed, its parameters) and gives two `KeySignature` (the
 public key, the signature, the parameters), in the same order.
 `verify_dual(client, data, &signatures, options)` fails if they are not what
 was asked for, and otherwise gives a `SignatureCheck` of each: `Valid`,
-`Invalid`, `Denied` with the rule, `Unknown` with why.
+`Invalid`, `Denied` with the rule, `Unknown` with why. With a rule on the
+hash, write it in the parameters of an RSA or ECDSA key: without it, the
+signature is `Unknown`, and `sign_dual` fails with `Error::Refused` before it
+signs. Ed25519 and ML-DSA need none
+([how the rules are applied](../agility.md#two-signatures)).
 
 | `VerifyOptions` | The default | What it is |
 |---|---|---|

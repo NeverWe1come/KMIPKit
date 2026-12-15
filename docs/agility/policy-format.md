@@ -201,7 +201,9 @@ not its algorithm or its type: a rule with `object_types`, or on
 *Cryptographic Algorithm*, does not apply to an *Encrypt* that does not
 write them, and a rule with `names` does not apply to a request with no
 *Name*. Rules about the object a request uses, at the cost of reading its
-attributes, are not in this version of the layer.
+attributes, are not in this version of the layer. Only
+[two signatures and re-encrypting](../agility.md#two-signatures) read the key
+anyway, and apply the rules to it too.
 
 ```yaml
   # Only for RSA key pairs: when limits a rule by another field.

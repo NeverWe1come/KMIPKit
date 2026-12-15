@@ -5,15 +5,19 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
-use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
+use kmipkit::protocol::message::RequestBatchItem;
 use kmipkit::protocol::operations::{AttributeReference, GetAttributesResponse, LocateRequest};
 use kmipkit::protocol::{Enumerated, Identifier};
-use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ObjectType, Operation, State, Tag};
+use kmipkit::spec::{
+    CryptographicAlgorithm, DigitalSignatureAlgorithm, Enumeration, HashingAlgorithm,
+    MaskGenerator, ObjectType, Operation, PaddingMethod, State, Tag,
+};
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 
 use crate::engine;
 use crate::policy::{Effect, Rule, SET_BY_THE_SERVER};
-use crate::rotation::{AnyClient, Failed, TO_ROTATE, now, state, would_rotate};
+use crate::rotation::{AnyClient, Failed, TO_ROTATE, now, state, to_compare, would_rotate};
 use crate::{Guard, Makes, MarkedPolicy, Policy, PolicyTag, names, tag};
 
 /// How a [`Guard::inventory`] is read.
@@ -243,6 +247,116 @@ async fn locate(
     Ok((found, complete))
 }
 
+/// Whether `rule` refuses a kind of key, and not a way of making it.
+pub(crate) fn of_the_kind(rule: &Rule) -> bool {
+    let fields = [
+        Tag::CryptographicAlgorithm,
+        Tag::CryptographicLength,
+        Tag::RecommendedCurve,
+        Tag::Qlength,
+    ];
+    fields.contains(&rule.field) && matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_))
+}
+
+/// Whether `rule` refuses a kind of key, or a way of using one: a field of
+/// the *Cryptographic Parameters*.
+fn of_a_use(rule: &Rule) -> bool {
+    let parameter =
+        rule.field == Tag::DigitalSignatureAlgorithm || !names::is_attribute(rule.field);
+    of_the_kind(rule) || (parameter && matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_)))
+}
+
+/// What `parameters` say without a field of its own: the hash and the
+/// padding a *Digital Signature Algorithm* has in its name, the hash of the
+/// `algorithm` of the key if it is one that hashes first, and what KMIP says
+/// that is done if they do not say it (2.1 §4.16, 3.0 §4.16). They go beside
+/// what is written, not over it: if the two contradict each other, the rules
+/// see both.
+fn meant(
+    parameters: &CryptographicParameters,
+    algorithm: Option<CryptographicAlgorithm>,
+    version: Version,
+) -> CryptographicParameters {
+    use DigitalSignatureAlgorithm as D;
+    use HashingAlgorithm as H;
+    let rsa = Some(PaddingMethod::Pkcs1V1_5);
+    let named = parameters.digital_signature_algorithm;
+    let (hash, padding) = match named.and_then(|named| named.known()) {
+        Some(D::Md2WithRsaEncryption) => (Some(H::Md2), rsa),
+        Some(D::Md5WithRsaEncryption) => (Some(H::Md5), rsa),
+        Some(D::Sha1WithRsaEncryption) => (Some(H::Sha1), rsa),
+        Some(D::Sha224WithRsaEncryption) => (Some(H::Sha224), rsa),
+        Some(D::Sha256WithRsaEncryption) => (Some(H::Sha256), rsa),
+        Some(D::Sha384WithRsaEncryption) => (Some(H::Sha384), rsa),
+        Some(D::Sha512WithRsaEncryption) => (Some(H::Sha512), rsa),
+        Some(D::Sha3_256WithRsaEncryption) => (Some(H::Sha3_256), rsa),
+        Some(D::Sha3_384WithRsaEncryption) => (Some(H::Sha3_384), rsa),
+        Some(D::Sha3_512WithRsaEncryption) => (Some(H::Sha3_512), rsa),
+        Some(D::RsassaPss) => (None, Some(PaddingMethod::Pss)),
+        Some(D::DsaWithSha1 | D::EcdsaWithSha1) => (Some(H::Sha1), None),
+        Some(D::DsaWithSha224 | D::EcdsaWithSha224) => (Some(H::Sha224), None),
+        Some(D::DsaWithSha256 | D::EcdsaWithSha256) => (Some(H::Sha256), None),
+        Some(D::EcdsaWithSha384) => (Some(H::Sha384), None),
+        Some(D::EcdsaWithSha512) => (Some(H::Sha512), None),
+        _ => {
+            let name = algorithm.map_or("", |algorithm| algorithm.name());
+            let hash = match name.rsplit_once("-with-") {
+                Some((_, "SHA256")) => Some(H::Sha256),
+                Some((_, "SHA512")) => Some(H::Sha512),
+                _ => None,
+            };
+            (hash, None)
+        }
+    };
+    let pss = |padding: PaddingMethod| padding == PaddingMethod::Pss;
+    let written = parameters.padding_method.and_then(|found| found.known());
+    let masks = written.is_some_and(pss) || padding.is_some_and(pss);
+    let generator = masks && parameters.mask_generator.is_none();
+    let its_hash = masks && parameters.mask_generator_hashing_algorithm.is_none();
+    let hedges = parameters.deterministic.is_none()
+        && Tag::Deterministic.is_defined_in(version)
+        && algorithm.is_some_and(|algorithm| algorithm.name().contains("-DSA-"));
+    CryptographicParameters {
+        hashing_algorithm: hash.map(Into::into),
+        padding_method: padding.map(Into::into),
+        mask_generator: generator.then(|| MaskGenerator::Mgf1.into()),
+        mask_generator_hashing_algorithm: its_hash.then(|| H::Sha1.into()),
+        deterministic: hedges.then_some(false),
+        ..CryptographicParameters::default()
+    }
+}
+
+/// Whether a signature of a key of `algorithm`, with `paddings`, is made
+/// with something `field` says. Not so of the hash of Ed25519, Ed448, ML-DSA
+/// and SLH-DSA: it is part of the algorithm. What is not known may be.
+fn signs_with(
+    field: Tag,
+    algorithm: Option<CryptographicAlgorithm>,
+    paddings: [Option<Enumerated<PaddingMethod>>; 2],
+) -> bool {
+    use CryptographicAlgorithm::{Dsa, Ec, Ecdh, Ecdsa, Ecmqv, Ed448, Ed25519};
+    let name = algorithm.map_or("", |algorithm| algorithm.name());
+    let whole = matches!(algorithm, Some(Ed25519 | Ed448))
+        || name.starts_with("ML-DSA-")
+        || name.starts_with("SLH-DSA-");
+    let pads = !whole
+        && !name.starts_with("Hash-")
+        && !matches!(algorithm, Some(Dsa | Ecdsa | Ec | Ecdh | Ecmqv));
+    match field {
+        Tag::HashingAlgorithm => !whole,
+        Tag::DigitalSignatureAlgorithm => !whole && !name.starts_with("Hash-"),
+        Tag::PaddingMethod => pads,
+        Tag::SaltLength
+        | Tag::MaskGenerator
+        | Tag::MaskGeneratorHashingAlgorithm
+        | Tag::TrailerField => {
+            let mut known = paddings.into_iter().flatten().peekable();
+            pads && (known.peek().is_none() || known.any(|found| found == PaddingMethod::Pss))
+        }
+        _ => false,
+    }
+}
+
 /// What the keys are compared with: one picture for all of them.
 pub(crate) struct Against {
     policy: Arc<Policy>,
@@ -296,27 +410,147 @@ impl Against {
         self.policy.rules.iter().flat_map(|rule| &rule.names)
     }
 
-    /// Why a rule refuses `parameters` in a *Sign* or a *Signature Verify*.
-    pub(crate) fn refuses_to_use(&self, parameters: &CryptographicParameters) -> Option<String> {
-        let parameters = Attribute::CryptographicParameters(parameters.clone());
-        let Ok(field) = parameters.encode(self.version) else {
-            return Some("its Cryptographic Parameters are not of this version of KMIP".into());
-        };
-        let value = |rule: &Rule| matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_));
-        [Operation::Sign, Operation::SignatureVerify]
+    /// The attributes of a key [`rules_to_use`](Against::rules_to_use) looks
+    /// at, but its *Cryptographic Parameters*.
+    pub(crate) fn to_use(&self) -> Vec<Tag> {
+        let mut tags = vec![
+            Tag::Name,
+            Tag::CryptographicAlgorithm,
+            Tag::CryptographicLength,
+            Tag::CryptographicDomainParameters,
+        ];
+        let when = self.policy.rules.iter().filter(|rule| of_a_use(rule));
+        for (field, _) in when.flat_map(|rule| &rule.when) {
+            match names::is_attribute(*field) {
+                true => tags.push(*field),
+                false => tags.extend(STRUCTURES),
+            }
+        }
+        let others = [Tag::CryptographicParameters, Tag::DigitalSignatureAlgorithm];
+        tags.retain(|tag| tag.is_defined_in(self.version) && !others.contains(tag));
+        tags.sort_by_key(|tag| tag.value());
+        tags.dedup();
+        tags
+    }
+
+    /// What a key in use is asked for, to compare it with its recipe and to
+    /// look at [its use](Against::rules_to_use).
+    pub(crate) fn to_compare_and_use(&self) -> Vec<AttributeReference> {
+        let mut wanted = to_compare();
+        for tag in self
+            .to_use()
             .into_iter()
-            .find_map(|operation| {
-                let item = RequestBatchItem::new(operation, vec![field.clone()]);
-                let message = RequestMessage::new(self.version, vec![item]);
-                let outcome = engine::evaluate(&self.policy, &message, false, value);
-                outcome.refused.into_iter().next()
-            })
-            .map(|found| {
-                format!(
-                    "policy {:?}, rule {:?}: {}",
-                    found.owner, found.rule, found.message
-                )
-            })
+            .chain([Tag::CryptographicParameters])
+        {
+            if !wanted.contains(&tag.into()) {
+                wanted.push(tag.into());
+            }
+        }
+        wanted
+    }
+
+    /// What the rules say of `operation` with the key of the attributes
+    /// `read` and with `parameters` (`None`: the key's own). A request names
+    /// the key and no more, so its type, its names and its algorithm are
+    /// added, and what `parameters` mean without saying it ([`meant`]). A rule
+    /// that looks at something nobody said, and would or might refuse it, is
+    /// [`Unknown`](RulesToday::Unknown).
+    pub(crate) fn rules_to_use(
+        &self,
+        operation: Operation,
+        kind: ObjectType,
+        read: &GetAttributesResponse,
+        parameters: Option<&CryptographicParameters>,
+    ) -> RulesToday {
+        let own = read.attributes.iter().find_map(|item| match item {
+            Attribute::CryptographicParameters(own) => Some(own),
+            _ => None,
+        });
+        let algorithm = read.attributes.iter().find_map(|item| match item {
+            Attribute::CryptographicAlgorithm(found) => found.known(),
+            _ => None,
+        });
+        let unread = |tag: Tag| read.unread_attributes.iter().any(|item| item.tag == tag);
+        let own_unread = parameters.is_none() && unread(Tag::CryptographicParameters);
+        let parameters = parameters.or(own).cloned().unwrap_or_default();
+        let meant = meant(&parameters, algorithm, self.version);
+        let type_of_key = Value::Enumeration(kind.value());
+        let mut items = vec![Ttlv::new(Tag::ObjectType, type_of_key)];
+        for parameters in [&parameters, &meant] {
+            let parameters = Attribute::CryptographicParameters(parameters.clone());
+            let Ok(item) = parameters.encode(self.version) else {
+                return RulesToday::Unknown(
+                    "its Cryptographic Parameters are not of this version of KMIP".into(),
+                );
+            };
+            items.push(item);
+        }
+        let looked_at = self.to_use();
+        let mut not_read: Vec<Tag> = looked_at.iter().copied().filter(|t| unread(*t)).collect();
+        for attribute in &read.attributes {
+            let Some(tag) = attribute.tag().known().filter(|t| looked_at.contains(t)) else {
+                continue;
+            };
+            match attribute.encode(self.version) {
+                Ok(item) => items.push(item),
+                Err(_) => not_read.push(tag),
+            }
+        }
+        let with_domain = algorithm.is_none_or(|found| WITH_DOMAIN.contains(&found));
+        let paddings = [parameters.padding_method, meant.padding_method];
+        let not_said = |field: Tag| {
+            !engine::has(&items, field)
+                && (not_read.contains(&field)
+                    || ALWAYS.contains(&field)
+                    || (with_domain && [Tag::RecommendedCurve, Tag::Qlength].contains(&field))
+                    || (own_unread && !names::is_attribute(field))
+                    || signs_with(field, algorithm, paddings))
+        };
+        let structure_not_read = STRUCTURES.iter().any(|tag| not_read.contains(tag));
+        let scope_not_said = |field: Tag| {
+            not_said(field)
+                || (!engine::has(&items, field)
+                    && (NOT_READ.contains(&field)
+                        || (structure_not_read && !names::is_attribute(field))))
+        };
+        let request = RequestBatchItem::new(operation, items.clone());
+        let item = engine::Item::of(&request, Some(self.version));
+        let mut unknown = None;
+        for rule in self.policy.rules.iter().filter(|rule| of_a_use(rule)) {
+            let mut rule = rule.clone();
+            let mut missing = None;
+            rule.when.retain(|(field, _)| {
+                let gone = scope_not_said(*field);
+                if gone {
+                    missing = Some(*field);
+                }
+                !gone
+            });
+            if !engine::in_scope(&rule, &item) {
+                continue;
+            }
+            let refused = engine::refusal(&rule, &item);
+            match (refused, missing) {
+                (Some(message), None) => {
+                    return RulesToday::Refused {
+                        message: engine::with_reason(message, &rule),
+                        policy: rule.owner,
+                        rule: rule.id,
+                    };
+                }
+                (None, _) if !not_said(rule.field) => {}
+                (_, missing) => {
+                    let field = missing.unwrap_or(rule.field).name();
+                    unknown.get_or_insert_with(|| {
+                        format!(
+                            "policy {:?}, rule {:?}: neither the key nor the Cryptographic Parameters say the {field}",
+                            rule.owner, rule.id
+                        )
+                    });
+                }
+            }
+        }
+        unknown.map_or(RulesToday::Allowed, RulesToday::Unknown)
     }
 
     /// What each key is asked for.

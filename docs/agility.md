@@ -373,12 +373,44 @@ can forge the whole.
 | A pair with a *Compromised* key, the private or the public | Anybody may have signed. *Revoke* changes one key of the pair, so the private one is looked for by the link of the public one. Nothing accepts it. |
 | A public key whose private key the server does not say | Whether it is *Compromised* is not known. A program whose public keys were imported alone has to accept it, and to know by other means that the private key is safe. |
 | Parameters the policies refuse (a weak hash) | They may come from whoever sent the signature. Unless the program accepts it, as with the key. |
+| Parameters that do not say what a rule looks at | A rule on the hash cannot be applied to an RSA signature whose hash nobody says: the answer is "unknown". Unless the program accepts it. |
 | Any key, if no policy is in force | Nothing says what is allowed. Unless the program accepts it. |
 | What the server does not say | Unknown is not valid. |
 
 **Whose the keys are, the program has to know.** Identifiers that come with
 the document from somebody else prove nothing. Nor do the parameters: without
 a rule on the hash, whoever sends them chooses it.
+
+**How a rule on the parameters is applied.** A request names a key and no
+more. Here the rules see also the type, the names, the algorithm and the
+length of the real key, so `object_types`, `names` and `when` work. If the
+signature has no parameters, they are the key's own. The rules see:
+
+- the *Hashing Algorithm* and the *Padding Method* that are written, and
+  those in the name of the *Digital Signature Algorithm* (*SHA-1 with RSA
+  Encryption*). If they contradict each other, both are looked at;
+- for PSS, what KMIP says is used if nothing is written: MGF1, with SHA-1;
+- nothing else. A field that the algorithm uses and nobody says is
+  "unknown". So is the *Salt Length* of PSS, since servers differ.
+
+So with a rule on the hash, **write the hash when signing with RSA or ECDSA**,
+and keep it with the signature, as `sign_dual` does.
+
+**Ed25519, Ed448, ML-DSA and SLH-DSA have no hash to choose**: it is part of
+the algorithm. A rule on *Hashing Algorithm* does not apply to them, not even
+`allow: [SHA-256]`, and neither does one on the padding. The program writes
+no hash and does nothing else, and the signature counts. To refuse one of
+them, write a rule on *Cryptographic Algorithm*. If somebody writes a hash all
+the same, it is looked at. The variants that hash first have it in their name
+(*Hash-ML-DSA-65-with-SHA512*); KMIP has no name for the hash of those with
+SHAKE, so with a rule on the hash they are "unknown".
+
+**Signing and re-encrypting follow the same rules**, if the guard enforces
+its policies. `sign_dual` signs nothing if one of the two signatures would be
+refused or "unknown" for how its private key signs, and says why. `reencrypt`
+does not encrypt with parameters, written or the key's own, that a rule
+refuses; if nobody says the mode, it is not refused, as in any *Encrypt*. A
+rule on what nobody says is for `require`.
 
 A rule limited to some names is about a key that has one. A migrated key has
 none, so if the rule would refuse it with a name, the answer is "unknown".

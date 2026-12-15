@@ -10,7 +10,7 @@ use kmipkit::protocol::operations::{DecryptRequest, EncryptRequest, EncryptRespo
 use kmipkit::spec::{BlockCipherMode, Operation, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
-use kmipkit_agility::{Encrypted, Guard, KeyError, ReencryptOptions};
+use kmipkit_agility::{Encrypted, Guard, KeyError, Mode, Policy, ReencryptOptions};
 
 const PLAIN: &[u8] = b"what is kept";
 
@@ -219,23 +219,36 @@ fn the_message_of_the_data_has_the_trial_again() {
 /// A server that gives less than the data, and opens what it gives.
 #[test]
 fn data_that_is_not_all_of_it_is_not_given() {
-    for (mode, iv, length, fits) in [
+    for ((mode, iv, length, fits), empty) in [
         (None, false, 100, true), // an IV and a block inside
         (None, false, 101, false),
         (None, true, 84, true), // a block of padding
         (None, true, 85, false),
         (Some(BlockCipherMode::Ctr), true, 68, true), // nothing
         (Some(BlockCipherMode::Ctr), true, 69, false),
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|case| [(case, false), (case, true)])
+    {
         let (_, shared, guard, data) = encrypted(Version::V2_1);
         shared.0.lock().unwrap().authenticates = false;
         let mut data = Encrypted::new(data.unique_identifier, vec![7; length]);
         data.iv_counter_nonce = iv.then(|| vec![0; 16]);
+        if empty {
+            // A field that is there and empty says that there is none.
+            data.iv_counter_nonce.get_or_insert_default();
+            data.authenticated_encryption_tag = Some(Vec::new());
+            data.authenticated_encryption_additional_data = Some(Vec::new());
+        }
         data.cryptographic_parameters = mode.map(|mode| CryptographicParameters {
             block_cipher_mode: Some(mode.into()),
             ..Default::default()
         });
-        let shorter = |number, all, payload: &mut Vec<Ttlv>| {
+        let shorter = move |number, all, payload: &mut Vec<Ttlv>| {
+            if empty && number % 2 == 1 {
+                let none = Value::ByteString(Vec::new());
+                payload.push(Ttlv::new(Tag::AuthenticatedEncryptionTag, none));
+            }
             for field in payload {
                 if let (4, 1, Value::ByteString(data)) = (all, number, &mut field.value) {
                     data.truncate(68);
@@ -246,11 +259,77 @@ fn data_that_is_not_all_of_it_is_not_given() {
         let options = ReencryptOptions::default();
         let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
         match fits {
-            true => assert_eq!(new.unwrap().unwrap().data.len(), 68),
+            true => {
+                let new = new.unwrap().unwrap();
+                assert_eq!(new.data.len(), 68);
+                assert_eq!(new.authenticated_encryption_tag, None);
+                assert_eq!(new.authenticated_encryption_additional_data, None);
+            }
             false => assert!(
                 matches!(&new, Err(KeyError::WrongData(why)) if why.contains("68 bytes")),
                 "{length}: {new:?}"
             ),
+        }
+    }
+}
+
+/// The hook sees the request, which says nothing of the key: not its own
+/// parameters either, which are those it encrypts with.
+#[test]
+fn what_a_rule_on_the_key_refuses_is_not_encrypted() {
+    let ecb = CryptographicParameters {
+        block_cipher_mode: Some(BlockCipherMode::Ecb.into()),
+        ..Default::default()
+    };
+    for (scope, own, refused) in [
+        ("names: [k]", false, true),
+        ("object_types: [Symmetric Key]", false, true),
+        ("when: {Cryptographic Length: 256}", false, true),
+        ("when: {Cryptographic Length: 128}", false, false),
+        ("operations: [Encrypt]", true, true),
+    ] {
+        let (mut client, shared, guard, data) = encrypted(Version::V2_1);
+        let mut options = through();
+        match own {
+            true => {
+                let key = guard.key(&mut client, "k").unwrap();
+                let own = Attribute::CryptographicParameters(ecb.clone());
+                keys::set(&mut client, &key, own);
+            }
+            false => options = options.parameters(ecb.clone()),
+        }
+        let text = format!(
+            "format: 1
+name: payments
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes: {{Cryptographic Algorithm: AES, Cryptographic Length: 256, Cryptographic Usage Mask: [Encrypt, Decrypt]}}
+rules:
+  - rule: no-ecb
+    {scope}
+    field: Block Cipher Mode
+    deny: ECB
+"
+        );
+        guard.set_policy(Policy::from_yaml(&text).unwrap());
+        shared.0.lock().unwrap().received.clear();
+        let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+        if refused {
+            assert!(
+                matches!(&new, Err(KeyError::Client(Error::Refused(why))) if why.contains("no-ecb")),
+                "{scope}: {new:?}"
+            );
+            let used = [Operation::Decrypt, Operation::Encrypt];
+            assert!(!sent(&shared).iter().any(|sent| used.contains(sent)));
+            guard.set_mode(Mode::Off);
+            let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+            assert!(!matches!(new, Err(KeyError::Client(Error::Refused(_)))));
+        } else {
+            assert!(
+                !matches!(&new, Err(KeyError::Client(Error::Refused(_)))),
+                "{scope}: {new:?}"
+            );
         }
     }
 }
