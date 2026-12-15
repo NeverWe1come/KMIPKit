@@ -4,13 +4,14 @@ core's package: what is asked, what fails, and that no failure after the
 
 from __future__ import annotations
 
+import signal
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from kmipkit import Client, Item, KmipError, Refuse, Request, Send, Verdict
+from kmipkit import Client, Item, KmipError, Refuse, Request, Verdict
 from kmipkit.constants import CryptographicAlgorithm, ObjectType, Operation, State, Tag
 
 import kmipkit_agility as agility
@@ -242,24 +243,111 @@ def test_what_the_program_closes_or_stops_under_way(server: Server) -> None:
     refused = rotate("python-hook", lambda guard, client: client.set_request_hook(no_more))
     assert "no more" in refused.problems[0].message
 
-    # The order to stop the program: raised, with the new key, and nothing
-    # more is sent.
-    sent: list[int] = []
 
-    def interrupt(guard: Guard, client: Client) -> None:
-        def count(message: Item) -> Verdict:
-            del message
-            sent.append(1)
-            return Send()
+@pytest.fixture
+def ctrl_c() -> Iterator[Callable[[], None]]:
+    """What Ctrl+C does, on every system, in the line that calls it."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield lambda: signal.raise_signal(signal.SIGINT)
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    signal.signal(signal.SIGINT, before)
 
-        client.set_request_hook(count)
-        raise KeyboardInterrupt
 
-    with pytest.raises(KeyboardInterrupt) as interrupted:
-        rotate("python-interrupt", interrupt)
-    assert sent == []
-    # The answer to the Re-key was lost with it: nothing is known of it.
-    assert not hasattr(interrupted.value, "rotated")
+def test_ctrl_c_while_the_re_key_is_answered_carries_the_new_key(
+    server: Server, ctrl_c: Callable[[], None]
+) -> None:
+    with connected(server) as (guard, client):
+        make(guard, client, "dek", "python-ctrl-c")
+
+        def answered(payload: Item) -> Item:
+            if through.sent[-1] == Operation.RE_KEY:
+                ctrl_c()
+                ctrl_c()  # The second one changes nothing.
+            return payload
+
+        through: Any = Between(client, after=answered)
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            guard.rotate(through, "dek", "python-ctrl-c")
+        rotated: Rotated = interrupted.value.rotated  # type: ignore[attr-defined]
+        assert through.sent[-1] == Operation.RE_KEY, "nothing is sent after it"
+        assert rotated.created.unique_identifier == guard.key(client, "python-ctrl-c")
+
+        # In the hook of the client: the request goes on.
+        def hook(message: Item) -> Verdict:
+            operation = message.find(Tag.OPERATION)
+            if operation is not None and operation.get_enumeration() == Operation.RE_KEY:
+                ctrl_c()
+            return guard.decide(message)
+
+        client.set_request_hook(hook)
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            guard.rotate(client, "dek", "python-ctrl-c")
+        rotated = interrupted.value.rotated  # type: ignore[attr-defined]
+        assert rotated.created.unique_identifier == guard.key(client, "python-ctrl-c")
+
+        # The Re-key fails: what became of it is the cause.
+        def fails(request: Request[Any]) -> None:
+            if request.OPERATION == Operation.RE_KEY:
+                ctrl_c()
+                raise TimeoutError("no answer")
+
+        failing: Any = Between(client, fails)
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            guard.rotate(failing, "dek", "python-ctrl-c")
+        assert not hasattr(interrupted.value, "rotated")
+        assert isinstance(interrupted.value.__cause__, TimeoutError)
+
+
+def test_ctrl_c_is_not_taken_for_another_failure(
+    server: Server, ctrl_c: Callable[[], None]
+) -> None:
+    with connected(server) as (guard, client):
+        make(guard, client, "dek", "python-one")
+        make(guard, client, "dek", "python-two")
+
+        def stopping(operation: int) -> Any:
+            def answered(payload: Item) -> Item:
+                if through.sent[-1] == operation:
+                    ctrl_c()
+                return payload
+
+            through: Any = Between(client, after=answered)
+            return through
+
+        # It would be NOT_FOUND: the library asks twice when no key is Active.
+        for task in (
+            lambda through: guard.key(through, "python-nobody"),
+            lambda through: guard.rotate(through, "dek", "python-nobody"),
+        ):
+            through = stopping(Operation.LOCATE)
+            with pytest.raises(KeyboardInterrupt):
+                task(through)
+            assert len(through.sent) == 1
+        # And this an inventory whose keys could not be read.
+        through = stopping(Operation.GET_ATTRIBUTES)
+        with pytest.raises(KeyboardInterrupt):
+            guard.inventory(through)
+        assert through.sent.count(Operation.GET_ATTRIBUTES) == 1
+
+
+def test_the_handler_of_a_signal_runs_at_once(server: Server) -> None:
+    asked: list[int] = []
+    before = signal.signal(signal.SIGINT, lambda *signaled: asked.append(len(through.sent)))
+    try:
+        with connected(server) as (guard, client):
+            make(guard, client, "dek", "python-handler")
+
+            def answered(payload: Item) -> Item:
+                if through.sent[-1] == Operation.RE_KEY:
+                    signal.raise_signal(signal.SIGINT)
+                    assert asked == [len(through.sent)]
+                return payload
+
+            through: Any = Between(client, after=answered)
+            # One that raises nothing stops nothing.
+            assert guard.rotate(through, "dek", "python-handler").problems == []
+    finally:
+        signal.signal(signal.SIGINT, before)
 
 
 def test_an_interruption_after_the_re_key_carries_the_new_key(server: Server) -> None:

@@ -457,7 +457,9 @@ public final class Guard extends Owned {
      * <p>Look at {@link Rotated#problems()}: once the server made the new
      * key this does not fail, whatever the requests that follow throw (the
      * connection lost, the client closed, a hook that refuses). Before it,
-     * it throws {@link AgilityException}, or what the request threw.
+     * it throws {@link AgilityException}, or what the request threw. If that
+     * was the <em>Re-key</em>, and not a refusal, the server may have made
+     * the key: ask {@link #key} before trying again.
      *
      * @param client the client
      * @param recipe the recipe the key was made by

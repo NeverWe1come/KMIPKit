@@ -825,7 +825,9 @@ kmip_status kmip_agility_guard_start(
  * end the task, it is one of the problems, and the new key is told.
  * KMIP_AGILITY_STATUS_SENDING is a failure that ends it. `out` starts as
  * KMIP_AGILITY_STEP_INIT and is emptied first, without freeing what it
- * pointed to. Once it fails or is done, the task has ended.
+ * pointed to. Once it fails or is done, the task has ended, except with
+ * KMIP_STATUS_INVALID_ARGUMENT, which changes nothing: call again with the
+ * answer.
  */
 kmip_status kmip_agility_steps_next(
     kmip_agility_steps *steps,
@@ -927,9 +929,12 @@ static inline kmip_status kmip_agility_send_(
  * otherwise `agility_error` (KMIP_AGILITY_STATUS_NOT_FOUND and those after
  * it; KMIP_STATUS_REFUSED if no policy in force has the recipe). Either may
  * be null. KMIP_STATUS_INTERNAL with neither set: out of memory. If it
- * fails, no key was made, unless the Re-key itself failed without an answer
- * (KMIP_STATUS_CONNECTION): the server may have done it. From the Re-key on
- * it succeeds, and what failed is in `problems`.
+ * fails, no key was made, unless it was the Re-key that failed, and not
+ * because the server or the hook refused it: without an answer that can be
+ * read (KMIP_STATUS_CONNECTION, _TIMEOUT, _INVALID_RESPONSE, _PENDING and any
+ * other) the server may have made the key. Before trying again, ask for the
+ * key by name. Once the Re-key is answered it succeeds, and what failed
+ * after it is in `problems`.
  */
 static inline kmip_status kmip_agility_run(
     kmip_client *client,

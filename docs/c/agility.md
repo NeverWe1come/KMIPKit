@@ -190,6 +190,10 @@ with its status, and `agility_error` otherwise:
 | `KMIP_AGILITY_STATUS_EXPIRED` | The new key could not protect data, for the dates of the old one. |
 | `KMIP_STATUS_REFUSED` | No policy in force has the recipe, or the policies refuse the request (`error`). |
 
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
 Once the server has made the new key, a rotation succeeds whatever fails
 afterwards, and `problems` says it, a bit for each kind:
 `KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED`, `_NOT_ACTIVE`, `_DATES`,
@@ -246,6 +250,7 @@ escape them before printing them.
 does it all: it makes a key, encrypts, rotates it, reads what the old key
 encrypted and looks at the inventory. The rotation:
 
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rotate.c#rotate -->
 ```c
 /* Just made, it is not due: nothing happens. */
 if (status == KMIP_STATUS_OK) {
@@ -275,6 +280,7 @@ if (status == KMIP_STATUS_OK) {
 
 The inventory:
 
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rotate.c#inventory -->
 ```c
 /* Every key this client can see: a program reads it with a JSON
  * library. */

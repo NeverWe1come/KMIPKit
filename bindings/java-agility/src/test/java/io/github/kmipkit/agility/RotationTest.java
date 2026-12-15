@@ -13,6 +13,7 @@ import io.github.kmipkit.Client;
 import io.github.kmipkit.ErrorKind;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.Request;
 import io.github.kmipkit.RequestHook;
 import io.github.kmipkit.Verdict;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
@@ -26,8 +27,11 @@ import java.lang.foreign.ValueLayout;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -283,6 +287,45 @@ class RotationTest {
         on.close();
         // Before anything is sent, what is closed says so.
         assertThrows(IllegalStateException.class, () -> on.guard.key(on.client, "java-closed"));
+    }
+
+    /** Not what the library makes of it: no key with the name, or an inventory whose keys could not be read. */
+    @Test
+    void anErrorIsNotTakenForAnotherFailure() {
+        try (Connected on = connected()) {
+            on.make("dek", "java-error-one");
+            on.make("dek", "java-error-two");
+            AssertionError error = new AssertionError("of the machine");
+            List<Integer> sent = new ArrayList<>();
+            // The second request of `operation` throws it.
+            IntFunction<Function<Request<?>, Item>> second = operation -> request -> {
+                sent.add(request.operation());
+                if (request.operation() == operation && Collections.frequency(sent, operation) == 2) {
+                    throw error;
+                }
+                return on.client.sendRaw(request);
+            };
+            int version = on.client.version().number();
+            for (int kind : List.of(Steps.KEY, Steps.ROTATE, Steps.INVENTORY)) {
+                sent.clear();
+                int during = kind == Steps.INVENTORY ? Operation.GET_ATTRIBUTES : Operation.LOCATE;
+                assertSame(error, assertThrows(AssertionError.class, () -> Steps.run(on.guard, version,
+                    second.apply(during), kind, "dek", "java-error-nobody", null, 0)));
+                assertEquals(during, sent.get(sent.size() - 1));
+            }
+            // After the Re-key, the new key is told.
+            Function<Request<?>, Item> after = request -> {
+                if (on.sent.contains(Operation.RE_KEY)) {
+                    throw error;
+                }
+                return on.client.sendRaw(request);
+            };
+            on.sent.clear();
+            Rotated rotated = Rotated.of(Steps.run(on.guard, version, after, Steps.ROTATE, "dek", "java-error-one",
+                null, 0).json());
+            assertNotNull(rotated.created().uniqueIdentifier());
+            assertTrue(rotated.problems().get(0).message().contains("of the machine"));
+        }
     }
 
     @Test

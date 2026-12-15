@@ -844,8 +844,9 @@ impl Guard {
     /// [`NameNotMoved`](RotationProblemKind::NameNotMoved), say, the new key
     /// is not the one the name leads to.
     ///
-    /// If *Re-key* itself fails because the connection was lost or its
-    /// answer cannot be read, the server may have done it: ask
+    /// If *Re-key* itself fails, and not because the server or the hook
+    /// refused it (the connection was lost, a timeout, an answer that is
+    /// *Pending* or cannot be read), the server may have done it: ask
     /// [`key`](Guard::key) before rotating again. And rotate a key from one
     /// place: KMIP has no conditional request, so two programs that rotate
     /// one key at once may replace it twice, or leave one of them with the

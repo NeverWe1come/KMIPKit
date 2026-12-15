@@ -5,6 +5,9 @@ sends it (decision 0039)."""
 from __future__ import annotations
 
 import json
+import signal
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from ctypes import byref, c_uint32, c_void_p, pointer, sizeof, string_at
 from dataclasses import dataclass
 from enum import Enum
@@ -192,8 +195,8 @@ def run(
     page_size: int = 0,
 ) -> tuple[str | None, Any]:
     """Does a task of the library with `client`: the identifier it gave, and
-    its JSON. Every failure of a request is told to the library, which knows
-    whether a new key was made: only then does it not end the task."""
+    its JSON. An order to stop is raised once the request under way has its
+    answer, with the rotation, if it was done, in its attribute `rotated`."""
     for number in (offset or 0, page_size):
         if not 0 <= number < 1 << 32:
             raise ValueError(f"not a number from 0 to 2^32 - 1: {number}")
@@ -205,6 +208,65 @@ def run(
         name=c_text(name),
         offset=None if offset is None else pointer(c_uint32(offset)),
     )
+    key, answer, ended = None, None, None
+    with _stops_held() as stops:
+        try:
+            key, answer = _run(guard, client, task, stops)
+        except Exception as why:  # noqa: BLE001 - raised below, or the cause of a stop
+            ended = why
+    if stops:
+        stop = stops[0]
+        if answer is not None and kind in (ROTATE, ROTATE_IF_DUE):
+            stop.rotated = rotated_of(answer)  # type: ignore[attr-defined]
+        if ended is not stop:
+            stop.__cause__ = ended
+        raise stop
+    if ended is not None:
+        raise ended
+    return key, answer
+
+
+@contextmanager
+def _stops_held() -> Iterator[list[BaseException]]:
+    """The handlers of the signals run as ever, but what they raise, as Ctrl+C
+    does, is left in the list: raised where Python raises it, after any line,
+    it would lose the answer of a *Re-key*. In a thread where Python raises
+    none of them, it does nothing."""
+    stops: list[BaseException] = []
+
+    def holding(handler: Callable[..., Any]) -> Callable[..., Any]:
+        def held(*signaled: Any) -> None:
+            try:
+                handler(*signaled)
+            except BaseException as why:  # noqa: BLE001 - raised by `run`
+                stops.append(why)
+
+        return held
+
+    before: dict[int, tuple[Any, Any]] = {}
+    try:
+        for number in sorted(signal.valid_signals()):
+            handler = signal.getsignal(number)
+            if callable(handler):
+                before[number] = (holding(handler), handler)
+                try:
+                    signal.signal(number, before[number][0])
+                except ValueError:  # Not the main thread.
+                    break
+        yield stops
+    finally:
+        # SIGINT, the lowest there is as a rule, is held until the last.
+        for held_number, (held, handler) in reversed(before.items()):
+            if signal.getsignal(held_number) is held:
+                signal.signal(held_number, handler)
+
+
+def _run(
+    guard: int, client: Client, task: _ffi.Task, stops: list[BaseException]
+) -> tuple[str | None, Any]:
+    """The task, a request at a time. Every failure of one is told to the
+    library, which knows whether a new key was made: only then does it not
+    end the task. Nothing is sent once there is something in `stops`."""
     version = int(client.version)
     steps = c_void_p(made(lib().kmip_agility_guard_start, guard, byref(task), version))
     payload: bytes | None = None
@@ -214,22 +276,20 @@ def run(
             step = _next(steps, payload, failure)
             try:
                 if step.operation == 0:
-                    key, text = _text(step.unique_identifier), _text(step.json)
-                    break
-                # One that is not an Exception (KeyboardInterrupt) is the order
-                # to stop: nothing is sent after it.
-                if failure is None or isinstance(failure, Exception):
+                    text = _text(step.json)
+                    return _text(step.unique_identifier), None if text is None else json.loads(text)
+                if not stops:
                     payload, failure = _send(client, step)
+                    if failure is not None and not isinstance(failure, Exception):
+                        stops.append(failure)
+                elif task.kind in (ROTATE, ROTATE_IF_DUE):
+                    payload, failure = None, stops[0]
+                else:
+                    return None, None
             finally:
                 lib().kmip_agility_step_free(byref(step))
     finally:
         lib().kmip_agility_steps_free(steps)
-    answer = None if text is None else json.loads(text)
-    if failure is not None and not isinstance(failure, Exception):
-        if kind in (ROTATE, ROTATE_IF_DUE) and answer is not None:
-            failure.rotated = rotated_of(answer)  # type: ignore[attr-defined]
-        raise failure
-    return key, answer
 
 
 def _send(client: Client, step: _ffi.Step) -> tuple[bytes | None, BaseException | None]:

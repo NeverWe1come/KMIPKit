@@ -212,8 +212,9 @@ func (g *Guard) Key(ctx context.Context, client *kmipkit.Client, name string) (s
 //
 // Look at Problems: once the server made the new key this does not fail,
 // whatever happens to the requests that follow (the connection lost, ctx
-// done, the client closed, a hook that refuses). Before it, the error is
-// the request's, or an *Error: StatusNotFound, StatusSeveral,
+// done, the client closed, a hook that refuses). If it was the Re-key that
+// failed, and not a refusal, the server may have made the key: ask Key
+// before trying again. Before it, the error is the request's, or an *Error: StatusNotFound, StatusSeveral,
 // StatusNotAsRecipe, StatusNotKnown or StatusExpired, and StatusRefused if
 // no policy in force has the recipe.
 func (g *Guard) Rotate(ctx context.Context, client *kmipkit.Client, recipe, name string, options *RotateOptions) (*Rotated, error) {
@@ -248,7 +249,8 @@ func (g *Guard) rotate(ctx context.Context, client *kmipkit.Client, kind C.uint3
 // Inventory is the keys client sees and, of each, which policies it was
 // made under, whether the rules would allow it today and whether it is due
 // to rotate. It only reads: a Locate for each page, then a request for each
-// key. It fails only if the keys cannot be listed. options may be nil.
+// key. It fails only if the keys cannot be listed or ctx ends first. options
+// may be nil.
 func (g *Guard) Inventory(ctx context.Context, client *kmipkit.Client, options *InventoryOptions) (*Inventory, error) {
 	size := 0
 	if options != nil {
@@ -296,17 +298,22 @@ func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32
 	err = call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_start(pointer, task, C.uint32_t(client.Version()), &steps, e)
 	})
-	runtime.KeepAlive(g)
+	// Until the task ends: the hook may be one that only asks it, and its
+	// listener is told every finding.
+	defer runtime.KeepAlive(g)
 	if err != nil {
 		return "", "", err
 	}
 	defer C.kmip_agility_steps_free(steps)
 
 	var payload []byte
-	var failure error
+	var failure, stopped error
 	for {
 		step := C.kmip_agility_step{size: C.sizeof_kmip_agility_step}
 		if err := next(steps, payload, failure, &step); err != nil {
+			if stopped != nil {
+				return "", "", stopped
+			}
 			var ended *Error
 			if failure != nil && errors.As(err, &ended) && ended.Kind == statusSending {
 				return "", "", failure
@@ -318,6 +325,14 @@ func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32
 			return C.GoString(step.unique_identifier), C.GoString(step.json), nil
 		}
 		payload, failure = send(ctx, client, &step)
+		if failure != nil && ctx != nil && ctx.Err() != nil && errors.Is(failure, ctx.Err()) {
+			// A rotation goes on to its end, which knows whether there is a
+			// new key to tell; the library may take the failure for less.
+			stopped = failure
+			if kind == C.KMIP_AGILITY_TASK_KEY || kind == C.KMIP_AGILITY_TASK_INVENTORY {
+				return "", "", stopped
+			}
+		}
 	}
 }
 

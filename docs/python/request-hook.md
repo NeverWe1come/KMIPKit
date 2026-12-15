@@ -26,7 +26,9 @@ header, and returns a `Verdict` (`Send | Refuse | Fill`):
 An exception raised in the hook, or anything else returned, refuses the
 request too, with what went wrong as its reason: `None` as well, so a hook
 that forgets its `return` sends nothing. A request the rule could not judge
-is not sent.
+is not sent. An order to stop raised in the hook (`KeyboardInterrupt`, with
+Ctrl+C, or `SystemExit`) refuses it too, and the call raises it instead of
+`Refused`.
 
 ## Refusing
 

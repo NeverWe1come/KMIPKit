@@ -306,10 +306,14 @@ class Guard(Owned):
         connection, the client closed, a hook that raises). Before it,
         `AgilityError` (`NOT_FOUND`, `SEVERAL`, `NOT_AS_RECIPE`, `NOT_KNOWN`,
         `EXPIRED`; `REFUSED` if no policy in force has the recipe), or what
-        the request raised. A `KeyboardInterrupt`, or another that is not an
-        `Exception`, is always raised, and nothing is sent after it: if it
-        came once the *Re-key* was answered, its attribute `rotated` has what
-        this would return."""
+        the request raised. If that was the *Re-key*, and not a refusal, the
+        server may have made the key: ask `key` before trying again.
+
+        What a signal raises (`KeyboardInterrupt`, with Ctrl+C) is always
+        raised, once the request under way is answered or fails, so within
+        the timeouts of the client, and nothing is sent after it. If the
+        server had made the new key, its attribute `rotated` has what this
+        would return."""
         _, answer = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
         return rotated_of(answer)
 

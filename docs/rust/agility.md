@@ -420,6 +420,10 @@ it keeps the identifier of the key with the data it encrypts.
 | `Expired` | The new key could not protect data, for the dates of the old one. |
 | `Client(error)` | A request failed or was refused, or no policy in force has the recipe: the library's `Error`. |
 
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
 In a function that returns the library's `Error`, `?` makes one of it: that
 of `Client`, or an `Error::Refused` with the text.
 

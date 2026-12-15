@@ -30,7 +30,7 @@ from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
 from .constants import EventKind, Negotiation, ServeEnd, TlsDetail, Version, VersionFrom
-from .errors import check, in_python
+from .errors import check, in_python, stopped
 from .item import Item, _take_string
 from .operations import DestroyResponse, Operations, QueryResponse
 
@@ -908,6 +908,8 @@ def _request_hook_function(hook: RequestHook | None) -> Any:
                     returned = type(said).__name__
                     refuse(verdict, f"the request hook returned {returned}, not a Verdict")
             except BaseException as error:  # noqa: BLE001
+                if not isinstance(error, Exception):
+                    stopped.by = error
                 refuse(verdict, f"the request hook failed: {reason_of(error).decode()}")
         except BaseException:  # noqa: BLE001
             _lib().kmip_verdict_refuse(verdict, b"the request hook failed", None)

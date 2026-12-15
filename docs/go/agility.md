@@ -176,8 +176,14 @@ key could not protect data) or `StatusRefused` (no policy in force has the
 recipe); or the error of the request, as it is: the core's `*kmipkit.Error`,
 or that of `ctx`.
 
+If it was the *Re-key* that failed, and not because the server or the hook
+refused it, the server may have made the key: before trying again, ask for it
+by name ([why](../agility.md#rotating-a-key)).
+
 Once the server has made the new key, a rotation gives no error, whatever
-happens to the requests that follow, `ctx` done too: look at `Problems`.
+happens to the requests that follow, `ctx` done too: look at `Problems`. In
+any other case, once `ctx` is done the error is that of `ctx`, and nothing
+more is sent: there is no half of an inventory.
 
 The texts of the problems and of the inventory come from the server: escape
 them before they go to a terminal, as the example does with `%q`
