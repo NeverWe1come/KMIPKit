@@ -187,7 +187,8 @@ sealed class Tunnel(Func<byte[], Task<byte[]>> carry) : IAsyncTransport
 ```
 
 ```csharp
-await using var pool = AsyncPool.Over(new Tunnel(carry), KmipVersion.V2_1);
+await using var pool = AsyncPool.Over(
+    new Tunnel(request => Task.FromResult(Kmip.Respond(handler, request).Bytes)), KmipVersion.V2_1);
 ```
 
 - The pool has one connection: `ExchangeAsync` is called for one request at a

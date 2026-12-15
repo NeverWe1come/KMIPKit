@@ -79,6 +79,7 @@ CMake options (`KMIPKIT_C_INCLUDE_DIR`, `KMIPKIT_C_LIBRARY`), `FetchContent` /
 connects to a server, creates an AES-256 key, activates it, encrypts and
 decrypts a message, and retires the key:
 
+<!-- cpp-example: bindings/cpp/examples/quickstart.cpp -->
 ```cpp
 #include "common.hpp"
 
@@ -141,6 +142,8 @@ method on `Client` (`client.create(req)`, `client.get(req)`). The 24 most used
 operations also have fluent shortcuts ending in `.send()`:
 
 ```cpp
+using namespace kmipkit;
+
 // Shortcut form
 auto created = client.create_aes_key(256)
     .name("backups")
@@ -174,6 +177,14 @@ auto created2 = client.create(req);
 - **C++ keywords**: `register`, `export` and `import` are named
   `register_object`, `export_object` and `import_object` on `Client`, `AsyncPool`
   and `Batch`.
+
+In the pages of this guide, a fragment that is not a whole function takes these as
+given: `client` (a connected `Client`), `async_pool` (an `AsyncPool`), `listener`
+(a `Listener`), `handler` (a `Handler`), `opts` (a `ClientOptions`) and `req` (a
+`CreateRequest`); `key`, `certificate` and the like are identifiers
+(`std::string`), and `data`, `signature` and the like, bytes
+(`std::vector<std::uint8_t>`).
+[`guide_given.hpp`](../bindings/cpp/tests/guide_given.hpp) declares them all.
 
 ## Guides
 

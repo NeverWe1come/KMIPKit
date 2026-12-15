@@ -231,9 +231,8 @@ those are decided once, by the library.
   against the same server ([`verifications/c`](../../verifications/c/README.md)
   is the one in C).
 - **The documentation.** A binding checks the code of its guide:
-  `GuideTest` and `ExamplesTest` in Java, `docs_test.go` in Go, the docs
-  test of Python. C# and C++ build their example programs, and C# runs some
-  (`ExamplesTest`), but nothing compiles the blocks of their guides yet
+  `GuideTest` and `ExamplesTest` in Java and C#, the test `guide` of C++,
+  `docs_test.go` in Go, the docs test of Python
   ([testing.md](../testing.md#the-examples-of-the-documentation)).
 - **Everything Rust can do.** A binding is complete or it is not done:
   every operation, setting, pool, batch, trace, vendor extension, the

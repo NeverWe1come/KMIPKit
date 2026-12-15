@@ -290,8 +290,11 @@ is `UniqueIdentifier`, *Import* is `client.Import(...)`, and *PKCS#11*
 In the pages of this guide, a fragment that is not a whole method takes these as
 given: `client` (a connected `Client`), `options` (a `ClientOptions`), `key`,
 `privateKey`, `publicKey`, `certificate` and `wrappingKey` (identifiers, as
-`string`), `data` and `signature` (`byte[]`) and `handler` (a `Handler`), with
-`using KmipKit;` and `using KmipKit.Spec;`.
+`string`), `data` and `signature` (`byte[]`), `handler` (a `Handler`), `pool`
+(an `AsyncPool`) and `cancellationToken`, with `using KmipKit;`,
+`using KmipKit.Spec;` and, besides those a new project has, the namespaces of
+.NET `System.Buffers.Binary`, `System.Collections.Concurrent` and
+`System.Security.Cryptography`.
 
 ## Guides
 

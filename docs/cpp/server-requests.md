@@ -46,6 +46,14 @@ handler.on_message = [](kmipkit::Version version) {
 };
 ```
 
+What a function throws, other than a `Refusal`, refuses the request with
+*General Failure* and a fixed message, `the client failed to handle the
+request`: the text of the exception may say what only this side should know. It
+goes to [the logs](diagnostics.md#the-librarys-logs) instead, if they are on: a
+line at `LogLevel::Error`, with the target `kmipkit`, that says `a handler
+failed; the request is refused` and the exception's `what()`. `on_message` has
+nothing to refuse: what it throws is only logged.
+
 A server may put a *Message Extension*, what a vendor adds to KMIP, in a
 request. The library ignores them, unless one is marked critical: then the whole
 message is refused with *Unknown Message Extension*, as KMIP asks, and nothing

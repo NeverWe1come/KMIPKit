@@ -53,5 +53,7 @@ the binary interface it was generated for (`Abi.AbiVersion`).
   (docs/csharp/concurrency.md).
 - `AsyncPool.Over`: an `AsyncPool` over a transport of the program, an
   `IAsyncTransport`, whose `ExchangeAsync` returns a `Task<byte[]>`.
+- What `Handler.OnMessage` throws is written to `System.Diagnostics.Trace`, as what
+  the other functions of a `Handler` throw.
 - `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake may
   take. Unset, the listener's `Timeout` bounds it.

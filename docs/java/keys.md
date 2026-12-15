@@ -235,8 +235,10 @@ server chose. *Locate* returns the identifiers of the objects that have
 every attribute given:
 
 ```java
-for (Id found : client.locate().name("backups-2026").send().uniqueIdentifiers()) {
-    System.out.println(found.text());
+// Null if the server found none.
+List<Id> found = client.locate().name("backups-2026").send().uniqueIdentifiers();
+if (found != null) {
+    found.forEach(id -> System.out.println(id.text()));
 }
 
 // By any attributes; a page at a time.
@@ -247,7 +249,8 @@ LocateResponse page = client.locate()
     .maximumItems(50)
     .offsetItems(100)
     .send();
-System.out.println(page.uniqueIdentifiers().size() + " of " + page.locatedItems());
+int here = page.uniqueIdentifiers() == null ? 0 : page.uniqueIdentifiers().size();
+System.out.println(here + " of " + page.locatedItems());
 ```
 
 Without attributes, *Locate* returns every object the client may see.

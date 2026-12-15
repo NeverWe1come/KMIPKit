@@ -16,4 +16,5 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ClientOptions::groups`, the key exchange groups TLS offers (`X25519MLKEM768`), and `Client::tls_details`, with the version, cipher suite and group agreed on.
 - `Batch::ephemeral(receipt)`: the server keeps the output of that request instead of returning it, so a key is changed under encrypted data without the plaintext reaching the program.
 - `ListenerOptions::handshake_timeout`, the bound of the whole TLS handshake with a server that connects (by default, `timeout`).
+- What a function of a `Handler` throws, other than a `Refusal`, is a line of the logs at `LogLevel::Error` with the target `kmipkit`, as in the other bindings; the server is still told only that it failed.
 - CMake package config (`find_package(kmipkit-cpp)`), `pkg-config` (`kmipkit-cpp.pc`), CTest integration suite, 16 runnable examples, verification battery (`verifications/cpp`), and full documentation.

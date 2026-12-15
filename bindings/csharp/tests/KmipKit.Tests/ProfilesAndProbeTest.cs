@@ -1,8 +1,11 @@
 #nullable enable
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using KmipKit.Spec;
 using Xunit;
@@ -78,6 +81,101 @@ public sealed class ProfilesAndProbeTest
         Assert.False(loaded.BuiltIn);
         Assert.Equal("1.2.0", loaded.Version);
         Assert.Equal(loaded, Profile.Find(loaded.Product, "1.2.0"));
+    }
+
+    private static readonly string Scenarios =
+        Path.Combine(TestServer.RepositoryRoot(), "crates", "kmipkit-probe", "tests", "scenarios");
+
+    public static TheoryData<string> EveryScenario()
+    {
+        var files = new TheoryData<string>();
+        foreach (string file in Directory.GetFiles(Scenarios, "*.txt").Order(StringComparer.Ordinal))
+        {
+            files.Add(Path.GetFileName(file));
+        }
+        Assert.True(files.Count >= 6, $"only {files.Count} scenarios");
+        return files;
+    }
+
+    /// <summary>The probe finds what every language finds, and leaves the server as it was.</summary>
+    [Theory]
+    [MemberData(nameof(EveryScenario))]
+    public void ScenarioOfEveryLanguage(string file)
+    {
+        var server = TestServer.Get();
+        string[] parts = File.ReadAllText(Path.Combine(Scenarios, file))
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Split("\nexpect\n", 2);
+        string[] lines = parts[0].Split('\n');
+        string[] ports = server.Ask("probe " + lines[0]["server ".Length..]).Split(' ');
+        Assert.Equal("probe", ports[0]);
+        ProbeOptions options = new ProbeOptions()
+            .WithConnection(new ClientOptions("127.0.0.1")
+                .WithServerName("localhost")
+                .WithCaFile(server.FilePath("ca.pem"))
+                .WithCertificateFile(server.FilePath("client.pem"))
+                .WithKeyFile(server.FilePath("client.key")))
+            .WithTlsPort(int.Parse(ports[1], CultureInfo.InvariantCulture))
+            .WithHttpsPort(int.Parse(ports[2], CultureInfo.InvariantCulture))
+            .WithRun("ab12cd34")
+            .WithDate(new DateOnly(2026, 12, 10));
+        using var stop = new CancellationTokenSource();
+        bool cleanup = false;
+        foreach (string line in lines.Skip(1))
+        {
+            string[] words = line.Split(' ', 2);
+            switch (words[0])
+            {
+                case "vendor": options.WithVendor(words[1]); break;
+                case "product": options.WithProduct(words[1]); break;
+                case "product-version": options.WithProductVersion(words[1]); break;
+                case "product-vendor": options.WithProductVendor(words[1]); break;
+                case "read-only": options.WithReadOnly(); break;
+                case "transports": options.WithTransports([.. words[1].Split(',').Select(Enum.Parse<ProbeTransport>)]); break;
+                case "stop":
+                    options.WithProgress((_, what) =>
+                    {
+                        if (what.StartsWith(words[1], StringComparison.Ordinal)) stop.Cancel();
+                    });
+                    break;
+                case "cleanup": cleanup = true; break;
+                default: throw new InvalidDataException($"not a line of a scenario: {line}");
+            }
+        }
+        ProbeResult result = cleanup ? Probe.Cleanup(options, stop.Token) : Probe.Run(options, stop.Token);
+        Assert.Equal(parts[1], Canonical(result, server.Ask("state " + ports[1])["state ".Length..]));
+        Assert.StartsWith("# ", result.Report);
+        Assert.Null(result.Transcript);
+        Assert.Null(result.ReplayMismatch);
+    }
+
+    /// <summary>A result as the README of the scenarios writes it.</summary>
+    private static string Canonical(ProbeResult result, string state)
+    {
+        var text = new StringBuilder();
+        void Line(params object?[] parts) => text.AppendJoin('\t', parts).Append('\n');
+        Line("exit", (uint)result.Exit);
+        Line("stopped", result.Stopped ? "yes" : "no");
+        Line("run", result.Run);
+        foreach (string problem in result.Problems) Line("problem", problem);
+        Line("identity", result.VendorIdentification, result.ServerName, result.ProductName, result.ServerVersion);
+        foreach (ProbeFinding found in result.Findings)
+        {
+            Line("finding", found.Setting, (uint)found.Outcome, found.Value, found.Why, found.Text,
+                string.Join(',', found.Evidence), string.Join(" / ", found.Details));
+        }
+        foreach (ProbeObservation seen in result.Observations)
+        {
+            Line("observation", seen.Subject, (uint)seen.Transport, seen.Version.Label(), (uint)seen.Verdict,
+                string.Join(',', seen.Evidence), seen.Text);
+        }
+        foreach (ProbeObject made in result.Objects)
+        {
+            Line("object", made.UniqueIdentifier, made.Name, made.Kind, (uint)made.Remains, made.RemainsText, made.Destroyed);
+        }
+        foreach (ProbeLost lost in result.Lost) Line("lost", string.Join(',', lost.Names), lost.Why);
+        Line("server", state);
+        if (result.Profile is not null) text.Append("profile\n").Append(result.Profile);
+        return Regex.Replace(text.ToString(), @"kmipkit-probe \d+\.\d+\.\d+", "kmipkit-probe X.Y.Z");
     }
 
     [Fact]

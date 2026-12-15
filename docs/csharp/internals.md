@@ -111,8 +111,8 @@ dotnet test bindings/csharp/KmipKit.sln
 | `AsyncPoolTest.cs` | `AsyncPool` (`Open`, `OpenAsync`, `SendAsync`, `SendRawAsync`, `Batch.SendAsync`, `Retire`, `DetectProfileAsync`, `CancellationToken`, `DisposeAsync`, pool-thread dispose guard). |
 | `AsyncChangesTest.cs` | What changes on an `AsyncPool` while it is used, read back from the echo server; a trace and a request hook replaced while requests run, called by those that had them and let go after; `AsyncPool.Over` with a transport that answers at once, later, too late, with null, or fails in every way: closed once, its request erased. |
 | `ShortcutsTest.cs` | All 24 fluent shortcuts and refinements on `Client` and `AsyncPool`, wire parity against the echo server, batches, previews, and `Retire`. |
-| `ServeAndDiagnosticsTest.cs` | `Listener`, `Connection`, `Handler`, `KmipRefusal`, unexpected-exception redaction, `Client.Serve`, `Kmip.Respond`, traces, `ValidateRequest`/`PreviewRequest`, `KeepUnreadAnswer`/`UnreadAnswer`, `IdentifierCheck`, and native logging. |
-| `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup. |
+| `ServeAndDiagnosticsTest.cs` | `Listener`, `Connection`, `Handler`, `KmipRefusal`, unexpected-exception redaction, `Client.Serve`, `Kmip.Respond`, traces, `ValidateRequest`/`PreviewRequest`, `KeepUnreadAnswer`/`UnreadAnswer`, `IdentifierCheck`, and native logging: its levels, its targets and no secret in a line, over TTLV, JSON and XML. |
+| `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup; every [scenario](../../crates/kmipkit-probe/tests/scenarios/README.md) of the probe finds what it finds in the other languages. |
 | `ItemsStructuresSafetyTest.cs` | `Item` encode/decode across TTLV/JSON/XML, `Attributes`, `Structures`, `CryptographicParameters`, `CosmianCertificateAttributes`, vendor lookups, secret redaction in `ToString()`, `HandleLock` re-entry and disposal safety. |
 | `RequestHookTest.cs` | The request hook on `Client`, `Pool`, `AsyncPool` and batches: what it sees, refusing, filling, every way it can fail (each refuses), and that it is let go when replaced, closed, lost or not taken. |
 | `LifetimeTest.cs` | Finalizers of lost handles, and closing a `Pool`, `Client`, `AsyncPool` or `Listener` with clients, batches or connections still open. |
@@ -120,6 +120,7 @@ dotnet test bindings/csharp/KmipKit.sln
 | `CNamesTest.cs` | The names of C# in messages and hints: every hint of `crates/kmipkit-ffi/tests/hints.txt` and every name of `c-names.txt` is public. |
 | `SecretsTest.cs` | No `ToString()` of a request, response, item or options shows a secret. |
 | `LayoutTest.cs` | The native structs have the size and offsets of the C headers. |
+| `GuideTest.cs` | Every block of C# of `docs/csharp.md`, of `docs/csharp/` and of the binding's README compiles against it, without a warning about null: each page is a class, whose members are the methods and types its blocks declare, and what else a block has is the body of a method, with what [the guide says is given](../csharp.md#how-calls-work). An error names the page and its line. |
 | `ExamplesTest.cs` | Runs the runnable example programs in `bindings/csharp/examples/` end-to-end against `kmipkit-test-server`, and compares what two of them print with their pages (`<!-- output: ... -->`). |
 
 All C# projects compile with `<Nullable>enable</Nullable>`, and all but the tests

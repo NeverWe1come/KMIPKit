@@ -15,7 +15,7 @@ checks that the code agrees with itself is of little value.
 | Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. For HTTPS, a small HTTP server written for the tests, which checks the requests against the *HTTPS Profiles* and answers as real servers may (keep-alive, close, chunked); every encoding on both transports. | `crates/kmipkit/tests/tls.rs`, `crates/kmipkit/tests/https.rs` |
 | Asynchronous client | The client of the feature `tokio` against the same loopback servers (`tests/servers/mod.rs`): the calls, batches, reconnection and retries, timeouts, the pool between tasks, the trace, and both transports in every encoding. Run by `cargo test --workspace` (the default feature of `kmipkit-ffi` turns `tokio` on for the whole workspace), or `cargo test -p kmipkit --features tokio`. | `crates/kmipkit/tests/aio.rs` |
 | Stack | No call of the C library uses more than three quarters of the stack it makes ready on Windows, in debug and in release, with the messages as deep as the limits allow ([the measures](evaluating/stack.md)); a thread of Windows left as a JVM leaves it gets its stack back; Java reads answers of 64 levels in such threads. | `crates/kmipkit-ffi/tests/stack.rs`, `src/stack.rs` there, `DeepAnswersTest` in `bindings/java` |
-| Logs | Nothing is written until the logs are turned on; then a key's whole life at `trace`, over TTLV, JSON and XML, and none of its secrets in any line, as text, hexadecimal or base64; the levels, the targets and `conn=N call=M`. The C library's tests add the environment variables, the file and a function of the program; each binding's run the same through its language's own logging, but those of C# and C++, which check less: that the lines reach the function at the level asked, and that it can be changed from inside a line (C++) or never return while the process ends (C#); those of `kmipkit-probe` and `kmipkit-verify`, the two variables in the programs. Turning them off or changing them from inside a line, with lines in flight and while the process ends never hangs, and no line goes astray. No function of the program (a logger, a trace, a transport) is called with a lock of the library held, and no words of a server, in any error, start a line or pass for a hint of the library's. | `crates/kmipkit/tests/logs.rs`, `crates/kmipkit/tests/program_functions.rs`, `crates/kmipkit-ffi/tests/logs.rs`, `crates/kmipkit-ffi/tests/c/logs.c`, `bindings/python/tests/test_origin_and_logs.py`, `bindings/go/origin_test.go`, `OriginAndLogsTest` in `bindings/java`, `ServeAndDiagnosticsTest` and `ProcessTest` in `bindings/csharp`, `bindings/cpp/tests/test_serve_diagnostics.cpp`, `tests/logs.rs` of `crates/kmipkit-probe` and `verifications/rust` |
+| Logs | Nothing is written until the logs are turned on; then a key's whole life at `trace`, over TTLV, JSON and XML, and none of its secrets in any line, as text, hexadecimal or base64; the levels, the targets and `conn=N call=M`. The C library's tests add the environment variables, the file and a function of the program; each binding's run the same through its language's own logging, or the function of the program in C# and C++; those of `kmipkit-probe` and `kmipkit-verify`, the two variables in the programs. Turning them off or changing them from inside a line, with lines in flight and while the process ends never hangs, and no line goes astray. No function of the program (a logger, a trace, a transport) is called with a lock of the library held, and no words of a server, in any error, start a line or pass for a hint of the library's. | `crates/kmipkit/tests/logs.rs`, `crates/kmipkit/tests/program_functions.rs`, `crates/kmipkit-ffi/tests/logs.rs`, `crates/kmipkit-ffi/tests/c/logs.c`, `bindings/python/tests/test_origin_and_logs.py`, `bindings/go/origin_test.go`, `OriginAndLogsTest` in `bindings/java`, `ServeAndDiagnosticsTest` and `ProcessTest` in `bindings/csharp`, `bindings/cpp/tests/test_serve_diagnostics.cpp`, `tests/logs.rs` of `crates/kmipkit-probe` and `verifications/rust` |
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
 | Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
@@ -230,8 +230,8 @@ server:
 
 - **`scenarios.rs`** and `scenarios/`: how a run must end against each kind
   of server, one file per case, [with its format](../crates/kmipkit-probe/tests/scenarios/README.md).
-  The tests of the probe in Rust, C, Java, Python and Go read the same
-  files; those of C# and C++ do not yet.
+  The tests of the probe in Rust, C, Java, C#, C++, Python and Go read the
+  same files.
 - **`imitated.rs`**, against the server above. With the departures of
   Cosmian KMS the probe must write the built-in profile of Cosmian KMS
   (but `extension_names`, which needs a server that certifies); with none,
@@ -294,8 +294,7 @@ fail is kept with the run.
 ## The examples of the documentation
 
 A sample that is shown and not built is a sample that will stop being
-true. Every code block of the documentation is checked by something, but for
-those of C# and C++, where only the example programs are:
+true. Every code block of the documentation is checked by something:
 
 | Language | What is checked | By |
 |---|---|---|
@@ -304,8 +303,8 @@ those of C# and C++, where only the example programs are:
 | Rust, every call | [`rust/operations.md`](rust/operations.md) lists the call of every operation. | `cargo xtask doc-examples --check` fails when a method of `Client` that starts a call is not in it. |
 | C | Every ```` ```c ```` block of `docs/c-abi.md`, of `docs/c/` and of the READMEs of `crates/kmipkit-ffi` compiles against the header with the repository's warnings; a block marked `c-example` is the file it names, to the letter; the outputs shown are what `tests/c/guide.c` and the examples print, run with the sanitizers; every name of the header is in the guide. | `cargo test -p kmipkit-ffi` ([below](#the-c-abi)) |
 | Java | Every block of `docs/java.md`, of `docs/java/` and of the READMEs compiles, and so does every program of `bindings/java/examples`, with every warning an error; a block marked `java-example` is the file it names; the outputs of the examples and the errors shown (`error`, `error-hint`) are what the programs and the library say; every operation, setter and kind of error is in the guide. | `GuideTest` and `ExamplesTest` in `bindings/java` ([how](java/internals.md)) |
-| C# | Every program of `bindings/csharp/examples` builds with warnings as errors; eight run against the test server, and what two of them print is what their page shows (`<!-- output: ... -->`). The other blocks of `docs/csharp.md` and `docs/csharp/` are not compiled. | `ExamplesTest` in `bindings/csharp` ([how](csharp/internals.md#how-it-is-tested)) |
-| C++ | Every program of `bindings/cpp/examples` builds with the tests. The blocks of `docs/cpp.md` and `docs/cpp/` are not compiled. | CMake, in `cpp.yml` ([how](cpp/internals.md#testing)) |
+| C# | Every program of `bindings/csharp/examples` builds with warnings as errors; eight run against the test server, and what two of them print is what their page shows (`<!-- output: ... -->`). Every block of `docs/csharp.md`, of `docs/csharp/` and of the README compiles. | `GuideTest` and `ExamplesTest` in `bindings/csharp` ([how](csharp/internals.md#how-it-is-tested)) |
+| C++ | Every program of `bindings/cpp/examples` builds with the tests. The blocks of `docs/cpp.md`, of `docs/cpp/` and of the README compile; a block marked `cpp-example` is the file it names. | The test `guide` in `bindings/cpp/tests` ([how](cpp/internals.md#testing)) |
 | Python | The blocks of `docs/python.md`, of `docs/python/` and of the READMEs compile and are type-checked; a block marked `python-example` is the file it names; the outputs shown (`python-output`) are what the examples and `tests/guide.py` print against the test server; every public name is in the guide. | `tests/test_docs.py` in `bindings/python` ([how](python/internals.md)) |
 | Go | The blocks of `docs/go.md`, of `docs/go/` and of the READMEs compile against the package (`go vet`); a block marked `go-example` is the file it names; the outputs (`go-output`) and errors (`go-error`, `go-error-hint`) shown are what the examples and the library say; the modules shown (`go-module`, `go-work`) build; every operation, setting and exported name is in the guide. | `docs_test.go` in `bindings/go` ([how](go/internals.md)) |
 
@@ -332,7 +331,7 @@ the operations of the [website's menu](website/SUMMARY.md). What it writes is
 between `<!-- generated: ... -->` and `<!-- /generated -->`: do not change it
 there. `--check` fails if a page is missing or out of date, or if an example is
 not written yet. The examples are compiled as every other block of the guides
-(the table above), so those of C# and C++ are not.
+(the table above).
 
 Commands shown in the documentation are not checked by a job: whoever
 writes one runs it ([CONTRIBUTING.md](../CONTRIBUTING.md#documentation)).

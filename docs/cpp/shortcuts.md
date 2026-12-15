@@ -73,7 +73,7 @@ helper that safely takes a key out of service regardless of its current state:
 
 ```cpp
 client.retire(
-    key.text,
+    key,
     kmipkit::Structures::revocation_reason(
         kmipkit::spec::RevocationReasonCode::CessationOfOperation));
 ```

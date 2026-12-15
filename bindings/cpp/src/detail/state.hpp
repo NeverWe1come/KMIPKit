@@ -49,6 +49,9 @@ private:
 /// What a thread is `Inside` of while the library calls a trace, a request hook or a logger.
 inline constexpr char kCallback = 0;
 
+/// An error of the binding's own among the library's logs: `message`, and `what` was thrown.
+void log_failure(const char* message, const char* what) noexcept;
+
 /// The `kmip_trace_function` of every trace: `user` is the `TraceCallback`.
 void trace_trampoline(void* user, const kmip_event* ev);
 

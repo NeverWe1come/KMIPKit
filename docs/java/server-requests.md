@@ -124,7 +124,8 @@ What a function throws by accident may say what the server should not know
 trace, at `ERROR` on the `System.Logger` named `io.github.kmipkit`
 (`a handler failed; the request is refused`), and the connection goes on.
 The fixed message and the log are the same in Python and Go; C# writes the
-line to `System.Diagnostics.Trace`, and C++ sends the message and logs nothing.
+line to `System.Diagnostics.Trace`, and C++ to the library's logs, if they are
+on.
 
 The request a function receives (`PutRequest`, `NotifyRequest`) is a copy in
 Java; it stays valid after the function returns. An object that arrives in a
