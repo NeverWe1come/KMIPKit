@@ -580,7 +580,7 @@ fn a_server_that_does_not_delete_a_name_changes_it() {
 /// library, and no news.
 #[test]
 fn the_name_a_key_is_left_with_is_no_other_name() {
-    for at in 0.. {
+    for at in 0..100 {
         let (mut client, shared, guard) = connected(Version::V2_1);
         active(&mut client, &guard, "dek", "k");
         guard.set_policy(after());
@@ -598,6 +598,7 @@ fn the_name_a_key_is_left_with_is_no_other_name() {
             return;
         }
     }
+    panic!("it never stopped after Modify Attribute");
 }
 
 #[test]
@@ -625,7 +626,7 @@ fn a_name_that_is_said_to_go_back_is_looked_at() {
 /// A migration stopped after the request `last` was done, and its answer
 /// lost.
 fn stopped_after(recipe: &str, last: Operation) -> (Client, keys::fake::Shared, Guard, Rotated) {
-    for at in 0.. {
+    for at in 0..100 {
         let (client, shared, guard) = connected(Version::V2_1);
         let mut client = client;
         active(&mut client, &guard, recipe, "k");
@@ -641,7 +642,7 @@ fn stopped_after(recipe: &str, last: Operation) -> (Client, keys::fake::Shared, 
             return (client, shared, guard, stopped.unwrap().unwrap());
         }
     }
-    unreachable!()
+    panic!("it never stopped after {last:?}");
 }
 
 #[test]
