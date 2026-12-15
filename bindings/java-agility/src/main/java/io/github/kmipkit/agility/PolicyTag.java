@@ -12,9 +12,20 @@ public enum PolicyTag {
     /** The <em>Description</em>. */
     DESCRIPTION,
     /** Nowhere. */
-    OFF;
+    OFF,
+    /**
+     * One of a newer library that this package does not know yet. Never a
+     * number of the C ABI: a guard refuses it
+     * ({@link AgilityException#INVALID_ARGUMENT}).
+     */
+    OTHER;
 
     static PolicyTag of(int number) {
-        return values()[number];
+        return number >= 0 && number < OTHER.ordinal() ? values()[number] : OTHER;
+    }
+
+    /** Its number in the C ABI; OTHER's is one no library will have. */
+    int number() {
+        return this == OTHER ? -1 : ordinal();
     }
 }

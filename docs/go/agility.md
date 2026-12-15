@@ -52,11 +52,12 @@ replace github.com/NeverWe1come/KMIPKit/bindings/go-agility => ../KMIPKit/bindin
 | `Guard` | Policies applied to every request: `NewGuard(policy, mode)` or `store.Guard(mode)`; `Hook()` for the client, `Decide`, `CreateKey`, `KeyRequest`, `OnFinding`, `SetPolicy`, `SetMode`, `Mode`, `SetTag`, `Tag`, `Policies()`. Its methods may be called from any goroutine. |
 | `Mode` | `ModeOff`, `ModeWarn` (only report), `ModeEnforce`. |
 | `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `TagApplicationSpecificInformation` (the default), `TagVendorAttribute`, `TagDescription`, `TagOff` ([the mark](../agility.md#which-policies-each-object-was-made-under)); `TagNamespace`, `TagVendor`, `TagAttribute` and `PublicSuffix` name it. |
-| `Finding`, `FindingKind` | What a rule did or found: the policy, the rule, its kind (`FindingRefused`, `FindingWarned`, `FindingFilled`, `FindingUnavailable`), the operation, a message, and whether it was applied. |
+| `Finding`, `FindingKind` | What a rule did or found: the policy, the rule, its kind (`FindingRefused`, `FindingWarned`, `FindingFilled`, `FindingUnavailable`, `FindingNotMarked`: the program wrote the attribute the mark goes in, and the object was sent unmarked; 0 or another number is a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created`, `KeyRequest` | The key `CreateKey` made; the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
 | `Source` (`SourceFolder`, `SourceKMIP`, `SourceCentral`), `Connection`, `NewStore`, `Store`, `StoreOptions`, `Unavailable` (`KeepLast`, `RefuseAll`), `Change`, `ChangeKind` (`ChangeApplied`, `ChangeInvalid`, `ChangeUnavailable`, `ChangeAvailable`, `ChangeDeprecated`, `ChangeWithdrawn`, `ChangeKept`), `Stored` | Policies kept outside the program, kept up to date. |
 | `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore` | The central server, and its commands. |
-| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
+| `LoadProfileFile`, `LoadProfileText` | Load a [server profile](../profiles/format.md) into the agility library, for `Connection.ProfileProduct`. Each library has its own: one loaded with the core's `kmipkit.LoadProfileFile` is not seen here, so a program that needs one in both loads it in both. |
+| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
@@ -65,6 +66,13 @@ while another call on the same value does, and a `Guard` must not be
 closed while a client may still send through it; a closed guard refuses
 every request. A guard of a store keeps the store alive, so that it keeps
 following it.
+
+What C cannot be given is an `*Error` of `StatusInvalidArgument`, before
+anything is called: a text with a zero byte (C would cut it short there),
+a nil argument, a negative cap of `CentralOptions`, a `Connection`
+without `CertificateFile` and `KeyFile`. A verdict, or a kind of key
+request, of a later library that this package does not know is a
+refusal, never a request sent as written.
 
 ## Making keys by recipe, and a refusal
 
@@ -160,7 +168,10 @@ func report(guard *agility.Guard) error {
 It is called on the goroutine that sends the request, maybe several at
 once: it must be quick, must not block, and must be safe to call from
 several goroutines. A panic of it is ignored. `OnFinding(nil)` stops it:
-once that returns, or once the guard is closed, it is called no more.
+once that returns, or once the guard is closed, it is called no more. It
+may use its guard (a request of its own is decided, and its findings
+told, on the same goroutine), but not change its own listener (an
+`*Error` of `StatusInvalidArgument`) nor close its guard.
 
 ## Policies kept outside the program: the store
 
@@ -178,8 +189,8 @@ guards it gives, and keeps them up to date:
 `Refresh()`), `Floor`, `SignedBy`, `ReconnectShortest` and
 `ReconnectLongest`, `RememberSerials`, `WhenUnavailable`. A `Connection` is
 the store's own, apart from the program's clients: `Host`, `Port`,
-`CAFile`, `CertificateFile`, `KeyFile`, `Version`, `ProfileProduct` and
-`ProfileVersion`, `Timeout`.
+`CAFile`, `CertificateFile` and `KeyFile` (both required: mutual TLS),
+`Version`, `ProfileProduct` and `ProfileVersion`, `Timeout`.
 
 A folder, changed while the program runs
 ([`examples/store`](../../bindings/go-agility/examples/store/main.go)):
@@ -228,7 +239,9 @@ func told(change agility.Change) {
 
 The listener of `OnChange` is called on the goroutine that read the
 policy: the store's, the program's (`Refresh`, the first `Guard`), or the
-connection to a central server, maybe two at once. It must not close the
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same goroutine), but not change its
+own listener (an `*Error` of `StatusInvalidArgument`) nor close the
 store. Closing the store stops its goroutine; its guards keep the policies
 they have.
 

@@ -1,5 +1,6 @@
 package io.github.kmipkit.agility;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -12,16 +13,21 @@ import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Call;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.Encoding;
 import io.github.kmipkit.ErrorKind;
 import io.github.kmipkit.GetAttributesRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.UnreadableAttributes;
+import io.github.kmipkit.Verdict;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.Operation;
 import io.github.kmipkit.spec.Tag;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +38,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -255,7 +264,8 @@ class AgilityTest {
         assertThrows(IllegalStateException.class, () -> Store.of(source));
         // A profile that does not exist.
         assertEquals(AgilityException.CONFIGURATION, assertThrows(AgilityException.class,
-            () -> Source.central(new Connection("localhost").profile("Nothing", "1"))).status());
+            () -> Source.central(new Connection("localhost").profile("Nothing", "1")
+                .identityFiles(TestServer.get().file("client.pem"), TestServer.get().file("client.key")))).status());
     }
 
     static long serial(Guard guard) {
@@ -385,5 +395,181 @@ class AgilityTest {
             assertFalse(central.status().isEmpty());
         }
         assertTrue(Files.isRegularFile(elsewhere.resolve("state").resolve("status.json")));
+    }
+
+    @Test
+    void whatCannotCrossIsRefused(@TempDir Path folder) {
+        TestServer server = TestServer.get();
+        // A zero byte, which C would cut the text short at.
+        assertThrows(IllegalArgumentException.class, () -> Policy.fromYaml(POLICY + "\0# more"));
+        assertThrows(IllegalArgumentException.class, () -> Admin.deprecate(folder, "payments\0-staging", null));
+        // Every connection is mutual TLS.
+        IllegalStateException alone = assertThrows(IllegalStateException.class,
+            () -> Source.central(new Connection("localhost").caFile(server.file("ca.pem"))));
+        assertTrue(alone.getMessage().contains("identityFiles"), alone.getMessage());
+        assertThrows(IllegalStateException.class, () -> Source.kmip(
+            new Connection("localhost").identityFiles(server.file("client.pem"), null), List.of("payments")));
+        // A port is a port; a duration is not negative, and under a
+        // millisecond is one, not the default.
+        assertThrows(IllegalArgumentException.class, () -> new Connection("localhost").port(65536));
+        assertThrows(IllegalArgumentException.class, () -> new Connection("localhost").port(-1));
+        new Connection("localhost").port(65535);
+        assertThrows(IllegalArgumentException.class,
+            () -> new Connection("localhost").timeout(Duration.ofSeconds(-1)));
+        assertEquals(1, Native.millis(Duration.ofNanos(500_000), "a time"));
+        assertEquals(0, Native.millis(Duration.ZERO, "a time"));
+        assertThrows(IllegalArgumentException.class,
+            () -> Store.builder(Source.folder(folder)).every(Duration.ofMillis(-20)).build());
+        // A negative cap is not a huge one.
+        CentralServer.Builder central = CentralServer.builder(folder, server.file("server.pem"),
+            server.file("server.key"), server.file("ca.pem"));
+        assertThrows(IllegalArgumentException.class, () -> central.maxConnections(-1));
+        assertThrows(IllegalArgumentException.class, () -> central.handshakes(-1, 8));
+        assertThrows(IllegalArgumentException.class,
+            () -> central.handshakeTimeout(Duration.ofSeconds(-5)).start());
+    }
+
+    @Test
+    void whatANewerLibrarySaysIsNotLost() {
+        // A verdict this package does not know refuses.
+        Verdict.Refuse refused = assertInstanceOf(Verdict.Refuse.class, Guard.verdict(3, null, () -> {
+            throw new AssertionError("no message to read");
+        }));
+        assertTrue(refused.reason().contains("(3)"), refused.reason());
+        assertInstanceOf(Verdict.Send.class, Guard.verdict(0, null, () -> null));
+        // The message filled in is read, and its copy wiped.
+        Item secret = Item.text(Tag.APPLICATION_DATA, "a secret");
+        byte[] filled = secret.encode(Encoding.TTLV);
+        Verdict.Fill fill = assertInstanceOf(Verdict.Fill.class, Guard.verdict(2, null, () -> filled));
+        assertArrayEquals(secret.encode(Encoding.TTLV), fill.message().encode(Encoding.TTLV));
+        assertArrayEquals(new byte[filled.length], filled);
+        // Neither a key nor a pair is not made as a pair.
+        assertTrue(Guard.isKey(1));
+        assertFalse(Guard.isKey(2));
+        assertEquals(AgilityException.INTERNAL,
+            assertThrows(AgilityException.class, () -> Guard.isKey(3)).status());
+        // Only the fields within the size the library gave are read.
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment older = arena.allocate(Native.FINDING);
+            older.set(ValueLayout.JAVA_LONG, 0, Native.offset(Native.FINDING, "kind"));
+            assertTrue(Native.fits(older, Native.FINDING, "rule"));
+            assertFalse(Native.fits(older, Native.FINDING, "kind"));
+        }
+        // A kind it does not know is OTHER, not an exception.
+        assertEquals(Finding.Kind.OTHER, Finding.Kind.of(0));
+        assertEquals(Finding.Kind.NOT_MARKED, Finding.Kind.of(5));
+        assertEquals(Finding.Kind.OTHER, Finding.Kind.of(6));
+        assertEquals(Change.Kind.KEPT, Change.Kind.of(7));
+        assertEquals(Change.Kind.OTHER, Change.Kind.of(8));
+        assertEquals(Mode.OTHER, Mode.of(3));
+        assertEquals(PolicyTag.OTHER, PolicyTag.of(9));
+        try (Policy policy = Policy.fromYaml(POLICY); Guard guard = Guard.of(policy, Mode.ENFORCE)) {
+            assertEquals(AgilityException.INVALID_ARGUMENT,
+                assertThrows(AgilityException.class, () -> guard.setMode(Mode.OTHER)).status());
+        }
+    }
+
+    @Test
+    void anObjectTheProgramMarkedItselfIsFoundNotMarked() {
+        TestServer server = TestServer.get();
+        List<Finding> findings = Collections.synchronizedList(new ArrayList<>());
+        try (Policy policy = Policy.fromYaml(POLICY);
+             Guard guard = Guard.of(policy, Mode.ENFORCE);
+             Client client = Client.connect(server.options().requestHook(guard.hook()))) {
+            guard.onFinding(findings::add);
+            CreateRequest request = aes(256);
+            request.attributes().addItem(Item.structure(Tag.APPLICATION_SPECIFIC_INFORMATION, List.of(
+                Item.text(Tag.APPLICATION_NAMESPACE, "billing"),
+                Item.text(Tag.APPLICATION_DATA, "acct-42"))));
+            client.send(request);
+            assertEquals(List.of(Finding.Kind.NOT_MARKED), findings.stream().map(Finding::kind).toList());
+        }
+    }
+
+    @Test
+    void listenersChangedAtOnceLeaveTheLastOneTheLibraryHas() throws Exception {
+        TestServer server = TestServer.get();
+        AtomicReference<Item> sent = new AtomicReference<>();
+        try (Client client = Client.connect(server.options().requestHook(message -> {
+            sent.set(message);
+            return Verdict.send();
+        }))) {
+            client.send(aes(128));
+        }
+        int threads = 4;
+        int rounds = 3000;
+        List<Integer> called = Collections.synchronizedList(new ArrayList<>());
+        List<Integer> calls = new ArrayList<>();
+        try (Policy policy = Policy.fromYaml(POLICY); Guard guard = Guard.of(policy, Mode.WARN)) {
+            // Once every thread has set its own, exactly one is told.
+            CyclicBarrier start = new CyclicBarrier(threads);
+            CyclicBarrier set = new CyclicBarrier(threads, () -> {
+                guard.decide(sent.get());
+                calls.add(called.size());
+                called.clear();
+            });
+            List<Thread> running = new ArrayList<>();
+            for (int index = 0; index < threads; index++) {
+                int who = index;
+                running.add(Thread.ofPlatform().start(() -> {
+                    try {
+                        for (int round = 0; round < rounds; round++) {
+                            start.await();
+                            guard.onFinding(finding -> called.add(who));
+                            set.await();
+                        }
+                    } catch (InterruptedException | BrokenBarrierException stopped) {
+                        throw new IllegalStateException(stopped);
+                    }
+                }));
+            }
+            for (Thread thread : running) {
+                thread.join();
+            }
+        }
+        assertEquals(Collections.nCopies(rounds, 1), calls);
+    }
+
+    @Test
+    void aListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(@TempDir Path folder) throws Exception {
+        TestServer server = TestServer.get();
+        List<Object> said = Collections.synchronizedList(new ArrayList<>());
+        try (Policy policy = Policy.fromYaml(POLICY);
+             Guard guard = Guard.of(policy, Mode.WARN);
+             Client client = Client.connect(server.options().requestHook(guard.hook()))) {
+            guard.onFinding(finding -> {
+                said.add(guard.policies().size());
+                said.add(assertThrows(AgilityException.class, () -> guard.onFinding(null)).status());
+            });
+            client.send(aes(128));
+            client.send(aes(128));
+        }
+        assertEquals(List.of(1, AgilityException.INVALID_ARGUMENT, 1, AgilityException.INVALID_ARGUMENT), said);
+
+        said.clear();
+        Files.writeString(folder.resolve("payments.yaml"), POLICY);
+        try (Store store = Store.builder(Source.folder(folder)).build()) {
+            store.onChange(change -> {
+                said.add(store.refresh().size());
+                said.add(assertThrows(AgilityException.class, () -> store.onChange(null)).status());
+            });
+            store.guard(Mode.ENFORCE).close();
+        }
+        assertEquals(List.of(0, AgilityException.INVALID_ARGUMENT), said);
+    }
+
+    @Test
+    void aProfileIsLoadedIntoTheAgilityLibrary() throws Exception {
+        TestServer server = TestServer.get();
+        Path file = TestServer.repository().resolve("crates/kmipkit/tests/profile-files/example-kms.yaml");
+        Connection connection = new Connection("localhost").profile("Example KMS", "1.2.0")
+            .identityFiles(server.file("client.pem"), server.file("client.key"));
+        assertEquals(AgilityException.CONFIGURATION,
+            assertThrows(AgilityException.class, () -> Source.central(connection)).status());
+        Profiles.load(file);
+        Source.central(connection).close();
+        Profiles.loadText(Files.readString(file));
+        assertEquals(AgilityException.INVALID_ARGUMENT,
+            assertThrows(AgilityException.class, () -> Profiles.loadText("format: 1\nnothing: here\n")).status());
     }
 }

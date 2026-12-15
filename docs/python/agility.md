@@ -36,15 +36,16 @@ looks.
 | Name | What it is |
 |---|---|
 | `Policy` | A policy, read and checked: `Policy.from_yaml(text)`, `from_file(path)`, `from_signed_yaml(text, keys)`; its `name`, `version`, `serial`, `deprecated` and `recipes`. |
-| `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM, of any algorithm. |
+| `SigningKey`, `TrustedKey` | A private key that signs policies (`sign(text)`), and a public key signed policies are checked with; both from PEM (`bytes`, or a `bytearray` the program wipes after), of any algorithm. |
 | `Guard` | Policies applied to every request: `Guard(policy, mode)` or `store.guard(mode)`; `hook` for the client, `create_key`, `key_request`, `on_finding`, `set_policy`, `mode`, `tag`, `policies()`. Its methods may be called from any thread. |
 | `Mode` | `OFF`, `WARN` (only report), `ENFORCE`. |
 | `PolicyTag` | Where the guard writes, in each object it makes, which policies it was made under: `APPLICATION_SPECIFIC_INFORMATION` (the default), `VENDOR_ATTRIBUTE`, `DESCRIPTION`, `OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
-| `Finding` | What a rule did or found: the policy, the rule, its kind (a `FindingKind`: `REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`), the operation, a message, and whether it was applied. |
+| `Finding` | What a rule did or found: the policy, the rule, its kind (a `FindingKind`: `REFUSED`, `WARNED`, `FILLED`, `UNAVAILABLE`, `NOT_MARKED`: the program wrote the attribute the mark goes in, and the object was sent unmarked; a plain number for a kind of a later library), the operation, a message, and whether it was applied. |
 | `Created` | The key `create_key` made; `key_request` gives the request it sends (a core `CreateRequest` or `CreateKeyPairRequest`), to send another way. |
 | `Source`, `Connection`, `Store`, `Change` (its `ChangeKind`), `Stored`, `Unavailable` | Policies kept outside the program, kept up to date. |
 | `CentralServer`, `validate`, `deprecate`, `restore` | The central server, and its commands. |
-| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
+| `load_profile(path)`, `load_profile_text(text)` | Load a [server profile](../profiles/format.md) into the agility library, for `profile` of `Connection`. Each library has its own: one loaded with the core's `Profile.load` is not seen here, so a program that needs one in both loads it in both. |
+| `AgilityError` | What went wrong: its `status` (`INVALID_POLICY`, `IO`, `SIGNATURE`, `UNAVAILABLE`, `FAILED`, `REFUSED`, `INVALID_ARGUMENT`, `INVALID_REQUEST`, `INTERNAL`...), and for a policy that cannot be read, its `line`, `column` and `key`. What the server or the connection says is the core's `KmipError`. |
 
 Each object that holds something of the library (`Policy`, `Guard`,
 `Store`...) is a context manager: close it when done (`close()` or the end
@@ -54,6 +55,14 @@ must not be closed while a client may still send through it; a closed
 guard refuses every request. A guard of a store keeps the store alive, so
 that it keeps following it; a store whose listener refers to it is freed
 only by `close()`.
+
+What C cannot be given is refused before anything is called, with a
+`ValueError`: a text with a zero byte (C would cut it short there), a port
+out of 0-65535, a negative cap of `CentralServer`, a `Connection` without
+`certificate_file` and `key_file`. A verdict, or a kind of key request, of
+a later library that this package does not know is a refusal
+(`AgilityError` of status `INTERNAL` for the key request), never a request
+sent as written.
 
 ## Making keys by recipe, and a refusal
 
@@ -121,7 +130,10 @@ guard.mode = Mode.WARN
 It is called on the thread that sends the request, maybe several at once:
 it must be quick, must not block, and must be safe to call from several
 threads. What it raises is ignored. `on_finding(None)` stops it: once that
-returns, or once the guard is closed, it is called no more.
+returns, or once the guard is closed, it is called no more. It may use its
+guard (a request of its own is decided, and its findings told, on the same
+thread), but not change its own listener (`AgilityError` of status
+`INVALID_ARGUMENT`) nor close its guard.
 
 ## Policies kept outside the program: the store
 
@@ -139,7 +151,7 @@ store's own; without it, the program calls `refresh()`), `floor`,
 `signed_by`, `reconnect=(shortest, longest)`, `remember_serials`,
 `when_unavailable` (`Unavailable.KEEP_LAST` or `REFUSE`). A `Connection` is
 the store's own, apart from the program's clients: `host`, and as keywords
-`certificate_file`, `key_file`, `port`, `ca_file`, `version`, `profile`,
+`certificate_file` and `key_file` (required: mutual TLS), `port`, `ca_file`, `version`, `profile`,
 `timeout`.
 
 A folder, changed while the program runs
@@ -167,9 +179,10 @@ def told(change: Change) -> None:
 
 The listener of `on_change` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
-connection to a central server, maybe two at once. It must not close the
-store. Closing the store stops its thread; its guards keep the policies
-they have.
+connection to a central server, maybe two at once. It may use its store
+(a refresh tells its changes on the same thread), but not change its own
+listener (`INVALID_ARGUMENT`) nor close the store. Closing the store stops
+its thread; its guards keep the policies they have.
 
 ## A central server
 

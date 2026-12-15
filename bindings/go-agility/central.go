@@ -56,6 +56,21 @@ type CentralServer struct {
 // StartCentral starts a central server. It fails if the folder or its
 // clients.yaml cannot be published.
 func StartCentral(options *CentralOptions) (*CentralServer, error) {
+	if options == nil {
+		return nil, argument("the options are nil")
+	}
+	handshakes, err := count("Handshakes", options.Handshakes)
+	if err != nil {
+		return nil, err
+	}
+	perAddress, err := count("HandshakesPerAddress", options.HandshakesPerAddress)
+	if err != nil {
+		return nil, err
+	}
+	connections, err := count("MaxConnections", options.MaxConnections)
+	if err != nil {
+		return nil, err
+	}
 	keys, release, err := trusted(options.SignedBy)
 	if err != nil {
 		return nil, err
@@ -78,10 +93,13 @@ func StartCentral(options *CentralOptions) (*CentralServer, error) {
 		signed_by_count:        C.size_t(len(keys)),
 		clients_file:           texts.of(options.Clients),
 		state_folder:           texts.of(options.State),
-		handshakes:             C.size_t(options.Handshakes),
-		handshakes_per_address: C.size_t(options.HandshakesPerAddress),
+		handshakes:             handshakes,
+		handshakes_per_address: perAddress,
 		handshake_timeout_ms:   milliseconds(options.HandshakeTimeout),
-		max_connections:        C.size_t(options.MaxConnections),
+		max_connections:        connections,
+	}
+	if texts.err != nil {
+		return nil, texts.err
 	}
 	var out *C.kmip_agility_central
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
@@ -170,10 +188,13 @@ func Validate(folder, clients string, keys []*TrustedKey, state string) ([]strin
 	defer free()
 	var texts cstrings
 	defer texts.free()
+	cFolder, cClients, cState := texts.of(folder), texts.of(clients), texts.of(state)
+	if texts.err != nil {
+		return nil, texts.err
+	}
 	var out *C.kmip_agility_strings
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_validate(texts.of(folder), texts.of(clients), array, C.size_t(len(held)),
-			texts.of(state), &out, e)
+		return C.kmip_agility_validate(cFolder, cClients, array, C.size_t(len(held)), cState, &out, e)
 	}); err != nil {
 		return nil, err
 	}
@@ -204,12 +225,16 @@ func mark(folder, name string, signing *SigningKey, restore bool) (string, error
 	}
 	var texts cstrings
 	defer texts.free()
+	cFolder, cName := texts.of(folder), texts.of(name)
+	if texts.err != nil {
+		return "", texts.err
+	}
 	var written *C.char
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		if restore {
-			return C.kmip_agility_restore(texts.of(folder), texts.of(name), key, &written, e)
+			return C.kmip_agility_restore(cFolder, cName, key, &written, e)
 		}
-		return C.kmip_agility_deprecate(texts.of(folder), texts.of(name), key, &written, e)
+		return C.kmip_agility_deprecate(cFolder, cName, key, &written, e)
 	}); err != nil {
 		return "", err
 	}

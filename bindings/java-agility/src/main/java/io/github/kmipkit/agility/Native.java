@@ -20,6 +20,7 @@ import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -71,6 +72,12 @@ final class Native {
     }
 
     private static SymbolLookup lookup() {
+        // The layouts below are those of a 64-bit system: a size_t is a
+        // long, as on every system the JDK's foreign function support runs on.
+        MemoryLayout size = LINKER.canonicalLayouts().get("size_t");
+        if (size == null || size.byteSize() != 8) {
+            throw new UnsatisfiedLinkError("kmipkit-agility for Java needs a 64-bit system");
+        }
         String named = System.getProperty(PROPERTY);
         String from = "the system property " + PROPERTY;
         if (named == null || named.isBlank()) {
@@ -173,6 +180,43 @@ final class Native {
         return layout.byteOffset(MemoryLayout.PathElement.groupElement(name));
     }
 
+    /**
+     * Whether the field {@code name} of {@code layout} is in the structure
+     * the library lent, whose {@code size} says how much of it there is:
+     * an older library's is smaller.
+     */
+    static boolean fits(MemorySegment structure, StructLayout layout, String name) {
+        MemoryLayout field = layout.select(MemoryLayout.PathElement.groupElement(name));
+        return offset(layout, name) + field.byteSize() <= structure.get(JAVA_LONG, 0);
+    }
+
+    /**
+     * Milliseconds of {@code duration} for the library: null and zero are 0,
+     * its default; less than a millisecond is one, not the default; a
+     * negative one is refused.
+     */
+    static long millis(Duration duration, String what) {
+        if (duration == null || duration.isZero()) {
+            return 0;
+        }
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException(what + " is negative: " + duration);
+        }
+        try {
+            return Math.max(1, duration.toMillis());
+        } catch (ArithmeticException tooLong) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /** A number the library takes as a size_t: a negative one is refused, not a huge one. */
+    static long count(long number, String what) {
+        if (number < 0) {
+            throw new IllegalArgumentException(what + " is negative: " + number);
+        }
+        return number;
+    }
+
     // ---- helpers
 
     /** The text at {@code pointer} (UTF-8, ended by a zero), or null for NULL. */
@@ -200,9 +244,18 @@ final class Native {
         return pointer.reinterpret(length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
     }
 
-    /** A C text of {@code text} in {@code arena}; NULL for null. */
+    /**
+     * A C text of {@code text} in {@code arena}; NULL for null. A text with
+     * a zero byte, which C would cut short there, is refused.
+     */
     static MemorySegment c(Arena arena, String text) {
-        return text == null ? MemorySegment.NULL : arena.allocateFrom(text, StandardCharsets.UTF_8);
+        if (text == null) {
+            return MemorySegment.NULL;
+        }
+        if (text.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("a text holds a zero byte, which C cannot carry");
+        }
+        return arena.allocateFrom(text, StandardCharsets.UTF_8);
     }
 
     /** A C text of a path; NULL for null. */
@@ -352,10 +405,8 @@ final class Native {
     static final MethodHandle GUARD_SET_TAG =
         function("kmip_agility_guard_set_tag", of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
     static final MethodHandle GUARD_TAG = function("kmip_agility_guard_tag", of(JAVA_INT, ADDRESS));
-    static final MethodHandle GUARD_POLICY_COUNT =
-        function("kmip_agility_guard_policy_count", of(JAVA_LONG, ADDRESS));
-    static final MethodHandle GUARD_POLICY =
-        function("kmip_agility_guard_policy", of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    static final MethodHandle GUARD_POLICIES =
+        function("kmip_agility_guard_policies", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle GUARD_ON_FINDING =
         function("kmip_agility_guard_on_finding", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle GUARD_DECIDE =
@@ -365,6 +416,10 @@ final class Native {
         "kmip_agility_guard_key_request", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
     static final MethodHandle KEY_REQUEST_FREE = function("kmip_agility_key_request_free", ofVoid(ADDRESS));
 
+    static final MethodHandle PROFILE_LOAD_FILE =
+        function("kmip_agility_profile_load_file", of(JAVA_INT, ADDRESS, ADDRESS));
+    static final MethodHandle PROFILE_LOAD_TEXT =
+        function("kmip_agility_profile_load_text", of(JAVA_INT, ADDRESS, ADDRESS));
     static final MethodHandle SOURCE_FOLDER =
         function("kmip_agility_source_folder", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle SOURCE_KMIP =

@@ -39,8 +39,12 @@ func newPolicy(pointer *C.kmip_agility_policy) *Policy {
 // PolicyFromYAML reads and checks the policy in text. An *Error of
 // StatusInvalidPolicy says where a mistake is.
 func PolicyFromYAML(text string) (*Policy, error) {
-	c := C.CString(text)
-	defer C.free(unsafe.Pointer(c))
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(text)
+	if texts.err != nil {
+		return nil, texts.err
+	}
 	var out *C.kmip_agility_policy
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_policy_from_yaml(c, &out, e)
@@ -52,8 +56,12 @@ func PolicyFromYAML(text string) (*Policy, error) {
 
 // PolicyFromFile reads and checks the policy in the file path.
 func PolicyFromFile(path string) (*Policy, error) {
-	c := C.CString(path)
-	defer C.free(unsafe.Pointer(c))
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(path)
+	if texts.err != nil {
+		return nil, texts.err
+	}
 	var out *C.kmip_agility_policy
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_policy_from_file(c, &out, e)
@@ -73,8 +81,12 @@ func PolicyFromSignedYAML(text string, keys []*TrustedKey) (*Policy, error) {
 	defer release()
 	array, free := pointers(held)
 	defer free()
-	c := C.CString(text)
-	defer C.free(unsafe.Pointer(c))
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(text)
+	if texts.err != nil {
+		return nil, texts.err
+	}
 	var out *C.kmip_agility_policy
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_policy_from_signed_yaml(c, array, C.size_t(len(held)), &out, e)
@@ -146,6 +158,9 @@ func (k *TrustedKey) Close() error {
 func trusted(keys []*TrustedKey) ([]*C.kmip_agility_trusted_key, func(), error) {
 	held := make([]*C.kmip_agility_trusted_key, 0, len(keys))
 	for _, key := range keys {
+		if key == nil {
+			return nil, nil, argument("a key is nil")
+		}
 		pointer, err := key.get()
 		if err != nil {
 			return nil, nil, err
@@ -185,8 +200,12 @@ func (k *SigningKey) Sign(text string) (string, error) {
 		return "", err
 	}
 	defer runtime.KeepAlive(k)
-	c := C.CString(text)
-	defer C.free(unsafe.Pointer(c))
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(text)
+	if texts.err != nil {
+		return "", texts.err
+	}
 	var out *C.char
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_signing_key_sign(pointer, c, &out, e)

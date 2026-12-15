@@ -137,8 +137,8 @@ public final class CentralServer extends Owned {
          * @return this builder
          */
         public Builder handshakes(long total, long perAddress) {
-            this.handshakes = total;
-            this.handshakesPerAddress = perAddress;
+            this.handshakes = Native.count(total, "handshakes");
+            this.handshakesPerAddress = Native.count(perAddress, "handshakes per address");
             return this;
         }
 
@@ -160,7 +160,7 @@ public final class CentralServer extends Owned {
          * @return this builder
          */
         public Builder maxConnections(long max) {
-            this.maxConnections = max;
+            this.maxConnections = Native.count(max, "max connections");
             return this;
         }
 
@@ -179,24 +179,20 @@ public final class CentralServer extends Owned {
                 set(options, "key_file", Native.c(arena, key));
                 set(options, "ca_file", Native.c(arena, caFile));
                 set(options, "address", Native.c(arena, address));
-                set(options, "every_ms", millis(every));
-                set(options, "ping_ms", millis(pingEvery));
+                set(options, "every_ms", Native.millis(every, "every"));
+                set(options, "ping_ms", Native.millis(pingEvery, "ping every"));
                 set(options, "signed_by", Native.pointers(arena, signedBy));
                 set(options, "signed_by_count", signedBy.size());
                 set(options, "clients_file", Native.c(arena, clients));
                 set(options, "state_folder", Native.c(arena, state));
                 set(options, "handshakes", handshakes);
                 set(options, "handshakes_per_address", handshakesPerAddress);
-                set(options, "handshake_timeout_ms", millis(handshakeTimeout));
+                set(options, "handshake_timeout_ms", Native.millis(handshakeTimeout, "the handshake timeout"));
                 set(options, "max_connections", maxConnections);
                 MemorySegment out = arena.allocate(ADDRESS);
                 Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error), this);
                 return new CentralServer(out.get(ADDRESS, 0));
             }
-        }
-
-        private static long millis(Duration duration) {
-            return duration == null || duration.isZero() ? 0 : Math.max(1, duration.toMillis());
         }
 
         private static void set(MemorySegment options, String field, MemorySegment value) {

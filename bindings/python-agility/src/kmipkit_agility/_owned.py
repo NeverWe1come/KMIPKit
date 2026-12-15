@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import weakref
 from collections.abc import Callable
-from ctypes import c_void_p, string_at
+from ctypes import Array, addressof, c_uint8, c_void_p, memset, sizeof, string_at
 from typing import Any
 
 from ._ffi import lib
@@ -40,6 +41,31 @@ class Owned:
 
     def __exit__(self, *exception: object) -> None:
         self.close()
+
+
+def c_text(text: str | os.PathLike[str] | None) -> bytes | None:
+    """`text` as a C string, or None. A zero byte, which C would cut the
+    text short at, is a `ValueError`."""
+    if text is None:
+        return None
+    encoded = os.fspath(text).encode("utf-8")
+    if b"\0" in encoded:
+        raise ValueError("a text holds a zero byte, which C cannot carry")
+    return encoded
+
+
+def c_bytes(value: bytes | bytearray | memoryview) -> tuple[Array[c_uint8], int]:
+    """A C copy of `value`, made without another copy in Python (which could
+    not be wiped), for `wipe` once the call returns; and its length."""
+    view = memoryview(value).cast("B")
+    if not view.nbytes:
+        return (c_uint8 * 1)(), 0
+    return (c_uint8 * view.nbytes).from_buffer_copy(view), view.nbytes
+
+
+def wipe(array: Array[Any]) -> None:
+    """Overwrites a C array with zeros."""
+    memset(addressof(array), 0, sizeof(array))
 
 
 def _free(name: str, handle: int | None) -> None:

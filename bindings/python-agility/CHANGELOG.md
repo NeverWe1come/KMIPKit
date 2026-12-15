@@ -18,3 +18,19 @@ A change to the package adds a line under **Unreleased** in the same commit.
   `Connection`, `Change`), the central server (`CentralServer`) and its
   commands (`validate`, `deprecate`, `restore`). The examples `policy.py`,
   `store.py` and `central.py`.
+- `load_profile` and `load_profile_text`: a server profile loaded into the
+  agility library, for `Connection`. `FindingKind.NOT_MARKED`: an object
+  sent unmarked because the program wrote the attribute the mark goes in.
+  `INVALID_REQUEST` (5) and `INTERNAL` (101).
+- Refused before C is called, with `ValueError`: a text with a zero byte,
+  a port out of 0-65535, a negative cap of `CentralServer`, a `Connection`
+  without `certificate_file` and `key_file` (mutual TLS).
+- A verdict, or a kind of key request, this package does not know is a
+  refusal (`INTERNAL` for the key request), never sent as written. A kind
+  of finding or change, a mode or a tag it does not know is its number.
+  `SigningKey` and `TrustedKey` take a `bytearray` or `memoryview` too, and
+  wipe the copy given to C. `Guard.create_key` gives the text of a KMIP 3.0
+  identifier. `Guard.policies` takes the policies in force at once
+  (`kmip_agility_guard_policies`). A finding or change is read only as far
+  as the library's structure goes (`size`). A listener may use its own
+  guard or store.

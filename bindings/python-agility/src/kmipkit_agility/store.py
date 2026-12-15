@@ -16,13 +16,10 @@ from kmipkit.constants import Version
 from . import _ffi
 from ._ffi import lib
 from ._owned import Owned, made
+from ._owned import c_text as _c
 from .errors import check
-from .guard import Guard, Mode
+from .guard import Guard, Mode, fits, known
 from .policy import Policy, TrustedKey, keys_array
-
-
-def _c(text: str | os.PathLike[str] | None) -> bytes | None:
-    return None if text is None else os.fspath(text).encode("utf-8")
 
 
 def _ms(duration: timedelta | None) -> int:
@@ -35,9 +32,9 @@ def _ms(duration: timedelta | None) -> int:
 @dataclass(frozen=True)
 class Connection:
     """How a store reaches a KMS or a central server: always mutual TLS, in
-    TTLV, to `host` on `port`, with the program's `certificate_file` and
-    `key_file`. `ca_file`: the authority that signed the server's
-    certificate (None: the system's);
+    TTLV, to `host` on `port` (0 is 5696), with the program's
+    `certificate_file` and `key_file`, both required. `ca_file`: the
+    authority that signed the server's certificate (None: the system's);
     `version` None is the library's default; `profile` is the server
     profile's product and, if it has one, version (docs/profiles.md);
     `timeout`: how long a request may take (None: 30 seconds)."""
@@ -51,6 +48,16 @@ class Connection:
     version: Version | None = None
     profile: tuple[str, str | None] | None = None
     timeout: timedelta | None = None
+
+    def __post_init__(self) -> None:
+        if self.certificate_file is None or self.key_file is None:
+            raise ValueError(
+                "a Connection needs certificate_file and key_file: every connection is mutual TLS"
+            )
+        if isinstance(self.port, bool) or not isinstance(self.port, int):
+            raise TypeError(f"port is a whole number, not {type(self.port).__name__}")
+        if not 0 <= self.port <= 65535:
+            raise ValueError(f"port must be from 0 to 65535, not {self.port}")
 
     def _c(self) -> _ffi.Connection:
         product, version = self.profile if self.profile is not None else (None, None)
@@ -68,6 +75,21 @@ class Connection:
         )
 
 
+def load_profile(path: str | os.PathLike[str]) -> None:
+    """Loads the server profile in the file at `path`
+    (docs/profiles/format.md) into the agility library, so that a
+    `Connection` may name it, as the core's `Profile.load` loads it into the
+    core's: each library has its own profiles, and a program that needs one
+    in both loads it in both. `AgilityError` with `INVALID_ARGUMENT` says
+    why it is refused."""
+    check(lambda error: lib().kmip_agility_profile_load_file(_c(path), error))
+
+
+def load_profile_text(text: str) -> None:
+    """Loads a server profile from its text, as `load_profile` does from a file."""
+    check(lambda error: lib().kmip_agility_profile_load_text(_c(text), error))
+
+
 class Source(Owned):
     """Where a store reads its policies. A store takes it: it is used once."""
 
@@ -82,7 +104,7 @@ class Source(Owned):
     @classmethod
     def kmip(cls, connection: Connection, names: Sequence[str]) -> Source:
         """The policies `names`, kept as Opaque Objects of that name in a KMS."""
-        array = (c_char_p * len(names))(*[name.encode("utf-8") for name in names])
+        array = (c_char_p * len(names))(*[_c(name) for name in names])
         return cls(made(lib().kmip_agility_source_kmip, byref(connection._c()), array, len(names)))
 
     @classmethod
@@ -125,7 +147,8 @@ class Change:
     """What happened to the policy `policy` of a store, and why."""
 
     policy: str
-    kind: ChangeKind
+    #: A number for a kind of a later library.
+    kind: ChangeKind | int
     message: str
 
 
@@ -138,10 +161,13 @@ class Stored:
 
 
 def _change(change: _ffi.Change) -> Change:
+    # Only the fields that fit in the library's structure are there.
+    policy = change.policy if fits(change, "policy") else None
+    message = change.message if fits(change, "message") else None
     return Change(
-        (change.policy or b"").decode("utf-8", "replace"),
-        ChangeKind(change.kind),
-        (change.message or b"").decode("utf-8", "replace"),
+        (policy or b"").decode("utf-8", "replace"),
+        known(ChangeKind, change.kind if fits(change, "kind") else 0),
+        (message or b"").decode("utf-8", "replace"),
     )
 
 
@@ -234,7 +260,10 @@ class Store(Owned):
     def on_change(self, listener: Callable[[Change], None] | None) -> None:
         """Calls `listener(change)` with every change from now on, on the
         store's thread (or the one that calls `refresh`); None stops it, and
-        once that returns it is called no more. What it raises is ignored."""
+        once that returns it is called no more. What it raises is ignored. It
+        may use its store (a refresh tells its changes on the same thread),
+        but not change its own listener (`AgilityError` with
+        `INVALID_ARGUMENT`) nor close the store."""
         if listener is None:
             function = _ffi.ChangeListener()
         else:

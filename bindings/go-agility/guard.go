@@ -69,13 +69,19 @@ const (
 	FindingFilled FindingKind = 3
 	// FindingUnavailable: the policy could not be had, and the store refuses.
 	FindingUnavailable FindingKind = 4
+	// FindingNotMarked: the object was sent unmarked, because the program
+	// wrote the attribute the mark goes in (SetTag) itself; Rule is "".
+	FindingNotMarked FindingKind = 5
 )
+
+// A FindingKind or ChangeKind of 0, or above those here, is a kind of a
+// later library this package does not know.
 
 // Finding is what a rule of a policy did or found in a request.
 type Finding struct {
 	// Policy is the policy's name.
 	Policy string
-	// Rule is the rule's; "" for FindingUnavailable.
+	// Rule is the rule's; "" for FindingUnavailable and FindingNotMarked.
 	Rule string
 	Kind FindingKind
 	// Operation is the operation of the request (a kmipkit.Operation), or 0.
@@ -124,6 +130,9 @@ func newGuard(pointer *C.kmip_agility_guard, store *Store) *Guard {
 
 // NewGuard is a guard with policy (copied: close yours when you like) in mode.
 func NewGuard(policy *Policy, mode Mode) (*Guard, error) {
+	if policy == nil {
+		return nil, argument("the policy is nil")
+	}
 	held, err := policy.get()
 	if err != nil {
 		return nil, err
@@ -140,6 +149,9 @@ func NewGuard(policy *Policy, mode Mode) (*Guard, error) {
 
 // SetPolicy puts policy (copied) in force, alone, for the requests from now on.
 func (g *Guard) SetPolicy(policy *Policy) error {
+	if policy == nil {
+		return argument("the policy is nil")
+	}
 	pointer, err := g.get()
 	if err != nil {
 		return err
@@ -206,15 +218,17 @@ func (g *Guard) Policies() ([]*Policy, error) {
 		return nil, err
 	}
 	defer runtime.KeepAlive(g)
+	// Taken at once: a store may change them between two calls.
+	var out *C.kmip_agility_stored
+	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_guard_policies(pointer, &out, e)
+	}); err != nil {
+		return nil, err
+	}
+	defer C.kmip_agility_stored_free(out)
 	policies := []*Policy{}
-	for index := range C.kmip_agility_guard_policy_count(pointer) {
-		var out *C.kmip_agility_policy
-		if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-			return C.kmip_agility_guard_policy(pointer, index, &out, e)
-		}); err != nil {
-			return nil, err
-		}
-		policies = append(policies, newPolicy(out))
+	for index := range C.kmip_agility_stored_count(out) {
+		policies = append(policies, copyOf(C.kmip_agility_stored_policy(out, index)))
 	}
 	return policies, nil
 }
@@ -222,7 +236,9 @@ func (g *Guard) Policies() ([]*Policy, error) {
 // OnFinding calls listener with every finding from now on, on the goroutine
 // that sends the request, before it is sent; nil stops it, and once that
 // returns it is called no more. It must be quick and must not block; a
-// panic of it is ignored.
+// panic of it is ignored. It may use its guard (a request of its own is
+// decided, and its findings told, on the same goroutine), but not change
+// its own listener: that is an *Error of StatusInvalidArgument.
 func (g *Guard) OnFinding(listener func(Finding)) error {
 	pointer, err := g.get()
 	if err != nil {
@@ -252,6 +268,9 @@ func (g *Guard) OnFinding(listener func(Finding)) error {
 // message the guard cannot read is refused, not sent: the policies are
 // always followed.
 func (g *Guard) Decide(message *kmipkit.Item) kmipkit.Verdict {
+	if message == nil {
+		return kmipkit.Refuse("kmipkit-agility: the request message is nil")
+	}
 	pointer, err := g.get()
 	if err != nil {
 		return kmipkit.Refuse("kmipkit-agility: the guard is closed")
@@ -274,18 +293,37 @@ func (g *Guard) Decide(message *kmipkit.Item) kmipkit.Verdict {
 		return kmipkit.Refuse(err.Error())
 	}
 	defer C.kmip_agility_decision_free(&decision)
-	switch decision.verdict {
-	case 1:
-		return kmipkit.Refuse(C.GoString(decision.reason))
+	return verdictOf(uint32(decision.verdict), func() string {
+		if decision.reason == nil {
+			return ""
+		}
+		return C.GoString(decision.reason)
+	}, func() []byte {
+		return C.GoBytes(unsafe.Pointer(decision.message), C.int(decision.message_len))
+	})
+}
+
+// verdictOf is the Verdict of the guard's: sent as written only when it
+// says so (0), filled with message (2); any other is refused, a verdict
+// this package does not know too.
+func verdictOf(verdict uint32, reason func() string, message func() []byte) kmipkit.Verdict {
+	switch verdict {
+	case 0:
+		return kmipkit.Send()
 	case 2:
-		filled, err := kmipkit.Decode(kmipkit.EncodingTTLV,
-			C.GoBytes(unsafe.Pointer(decision.message), C.int(decision.message_len)))
+		bytes := message()
+		// The message to send may carry a key.
+		defer clear(bytes)
+		filled, err := kmipkit.Decode(kmipkit.EncodingTTLV, bytes)
 		if err != nil {
 			return kmipkit.Refuse("kmipkit-agility: " + err.Error())
 		}
 		return kmipkit.Fill(filled)
 	default:
-		return kmipkit.Send()
+		if why := reason(); why != "" {
+			return kmipkit.Refuse(why)
+		}
+		return kmipkit.Refuse(fmt.Sprintf("kmipkit-agility: a verdict this package does not know (%d)", verdict))
 	}
 }
 
@@ -305,18 +343,26 @@ func (g *Guard) KeyRequest(recipe, name string, version kmipkit.Version) (KeyReq
 	defer runtime.KeepAlive(g)
 	var texts cstrings
 	defer texts.free()
+	cRecipe, cName := texts.of(recipe), texts.of(name)
+	if texts.err != nil {
+		return KeyRequest{}, texts.err
+	}
 	made := C.kmip_agility_key_request{size: C.size_t(unsafe.Sizeof(C.kmip_agility_key_request{}))}
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_guard_key_request(pointer, texts.of(recipe), texts.of(name), C.uint32_t(version), &made, e)
+		return C.kmip_agility_guard_key_request(pointer, cRecipe, cName, C.uint32_t(version), &made, e)
 	}); err != nil {
 		return KeyRequest{}, err
 	}
 	defer C.kmip_agility_key_request_free(&made)
+	key, err := isKey(uint32(made.kind))
+	if err != nil {
+		return KeyRequest{}, err
+	}
 	common, err := attributes(made.attributes, made.attributes_len)
 	if err != nil {
 		return KeyRequest{}, err
 	}
-	if made.kind == 1 {
+	if key {
 		return KeyRequest{Create: &kmipkit.CreateRequest{
 			ObjectType: kmipkit.ObjectType(made.object_type), Attributes: common,
 		}}, nil
@@ -332,6 +378,16 @@ func (g *Guard) KeyRequest(recipe, name string, version kmipkit.Version) (KeyReq
 	return KeyRequest{CreateKeyPair: &kmipkit.CreateKeyPairRequest{
 		CommonAttributes: common, PrivateKeyAttributes: private, PublicKeyAttributes: public,
 	}}, nil
+}
+
+// isKey is whether a key request of kind is of a key (1), not of a pair
+// (2); any other is an error.
+func isKey(kind uint32) (bool, error) {
+	if kind != 1 && kind != 2 {
+		return false, &Error{Kind: StatusInternal, Message: fmt.Sprintf(
+			"kmipkit-agility: a kind of key request this package does not know (%d)", kind)}
+	}
+	return kind == 1, nil
 }
 
 // attributes is the Attributes structure of TTLV at data, or nil for none.
@@ -350,6 +406,9 @@ func attributes(data *C.uint8_t, length C.size_t) (*kmipkit.Attributes, error) {
 // (a pair: the private key name, the public key name + PublicSuffix), with
 // client, whose hook this guard should be.
 func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, name string) (Created, error) {
+	if client == nil {
+		return Created{}, argument("the client is nil")
+	}
 	request, err := g.KeyRequest(recipe, name, client.Version())
 	if err != nil {
 		return Created{}, err

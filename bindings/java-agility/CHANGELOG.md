@@ -19,3 +19,20 @@ A change to the package adds a line under **Unreleased** in the same commit.
   `Connection`, `Change`), the central server (`CentralServer`) and its
   commands (`Admin`). The examples `PolicyExample`, `StoreExample` and
   `CentralExample`.
+- `Profiles.load` and `Profiles.loadText`: a server profile loaded into the
+  agility library, for `Connection`. `Finding.Kind.NOT_MARKED`: an object
+  sent unmarked because the program wrote the attribute the mark goes in.
+  `OTHER` in `Finding.Kind`, `Change.Kind`, `Mode` and `PolicyTag` for a
+  value of a later library. `AgilityException.INVALID_REQUEST` (5) and
+  `INTERNAL` (101).
+- Refused before C is called: a text with a zero byte, a port out of
+  0-65535, a negative duration or cap (a duration under a millisecond is
+  one, not the default), a `Connection` without `identityFiles` (mutual
+  TLS). The package needs a 64-bit system, as the core's.
+- A verdict, or a kind of key request, this package does not know is a
+  refusal (`INTERNAL` for the key request), never sent as written. The
+  message filled in is wiped once read. `onFinding` and `onChange` change
+  the listener one call at a time. `Guard.policies` takes the policies in
+  force at once (`kmip_agility_guard_policies`). A finding or change is
+  read only as far as the library's structure goes (`size`). A listener
+  may use its own guard or store.

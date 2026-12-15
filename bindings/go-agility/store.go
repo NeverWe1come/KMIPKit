@@ -23,21 +23,27 @@ type Connection struct {
 	// CAFile is the authority that signed the server's certificate; "": the
 	// system's.
 	CAFile string
-	// CertificateFile and KeyFile are the program's certificate and key.
+	// CertificateFile and KeyFile are the program's certificate and key:
+	// both required.
 	CertificateFile string
 	KeyFile         string
 	// Version is the KMIP version; 0: the library's default.
 	Version kmipkit.Version
 	// ProfileProduct and ProfileVersion name the server profile
-	// (docs/profiles.md); "": none.
+	// (docs/profiles.md), built in or loaded with LoadProfileFile; "":
+	// none.
 	ProfileProduct string
 	ProfileVersion string
 	// Timeout is how long a request may take; 0: 30 seconds.
 	Timeout time.Duration
 }
 
-func (c *Connection) toC(texts *cstrings) C.kmip_agility_connection {
-	return C.kmip_agility_connection{
+func (c *Connection) toC(texts *cstrings) (C.kmip_agility_connection, error) {
+	if c.CertificateFile == "" || c.KeyFile == "" {
+		return C.kmip_agility_connection{}, argument(
+			"a Connection needs CertificateFile and KeyFile: every connection is mutual TLS")
+	}
+	connection := C.kmip_agility_connection{
 		size:             C.size_t(unsafe.Sizeof(C.kmip_agility_connection{})),
 		host:             texts.of(c.Host),
 		port:             C.uint16_t(c.Port),
@@ -49,6 +55,39 @@ func (c *Connection) toC(texts *cstrings) C.kmip_agility_connection {
 		profile_version:  texts.of(c.ProfileVersion),
 		timeout_ms:       milliseconds(c.Timeout),
 	}
+	return connection, texts.err
+}
+
+// LoadProfileFile loads the server profile in the file at path
+// (docs/profiles/format.md) into the agility library, so that a Connection
+// may name it, as the core's kmipkit.LoadProfileFile loads it into the
+// core's: each library has its own profiles, and a program that needs one
+// in both loads it in both. An *Error of StatusInvalidArgument says why
+// it is refused.
+func LoadProfileFile(path string) error {
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(path)
+	if texts.err != nil {
+		return texts.err
+	}
+	return call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_profile_load_file(c, e)
+	})
+}
+
+// LoadProfileText loads a server profile from its text, as LoadProfileFile
+// does from a file.
+func LoadProfileText(text string) error {
+	var texts cstrings
+	defer texts.free()
+	c := texts.text(text)
+	if texts.err != nil {
+		return texts.err
+	}
+	return call(func(e **C.kmip_agility_error) C.kmip_status {
+		return C.kmip_agility_profile_load_text(c, e)
+	})
 }
 
 // Source is where a store reads its policies. A store takes it: it is used once.
@@ -66,9 +105,13 @@ func newSource(pointer *C.kmip_agility_source) *Source {
 func SourceFolder(path string) (*Source, error) {
 	var texts cstrings
 	defer texts.free()
+	c := texts.of(path)
+	if texts.err != nil {
+		return nil, texts.err
+	}
 	var out *C.kmip_agility_source
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_source_folder(texts.of(path), &out, e)
+		return C.kmip_agility_source_folder(c, &out, e)
 	}); err != nil {
 		return nil, err
 	}
@@ -79,10 +122,16 @@ func SourceFolder(path string) (*Source, error) {
 func SourceKMIP(connection Connection, names []string) (*Source, error) {
 	var texts cstrings
 	defer texts.free()
-	c := connection.toC(&texts)
+	c, err := connection.toC(&texts)
+	if err != nil {
+		return nil, err
+	}
 	list := make([]*C.char, len(names))
 	for index, name := range names {
 		list[index] = texts.of(name)
+	}
+	if texts.err != nil {
+		return nil, texts.err
 	}
 	array, free := pointers(list)
 	defer free()
@@ -100,7 +149,10 @@ func SourceKMIP(connection Connection, names []string) (*Source, error) {
 func SourceCentral(connection Connection) (*Source, error) {
 	var texts cstrings
 	defer texts.free()
-	c := connection.toC(&texts)
+	c, err := connection.toC(&texts)
+	if err != nil {
+		return nil, err
+	}
 	var out *C.kmip_agility_source
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_source_central(&c, &out, e)
@@ -201,6 +253,9 @@ type Store struct {
 // Nothing is read yet: the first Guard is an *Error of StatusUnavailable if
 // the source cannot give its policies.
 func NewStore(source *Source, options *StoreOptions) (*Store, error) {
+	if source == nil {
+		return nil, argument("the source is nil")
+	}
 	if options == nil {
 		options = &StoreOptions{}
 	}
@@ -230,6 +285,9 @@ func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 		reconnect_longest_ms:  milliseconds(options.ReconnectLongest),
 		remember_serials:      texts.of(options.RememberSerials),
 		when_unavailable:      C.uint32_t(options.WhenUnavailable),
+	}
+	if texts.err != nil {
+		return nil, texts.err
 	}
 	given, err := source.take()
 	if err != nil {
@@ -315,7 +373,10 @@ func (s *Store) Refresh() ([]Change, error) {
 // OnChange calls listener with every change from now on, on the goroutine
 // that read the policy (the store's, the one that calls Refresh or the
 // first Guard, or the connection to a central server); nil stops it, and
-// once that returns it is called no more. A panic of it is ignored.
+// once that returns it is called no more. A panic of it is ignored. It may
+// use its store (a refresh tells its changes on the same goroutine), but
+// not change its own listener (an *Error of StatusInvalidArgument) nor
+// close the store.
 func (s *Store) OnChange(listener func(Change)) error {
 	pointer, err := s.get()
 	if err != nil {
