@@ -320,7 +320,7 @@ keeps the default separator `/`, which the check needs.
 
 ## What runs where
 
-| Branch | CI, Java, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
+| Branch | CI, C++, Java, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
 |---|---|---|
 | `main` | On every push | Releases every package whose version is new |
 | `release/<package>-X.Y.Z`, `hotfix/*` | On every push | Releases the branch's package, once at the branch's version |
@@ -328,7 +328,7 @@ keeps the default separator `/`, which the check needs.
 | A pull request, into any branch | On every push to it (with no secret, from a fork too), and the check `branch names` | Never |
 | Anything else (`fix/*`, `feature/*`, `chore/*`, `doc/*`) | Only through their pull request, or by hand (`gh workflow run ci.yml --ref <branch>`) | Never (a dry run by hand: [releases](releases.md#making-a-release)) |
 
-Also on a schedule, on `main`: CI, Java, Python, Go, CodeQL and zizmor
+Also on a schedule, on `main`: CI, C++, Java, Python, Go, CodeQL and zizmor
 weekly, Dependencies and Fuzz every night, for what changes without a commit (a new compiler, a new
 advisory).
 
@@ -343,12 +343,12 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
-| Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. | No one |
+| Tags `rust-v*`, `c-v*`, `cpp-v*`, `java-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 
 **The checks** a pull request into `release/` or `hotfix/` needs (and
-that the planned rules of `main` will need): `CI passed`, `Java passed`,
+that the planned rules of `main` will need): `CI passed`, `C++ passed`, `Java passed`,
 `Python passed`, `Go passed` (each the last job of its workflow, which
 passes only when every other job of the workflow did), `cargo-deny`
 (Dependencies), `audit the workflows` (zizmor) and `branch names`. The

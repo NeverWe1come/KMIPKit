@@ -15,9 +15,10 @@ use std::path::Path;
 
 /// The catalogue of each language; the first is the one the others are
 /// compared with.
-const CATALOGUES: [&str; 5] = [
+const CATALOGUES: [&str; 6] = [
     "verifications/rust/src/catalogue.rs",
     "verifications/c/catalogue.c",
+    "verifications/cpp/catalogue.cpp",
     "verifications/go/catalogue.go",
     "verifications/java/src/main/java/io/github/kmipkit/verify/Catalogue.java",
     "verifications/python/src/kmipkit_verify/catalogue.py",

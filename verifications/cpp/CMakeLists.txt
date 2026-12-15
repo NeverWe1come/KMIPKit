@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.20)
+project(kmipkit-verify-cpp VERSION 0.1.0 LANGUAGES CXX)
+
+option(KMIPKIT_VERIFY_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+set(KMIPKIT_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(KMIPKIT_CPP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(../../bindings/cpp kmipkit-cpp)
+
+find_package(OpenSSL REQUIRED)
+find_package(Threads REQUIRED)
+
+add_executable(kmipkit-verify-cpp
+    main.cpp
+    options.cpp
+    claims.cpp
+    catalogue.cpp
+    harness.cpp
+    kit.cpp
+    local.cpp
+    report.cpp
+    checks_connection.cpp
+    checks_messages.cpp
+    checks_operations.cpp
+    checks_objects.cpp
+    checks_algorithms.cpp
+    checks_attributes.cpp
+    checks_versions.cpp
+)
+
+target_compile_features(kmipkit-verify-cpp PRIVATE cxx_std_20)
+set_target_properties(kmipkit-verify-cpp PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+target_link_libraries(kmipkit-verify-cpp PRIVATE
+    kmipkit::cpp
+    OpenSSL::Crypto
+    Threads::Threads
+)
+
+if(MSVC)
+    target_compile_options(kmipkit-verify-cpp PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(kmipkit-verify-cpp PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    if(KMIPKIT_VERIFY_SANITIZE)
+        target_compile_options(kmipkit-verify-cpp PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(kmipkit-verify-cpp PRIVATE -fsanitize=address,undefined)
+    endif()
+endif()

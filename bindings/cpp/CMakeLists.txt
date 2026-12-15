@@ -1,0 +1,174 @@
+cmake_minimum_required(VERSION 3.20)
+project(kmipkit-cpp VERSION 0.1.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+option(KMIPKIT_CPP_BUILD_TESTS "Build KMIPKit C++ tests" ${PROJECT_IS_TOP_LEVEL})
+option(KMIPKIT_CPP_BUILD_EXAMPLES "Build KMIPKit C++ examples" ${PROJECT_IS_TOP_LEVEL})
+option(KMIPKIT_CPP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+set(KMIPKIT_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit.h (crates/kmipkit-ffi/include)")
+set(KMIPKIT_C_LIBRARY "" CACHE FILEPATH "Path to libkmipkit_c (.so/.dylib/.dll.lib)")
+
+# Locate C ABI headers (in-repo first, then standard paths)
+if(NOT KMIPKIT_C_INCLUDE_DIR)
+    get_filename_component(_repo_ffi_inc "${CMAKE_CURRENT_SOURCE_DIR}/../../crates/kmipkit-ffi/include" ABSOLUTE)
+    if(EXISTS "${_repo_ffi_inc}/kmipkit.h")
+        set(KMIPKIT_C_INCLUDE_DIR "${_repo_ffi_inc}" CACHE PATH "Path to kmipkit.h" FORCE)
+    else()
+        find_path(_found_kmipkit_inc NAMES kmipkit.h)
+        if(_found_kmipkit_inc)
+            set(KMIPKIT_C_INCLUDE_DIR "${_found_kmipkit_inc}" CACHE PATH "Path to kmipkit.h" FORCE)
+        endif()
+    endif()
+endif()
+if(NOT KMIPKIT_C_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not find kmipkit.h; set -DKMIPKIT_C_INCLUDE_DIR=...")
+endif()
+
+# Locate kmipkit_c shared/import library
+if(NOT KMIPKIT_C_LIBRARY)
+    get_filename_component(_repo_target "${CMAKE_CURRENT_SOURCE_DIR}/../../target" ABSOLUTE)
+    foreach(_profile debug release)
+        if(WIN32)
+            set(_cand "${_repo_target}/${_profile}/kmipkit_c.dll.lib")
+        elseif(APPLE)
+            set(_cand "${_repo_target}/${_profile}/libkmipkit_c.dylib")
+        else()
+            set(_cand "${_repo_target}/${_profile}/libkmipkit_c.so")
+        endif()
+        if(EXISTS "${_cand}")
+            set(KMIPKIT_C_LIBRARY "${_cand}" CACHE FILEPATH "Path to kmipkit_c library" FORCE)
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT KMIPKIT_C_LIBRARY)
+    find_library(_found_kmipkit_lib NAMES kmipkit_c kmipkit_c.dll)
+    if(_found_kmipkit_lib)
+        set(KMIPKIT_C_LIBRARY "${_found_kmipkit_lib}" CACHE FILEPATH "Path to kmipkit_c library" FORCE)
+    endif()
+endif()
+if(NOT KMIPKIT_C_LIBRARY)
+    message(FATAL_ERROR "Could not find kmipkit_c library; build `cargo build -p kmipkit-ffi` or set -DKMIPKIT_C_LIBRARY=...")
+endif()
+
+find_package(Threads REQUIRED)
+
+add_library(kmipkit_cpp STATIC
+    src/version.cpp
+    src/errors.cpp
+    src/item.cpp
+    src/attributes.cpp
+    src/structures.cpp
+    src/options.cpp
+    src/profile.cpp
+    src/logs.cpp
+    src/batch.cpp
+    src/client.cpp
+    src/shortcuts.cpp
+    src/pool.cpp
+    src/async_pool.cpp
+    src/server_requests.cpp
+    src/probe.cpp
+    src/generated/constants.cpp
+    src/generated/operations.cpp
+    src/generated/c_names.cpp
+)
+add_library(kmipkit::cpp ALIAS kmipkit_cpp)
+
+target_compile_features(kmipkit_cpp PUBLIC cxx_std_20)
+set_target_properties(kmipkit_cpp PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+target_include_directories(kmipkit_cpp
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KMIPKIT_C_INCLUDE_DIR}
+)
+
+target_link_libraries(kmipkit_cpp
+    PUBLIC
+        Threads::Threads
+    PRIVATE
+        ${KMIPKIT_C_LIBRARY}
+)
+
+# Propagate runtime library path and link dependency to consumers of the static archive
+get_filename_component(_kmipkit_c_dir "${KMIPKIT_C_LIBRARY}" DIRECTORY)
+target_link_libraries(kmipkit_cpp INTERFACE "${KMIPKIT_C_LIBRARY}")
+if(UNIX AND NOT APPLE)
+    target_link_options(kmipkit_cpp INTERFACE "-Wl,-rpath,${_kmipkit_c_dir}")
+elseif(APPLE)
+    target_link_options(kmipkit_cpp INTERFACE "-Wl,-rpath,${_kmipkit_c_dir}")
+endif()
+
+if(MSVC)
+    target_compile_options(kmipkit_cpp PRIVATE /W4 /utf-8)
+    if(KMIPKIT_CPP_WARNINGS_AS_ERRORS)
+        target_compile_options(kmipkit_cpp PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(kmipkit_cpp PRIVATE -Wall -Wextra -Wpedantic)
+    if(KMIPKIT_CPP_WARNINGS_AS_ERRORS)
+        target_compile_options(kmipkit_cpp PRIVATE -Werror)
+    endif()
+endif()
+
+set_target_properties(kmipkit_cpp PROPERTIES EXPORT_NAME cpp)
+
+# Install rules
+install(TARGETS kmipkit_cpp
+    EXPORT kmipkit-cppTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+install(DIRECTORY include/kmipkit DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+configure_package_config_file(
+    cmake/kmipkit-cppConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfig.cmake"
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-cpp"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+install(EXPORT kmipkit-cppTargets
+    FILE kmipkit-cppTargets.cmake
+    NAMESPACE kmipkit::
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-cpp"
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfigVersion.cmake"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-cpp"
+)
+
+configure_file(
+    cmake/kmipkit-cpp.pc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cpp.pc"
+    @ONLY
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cpp.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+)
+
+if(KMIPKIT_CPP_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
+    add_subdirectory(examples)
+endif()
+
+if(KMIPKIT_CPP_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+    enable_testing()
+    add_subdirectory(tests)
+endif()

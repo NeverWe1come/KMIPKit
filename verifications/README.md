@@ -16,6 +16,7 @@ objects, and try operations such as *Archive* and *Re-key*.
 |---|---|
 | `rust/` | `kmipkit-verify`, built on the Rust library ([`rust/README.md`](rust/README.md)). |
 | `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
+| `cpp/` | `kmipkit-verify-cpp`, built on the C++20 binding ([`cpp/README.md`](cpp/README.md)). |
 | `java/` | `kmipkit-verify-java`, built on the Java binding ([`java/README.md`](java/README.md)). |
 | `python/` | `kmipkit-verify-python`, built on the Python binding ([`python/README.md`](python/README.md)). |
 | `go/` | `kmipkit-verify-go`, built on the Go binding ([`go/README.md`](go/README.md)). |
@@ -49,7 +50,7 @@ verifications/c/kmipkit-verify-c --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-In Java, Python and Go the options are the same too; the README of each
+In C++, Java, Python and Go the options are the same too; the README of each
 says how it is built and run. For a server nobody has tried yet, start with
 [adding-a-server.md](../docs/adding-a-server.md).
 
@@ -85,14 +86,14 @@ The program ends with 0 when the verification was done, whatever the server
 supports, and with 1 when it could not be done (the server cannot be
 reached, an option is wrong) or it left objects on the server.
 
-### The five at once
+### The six at once
 
 ```bash
 cargo xtask verify --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-Builds the C library and the five programs, runs them one after another with
+Builds the C library and the six programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
 It ends with an error if one cannot be built, does not end well, or says
@@ -106,6 +107,7 @@ time, because some checks change what the whole server does for a moment.
 |---|---|---|
 | Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
+| C++ | `cmake`, a C++20 compiler, OpenSSL with its headers | `CMAKE`, `CXX` |
 | Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
 | Python | `verifications/python/.venv`, [installed once](python/README.md#installing) | |
 | Go | `go`, `pkg-config`, a C compiler | `GO` |

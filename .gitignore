@@ -33,3 +33,7 @@ fuzz/coverage/
 
 # Compiled Python.
 __pycache__/
+
+# CMake build directories (C++ binding and verification battery).
+bindings/cpp/build/
+verifications/cpp/build/

@@ -1,0 +1,101 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kmipkit/generated/constants.hpp"
+#include "kmipkit/item.hpp"
+
+namespace kmipkit {
+
+/// Typed parameters for building a `Tag::CryptographicParameters` structure.
+struct CryptographicParameters {
+    std::optional<spec::BlockCipherMode> block_cipher_mode{};
+    std::optional<spec::PaddingMethod> padding_method{};
+    std::optional<spec::HashingAlgorithm> hashing_algorithm{};
+    std::optional<spec::KeyRoleType> key_role_type{};
+    std::optional<spec::DigitalSignatureAlgorithm> digital_signature_algorithm{};
+    std::optional<spec::CryptographicAlgorithm> cryptographic_algorithm{};
+    std::optional<bool> random_iv{};
+    std::optional<std::int32_t> iv_length{};
+    std::optional<std::int32_t> tag_length{};
+    std::optional<std::int32_t> fixed_field_length{};
+    std::optional<std::int32_t> invocation_field_length{};
+    std::optional<std::int32_t> counter_length{};
+    std::optional<std::int32_t> initial_counter_value{};
+    std::optional<std::int32_t> salt_length{};
+    std::optional<spec::MaskGenerator> mask_generator{};
+    std::optional<spec::HashingAlgorithm> mask_generator_hashing_algorithm{};
+    std::vector<std::uint8_t> p_source{};
+    std::optional<std::int32_t> trailer_field{};
+    std::optional<spec::KEMAlgorithm> kem_algorithm{};
+    std::optional<bool> deterministic{};
+    std::vector<std::uint8_t> context_string{};
+    std::vector<std::uint8_t> input_key_material{};
+    std::optional<bool> internal{};
+    std::optional<bool> external_mu{};
+    std::vector<std::uint8_t> random{};
+
+    [[nodiscard]] Item to_item() const;
+};
+
+/// Helpers for constructing and inspecting standard KMIP composite structures.
+namespace Structures {
+
+[[nodiscard]] Item cryptographic_parameters(const CryptographicParameters& params);
+
+[[nodiscard]] Item cryptographic_domain_parameters(
+    spec::RecommendedCurve curve, std::int32_t q_length = 0);
+
+[[nodiscard]] Item key_block(
+    spec::KeyFormatType format,
+    std::span<const std::uint8_t> material,
+    std::optional<spec::CryptographicAlgorithm> algorithm = std::nullopt,
+    std::optional<std::int32_t> length = std::nullopt);
+
+[[nodiscard]] Item symmetric_key(Item key_block);
+[[nodiscard]] Item public_key(Item key_block);
+[[nodiscard]] Item private_key(Item key_block);
+[[nodiscard]] Item certificate(spec::CertificateType type, std::span<const std::uint8_t> value);
+[[nodiscard]] Item secret_data(spec::SecretDataType type, Item key_block);
+[[nodiscard]] Item opaque_object(std::uint32_t opaque_data_type, std::span<const std::uint8_t> value);
+
+[[nodiscard]] Item revocation_reason(
+    spec::RevocationReasonCode code, std::optional<std::string_view> message = std::nullopt);
+
+[[nodiscard]] Item link(
+    spec::LinkType type,
+    std::string_view linked_object_identifier,
+    Version version = Version::V2_1);
+
+[[nodiscard]] Item name(std::string_view value);
+[[nodiscard]] Item attribute_reference(Tag tag);
+[[nodiscard]] Item custom_attribute_reference(std::string_view name);
+[[nodiscard]] Item unique_identifier(
+    std::string_view value, Version version = Version::V2_1);
+
+[[nodiscard]] Item username_password_credential(
+    std::string_view username, std::string_view password);
+
+[[nodiscard]] Item key_wrapping_specification(
+    spec::WrappingMethod method,
+    std::string_view encryption_key_id,
+    std::optional<CryptographicParameters> encryption_params = std::nullopt,
+    std::optional<spec::EncodingOption> encoding_option = std::nullopt);
+
+/// Returns the `ObjectType` implied by a managed object item, if recognized.
+[[nodiscard]] std::optional<spec::ObjectType> object_type_of(const Item& object) noexcept;
+
+/// Returns the `LinkType` of a `Link` structure item, if present.
+[[nodiscard]] std::optional<spec::LinkType> link_type_of(const Item& link_item) noexcept;
+
+/// Returns the linked object identifier from a `Link` structure item, if present.
+[[nodiscard]] std::optional<std::string> linked_object_of(const Item& link_item);
+
+} // namespace Structures
+
+} // namespace kmipkit

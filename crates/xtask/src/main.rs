@@ -28,6 +28,8 @@
 //! - `java [--check]`: generates the generated part of the Java binding
 //!   (`Native`, the layouts, constants, requests and responses) from the C
 //!   ABI (see `docs/java.md`).
+//! - `cpp [--check]`: generates the typed layer of the C++20 binding (see
+//!   `docs/cpp.md`).
 //! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
 //!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
@@ -60,6 +62,7 @@ mod ascii;
 mod branches;
 mod changelog;
 mod codegen;
+mod cpp;
 mod csv;
 mod doc_examples;
 mod docx;
@@ -120,6 +123,10 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
+        Some("cpp") => report(cpp::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("python") => report(python::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
@@ -158,6 +165,7 @@ fn print_help() {
          codegen [--check]        generate Rust from spec/, vendors/ and profiles/, and the schema of profile files (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
          ffi --since <abi.txt>    fail if the C ABI breaks that of an earlier library without a new KMIP_ABI_VERSION\n  \
+         cpp [--check]            generate the typed layer of the C++20 binding (--check: fail if out of date)\n  \
          go [--check]             generate the typed layer of the Go binding (--check: fail if out of date)\n  \
          java [--check]           generate the generated part of the Java binding (--check: fail if out of date)\n  \
          python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \

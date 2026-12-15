@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.20)
+
+function(add_kmipkit_cpp_test name source)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE kmipkit::cpp)
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4 /WX /utf-8)
+    else()
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
+    )
+endfunction()
+
+add_kmipkit_cpp_test(test_client test_client.cpp)
+add_kmipkit_cpp_test(test_async_pool test_async_pool.cpp)
+add_kmipkit_cpp_test(test_shortcuts test_shortcuts.cpp)
+add_kmipkit_cpp_test(test_profiles_probe test_profiles_probe.cpp)
+add_kmipkit_cpp_test(test_serve_diagnostics test_serve_diagnostics.cpp)
+add_kmipkit_cpp_test(test_items_safety test_items_safety.cpp)

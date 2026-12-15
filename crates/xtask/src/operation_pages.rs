@@ -31,7 +31,7 @@ use saphyr_parser::{Event, Parser};
 
 use crate::codegen::Spec;
 use crate::ffi::{self, Operation, Payload};
-use crate::{VERSIONS, go, java, python};
+use crate::{VERSIONS, cpp, go, java, python};
 
 const TEXTS: &str = "docs/operations.yaml";
 const SUMMARY: &str = "docs/website/SUMMARY.md";
@@ -47,14 +47,16 @@ const SERVER: &str = "Sent by the server";
 enum Language {
     Rust,
     C,
+    Cpp,
     Java,
     Python,
     Go,
 }
 
-const LANGUAGES: [Language; 5] = [
+const LANGUAGES: [Language; 6] = [
     Language::Rust,
     Language::C,
+    Language::Cpp,
     Language::Java,
     Language::Python,
     Language::Go,
@@ -65,6 +67,7 @@ impl Language {
         match self {
             Language::Rust => "rust",
             Language::C => "c",
+            Language::Cpp => "cpp",
             Language::Java => "java",
             Language::Python => "python",
             Language::Go => "go",
@@ -75,6 +78,7 @@ impl Language {
         match self {
             Language::Rust => "Rust",
             Language::C => "C",
+            Language::Cpp => "C++",
             Language::Java => "Java",
             Language::Python => "Python",
             Language::Go => "Go",
@@ -86,6 +90,7 @@ impl Language {
         match self {
             Language::Rust => "rust.md",
             Language::C => "c-abi.md",
+            Language::Cpp => "cpp.md",
             Language::Java => "java.md",
             Language::Python => "python.md",
             Language::Go => "go.md",
@@ -610,6 +615,10 @@ impl Sources {
         let types = match language {
             Language::Rust => BTreeMap::new(),
             Language::C => structures,
+            Language::Cpp => cpp_types(&read(
+                root,
+                "bindings/cpp/include/kmipkit/generated/operations.hpp",
+            )?),
             Language::Java => java_types(root)?,
             Language::Python => {
                 python_types(&read(root, "bindings/python/src/kmipkit/operations.py")?)
@@ -635,6 +644,11 @@ impl Sources {
                 format!("kmip_{snake}"),
                 format!("kmip_{snake}_request"),
                 format!("kmip_{snake}_response"),
+            ),
+            Language::Cpp => (
+                format!("client.{}", cpp::operation_method_name(snake)),
+                format!("{go}Request"),
+                format!("{go}Response"),
             ),
             Language::Java => (
                 format!("client.{}", java::lower_camel(snake)),
@@ -676,7 +690,9 @@ impl Sources {
             .iter()
             .map(|field| {
                 let name = match self.language {
-                    Language::Rust | Language::C | Language::Python => field.name.clone(),
+                    Language::Rust | Language::C | Language::Cpp | Language::Python => {
+                        field.name.clone()
+                    }
                     Language::Java => java::lower_camel(&field.name),
                     Language::Go => go::field_name(&field.name),
                 };
@@ -817,6 +833,46 @@ fn python_types(source: &str) -> BTreeMap<String, Vec<(String, String)>> {
                 .entry(class.clone())
                 .or_default()
                 .push((name.to_string(), kind.to_string()));
+        }
+    }
+    types
+}
+
+/// The structures of `bindings/cpp/include/kmipkit/generated/operations.hpp`.
+fn cpp_types(source: &str) -> BTreeMap<String, Vec<(String, String)>> {
+    let mut types: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut structure: Option<String> = None;
+    for line in source.lines() {
+        if let Some(rest) = line.strip_prefix("struct ")
+            && let Some(name) = rest.strip_suffix(" {")
+            && (name.ends_with("Request") || name.ends_with("Response"))
+        {
+            structure = Some(name.to_string());
+            continue;
+        }
+        let Some(name) = &structure else { continue };
+        if line.starts_with("};") {
+            structure = None;
+            continue;
+        }
+        let Some(declaration) = line.strip_prefix("    ") else {
+            continue;
+        };
+        if declaration.starts_with("//")
+            || declaration.starts_with("static ")
+            || declaration.starts_with("void ")
+            || declaration.starts_with("using ")
+            || declaration.is_empty()
+        {
+            continue;
+        }
+        if let Some(without_init) = declaration.strip_suffix("{};")
+            && let Some((kind, field)) = without_init.rsplit_once(' ')
+        {
+            types
+                .entry(name.clone())
+                .or_default()
+                .push((field.trim().to_string(), kind.trim().to_string()));
         }
     }
     types
@@ -1064,6 +1120,16 @@ mod tests {
             [("data".to_string(), "const kmip_item *".to_string())]
         );
         assert_eq!(texts[&("kmip_x_request".into(), "data".into())], "*Data*.");
+        let cpp = cpp_types(
+            "struct EncryptRequest {\n    /// Data.\n    std::optional<OperationData> data{};\n    static constexpr int operation = 1;\n    void wipe() noexcept;\n};\n",
+        );
+        assert_eq!(
+            cpp["EncryptRequest"],
+            [(
+                "data".to_string(),
+                "std::optional<OperationData>".to_string()
+            )]
+        );
     }
 
     #[test]

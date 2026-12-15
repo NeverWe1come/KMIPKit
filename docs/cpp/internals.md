@@ -1,0 +1,45 @@
+# How it is made and tested
+
+Part of the [C++ guide](../cpp.md).
+
+## Architecture
+
+`bindings/cpp` is split into two layers, matching the rest of KMIPKit's
+bindings ([decision 0020](../decisions/0020-the-bindings.md)):
+
+1. **Generated layer** (`cargo xtask cpp`, implemented in `crates/xtask/src/cpp.rs`):
+   reads `spec/`, `vendors/`, and the C ABI operation metadata to generate 8
+   files covering all 66 KMIP operations, every tag/enumeration/mask, vendor
+   constants, `Client` / `AsyncPool` / `Batch` operation methods, and C-to-C++
+   symbol translation tables for error hints:
+   - `include/kmipkit/generated/constants.hpp`
+   - `include/kmipkit/generated/operations.hpp`
+   - `include/kmipkit/generated/client_ops.inc`
+   - `include/kmipkit/generated/async_pool_ops.inc`
+   - `include/kmipkit/generated/batch_ops.inc`
+   - `src/generated/constants.cpp`
+   - `src/generated/operations.cpp`
+   - `src/generated/c_names.cpp`
+2. **Hand-written C++20 runtime** (`include/kmipkit/*.hpp`, `src/*.cpp`,
+   `src/detail/{arena,convert}.hpp`): RAII handles, `Secret`, typed exceptions,
+   `Item`, `Attributes`, `Structures`, `Client`, `Pool`, `AsyncPool`, `Batch`,
+   `Listener`, `Probe`, `Logs`, and the 24 fluent shortcuts.
+
+`cargo xtask cpp --check` runs in CI to guarantee generated files never drift
+from `spec/` or `crates/kmipkit-ffi`.
+
+## Testing
+
+- **CTest integration suite** (`bindings/cpp/tests/`): 6 test executables
+  (`test_client`, `test_async_pool`, `test_shortcuts`, `test_profiles_probe`,
+  `test_serve_diagnostics`, `test_items_safety`) compiled with `-Wall -Wextra
+  -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.
+- **Runnable examples** (`bindings/cpp/examples/`): all 14 example binaries are
+  built as part of the CMake build.
+- **Verification battery** (`verifications/cpp/`): the full multi-transport,
+  multi-version interoperability battery (`kmipkit-verify-cpp`), compared row-for-row
+  against Rust, C, Java, Python and Go via `cargo xtask verify`.
+- **Repository checks** (`cargo xtask check`): verifies ASCII-only literals in
+  `bindings/cpp/include` and `bindings/cpp/src`, catalogue parity for
+  `verifications/cpp/catalogue.cpp`, version agreement between `CMakeLists.txt`
+  and `version.hpp`, and license parity.

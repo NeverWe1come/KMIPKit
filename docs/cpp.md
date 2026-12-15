@@ -1,0 +1,227 @@
+# KMIPKit for C++
+
+`kmipkit::cpp` is a C++20 client library for [KMIP](kmip.md), the OASIS
+protocol spoken by key management servers (KMS) and HSM front ends. It lets a
+C++ program create, store, retrieve and use keys, certificates and secrets on
+a KMIP server with strict RAII, typed exceptions and zero third-party runtime
+dependencies beyond the C++20 standard library and `kmipkit_c`.
+
+```cpp
+#include <kmipkit/kmipkit.hpp>
+
+kmipkit::Secret encrypt_with_new_key(
+    const kmipkit::ClientOptions& options,
+    std::span<const std::uint8_t> data)
+{
+    using namespace kmipkit;
+    auto client = Client::connect(options);
+    auto key = client.create_aes_key(256)
+        .name("backups")
+        .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
+        .send()
+        .unique_identifier;
+    client.activate(key).send(); // a new key is Pre-Active: it encrypts nothing yet
+    return client.encrypt(key, data).send().data.value();
+}
+```
+
+| | |
+|---|---|
+| **KMIP** | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). Not 1.x. The version is agreed with the server when connecting. |
+| **Operations** | Every client-to-server operation of those versions is a method on `kmipkit::Client` taking its request struct ([the list](cpp/operations.md)); the 24 asked most also have fluent shortcuts matching Rust (`client.create_aes_key(256).name("k").send()`, [shortcuts](cpp/shortcuts.md)). Server-to-client operations are answered via `kmipkit::Handler` ([guide](cpp/server-requests.md)). |
+| **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 via OpenSSL inside `kmipkit_c`. |
+| **Shape** | Blocking RAII `Client`, thread-safe `Pool`, and non-blocking `AsyncPool` returning `std::future<T>`. Move-only handles; `Secret` erases its buffer on destruction. |
+| **How it is made** | A C++20 wrapper over the Rust library behind its [C ABI](c-abi.md). Public headers under `include/kmipkit/` never include `<kmipkit.h>`, preventing C macro pollution. |
+| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.20+, and `kmipkit_c` of ABI 1 (a C release archive, or built from this repository with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
+| **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
+| **Brings in** | Zero external C++ runtime dependencies: only the C++20 STL and `kmipkit_c`. |
+| **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
+| **State** | Version 0.1.0, packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), tag `cpp-v0.1.0`, with a [changelog](../bindings/cpp/CHANGELOG.md). Alpha: while it is 0.x, a MINOR release may change the interface. See [stability](cpp/stability.md). |
+| **License** | Apache-2.0. |
+
+Using it from another language: [Rust](rust.md), [C](c-abi.md),
+[Java](java.md), [Python](python.md), [Go](go.md).
+
+## Installation
+
+Build `kmipkit_c` (or download a C release archive for your platform) and build
+`bindings/cpp` with CMake 3.20+:
+
+```bash
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
+cargo build -p kmipkit-ffi --release
+cmake -S bindings/cpp -B bindings/cpp/build -DCMAKE_BUILD_TYPE=Release
+cmake --build bindings/cpp/build --parallel
+cmake --install bindings/cpp/build --prefix /usr/local
+```
+
+Then consume it in your own `CMakeLists.txt`:
+
+```cmake
+find_package(kmipkit-cpp CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE kmipkit::cpp)
+```
+
+Or via `pkg-config`:
+
+```bash
+c++ -std=c++20 app.cpp $(pkg-config --cflags --libs kmipkit-cpp)
+```
+
+[Installing and building](cpp/install.md) covers prebuilt C release archives,
+CMake options (`KMIPKIT_C_INCLUDE_DIR`, `KMIPKIT_C_LIBRARY`), `FetchContent` /
+`add_subdirectory`, Windows/macOS/Linux runtime library paths, and CTest.
+
+## The first request
+
+[`bindings/cpp/examples/quickstart.cpp`](../bindings/cpp/examples/quickstart.cpp)
+connects to a server, creates an AES-256 key, activates it, encrypts and
+decrypts a message, and retires the key:
+
+```cpp
+#include "common.hpp"
+
+#include <iostream>
+#include <string_view>
+
+int main() {
+    using namespace kmipkit;
+    auto client = Client::connect(examples::options_from_env());
+
+    auto created = client.create_aes_key(256)
+        .name("kmipkit-cpp-quickstart")
+        .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
+        .send();
+    const std::string key_id = created.unique_identifier.text;
+    std::cout << "Created AES-256 key: " << key_id << '\n';
+
+    client.activate(key_id).send();
+
+    const std::string_view message = "Hello from KMIPKit C++20";
+    std::span<const std::uint8_t> plain(
+        reinterpret_cast<const std::uint8_t*>(message.data()), message.size());
+
+    auto enc = client.encrypt(key_id, plain).send();
+    auto dec_call = client.decrypt(key_id, enc.data->span());
+    if (enc.iv_counter_nonce) {
+        dec_call.iv(*enc.iv_counter_nonce);
+    }
+    auto dec = dec_call.send();
+    std::cout << "Decrypted: " << dec.data->to_utf8() << '\n';
+
+    client.retire(
+        key_id,
+        Structures::revocation_reason(spec::RevocationReasonCode::CessationOfOperation));
+    std::cout << "Retired key: " << key_id << '\n';
+    return 0;
+}
+```
+
+**No KMIP server at hand?** Run the repository's test server in one terminal:
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
+```
+
+Then run the compiled example with the printed TLS port:
+
+```bash
+export KMIP_HOST=127.0.0.1 KMIP_PORT=<tls-port>
+export KMIP_CA=/tmp/kmipkit-certs/ca.pem
+export KMIP_CERT=/tmp/kmipkit-certs/client.pem
+export KMIP_KEY=/tmp/kmipkit-certs/client.key
+LD_LIBRARY_PATH=target/release ./bindings/cpp/build/examples/kmipkit_cpp_example_quickstart
+```
+
+## How calls work
+
+Every operation has a request struct (`CreateRequest`, `GetRequest`, ...) and a
+method on `Client` (`client.create(req)`, `client.get(req)`). The 24 most used
+operations also have fluent shortcuts ending in `.send()`:
+
+```cpp
+// Shortcut form
+auto created = client.create_aes_key(256)
+    .name("backups")
+    .send();
+
+// Request struct form (works for every operation, with C++20 designated initializers)
+CreateRequest req{
+    .object_type = spec::ObjectType::SymmetricKey,
+    .attributes = Attributes{}
+        .cryptographic_algorithm(spec::CryptographicAlgorithm::AES)
+        .cryptographic_length(256)
+        .name("backups"),
+};
+auto created2 = client.create(req);
+```
+
+- **`Client`** is a move-only RAII connection opened with `Client::connect(options)`.
+  Its destructor closes the underlying native handle cleanly.
+- **Requests and responses** are plain C++ value structs. Secret fields use
+  `kmipkit::Secret` (zeroed on destruction); every request and response also
+  exposes `.wipe() noexcept`.
+- **Errors** throw `kmipkit::Error` (subclass of `std::runtime_error`), with
+  typed subclasses matching every `ErrorKind` (`ServerError`, `PendingError`,
+  `ConfigurationError`, `ConnectionError`, `TlsError`, `TimeoutError`,
+  `InvalidRequestError`, `InvalidResponseError`, `LibraryError`, ...)
+  ([errors](cpp/errors.md)).
+- **Protocol constants** live in `kmipkit::spec` (`spec::Tag`, `spec::ObjectType`,
+  `spec::CryptographicUsageMask`, ...). Bitmasks support `|`, `&`, `^`, `~`,
+  and `has(...)`.
+- **C++ keywords**: `register`, `export` and `import` are named
+  `register_object`, `export_object` and `import_object` on `Client`, `AsyncPool`
+  and `Batch`.
+
+## Guides
+
+Each topic corresponds to a runnable example under
+[`bindings/cpp/examples/`](../bindings/cpp/examples/README.md).
+
+### Introduction
+
+| To | Read | Program |
+|---|---|---|
+| Build, install, link with CMake or pkg-config | [Installing and building](cpp/install.md) | [`quickstart.cpp`](../bindings/cpp/examples/quickstart.cpp) |
+
+### Basic
+
+| To | Read | Program |
+|---|---|---|
+| Connect: TLS, mTLS, HTTPS, JSON/XML, credentials, profiles | [Connecting](cpp/connecting.md) | [`connect.cpp`](../bindings/cpp/examples/connect.cpp) |
+| Write the 24 common operations fluently | [Shortcuts](cpp/shortcuts.md) | [`key_lifecycle.cpp`](../bindings/cpp/examples/key_lifecycle.cpp) |
+| Build any request, read responses, attributes and `Item` trees | [Requests, responses, attributes and items](cpp/requests.md) | [`diagnostics.cpp`](../bindings/cpp/examples/diagnostics.cpp) |
+| Create, activate, rotate, retire, wrap, export and certify keys | [Keys, certificates and attributes](cpp/keys.md) | [`key_lifecycle.cpp`](../bindings/cpp/examples/key_lifecycle.cpp), [`wrap_export.cpp`](../bindings/cpp/examples/wrap_export.cpp), [`certificate.cpp`](../bindings/cpp/examples/certificate.cpp) |
+| Encrypt, decrypt, sign, verify, MAC, hash and RNG on the server | [Cryptography on the server](cpp/cryptography.md) | [`encrypt.cpp`](../bindings/cpp/examples/encrypt.cpp), [`sign.cpp`](../bindings/cpp/examples/sign.cpp) |
+| Handle typed exceptions, hints and server reasons | [Errors](cpp/errors.md) | [`diagnostics.cpp`](../bindings/cpp/examples/diagnostics.cpp) |
+| Diagnose failures, preview/validate requests and capture logs | [Diagnostics](cpp/diagnostics.md), [Troubleshooting](cpp/troubleshooting.md) | [`diagnostics.cpp`](../bindings/cpp/examples/diagnostics.cpp) |
+
+### Operations
+
+Every KMIP operation has its own reference page with basic and advanced C++20
+examples: [all operations](cpp/operations.md), including
+[server-sent operations](cpp/operations.md#sent-by-the-server).
+
+### Advanced
+
+| To | Read | Program |
+|---|---|---|
+| Every `ClientOptions`, `PoolOptions` and `CallOptions` field | [Every setting](cpp/settings.md) | [`profiles.cpp`](../bindings/cpp/examples/profiles.cpp) |
+| Send several requests in one message; handle asynchronous responses | [Batches and asynchronous operations](cpp/batches.md) | [`batch.cpp`](../bindings/cpp/examples/batch.cpp) |
+| Share connections across threads with `Pool` and `AsyncPool` | [Threads, pools and futures](cpp/concurrency.md) | [`pool.cpp`](../bindings/cpp/examples/pool.cpp), [`async_pool.cpp`](../bindings/cpp/examples/async_pool.cpp) |
+| Answer server-to-client *Put*, *Notify* and *Query* | [Answering the server](cpp/server-requests.md) | [`listener.cpp`](../bindings/cpp/examples/listener.cpp) |
+| Measure server quirks and generate a profile YAML | [The probe](cpp/probe.md) | [`probe.cpp`](../bindings/cpp/examples/probe.cpp) |
+| Use vendor extensions (`kmipkit::vendors::cosmian`) | [Vendor extensions](cpp/vendors.md) | [`certificate.cpp`](../bindings/cpp/examples/certificate.cpp) |
+
+## Reference
+
+| What | Where |
+|---|---|
+| Every setting and its default | [cpp/settings.md](cpp/settings.md); when to change each: [configuration.md](configuration.md) |
+| Reconnection, retries and pools | [connections.md](connections.md) |
+| Every operation and its method | [cpp/operations.md](cpp/operations.md) |
+| Every shortcut across languages | [cpp/shortcuts.md](cpp/shortcuts.md), [shortcuts.md](shortcuts.md) |
+| RAII, thread safety, callbacks and `Secret` zeroization | [cpp/safety.md](cpp/safety.md), [secrets.md](secrets.md) |
+| Versioning and compatibility guarantees | [cpp/stability.md](cpp/stability.md) |
+| How the binding is generated and tested | [cpp/internals.md](cpp/internals.md) |

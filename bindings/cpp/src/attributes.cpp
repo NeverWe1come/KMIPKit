@@ -1,0 +1,290 @@
+#include "kmipkit/attributes.hpp"
+#include "kmipkit/structures.hpp"
+#include "detail/arena.hpp"
+#include "detail/convert.hpp"
+
+#include "kmipkit.h"
+
+namespace kmipkit {
+
+Attributes& Attributes::cryptographic_algorithm(spec::CryptographicAlgorithm algorithm) {
+    return add_enumeration(Tag::CryptographicAlgorithm, spec::to_raw(algorithm));
+}
+
+Attributes& Attributes::cryptographic_length(std::int32_t bits) {
+    return add_integer(Tag::CryptographicLength, bits);
+}
+
+Attributes& Attributes::usage(spec::CryptographicUsageMask mask) {
+    return add_mask(Tag::CryptographicUsageMask, spec::to_raw(mask));
+}
+
+Attributes& Attributes::object_type(spec::ObjectType type) {
+    return add_enumeration(Tag::ObjectType, spec::to_raw(type));
+}
+
+Attributes& Attributes::name(std::string_view value, spec::NameType type) {
+    Item n = Item::structure(Tag::Name);
+    n.add(Item::text(Tag::NameValue, std::string(value)));
+    n.add(Item::enumeration(Tag::NameType, type));
+    return add_item(std::move(n));
+}
+
+Attributes& Attributes::object_group(std::string_view group) {
+    return add_text(Tag::ObjectGroup, group);
+}
+
+Attributes& Attributes::sensitive(bool value) {
+    return add_boolean(Tag::Sensitive, value);
+}
+
+Attributes& Attributes::always_sensitive(bool value) {
+    return add_boolean(Tag::AlwaysSensitive, value);
+}
+
+Attributes& Attributes::extractable(bool value) {
+    return add_boolean(Tag::Extractable, value);
+}
+
+Attributes& Attributes::never_extractable(bool value) {
+    return add_boolean(Tag::NeverExtractable, value);
+}
+
+Attributes& Attributes::activation_date(std::int64_t unix_seconds) {
+    return add_date_time(Tag::ActivationDate, unix_seconds);
+}
+
+Attributes& Attributes::activation_date(std::chrono::system_clock::time_point tp) {
+    const auto secs =
+        std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
+    return activation_date(static_cast<std::int64_t>(secs));
+}
+
+Attributes& Attributes::deactivation_date(std::int64_t unix_seconds) {
+    return add_date_time(Tag::DeactivationDate, unix_seconds);
+}
+
+Attributes& Attributes::process_start_date(std::int64_t unix_seconds) {
+    return add_date_time(Tag::ProcessStartDate, unix_seconds);
+}
+
+Attributes& Attributes::protect_stop_date(std::int64_t unix_seconds) {
+    return add_date_time(Tag::ProtectStopDate, unix_seconds);
+}
+
+Attributes& Attributes::lease_time(std::uint32_t seconds) {
+    return add_interval(Tag::LeaseTime, seconds);
+}
+
+Attributes& Attributes::state(spec::State value) {
+    return add_enumeration(Tag::State, spec::to_raw(value));
+}
+
+Attributes& Attributes::unique_identifier(std::string_view id) {
+    return add_text(Tag::UniqueIdentifier, id);
+}
+
+Attributes& Attributes::cryptographic_domain_parameters(
+    spec::RecommendedCurve curve, std::int32_t q_length) {
+    return add_item(Structures::cryptographic_domain_parameters(curve, q_length));
+}
+
+Attributes& Attributes::cryptographic_parameters(Item params) {
+    return add_item(std::move(params));
+}
+
+Attributes& Attributes::link(spec::LinkType type, std::string_view linked_object_identifier) {
+    return add_item(Structures::link(type, linked_object_identifier));
+}
+
+Attributes& Attributes::custom(std::string_view name_value, std::string_view value) {
+    Item attr = Item::structure(Tag::Attribute);
+    attr.add(Item::text(Tag::AttributeName, std::string(name_value)));
+    attr.add(Item::text(Tag::AttributeValue, std::string(value)));
+    return add_item(std::move(attr));
+}
+
+Attributes& Attributes::add_integer(Tag tag, std::int32_t value) {
+    return add_item(Item::integer(tag, value));
+}
+
+Attributes& Attributes::add_long_integer(Tag tag, std::int64_t value) {
+    return add_item(Item::long_integer(tag, value));
+}
+
+Attributes& Attributes::add_enumeration(Tag tag, std::uint32_t value) {
+    return add_item(Item::enumeration(tag, value));
+}
+
+Attributes& Attributes::add_mask(Tag tag, std::uint32_t value) {
+    return add_item(Item::mask(tag, value));
+}
+
+Attributes& Attributes::add_boolean(Tag tag, bool value) {
+    return add_item(Item::boolean(tag, value));
+}
+
+Attributes& Attributes::add_text(Tag tag, std::string_view value) {
+    return add_item(Item::text(tag, std::string(value)));
+}
+
+Attributes& Attributes::add_bytes(Tag tag, std::span<const std::uint8_t> value) {
+    return add_item(Item::bytes(tag, value));
+}
+
+Attributes& Attributes::add_date_time(Tag tag, std::int64_t unix_seconds) {
+    return add_item(Item::date_time(tag, unix_seconds));
+}
+
+Attributes& Attributes::add_interval(Tag tag, std::uint32_t seconds) {
+    return add_item(Item::interval(tag, seconds));
+}
+
+Attributes& Attributes::add_item(Item item) {
+    items_.push_back(std::move(item));
+    raw_flags_.push_back(false);
+    return *this;
+}
+
+Attributes& Attributes::add_raw(Item raw_attribute) {
+    items_.push_back(std::move(raw_attribute));
+    raw_flags_.push_back(true);
+    return *this;
+}
+
+const Item* Attributes::get(Tag tag) const noexcept {
+    for (const auto& it : items_) {
+        if (it.tag() == tag) {
+            return &it;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<std::string> Attributes::name() const {
+    if (const Item* n = get(Tag::Name); n != nullptr) {
+        if (const Item* val = n->child(Tag::NameValue); val != nullptr) {
+            if (auto sv = val->as_text()) {
+                return std::string(*sv);
+            }
+        }
+        if (auto sv = n->as_text()) {
+            return std::string(*sv);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<spec::CryptographicAlgorithm> Attributes::cryptographic_algorithm() const noexcept {
+    if (const Item* it = get(Tag::CryptographicAlgorithm); it != nullptr) {
+        if (auto v = it->as_enumeration()) {
+            return static_cast<spec::CryptographicAlgorithm>(*v);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int32_t> Attributes::cryptographic_length() const noexcept {
+    if (const Item* it = get(Tag::CryptographicLength); it != nullptr) {
+        return it->as_integer();
+    }
+    return std::nullopt;
+}
+
+std::optional<spec::CryptographicUsageMask> Attributes::usage() const noexcept {
+    if (const Item* it = get(Tag::CryptographicUsageMask); it != nullptr) {
+        if (auto v = it->as_mask()) {
+            return static_cast<spec::CryptographicUsageMask>(*v);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<spec::State> Attributes::state() const noexcept {
+    if (const Item* it = get(Tag::State); it != nullptr) {
+        if (auto v = it->as_enumeration()) {
+            return static_cast<spec::State>(*v);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<spec::ObjectType> Attributes::object_type() const noexcept {
+    if (const Item* it = get(Tag::ObjectType); it != nullptr) {
+        if (auto v = it->as_enumeration()) {
+            return static_cast<spec::ObjectType>(*v);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> Attributes::unique_identifier() const {
+    if (const Item* it = get(Tag::UniqueIdentifier); it != nullptr) {
+        if (auto sv = it->as_text()) {
+            return std::string(*sv);
+        }
+    }
+    return std::nullopt;
+}
+
+void Attributes::wipe() noexcept {
+    for (auto& it : items_) {
+        it.wipe();
+    }
+}
+
+namespace detail {
+
+Attributes get_attributes(const kmip_attributes* attrs) {
+    Attributes out{};
+    if (attrs == nullptr) {
+        return out;
+    }
+    const std::size_t n = kmip_attributes_count(attrs);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (const kmip_item* it = kmip_attributes_at(attrs, i); it != nullptr) {
+            out.add_item(get_item(it));
+        }
+    }
+    return out;
+}
+
+std::optional<Attributes> get_optional_attributes(const kmip_attributes* attrs) {
+    if (attrs == nullptr) {
+        return std::nullopt;
+    }
+    return get_attributes(attrs);
+}
+
+kmip_attributes* to_c_attributes(const Attributes& attrs) {
+    kmip_attributes* c = kmip_attributes_new();
+    for (std::size_t i = 0; i < attrs.size(); ++i) {
+        kmip_item* it = to_c_item(attrs.at(i));
+        if (it == nullptr) {
+            continue;
+        }
+        if (attrs.is_raw(i)) {
+            kmip_attributes_add_raw(c, it);
+        } else {
+            kmip_attributes_add_item(c, it);
+        }
+    }
+    return c;
+}
+
+const kmip_attributes* Arena::attributes(const Attributes& value) {
+    kmip_attributes* c = to_c_attributes(value);
+    adopt(c);
+    return c;
+}
+
+const kmip_attributes* Arena::optional_attributes(const std::optional<Attributes>& value) {
+    if (!value.has_value()) {
+        return nullptr;
+    }
+    return attributes(*value);
+}
+
+} // namespace detail
+
+} // namespace kmipkit

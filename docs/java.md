@@ -34,7 +34,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **State** | Version 0.4.0, the fourth release: on Maven Central as `io.github.kmipkit:kmipkit:0.4.0`, tagged `java-v0.4.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.4.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against three real servers so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
 
-Using it from another language: [Rust](rust.md), [C](c-abi.md),
+Using it from another language: [Rust](rust.md), [C](c-abi.md), [C++](cpp.md),
 [Python](python.md), [Go](go.md).
 
 ## Installation

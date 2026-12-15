@@ -32,8 +32,8 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 | **State** | Version 0.4.0, the fourth release, on [crates.io](https://crates.io/crates/kmipkit). Releases are tagged `rust-vX.Y.Z` and published to crates.io, each with its section of the [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). While the version is 0.x a MINOR release may change the interface. Tested against three real servers so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
 | **License** | Apache-2.0. |
 
-Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
-[java.md](java.md), [python.md](python.md), [go.md](go.md).
+Using it from C, C++, Java, Python or Go: [c-abi.md](c-abi.md),
+[cpp.md](cpp.md), [java.md](java.md), [python.md](python.md), [go.md](go.md).
 
 ## Installation
 

@@ -1,0 +1,38 @@
+# KMIPKit C++ examples
+
+Runnable C++20 programs demonstrating every major capability of the C++ binding.
+
+## Building
+
+From the repository root:
+
+```sh
+cargo build -p kmipkit-ffi --locked
+cmake -S bindings/cpp -B bindings/cpp/build
+cmake --build bindings/cpp/build
+```
+
+## Configuration
+
+Every example reads connection settings from environment variables (`KMIP_HOST`, `KMIP_PORT`,
+`KMIP_CA`, `KMIP_CERT`, `KMIP_KEY`, `KMIP_SERVER_NAME`, `KMIP_HTTPS`, `KMIP_ENCODING`,
+`KMIP_INSECURE`).
+
+## Programs
+
+| Example | What it shows |
+|---|---|
+| `quickstart.cpp` | Connect, create an AES-256 key, activate, encrypt, decrypt, retire |
+| `connect.cpp` | TLS, mTLS, HTTPS, encodings (TTLV/JSON/XML), version negotiation |
+| `key_lifecycle.cpp` | Create, inspect attributes, activate, re-key, revoke, destroy |
+| `encrypt.cpp` | AES-GCM and AES-CBC encryption and decryption |
+| `sign.cpp` | Create an EC/RSA key pair, sign bytes, verify the signature |
+| `wrap_export.cpp` | Wrap a symmetric key with a KEK and export/import |
+| `certificate.cpp` | Register and retrieve X.509 certificates |
+| `pool.cpp` | Synchronous connection pool across worker threads |
+| `async_pool.cpp` | Asynchronous pool with `std::future` and concurrent operations |
+| `batch.cpp` | Multi-operation batch using `Batch::id_placeholder()` |
+| `profiles.cpp` | Built-in server compatibility profiles, detection, and per-call overrides |
+| `diagnostics.cpp` | Native logging (`ScopedLogger`), trace callbacks, previews, `UnreadAnswer` |
+| `probe.cpp` | Running `Probe::run` against a server |
+| `listener.cpp` | Binding a `Listener` and serving server-to-client `Put`/`Notify`/`Query` |

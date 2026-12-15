@@ -1,0 +1,78 @@
+# PKCS#11 (C++)
+
+<!-- generated: about -->
+
+Part of the [C++ guide](../../cpp.md): [every operation](../operations.md).
+
+For programs that speak PKCS#11 to a module that is behind a KMIP
+server. The request has the number of the function and its parameters as
+bytes, encoded as the *PKCS#11 profile* of KMIP says; the answer, the
+output as bytes and the return code. The library carries them and does
+not read them.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.pkcs11` |
+| Request | `PKCS11Request` |
+| Response | `PKCS11Response` |
+
+<!-- /generated -->
+
+## Basic example
+
+Invoke a PKCS#11 function through the KMIP server:
+
+```cpp
+kmipkit::PKCS11Request req{};
+req.function = static_cast<std::uint32_t>(kmipkit::spec::PKCS11Function::CInitialize);
+auto res = client.pkcs11(req);
+std::cout << "PKCS#11 return code: " << res.return_code << '\n';
+```
+
+## Advanced example
+
+Pass an explicit interface name and input parameter buffer to a PKCS#11 call and wipe sensitive output:
+
+```cpp
+kmipkit::PKCS11Request req{};
+req.interface = "PKCS 11";
+req.function = static_cast<std::uint32_t>(kmipkit::spec::PKCS11Function::CGetInfo);
+req.input_parameters = kmipkit::Secret(data);
+
+auto res = client.pkcs11(req);
+res.wipe();
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `std::uint32_t` | **Required.** *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `std::optional<std::vector<std::uint8_t>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `input_parameters` | `std::optional<Secret>` | *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `std::optional<std::string>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `std::uint32_t` | *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `std::optional<std::vector<std::uint8_t>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `output_parameters` | `std::optional<Secret>` | *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says. |
+| `return_code` | `std::uint32_t` | *PKCS#11 Return Code*: a `CK_RV` value. |
+
+## What can go wrong
+
+- **The return code is not an error of KMIP**: a function that fails is a successful answer with another code than `CKR_OK`.
+- **The correlation value has to be sent back**: it is the session of PKCS#11.
+- **Few servers have it.**
+
+## Related
+
+[Query](query.md).
+
+<!-- /generated -->

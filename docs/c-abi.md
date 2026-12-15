@@ -30,8 +30,8 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **State** | Version 0.4.0, the fourth release, ABI 1 (`KMIP_ABI_VERSION`). Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows on GitHub; no system package or C package manager has it. Each release has its section of the [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against three real servers so far ([what was tested](interop.md)). |
 | **License** | Apache-2.0. |
 
-Using it from Rust, Java, Python or Go: [rust.md](rust.md),
-[java.md](java.md), [python.md](python.md), [go.md](go.md).
+Using it from Rust, C++, Java, Python or Go: [rust.md](rust.md),
+[cpp.md](cpp.md), [java.md](java.md), [python.md](python.md), [go.md](go.md).
 
 ## Installation
 

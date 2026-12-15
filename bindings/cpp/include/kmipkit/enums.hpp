@@ -1,0 +1,240 @@
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+namespace kmipkit {
+
+/// Wire encoding of KMIP messages.
+enum class Encoding : std::uint32_t {
+    Ttlv = 0u,
+    Json = 1u,
+    Xml = 2u,
+};
+
+/// KMIP protocol version.
+enum class Version : std::uint32_t {
+    V2_0 = 512u,
+    V2_1 = 513u,
+    V3_0 = 768u,
+};
+
+/// TLS protocol version floor/ceiling.
+enum class TlsVersion : std::uint32_t {
+    Tls1_2 = 12u,
+    Tls1_3 = 13u,
+};
+
+/// How connections are reused for requests.
+enum class ConnectionMode : std::uint32_t {
+    Persistent = 1u,
+    PerRequest = 2u,
+};
+
+/// Whether an error originated in the KMIPKit library or was returned by the server.
+enum class ErrorOrigin : std::uint32_t {
+    Library = 1u,
+    Server = 2u,
+};
+
+/// Native library log level.
+enum class LogLevel : std::uint32_t {
+    Off = 0u,
+    Error = 1u,
+    Warn = 2u,
+    Info = 3u,
+    Debug = 4u,
+    Trace = 5u,
+};
+
+/// Kind of event delivered to a trace callback.
+enum class EventKind : std::uint32_t {
+    Request = 1u,
+    Response = 2u,
+    Reconnecting = 3u,
+    Retrying = 4u,
+    Failed = 5u,
+};
+
+/// How tags are written in JSON/XML.
+enum class TagNames : std::uint32_t {
+    ByName = 1u,
+    Hexadecimal = 2u,
+};
+
+/// How enumeration values are written in JSON/XML.
+enum class EnumerationNames : std::uint32_t {
+    ByName = 1u,
+    Hexadecimal = 2u,
+};
+
+/// How bitmasks are written in JSON/XML.
+enum class MaskNames : std::uint32_t {
+    ByName = 1u,
+    Number = 2u,
+};
+
+/// How vendor extension tags and values are written in JSON/XML.
+enum class ExtensionNames : std::uint32_t {
+    ByName = 1u,
+    Hexadecimal = 2u,
+};
+
+/// How numeric values are written in JSON.
+enum class JsonNumbers : std::uint32_t {
+    Number = 1u,
+    Hexadecimal = 2u,
+};
+
+/// How date-time values are written in JSON.
+enum class JsonDateTimes : std::uint32_t {
+    Text = 1u,
+    Hexadecimal = 2u,
+};
+
+/// Whether JSON/XML structures carry an explicit type field/attribute.
+enum class StructureTypes : std::uint32_t {
+    Omitted = 1u,
+    Written = 2u,
+};
+
+/// Whether XML requests declare the KMIP namespace.
+enum class XmlNamespace : std::uint32_t {
+    Omitted = 1u,
+    Written = 2u,
+};
+
+/// How leniently JSON/XML responses are parsed.
+enum class TextReading : std::uint32_t {
+    Lenient = 1u,
+    Strict = 2u,
+};
+
+/// How attributes the library cannot parse are handled.
+enum class UnreadableAttributes : std::uint32_t {
+    Fail = 1u,
+    Keep = 2u,
+};
+
+/// How KMIP protocol version negotiation treats unreadable replies.
+enum class Negotiation : std::uint32_t {
+    UnreadableIsRefusal = 1u,
+    OnlyRefusals = 2u,
+};
+
+/// Whether response Unique Identifiers are checked against request Unique Identifiers.
+enum class IdentifierCheck : std::uint32_t {
+    Match = 1u,
+    Off = 2u,
+};
+
+/// How a server-request loop ended.
+enum class ServeEnd : std::uint32_t {
+    Closed = 1u,
+    RolesRestored = 2u,
+};
+
+/// Error status codes mirroring `kmip_status`.
+enum class ErrorKind : std::uint32_t {
+    Ok = 0u,
+    Configuration = 1u,
+    Connection = 2u,
+    Timeout = 3u,
+    Tls = 4u,
+    InvalidRequest = 5u,
+    InvalidResponse = 6u,
+    Server = 7u,
+    Pending = 8u,
+    NotPerformed = 9u,
+    PoolTimeout = 10u,
+    NoCommonVersion = 11u,
+    Http = 12u,
+    ListenerClosed = 13u,
+    InvalidArgument = 100u,
+    Internal = 101u,
+};
+
+/// TTLV item type codes.
+enum class ItemType : std::uint32_t {
+    Structure = 0x01u,
+    Integer = 0x02u,
+    LongInteger = 0x03u,
+    BigInteger = 0x04u,
+    Enumeration = 0x05u,
+    Boolean = 0x06u,
+    TextString = 0x07u,
+    ByteString = 0x08u,
+    DateTime = 0x09u,
+    Interval = 0x0Au,
+    DateTimeExtended = 0x0Bu,
+};
+
+/// Kind of KMIP identifier in `Id`.
+enum class IdKind : std::uint32_t {
+    Text = 0u,
+    Reference = 1u,
+    Name = 2u,
+    Placeholder = 3u,
+    Index = 4u,
+};
+
+/// Kind of data in `OperationData`.
+enum class DataKind : std::uint32_t {
+    Bytes = 0u,
+    OutputOf = 1u,
+    Index = 2u,
+};
+
+/// Transport channel measured by the probe.
+enum class ProbeTransport : std::uint32_t {
+    TtlvTls = 1u,
+    TtlvHttps = 2u,
+    JsonHttps = 3u,
+    XmlHttps = 4u,
+};
+
+/// Verdict for a single probe observation.
+enum class ProbeVerdict : std::uint32_t {
+    AsStandard = 1u,
+    Deviates = 2u,
+    NotSupported = 3u,
+    Unclear = 4u,
+};
+
+/// Outcome of probing a single setting.
+enum class ProbeOutcome : std::uint32_t {
+    StandardWorks = 1u,
+    Needs = 2u,
+    NoValueWorks = 3u,
+    NotObserved = 4u,
+    NotProbed = 5u,
+    Conflict = 6u,
+};
+
+/// State of an object created by the probe after cleanup.
+enum class ProbeRemains : std::uint32_t {
+    Nothing = 1u,
+    Record = 2u,
+    Unusable = 3u,
+    Left = 4u,
+};
+
+/// Exit classification of a probe run.
+enum class ProbeExit : std::uint32_t {
+    Done = 0u,
+    Failed = 1u,
+    NeedsPerson = 2u,
+};
+
+/// Where a profile extracts the server version from when identifying a product.
+enum class VersionFrom : std::uint32_t {
+    None = 0u,
+    ServerVersion = 1u,
+};
+
+std::string_view to_string(ErrorKind kind) noexcept;
+std::string_view to_string(ErrorOrigin origin) noexcept;
+std::string_view to_string(Encoding encoding) noexcept;
+std::string_view to_string(Version version) noexcept;
+
+} // namespace kmipkit

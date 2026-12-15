@@ -41,7 +41,8 @@ asynchronous use, answering a server, profiles, the probe).
 | From | Guide | Examples | In the repository |
 |---|---|---|---|
 | Rust | [rust.md](rust.md) | [`crates/kmipkit/examples/`](../crates/kmipkit/examples/README.md) | `crates/kmipkit` |
-| C, C++, or to write a binding for another language | [c-abi.md](c-abi.md) | [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md) | `crates/kmipkit-ffi` |
+| C, or to write a binding for another language | [c-abi.md](c-abi.md) | [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md) | `crates/kmipkit-ffi` |
+| C++ | [cpp.md](cpp.md) | [`bindings/cpp/examples/`](../bindings/cpp/examples/README.md) | `bindings/cpp` |
 | Java | [java.md](java.md) | [`bindings/java/examples/`](../bindings/java/examples/README.md) | `bindings/java` |
 | Python | [python.md](python.md) | [`bindings/python/examples/`](../bindings/python/examples/README.md) | `bindings/python` |
 | Go | [go.md](go.md) | [`bindings/go/examples/`](../bindings/go/examples/README.md) | `bindings/go` |
@@ -57,6 +58,7 @@ client.
 |---|---|---|
 | Rust | [operations](rust/operations.md) | [Put, Notify, Query...](rust/operations.md#sent-by-the-server) |
 | C | [operations](c/operations.md) | [Put, Notify, Query...](c/operations.md#sent-by-the-server) |
+| C++ | [operations](cpp/operations.md) | [Put, Notify, Query...](cpp/operations.md#sent-by-the-server) |
 | Java | [operations](java/operations.md) | [Put, Notify, Query...](java/operations.md#sent-by-the-server) |
 | Python | [operations](python/operations.md) | [Put, Notify, Query...](python/operations.md#sent-by-the-server) |
 | Go | [operations](go/operations.md) | [Put, Notify, Query...](go/operations.md#sent-by-the-server) |
@@ -92,6 +94,7 @@ keeps it. The guides above say how to use them; these list everything.
 |---|---|
 | Rust | [docs.rs/kmipkit](https://docs.rs/kmipkit), built for every version published on crates.io, with every feature |
 | C | The header, [`kmipkit.h`](../crates/kmipkit-ffi/include/kmipkit.h), and its guide: [every operation and its function](c/operations.md), [every option](c/options.md) |
+| C++ | The headers under [`bindings/cpp/include/kmipkit/`](../bindings/cpp/include/kmipkit/kmipkit.hpp) and the guide: [every operation and its method](cpp/operations.md), [every setting](cpp/settings.md) |
 | Java | The Javadoc, published with each version of the jar as `kmipkit-<version>-javadoc.jar` [on Maven Central](https://repo1.maven.org/maven2/io/github/kmipkit/kmipkit/), which an IDE attaches by itself ([reading it in a browser](java.md#reference)) |
 | Python | The guide: [every operation and its method](python/operations.md); the package is typed, so an editor shows the rest |
 | Go | [pkg.go.dev](https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go), for every tagged version, and `go doc` |
@@ -137,7 +140,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [adding-an-operation.md](adding-an-operation.md) | You implement or change a KMIP operation. |
 | [vendors.md](vendors.md) | You add what a vendor's product adds to KMIP. |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext. |
-| [c-abi.md](c-abi.md), [java.md](java.md), [python.md](python.md), [go.md](go.md) | You change what the library exports to C, or one of the bindings: each guide says how it is made and tested. |
+| [c-abi.md](c-abi.md), [cpp.md](cpp.md), [java.md](java.md), [python.md](python.md), [go.md](go.md) | You change what the library exports to C, or one of the bindings: each guide says how it is made and tested. |
 | [`bindings/`](../bindings/README.md) | You want the rules every binding follows. |
 | [testing.md](testing.md) | You write or run tests; you want to know what CI does. |
 | [`fuzz/`](../fuzz/README.md) | You run a fuzzer, or one failed. |

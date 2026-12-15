@@ -1,0 +1,248 @@
+#include "detail/arena.hpp"
+#include "detail/convert.hpp"
+
+#include "kmipkit.h"
+
+namespace kmipkit::detail {
+
+const kmip_call* Arena::call_options(const CallOptions& call) {
+    auto* c = alloc<kmip_call>();
+    c->size = sizeof(kmip_call);
+    if (call.asynchronous.has_value()) {
+        c->asynchronous = *call.asynchronous ? 1u : 2u;
+    }
+    c->extensions = items(call.extensions);
+    c->values_as_given = call.values_as_given;
+    if (call.tag_names) c->tag_names = static_cast<std::uint32_t>(*call.tag_names);
+    if (call.enumeration_names) {
+        c->enumeration_names = static_cast<std::uint32_t>(*call.enumeration_names);
+    }
+    if (call.mask_names) c->mask_names = static_cast<std::uint32_t>(*call.mask_names);
+    if (call.extension_names) {
+        c->extension_names = static_cast<std::uint32_t>(*call.extension_names);
+    }
+    if (call.json_numbers) c->json_numbers = static_cast<std::uint32_t>(*call.json_numbers);
+    if (call.json_date_times) {
+        c->json_date_times = static_cast<std::uint32_t>(*call.json_date_times);
+    }
+    if (call.structure_types) {
+        c->structure_types = static_cast<std::uint32_t>(*call.structure_types);
+    }
+    if (call.xml_namespace) c->xml_namespace = static_cast<std::uint32_t>(*call.xml_namespace);
+    if (call.text_reading) c->text_reading = static_cast<std::uint32_t>(*call.text_reading);
+    if (call.unreadable_attributes) {
+        c->unreadable_attributes = static_cast<std::uint32_t>(*call.unreadable_attributes);
+    }
+    if (call.keep_unread_answer.has_value()) {
+        c->keep_unread_answer = *call.keep_unread_answer == 0 ? -1 : *call.keep_unread_answer;
+    }
+    if (call.identifier_check) {
+        c->identifier_check = static_cast<std::uint32_t>(*call.identifier_check);
+    }
+    if (call.exchange_timeout.has_value()) {
+        c->exchange_timeout_ms = call.exchange_timeout->count();
+    }
+    return c;
+}
+
+const kmip_settings* Arena::settings(const Settings& s) {
+    auto* c = alloc<kmip_settings>();
+    c->size = sizeof(kmip_settings);
+    if (s.tag_names) c->tag_names = static_cast<std::uint32_t>(*s.tag_names);
+    if (s.enumeration_names) {
+        c->enumeration_names = static_cast<std::uint32_t>(*s.enumeration_names);
+    }
+    if (s.mask_names) c->mask_names = static_cast<std::uint32_t>(*s.mask_names);
+    if (s.extension_names) c->extension_names = static_cast<std::uint32_t>(*s.extension_names);
+    if (s.json_numbers) c->json_numbers = static_cast<std::uint32_t>(*s.json_numbers);
+    if (s.json_date_times) c->json_date_times = static_cast<std::uint32_t>(*s.json_date_times);
+    if (s.structure_types) c->structure_types = static_cast<std::uint32_t>(*s.structure_types);
+    if (s.xml_namespace) c->xml_namespace = static_cast<std::uint32_t>(*s.xml_namespace);
+    if (s.text_reading) c->text_reading = static_cast<std::uint32_t>(*s.text_reading);
+    if (s.unreadable_attributes) {
+        c->unreadable_attributes = static_cast<std::uint32_t>(*s.unreadable_attributes);
+    }
+    if (s.keep_unread_answer.has_value()) {
+        c->keep_unread_answer = *s.keep_unread_answer == 0 ? -1 : *s.keep_unread_answer;
+    }
+    if (s.identifier_check) c->identifier_check = static_cast<std::uint32_t>(*s.identifier_check);
+    return c;
+}
+
+const kmip_naming* Arena::naming(const Naming& n) {
+    auto* c = alloc<kmip_naming>();
+    c->size = sizeof(kmip_naming);
+    c->vendors = texts(n.vendors);
+    c->vendor_names = n.vendor_names;
+    c->hexadecimal_enumerations = n.hexadecimal_enumerations;
+    c->hexadecimal_tags = n.hexadecimal_tags;
+    c->mask_numbers = n.mask_numbers;
+    c->hexadecimal_numbers = n.hexadecimal_numbers;
+    c->hexadecimal_date_times = n.hexadecimal_date_times;
+    c->structure_types = n.structure_types;
+    c->xml_namespace = n.xml_namespace;
+    c->strict_reading = n.strict_reading;
+    return c;
+}
+
+const kmip_retry* Arena::retry(const std::optional<RetryPolicy>& r) {
+    if (!r.has_value()) {
+        return nullptr;
+    }
+    auto* c = alloc<kmip_retry>();
+    c->size = sizeof(kmip_retry);
+    c->attempts = r->attempts;
+    c->delay_ms = static_cast<std::uint64_t>(r->delay.count());
+    c->backoff = r->backoff;
+    c->max_delay_ms = static_cast<std::uint64_t>(r->max_delay.count());
+    c->also = u32_list(r->also);
+    return c;
+}
+
+kmip_options Arena::build_options(
+    const ClientOptions& opts, kmip_trace_function trace_fn, void* trace_user) {
+    kmip_options c = {};
+    c.size = sizeof(c);
+    if (!opts.host.empty()) {
+        c.host = c_str(opts.host);
+    }
+    c.port = opts.port;
+    c.ca_file = optional_text(opts.ca_file);
+    c.ca_pem = bytes(opts.ca_pem);
+    c.certificate_file = optional_text(opts.certificate_file);
+    c.key_file = optional_text(opts.key_file);
+    c.certificate_pem = bytes(opts.certificate_pem);
+    c.key_pem = secret(opts.key_pem);
+    c.key_passphrase = optional_secret_text(opts.key_passphrase);
+    c.pkcs12 = secret(opts.pkcs12);
+    c.pkcs12_password = optional_secret_text(opts.pkcs12_password);
+    c.server_name = optional_text(opts.server_name);
+    c.insecure_skip_verification = opts.insecure_skip_verification;
+    c.cipher_list = optional_text(opts.cipher_list);
+    c.cipher_suites = optional_text(opts.cipher_suites);
+    if (opts.minimum_tls_version) {
+        c.minimum_tls_version = static_cast<std::uint32_t>(*opts.minimum_tls_version);
+    }
+    if (opts.maximum_tls_version) {
+        c.maximum_tls_version = static_cast<std::uint32_t>(*opts.maximum_tls_version);
+    }
+    c.https = opts.https;
+    c.https_path = optional_text(opts.https_path);
+    c.encoding = static_cast<std::uint32_t>(opts.encoding);
+    c.versions = u32_list(opts.versions);
+    if (opts.timeout) c.timeout_ms = opts.timeout->count();
+    if (opts.connect_timeout) c.connect_timeout_ms = opts.connect_timeout->count();
+    if (opts.exchange_timeout) c.exchange_timeout_ms = opts.exchange_timeout->count();
+    if (opts.pool_wait) c.pool_wait_ms = opts.pool_wait->count();
+    c.max_message_size = opts.max_message_size;
+    c.max_depth = opts.max_depth;
+    c.username = optional_text(opts.username);
+    c.password = optional_secret_text(opts.password);
+
+    if (!opts.vendors.empty()) {
+        auto* arr = alloc_array<kmip_vendor>(opts.vendors.size());
+        for (std::size_t i = 0; i < opts.vendors.size(); ++i) {
+            arr[i].size = sizeof(kmip_vendor);
+            arr[i].product = c_str(opts.vendors[i].product);
+            arr[i].versioned = opts.vendors[i].versioned;
+            arr[i].major = opts.vendors[i].major;
+            arr[i].minor = opts.vendors[i].minor;
+            arr[i].patch = opts.vendors[i].patch;
+        }
+        c.vendors.items = arr;
+        c.vendors.count = opts.vendors.size();
+    }
+
+    if (opts.connection) c.connection = static_cast<std::uint32_t>(*opts.connection);
+    c.retry = retry(opts.retry);
+    c.connect_retry = retry(opts.connect_retry);
+    c.trace = trace_fn;
+    c.trace_user = trace_user;
+    c.profile_product = optional_text(opts.profile_product);
+    c.profile_version = optional_text(opts.profile_version);
+
+    if (opts.tag_names) c.tag_names = static_cast<std::uint32_t>(*opts.tag_names);
+    if (opts.enumeration_names) {
+        c.enumeration_names = static_cast<std::uint32_t>(*opts.enumeration_names);
+    }
+    if (opts.mask_names) c.mask_names = static_cast<std::uint32_t>(*opts.mask_names);
+    if (opts.extension_names) {
+        c.extension_names = static_cast<std::uint32_t>(*opts.extension_names);
+    }
+    if (opts.json_numbers) c.json_numbers = static_cast<std::uint32_t>(*opts.json_numbers);
+    if (opts.json_date_times) {
+        c.json_date_times = static_cast<std::uint32_t>(*opts.json_date_times);
+    }
+    if (opts.structure_types) {
+        c.structure_types = static_cast<std::uint32_t>(*opts.structure_types);
+    }
+    if (opts.xml_namespace) c.xml_namespace = static_cast<std::uint32_t>(*opts.xml_namespace);
+    if (opts.text_reading) c.text_reading = static_cast<std::uint32_t>(*opts.text_reading);
+    if (opts.unreadable_attributes) {
+        c.unreadable_attributes = static_cast<std::uint32_t>(*opts.unreadable_attributes);
+    }
+    if (opts.negotiation) c.negotiation = static_cast<std::uint32_t>(*opts.negotiation);
+    if (opts.keep_unread_answer.has_value()) {
+        c.keep_unread_answer = *opts.keep_unread_answer == 0 ? -1 : *opts.keep_unread_answer;
+    }
+    if (opts.identifier_check) {
+        c.identifier_check = static_cast<std::uint32_t>(*opts.identifier_check);
+    }
+    return c;
+}
+
+kmip_listener_options Arena::build_listener_options(const ListenerOptions& opts) {
+    kmip_listener_options c = {};
+    c.size = sizeof(c);
+    c.address = c_str(opts.address);
+    c.certificate_file = optional_text(opts.certificate_file);
+    c.key_file = optional_text(opts.key_file);
+    c.certificate_pem = bytes(opts.certificate_pem);
+    c.key_pem = secret(opts.key_pem);
+    c.key_passphrase = optional_secret_text(opts.key_passphrase);
+    c.pkcs12 = secret(opts.pkcs12);
+    c.pkcs12_password = optional_secret_text(opts.pkcs12_password);
+    c.ca_file = optional_text(opts.ca_file);
+    c.ca_pem = bytes(opts.ca_pem);
+    c.insecure_accept_anyone = opts.insecure_accept_anyone;
+    c.encoding = static_cast<std::uint32_t>(opts.encoding);
+    c.https = opts.https;
+    c.https_path = optional_text(opts.https_path);
+    if (opts.timeout) c.timeout_ms = opts.timeout->count();
+    if (opts.accept_timeout) c.accept_timeout_ms = opts.accept_timeout->count();
+    c.max_message_size = opts.max_message_size;
+    c.max_depth = opts.max_depth;
+    if (opts.naming.has_value()) {
+        c.naming = naming(*opts.naming);
+    }
+    return c;
+}
+
+Settings get_settings(const kmip_settings& c) {
+    Settings s{};
+    if (c.tag_names != 0u) s.tag_names = static_cast<TagNames>(c.tag_names);
+    if (c.enumeration_names != 0u) {
+        s.enumeration_names = static_cast<EnumerationNames>(c.enumeration_names);
+    }
+    if (c.mask_names != 0u) s.mask_names = static_cast<MaskNames>(c.mask_names);
+    if (c.extension_names != 0u) s.extension_names = static_cast<ExtensionNames>(c.extension_names);
+    if (c.json_numbers != 0u) s.json_numbers = static_cast<JsonNumbers>(c.json_numbers);
+    if (c.json_date_times != 0u) s.json_date_times = static_cast<JsonDateTimes>(c.json_date_times);
+    if (c.structure_types != 0u) s.structure_types = static_cast<StructureTypes>(c.structure_types);
+    if (c.xml_namespace != 0u) s.xml_namespace = static_cast<XmlNamespace>(c.xml_namespace);
+    if (c.text_reading != 0u) s.text_reading = static_cast<TextReading>(c.text_reading);
+    if (c.unreadable_attributes != 0u) {
+        s.unreadable_attributes = static_cast<UnreadableAttributes>(c.unreadable_attributes);
+    }
+    if (c.keep_unread_answer < 0) {
+        s.keep_unread_answer = 0;
+    } else if (c.keep_unread_answer > 0) {
+        s.keep_unread_answer = c.keep_unread_answer;
+    }
+    if (c.identifier_check != 0u) {
+        s.identifier_check = static_cast<IdentifierCheck>(c.identifier_check);
+    }
+    return s;
+}
+
+} // namespace kmipkit::detail

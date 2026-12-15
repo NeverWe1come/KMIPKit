@@ -20,6 +20,11 @@
 /docs/c-abi.md                      @NeverWe1come
 /docs/c/                            @NeverWe1come
 
+# C++.
+/bindings/cpp/                      @NeverWe1come
+/docs/cpp.md                        @NeverWe1come
+/docs/cpp/                          @NeverWe1come
+
 # Java.
 /bindings/java/                     @NeverWe1come
 /docs/java.md                       @NeverWe1come

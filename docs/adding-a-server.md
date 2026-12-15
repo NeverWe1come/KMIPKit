@@ -100,7 +100,7 @@ cargo xtask verify --host kms.example.com \
 ```
 
 It needs the tools of each language
-([what each one needs](../verifications/README.md#the-five-at-once)); with
+([what each one needs](../verifications/README.md#the-six-at-once)); with
 `--languages rust,c` it runs only those. The reports are in `reports/rust/`,
 `reports/c/`..., and `reports/comparison.md` says in which checks they
 differ. **They must not differ**: run the row again by itself

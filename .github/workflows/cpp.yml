@@ -1,0 +1,134 @@
+name: C++
+
+# The C++20 binding (bindings/cpp) and the battery written with it
+# (verifications/cpp). docs/cpp.md says how they are made and tested.
+
+on:
+  push:
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays: a new compiler, CMake, Rust or OpenSSL on the runners can break
+    # what no commit touched.
+    - cron: '53 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The generated headers and sources are up to date
+        run: cargo xtask cpp --check
+
+  test:
+    name: test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      - name: Build the library and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      # Windows looks for DLLs (kmipkit_c.dll, OpenSSL) next to the executable
+      # or in PATH.
+      - name: Put kmipkit_c and OpenSSL in PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'C:\Program Files\OpenSSL\bin' >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE\target\debug" >> "$GITHUB_PATH"
+      - name: Configure, build, test, install
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S bindings/cpp -B build-cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-cpp --config Release --parallel
+          if [ "$RUNNER_OS" = Linux ]; then
+            export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            export DYLD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+          fi
+          ctest --test-dir build-cpp -C Release --output-on-failure
+          cmake --install build-cpp --config Release --prefix "$RUNNER_TEMP/kmipkit-cpp-install"
+
+  verifier:
+    name: battery (C++) / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the battery
+        run: |
+          cmake -S verifications/cpp -B build-verify -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-verify --parallel
+      # There is no KMIP server here: the battery's command line and claims
+      # file are read, and it fails as it must when the server cannot be
+      # reached.
+      - name: Start the battery
+        run: |
+          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./build-verify/kmipkit-verify-cpp --help > /dev/null
+          if ./build-verify/kmipkit-verify-cpp --host 127.0.0.1 --tls-port 1 --claims verifications/claims/cosmian-kms-5.30.0.claims; then
+            echo "the battery says it ran without a server" >&2
+            exit 1
+          fi
+          verifications/check-options.sh "$PWD/build-verify/kmipkit-verify-cpp"
+
+  # One check that stands for every job above: the one the rulesets
+  # require (docs/branching.md), so that a job added, renamed or with
+  # another matrix needs no change there. A job skipped counts as passed.
+  passed:
+    name: C++ passed
+    needs: [checks, test, verifier]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done

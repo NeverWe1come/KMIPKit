@@ -1,0 +1,49 @@
+# What is safe
+
+Part of the [C++ guide](../cpp.md). See also [secrets in memory](../secrets.md).
+
+## RAII and ownership
+
+Every native handle (`Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`,
+`Connection`, `ProbeStop`, `ScopedLogger`) is a move-only RAII type. Calling
+`.close()` releases the handle early and is idempotent; calling any operation
+on a closed or moved-from handle throws `kmipkit::LibraryError` rather than
+dereferencing null or freed memory.
+
+Response structs, `Item` trees, `Attributes`, `BatchResults`, and `Error`
+objects copy all data into standard C++ containers before returning, so they
+remain valid after the `Client` or `Pool` that produced them is destroyed.
+
+## Header hygiene
+
+Public headers under `include/kmipkit/` never include `<kmipkit.h>` or any
+platform-specific C ABI headers. All C FFI types stay isolated inside the
+compiled `.cpp` translation units, preventing macro leakage into user code.
+
+## Thread safety
+
+| Type | Thread safety |
+|---|---|
+| `Client` | Calls on a single `Client` are serialized with an internal mutex; use `Pool` or `AsyncPool` for concurrent throughput. |
+| `Pool` | Thread-safe: concurrent `get()` / `try_get()` from any number of threads. |
+| `AsyncPool` | Thread-safe: concurrent calls returning `std::future<T>` from any thread. |
+| `Listener` | `close()` may be called from another thread while `accept()` is blocked. |
+| `ProbeStop` | Thread-safe: `stop()` may be called from any thread. |
+| `set_logger` / `ScopedLogger` | Process-wide; synchronized internally. |
+
+## Callbacks and exceptions
+
+Exceptions thrown from C++ callbacks passed across the FFI boundary
+(`Handler`, `TraceCallback`, `LogCallback`, `CustomTransport`) are caught
+before crossing back into C: `Refusal` exceptions in `Handler` turn into the
+corresponding KMIP refusal; any other exception is redacted to a generic error
+so internal details are never leaked and undefined behavior never occurs across
+`extern "C"`.
+
+## Secrets
+
+Sensitive byte buffers (key material, plaintext, passwords, PEM private keys,
+PKCS#12 passphrases) are held in `kmipkit::Secret`. `Secret` zeroes its buffer
+with `secure_zero` on destruction, move-out, or explicit `.wipe()`. Every
+request struct, response struct, `ClientOptions`, `ListenerOptions`, and
+`UnreadAnswer` also provides `.wipe()` / `.erase()` to clear secrets in place.

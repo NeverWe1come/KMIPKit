@@ -1,0 +1,53 @@
+# KMIPKit for C++
+
+C++20 client library for **KMIP 2.0, 2.1, and 3.0** over the KMIPKit C ABI (`kmipkit_c`), with zero external runtime dependencies beyond the C++20 standard library.
+
+## Features
+
+- **Full KMIP 2.0 / 2.1 / 3.0 parity**: all 66 KMIP operations (client-to-server and server-to-client), 24 fluent shortcuts, batching with typed receipts, TTLV / JSON / XML encodings over TLS and HTTPS.
+- **Idiomatic C++20 API**: strict RAII (`Client`, `Pool`, `AsyncPool`, `Listener`, `Batch`, `Secret`), typed exception hierarchy (`kmipkit::Error` and subclasses with `ErrorOrigin` and `UnreadAnswer`), `std::future<T>` + `std::stop_token` asynchronous pool, C++20 designated initializers, and clean public headers that never leak C macros.
+- **Zero external dependencies**: builds with CMake 3.20+ and any C++20 compiler (GCC, Clang, MSVC) against `kmipkit_c`.
+
+## Building from source
+
+From the repository root:
+
+```sh
+cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+cmake -S bindings/cpp -B bindings/cpp/build
+cmake --build bindings/cpp/build
+ctest --test-dir bindings/cpp/build --output-on-failure
+```
+
+## Quick example
+
+```cpp
+#include <kmipkit/kmipkit.hpp>
+#include <iostream>
+
+int main() {
+    kmipkit::ClientOptions opts{};
+    opts.host = "kms.example.com";
+    opts.port = 5696;
+    opts.ca_file = "/etc/kmip/ca.pem";
+    opts.certificate_file = "/etc/kmip/client.pem";
+    opts.key_file = "/etc/kmip/client.key";
+
+    auto client = kmipkit::Client::connect(opts);
+    auto created = client.create_aes_key(256)
+        .name("app-master-key")
+        .usage(kmipkit::spec::CryptographicUsageMask::Encrypt |
+               kmipkit::spec::CryptographicUsageMask::Decrypt)
+        .send();
+
+    std::cout << "Created key: " << created.unique_identifier.text << '\n';
+}
+```
+
+## Documentation
+
+See [`docs/cpp.md`](../../docs/cpp.md) for installation, connecting, operations, shortcuts, batches, pools, server-to-client requests, profiles, diagnostics, and safety.
+
+## Licence
+
+Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).

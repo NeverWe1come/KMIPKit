@@ -1,0 +1,218 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kmipkit/enums.hpp"
+#include "kmipkit/generated/constants.hpp"
+#include "kmipkit/secret.hpp"
+
+namespace kmipkit {
+
+class Item;
+
+/// A KMIP Unique Identifier, or a batch/KMIP 3.0 reference (placeholder, name, index).
+struct Id {
+    std::string text{};
+    IdKind kind{IdKind::Text};
+    std::int32_t number{0};
+
+    [[nodiscard]] static Id of(std::string text) {
+        return Id{std::move(text), IdKind::Text, 0};
+    }
+
+    [[nodiscard]] static Id reference(std::string name) {
+        return Id{std::move(name), IdKind::Reference, 0};
+    }
+
+    [[nodiscard]] static Id by_name(std::string name) {
+        return Id{std::move(name), IdKind::Name, 0};
+    }
+
+    [[nodiscard]] static Id placeholder() noexcept {
+        return Id{
+            {},
+            IdKind::Placeholder,
+            static_cast<std::int32_t>(spec::UniqueIdentifier::IDPlaceholder)};
+    }
+
+    [[nodiscard]] static Id at_index(std::int32_t index) noexcept {
+        return Id{{}, IdKind::Index, index};
+    }
+
+    [[nodiscard]] bool empty() const noexcept {
+        return kind == IdKind::Text && text.empty();
+    }
+
+    bool operator==(const Id& other) const noexcept = default;
+};
+
+/// Input data for cryptographic operations: literal bytes, or a batch reference.
+struct OperationData {
+    Secret bytes{};
+    DataKind kind{DataKind::Bytes};
+    std::int32_t number{0};
+
+    [[nodiscard]] static OperationData of(std::span<const std::uint8_t> data) {
+        return OperationData{Secret(data), DataKind::Bytes, 0};
+    }
+
+    [[nodiscard]] static OperationData of(Secret data) noexcept {
+        return OperationData{std::move(data), DataKind::Bytes, 0};
+    }
+
+    [[nodiscard]] static OperationData of(std::string_view text) {
+        return OperationData{Secret(text), DataKind::Bytes, 0};
+    }
+
+    [[nodiscard]] static OperationData output_of_previous() noexcept {
+        return OperationData{{}, DataKind::OutputOf, 0};
+    }
+
+    [[nodiscard]] static OperationData output_of(std::int32_t batch_index) noexcept {
+        return OperationData{{}, DataKind::Index, batch_index};
+    }
+
+    void wipe() noexcept { bytes.wipe(); }
+};
+
+/// Vendor table registration for a client connection.
+struct Vendor {
+    std::string product{};
+    bool versioned{false};
+    std::uint16_t major{0};
+    std::uint16_t minor{0};
+    std::uint16_t patch{0};
+
+    [[nodiscard]] static Vendor of(std::string product) {
+        return Vendor{std::move(product), false, 0, 0, 0};
+    }
+
+    [[nodiscard]] static Vendor of(
+        std::string product, std::uint16_t major, std::uint16_t minor, std::uint16_t patch) {
+        return Vendor{std::move(product), true, major, minor, patch};
+    }
+};
+
+/// Naming rules for encoding/decoding standalone items and server-request listeners.
+struct Naming {
+    std::vector<std::string> vendors{};
+    bool vendor_names{false};
+    bool hexadecimal_enumerations{false};
+    bool hexadecimal_tags{false};
+    bool mask_numbers{false};
+    bool hexadecimal_numbers{false};
+    bool hexadecimal_date_times{false};
+    bool structure_types{false};
+    bool xml_namespace{false};
+    bool strict_reading{false};
+};
+
+/// Server-compatibility settings that can be applied to a connection, call, or batch.
+struct Settings {
+    std::optional<TagNames> tag_names{};
+    std::optional<EnumerationNames> enumeration_names{};
+    std::optional<MaskNames> mask_names{};
+    std::optional<ExtensionNames> extension_names{};
+    std::optional<JsonNumbers> json_numbers{};
+    std::optional<JsonDateTimes> json_date_times{};
+    std::optional<StructureTypes> structure_types{};
+    std::optional<XmlNamespace> xml_namespace{};
+    std::optional<TextReading> text_reading{};
+    std::optional<UnreadableAttributes> unreadable_attributes{};
+    std::optional<std::int64_t> keep_unread_answer{};
+    std::optional<IdentifierCheck> identifier_check{};
+
+    /// Combines this `Settings` with `fallback`: any unset field takes the value from `fallback`.
+    [[nodiscard]] Settings or_else(const Settings& fallback) const noexcept {
+        Settings out = *this;
+        if (!out.tag_names) out.tag_names = fallback.tag_names;
+        if (!out.enumeration_names) out.enumeration_names = fallback.enumeration_names;
+        if (!out.mask_names) out.mask_names = fallback.mask_names;
+        if (!out.extension_names) out.extension_names = fallback.extension_names;
+        if (!out.json_numbers) out.json_numbers = fallback.json_numbers;
+        if (!out.json_date_times) out.json_date_times = fallback.json_date_times;
+        if (!out.structure_types) out.structure_types = fallback.structure_types;
+        if (!out.xml_namespace) out.xml_namespace = fallback.xml_namespace;
+        if (!out.text_reading) out.text_reading = fallback.text_reading;
+        if (!out.unreadable_attributes) out.unreadable_attributes = fallback.unreadable_attributes;
+        if (!out.keep_unread_answer) out.keep_unread_answer = fallback.keep_unread_answer;
+        if (!out.identifier_check) out.identifier_check = fallback.identifier_check;
+        return out;
+    }
+
+    bool operator==(const Settings&) const noexcept = default;
+};
+
+/// Per-call options overriding connection defaults for a single request or batch.
+struct CallOptions {
+    std::optional<bool> asynchronous{};
+    std::vector<Item> extensions{};
+    bool values_as_given{false};
+    std::optional<TagNames> tag_names{};
+    std::optional<EnumerationNames> enumeration_names{};
+    std::optional<MaskNames> mask_names{};
+    std::optional<ExtensionNames> extension_names{};
+    std::optional<JsonNumbers> json_numbers{};
+    std::optional<JsonDateTimes> json_date_times{};
+    std::optional<StructureTypes> structure_types{};
+    std::optional<XmlNamespace> xml_namespace{};
+    std::optional<TextReading> text_reading{};
+    std::optional<UnreadableAttributes> unreadable_attributes{};
+    std::optional<std::int64_t> keep_unread_answer{};
+    std::optional<IdentifierCheck> identifier_check{};
+    std::optional<std::chrono::milliseconds> exchange_timeout{};
+
+    CallOptions& with_settings(const Settings& s) noexcept {
+        if (s.tag_names) tag_names = s.tag_names;
+        if (s.enumeration_names) enumeration_names = s.enumeration_names;
+        if (s.mask_names) mask_names = s.mask_names;
+        if (s.extension_names) extension_names = s.extension_names;
+        if (s.json_numbers) json_numbers = s.json_numbers;
+        if (s.json_date_times) json_date_times = s.json_date_times;
+        if (s.structure_types) structure_types = s.structure_types;
+        if (s.xml_namespace) xml_namespace = s.xml_namespace;
+        if (s.text_reading) text_reading = s.text_reading;
+        if (s.unreadable_attributes) unreadable_attributes = s.unreadable_attributes;
+        if (s.keep_unread_answer) keep_unread_answer = s.keep_unread_answer;
+        if (s.identifier_check) identifier_check = s.identifier_check;
+        return *this;
+    }
+};
+
+/// Metadata present on every KMIP response: raw wire bytes, vendor extensions,
+/// and attributes that could not be parsed (when `UnreadableAttributes::Keep` is set).
+struct ResponseInfo {
+    std::vector<std::uint8_t> raw_ttlv{};
+    std::vector<std::uint8_t> raw_json{};
+    std::vector<std::uint8_t> raw_xml{};
+    std::vector<Item> extensions{};
+    std::vector<Item> unread_attributes{};
+
+    void wipe() noexcept;
+};
+
+/// Retry policy for transient failures.
+struct RetryPolicy {
+    std::uint32_t attempts{3};
+    std::chrono::milliseconds delay{std::chrono::milliseconds(100)};
+    std::uint32_t backoff{2};
+    std::chrono::milliseconds max_delay{std::chrono::milliseconds(5000)};
+    std::vector<spec::Operation> also{};
+};
+
+/// Decoded KMIP protocol version pair (major, minor).
+struct ProtocolVersion {
+    std::int32_t major{0};
+    std::int32_t minor{0};
+
+    bool operator==(const ProtocolVersion&) const noexcept = default;
+};
+
+} // namespace kmipkit

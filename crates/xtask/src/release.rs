@@ -50,12 +50,14 @@ enum Source {
     Toml(&'static str, &'static str),
     /// The `<version>` after the first `<artifactId>` of a pom.
     Pom(&'static str),
+    /// `project(<name> VERSION x ...)` in a CMakeLists.txt file.
+    Cmake(&'static str),
     /// `<prefix>"x"` on a line of a source file.
     Line(&'static str, &'static str),
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 6] = [
+pub const PACKAGES: [Package; 7] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -67,6 +69,12 @@ pub const PACKAGES: [Package; 6] = [
         tag_prefix: "c-v",
         changelog: "crates/kmipkit-ffi/CHANGELOG.md",
         source: Source::Toml("crates/kmipkit-ffi/Cargo.toml", "[package]"),
+    },
+    Package {
+        name: "cpp",
+        tag_prefix: "cpp-v",
+        changelog: "bindings/cpp/CHANGELOG.md",
+        source: Source::Cmake("bindings/cpp/CMakeLists.txt"),
     },
     Package {
         name: "java",
@@ -101,11 +109,18 @@ pub const PACKAGES: [Package; 6] = [
 const PROBE_NEEDS: &str = "kmipkit = { path = \"../kmipkit\", version = ";
 
 /// Other places that state the version of a package, which must agree.
-const ALSO: [(&str, &str, &str); 1] = [(
-    "python",
-    "bindings/python/src/kmipkit/__init__.py",
-    "__version__ = ",
-)];
+const ALSO: [(&str, &str, &str); 2] = [
+    (
+        "python",
+        "bindings/python/src/kmipkit/__init__.py",
+        "__version__ = ",
+    ),
+    (
+        "cpp",
+        "bindings/cpp/include/kmipkit/version.hpp",
+        "inline constexpr std::string_view kBindingVersion = ",
+    ),
+];
 
 fn read(root: &Path, file: &str) -> Result<String, String> {
     fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))
@@ -150,6 +165,18 @@ impl Package {
                 });
                 (file, found)
             }
+            Source::Cmake(file) => {
+                let text = read(root, file)?;
+                let found = text.lines().find_map(|line| {
+                    let rest = line.trim().strip_prefix("project(")?;
+                    let after = rest.split_once("VERSION ")?.1;
+                    let version = after
+                        .split(|c: char| c.is_whitespace() || c == ')')
+                        .next()?;
+                    Some(version.to_string())
+                });
+                (file, found)
+            }
             Source::Line(file, prefix) => (file, from_line(&read(root, file)?, prefix)),
         };
         let version = found.ok_or_else(|| format!("{file}: no version of the package"))?;
@@ -167,7 +194,10 @@ impl Package {
     /// The file that states the version.
     fn file(&self) -> &'static str {
         match self.source {
-            Source::Toml(file, _) | Source::Pom(file) | Source::Line(file, _) => file,
+            Source::Toml(file, _)
+            | Source::Pom(file)
+            | Source::Cmake(file)
+            | Source::Line(file, _) => file,
         }
     }
 }
@@ -356,6 +386,11 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             registry: None,
             guide: "docs/c/building.md#from-a-release-archive",
         },
+        "cpp" => Install {
+            language: "C++",
+            registry: None,
+            guide: "docs/cpp/install.md",
+        },
         "java" => Install {
             language: "Java",
             registry: Some((
@@ -474,6 +509,11 @@ fn head(
              `kmipkit_c-{version}-windows-x86_64.zip`, and unpack it anywhere: it holds the \
              headers, the shared and static library and a pkg-config file. ABI {abi}.\n"
         )),
+        "cpp" => out.push_str(&format!(
+            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
+             `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
+             CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
+        )),
         "java" => out.push_str(&format!(
             "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
              <artifactId>kmipkit</artifactId>\n  <version>{version}</version>\n</dependency>\n```\n\n\
@@ -577,9 +617,10 @@ fn probe_needs(root: &Path) -> Result<(), String> {
 /// The copies of the repository's LICENSE that go in what is published: a
 /// package is only what is under its own directory. (The jar takes the
 /// repository's, and the archive of the C library too.)
-const LICENSES: [&str; 4] = [
+const LICENSES: [&str; 5] = [
     "crates/kmipkit/LICENSE",
     "crates/kmipkit-probe/LICENSE",
+    "bindings/cpp/LICENSE",
     "bindings/python/LICENSE",
     "bindings/go/LICENSE",
 ];
@@ -764,7 +805,8 @@ mod tests {
             assert!(package.tag(&version).ends_with(&version));
             notes(&root(), package, true).unwrap();
         }
-        assert_eq!(PACKAGES[4].tag("1.2.3"), "bindings/go/v1.2.3");
+        assert_eq!(PACKAGES[5].tag("1.2.3"), "bindings/go/v1.2.3");
+        assert_eq!(PACKAGES[2].tag("1.2.3"), "cpp-v1.2.3");
     }
 
     #[test]
@@ -803,6 +845,9 @@ mod tests {
         assert!(c.contains("ABI 1"));
         let rust = head("rust", "0.2.0", &others, None, "1", "o/r");
         assert!(rust.contains("cargo add kmipkit@0.2.0"));
+        let cpp = head("cpp", "0.1.0", &others, Some("0.1.1"), "1", "o/r");
+        assert!(cpp.contains("kmipkit-cpp-0.1.0.tar.gz"));
+        assert!(cpp.contains("ABI 1"));
     }
 
     /// The C library linked from a release of Java or Go alone is its last

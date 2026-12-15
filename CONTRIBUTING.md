@@ -45,7 +45,7 @@ The task you have probably come for has its own page:
 Rust 1.94 or later, OpenSSL with its headers, and a C compiler
 ([`docs/platforms.md`](docs/platforms.md)). For the fuzzers, a nightly
 compiler and cargo-fuzz ([`fuzz/README.md`](fuzz/README.md)). For a
-binding, its language: Java 22 with Maven, Python 3.10 with
+binding, its language: a C++20 compiler with CMake 3.20+, Java 22 with Maven, Python 3.10 with
 [uv](https://docs.astral.sh/uv/), Go 1.24.
 
 ## Building and testing, per language
@@ -59,6 +59,7 @@ real KMIP server ([testing](docs/testing.md)).
 |---|---|---|---|
 | Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
 | C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
+| C++ | `cmake -S bindings/cpp -B bindings/cpp/build && cmake --build bindings/cpp/build` | `ctest --test-dir bindings/cpp/build --output-on-failure` | [C++ internals](docs/cpp/internals.md) |
 | Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
 | Python | `cd bindings/python && uv venv && uv pip install --require-hashes -r requirements-dev.txt && uv pip install --build-constraints requirements-build.txt -e .` (pytest, ruff, mypy and the build backend at the versions CI uses, checked against their hashes) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
 | Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |

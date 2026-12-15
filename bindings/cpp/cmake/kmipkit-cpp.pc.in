@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: kmipkit-cpp
+Description: KMIP 2.0, 2.1 and 3.0 C++20 client library over the KMIPKit C ABI
+Version: @PROJECT_VERSION@
+Requires: kmipkit
+Libs: -L${libdir} -lkmipkit_cpp -lpthread
+Cflags: -I${includedir}

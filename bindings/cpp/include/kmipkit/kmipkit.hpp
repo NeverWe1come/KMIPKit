@@ -1,0 +1,26 @@
+#pragma once
+
+/// Umbrella header for the KMIPKit C++20 binding.
+
+#include "kmipkit/async_pool.hpp"
+#include "kmipkit/attributes.hpp"
+#include "kmipkit/batch.hpp"
+#include "kmipkit/client.hpp"
+#include "kmipkit/enums.hpp"
+#include "kmipkit/errors.hpp"
+#include "kmipkit/generated/constants.hpp"
+#include "kmipkit/generated/operations.hpp"
+#include "kmipkit/item.hpp"
+#include "kmipkit/logs.hpp"
+#include "kmipkit/options.hpp"
+#include "kmipkit/pool.hpp"
+#include "kmipkit/probe.hpp"
+#include "kmipkit/profile.hpp"
+#include "kmipkit/secret.hpp"
+#include "kmipkit/server_requests.hpp"
+#include "kmipkit/shortcuts.hpp"
+#include "kmipkit/structures.hpp"
+#include "kmipkit/transport.hpp"
+#include "kmipkit/types.hpp"
+#include "kmipkit/vendors/cosmian.hpp"
+#include "kmipkit/version.hpp"

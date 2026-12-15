@@ -1,0 +1,326 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "kmipkit/attributes.hpp"
+#include "kmipkit/item.hpp"
+#include "kmipkit/options.hpp"
+#include "kmipkit/secret.hpp"
+#include "kmipkit/types.hpp"
+
+#include "kmipkit.h"
+
+namespace kmipkit::detail {
+
+/// Owns temporary C structs, arrays, strings, `kmip_item*`, and `kmip_attributes*`
+/// for the duration of one C ABI call, wiping sensitive buffers on destruction.
+class Arena {
+public:
+    Arena() = default;
+    Arena(const Arena&) = delete;
+    Arena& operator=(const Arena&) = delete;
+
+    ~Arena() noexcept {
+        for (kmip_attributes* a : owned_attributes_) {
+            kmip_attributes_free(a);
+        }
+        for (kmip_item* it : owned_items_) {
+            kmip_item_free(it);
+        }
+        for (auto& buf : raw_buffers_) {
+            if (!buf.empty()) {
+                secure_zero(buf.data(), buf.size());
+            }
+        }
+        for (auto& s : strings_) {
+            if (!s.empty()) {
+                secure_zero(s.data(), s.size());
+            }
+        }
+    }
+
+    template <typename T>
+    T* alloc() {
+        auto& buf = raw_buffers_.emplace_back(sizeof(T), std::uint8_t{0});
+        // Guarantee alignment by allocating aligned storage for structs if needed.
+        // std::vector<uint8_t> uses operator new which returns max_align_t-aligned memory.
+        return reinterpret_cast<T*>(buf.data());
+    }
+
+    template <typename T>
+    T* alloc_array(std::size_t count) {
+        if (count == 0) {
+            return nullptr;
+        }
+        auto& buf = raw_buffers_.emplace_back(sizeof(T) * count, std::uint8_t{0});
+        return reinterpret_cast<T*>(buf.data());
+    }
+
+    const char* c_str(std::string_view sv) {
+        auto& s = strings_.emplace_back(sv.data(), sv.size());
+        return s.c_str();
+    }
+
+    const char* text(const std::string& s) {
+        if (s.empty()) {
+            return "";
+        }
+        return c_str(s);
+    }
+
+    const char* optional_text(const std::optional<std::string>& s) {
+        if (!s.has_value()) {
+            return nullptr;
+        }
+        return c_str(*s);
+    }
+
+    const char* optional_secret_text(const std::optional<Secret>& s) {
+        if (!s.has_value()) {
+            return nullptr;
+        }
+        return c_str(std::string_view(
+            reinterpret_cast<const char*>(s->data()), s->size()));
+    }
+
+    kmip_text_list texts(const std::vector<std::string>& values) {
+        kmip_text_list out{};
+        if (values.empty()) {
+            return out;
+        }
+        auto** arr = alloc_array<const char*>(values.size());
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            arr[i] = c_str(values[i]);
+        }
+        out.items = arr;
+        out.count = values.size();
+        return out;
+    }
+
+    kmip_id id(const Id& value) {
+        kmip_id out{};
+        out.kind = static_cast<std::uint32_t>(value.kind);
+        out.number = value.number;
+        if (!value.text.empty()) {
+            out.text = c_str(value.text);
+        }
+        return out;
+    }
+
+    kmip_id optional_id(const std::optional<Id>& value) {
+        if (!value.has_value()) {
+            return kmip_id{};
+        }
+        return id(*value);
+    }
+
+    kmip_id_list ids(const std::vector<Id>& values) {
+        kmip_id_list out{};
+        if (values.empty()) {
+            return out;
+        }
+        auto* arr = alloc_array<kmip_id>(values.size());
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            arr[i] = id(values[i]);
+        }
+        out.items = arr;
+        out.count = values.size();
+        return out;
+    }
+
+    kmip_bytes bytes(const std::vector<std::uint8_t>& v) {
+        kmip_bytes out{};
+        if (!v.empty()) {
+            auto* copy = alloc_array<std::uint8_t>(v.size());
+            std::memcpy(copy, v.data(), v.size());
+            out.data = copy;
+            out.len = v.size();
+        }
+        return out;
+    }
+
+    kmip_bytes optional_bytes(const std::optional<std::vector<std::uint8_t>>& v) {
+        if (!v.has_value()) {
+            return kmip_bytes{};
+        }
+        return bytes(*v);
+    }
+
+    kmip_bytes secret(const Secret& s) {
+        kmip_bytes out{};
+        if (!s.empty()) {
+            auto* copy = alloc_array<std::uint8_t>(s.size());
+            std::memcpy(copy, s.data(), s.size());
+            out.data = copy;
+            out.len = s.size();
+        }
+        return out;
+    }
+
+    kmip_bytes optional_secret(const std::optional<Secret>& s) {
+        if (!s.has_value()) {
+            return kmip_bytes{};
+        }
+        return secret(*s);
+    }
+
+    kmip_bytes_list bytes_list(const std::vector<std::vector<std::uint8_t>>& list) {
+        kmip_bytes_list out{};
+        if (list.empty()) {
+            return out;
+        }
+        auto* arr = alloc_array<kmip_bytes>(list.size());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            arr[i] = bytes(list[i]);
+        }
+        out.items = arr;
+        out.count = list.size();
+        return out;
+    }
+
+    kmip_bytes_list secrets(const std::vector<Secret>& list) {
+        kmip_bytes_list out{};
+        if (list.empty()) {
+            return out;
+        }
+        auto* arr = alloc_array<kmip_bytes>(list.size());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            arr[i] = secret(list[i]);
+        }
+        out.items = arr;
+        out.count = list.size();
+        return out;
+    }
+
+    kmip_data optional_data(const std::optional<OperationData>& d) {
+        kmip_data out{};
+        if (!d.has_value()) {
+            return out;
+        }
+        out.kind = static_cast<std::uint32_t>(d->kind);
+        out.number = d->number;
+        if (d->kind == DataKind::Bytes) {
+            kmip_bytes b = secret(d->bytes);
+            out.data = b.data;
+            out.len = b.len;
+        }
+        return out;
+    }
+
+    const bool* optional_bool(const std::optional<bool>& v) {
+        if (!v.has_value()) {
+            return nullptr;
+        }
+        auto* p = alloc<bool>();
+        *p = *v;
+        return p;
+    }
+
+    const std::int32_t* optional_i32(const std::optional<std::int32_t>& v) {
+        if (!v.has_value()) {
+            return nullptr;
+        }
+        auto* p = alloc<std::int32_t>();
+        *p = *v;
+        return p;
+    }
+
+    const std::int64_t* optional_i64(const std::optional<std::int64_t>& v) {
+        if (!v.has_value()) {
+            return nullptr;
+        }
+        auto* p = alloc<std::int64_t>();
+        *p = *v;
+        return p;
+    }
+
+    const std::uint32_t* optional_u32(const std::optional<std::uint32_t>& v) {
+        if (!v.has_value()) {
+            return nullptr;
+        }
+        auto* p = alloc<std::uint32_t>();
+        *p = *v;
+        return p;
+    }
+
+    template <typename Mask>
+    const std::uint32_t* optional_mask(const std::optional<Mask>& v) {
+        if (!v.has_value()) {
+            return nullptr;
+        }
+        auto* p = alloc<std::uint32_t>();
+        *p = static_cast<std::uint32_t>(*v);
+        return p;
+    }
+
+    template <typename T>
+    kmip_u32_list u32_list(const std::vector<T>& list) {
+        kmip_u32_list out{};
+        if (list.empty()) {
+            return out;
+        }
+        auto* arr = alloc_array<std::uint32_t>(list.size());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            arr[i] = static_cast<std::uint32_t>(list[i]);
+        }
+        out.items = arr;
+        out.count = list.size();
+        return out;
+    }
+
+    const kmip_item* item(const Item& value);
+    const kmip_item* optional_item(const std::optional<Item>& value);
+    kmip_item_list items(const std::vector<Item>& values);
+    const kmip_attributes* attributes(const Attributes& value);
+    const kmip_attributes* optional_attributes(const std::optional<Attributes>& value);
+    const kmip_call* call_options(const CallOptions& call);
+    const kmip_settings* settings(const Settings& s);
+    const kmip_naming* naming(const Naming& n);
+    const kmip_retry* retry(const std::optional<RetryPolicy>& r);
+    kmip_options build_options(
+        const ClientOptions& opts, kmip_trace_function trace_fn, void* trace_user);
+    kmip_listener_options build_listener_options(const ListenerOptions& opts);
+
+    void adopt(kmip_item* it) {
+        if (it != nullptr) {
+            owned_items_.push_back(it);
+        }
+    }
+
+    void adopt(kmip_attributes* attrs) {
+        if (attrs != nullptr) {
+            owned_attributes_.push_back(attrs);
+        }
+    }
+
+private:
+    std::deque<std::vector<std::uint8_t>> raw_buffers_;
+    std::deque<std::string> strings_;
+    std::vector<kmip_item*> owned_items_;
+    std::vector<kmip_attributes*> owned_attributes_;
+};
+
+/// RAII guard calling `kmip_response_free` on a C response struct.
+class ResponseGuard {
+public:
+    explicit ResponseGuard(void* response) noexcept : response_(response) {}
+    ResponseGuard(const ResponseGuard&) = delete;
+    ResponseGuard& operator=(const ResponseGuard&) = delete;
+    ~ResponseGuard() noexcept {
+        if (response_ != nullptr) {
+            kmip_response_free(response_);
+        }
+    }
+
+private:
+    void* response_{nullptr};
+};
+
+} // namespace kmipkit::detail

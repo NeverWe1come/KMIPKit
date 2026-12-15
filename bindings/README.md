@@ -6,17 +6,17 @@ examples and its verification of a server.
 
 | | Guide | Calls C with | Needs | Examples | Verification |
 |---|---|---|---|---|---|
+| [`cpp/`](cpp/README.md) | [docs/cpp.md](../docs/cpp.md) | Direct C ABI (`extern "C"` inside `.cpp` units) | C++20 compiler, CMake 3.20+ | [`cpp/examples`](cpp/examples/README.md) | [`verifications/cpp`](../verifications/cpp/README.md) |
 | [`java/`](java/README.md) | [docs/java.md](../docs/java.md) | The Foreign Function & Memory API: no JNI | Java 22 or later | [`java/examples`](java/examples/README.md) | [`verifications/java`](../verifications/java/README.md) |
 | [`python/`](python/README.md) | [docs/python.md](../docs/python.md) | `ctypes`: pure Python | Python 3.10 or later | [`python/examples`](python/examples/README.md) | [`verifications/python`](../verifications/python/README.md) |
 | [`go/`](go/README.md) | [docs/go.md](../docs/go.md) | cgo | Go 1.24 or later, a C compiler | [`go/examples`](go/examples/README.md) | [`verifications/go`](../verifications/go/README.md) |
 
-C and C++ need no binding: they use the C ABI itself
-([docs/c-abi.md](../docs/c-abi.md)), in
+C uses the C ABI directly ([docs/c-abi.md](../docs/c-abi.md)), in
 [`crates/kmipkit-ffi`](../crates/kmipkit-ffi).
 
 ## What they share
 
-All three are built the same way
+All four are built the same way
 ([decision 0020](../docs/decisions/0020-the-bindings.md)):
 
 - **On the C ABI and nothing else.** A binding loads the native library
@@ -27,13 +27,13 @@ All three are built the same way
   ([supply chain](../docs/evaluating/supply-chain.md#what-each-binding-adds)).
 - **What KMIP defines is generated**: the request and the response of each
   operation, the tags, the enumerations, the masks and the vendors'
-  constants, by `cargo xtask java`, `cargo xtask python` and
+  constants, by `cargo xtask cpp`, `cargo xtask java`, `cargo xtask python` and
   `cargo xtask go`, from the C headers and `spec/`. Nothing of KMIP is
   typed by hand in a binding.
 - **What is written by hand is a small runtime** in the idiom of the
   language: finding the library, clients and pools that close, errors as
-  the language's own, the asynchronous pool as `CompletableFuture`,
-  `asyncio` and channels.
+  the language's own, the asynchronous pool as `std::future`,
+  `CompletableFuture`, `asyncio` and channels.
 - **The names are Rust's**, in the case of each language: `validate_request`,
   `validateRequest`, `ValidateRequest`.
 - **Values are copied out of C.** Native memory lives inside one call, and
@@ -47,17 +47,18 @@ All three are built the same way
 
 ## Installing
 
-Each has its own version, changelog and tag (`java-vX.Y.Z`,
+Each has its own version, changelog and tag (`cpp-vX.Y.Z`, `java-vX.Y.Z`,
 `python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI; the first
-release of each was 0.1.0, the latest is 0.4.0 ([registries](../docs/releases.md#registries)):
+release of each was 0.1.0 ([registries](../docs/releases.md#registries)):
 
 | Binding | Published as | The native library |
 |---|---|---|
+| C++ | `kmipkit-cpp-<version>.tar.gz` (GitHub release; CMake + `pkg-config`) | An archive of the C release [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0), or built from source |
 | Java | `io.github.kmipkit:kmipkit:0.4.0` on Maven Central | Not in the jar: an archive of the C release [`c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0), or built from source |
 | Python | `kmipkit` 0.4.0 on PyPI | Inside the wheel on Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64); elsewhere pip takes the sdist, and the library is built from source |
 | Go | `github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` | An archive of the C release, or built from source, found with pkg-config |
 
-Each guide has the details: [Java](../docs/java/install.md),
+Each guide has the details: [C++](../docs/cpp/install.md), [Java](../docs/java/install.md),
 [Python](../docs/python/install.md), [Go](../docs/go/install.md).
 
 ## Building
@@ -78,10 +79,10 @@ guide.
 ## Changing a binding
 
 - The generated files are never edited: change the generator in
-  `crates/xtask` and run it. `cargo xtask java --check`, `python --check`
-  and `go --check` fail when a generated file is not what its sources
-  generate; CI runs them.
-- After `cargo xtask ffi`, run the three: an operation or a constant
+  `crates/xtask` and run it. `cargo xtask cpp --check`, `java --check`,
+  `python --check` and `go --check` fail when a generated file is not what its
+  sources generate; CI runs them.
+- After `cargo xtask ffi`, run all four: an operation or a constant
   reaches every binding without writing a line. A new function of the ABI
   gets a wrapper in each runtime, with its test.
 - The tests of every binding run against the same program,

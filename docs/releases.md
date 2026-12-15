@@ -24,6 +24,7 @@ library handles the versions *of KMIP* is another page:
 |---|---|---|---|---|
 | `rust` | The crate `kmipkit` | [`crates/kmipkit/Cargo.toml`](../crates/kmipkit/Cargo.toml) | `rust-vX.Y.Z` | [CHANGELOG](../crates/kmipkit/CHANGELOG.md) |
 | `c` | The C library `kmipkit_c`: crate `kmipkit-ffi`, its headers, prebuilt libraries | [`crates/kmipkit-ffi/Cargo.toml`](../crates/kmipkit-ffi/Cargo.toml) | `c-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-ffi/CHANGELOG.md) |
+| `cpp` | The C++20 binding `kmipkit-cpp`: CMake source archive | [`bindings/cpp/CMakeLists.txt`](../bindings/cpp/CMakeLists.txt) and `kBindingVersion` | `cpp-vX.Y.Z` | [CHANGELOG](../bindings/cpp/CHANGELOG.md) |
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
 | `go` | The module `github.com/NeverWe1come/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
@@ -104,6 +105,7 @@ What holds it:
 
 | Binding | Knows | A library of another ABI | Turn the check off |
 |---|---|---|---|
+| C++ | `kmipkit::kExpectedAbiVersion` | `kmipkit::LibraryError` from `kmipkit::check_abi()` naming both numbers | None: rebuild against the library's headers |
 | Java | `Abi.ABI_VERSION` | `UnsatisfiedLinkError` on every use, naming the file and both numbers | `-Dkmipkit.library.checkAbi=false` |
 | Python | `kmipkit._ffi.KMIP_ABI_VERSION` | `OSError` from `load_library()` (or the first use), naming the file and both numbers | `load_library(check_abi=False)` |
 | Go | `kmipkit.ABI` (the header it was compiled with) | The program stops when it starts (a panic in the package's `init`), naming the file and both numbers | None: build the program against the library's headers |

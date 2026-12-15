@@ -1,0 +1,72 @@
+# Login (C++)
+
+<!-- generated: about -->
+
+Part of the [C++ guide](../../cpp.md): [every operation](../operations.md).
+
+The client authenticates once, with its credentials, and gets a *Ticket*
+to send instead of them. The request may limit its life: a date, a
+number of requests, a kind of use.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.login` |
+| Request | `LoginRequest` |
+| Response | `LoginResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Obtain a session ticket from the server:
+
+```cpp
+kmipkit::LoginRequest req{};
+auto res = client.login(req);
+client.add_credential(res.ticket);
+```
+
+## Advanced example
+
+Request a bounded session ticket (300 seconds, 100 requests) and log out when finished:
+
+```cpp
+kmipkit::LoginRequest login{};
+login.lease_time = kmipkit::Item::interval(kmipkit::spec::Tag::LeaseTime, 300);
+login.request_count = 100;
+auto session = client.login(login);
+
+client.add_credential(session.ticket);
+// ... perform authenticated operations ...
+client.remove_credential(session.ticket);
+(void)client.logout(kmipkit::LogoutRequest{.ticket = session.ticket});
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `lease_time` | `std::optional<Item>` | *Lease Time*: how long the ticket should last. An item with tag `LeaseTime`. |
+| `request_count` | `std::optional<std::int32_t>` | *Request Count*: how many requests may be made with the ticket. |
+| `usage_limits` | `std::optional<Item>` | *Usage Limits* for the operations performed with the ticket. An item with tag `UsageLimits`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `ticket` | `Item` | *Ticket*: the ticket. An item with tag `Ticket`. |
+
+## What can go wrong
+
+- **The ticket is a credential**: who has it is the client. Keep it as a password, and end it with *Logout*.
+- **The ticket is not sent by itself**: it goes as a credential in the requests that follow.
+- **Few servers have it**: most authenticate with the certificate of the TLS connection.
+
+## Related
+
+[Logout](logout.md), [Delegated Login](delegated-login.md).
+
+<!-- /generated -->

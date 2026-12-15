@@ -5,11 +5,11 @@ Protocol: the protocol key managers and HSMs speak, so that an application
 can create, find, use and retire keys that never leave the server
 ([what KMIP is, in one page](docs/kmip.md)).
 
-One library written in Rust, and the same library from **C**, **Java**,
+One library written in Rust, and the same library from **C**, **C++**, **Java**,
 **Python** and **Go**.
 
 > **Status: version 0.4.0, the fourth release.**
-> Each package (Rust, C, Java, Python, Go) has its own version, changelog and tag, and CI builds and
+> Each package (Rust, C, C++, Java, Python, Go) has its own version, changelog and tag, and CI builds and
 > publishes its releases ([versions and releases](docs/releases.md)). Every
 > operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested against the
 > OASIS test cases; three real servers have been tested so far (Cosmian KMS
@@ -39,13 +39,14 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 | Language | It needs | Install | Guide |
 |---|---|---|---|
 | Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
-| C, C++ | A C11 or C++11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
+| C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
+| C++ | A C++20 compiler, CMake 3.20+ | `kmipkit-cpp` (`find_package(kmipkit-cpp)` / `pkg-config`), and the C library | [docs/cpp.md](docs/cpp.md) |
 | Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
 | Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, and the C library | [docs/go.md](docs/go.md) |
 
 Every language has every operation, setting and feature of the Rust library,
-its own guide and examples, and the same verification of a server. C, Java, Python and
+its own guide and examples, and the same verification of a server. C, C++, Java, Python and
 Go call one native library, `kmipkit_c`, which is the Rust library behind a C
 header; none of them adds a dependency beyond its language's standard
 library.
@@ -88,7 +89,7 @@ let encrypted = client.encrypt(&key, b"the data to protect").send()?;
 ```
 
 No tags, no TTLV, no batch items: every operation of the specification has
-a call of this shape. A first program in [C](docs/c-abi.md),
+a call of this shape. A first program in [C](docs/c-abi.md), [C++](docs/cpp.md),
 [Java](docs/java.md), [Python](docs/python.md) and [Go](docs/go.md) is at
 the top of each guide.
 
