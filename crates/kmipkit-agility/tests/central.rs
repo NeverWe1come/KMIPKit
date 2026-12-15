@@ -183,6 +183,38 @@ rules:
 }
 
 #[test]
+fn a_version_refused_goes_in_when_the_other_policy_changes() {
+    let certificates = Certificates::new();
+    let folder = folder("refused-then-in");
+    write(&folder, "a", &policy("a", "DES", "AES"));
+    write(&folder, "b", &policy("b", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let store = store(&certificates, &server).build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    for name in ["a", "b"] {
+        let version = version_of(&server, name);
+        eventually("the answer", || answered(&server, &version));
+    }
+
+    // The recipe of "b" moves to "a", which comes first.
+    let moved = policy("a", "DES, RC4", "AES").replace("a-dek:", "b-dek:");
+    write(&folder, "a", &moved);
+    server.refresh();
+    let version = version_of(&server, "a");
+    let (_, answer) = eventually("the refusal", || answered(&server, &version));
+    assert!(matches!(answer, Answer::Refused(_)), "{answer:?}");
+    assert!(!guard_refuses_rc4(&guard));
+
+    let without = policy("b", "DES", "AES").replace("b-dek:", "other:");
+    write(&folder, "b", &without);
+    server.refresh();
+    eventually("the server knows it is in force", || {
+        answered(&server, &version).filter(|(_, answer)| *answer == Answer::Applied)
+    });
+    assert!(guard_refuses_rc4(&guard));
+}
+
+#[test]
 fn every_policy_given_is_applied_and_a_new_one_reaches_the_store() {
     let certificates = Certificates::new();
     let folder = folder("every-policy");
