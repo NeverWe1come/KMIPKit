@@ -1,8 +1,9 @@
 //! Whether the catalogues of the verification battery agree: the tables of
 //! the report and their rows, written by hand once per language under
 //! `verifications/`. A row is what a claims file names and what two reports
-//! are compared by, so the six must hold the same tables, with the same
-//! keys, titles and headings, and the same rows in the same order.
+//! are compared by, so they must hold the same tables, with the same
+//! keys, titles and headings, and the same rows in the same order. C++ has
+//! none of its own: it compiles the one of C.
 //!
 //! The catalogues are read as tokens (string literals and names), not
 //! parsed: Rust writes the rows inside each table; C, Go, Java, C# and Python

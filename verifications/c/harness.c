@@ -1,6 +1,7 @@
 /*
- * The machinery of the suite: connecting, running one check without letting
- * it stop the run, recording what happened, and cleaning up.
+ * The machinery of the suite: running one check without letting it stop the
+ * run, recording what happened, and cleaning up. What it asks the server goes
+ * through connection.c.
  */
 
 /* getpid */
@@ -55,14 +56,14 @@ static long number_option(const char *name, long fallback, long maximum, const c
     char *end = NULL;
     long number = strtol(value, &end, 10);
     if (end == value || *end != '\0' || number < 0 || number > maximum) {
-        fprintf(stderr, "kmipkit-verify-c: --%s %s: %s\n", name, value, what);
+        fprintf(stderr, VERIFY_PROGRAM ": --%s %s: %s\n", name, value, what);
         exit(1);
     }
     return number;
 }
 
 /* What --connection says: a connection kept open unless told otherwise. */
-static uint32_t connection_option(void)
+uint32_t connection_option(void)
 {
     const char *value = option("connection");
     if (value == NULL || strcmp(value, "persistent") == 0) {
@@ -71,16 +72,23 @@ static uint32_t connection_option(void)
     if (strcmp(value, "per-request") == 0) {
         return KMIP_CONNECTION_PER_REQUEST;
     }
-    fprintf(stderr, "kmipkit-verify-c: --connection %s: persistent or per-request\n", value);
+    fprintf(stderr, VERIFY_PROGRAM ": --connection %s: persistent or per-request\n", value);
     exit(1);
 }
 
-static uint16_t port_option(const char *name, uint16_t fallback)
+uint16_t port_option(const char *name, uint16_t fallback)
 {
     return (uint16_t)number_option(name, fallback, 65535, "a port is a number");
 }
 
-static const char *https_path(void)
+int64_t timeout_option(void)
+{
+    return option("timeout") == NULL
+               ? 0
+               : 1000 * (int64_t)number_option("timeout", 30, 86400, "a number of seconds");
+}
+
+const char *https_path(void)
 {
     const char *path = option("https-path");
     return path != NULL ? path : "/kmip";
@@ -95,13 +103,11 @@ char *transport_address(transport t)
                        https_path());
 }
 
-/* The whole of a file, for the caller to free(); ends the program if it
- * cannot be read. */
-static uint8_t *read_file(const char *path, size_t *length)
+uint8_t *read_file(const char *path, size_t *length)
 {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
-        fprintf(stderr, "kmipkit-verify-c: %s cannot be read\n", path);
+        fprintf(stderr, VERIFY_PROGRAM ": %s cannot be read\n", path);
         exit(1);
     }
     uint8_t *data = NULL;
@@ -117,93 +123,6 @@ static uint8_t *read_file(const char *path, size_t *length)
     fclose(file);
     *length = size;
     return data;
-}
-
-kmip_status transport_connect(transport t, uint32_t version, way w, const reach *r,
-                              kmip_client **client, kmip_error **error)
-{
-    static const reach unchanged = {0};
-    if (r == NULL) {
-        r = &unchanged;
-    }
-    kmip_options options = KMIP_OPTIONS_INIT;
-    options.host = option("host");
-    options.minimum_tls_version = r->minimum_tls;
-    options.maximum_tls_version = r->maximum_tls;
-    options.ca_file = option("ca");
-    if (option("cert") != NULL && option("key") != NULL) {
-        options.certificate_file = option("cert");
-        options.key_file = option("key");
-    }
-    uint8_t *archive = NULL;
-    if (option("pkcs12") != NULL) {
-        size_t length = 0;
-        archive = read_file(option("pkcs12"), &length);
-        options.pkcs12.data = archive;
-        options.pkcs12.len = length;
-        const char *password = option("pkcs12-password");
-        options.pkcs12_password = password != NULL ? password : "";
-    }
-    options.server_name = option("server-name");
-    if (r->address != NULL) {
-        if (options.server_name == NULL) {
-            /* The certificate is still checked against the name of --host. */
-            options.server_name = options.host;
-        }
-        options.host = r->address;
-    }
-    options.cipher_list = option("cipher-list");
-    options.groups = r->groups;
-    options.insecure_skip_verification = option("insecure") != NULL;
-    if (option("timeout") != NULL) {
-        options.timeout_ms =
-            1000 * (int64_t)number_option("timeout", 30, 86400, "a number of seconds");
-    }
-    options.connection = connection_option();
-    if (version != 0) {
-        options.versions.items = &version;
-        options.versions.count = 1;
-    }
-    if (t == TRANSPORT_TTLV_TLS) {
-        options.port = port_option("tls-port", 5696);
-    } else {
-        options.port = port_option("https-port", 9998);
-        options.https = true;
-        options.https_path = https_path();
-    }
-    if (t == TRANSPORT_JSON_HTTPS) {
-        options.encoding = KMIP_ENCODING_JSON;
-    } else if (t == TRANSPORT_XML_HTTPS) {
-        options.encoding = KMIP_ENCODING_XML;
-    }
-    kmip_vendor vendor = KMIP_VENDOR_INIT;
-    const kmip_profile *profile = w == WAY_FLEXIBLE ? options_profile() : NULL;
-    if (profile != NULL) {
-        options.profile_product = kmip_profile_product(profile);
-        options.profile_version = kmip_profile_version(profile);
-        if (option("vendor") != NULL) {
-            vendor.product = option("vendor");
-            options.vendors.items = &vendor;
-            options.vendors.count = 1;
-        }
-    } else if (w == WAY_FLEXIBLE) {
-        options.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
-        options.mask_names = KMIP_MASK_NAMES_NUMBER;
-        options.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
-        if (option("vendor") != NULL) {
-            vendor.product = option("vendor");
-            options.vendors.items = &vendor;
-            options.vendors.count = 1;
-            options.extension_names = KMIP_EXTENSION_NAMES_BY_NAME;
-        }
-    }
-    if (option("username") != NULL && !r->no_credential) {
-        options.username = option("username");
-        options.password = option("password");
-    }
-    kmip_status status = kmip_connect(&options, client, error);
-    free(archive);
-    return status;
 }
 
 char *config_label(config c)
@@ -311,46 +230,39 @@ static outcome outcome_refused(const char *step, uint32_t reason, const char *sa
     return o;
 }
 
-/* Whether `status` is a failure of the transport: the message could not be
- * exchanged. */
-static bool is_transport_failure(kmip_status status)
+bool is_transport_failure(kmip_status status)
 {
     return status == KMIP_STATUS_CONFIGURATION || status == KMIP_STATUS_CONNECTION ||
            status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_TLS ||
            status == KMIP_STATUS_HTTP;
 }
 
-/* What a failed call means for the check that made it. */
-static outcome classify(const char *step, kmip_status status, const kmip_error *error)
+outcome classify(const char *step, const failure *f)
 {
-    const char *message = error != NULL ? kmip_error_message(error) : NULL;
+    const char *message = f->message;
     if (message == NULL) {
-        message = kmip_status_name(status) != NULL ? kmip_status_name(status) : "no details";
+        message = kmip_status_name(f->status) != NULL ? kmip_status_name(f->status) : "no details";
     }
-    if (status == KMIP_STATUS_SERVER) {
-        return outcome_refused(step, kmip_error_result_reason(error),
-                               kmip_error_result_message(error));
+    if (f->status == KMIP_STATUS_SERVER) {
+        return outcome_refused(step, f->result_reason, f->result_message);
     }
-    if (status == KMIP_STATUS_INVALID_REQUEST) {
-        if (kmip_error_is_not_in_version(error)) {
-            outcome o = {OUTCOME_NOT_IN_VERSION, NULL, NULL,
-                         format_text("not in this version: %s", message)};
-            return o;
-        }
+    if (f->status == KMIP_STATUS_INVALID_REQUEST && f->not_in_version) {
+        outcome o = {OUTCOME_NOT_IN_VERSION, NULL, NULL,
+                     format_text("not in this version: %s", message)};
+        return o;
     }
-    if (is_transport_failure(status)) {
+    if (is_transport_failure(f->status)) {
         return outcome_at(OUTCOME_TRANSPORT, step, "transport error", message);
     }
     char *what;
-    if (status == KMIP_STATUS_INVALID_REQUEST || status == KMIP_STATUS_INVALID_ARGUMENT) {
+    if (f->status == KMIP_STATUS_INVALID_REQUEST || f->status == KMIP_STATUS_INVALID_ARGUMENT) {
         /* Nothing was sent. */
         what = format_text("the request cannot be encoded: %s", message);
-    } else {
+    } else if (f->detail != NULL) {
         /* The detail says where in the answer, and what was found. */
-        const char *detail = error != NULL ? kmip_error_detail(error) : NULL;
-        what = detail != NULL
-                   ? format_text("the response cannot be read: %s (%s)", message, detail)
-                   : format_text("the response cannot be read: %s", message);
+        what = format_text("the response cannot be read: %s (%s)", message, f->detail);
+    } else {
+        what = format_text("the response cannot be read: %s", message);
     }
     outcome o = outcome_at(OUTCOME_LIBRARY, step, "library error", what);
     free(what);
@@ -540,7 +452,7 @@ void session_init(session *s, config c)
 
 static void drop_client(session *s)
 {
-    kmip_client_free(s->client);
+    connection_close(s->client);
     s->client = NULL;
 }
 
@@ -587,34 +499,28 @@ bool server_is(const session *s, const char *product)
     return true;
 }
 
-/* Records the failure of the running attempt. Only the first one counts:
- * what comes after it is its consequence. Takes ownership of `failure`. */
-static void set_failure(session *s, outcome failure)
+void set_failure(session *s, outcome failed)
 {
     if (s->failed) {
-        outcome_free(&failure);
+        outcome_free(&failed);
         return;
     }
     s->failed = true;
-    s->failure = failure;
+    s->failure = failed;
 }
 
-kmip_client *session_client(session *s)
+void *session_client(session *s)
 {
-    if (s->client == NULL) {
-        kmip_error *error = NULL;
-        kmip_status status =
-            transport_connect(s->config.transport, s->config.version, s->way, &s->reach,
-                              &s->client, &error);
-        if (status != KMIP_STATUS_OK) {
-            const char *message = error != NULL ? kmip_error_message(error) : "no details";
-            /* A check that reaches the server in another way may fail to
-             * connect without the server being out of reach. */
-            const char *step = reach_is_the_run(&s->reach) ? "connect" : "connect as the check asks";
-            set_failure(s, outcome_at(OUTCOME_TRANSPORT, step, "transport error", message));
-            kmip_error_free(error);
-            s->client = NULL;
-        }
+    char *problem = NULL;
+    if (s->client == NULL && !connection_open(s->config.transport, s->config.version, s->way,
+                                              &s->reach, &s->client, &problem, NULL)) {
+        /* A check that reaches the server in another way may fail to
+         * connect without the server being out of reach. */
+        const char *step = reach_is_the_run(&s->reach) ? "connect" : "connect as the check asks";
+        set_failure(s, outcome_at(OUTCOME_TRANSPORT, step, "transport error",
+                                  problem != NULL ? problem : "no details"));
+        free(problem);
+        s->client = NULL;
     }
     return s->client;
 }
@@ -639,48 +545,10 @@ static void reach_as_the_run(session *s)
     }
 }
 
-bool session_with_credential(session *s, const kmip_item *credential)
-{
-    drop_client(s);
-    if (session_client(s) == NULL) {
-        return false;
-    }
-    kmip_error *error = NULL;
-    kmip_status status = kmip_client_add_credential(s->client, credential, &error);
-    if (status != KMIP_STATUS_OK) {
-        return fail_step(s, "Credential", status, error);
-    }
-    return true;
-}
-
-bool fail_step(session *s, const char *step, kmip_status status, kmip_error *error)
-{
-    set_failure(s, classify(step, status, error));
-    kmip_error_free(error);
-    return false;
-}
-
 bool fail_refused(session *s, const char *step, uint32_t reason, const char *message)
 {
     set_failure(s, outcome_refused(step, reason, message));
     return false;
-}
-
-bool session_settle(session *s, const char *step, kmip_status status, void *response)
-{
-    if (status == KMIP_STATUS_OK) {
-        if (response != NULL) {
-            keep_response(s, response);
-        }
-        return true;
-    }
-    kmip_error *error = s->error;
-    s->error = NULL;
-    if (is_transport_failure(status)) {
-        /* The connection may be unusable: the next request opens another. */
-        drop_client(s);
-    }
-    return fail_step(s, step, status, error);
 }
 
 bool fail_not_in_version(session *s, const char *what)
@@ -836,27 +704,6 @@ static void leave_behind(session *s, const strings *ids)
     }
 }
 
-/* Destroy, or Obliterate where it is refused: whether either removed the
- * user, the group or the credential. */
-static bool remove_system(session *s, const char *id)
-{
-    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-    destroy.unique_identifier.text = id;
-    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
-    if (kmip_destroy(s->client, &destroy, &destroyed, NULL) == KMIP_STATUS_OK) {
-        kmip_response_free(&destroyed);
-        return true;
-    }
-    kmip_obliterate_request obliterate = KMIP_OBLITERATE_REQUEST_INIT;
-    obliterate.unique_identifier.text = id;
-    kmip_obliterate_response obliterated = KMIP_OBLITERATE_RESPONSE_INIT;
-    if (kmip_obliterate(s->client, &obliterate, &obliterated, NULL) == KMIP_STATUS_OK) {
-        kmip_response_free(&obliterated);
-        return true;
-    }
-    return false;
-}
-
 /* Destroys the objects of the check that just ended, whatever state they
  * are in. */
 static void clean_up(session *s)
@@ -868,39 +715,21 @@ static void clean_up(session *s)
         return;
     }
     /* A check may have left credentials on the connection, or broken it. */
-    if (s->client == NULL) {
-        kmip_error *error = NULL;
-        if (transport_connect(s->config.transport, s->config.version, s->way, NULL, &s->client,
-                              &error) != KMIP_STATUS_OK) {
-            kmip_error_free(error);
-            s->client = NULL;
-            leave_behind(s, &created);
-            leave_behind(s, &system);
-            strings_free(&created);
-            strings_free(&system);
-            return;
-        }
+    char *problem = NULL;
+    if (s->client == NULL && !connection_open(s->config.transport, s->config.version, s->way, NULL,
+                                              &s->client, &problem, NULL)) {
+        free(problem);
+        s->client = NULL;
+        leave_behind(s, &created);
+        leave_behind(s, &system);
+        strings_free(&created);
+        strings_free(&system);
+        return;
     }
-    kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
-    kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
-                                                KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION));
     for (size_t i = created.count; i > 0; i--) {
         const char *id = created.items[i - 1];
-        /* Only an active object needs revoking; the result does not matter. */
-        kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
-        revoke.unique_identifier.text = id;
-        revoke.revocation_reason = reason;
-        kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
-        if (kmip_revoke(s->client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
-            kmip_response_free(&revoked);
-        }
-        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-        destroy.unique_identifier.text = id;
-        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
-        kmip_status status = kmip_destroy(s->client, &destroy, &destroyed, NULL);
-        if (status == KMIP_STATUS_OK) {
-            kmip_response_free(&destroyed);
-        } else if (status != KMIP_STATUS_SERVER) {
+        kmip_status status = connection_destroy(s->client, id);
+        if (status != KMIP_STATUS_OK && status != KMIP_STATUS_SERVER) {
             /* A refusal means destroyed already, with its key pair or by
              * the check; anything else, that the object may still be there. */
             strings_add(&s->left_behind, id);
@@ -909,10 +738,9 @@ static void clean_up(session *s)
             break;
         }
     }
-    kmip_item_free(reason);
     /* The last one made first: a user before its credential. */
     for (size_t i = s->client != NULL ? system.count : 0; i > 0; i--) {
-        if (!remove_system(s, system.items[i - 1])) {
+        if (!connection_obliterate(s->client, system.items[i - 1])) {
             strings_add(&s->left_behind, system.items[i - 1]);
         }
     }

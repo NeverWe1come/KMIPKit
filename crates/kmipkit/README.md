@@ -125,7 +125,7 @@ For a server the library has no profile for,
 a program and a crate of its own, measures what it needs and writes its
 profile.
 
-The same library is used from C, Java, C#, Python and Go: see the
+The same library is used from C, Java, C#, C++, Python and Go: see the
 [repository](https://github.com/garaguv/KMIPKit).
 
 ## License

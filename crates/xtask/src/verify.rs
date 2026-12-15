@@ -1,7 +1,7 @@
 //! `cargo xtask verify`: the verification of a server with the programs of
 //! every language, one after another, and whether they say the same.
 //!
-//! The five programs of `verifications/` are built each time, the library
+//! The seven programs of `verifications/` are built each time, the library
 //! they load first: a program or a library left from before a change would
 //! measure something else, and the report would not say it. What is built
 //! already takes seconds.
@@ -25,7 +25,7 @@ usage: cargo xtask verify [--languages LIST] [--build-only] [--output DIR] OPTIO
 Builds the verification programs, runs them one after another against a KMIP
 server, and compares what they say.
 
-  --languages LIST  which, separated by commas: rust, c, java, csharp, python, go. Default: all
+  --languages LIST  which, separated by commas: rust, c, java, csharp, cpp, python, go. Default: all
   --build-only      build them, and run nothing
   --output DIR      where the reports go, each in a directory with the name of its
                     language, next to comparison.md. Default: target/verify
@@ -53,16 +53,18 @@ enum Language {
     C,
     Java,
     CSharp,
+    Cpp,
     Python,
     Go,
 }
 
 impl Language {
-    const ALL: [Language; 6] = [
+    const ALL: [Language; 7] = [
         Language::Rust,
         Language::C,
         Language::Java,
         Language::CSharp,
+        Language::Cpp,
         Language::Python,
         Language::Go,
     ];
@@ -73,6 +75,7 @@ impl Language {
             Language::C => "c",
             Language::Java => "java",
             Language::CSharp => "csharp",
+            Language::Cpp => "cpp",
             Language::Python => "python",
             Language::Go => "go",
         }
@@ -195,7 +198,7 @@ fn asked(arguments: &[String]) -> Result<Asked, String> {
                         .find(|language| language.key() == key)
                         .ok_or_else(|| {
                             format!(
-                                "--languages {key}: it is one of rust, c, java, csharp, python, go"
+                                "--languages {key}: it is one of rust, c, java, csharp, cpp, python, go"
                             )
                         })?;
                     if !asked.languages.contains(&language) {
@@ -262,6 +265,40 @@ impl Tools<'_> {
                         .arg(format!("KMIPKIT_LIB={}", debug.display())),
                 )?;
                 Ok(Command::new(project.join(format!("kmipkit-verify-c{exe}"))))
+            }
+            Language::Cpp => {
+                let cmake = tool("CMAKE", "cmake");
+                let build_dir = self.target.join("verify-cpp");
+                let lib_file = if cfg!(windows) {
+                    debug.join("kmipkit_c.dll.lib")
+                } else {
+                    self.library_file()
+                };
+                build(
+                    Command::new(&cmake)
+                        .arg("-S")
+                        .arg(&project)
+                        .arg("-B")
+                        .arg(&build_dir)
+                        .arg(format!("-DKMIPKIT_C_LIBRARY={}", lib_file.display()))
+                        .arg(format!(
+                            "-DKMIPKIT_C_INCLUDE_DIR={}",
+                            root.join("crates/kmipkit-ffi/include").display()
+                        )),
+                )?;
+                build(
+                    Command::new(&cmake)
+                        .arg("--build")
+                        .arg(&build_dir)
+                        .arg("--parallel"),
+                )?;
+                let mut command = Command::new(build_dir.join(format!("kmipkit-verify-cpp{exe}")));
+                if cfg!(target_os = "linux") {
+                    command.env("LD_LIBRARY_PATH", &debug);
+                } else if cfg!(target_os = "macos") {
+                    command.env("DYLD_LIBRARY_PATH", &debug);
+                }
+                Ok(command)
             }
             Language::Go => {
                 let binding = root.join("bindings/go");

@@ -42,3 +42,7 @@ verifications/csharp/**/bin/
 verifications/csharp/**/obj/
 *.nupkg
 *.snupkg
+
+# CMake build directories (C++ binding and verification battery).
+bindings/cpp/build/
+verifications/cpp/build/

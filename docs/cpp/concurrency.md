@@ -1,0 +1,149 @@
+# Threads, pools and futures
+
+Part of the [C++ guide](../cpp.md). Complete examples:
+[`pool.cpp`](../../bindings/cpp/examples/pool.cpp) and
+[`async_pool.cpp`](../../bindings/cpp/examples/async_pool.cpp).
+
+A single `kmipkit::Client` owns one network connection and serializes calls
+through an internal mutex. For concurrent throughput across multiple threads,
+use `Pool` or `AsyncPool`.
+
+## Thread-safe blocking `Pool`
+
+`kmipkit::Pool` manages a bounded pool of `Client` connections. Any thread can
+borrow a `Client` with `pool.get()` (or non-blocking `pool.try_get()`). The
+borrowed `Client` automatically returns its connection to the pool when
+destroyed or closed:
+
+```cpp
+using namespace kmipkit;
+
+auto pool = Pool::open(client_options, /*size=*/8);
+
+{
+    auto client = pool.get();
+    auto rng = client.rng_retrieve(RNGRetrieveRequest{.data_length = 32});
+} // connection returned to pool here
+```
+
+Inspect capacity and idle connections with `pool.size()` and `pool.idle()`,
+and close the pool early with `pool.close()`: it waits for the calls in
+progress, and closes the clients still borrowed. `pool_wait` is how long
+`get()` waits for a free connection; zero does not wait.
+
+What is set on a borrowed client (`set_trace`, `set_request_hook`,
+`add_credential`...) lasts until it is returned: the next one gets the pool's.
+
+## Without blocking: the asynchronous pool
+
+`kmipkit::AsyncPool` is backed by the asynchronous Tokio runtime inside
+`kmipkit_c` (when `kmipkit::has_async()` is true) and exposes every KMIP
+operation and all 24 fluent shortcuts returning `std::future<Response>`:
+
+```cpp
+using namespace kmipkit;
+
+auto async_pool = AsyncPool::open(client_options, /*size=*/8);
+
+auto f1 = async_pool.rng_retrieve(RNGRetrieveRequest{.data_length = 32});
+auto f2 = async_pool.rng_retrieve(RNGRetrieveRequest{.data_length = 32});
+
+auto r1 = f1.get();
+auto r2 = f2.get();
+```
+
+`AsyncPool` also supports `send(req, call_opts, stop_token)`,
+`send_raw(req, call_opts, stop_token)`, `batch()` + `send_async(stop_token)`,
+`detect_profile(stop_token)`, and `retire(id, reason, state, stop_token)`.
+
+A [request hook](request-hook.md) and a trace of an `AsyncPool` run on the
+library's own thread: they must be quick and must not block, nor wait for a
+future of the pool. `validate_request` and `preview_request` ask the hook on the
+thread that calls them. Those of a `Client` or a `Pool` run on the thread that makes
+the call.
+
+### Changing the asynchronous pool
+
+What the options said can be changed while the pool is used, with the functions
+of a connected client: `add_credential`, `remove_credential`, `add_vendor`,
+`set_unreadable_attributes`, `set_settings`, `settings`, `set_trace` and
+`set_request_hook`. To renew a ticket, for one:
+
+```cpp
+void renew_ticket(
+    kmipkit::AsyncPool& pool, const kmipkit::Item& old, const kmipkit::Item& renewed) {
+    // First the new one, so that no request goes without a ticket.
+    pool.add_credential(renewed);
+    pool.remove_credential(old);
+}
+```
+
+- They send nothing and do not wait, whatever is in flight. Any thread may call
+  them, the library's own (a trace, a request hook) included.
+- A change holds for the requests that take a connection after it, whoever sends
+  them. A request already on a connection keeps what it had.
+- The old trace may still be called by the requests sent before `set_trace`
+  returned, until each is answered. Then it is let go, with what it captures. So
+  it is with the old request hook: no request is sent unjudged because of the
+  change.
+- `{}` takes the trace or the request hook away.
+- Once `close()` has begun, they throw `LibraryError`, as on a closed pool.
+
+### The asynchronous pool over a transport of your own
+
+`AsyncPool::over(transport, version)` is
+[`Client::over`](connecting.md#a-transport-of-your-own) for an `AsyncPool`. The
+transport is a `kmipkit::AsyncTransport`: `exchange` starts sending the message
+and returns, and the answer is given to its `AsyncReply`.
+
+```cpp
+class Tunnel : public kmipkit::AsyncTransport {
+public:
+    using Done = std::function<void(std::span<const std::uint8_t>)>;
+    using Send = std::function<void(kmipkit::Secret message, Done done)>;
+
+    explicit Tunnel(Send send) : send_(std::move(send)) {}
+
+    void exchange(std::span<const std::uint8_t> request, kmipkit::AsyncReply reply) override {
+        // The bytes live only during this call: the copy is a Secret, which erases them.
+        send_(kmipkit::Secret(request), [reply](auto response) { reply.set(response); });
+    }
+
+private:
+    Send send_;
+};
+
+auto pool = kmipkit::AsyncPool::over(std::make_unique<Tunnel>(send));
+```
+
+- The pool has one connection: `exchange` is called for one request at a time,
+  on the library's thread, and must not block. The answer may be given at once
+  or later, from any thread.
+- `version` is 2.1 if not given. With `std::nullopt` the pool asks the server
+  before `over` returns, so the answer must not need the thread that called it.
+- What `exchange` throws, or `reply.fail(why)`, fails the request with a
+  `ConnectionError` that says it. So does an empty answer, and a reply whose
+  copies are all destroyed without one. Only the first answer counts.
+- An exchange that is not answered in 120 seconds, or in the `exchange_timeout`
+  of its `CallOptions`, fails with a `TimeoutError`. An answer that comes later,
+  even after the pool was closed, is dropped. With no limit (a negative one), an
+  answer that never comes holds up `pool.close()` for ever.
+- `close` is called once: when an exchange fails or runs out of time, before its
+  future is ready, or else when the pool is closed. The pool cannot open the
+  transport again: after a failed exchange every request fails with a
+  `ConnectionError`, without sending anything. Make a new pool over a new one.
+- It is made without options: what it needs is set after
+  ([changing the pool](#changing-the-asynchronous-pool)).
+
+### Cancellation
+
+Pass a C++20 `std::stop_token` (from `std::stop_source`) to any `AsyncPool`
+operation. It is looked at once, before sending: if it was stopped, the future
+throws `TimeoutError` and nothing is sent. A call already sent is not
+cancelled; bound it with an exchange timeout.
+
+```cpp
+std::stop_source stop;
+stop.request_stop();
+auto fut = async_pool.send(req, kmipkit::CallOptions{}, stop.get_token());
+```

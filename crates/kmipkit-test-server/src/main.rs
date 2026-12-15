@@ -1,5 +1,5 @@
 //! The fake servers of the Rust tests on the loopback interface, as a
-//! program: what the tests of every binding (Java, C#, Python, Go) run against.
+//! program: what the tests of every binding (Java, C#, C++, Python, Go) run against.
 //! KMIP 2.1 over TLS, and KMIP 3.0 (and 2.1) over HTTPS; the same ones
 //! `crates/kmipkit-ffi/tests/c.rs` runs the C program of the C ABI against.
 //! What they answer, and how (objects in memory, no rule of the states but

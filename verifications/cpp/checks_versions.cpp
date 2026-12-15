@@ -1,0 +1,928 @@
+/*
+ * What each version of KMIP has that the one before did not, and what every
+ * server must answer in the terms of the version it was asked in.
+ *
+ *   - Every version: Query lists only what the version has, the attributes
+ *     of an object are those it defines, its links, its groups.
+ *   - Since 2.1: the requests a client leaves pending, the defaults read
+ *     back and what a rotation does to the key it replaces. The other
+ *     additions of 2.1 (Ping, Set Constraints, the Rotate attributes) are
+ *     with their operation or attribute.
+ *   - 3.0: the seven operations it adds, users, groups and credentials, its
+ *     attributes, references by name and key encapsulation.
+ *
+ * In a version that does not have a thing the check sends nothing, and its
+ * outcome is "not in this version".
+ *
+ * The counterpart of ../c/checks_versions.c: the same checks, in the same
+ * order.
+ */
+
+#include "checks.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+namespace kmipkit::verify {
+
+namespace {
+
+constexpr area AREA = AREA_VERSION;
+constexpr auto SIGN = CryptographicUsageMask::Sign;
+constexpr auto VERIFY = CryptographicUsageMask::Verify;
+
+/// Ends the check in a version before `first`, which does not have `what`.
+void since(Session& s, Version first, const std::string& what) {
+    if (s.version() < first) {
+        throw Fail::not_in_version(
+            std::format("{} does not exist in KMIP {}", what, version_name(s.version())));
+    }
+}
+
+// ---- Every version
+
+/// Fails if one of the values `listed` is in `later`, which the version does not have. `what` is
+/// what they are: "operations".
+template <typename Enum>
+void expect_none_later(
+    Session& s, const std::vector<Enum>& listed, const std::vector<Enum>& later,
+    const std::string& what) {
+    std::vector<std::string> wrong;
+    for (const Enum value : listed) {
+        if (std::ranges::count(later, value) > 0) {
+            wrong.push_back(to_string(value));
+        }
+    }
+    s.note(std::format("{} {} listed", listed.size(), what));
+    ensure(!listed.empty(), "no " + what);
+    ensure(wrong.empty(), [&] {
+        return std::format(
+            "lists {} KMIP {} does not have: {}", what, version_name(s.version()),
+            kit::join(wrong));
+    });
+}
+
+void query_operations(Session& s) {
+    std::vector<Operation> later;
+    if (s.version() < Version::V2_1) {
+        later = {Operation::Ping,
+                 Operation::Process,
+                 Operation::QueryAsynchronousRequests,
+                 Operation::SetConstraints,
+                 Operation::GetConstraints,
+                 Operation::SetDefaults};
+    }
+    if (s.version() < Version::V3_0) {
+        later.insert(
+            later.end(),
+            {Operation::CreateCredential, Operation::CreateGroup, Operation::CreateUser,
+             Operation::Deactivate, Operation::Decapsulate, Operation::Encapsulate,
+             Operation::Obliterate});
+    }
+    expect_none_later(
+        s, query(s, "Query", {QueryFunction::QueryOperations}).operations, later, "operations");
+}
+
+void query_objects(Session& s) {
+    std::vector<ObjectType> later;
+    if (s.version() < Version::V3_0) {
+        later = {
+            ObjectType::User,
+            ObjectType::Group,
+            ObjectType::PasswordCredential,
+            ObjectType::DeviceCredential,
+            ObjectType::OneTimePasswordCredential,
+            ObjectType::HashedPasswordCredential};
+    }
+    expect_none_later(
+        s, query(s, "Query", {QueryFunction::QueryObjects}).object_types, later, "object types");
+}
+
+/// The standard way, the library refuses an answer with an attribute the
+/// version does not have, or has otherwise; the flexible way, it keeps
+/// those apart and the check says which they are.
+void every_attribute(Session& s) {
+    const std::string id = kit::create_aes(s, 256, kit::cipher_usage);
+    const GetAttributesResponse answer =
+        s.go("Get Attributes", GetAttributesRequest{.unique_identifier = Id::of(id)});
+    if (!answer.info.unread_attributes.empty()) {
+        std::vector<std::string> unread;
+        for (const Item& attribute : answer.info.unread_attributes) {
+            unread.push_back(to_string(attribute.tag()));
+        }
+        s.note("could not be read: " + kit::join(unread));
+    }
+    const std::size_t read = answer.attributes.items().size();
+    s.note(std::format("{} attributes read", read));
+    ensure(read > 0, "Get Attributes returns no attribute");
+}
+
+void links_of_a_pair(Session& s) {
+    const kit::Pair pair = kit::create_key_pair(
+        s,
+        {.algorithm = CryptographicAlgorithm::RSA,
+         .bits = 2048,
+         .private_usage = SIGN,
+         .public_usage = VERIFY});
+    expect_link(s, pair.private_id, LinkType::PublicKeyLink, pair.public_id);
+    expect_link(s, pair.public_id, LinkType::PrivateKeyLink, pair.private_id);
+}
+
+/// Create Group, with a name.
+std::string create_group(Session& s) {
+    const std::string id =
+        s.go("Create Group", CreateGroupRequest{.attributes = Attributes{}.name(s.name())})
+            .unique_identifier.text;
+    s.track_system(id);
+    return id;
+}
+
+void objects_of_a_group(Session& s) {
+    const Item group = s.version() >= Version::V3_0
+        ? Item::reference(Tag::GroupLink, create_group(s))
+        : Item::text(Tag::ObjectGroup, s.name());
+    const std::string first = create_aes(s, 256, {}, group);
+    const std::string second = create_aes(s, 256, {}, group);
+    const std::string outside = kit::create_aes(s, 256, kit::cipher_usage);
+    const std::vector<Id> found = locate(s, Attributes{}.add_item(group)).unique_identifiers;
+    const auto finds = [&](const std::string& id) {
+        return std::ranges::count(found, id, &Id::text) > 0;
+    };
+    ensure(found.size() == 2 && finds(first) && finds(second) && !finds(outside), [&] {
+        return std::format("Locate (the group) found {} objects, not the 2 in it", found.size());
+    });
+}
+
+void get_by_name(Session& s) {
+    since(s, Version::V3_0, "Name Reference");
+    const std::string name = s.name();
+    const std::string id = create_aes(s, 256, name);
+    const GetResponse got = s.go("Get", GetRequest{.unique_identifier = Id::by_name(name)});
+    const std::string returned = got.unique_identifier.text;
+    ensure(id == returned, [&] {
+        return std::format("Get returned {} for the Name of {}", returned, id);
+    });
+}
+
+void every_version(Session& s) {
+    s.check(
+        AREA, "Query Operations: only operations of the version", "the answer in this version",
+        "Query (Query Operations)", query_operations);
+    s.check(
+        AREA, "Query Objects: only object types of the version", "the answer in this version",
+        "Query (Query Objects)", query_objects);
+    s.check(
+        AREA, "Get Attributes: every attribute as the version defines it",
+        "all those of a symmetric key",
+        "Create (AES-256); Get Attributes with no Attribute Reference", every_attribute);
+    s.check(
+        AREA, "Links: Link (2.0, 2.1), an attribute for each type (3.0)",
+        "between the keys of a pair",
+        "Create Key Pair (RSA-2048); Get Attributes of each key (its link to the other)",
+        links_of_a_pair);
+    s.check(
+        AREA, "Groups: Object Group (2.0, 2.1), Group Link (3.0)",
+        "Locate finds the objects of a group",
+        "Create two keys in a group and another outside (in 3.0, Create Group first); Locate (the "
+        "group)",
+        objects_of_a_group);
+    s.check(
+        AREA, "Unique Identifier: a Name Reference (3.0)", "Get of an object by its Name",
+        "Create (AES-256, Name); Get (Unique Identifier: a Name Reference)", get_by_name);
+}
+
+// ---- Since KMIP 2.1
+
+/// A Create the server left pending: the name of its key and its Asynchronous Correlation Value.
+struct Pending {
+    std::string name;
+    Bytes correlation;
+};
+
+/// Create with the Asynchronous Indicator Mandatory.
+Pending pending_create(Session& s) {
+    const std::string name = s.name();
+    const auto attributes = Attributes{}
+                                .cryptographic_algorithm(CryptographicAlgorithm::AES)
+                                .cryptographic_length(256)
+                                .name(name)
+                                .usage(kit::cipher_usage);
+    const auto request =
+        CreateRequest{.object_type = ObjectType::SymmetricKey, .attributes = attributes};
+    Client& client = s.client();
+    CreateResponse created;
+    try {
+        created =
+            client.send(request, CallOptions{.asynchronous = AsynchronousIndicator::Mandatory});
+    } catch (const Error& e) {
+        if (e.kind() == ErrorKind::Pending) {
+            return Pending{name, e.correlation_value()};
+        }
+        throw s.failed("Create (asynchronous)", e);
+    }
+    s.track(created.unique_identifier);
+    throw Fail::wrong(
+        "the server performed the request synchronously, with no Asynchronous Correlation Value");
+}
+
+/// Waits for a pending Create with Poll and tracks its key, found by its
+/// name. Returns how many times Poll said it was still pending.
+int finish(Session& s, const Pending& create) {
+    int pending = 0;
+    for (;; pending++) {
+        Client& client = s.client();
+        try {
+            (void)client.send(PollRequest{.asynchronous_correlation_value = create.correlation});
+            break;
+        } catch (const Error& e) {
+            if (e.kind() != ErrorKind::Pending || pending >= 20) {
+                throw s.failed("Poll", e);
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    const std::vector<Id> found = locate(s, Attributes{}.name(create.name)).unique_identifiers;
+    for (const Id& id : found) {
+        s.track(id);
+    }
+    ensure(found.size() == 1, [&] {
+        return std::format("Poll ended, and Locate finds {} keys with the Name", found.size());
+    });
+    return pending;
+}
+
+void pending_create_is_listed(Session& s) {
+    since(s, Version::V2_1, "Query Asynchronous Requests");
+    const Pending create = pending_create(s);
+    const Item wanted = Item::structure(
+        Tag::AsynchronousCorrelationValues,
+        {Item::bytes(Tag::AsynchronousCorrelationValue, create.correlation)});
+    QueryAsynchronousRequestsResponse listed;
+    std::optional<Fail> failure;
+    try {
+        listed = s.go(
+            "Query Asynchronous Requests",
+            QueryAsynchronousRequestsRequest{.asynchronous_correlation_values = wanted});
+    } catch (const Fail& f) {
+        failure = f;
+    }
+    // Whatever the answer, the key must not be left behind.
+    finish(s, create);
+    if (failure) {
+        throw Fail(*failure);
+    }
+    const std::vector<Item>& requests = listed.asynchronous_requests;
+    Item found;
+    for (const Item& request : requests) {
+        if (found.empty() &&
+            kit::same(
+                kit::child_bytes(request, Tag::AsynchronousCorrelationValue), create.correlation)) {
+            found = request;
+        }
+    }
+    ensure(kit::child_enumeration<Operation>(found, Tag::Operation) == Operation::Create, [&] {
+        return std::format(
+            "{} requests are listed, none of them the pending Create", requests.size());
+    });
+}
+
+void process_pending_create(Session& s) {
+    since(s, Version::V2_1, "Process");
+    const Pending create = pending_create(s);
+    std::optional<Fail> failure;
+    try {
+        s.go("Process", ProcessRequest{.asynchronous_correlation_value = create.correlation});
+    } catch (const Fail& f) {
+        failure = f;
+    }
+    const auto pending = finish(s, create);
+    if (failure) {
+        throw Fail(*failure);
+    }
+    ensure(pending == 0, "Poll answers Operation Pending after Process");
+}
+
+/// Whether the Defaults Information has the Cryptographic Length 256 among its attributes.
+bool has_default_length(const Item& information) {
+    for (std::size_t i = 0; i < information.count(); i++) {
+        const Item& attributes = kit::child(information.at(i), Tag::Attributes);
+        if (kit::child(attributes, Tag::CryptographicLength).as_integer() == 256) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void defaults_are_returned(Session& s) {
+    set_defaults(s, "Set Defaults", length_defaults());
+    std::optional<QueryResponse> answer;
+    std::optional<Fail> failure;
+    try {
+        answer = query(s, "Query", {QueryFunction::QueryDefaultsInformation});
+    } catch (const Fail& f) {
+        failure = f;
+    }
+    // Whatever happened, the server must not keep the defaults.
+    try {
+        set_defaults(s, "Set Defaults (none)", {});
+    } catch (const Fail&) {
+        if (!failure) {
+            throw;
+        }
+    }
+    if (failure) {
+        throw Fail(*failure);
+    }
+    ensure(
+        answer->defaults_information && has_default_length(*answer->defaults_information),
+        "Query Defaults Information does not return the default that was set");
+}
+
+void rotate_latest_of_the_replaced(Session& s) {
+    since(s, Version::V2_1, "Rotate Latest");
+    const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
+    re_key(s, id);
+    const Item found = kit::attribute(s, id, Tag::RotateLatest);
+    s.note(
+        !found.empty() ? "the replaced key has the attribute"
+                       : "the replaced key has no Rotate Latest");
+    ensure(found.as_boolean() != true, "Rotate Latest is true on a key that has a replacement");
+}
+
+void since_2_1(Session& s) {
+    s.check(
+        AREA_OPERATION, "Query Asynchronous Requests", "a pending Create is listed",
+        "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous "
+        "Correlation Value); Poll",
+        pending_create_is_listed);
+    s.check(
+        AREA_OPERATION, "Process", "a pending Create",
+        "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation "
+        "Pending",
+        process_pending_create);
+    s.check(
+        AREA_OPERATION, "Set Defaults", "Query Defaults Information returns them",
+        "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query "
+        "Defaults Information); Set Defaults (none)",
+        defaults_are_returned);
+    s.check(
+        AREA_ATTRIBUTE, "Rotate Latest", "not true on the key that was replaced",
+        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+        rotate_latest_of_the_replaced);
+}
+
+// ---- KMIP 3.0: Deactivate, Obliterate
+
+void query_credential_information(Session& s) {
+    since(s, Version::V3_0, "Query Credential Information");
+    query(s, "Query", {QueryFunction::QueryCredentialInformation});
+}
+
+void deactivate_active(Session& s) {
+    since(s, Version::V3_0, "Deactivate");
+    const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
+    s.go("Deactivate", DeactivateRequest{.unique_identifier = Id::of(id)});
+    kit::expect_state(s, id, State::Deactivated);
+}
+
+void deactivation_reason(Session& s) {
+    since(s, Version::V3_0, "Deactivation Reason");
+    const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
+    const Item reason = Item::structure(
+        Tag::DeactivationReason,
+        {Item::enumeration(Tag::DeactivationReasonCode, DeactivationReasonCode::UsageLimit),
+         Item::text(Tag::DeactivationMessage, "kmipkit interoperability test")});
+    s.go(
+        "Deactivate",
+        DeactivateRequest{.unique_identifier = Id::of(id), .deactivation_reason = reason});
+    const Item found = kit::attribute(s, id, Tag::DeactivationReason);
+    ensure(
+        kit::child_enumeration<DeactivationReasonCode>(found, Tag::DeactivationReasonCode) ==
+            DeactivationReasonCode::UsageLimit,
+        "Get Attributes does not return the Deactivation Reason that was given");
+}
+
+void obliterate_pre_active(Session& s) {
+    since(s, Version::V3_0, "Obliterate");
+    const std::string id = kit::create_aes(s, 256, kit::cipher_usage);
+    s.go("Obliterate", ObliterateRequest{.unique_identifier = Id::of(id)});
+    std::optional<std::string> refused;
+    try {
+        kit::attribute(s, id, Tag::State);
+    } catch (const Fail& f) {
+        refused = f.refusal();
+    }
+    if (!refused) {
+        throw Fail::wrong("Get Attributes still answers for the object after Obliterate");
+    }
+    const std::string& reason = *refused;
+    s.note("Get Attributes after Obliterate: " + reason);
+    ensure(
+        reason == "Object Not Found" || reason == "Item Not Found",
+        std::format("the object is refused with {}, not as one that is not there", reason));
+}
+
+void retirement(Session& s) {
+    s.check(
+        AREA_OPERATION, "Query", "Query Credential Information",
+        "Query with Query Credential Information", query_credential_information);
+    s.check(
+        AREA_OPERATION, "Deactivate", "an Active key",
+        "Create; Activate; Deactivate with no Deactivation Reason; Get Attributes (State)",
+        deactivate_active);
+    s.check(
+        AREA_ATTRIBUTE, "Deactivation Reason", "set by the server: the one Deactivate gave",
+        "Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes "
+        "(Deactivation Reason)",
+        deactivation_reason);
+    s.check(
+        AREA_OPERATION, "Obliterate", "a Pre-Active key",
+        "Create; Obliterate; Get Attributes (State), which must not find the object",
+        obliterate_pre_active);
+}
+
+// ---- KMIP 3.0: credentials, users, groups
+
+Item password_credential(const std::string& password) {
+    return Item::structure(Tag::PasswordCredential, {Item::text(Tag::Password, password)});
+}
+
+std::string create_credential(Session& s, CredentialType credential_type, const Item& credential) {
+    const std::string id =
+        s.go("Create Credential",
+             CreateCredentialRequest{.credential_type = credential_type, .credential = credential})
+            .unique_identifier.text;
+    s.track_system(id);
+    return id;
+}
+
+/// Create Credential: a password nobody else has, of no use after the check.
+std::string create_password(Session& s) {
+    return create_credential(s, CredentialType::Password, password_credential(s.name()));
+}
+
+/// Create User, with a name and this credential.
+std::string create_user(Session& s, const std::string& credential) {
+    const auto attributes =
+        Attributes{}.name(s.name()).add_item(Item::reference(Tag::CredentialLink, credential));
+    const std::string id =
+        s.go("Create User", CreateUserRequest{.attributes = attributes}).unique_identifier.text;
+    s.track_system(id);
+    return id;
+}
+
+/// Whether the attribute is there and has this enumeration value.
+template <typename Enum>
+bool is_value(const Item& attribute, Enum expected) {
+    return attribute.as_enumeration() == to_raw(expected);
+}
+
+/// Whether the attribute is there and is a link to this object.
+bool links_to(const Item& attribute, const std::string& id) {
+    return attribute.as_text() == id;
+}
+
+/// Fails unless the Object Type of `id` is `expected`.
+void expect_type(Session& s, const std::string& id, ObjectType expected) {
+    const Item found = kit::attribute(s, id, Tag::ObjectType);
+    ensure(
+        is_value(found, expected), [&] { return "the Object Type is not " + to_string(expected); });
+}
+
+/// A credential Create Credential makes: `row` is its object type in the report.
+struct Credential {
+    std::string row;
+    std::string variant;
+    CredentialType credential_type;
+    ObjectType object_type;
+    Item (*item)();
+};
+
+const std::vector<Credential> CREDENTIALS = {
+    {"Password Credential", "a password", CredentialType::Password, ObjectType::PasswordCredential,
+     [] { return password_credential("kmipkit-interop-password"); }},
+    {"Device Credential", "a device", CredentialType::Device, ObjectType::DeviceCredential,
+     [] {
+         return Item::structure(
+             Tag::DeviceCredential,
+             {Item::text(Tag::DeviceSerialNumber, "kmipkit-interop-serial"),
+              Item::text(Tag::DeviceIdentifier, "kmipkit-interop-device"),
+              Item::text(Tag::NetworkIdentifier, "kmipkit-interop-network"),
+              Item::text(Tag::MachineIdentifier, "kmipkit-interop-machine"),
+              Item::text(Tag::MediaIdentifier, "kmipkit-interop-media")});
+     }},
+    {"One Time Password Credential", "a one time password (TOTP)", CredentialType::OneTimePassword,
+     ObjectType::OneTimePasswordCredential,
+     [] {
+         return Item::structure(
+             Tag::OTPCredential,
+             {Item::enumeration(Tag::OTPAlgorithm, OTPAlgorithm::TOTP),
+              Item::enumeration(Tag::OTPDigest, CryptographicAlgorithm::HMACSHA1),
+              Item::text(Tag::OTPSerial, "kmipkit-interop-otp"),
+              Item::bytes(Tag::OTPSeed, kit::bytes(40, 20)), Item::interval(Tag::OTPInterval, 30),
+              Item::integer(Tag::OTPDigits, 6)});
+     }},
+    {"Hashed Password Credential", "a hashed password", CredentialType::HashedPassword,
+     ObjectType::HashedPasswordCredential, [] {
+         return Item::structure(
+             Tag::HashedPasswordCredential,
+             {Item::enumeration(Tag::HashingAlgorithm, HashingAlgorithm::SHA256),
+              Item::bytes(Tag::HashedUsernamePassword, kit::bytes(41, 32)),
+              Item::bytes(Tag::HashedPasswordUsername, kit::bytes(42, 32))});
+     }}};
+
+void certificate_credential(Session& s) {
+    since(s, Version::V3_0, "Create Credential");
+    const std::string id = create_credential(
+        s, CredentialType::Certificate,
+        certificate_object(local(s, local_certificate, local_rsa(), "kmipkit-interop-user")));
+    expect_type(s, id, ObjectType::Certificate);
+}
+
+void credentials(Session& s) {
+    for (const Credential& credential : CREDENTIALS) {
+        s.check(
+            AREA_OPERATION, "Create Credential", credential.variant,
+            std::format("Create Credential ({}); Get Attributes (Object Type)", credential.row),
+            [&](Session& x) {
+                since(x, Version::V3_0, "Create Credential");
+                const std::string id =
+                    create_credential(x, credential.credential_type, credential.item());
+                expect_type(x, id, credential.object_type);
+            });
+        s.also(AREA_OBJECT_TYPE, credential.row);
+    }
+    s.check(
+        AREA_OPERATION, "Create Credential", "a certificate",
+        "Create Credential (Certificate: X.509); Get Attributes (Object Type)",
+        certificate_credential);
+}
+
+void user_with_password(Session& s) {
+    since(s, Version::V3_0, "Create User");
+    const std::string credential = create_password(s);
+    const std::string user = create_user(s, credential);
+    expect_type(s, user, ObjectType::User);
+}
+
+void credential_link(Session& s) {
+    since(s, Version::V3_0, "Credential Link");
+    const std::string credential = create_password(s);
+    const std::string user = create_user(s, credential);
+    const Item found = kit::attribute(s, user, Tag::CredentialLink);
+    ensure(
+        links_to(found, credential), "Get Attributes does not return the link to the credential");
+}
+
+void group_with_name(Session& s) {
+    since(s, Version::V3_0, "Create Group");
+    expect_type(s, create_group(s), ObjectType::Group);
+}
+
+void group_link(Session& s) {
+    since(s, Version::V3_0, "Group Link");
+    const std::string group = create_group(s);
+    const std::string key = create_aes(s, 256, {}, Item::reference(Tag::GroupLink, group));
+    const Item found = kit::attribute(s, key, Tag::GroupLink);
+    ensure(links_to(found, group), "Get Attributes does not return the link to the group");
+}
+
+void users_and_groups(Session& s) {
+    s.check(
+        AREA_OPERATION, "Create User", "with a password",
+        "Create Credential (Password Credential); Create User (Name, Credential Link); Get "
+        "Attributes (Object Type)",
+        user_with_password);
+    s.also(AREA_OBJECT_TYPE, "User");
+    s.check(
+        AREA_ATTRIBUTE, "Credential Link", "set by the client when a user is created",
+        "Create Credential (Password Credential); Create User (Name, Credential Link); Get "
+        "Attributes (Credential Link)",
+        credential_link);
+    s.check(
+        AREA_OPERATION, "Create Group", "with a Name",
+        "Create Group (Name); Get Attributes (Object Type)", group_with_name);
+    s.also(AREA_OBJECT_TYPE, "Group");
+    s.check(
+        AREA_ATTRIBUTE, "Group Link", "set by the client when a key is created",
+        "Create Group (Name); Create (AES-256, Group Link); Get Attributes (Group Link)",
+        group_link);
+}
+
+// ---- KMIP 3.0: attributes
+
+/// Fails unless the counter `tag` of `id` is `expected`.
+void expect_count(Session& s, const std::string& id, Tag tag, std::int64_t expected) {
+    const Item found = kit::attribute(s, id, tag);
+    if (!found.as_long_integer()) {
+        throw Fail::wrong("Get Attributes does not return the attribute, which a key always has");
+    }
+    const std::int64_t count = *found.as_long_integer();
+    ensure(count == expected, [&] {
+        return std::format("the count is {}, expected {}", count, expected);
+    });
+}
+
+Item pkcs1() {
+    return kit::padded(
+        CryptographicAlgorithm::RSA, PaddingMethod::PKCS1V1_5, HashingAlgorithm::SHA256);
+}
+
+kit::Pair rsa_pair(Session& s) {
+    return kit::key_pair(
+        s,
+        {.algorithm = CryptographicAlgorithm::RSA,
+         .bits = 2048,
+         .private_usage = SIGN,
+         .public_usage = VERIFY});
+}
+
+/// Sign: the signature.
+Bytes sign(Session& s, const std::string& id, const Bytes& data, const Item& parameters) {
+    const auto signature = s.go("Sign",
+                                SignRequest{
+                                    .unique_identifier = Id::of(id),
+                                    .cryptographic_parameters = parameters,
+                                    .data = OperationData::of(data)})
+                               .signature_data;
+    if (!signature) {
+        throw Fail::wrong("no Signature Data");
+    }
+    return *signature;
+}
+
+void object_class(Session& s) {
+    since(s, Version::V3_0, "Object Class");
+    const std::string id = kit::create_aes(s, 256, kit::cipher_usage);
+    ensure(
+        is_value(kit::attribute(s, id, Tag::ObjectClass), ObjectClass::User),
+        "the Object Class is not User");
+}
+
+void encrypt_counter(Session& s) {
+    since(s, Version::V3_0, "Encrypt Counter");
+    const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
+    for (const int nonce : {46, 47}) {
+        s.go(
+            "Encrypt",
+            EncryptRequest{
+                .unique_identifier = Id::of(id),
+                .cryptographic_parameters = gcm(),
+                .data = OperationData::of(kit::bytes(43, 16)),
+                .iv_counter_nonce = kit::bytes(nonce, 12)});
+    }
+    expect_count(s, id, Tag::EncryptCounter, 2);
+}
+
+void decrypt_counter(Session& s) {
+    since(s, Version::V3_0, "Decrypt Counter");
+    expect_count(s, kit::create_aes(s, 256, kit::cipher_usage), Tag::DecryptCounter, 0);
+}
+
+void sign_counter(Session& s) {
+    since(s, Version::V3_0, "Sign Counter");
+    const std::string private_id = rsa_pair(s).private_id;
+    s.go(
+        "Sign",
+        SignRequest{
+            .unique_identifier = Id::of(private_id),
+            .cryptographic_parameters = pkcs1(),
+            .data = OperationData::of(kit::bytes(44, 32))});
+    expect_count(s, private_id, Tag::SignCounter, 1);
+}
+
+void signature_verify_counter(Session& s) {
+    since(s, Version::V3_0, "Signature Verify Counter");
+    const kit::Pair pair = rsa_pair(s);
+    const auto data = kit::bytes(44, 32);
+    const auto signature = sign(s, pair.private_id, data, pkcs1());
+    s.go(
+        "Signature Verify",
+        SignatureVerifyRequest{
+            .unique_identifier = Id::of(pair.public_id),
+            .cryptographic_parameters = pkcs1(),
+            .data = OperationData::of(data),
+            .signature_data = signature});
+    expect_count(s, pair.public_id, Tag::SignatureVerifyCounter, 1);
+}
+
+void certify_counter(Session& s) {
+    since(s, Version::V3_0, "Certify Counter");
+    // KMIP 3.0, 4.13.1: of a Public Key or a Certificate Request.
+    const kit::Pair pair = kit::create_key_pair(
+        s,
+        {.algorithm = CryptographicAlgorithm::RSA,
+         .bits = 2048,
+         .private_usage = SIGN,
+         .public_usage = VERIFY});
+    expect_count(s, pair.public_id, Tag::CertifyCounter, 0);
+}
+
+void nist_security_category(Session& s) {
+    since(s, Version::V3_0, "NIST Security Category");
+    const kit::Pair pair = kit::create_key_pair(
+        s,
+        {.algorithm = CryptographicAlgorithm::MLDSA65,
+         .private_usage = SIGN,
+         .public_usage = VERIFY});
+    const Item found = kit::attribute(s, pair.private_id, Tag::NISTSecurityCategory);
+    ensure(found.as_integer() == 3, "Get Attributes does not return the category 3");
+}
+
+void attributes(Session& s) {
+    s.check(
+        AREA_ATTRIBUTE, "Object Class", "User, for a key created without it",
+        "Create (AES-256); Get Attributes (Object Class)", object_class);
+    s.check(
+        AREA_ATTRIBUTE, "Encrypt Counter", "goes up with each Encrypt",
+        "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get "
+        "Attributes (Encrypt Counter)",
+        encrypt_counter);
+    s.check(
+        AREA_ATTRIBUTE, "Decrypt Counter", "0 for a key never used",
+        "Create (AES-256); Get Attributes (Decrypt Counter)", decrypt_counter);
+    s.check(
+        AREA_ATTRIBUTE, "Sign Counter", "goes up with each Sign",
+        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)",
+        sign_counter);
+    s.check(
+        AREA_ATTRIBUTE, "Signature Verify Counter", "goes up with each Signature Verify",
+        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes "
+        "(Signature Verify Counter)",
+        signature_verify_counter);
+    s.check(
+        AREA_ATTRIBUTE, "Certify Counter", "0 for a key never used",
+        "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
+        certify_counter);
+    s.check(
+        AREA_ATTRIBUTE, "NIST Security Category", "3, for ML-DSA-65",
+        "Create Key Pair (ML-DSA-65); Get Attributes (NIST Security Category) of the private key",
+        nist_security_category);
+}
+
+// ---- KMIP 3.0: key encapsulation and post-quantum keys
+
+/// A way of encapsulating a key: `bits` 0 leaves Cryptographic Length out.
+struct Mechanism {
+    std::string variant;
+    CryptographicAlgorithm algorithm;
+    std::int32_t bits;
+    KEMAlgorithm kem;
+};
+
+const std::vector<Mechanism> MECHANISMS = {
+    {"ML-KEM-768", CryptographicAlgorithm::MLKEM768, 0, KEMAlgorithm::MLKEM},
+    {"RSA-2048, RSASVE", CryptographicAlgorithm::RSA, 2048, KEMAlgorithm::RSASVE}};
+
+/// Create Key Pair and Activate, for key encapsulation. KMIP has no usage
+/// of its own for it; these are those of agreeing on a key.
+kit::Pair kem_pair(Session& s, CryptographicAlgorithm algorithm, std::int32_t bits) {
+    return kit::key_pair(
+        s,
+        {.algorithm = algorithm,
+         .bits = bits,
+         .private_usage = CryptographicUsageMask::UnwrapKey | CryptographicUsageMask::Decrypt,
+         .public_usage = CryptographicUsageMask::WrapKey | CryptographicUsageMask::Encrypt});
+}
+
+Item kem_parameters(KEMAlgorithm kem) {
+    return CryptographicParameters{.kem_algorithm = kit::given(kem)}.to_item();
+}
+
+/// The new secret Encapsulate made and what is sent to the peer.
+struct Encapsulated {
+    std::string secret;
+    Bytes data;
+};
+
+/// Encapsulate, with the public key `id`.
+Encapsulated encapsulate(Session& s, const std::string& id, KEMAlgorithm kem) {
+    const EncapsulateResponse answer = s.go(
+        "Encapsulate",
+        EncapsulateRequest{
+            .unique_identifier = Id::of(id), .cryptographic_parameters = kem_parameters(kem)});
+    s.track(answer.unique_identifier);
+    return Encapsulated{
+        answer.unique_identifier.text, Bytes(answer.data.span().begin(), answer.data.span().end())};
+}
+
+void encapsulate_new(Session& s, const Mechanism& how) {
+    since(s, Version::V3_0, "Encapsulate");
+    const kit::Pair pair = kem_pair(s, how.algorithm, how.bits);
+    const Encapsulated made = encapsulate(s, pair.public_id, how.kem);
+    s.note(std::format("{} bytes encapsulated", made.data.size()));
+    ensure(!made.data.empty(), "no encapsulated Data");
+    ensure(!kit::get_bytes(s, made.secret).empty(), "the new secret is empty");
+}
+
+void decapsulate_same(Session& s, const Mechanism& how) {
+    since(s, Version::V3_0, "Decapsulate");
+    const kit::Pair pair = kem_pair(s, how.algorithm, how.bits);
+    const Encapsulated made = encapsulate(s, pair.public_id, how.kem);
+    const std::string received = s.go("Decapsulate",
+                                      DecapsulateRequest{
+                                          .unique_identifier = Id::of(pair.private_id),
+                                          .cryptographic_parameters = kem_parameters(how.kem),
+                                          .data = Secret(made.data)})
+                                     .unique_identifier.text;
+    s.track(received);
+    const auto sent = kit::get_bytes(s, made.secret);
+    ensure(
+        kit::same(sent, kit::get_bytes(s, received)),
+        "Decapsulate recovers another secret than Encapsulate made");
+}
+
+void seed_private_key(Session& s) {
+    since(s, Version::V3_0, "Seed Private Key");
+    const kit::Pair pair = kem_pair(s, CryptographicAlgorithm::MLKEM768, 0);
+    const Item block = kit::get_block(s, pair.private_id, KeyFormatType::SeedPrivateKey);
+    const KeyFormatType format = kit::child_enumeration<KeyFormatType>(block, Tag::KeyFormatType);
+    ensure(format == KeyFormatType::SeedPrivateKey, [&] {
+        return "the key came as " + to_string(format);
+    });
+}
+
+Item with_context(const std::string& context) {
+    return CryptographicParameters{
+        .cryptographic_algorithm = CryptographicAlgorithm::MLDSA65,
+        .context_string = kit::text_bytes(context)}
+        .to_item();
+}
+
+void context_string(Session& s) {
+    since(s, Version::V3_0, "Context String");
+    const kit::Pair pair = kit::key_pair(
+        s,
+        {.algorithm = CryptographicAlgorithm::MLDSA65,
+         .private_usage = SIGN,
+         .public_usage = VERIFY});
+    const auto data = kit::bytes(45, 32);
+    const auto signature = sign(s, pair.private_id, data, with_context("kmipkit"));
+    const auto verify = [&](const std::string& step, const std::string& context) {
+        return s
+            .go(step,
+                SignatureVerifyRequest{
+                    .unique_identifier = Id::of(pair.public_id),
+                    .cryptographic_parameters = with_context(context),
+                    .data = OperationData::of(data),
+                    .signature_data = signature})
+            .validity_indicator;
+    };
+    const auto same = verify("Signature Verify", "kmipkit");
+    ensure(
+        same == ValidityIndicator::Valid, [&] { return "the signature is " + maybe_enum(same); });
+    std::optional<ValidityIndicator> other;
+    try {
+        other = verify("Signature Verify (another Context String)", "another");
+    } catch (const Fail& f) {
+        // Refusing it is right too.
+        static_cast<void>(f.refusal());
+        return;
+    }
+    ensure(other != ValidityIndicator::Valid, "the signature is Valid with another Context String");
+}
+
+void encapsulation(Session& s) {
+    for (const Mechanism& how : MECHANISMS) {
+        s.check(
+            AREA_OPERATION, "Encapsulate", how.variant,
+            std::format(
+                "Create Key Pair ({}); Activate; Encapsulate with the public key; Get the new "
+                "secret",
+                how.variant),
+            [&](Session& x) { encapsulate_new(x, how); });
+        s.check(
+            AREA_OPERATION, "Decapsulate", how.variant,
+            std::format(
+                "Create Key Pair ({}); Activate; Encapsulate; Decapsulate with the private key; "
+                "Get both secrets, which must be the same",
+                how.variant),
+            [&](Session& x) { decapsulate_same(x, how); });
+    }
+    s.check(
+        AREA_KEY_FORMAT, "ML-KEM Private Key: Seed Private Key", "generated by the server",
+        "Create Key Pair (ML-KEM-768); Get the private key (Key Format Type: Seed Private Key)",
+        seed_private_key);
+    s.check(
+        AREA_SIGNATURE, "ML-DSA-65", "with a Context String",
+        "Create Key Pair (ML-DSA-65); Activate; Sign (Context String); Signature Verify with the "
+        "same Context String (valid), then with another",
+        context_string);
+}
+
+} // namespace
+
+} // namespace kmipkit::verify
+
+void checks_versions(session* raw) {
+    using namespace kmipkit::verify;
+    Session s(raw);
+    every_version(s);
+    since_2_1(s);
+    retirement(s);
+    credentials(s);
+    users_and_groups(s);
+    attributes(s);
+    encapsulation(s);
+}

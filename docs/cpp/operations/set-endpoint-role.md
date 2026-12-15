@@ -1,0 +1,69 @@
+# Set Endpoint Role (C++)
+
+<!-- generated: about -->
+
+Part of the [C++ guide](../../cpp.md): [every operation](../operations.md).
+
+After it, the server sends requests on the same connection and the
+client answers them, which lets a server reach a client that nobody can
+connect to. The library sends it when a program asks to serve on its
+connection, and goes on to answer: a program hardly ever sends it itself.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.set_endpoint_role` |
+| Request | `SetEndpointRoleRequest` |
+| Response | `SetEndpointRoleResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Swap roles on an open connection so the server can send *Put* or *Notify* requests:
+
+```cpp
+kmipkit::SetEndpointRoleRequest req{};
+req.endpoint_role = kmipkit::spec::EndpointRole::Server;
+auto res = client.set_endpoint_role(req);
+```
+
+## Advanced example
+
+Swap roles and immediately handle incoming server-to-client operations with `client.serve(handler)`:
+
+```cpp
+kmipkit::Handler handler{};
+handler.on_notify = [](const kmipkit::NotifyRequest& note) {
+    std::cout << "Notified for " << note.unique_identifier.text << '\n';
+};
+
+auto end = client.serve(handler);
+(void)end;
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `endpoint_role` | `spec::EndpointRole` | **Required.** *Endpoint Role* the receiver should take. Values of `EndpointRole`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `endpoint_role` | `spec::EndpointRole` | *Endpoint Role* the receiver took. Values of `EndpointRole`. |
+
+## What can go wrong
+
+- **The connection has to stay open**: with one connection for each request there is nobody to ask.
+- **Nothing else can be sent meanwhile**: until the roles are exchanged back, this end only answers.
+- **Few servers have it.**
+
+## Related
+
+[Put](server/put.md), [Notify](server/notify.md), [Query](query.md).
+
+<!-- /generated -->

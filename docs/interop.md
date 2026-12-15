@@ -138,10 +138,10 @@ either way counts as compatible, and the report says which; it fails only if
 both ways fail, and then the report shows the flexible way's outcome, the
 furthest the check got, with the standard way's failure as a note.
 
-The same verification exists in C, Java, C#, Python and Go, written with each
+The same verification exists in C, Java, C#, C++, Python and Go, written with each
 language's library, with the same options and the same report:
 [`verifications/`](../verifications/README.md) has them all, and
-`cargo xtask verify` with the same options runs the six and compares them.
+`cargo xtask verify` with the same options runs the seven and compares them.
 
 With `--profile FILE`, it takes the flexible way from a profile instead
 ([how](../verifications/rust/README.md#with-a-profile)). The whole way with a
@@ -248,7 +248,7 @@ Each verified server has one page in `docs/interop/`, for Cosmian KMS
 To generate the first again (a minute or two; 598 checks in each of six
 configurations), with the server in a container
 ([`verifications/cosmian`](../verifications/cosmian/README.md)); the
-workflow `interop.yml` does the same every night, in the six languages,
+workflow `interop.yml` does the same every night, in the seven languages,
 and fails if the summary is not the published one:
 
 ```bash

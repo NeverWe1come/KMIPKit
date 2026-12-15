@@ -1,0 +1,238 @@
+#pragma once
+
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kmipkit/attributes.hpp"
+#include "kmipkit/enums.hpp"
+#include "kmipkit/errors.hpp"
+#include "kmipkit/item.hpp"
+#include "kmipkit/logs.hpp"
+#include "kmipkit/profile.hpp"
+#include "kmipkit/secret.hpp"
+#include "kmipkit/types.hpp"
+
+#include "kmipkit.h"
+
+namespace kmipkit::detail {
+
+struct CNameMapping {
+    const char* c_name;
+    const char* cpp_name;
+};
+
+/// Generated table mapping C ABI identifiers to C++ names (sorted longest first).
+std::span<const CNameMapping> generated_c_names() noexcept;
+
+/// Translates C ABI identifiers inside error hints/messages to C++ names.
+std::string translate_c_names(std::string_view text);
+
+/// Converts a C status + error into a typed C++ exception and throws it.
+/// Always frees `err` (if non-null).
+[[noreturn]] void throw_error(kmip_status status, kmip_error* err);
+
+/// Builds an `std::exception_ptr` for a C status + borrowed `kmip_error*` (does NOT free `err`).
+std::exception_ptr make_error_ptr(kmip_status status, const kmip_error* err);
+
+/// Throws `InvalidArgumentError`: the binding was given something it cannot use.
+[[noreturn]] void throw_argument(const std::string& message);
+
+/// Builds an error of the binding itself, of the class of its kind.
+std::exception_ptr binding_error(ErrorKind kind, const std::string& message, std::string hint = {});
+
+// ---- C -> C++ value conversions ----
+
+inline Id get_id(kmip_id c) {
+    Id out{};
+    out.kind = static_cast<IdKind>(c.kind);
+    out.number = c.number;
+    if (c.text != nullptr) {
+        out.text = c.text;
+    }
+    return out;
+}
+
+inline std::optional<Id> get_optional_id(kmip_id c) {
+    if (c.kind == KMIP_ID_TEXT && c.text == nullptr) {
+        return std::nullopt;
+    }
+    return get_id(c);
+}
+
+inline std::vector<Id> get_ids(kmip_id_list list) {
+    std::vector<Id> out;
+    if (list.items == nullptr || list.count == 0) {
+        return out;
+    }
+    out.reserve(list.count);
+    for (std::size_t i = 0; i < list.count; ++i) {
+        out.push_back(get_id(list.items[i]));
+    }
+    return out;
+}
+
+inline std::vector<std::uint8_t> get_bytes(kmip_bytes b) {
+    if (b.data == nullptr || b.len == 0) {
+        return {};
+    }
+    return std::vector<std::uint8_t>(b.data, b.data + b.len);
+}
+
+inline std::optional<std::vector<std::uint8_t>> get_optional_bytes(kmip_bytes b) {
+    if (b.data == nullptr) {
+        return std::nullopt;
+    }
+    return std::vector<std::uint8_t>(b.data, b.data + b.len);
+}
+
+inline std::vector<std::vector<std::uint8_t>> get_bytes_list(kmip_bytes_list list) {
+    std::vector<std::vector<std::uint8_t>> out;
+    if (list.items == nullptr || list.count == 0) {
+        return out;
+    }
+    out.reserve(list.count);
+    for (std::size_t i = 0; i < list.count; ++i) {
+        out.push_back(get_bytes(list.items[i]));
+    }
+    return out;
+}
+
+inline Secret get_secret(kmip_bytes b) {
+    if (b.data == nullptr || b.len == 0) {
+        return {};
+    }
+    return Secret(std::span<const std::uint8_t>(b.data, b.len));
+}
+
+inline std::optional<Secret> get_optional_secret(kmip_bytes b) {
+    if (b.data == nullptr) {
+        return std::nullopt;
+    }
+    return Secret(std::span<const std::uint8_t>(b.data, b.len));
+}
+
+inline std::vector<Secret> get_secrets(kmip_bytes_list list) {
+    std::vector<Secret> out;
+    if (list.items == nullptr || list.count == 0) {
+        return out;
+    }
+    out.reserve(list.count);
+    for (std::size_t i = 0; i < list.count; ++i) {
+        out.push_back(get_secret(list.items[i]));
+    }
+    return out;
+}
+
+inline std::string get_text(const char* s) {
+    return s != nullptr ? std::string(s) : std::string{};
+}
+
+inline std::optional<std::string> get_optional_text(const char* s) {
+    if (s == nullptr) {
+        return std::nullopt;
+    }
+    return std::string(s);
+}
+
+inline std::vector<std::string> get_texts(kmip_text_list list) {
+    std::vector<std::string> out;
+    if (list.items == nullptr || list.count == 0) {
+        return out;
+    }
+    out.reserve(list.count);
+    for (std::size_t i = 0; i < list.count; ++i) {
+        out.push_back(get_text(list.items[i]));
+    }
+    return out;
+}
+
+inline std::optional<bool> get_optional_bool(const bool* p) {
+    return p != nullptr ? std::optional<bool>(*p) : std::nullopt;
+}
+
+inline std::optional<std::int32_t> get_optional_i32(const std::int32_t* p) {
+    return p != nullptr ? std::optional<std::int32_t>(*p) : std::nullopt;
+}
+
+inline std::optional<std::int64_t> get_optional_i64(const std::int64_t* p) {
+    return p != nullptr ? std::optional<std::int64_t>(*p) : std::nullopt;
+}
+
+inline std::optional<std::uint32_t> get_optional_u32(const std::uint32_t* p) {
+    return p != nullptr ? std::optional<std::uint32_t>(*p) : std::nullopt;
+}
+
+template <typename Enum>
+inline std::optional<Enum> get_optional_enum(std::uint32_t value) {
+    if (value == 0u) {
+        return std::nullopt;
+    }
+    return static_cast<Enum>(value);
+}
+
+template <typename Mask>
+inline std::optional<Mask> get_optional_mask(const std::uint32_t* p) {
+    return p != nullptr ? std::optional<Mask>(static_cast<Mask>(*p)) : std::nullopt;
+}
+
+template <typename T>
+inline std::vector<T> get_u32_list(kmip_u32_list list) {
+    std::vector<T> out;
+    if (list.items == nullptr || list.count == 0) {
+        return out;
+    }
+    out.reserve(list.count);
+    for (std::size_t i = 0; i < list.count; ++i) {
+        out.push_back(static_cast<T>(list.items[i]));
+    }
+    return out;
+}
+
+inline std::optional<OperationData> get_optional_data(kmip_data d) {
+    if (d.kind == KMIP_DATA_BYTES && d.data == nullptr) {
+        return std::nullopt;
+    }
+    OperationData out{};
+    out.kind = static_cast<DataKind>(d.kind);
+    out.number = d.number;
+    if (d.kind == KMIP_DATA_BYTES && d.data != nullptr && d.len > 0) {
+        out.bytes = Secret(std::span<const std::uint8_t>(d.data, d.len));
+    }
+    return out;
+}
+
+Item get_item(const kmip_item* item);
+std::optional<Item> get_optional_item(const kmip_item* item);
+std::vector<Item> get_items(kmip_item_list list);
+Attributes get_attributes(const kmip_attributes* attrs);
+std::optional<Attributes> get_optional_attributes(const kmip_attributes* attrs);
+ResponseInfo get_response_info(
+    kmip_bytes raw_ttlv,
+    kmip_bytes raw_json,
+    kmip_bytes raw_xml,
+    kmip_item_list extensions,
+    kmip_item_list unread_attributes);
+
+struct FreeItem {
+    void operator()(kmip_item* item) const noexcept { kmip_item_free(item); }
+};
+using ItemPtr = std::unique_ptr<kmip_item, FreeItem>;
+
+/// `item` for the library, never null. Throws `InvalidArgumentError` if it, or one inside it,
+/// cannot be made.
+ItemPtr to_c_item(const Item& item);
+/// The item the library made, which is freed. Throws `InvalidArgumentError`, naming it with
+/// `what`, if it is null: it could not be made.
+Item owned_item(kmip_item* made, const char* what);
+Settings get_settings(const kmip_settings& c);
+TraceEvent event_from_c(const kmip_event& ev);
+Profile profile_from_c(const kmip_profile* p);
+DetectedProfile detected_from_c(const kmip_detected* d);
+
+} // namespace kmipkit::detail

@@ -4,7 +4,7 @@ Every setting of a client: what it decides, its default, and when to change
 it. The settings and their defaults are the same in every language; the
 names here are the Rust ones, and each language's settings page says how
 it spells them and where each is given ([Rust](rust/settings.md),
-[C](c/options.md), [Java](java/settings.md), [Python](python/settings.md),
+[C](c/options.md), [Java](java/settings.md), [C#](csharp/settings.md), [C++](cpp/settings.md), [Python](python/settings.md),
 [Go](go/settings.md)).
 
 The library decides nothing for a program that the program cannot change.
@@ -44,7 +44,7 @@ and refuses a connection that sets it. Its own options are in
 [its guide](probe.md#options).
 
 How to use each is in each language's connecting page:
-[Rust](rust/connecting.md), [C](c/connecting.md), [Java](java/connecting.md),
+[Rust](rust/connecting.md), [C](c/connecting.md), [Java](java/connecting.md), [C#](csharp/connecting.md), [C++](cpp/connecting.md),
 [Python](python/connecting.md), [Go](go/connecting.md).
 
 ## Timeouts
@@ -178,7 +178,7 @@ listener writes to the same place
 
 | Setting | Default | What it decides |
 |---|---|---|
-| C `kmip_log_set`, Python `enable_logging`, Go `EnableLogging`, Java `Kmip.enableLogging`, C# `Kmip.EnableLogging`; in Rust, the logger the program installs for the `log` facade | off | The level of the lines (`error`, `warn`, `info`, `debug`, `trace`) and where they go: a function of the program, or its language's own logging. It wins over the two variables below; called before anything else, they are not read. |
+| C `kmip_log_set`, Python `enable_logging`, Go `EnableLogging`, Java `Kmip.enableLogging`, C# `Kmip.EnableLogging`, C++ `set_logger`; in Rust, the logger the program installs for the `log` facade | off | The level of the lines (`error`, `warn`, `info`, `debug`, `trace`) and where they go: a function of the program, or its language's own logging. It wins over the two variables below; called before anything else, they are not read. |
 | `KMIPKIT_LOG`, in the environment | off | The same level, for a program in any language but Rust that says nothing of it, and for `kmipkit-probe` and `kmipkit-verify`: the lines go to the standard error. Read once, when the C library is first used. A value that is not a level leaves the logs off and says so on the standard error. |
 | `KMIPKIT_LOG_FILE`, in the environment | the standard error | The file the lines of `KMIPKIT_LOG` are appended to; it is created readable by its owner only. |
 | `-Dkmipkit.log`, in Java | off | As `KMIPKIT_LOG`, for one JVM, always to the standard error: it wins over both variables, `KMIPKIT_LOG_FILE` included. |
@@ -209,8 +209,8 @@ Four of them are decisions with a default like those above:
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `ListenerConfig::accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`); C `accept_timeout_ms` 0, Java `acceptTimeout` null, C# `AcceptTimeout` null, Python `accept_timeout_ms` 0, Go `AcceptTimeout` 0 | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable: a loop that serves accepts again. `None` (a negative value in C, Python and Go, a negative duration in Java and C#) waits for as long as it takes. | The thread that accepts must do something else between connections more often, or a server connects rarely and the timeouts are noise. To stop a listener, close it instead: that does not wait for the timeout. |
-| `ListenerConfig::handshake_timeout(Some(d))` / `None` | the listener's `timeout` (30 seconds); C `handshake_timeout_ms`, Java `handshakeTimeout`, C# `HandshakeTimeout`, Python `handshake_timeout_ms`, Go `HandshakeTimeout` (0 or unset: the timeout) | How long the whole TLS handshake with a server may take, however its bytes are spread. | Others can reach the port: shorter, so that nobody holds a connection by sending a byte now and then. |
+| `ListenerConfig::accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`); C `accept_timeout_ms` 0, Java `acceptTimeout` null, C# `AcceptTimeout` null, C++ `accept_timeout` empty, Python `accept_timeout_ms` 0, Go `AcceptTimeout` 0 | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable: a loop that serves accepts again. `None` (a negative value in C, Python and Go, a negative duration in Java, C# and C++) waits for as long as it takes. | The thread that accepts must do something else between connections more often, or a server connects rarely and the timeouts are noise. To stop a listener, close it instead: that does not wait for the timeout. |
+| `ListenerConfig::handshake_timeout(Some(d))` / `None` | the listener's `timeout` (30 seconds); C `handshake_timeout_ms`, Java `handshakeTimeout`, C# `HandshakeTimeout`, C++ `handshake_timeout`, Python `handshake_timeout_ms`, Go `HandshakeTimeout` (0 or unset: the timeout) | How long the whole TLS handshake with a server may take, however its bytes are spread. | Others can reach the port: shorter, so that nobody holds a connection by sending a byte now and then. |
 | `ListenerConfig::key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the listener's encrypted PEM key. | As for the client. |
 | `ListenerConfig::naming(Naming)` | the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood ([profiles.md](profiles.md)). `Settings::naming` makes one from a client's settings. | The server reads only some forms, as for the client. |
 

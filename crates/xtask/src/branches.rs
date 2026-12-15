@@ -634,6 +634,7 @@ mod tests {
             "!no tag bindings/go/v0.1.W",
         ),
         ("hotfix/java-1.2.10", "main", &["java-v1.2.9"], "allowed"),
+        ("hotfix/cpp-0.1.1", "main", &["cpp-v0.1.0"], "allowed"),
         (
             "hotfix/python-2.0.1",
             "main",
@@ -679,7 +680,7 @@ mod tests {
             "release/..."
         )));
         assert!(text.contains(&format!("  {:<24} from fix/, dependabot/\n", "hotfix/...")));
-        assert!(text.contains("rust, c, java, csharp, python, go, probe"));
+        assert!(text.contains("rust, c, java, csharp, cpp, python, go, probe"));
     }
 
     /// The commenting workflow cannot run this code: it has the table as

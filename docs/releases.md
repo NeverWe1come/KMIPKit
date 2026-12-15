@@ -12,7 +12,7 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), the sixth, `0.2.0`. |
+| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. |
 | Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
@@ -26,6 +26,7 @@ library handles the versions *of KMIP* is another page:
 | `c` | The C library `kmipkit_c`: crate `kmipkit-ffi`, its headers, prebuilt libraries | [`crates/kmipkit-ffi/Cargo.toml`](../crates/kmipkit-ffi/Cargo.toml) | `c-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-ffi/CHANGELOG.md) |
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
 | `csharp` | The NuGet package `KmipKit` | [`bindings/csharp/src/KmipKit/KmipKit.csproj`](../bindings/csharp/src/KmipKit/KmipKit.csproj) | `csharp-vX.Y.Z` | [CHANGELOG](../bindings/csharp/CHANGELOG.md) |
+| `cpp` | The C++20 binding `kmipkit-cpp`: CMake source archive | [`bindings/cpp/CMakeLists.txt`](../bindings/cpp/CMakeLists.txt) and `kBindingVersion` | `cpp-vX.Y.Z` | [CHANGELOG](../bindings/cpp/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
 | `go` | The module `github.com/garaguv/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
 | `probe` | The [profile probe](probe.md): the crate and the program `kmipkit-probe` | [`crates/kmipkit-probe/Cargo.toml`](../crates/kmipkit-probe/Cargo.toml) | `probe-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-probe/CHANGELOG.md) |
@@ -113,13 +114,14 @@ What holds it:
 |---|---|---|---|
 | Java | `Abi.ABI_VERSION` | `UnsatisfiedLinkError` on every use, naming the file and both numbers | `-Dkmipkit.library.checkAbi=false` |
 | C# | `Abi.AbiVersion` | `InvalidOperationException` when loading `kmipkit_c`, naming the file and both numbers | None: match the `kmipkit_c` ABI to the package |
+| C++ | `kmipkit::kExpectedAbiVersion` | `kmipkit::LibraryError` from `kmipkit::check_abi()` naming both numbers | None: rebuild against the library's headers |
 | Python | `kmipkit._ffi.KMIP_ABI_VERSION` | `OSError` from `load_library()` (or the first use), naming the file and both numbers | `load_library(check_abi=False)` |
 | Go | `kmipkit.ABI` (the header it was compiled with) | The program stops when it starts (a panic in the package's `init`), naming the file and both numbers | None: build the program against the library's headers |
 
 Each still gives the library's version for information:
-`Kmip.libraryVersion()`, `Kmip.LibraryVersion`, `kmipkit.library_version()`,
+`Kmip.libraryVersion()`, `Kmip.LibraryVersion`, `kmipkit::library_version()`, `kmipkit.library_version()`,
 `kmipkit.LibraryVersion()`; and the ABI it loaded: `Kmip.abiVersion()`,
-`Kmip.AbiVersion`, `kmipkit.abi_version()`, `kmipkit.ABIVersion()`. The settings are in
+`Kmip.AbiVersion`, `kmipkit::abi_version()`, `kmipkit.abi_version()`, `kmipkit.ABIVersion()`. The settings are in
 [configuration](configuration.md#loading-the-library-bindings).
 
 To change the ABI: give `KMIP_ABI_VERSION` the next number in
@@ -170,6 +172,7 @@ SHA-256.
 | `c` | One archive per platform, `kmipkit_c-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows): `include/` (the three headers), the shared and the static library, `lib/pkgconfig/kmipkit.pc` (it finds the rest from where it is: unpack anywhere), `LICENSE`, `CHANGELOG.md`, a `README.txt`. Two SBOMs: `kmipkit_c-X.Y.Z-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 | `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
 | `csharp` | `KmipKit.X.Y.Z.nupkg`: the NuGet package published to [NuGet](#nuget), containing `KmipKit.dll`, `KmipKit.xml`, README and licence. No native library inside: it needs the C library. |
+| `cpp` | `kmipkit-cpp-X.Y.Z.tar.gz`: the sources, the headers and the CMake files. No native library inside: it needs the C library. |
 | `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 | `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
@@ -307,7 +310,7 @@ depends on its name:
    those links are absolute and name the release's tag).
 2. `cargo xtask check` and the usual checks
    ([CONTRIBUTING](../CONTRIBUTING.md#local-checks)); push.
-3. When CI, Java, C#, Python, Go and Dependencies have all succeeded on that
+3. When CI, Java, C#, C++, Python, Go and Dependencies have all succeeded on that
    commit, the release workflow tags each package whose version has no tag
    yet and has been released before, builds its files and makes its
    GitHub release. On `main` and on a `release/` branch of several
@@ -402,6 +405,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | `NUGET_API_KEY` secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
 | `go` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
+| `cpp` | none | | | | The GitHub release is the publication |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
 
 Each language's install page says how to install from the registry, and
@@ -414,7 +418,7 @@ anywhere (cargo takes no `.crate` file from a URL).
 
 ```mermaid
 flowchart LR
-  build["build: rust, c, java, csharp, python, probe"] --> publish["publish: tags, GitHub releases"]
+  build["build: rust, c, java, csharp, cpp, python, probe"] --> publish["publish: tags, GitHub releases"]
   publish -->|rust or probe released| crates["crates-io"]
   publish -->|python released| pypi["pypi"]
   publish -->|java released| maven["maven-central"]

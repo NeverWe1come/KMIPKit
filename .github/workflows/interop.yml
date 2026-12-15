@@ -1,6 +1,6 @@
 name: Interop
 
-# The six verification programs (verifications/) against Cosmian KMS
+# The seven verification programs (verifications/) against Cosmian KMS
 # 5.30.0 in a container, every night and when asked: that they say the same
 # of every check (cargo xtask verify), and that the summary of the Rust
 # report is the one published in docs/interop/cosmian-kms-5.30.0.md.
@@ -27,7 +27,7 @@ env:
 
 jobs:
   cosmian:
-    name: six batteries / Cosmian KMS 5.30.0
+    name: seven batteries / Cosmian KMS 5.30.0
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -65,7 +65,7 @@ jobs:
       # By its IPv4 address: the container listens on no other, and a name
       # with an IPv6 address too would have the IPv6 check tried, which the
       # published report does not have.
-      - name: Run the six and compare what they say
+      - name: Run the seven and compare what they say
         run: |
           certs="$RUNNER_TEMP/certs"
           cargo xtask verify --output "$RUNNER_TEMP/verify" \

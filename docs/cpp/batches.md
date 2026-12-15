@@ -1,0 +1,132 @@
+# Batches and asynchronous operations
+
+Part of the [C++ guide](../cpp.md). Complete example:
+[`bindings/cpp/examples/batch.cpp`](../../bindings/cpp/examples/batch.cpp).
+
+## Sending a batch
+
+`client.batch()` collects multiple KMIP operations into a single KMIP request
+message and returns typed `Receipt<Response>` handles whose results are
+extracted from `BatchResults` after `send()`:
+
+```cpp
+using namespace kmipkit;
+
+auto batch = client.batch();
+batch.error_continuation(spec::BatchErrorContinuationOption::Continue);
+
+CreateRequest create_req{};
+create_req.object_type = spec::ObjectType::SymmetricKey;
+create_req.attributes = Attributes{}
+    .cryptographic_algorithm(spec::CryptographicAlgorithm::AES)
+    .cryptographic_length(256);
+
+auto r_create = batch.add_create(create_req);
+auto r_activate = batch.add_activate(ActivateRequest{
+    .unique_identifier = Batch::id_placeholder(),
+});
+auto r_get = batch.add_get(GetRequest{
+    .unique_identifier = Batch::id_placeholder(),
+});
+
+auto results = batch.send();
+auto created = results.get(r_create);
+auto activated = results.get(r_activate);
+auto fetched = results.get(r_get);
+```
+
+Each `results.get(receipt)` returns the typed response or rethrows the specific
+`kmipkit::Error` for that batch item if it failed while earlier or later items
+succeeded under `BatchErrorContinuationOption::Continue`.
+
+`batch.settings(...)`, `batch.call_options(...)` and `batch.asynchronous(...)`
+add up: each keeps what the others said. Sending a batch empties it. One whose
+client or pool is closed throws, and keeps its requests.
+
+`Batch` can also be executed asynchronously via `async_pool.batch()` and
+`batch.send_async(stop_token)`, returning `std::future<BatchResults>`.
+
+### Keeping an output on the server (Ephemeral)
+
+Program: [`reencrypt.cpp`](../../bindings/cpp/examples/reencrypt.cpp). Against
+the test server it prints:
+
+```text
+the plaintext came back: false
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+Each request of a batch answers with its output. A request can ask the server to
+keep its *Data* instead (*Ephemeral*), and a later request names it with
+`OperationData::output_of(...)`. So data moves to a new key, or to a new
+algorithm, without the plaintext ever reaching the program:
+
+```cpp
+kmipkit::EncryptResponse reencrypt(
+    kmipkit::Client& client,
+    const std::string& old_key,
+    const std::string& new_key,
+    const kmipkit::EncryptResponse& stored)
+{
+    using namespace kmipkit;
+    auto batch = client.batch();
+    auto decrypted = batch.add(DecryptRequest{
+        .unique_identifier = Id::of(old_key),
+        .data = OperationData::of(stored.data.value()),
+        .iv_counter_nonce = stored.iv_counter_nonce,
+        .authenticated_encryption_tag = stored.authenticated_encryption_tag,
+    });
+    auto encrypted = batch.add(EncryptRequest{
+        .unique_identifier = Id::of(new_key),
+        .data = OperationData::output_of(spec::Data::Decrypt), // what the Decrypt produced
+    });
+    batch.ephemeral(decrypted); // its output stays on the server
+    auto results = batch.send();
+    return results.get(encrypted); // results.get(decrypted).data is empty
+}
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt* returned
+(AES-GCM, the usual default, has both), and the new ciphertext is kept with its
+own: without them neither opens.
+
+- **`batch.ephemeral(receipt)`** marks a request already added. A receipt beyond
+  the requests of the batch throws `InvalidArgumentError`; one of another batch
+  is not detected. KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as
+  the *Ephemeral* enumeration *Data*; both mean "the Data output of the
+  operation is not returned". The response of that request has no `data`.
+- **Whether a server does it** is its own matter: one that ignores *Ephemeral*
+  returns the plaintext anyway, one that does not keep outputs may refuse the
+  *Encrypt*, and one may encrypt something else, as Cosmian KMS 5.30.0 does
+  ([D27](../interop/cosmian-kms-5.30.0.md#d27-data-naming-an-earlier-output-is-encrypted-as-bytes)).
+  Try it once against each server with a test key before relying on it. The
+  [verification of a server](../interop.md) measures all three, in its table
+  *Crypto-agility*.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*, *Encapsulate*,
+  *Decapsulate*) cannot be read without it: `results.get` throws for them. Use
+  it with those whose output another request takes.
+
+## Asynchronous operations
+
+When a server defers long-running operations (such as key generation or
+approval-gated requests), say with `CallOptions::asynchronous` that it may answer later
+(`Optional`), must (`Mandatory`) or must not (`Prohibited`):
+
+```cpp
+kmipkit::CallOptions call{};
+call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
+
+try {
+    auto res = client.send(req, call);
+    // The server did it at once
+} catch (const kmipkit::PendingError& pending) {
+    kmipkit::PollRequest poll_req{};
+    poll_req.asynchronous_correlation_value = pending.correlation_value();
+    auto polled = client.poll(poll_req);
+}
+```
+
+Use `client.cancel(CancelRequest)` to abort a pending server-side operation,
+`client.process(ProcessRequest)` to trigger immediate execution (KMIP 2.1+), or
+`client.query_asynchronous_requests(...)` to list pending tasks.

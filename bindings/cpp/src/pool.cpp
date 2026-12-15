@@ -1,0 +1,139 @@
+#include "kmipkit/pool.hpp"
+#include "kmipkit/errors.hpp"
+#include "kmipkit/version.hpp"
+#include "detail/arena.hpp"
+#include "detail/convert.hpp"
+#include "detail/state.hpp"
+
+#include <mutex>
+#include <utility>
+#include <vector>
+
+#include "kmipkit.h"
+
+namespace kmipkit {
+
+namespace {
+
+/// The client of a connection C lent, which gives it back when it is freed.
+std::shared_ptr<detail::ClientState> lend(
+    const std::shared_ptr<detail::PoolState>& pool, kmip_client* raw) {
+    auto client = std::make_shared<detail::ClientState>();
+    client->handle = raw;
+    client->pool = pool;
+    const std::lock_guard<std::mutex> lock(pool->lent_mutex);
+    if (pool->closing) {
+        // Closed while this waited for a connection.
+        detail::throw_closed("Pool");
+    }
+    std::erase_if(pool->lent, [](const auto& lent) { return lent.expired(); });
+    pool->lent.push_back(client);
+    return client;
+}
+
+} // namespace
+
+Pool::Pool(std::shared_ptr<detail::PoolState> state) noexcept : state_(std::move(state)) {}
+Pool::Pool(Pool&& other) noexcept = default;
+Pool& Pool::operator=(Pool&& other) noexcept = default;
+Pool::~Pool() noexcept = default;
+
+void Pool::close() {
+    const auto state = state_;
+    if (!state) {
+        return;
+    }
+    if (detail::Inside::of(state.get())) {
+        detail::throw_inside("Pool");
+    }
+    std::vector<std::shared_ptr<detail::ClientState>> lent;
+    {
+        const std::lock_guard<std::mutex> lock(state->lent_mutex);
+        for (const auto& weak : state->lent) {
+            if (auto client = weak.lock()) {
+                if (detail::Inside::of(client.get())) {
+                    detail::throw_inside("a Client of the Pool");
+                }
+                lent.push_back(std::move(client));
+            }
+        }
+        state->closing = true;
+    }
+    // First the clients, so that a get() that waits for one of them ends.
+    for (const auto& client : lent) {
+        detail::close_client(client);
+    }
+    const std::unique_lock<std::shared_mutex> lock(state->mutex);
+    kmip_pool_free(std::exchange(state->handle, nullptr));
+    state->trace = nullptr;
+    state->hook = nullptr;
+}
+
+Pool Pool::open(const ClientOptions& options, std::size_t size) {
+    check_abi();
+    auto state = std::make_shared<detail::PoolState>();
+    state->trace = options.trace;
+    state->hook = options.request_hook;
+    detail::Arena arena;
+    kmip_options c_opts = arena.build_options(options, state->trace, state->hook);
+    kmip_pool* pool = nullptr;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_pool_new(&c_opts, size, &pool, &err);
+    if (st != KMIP_STATUS_OK) {
+        if (pool != nullptr) {
+            kmip_pool_free(pool);
+        }
+        detail::throw_error(st, err);
+    }
+    state->handle = pool;
+    return Pool(std::move(state));
+}
+
+Client Pool::get() const {
+    const detail::Share pool(state_);
+    if (pool.handle() == nullptr) {
+        detail::throw_closed("Pool");
+    }
+    kmip_client* client = nullptr;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_pool_get(pool.handle(), &client, &err);
+    if (st != KMIP_STATUS_OK) {
+        if (client != nullptr) {
+            kmip_client_free(client);
+        }
+        detail::throw_error(st, err);
+    }
+    return Client(lend(state_, client));
+}
+
+std::optional<Client> Pool::try_get() const {
+    const detail::Share pool(state_);
+    if (pool.handle() == nullptr) {
+        detail::throw_closed("Pool");
+    }
+    kmip_client* client = nullptr;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_pool_try_get(pool.handle(), &client, &err);
+    if (st != KMIP_STATUS_OK) {
+        if (client != nullptr) {
+            kmip_client_free(client);
+        }
+        detail::throw_error(st, err);
+    }
+    if (client == nullptr) {
+        return std::nullopt;
+    }
+    return Client(lend(state_, client));
+}
+
+std::size_t Pool::size() const noexcept {
+    const detail::Share pool(state_);
+    return pool.handle() != nullptr ? kmip_pool_size(pool.handle()) : 0;
+}
+
+std::size_t Pool::idle() const noexcept {
+    const detail::Share pool(state_);
+    return pool.handle() != nullptr ? kmip_pool_idle(pool.handle()) : 0;
+}
+
+} // namespace kmipkit

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// The directories where the texts are written: those of the library and
 /// the bindings, and the logger of the programs, which the C library shares.
-const SOURCES: [&str; 12] = [
+const SOURCES: [&str; 14] = [
     "crates/kmipkit/src",
     "crates/kmipkit-agility/src",
     "crates/kmipkit-agility-ffi/src",
@@ -30,6 +30,8 @@ const SOURCES: [&str; 12] = [
     "bindings/go",
     "bindings/java/src/main/java",
     "bindings/csharp/src/KmipKit",
+    "bindings/cpp/include",
+    "bindings/cpp/src",
     "bindings/java-agility/src/main/java",
     "bindings/python-agility/src/kmipkit_agility",
     "bindings/go-agility",
@@ -146,7 +148,12 @@ fn list(directory: &Path, out: &mut Vec<(PathBuf, Language)>) -> Result<(), Stri
     for path in entries {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if path.is_dir() {
-            if !name.starts_with('.') && name != "examples" && name != "bin" && name != "obj" {
+            if !name.starts_with('.')
+                && name != "examples"
+                && name != "build"
+                && name != "bin"
+                && name != "obj"
+            {
                 list(&path, out)?;
             }
         } else if let Some(language) = Language::of(&path)
@@ -163,6 +170,8 @@ fn list(directory: &Path, out: &mut Vec<(PathBuf, Language)>) -> Result<(), Stri
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Language {
     Rust,
+    /// C++ headers and sources.
+    Cpp,
     /// Go, and the C of its shim, which has no raw texts.
     Go,
     Java,
@@ -174,6 +183,7 @@ impl Language {
     fn of(path: &Path) -> Option<Language> {
         match path.extension()?.to_str()? {
             "rs" => Some(Language::Rust),
+            "cpp" | "hpp" | "inc" => Some(Language::Cpp),
             "go" | "c" | "h" => Some(Language::Go),
             "java" => Some(Language::Java),
             "cs" => Some(Language::CSharp),
@@ -250,6 +260,27 @@ fn opening(rest: &str, language: Language) -> Option<Opening> {
     let quotes: &[&str] = match language {
         Language::Python => &["\"\"\"", "'''", "\"", "'"],
         Language::Java | Language::CSharp => &["\"\"\"", "\"", "'"],
+        Language::Cpp => {
+            if let Some(after) = rest.strip_prefix("R\"")
+                && let Some(paren) = after.find('(')
+                && paren <= 16
+                && !after[..paren]
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == ')')
+            {
+                let delim = &after[..paren];
+                return Some(Opening {
+                    length: 2 + paren + 1,
+                    end: format!("){delim}\""),
+                    raw: true,
+                });
+            }
+            let mut after = rest.chars().skip(1);
+            match (after.next(), after.next()) {
+                (Some('\\'), _) | (_, Some('\'')) => &["\"", "'"],
+                _ => &["\""],
+            }
+        }
         Language::Go => &["`", "\"", "'"],
         Language::Rust => {
             if let Some(after) = rest.strip_prefix('r') {
@@ -348,6 +379,8 @@ mod tests {
         let python =
             "def f():\n    \"\"\"A \u{a7}.\"\"\"\n    # \u{e9}\n    return 'a' + f\"\u{e9}\"\n";
         assert_eq!(lines(python, Language::Python), [4]);
+        let cpp = "// \u{2014}\n/* \u{a7} */\nauto a = R\"x(\u{e9})x\";\nauto b = \"\\u00e9\";\nint n = 1'000;\n";
+        assert_eq!(lines(cpp, Language::Cpp), [3, 4]);
     }
 
     #[test]

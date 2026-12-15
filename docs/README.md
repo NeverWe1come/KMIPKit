@@ -8,7 +8,7 @@ pages, with a sidebar and search, are on the website:
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not
 in a release yet. For the pages of a release, open its tag on GitHub
-(`rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `csharp-v0.1.0`, `python-v0.4.0`,
+(`rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `csharp-v0.1.0`, `cpp-v0.1.0`, `python-v0.4.0`,
 `bindings/go/v0.4.0`).
 
 The website has the same order: **Introduction**, a guide for each language
@@ -41,9 +41,10 @@ asynchronous use, answering a server, profiles, the probe).
 | From | Guide | Examples | In the repository |
 |---|---|---|---|
 | Rust | [rust.md](rust.md) | [`crates/kmipkit/examples/`](../crates/kmipkit/examples/README.md) | `crates/kmipkit` |
-| C, C++, or to write a binding for another language | [c-abi.md](c-abi.md) | [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md) | `crates/kmipkit-ffi` |
+| C, or to write a binding for another language | [c-abi.md](c-abi.md) | [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md) | `crates/kmipkit-ffi` |
 | Java | [java.md](java.md) | [`bindings/java/examples/`](../bindings/java/examples/README.md) | `bindings/java` |
 | C# (.NET) | [csharp.md](csharp.md) | [`bindings/csharp/examples/`](../bindings/csharp/examples/README.md) | `bindings/csharp` |
+| C++ | [cpp.md](cpp.md) | [`bindings/cpp/examples/`](../bindings/cpp/examples/README.md) | `bindings/cpp` |
 | Python | [python.md](python.md) | [`bindings/python/examples/`](../bindings/python/examples/README.md) | `bindings/python` |
 | Go | [go.md](go.md) | [`bindings/go/examples/`](../bindings/go/examples/README.md) | `bindings/go` |
 
@@ -60,6 +61,7 @@ client.
 | C | [operations](c/operations.md) | [Put, Notify, Query...](c/operations.md#sent-by-the-server) |
 | Java | [operations](java/operations.md) | [Put, Notify, Query...](java/operations.md#sent-by-the-server) |
 | C# | [operations](csharp/operations.md) | [Put, Notify, Query...](csharp/operations.md#sent-by-the-server) |
+| C++ | [operations](cpp/operations.md) | [Put, Notify, Query...](cpp/operations.md#sent-by-the-server) |
 | Python | [operations](python/operations.md) | [Put, Notify, Query...](python/operations.md#sent-by-the-server) |
 | Go | [operations](go/operations.md) | [Put, Notify, Query...](go/operations.md#sent-by-the-server) |
 
@@ -96,6 +98,7 @@ keeps it. The guides above say how to use them; these list everything.
 | C | The header, [`kmipkit.h`](../crates/kmipkit-ffi/include/kmipkit.h), and its guide: [every operation and its function](c/operations.md), [every option](c/options.md) |
 | Java | The Javadoc, published with each version of the jar as `kmipkit-<version>-javadoc.jar` [on Maven Central](https://repo1.maven.org/maven2/io/github/kmipkit/kmipkit/), which an IDE attaches by itself ([reading it in a browser](java.md#reference)) |
 | C# | XML documentation (`KmipKit.xml`) bundled inside the `KmipKit` NuGet package for Visual Studio, Rider, and VS Code ([reference](csharp.md#reference)) |
+| C++ | The headers under [`bindings/cpp/include/kmipkit/`](../bindings/cpp/include/kmipkit/kmipkit.hpp) and the guide: [every operation and its method](cpp/operations.md), [every setting](cpp/settings.md) |
 | Python | The guide: [every operation and its method](python/operations.md); the package is typed, so an editor shows the rest |
 | Go | [pkg.go.dev](https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go), for every tagged version, and `go doc` |
 
@@ -140,7 +143,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [adding-an-operation.md](adding-an-operation.md) | You implement or change a KMIP operation. |
 | [vendors.md](vendors.md) | You add what a vendor's product adds to KMIP. |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext. |
-| [c-abi.md](c-abi.md), [java.md](java.md), [csharp.md](csharp.md), [python.md](python.md), [go.md](go.md) | You change what the library exports to C, or one of the bindings: each guide says how it is made and tested. |
+| [c-abi.md](c-abi.md), [java.md](java.md), [csharp.md](csharp.md), [cpp.md](cpp.md), [python.md](python.md), [go.md](go.md) | You change what the library exports to C, or one of the bindings: each guide says how it is made and tested. |
 | [`bindings/`](../bindings/README.md) | You want the rules every binding follows. |
 | [testing.md](testing.md) | You write or run tests; you want to know what CI does. |
 | [`fuzz/`](../fuzz/README.md) | You run a fuzzer, or one failed. |

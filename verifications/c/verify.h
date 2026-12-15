@@ -8,12 +8,16 @@
  *   options.c    the command line and the environment
  *   claims.c     what a server's documentation says, read from a .claims file
  *   catalogue.c  the tables of the report and their rows
- *   harness.c    connecting, running one check, recording its outcome
+ *   harness.c    running one check, recording its outcome, cleaning up
+ *   connection.c the connection to the server, and what the run itself asks it
  *   kit.c        small steps most checks share
  *   local.c      cryptography done on this side with OpenSSL (see local.h)
  *   report.c     the results document
  *   checks_*.c   the checks, by the part of KMIP they try
  *   main.c       the run
+ *
+ * The C++ program (verifications/cpp) compiles these files too, all but
+ * connection.c, kit.c and checks_*.c: what uses the library is its own.
  *
  * HOW A CHECK IS WRITTEN
  *
@@ -41,6 +45,16 @@
 #include <stdint.h>
 
 #include "kmipkit.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The folder of the program in verifications/, and the end of its name. */
+#ifndef VERIFY_LANGUAGE
+#define VERIFY_LANGUAGE "c"
+#endif
+#define VERIFY_PROGRAM "kmipkit-verify-" VERIFY_LANGUAGE
 
 #if defined(__GNUC__)
 #define PRINTF_LIKE(format_index, first_argument) \
@@ -150,7 +164,7 @@ typedef enum way {
 /* One way of talking to the server: every check runs once per configuration. */
 typedef struct config {
     uint32_t version; /* KMIP_VERSION_* */
-    transport transport;
+    enum transport transport;
 } config;
 
 /* "2.1 TTLV/TLS", to free. */
@@ -171,11 +185,21 @@ typedef struct reach {
     const char *groups;
 } reach;
 
-/* Connects as the options say, changed as `r` says (NULL: unchanged), over
- * `t`, in `version` (0: the one the library negotiates), with the library
- * behaving the `way` asked. */
-kmip_status transport_connect(transport t, uint32_t version, way w, const reach *r,
-                              kmip_client **client, kmip_error **error);
+/* What the options of the connection say, each as it is by default if it is
+ * not set. One that cannot be read ends the program. */
+uint16_t port_option(const char *name, uint16_t fallback);
+int64_t timeout_option(void);     /* in milliseconds; 0: not set */
+uint32_t connection_option(void); /* KMIP_CONNECTION_* */
+/* An IPv6 address of the server: --ipv6-host, or one --host is or has. NULL,
+ * said once, if there is none. */
+const char *ipv6_address(void);
+/* Whether this OpenSSL has X25519MLKEM768, the hybrid post-quantum group:
+ * since 3.5. If not, it is said once. */
+bool hybrid_group_available(void);
+const char *https_path(void);
+/* The whole of a file, for the caller to free(); ends the program if it
+ * cannot be read. */
+uint8_t *read_file(const char *path, size_t *length);
 
 /* ---- Outcomes and records (harness.c) ----------------------------------- */
 
@@ -239,12 +263,12 @@ const char *outcome_kind_name(outcome_kind kind);
 
 /* One check, in one configuration. */
 typedef struct record {
-    area area;
+    enum area area;
     char *row;     /* the row of the table: an operation, an algorithm... */
     char *variant; /* what is tried for that row */
     char *sent;    /* the requests of the check, for the detail list */
-    config config;
-    outcome outcome;
+    struct config config;
+    struct outcome outcome;
     strings notes; /* facts worth showing next to the outcome */
 } record;
 
@@ -280,11 +304,11 @@ typedef struct kept {
 /* A connection in one configuration, and what the checks did with it. Checks
  * use the functions below, not the fields. */
 typedef struct session {
-    config config;
-    way way;             /* how the library behaves in the running attempt */
-    kmip_client *client; /* NULL until a step needs it */
-    reach reach;         /* how the running check reaches the server */
-    records records;
+    struct config config;
+    enum way way;         /* how the library behaves in the running attempt */
+    void *client;         /* of connection_open(); NULL until a step needs it */
+    struct reach reach;   /* how the running check reaches the server */
+    struct records records;
     strings created;     /* objects to destroy when the check ends */
     strings system;      /* users, groups and credentials (KMIP 3.0),
                           * destroyed after the rest */
@@ -295,7 +319,7 @@ typedef struct session {
     bool failed;         /* whether the running attempt has a failure */
     outcome failure;     /* that failure */
     kmip_error *error;   /* where GO() receives the details of a failure */
-    kept *kept;          /* what to free when the attempt ends */
+    struct kept *kept;   /* what to free when the attempt ends */
     size_t kept_count;
 } session;
 
@@ -332,7 +356,7 @@ bool server_is(const session *s, const char *product);
 
 /* The client, connecting first if there is no connection. NULL, with the
  * failure recorded, if it cannot connect. */
-kmip_client *session_client(session *s);
+void *session_client(session *s);
 /* Forgets the connection, so that the next request opens a clean one. */
 void session_reconnect(session *s);
 /* Reaches the server as `r` says until the check ends, on a new connection.
@@ -361,6 +385,26 @@ bool session_with_credential(session *s, const kmip_item *credential);
 /* The second half of GO(): what `status` (and the error in s->error) means
  * for the check. `response` may be NULL. */
 bool session_settle(session *s, const char *step, kmip_status status, void *response);
+
+/* What a failed call of the library says. */
+typedef struct failure {
+    kmip_status status;
+    const char *message;        /* may be NULL */
+    const char *detail;         /* may be NULL */
+    uint32_t result_reason;     /* of a refusal; 0: none */
+    const char *result_message; /* of a refusal; may be NULL */
+    bool not_in_version;
+} failure;
+
+/* What it means for the check that made the call, at `step`. Free it with
+ * drop_aside(), or give it to set_failure(). */
+outcome classify(const char *step, const failure *f);
+/* Whether `status` is a failure of the transport: the message could not be
+ * exchanged. */
+bool is_transport_failure(kmip_status status);
+/* Records the failure of the running attempt. Only the first one counts:
+ * what comes after it is its consequence. Takes ownership of `failed`. */
+void set_failure(session *s, outcome failed);
 
 /* Records what a failed call means, for the checks that talk to the client
  * themselves (batches). Frees `error`. Always returns false. */
@@ -445,7 +489,7 @@ const char *tag_label(session *s, uint32_t tag);
 
 /* One table of the report. */
 typedef struct table {
-    area area;
+    enum area area;
     const char *key;     /* the name of the table in a claims file */
     const char *title;
     const char *heading; /* of the column of row names */
@@ -496,14 +540,34 @@ typedef struct server_identity {
     char *versions;
 } server_identity;
 
+/* ---- The connection (connection.c) --------------------------------------- */
+
+/* Connects as the options say, changed as `r` says (NULL: unchanged), over
+ * `t`, in `version` (0: the one the library negotiates), with the library
+ * behaving the `way` asked. If it cannot it returns false, with `problem` and
+ * `hint` saying why (both to free; NULL: not given). `hint` may be NULL. */
+bool connection_open(transport t, uint32_t version, way w, const reach *r, void **client,
+                     char **problem, char **hint);
+/* Closes it; NULL does nothing. */
+void connection_close(void *client);
+/* Asks the server who it is and which versions it has: what it answers is
+ * put in the place of what `server` has, which is freed. */
+void connection_identify(void *client, server_identity *server);
+/* Revokes an object, whatever the server says to that, and destroys it.
+ * Returns what came of Destroy. */
+kmip_status connection_destroy(void *client, const char *id);
+/* Destroys an object or, if that fails, obliterates it. Returns whether
+ * either did it. */
+bool connection_obliterate(void *client, const char *id);
+
 /* A run, as the report tells it. */
 typedef struct run {
-    const records *records;
+    const struct records *records;
     const config *configs; /* the configurations the checks ran in */
     size_t config_count;
     const server_identity *server;
     const strings *left_behind; /* objects the suite could not destroy */
-    const claims *claims;       /* NULL without --claims */
+    const struct claims *claims; /* NULL without --claims */
     const char *vendor;         /* the product --vendor named, or NULL */
     const kmip_profile *profile; /* what --profile gave: what the flexible
                                   * way was; NULL without it */
@@ -523,5 +587,9 @@ void checks_algorithms(session *s);
 void checks_attributes(session *s);
 void checks_versions(session *s);
 void checks_agility(session *s);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* KMIPKIT_VERIFY_H */

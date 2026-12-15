@@ -1,0 +1,82 @@
+# Shortcuts
+
+Part of the [C++ guide](../cpp.md). See also [the shortcuts, language by
+language](../shortcuts.md).
+
+The 24 operations used most often have fluent builder methods directly on
+`kmipkit::Client` and `kmipkit::AsyncPool`. Each builder fills the underlying
+request struct, lets you refine fields with chained methods, and sends the
+request with `.send()` (returning `Response` on `Client` or
+`std::future<Response>` on `AsyncPool`). Before sending, inspect or check any
+shortcut with `.validate()`, `.preview()`, and `.request()`.
+
+```cpp
+auto key = client.create_aes_key(256)
+    .name("billing")
+    .usage(kmipkit::spec::CryptographicUsageMask::Encrypt
+         | kmipkit::spec::CryptographicUsageMask::Decrypt)
+    .send()
+    .unique_identifier;
+
+client.activate(key).send();
+kmipkit::CryptographicParameters gcm{};
+gcm.block_cipher_mode = kmipkit::spec::BlockCipherMode::GCM;
+auto enc = client.encrypt(key, data).cryptographic_parameters(gcm).send();
+```
+
+## The 24 shortcuts
+
+| Shortcut | Operation | Example |
+|---|---|---|
+| `create(object_type)` | Create | `client.create(spec::ObjectType::SymmetricKey).send()` |
+| `create_symmetric_key(alg, bits)` | Create | `client.create_symmetric_key(spec::CryptographicAlgorithm::AES, 256).send()` |
+| `create_aes_key(bits)` | Create | `client.create_aes_key(256).name("k").send()` |
+| `create_key_pair(alg, bits)` | Create Key Pair | `client.create_key_pair(spec::CryptographicAlgorithm::RSA, 2048).send()` |
+| `register_object(object)` | Register | `client.register_object(std::move(obj)).name("imported").send()` |
+| `locate()` | Locate | `client.locate().name("billing").maximum_items(10).send()` |
+| `get(id)` | Get | `client.get(key).send()` |
+| `get_attributes(id)` | Get Attributes | `client.get_attributes(key).send()` |
+| `activate(id)` | Activate | `client.activate(key).send()` |
+| `revoke(id, reason)` | Revoke | `client.revoke(key, reason).send()` |
+| `destroy(id)` | Destroy | `client.destroy(key).send()` |
+| `add_attribute(id, attr)` | Add Attribute | `client.add_attribute(key, attr).send()` |
+| `set_attribute(id, attr)` | Set Attribute | `client.set_attribute(key, attr).send()` |
+| `modify_attribute(id, attr)` | Modify Attribute | `client.modify_attribute(key, attr).send()` |
+| `delete_attribute(id, tag)` | Delete Attribute | `client.delete_attribute(key, spec::Tag::Comment).send()` |
+| `re_key(id)` | Re-key | `client.re_key(key).send()` |
+| `re_key_key_pair(priv_id)` | Re-key Key Pair | `client.re_key_key_pair(priv).send()` |
+| `certify(id)` | Certify | `client.certify(pub).certificate_request_type(type).certificate_request(csr).send()` |
+| `encrypt(id, data)` | Encrypt | `client.encrypt(key, plain).cryptographic_parameters(gcm).send()` |
+| `decrypt(id, data)` | Decrypt | `client.decrypt(key, ct).cryptographic_parameters(gcm).iv(iv).authenticated_encryption_tag(tag).send()` |
+| `sign(id, data)` | Sign | `client.sign(priv, msg).cryptographic_parameters(sig_params).send()` |
+| `signature_verify(id, data, sig)` | Signature Verify | `client.signature_verify(pub, msg, sig).cryptographic_parameters(sig_params).send()` |
+| `mac(id, data)` | MAC | `client.mac(key, msg).send()` |
+| `mac_verify(id, data, mac)` | MAC Verify | `client.mac_verify(key, msg, tag).send()` |
+
+Every builder also takes what is said for one call: `.call(CallOptions)`,
+`.settings(Settings)`, one method for each setting (`.mask_names(...)`,
+`.json_numbers(...)`, `.text_reading(...)`...), `.values_as_given()`,
+`.extension(item)`, `.asynchronous(indicator)` and `.exchange_timeout(...)`.
+`.name(...)` names the new object of *Create*, *Create Key Pair*, *Register*,
+*Re-key* and *Certify*, and `.compromised_at(when)` goes with *Revoke*. For any
+other field, take the request with `.into_request()`, change it and send it
+with `client.send(req)`.
+
+## Retiring an object
+
+`client.retire(id, reason)` (and `async_pool.retire(id, reason)`) is a compound
+helper that safely takes a key out of service regardless of its current state:
+
+1. Reads the object's state (*Get Attributes*), unless `known_state` is passed.
+2. If *Active*, sends *Revoke* (or *Deactivate* in KMIP 3.0 when not compromised).
+3. Sends *Destroy*.
+
+```cpp
+client.retire(
+    key.text,
+    kmipkit::Structures::revocation_reason(
+        kmipkit::spec::RevocationReasonCode::CessationOfOperation));
+```
+
+If `reason` is omitted (`std::nullopt`), `retire` defaults to
+`RevocationReasonCode::CessationOfOperation`.

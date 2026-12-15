@@ -2,10 +2,11 @@
 
 Part of the [C guide](../c-abi.md). What a person who writes a binding of
 KMIPKit for another language needs to know of the ABI, beyond what a C
-programmer does. Four bindings are built this way in this repository, and
+programmer does. Five bindings are built this way in this repository, and
 are the models to read: Java over the Foreign Function & Memory API
 ([java.md](../java.md), `bindings/java`), C# over `[LibraryImport]` P/Invoke
-([csharp.md](../csharp.md), `bindings/csharp`), Python over `ctypes`
+([csharp.md](../csharp.md), `bindings/csharp`), C++ over the header itself
+([cpp.md](../cpp.md), `bindings/cpp`), Python over `ctypes`
 ([python.md](../python.md), `bindings/python`) and Go over cgo
 ([go.md](../go.md), `bindings/go`). Why they are shaped as they are is in
 [decision 0020](../decisions/0020-the-bindings.md).
@@ -19,7 +20,7 @@ do is added to the ABI, for every language.
 | | |
 |---|---|
 | File | `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows); installed, `libkmipkit_c.so.1` (macOS `libkmipkit_c.1.dylib`) is the name a program asks the loader for, the number being the ABI ([building](building.md)). |
-| ABI | `kmip_abi_version()` returns the number of the binary interface of the library, `KMIP_ABI_VERSION` in the header (`1`). A binding records the number it was generated for and refuses a library of another when it loads it, as the four bindings do ([the ABI](../releases.md#the-abi-of-the-c-library)). |
+| ABI | `kmip_abi_version()` returns the number of the binary interface of the library, `KMIP_ABI_VERSION` in the header (`1`). A binding records the number it was generated for and refuses a library of another when it loads it, as the five bindings do ([the ABI](../releases.md#the-abi-of-the-c-library)). |
 | Symbols | Plain C names, `kmip_*`, exported without decoration. [`abi.txt`](../../crates/kmipkit-ffi/abi.txt) lists every one (its `function` lines, which also hold the three function-pointer types of the header); the `kmip_async_*` ones are exported only by a build with the asynchronous pool, and the `kmip_probe_*` ones by a build with [the probe](probe.md). |
 | Initialisation | None. There is no global state: no init or shutdown function, nothing that must be called first, nothing to call at exit. Two parts of a process can use the library without knowing of each other. |
 | Calling convention | The platform's C convention. Every function returns or takes only fixed-width integers, `bool`, `size_t`, pointers and the structures of the header. |
@@ -29,7 +30,7 @@ do is added to the ABI, for every language.
 The bindings find the library in their own way: a path in an
 environment variable (`KMIPKIT_LIBRARY` for Python and C#; a system property or a
 variable for Java), a copy carried inside the package, then the system's
-loader; Go links it with pkg-config at build time. A binding should let its
+loader; Go links it with pkg-config, and C++ with CMake, at build time. A binding should let its
 user say where the library is: there is no standard place, because
 nothing is packaged for a system, and the archive of a release can be
 unpacked anywhere.
@@ -199,7 +200,7 @@ stay right when the ABI changes.
 |---|---|
 | The request and response of every operation, the tags, enumerations, masks and vendors' constants, the layout of every C structure, the table of names for the hints. | Loading the library; clients and pools that close in the language's way; errors; the asynchronous pool in the language's idiom; copying values in and out; the shortcuts of the Rust client ([shortcuts.md](../shortcuts.md)). |
 
-`cargo xtask java`, `cargo xtask python` and `cargo xtask go` write the
+`cargo xtask java`, `csharp`, `cpp`, `python` and `go` write the
 generated part; each has `--check`, which CI runs, so an operation added
 to the library reaches a binding by running one command, and cannot be
 forgotten. A new binding is best made the same way: a generator in

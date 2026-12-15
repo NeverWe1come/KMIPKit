@@ -66,11 +66,12 @@ reported at the end.
 
 | File | What it holds | In Rust |
 |---|---|---|
-| `main.c` | The run: configurations, identification of the server, the report file | `main.rs` |
+| `main.c` | The run: configurations, the report file | `main.rs` |
 | `options.c` | The command line and its environment variables | `options.rs` |
 | `claims.c` | The claims file of a server | `claims.rs` |
 | `catalogue.c` | The tables of the report and their rows | `catalogue.rs` |
-| `harness.c` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `harness.c` | The session, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `connection.c` | Connecting, identification of the server, what a failed call means | `harness.rs` |
 | `kit.c`, `kit.h` | Steps many checks share: create, register, read, compare | `kit.rs` |
 | `local.c`, `local.h` | Cryptography on this side, with OpenSSL | `local.rs` |
 | `report.c` | The report | `report.rs` |
@@ -82,6 +83,12 @@ reported at the end.
 | `checks_versions.c` | What each KMIP version defines of its own: links and groups in each, the additions of 2.1, and those of 3.0 (users, groups, credentials, key encapsulation) | `checks/versions.rs` |
 | `checks_agility.c` | Crypto-agility: Re-key and where the Name goes, finding the key in use, re-encrypting in one batch, replacement links, Rotate Automatic, Quantum Safe, and whether Protect Stop Date and Set Constraints are applied, and where the Application Specific Information that kmipkit-agility writes in each object is kept | `checks/agility.rs` |
 | `util.c`, `verify.h`, `checks.h` | Text, lists, and what the files share | |
+
+[`verifications/cpp`](../cpp/README.md) compiles `main.c`, `options.c`,
+`claims.c`, `catalogue.c`, `harness.c`, `local.c`, `report.c` and `util.c` too:
+they make no request, and must not need `kit.h` or `checks.h`. What they ask of
+the server goes through the functions `connection_*` of `verify.h`, which each
+program has.
 
 A check is a function `bool body(session *s, const void *argument)` given to
 `check()`. It never frees anything: what it asks the library or the session

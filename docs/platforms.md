@@ -31,13 +31,14 @@ Homebrew's. On Windows the build is told where OpenSSL is with
 | Language | Version | Also needed | Guide |
 |---|---|---|---|
 | Rust | 1.94 or later | Nothing. The asynchronous client is the feature `tokio`. | [rust.md](rust.md) |
-| C, C++ | C11; the header is also checked as C++11 and C++17 | `make` or CMake for the examples | [c-abi.md](c-abi.md) |
+| C | C11; the header is also checked as C++11 and C++17 | `make` or CMake for the examples | [c-abi.md](c-abi.md) |
 | Java | 22 or later | Maven to build. No JNI: the Foreign Function & Memory API. | [java.md](java.md) |
 | C# (.NET) | .NET 8 (LTS) or later | .NET 8 SDK to build. Source-generated `[LibraryImport]` P/Invoke; NativeAOT compatible. | [csharp.md](csharp.md) |
+| C++ | C++20 | CMake 3.20+ (`find_package(kmipkit-cpp)` or `pkg-config`). Zero third-party runtime dependencies. | [cpp.md](cpp.md) |
 | Python | 3.10 or later | Nothing: `ctypes`. | [python.md](python.md) |
 | Go | 1.24 or later | cgo, so a C compiler; on Windows, a MinGW-w64 GCC. | [go.md](go.md) |
 
-C, Java, C#, Python and Go load the native library `kmipkit_c`
+C, Java, C#, C++, Python and Go load the native library `kmipkit_c`
 (`libkmipkit_c.so`, `libkmipkit_c.dylib`, `kmipkit_c.dll`), built with
 `cargo build -p kmipkit-ffi`. No binding has a dependency outside its
 language's standard library
@@ -52,7 +53,7 @@ the system:
 | Language | Linux | macOS | Windows |
 |---|---|---|---|
 | Python, wheel from PyPI | Inside | Inside | Inside |
-| Java, Go, C, with a release archive of the C library | Installed: OpenSSL 3 (every supported distribution has it) | Inside | Inside |
+| Java, C#, C++, Go, C, with a release archive of the C library | Installed: OpenSSL 3 (every supported distribution has it) | Inside | Inside |
 | Rust (the crate, compiled into the program) | Installed, with its headers, to build | Installed, with its headers, to build | Installed, with its headers, to build |
 | Any language, the library built from source | Installed, unless built with `vendored-openssl` | The same | The same |
 
@@ -113,6 +114,7 @@ and Windows on x86-64.
 | The C library installed with `make install` and found with pkg-config | yes | yes | | `ci.yml` |
 | Java 22 and Java 25 | yes | yes | yes | `java.yml` |
 | C# (.NET 8) | yes | yes | yes | `csharp.yml` |
+| C++20 (`bindings/cpp`, CMake + CTest + install) | yes | yes | yes | `cpp.yml` |
 | Python 3.10 and Python 3.15 | yes | yes | yes | `python.yml` |
 | Go 1.24 and the current stable Go | yes, also with the race detector | yes | yes, with MinGW-w64 | `go.yml` |
 | The fuzzers | yes | | | `fuzz.yml` |
@@ -120,7 +122,7 @@ and Windows on x86-64.
 Each runner brings its own OpenSSL, so three versions are covered without
 choosing them: 3.0 on Linux, a 3.x on Windows and, on macOS, the newest
 Homebrew has. The workflows run every week too, so that a new Rust, OpenSSL,
-JDK, .NET SDK, Python or Go that breaks something is seen without a commit.
+JDK, .NET SDK, C++ compiler, Python or Go that breaks something is seen without a commit.
 
 ## What is not tested
 

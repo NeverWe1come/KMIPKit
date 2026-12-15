@@ -1,0 +1,179 @@
+# Connecting
+
+Part of the [C++ guide](../cpp.md). Complete example:
+[`bindings/cpp/examples/connect.cpp`](../../bindings/cpp/examples/connect.cpp).
+
+## TLS and mutual TLS
+
+A connection starts from `kmipkit::ClientOptions`:
+
+```cpp
+kmipkit::ClientOptions opts{};
+opts.host = "kms.example.com";
+opts.port = 5696;
+opts.ca_file = "/etc/kms/ca.pem";
+opts.certificate_file = "/etc/kms/client.pem";
+opts.key_file = "/etc/kms/client.key";
+
+auto client = kmipkit::Client::connect(opts);
+```
+
+Certificates and keys can also be passed in memory (`ca_pem`, `certificate_pem`,
+`key_pem`, `key_passphrase`) or as a PKCS#12 bundle (`pkcs12` + `pkcs12_password`).
+Private keys and passwords are stored in `kmipkit::Secret` and zeroed on
+destruction or `opts.wipe()`.
+
+To verify the server certificate against a hostname different from `host`, set
+`opts.server_name`. To restrict TLS versions or cipher suites, configure
+`opts.minimum_tls_version`, `opts.maximum_tls_version`, `opts.cipher_list`
+(TLS 1.2) and `opts.cipher_suites` (TLS 1.3).
+
+### Key exchange groups and post-quantum TLS
+
+The key exchange group decides how the two ends agree on the keys of the
+connection. A hybrid post-quantum group, such as `X25519MLKEM768`, mixes a
+classical curve with ML-KEM. A connection recorded today then stays safe even
+if a quantum computer can later break the curve. The library offers the groups
+OpenSSL offers by default (with OpenSSL 3.5 or later, that includes
+`X25519MLKEM768`). Telling it which groups to offer, and checking which one was
+agreed on, is a setting:
+
+```cpp
+opts.groups = "X25519MLKEM768:x25519"; // hybrid first, x25519 if not
+auto client = kmipkit::Client::connect(opts);
+if (const auto tls = client.tls_details()) { // nothing: no connection open
+    std::cout << tls->version << ' ' << tls->group.value_or("none") << '\n';
+}
+```
+
+`client.tls_details()` is an optional `kmipkit::TlsDetails`, with `version`,
+`cipher_suite` and `group`.
+
+- **The names** are those of the IANA registry of TLS Supported Groups
+  (`X25519MLKEM768`, `SecP256r1MLKEM768`, `x25519`, `secp256r1`), or OpenSSL's
+  aliases (`P-256`), separated by colons, the first preferred.
+- **A hybrid group needs OpenSSL 3.5 or later**, on this side, and a server
+  whose TLS has the ML-KEM hybrids. A name this OpenSSL does not have throws
+  `ConfigurationError` when connecting. With only hybrid groups, a server that
+  has none of them refuses TLS 1.3; but TLS 1.2, allowed by default, can still
+  agree on a key exchange without any group (RSA, finite-field Diffie-Hellman),
+  which is not post-quantum. To require a hybrid group, set the minimum to TLS
+  1.3 as well (`opts.minimum_tls_version = kmipkit::TlsVersion::Tls1_3`), and
+  check the group agreed on.
+- **The group agreed on** is read from the connection, with the version and the
+  cipher suite. It has the same names, and a group with none is its number
+  (`0x11ee`). There is no group when TLS 1.2 used RSA key transport or
+  finite-field Diffie-Hellman. Over HTTPS, the details are those of the last
+  connection opened.
+
+## Transports and encodings
+
+The default is TTLV over TLS (`https = false`, `encoding = Encoding::Ttlv`,
+port 5696). Enable HTTPS and select JSON, XML, or TTLV encoding on
+`ClientOptions`:
+
+```cpp
+kmipkit::ClientOptions opts{};
+opts.host = "kms.example.com";
+opts.port = 9998;
+opts.https = true;
+opts.https_path = "/kmip";
+opts.encoding = kmipkit::Encoding::Json;
+opts.ca_file = "/etc/kms/ca.pem";
+opts.certificate_file = "/etc/kms/client.pem";
+opts.key_file = "/etc/kms/client.key";
+```
+
+Available values of `kmipkit::Encoding`:
+
+- `Encoding::Ttlv` — binary TTLV (over TLS or HTTPS).
+- `Encoding::Json` — KMIP JSON over HTTPS.
+- `Encoding::Xml` — KMIP XML over HTTPS.
+
+## User names, passwords and other credentials
+
+In addition to mutual TLS, pass a username and password on `ClientOptions`:
+
+```cpp
+opts.username = "service-account";
+opts.password = kmipkit::Secret("s3cr3t");
+```
+
+Additional KMIP credentials (such as a ticket from *Login* or a
+`Structures::username_password_credential(...)` item) can be attached to an open
+connection with `client.add_credential(item)` and removed with
+`client.remove_credential(item)`. An `AsyncPool` has both too, for every thread
+that shares it ([changing the pool](concurrency.md#changing-the-asynchronous-pool)).
+
+`Structures::username_password_credential` copies the password into an `Item`,
+which erases it when destroyed.
+
+## A transport of your own
+
+`Client::over(transport, version)` speaks KMIP over a
+`kmipkit::CustomTransport` instead of TLS. `version` is 2.1 if not given; with
+`std::nullopt` the client asks the server.
+
+For an `AsyncPool` there is `kmipkit::AsyncTransport`, which does not block a
+thread: [over a transport of your own](concurrency.md#the-asynchronous-pool-over-a-transport-of-your-own).
+
+## KMIP version negotiation
+
+By default `Client::connect` runs *Discover Versions* and chooses the highest
+version supported by both client and server (among 2.0, 2.1, and 3.0). You can
+pin or restrict versions:
+
+```cpp
+opts.versions = {kmipkit::Version::V2_1, kmipkit::Version::V2_0};
+```
+
+Check the negotiated version with `client.version()` and `version_name(client.version())`.
+
+## A server's profile
+
+Servers that deviate from strict OASIS KMIP have built-in profiles. Apply one
+by product name and version before connecting:
+
+```cpp
+opts.with_profile(kmipkit::Profile::find("Cosmian KMS", "5.30.0"));
+```
+
+List every available profile with `kmipkit::Profile::all()`.
+
+### Detecting a server's profile
+
+On an open connection, ask the server who it is and look up matching profiles:
+
+```cpp
+auto detected = client.detect_profile();
+if (!detected.profiles.empty()) {
+    const auto& p = detected.profiles.front();
+    std::cout << "Matched profile: " << p.product() << " " << p.version() << '\n';
+}
+```
+
+### Loading a profile from a file
+
+Custom profiles (for example generated by `kmipkit-probe` or `Probe::run`) can
+be loaded from disk or YAML text and registered into the process registry:
+
+```cpp
+auto loaded = kmipkit::Profile::load("/etc/kms/my-server-profile.yaml");
+opts.with_profile(loaded);
+```
+
+See [profiles.md](../profiles.md) for the profile file format and precedence.
+
+## What the server supports
+
+Use `Query` to inspect supported operations, object types and server
+identification:
+
+```cpp
+kmipkit::QueryRequest req{};
+req.query_functions = {
+    kmipkit::spec::QueryFunction::QueryOperations,
+    kmipkit::spec::QueryFunction::QueryServerInformation,
+};
+auto info = client.query(req);
+```

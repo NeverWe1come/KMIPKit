@@ -89,8 +89,8 @@ So:
   exception's or error's own in each binding.
 - The library's copy is **erased** with the error, as a `Secret` is.
 - What a binding copies into its language is the program's, like any
-  other secret it reads: Java, C# and Go offer to erase their
-  copy (`UnreadAnswer.erase()`, `Erase()`, `Wipe()`), and a `String` or `str`
+  other secret it reads: Java, C#, C++ and Go offer to erase their
+  copy (`UnreadAnswer.erase()`, `Erase()`, `erase()`, `Wipe()`), and a `String` or `str`
   made from it (Java, C#, Python, Go) cannot be erased; Python's `bytes`
   cannot either. Each language's safety page says what it has.
 - It is **capped**: the limit the program gives, and never more than
@@ -148,7 +148,8 @@ bytes a move left behind on its stack, are the caller's to erase.
   is erased by Java and C# (the `byte[]`) and Go (the `[]byte`) when `exchange`
   returns, throws or panics (in Java's `AsyncTransport` and C#'s
   `IAsyncTransport`, when its stage or task ends or the transport is closed), and cannot be by Python, whose `bytes` are
-  immutable.
+  immutable. C++ makes none: its transports read the library's own buffer,
+  during `exchange` only.
   What the transport keeps, and the response it builds, are the program's.
 - **The stack and registers**, and anything the operating system copied
   (swap, hibernation). Lock memory or disable swap and core dumps at the

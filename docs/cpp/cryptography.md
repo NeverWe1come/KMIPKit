@@ -1,0 +1,71 @@
+# Cryptography on the server
+
+Part of the [C++ guide](../cpp.md). Complete examples:
+[`encrypt.cpp`](../../bindings/cpp/examples/encrypt.cpp) and
+[`sign.cpp`](../../bindings/cpp/examples/sign.cpp).
+
+All cryptographic operations execute on the KMIP server; private and symmetric
+keys do not need to leave the KMS.
+
+## Encrypt and decrypt
+
+```cpp
+using namespace kmipkit;
+
+CryptographicParameters gcm_params{};
+gcm_params.block_cipher_mode = spec::BlockCipherMode::GCM;
+
+auto enc = client.encrypt(key, plaintext)
+    .cryptographic_parameters(gcm_params)
+    .authenticated_encryption_additional_data(associated_data)
+    .send();
+
+auto dec = client.decrypt(key, enc.data->span())
+    .cryptographic_parameters(gcm_params)
+    .iv(*enc.iv_counter_nonce)
+    .authenticated_encryption_additional_data(associated_data)
+    .authenticated_encryption_tag(*enc.authenticated_encryption_tag)
+    .send();
+```
+
+`enc.data` and `dec.data` are `std::optional<Secret>` so decrypted plaintext is
+erased from memory automatically when `dec` leaves scope.
+
+## Sign and verify
+
+```cpp
+kmipkit::CryptographicParameters sig_params{};
+sig_params.hashing_algorithm = kmipkit::spec::HashingAlgorithm::SHA256;
+
+auto sig = client.sign(private_key, message)
+    .cryptographic_parameters(sig_params)
+    .send();
+
+auto check = client.signature_verify(public_key, message, *sig.signature_data)
+    .cryptographic_parameters(sig_params)
+    .send();
+
+bool valid = check.validity_indicator
+    && *check.validity_indicator == kmipkit::spec::ValidityIndicator::Valid;
+```
+
+## MAC, hash and random bytes
+
+```cpp
+auto mac_res = client.mac(hmac_key, message).send();
+auto verify_res = client.mac_verify(hmac_key, message, *mac_res.mac_data).send();
+
+kmipkit::HashRequest hreq{};
+hreq.cryptographic_parameters = kmipkit::Structures::cryptographic_parameters(
+    kmipkit::CryptographicParameters{.hashing_algorithm = kmipkit::spec::HashingAlgorithm::SHA256});
+hreq.data = kmipkit::OperationData::of(message);
+auto digest = client.hash(hreq);
+
+kmipkit::RNGRetrieveRequest rreq{};
+rreq.data_length = 32;
+auto random_bytes = client.rng_retrieve(rreq);
+```
+
+For multi-part streaming encryption, decryption, signing, MAC or hashing, set
+`correlation_value`, `init_indicator`, and `final_indicator` on `EncryptRequest`,
+`DecryptRequest`, `SignRequest`, `MACRequest`, or `HashRequest`.
