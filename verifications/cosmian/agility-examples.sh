@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The examples of crypto-agility of the five languages (a policy, a store of
-# a folder, a central server, a check of what the KMS can do, a rotation,
+# The examples of crypto-agility of the six languages that have it (a policy, a
+# store of a folder, a central server, a check of what the KMS can do, a rotation,
 # a migration) against the KMS that verifications/cosmian/start.sh started:
 # that each package makes its keys there as the policy says, refuses what it
 # forbids, and follows a new version, against a real server and not only the
@@ -10,7 +10,8 @@
 #
 # From the root of the repository, after building: cargo build -p
 # kmipkit-ffi -p kmipkit-agility-ffi; mvn install of bindings/java and
-# bindings/java-agility; make -C bindings/go-agility; the venv of
+# bindings/java-agility; make -C bindings/go-agility; cmake of
+# bindings/cpp-agility into bindings/cpp-agility/build; the venv of
 # bindings/python-agility with both packages (its README). The central
 # server's certificate is the KMS's, for localhost, signed by the same
 # authority as the client's.
@@ -74,6 +75,15 @@ run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-check)"
 run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 run "java: PolicyMigrateExample" "${java[@]}" PolicyMigrateExample
+
+# C++.
+cpp=bindings/cpp-agility/build/examples
+run "c++: policy" "$cpp/agility_example_policy"
+run "c++: store" "$cpp/agility_example_store"
+run "c++: central" "$cpp/agility_example_central" "$(central cpp)"
+run "c++: policy_check" "$cpp/agility_example_policy_check" "$(central cpp-check)"
+run "c++: policy_rotate" "$cpp/agility_example_policy_rotate"
+run "c++: policy_migrate" "$cpp/agility_example_policy_migrate"
 
 # Python.
 python=bindings/python-agility/.venv/bin/python

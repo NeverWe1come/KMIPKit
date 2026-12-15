@@ -1,0 +1,657 @@
+// The package against the fake server, as the C tests of kmipkit-agility-ffi do.
+
+#include <atomic>
+#include <barrier>
+#include <chrono>
+#include <cstddef>
+#include <mutex>
+#include <thread>
+
+#include "agility_harness.hpp"
+#include "detail/state.hpp"
+
+using namespace kmipkit;
+using namespace kmipkit::agility;
+using namespace kmipkit::agility::test;
+using namespace std::chrono_literals;
+
+namespace {
+
+// The core has names like these.
+namespace detail = kmipkit::agility::detail;
+using Connection = kmipkit::agility::Connection;
+
+constexpr const char* kPolicy = R"(format: 1
+name: payments
+serial: 7
+recipes:
+  payments-dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+  payments-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: RSA
+      Cryptographic Length: 3072
+rules:
+  - rule: no-short-aes
+    field: Cryptographic Length
+    deny: [128]
+)";
+
+// Two keys made for these tests alone: they protect nothing.
+constexpr const char* kPrivate = R"(-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZdpW6PLwffPgfoiR
+2PanIMI5HApDHxFr1+5extNNizChRANCAASCzq3guG4pimhDyayvb7ExV/zdW2qr
+zKiYIx8RyBo3ED7TrBg7HhK0HUgRMxvX4pbPgh+zm+Q3ziOnoM9tK/uU
+-----END PRIVATE KEY-----
+)";
+constexpr const char* kPublic = R"(-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgs6t4LhuKYpoQ8msr2+xMVf83Vtq
+q8yomCMfEcgaNxA+06wYOx4StB1IETMb1+KWz4Ifs5vkN84jp6DPbSv7lA==
+-----END PUBLIC KEY-----
+)";
+constexpr const char* kStranger = R"(-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEU3xgS6tTX3hdz9Nx+QJcLYaRAiEw
+S/U6Le2r7cepXIr23MXVQMdm7zbR6LG/tTXRCGooXU+YPNQ8yRYtK7MwZw==
+-----END PUBLIC KEY-----
+)";
+
+CreateRequest aes(std::int32_t length) {
+    CreateRequest create{};
+    create.object_type = spec::ObjectType::SymmetricKey;
+    create.attributes.cryptographic_algorithm(spec::CryptographicAlgorithm::AES)
+        .cryptographic_length(length);
+    return create;
+}
+
+/// What a listener was told, from any thread.
+template <typename Event>
+class Told {
+public:
+    std::function<void(const Event&)> listener() {
+        return [this](const Event& event) {
+            const std::lock_guard lock(mutex_);
+            events_.push_back(event);
+        };
+    }
+    std::vector<Event> all() const {
+        const std::lock_guard lock(mutex_);
+        return events_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::vector<Event> events_;
+};
+
+std::uint64_t serial(const Guard& guard) {
+    const auto policies = guard.policies();
+    return policies.empty() ? 0 : policies[0].serial();
+}
+
+/// Whether the object `id` has the mark of the policies.
+bool marked(Client& client, const std::string& id) {
+    GetAttributesRequest get{};
+    get.unique_identifier = Id::of(id);
+    get.attribute_references = {
+        Item::enumeration(Tag::AttributeReference, Tag::ApplicationSpecificInformation)};
+    // The fake server writes one attribute against KMIP: kept apart.
+    CallOptions call{};
+    call.unreadable_attributes = UnreadableAttributes::Keep;
+    const auto answer = client.send(get, call);
+    for (const Item* item : answer.attributes.all(Tag::ApplicationSpecificInformation)) {
+        const Item* space = item->child(Tag::ApplicationNamespace);
+        if (space != nullptr && space->as_text() == Guard::kTagNamespace) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void policies() {
+    const auto policy = Policy::from_yaml(kPolicy);
+    KMIP_CHECK_EQ(policy.name(), "payments");
+    KMIP_CHECK_EQ(policy.serial(), 7u);
+    KMIP_CHECK_EQ(policy.version().size(), 16u);
+    KMIP_CHECK(!policy.deprecated());
+    KMIP_CHECK_EQ(
+        policy.recipes(), (std::vector<std::string>{"payments-dek", "payments-signing"}));
+    const auto invalid = fails(Status::InvalidPolicy, [] {
+        (void)Policy::from_yaml(
+            "format: 1\nname: x\nserial: 1\nrules:\n  - rule: y\n    field: Nothing\n    deny: [1]\n");
+    });
+    KMIP_CHECK(invalid.line() > 0 && invalid.column() > 0 && !invalid.key().empty());
+    fails(Status::Io, [] { (void)Policy::from_file("/nonexistent/kmipkit.yaml"); });
+    // A copy is the same policy, which outlives the one it was copied from.
+    std::optional<Policy> copy;
+    {
+        const auto first = Policy::from_yaml(kPolicy);
+        copy = first;
+    }
+    KMIP_CHECK(Guard(*copy, Mode::Enforce).mode() == Mode::Enforce);
+}
+
+void signatures() {
+    const auto signing = SigningKey::from_pem(kPrivate);
+    const auto trusted = TrustedKey::from_pem(kPublic);
+    const auto stranger = TrustedKey::from_pem(kStranger);
+    const std::string written = signing.sign(kPolicy);
+    KMIP_CHECK_EQ(Policy::from_signed_yaml(written, {stranger, trusted}).name(), "payments");
+    fails(Status::InvalidPolicy, [&] { (void)Policy::from_signed_yaml(written, {stranger}); });
+    fails(Status::InvalidPolicy, [&] { (void)Policy::from_signed_yaml(kPolicy, {trusted}); });
+    fails(Status::Signature, [] { (void)SigningKey::from_pem("not a key"); });
+    fails(Status::Signature, [] { (void)TrustedKey::from_pem("not a key"); });
+}
+
+void the_guard() {
+    Told<Finding> told;
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
+    auto client = Client::connect(options(0, guard.hook()));
+    guard.on_finding(told.listener());
+    KMIP_CHECK(guard.mode() == Mode::Enforce);
+    KMIP_CHECK(guard.tag() == PolicyTag::ApplicationSpecificInformation);
+
+    // Allowed, and marked.
+    KMIP_CHECK(marked(client, client.send(aes(256)).unique_identifier.text));
+    // Refused by the rule: nothing is sent, and the error says which.
+    const auto refused = kmipkit::test::error_of<RefusedError>(
+        [&] { (void)client.send(aes(128)); }, ErrorKind::Refused);
+    KMIP_CHECK(contains(refused.what(), "no-short-aes"));
+    KMIP_CHECK_EQ(told.all().size(), 1u);
+    const Finding finding = told.all().at(0);
+    KMIP_CHECK(finding.kind == Finding::Kind::Refused);
+    KMIP_CHECK_EQ(finding.policy, "payments");
+    KMIP_CHECK_EQ(finding.rule, "no-short-aes");
+    KMIP_CHECK(finding.operation == spec::Operation::Create);
+    KMIP_CHECK(finding.enforced && !finding.message.empty());
+
+    // Warn mode: sent as written, and reported.
+    guard.set_mode(Mode::Warn);
+    (void)client.send(aes(128));
+    KMIP_CHECK_EQ(told.all().size(), 2u);
+    KMIP_CHECK(!told.all().at(1).enforced);
+    // Without a listener, nothing is told.
+    guard.on_finding({});
+    (void)client.send(aes(128));
+    KMIP_CHECK_EQ(told.all().size(), 2u);
+    guard.set_mode(Mode::Enforce);
+
+    // A key by recipe, with the recipe in its mark.
+    const auto created = guard.create_key(client, "payments-dek", "orders");
+    KMIP_CHECK(!created.public_key);
+    KMIP_CHECK(marked(client, created.unique_identifier));
+    // A recipe no policy has: refused before anything is sent.
+    fails(Status::Refused, [&] { guard.create_key(client, "nothing", "x"); });
+    // A pair, to send another way.
+    const auto pair = guard.key_request("payments-signing", "signer", Version::V2_1);
+    KMIP_CHECK(std::get<CreateKeyPairRequest>(pair).common_attributes.has_value());
+
+    // The policy in force, and another one.
+    KMIP_CHECK_EQ(guard.policies().size(), 1u);
+    KMIP_CHECK_EQ(guard.policies().at(0).name(), "payments");
+    guard.set_policy(Policy::from_yaml(version(1, "DES")));
+    (void)client.send(aes(128));
+
+    // The mark elsewhere, or nowhere.
+    guard.set_tag(PolicyTag::Off);
+    KMIP_CHECK(!marked(client, client.send(aes(256)).unique_identifier.text));
+    KMIP_CHECK(guard.tag() == PolicyTag::Off);
+}
+
+void the_store() {
+    const Folder folder;
+    put(folder.string(), version(1, "DES"));
+    Told<Change> told;
+    {
+        Store store(Source::folder(folder.string()));
+        store.on_change(told.listener());
+        const Guard guard = store.guard(Mode::Enforce);
+        KMIP_CHECK_EQ(told.all().size(), 1u);
+        KMIP_CHECK(told.all().at(0).kind == Change::Kind::Applied);
+        const auto stored = store.policies();
+        KMIP_CHECK_EQ(stored.at(0).policy.name(), "payments");
+        KMIP_CHECK_EQ(stored.at(0).fingerprint.size(), 64u);
+        KMIP_CHECK(store.refresh().empty());
+
+        put(folder.string(), version(2, "DES, 3DES"));
+        const auto changes = store.refresh();
+        KMIP_CHECK_EQ(changes.size(), 1u);
+        KMIP_CHECK(changes[0].kind == Change::Kind::Applied);
+        KMIP_CHECK_EQ(changes[0].policy, "payments");
+        KMIP_CHECK_EQ(serial(guard), 2u);
+
+        put(folder.string(),
+            "format: 1\nname: payments\nserial: 3\nrules:\n  - rule: x\n    field: Nothing\n    deny: [1]\n");
+        KMIP_CHECK(store.refresh().at(0).kind == Change::Kind::Invalid);
+        KMIP_CHECK_EQ(serial(guard), 2u);
+        store.on_change({});
+        put(folder.string(), version(4, "DES"));
+        store.refresh();
+        KMIP_CHECK_EQ(told.all().size(), 3u);
+        KMIP_CHECK_EQ(serial(guard), 4u);
+
+        // Closed, its guards keep the policies they have.
+        store.close();
+        store.close();
+        fails(Status::InvalidArgument, [&] { store.refresh(); });
+        KMIP_CHECK_EQ(serial(guard), 4u);
+    }
+    // A folder that does not exist: the first guard says so.
+    const Store nothing(
+        Source::folder(folder.in("nothing")),
+        {.when_unavailable = StoreOptions::Unavailable::Refuse});
+    fails(Status::Unavailable, [&] { (void)nothing.guard(Mode::Enforce); });
+    // A source given to a store cannot be used again.
+    Source source = Source::folder(folder.string());
+    Store(std::move(source)).close();
+    fails(Status::InvalidArgument, [&] { Store again(std::move(source)); });
+    // A profile that does not exist.
+    Connection unknown = connection(0);
+    unknown.profile_product = "Nothing";
+    unknown.profile_version = "1";
+    fails(Status::Configuration, [&] { (void)Source::central(unknown); });
+}
+
+void the_central_server() {
+    const Folder folder;
+    const auto central = agility::test::central(folder.string());
+    const Store store(Source::central(connection(central.port())));
+    const Guard guard = store.guard(Mode::Enforce);
+    KMIP_CHECK(validate(folder.string()).empty());
+    KMIP_CHECK(!validate(folder.in("nothing")).empty());
+    KMIP_CHECK_EQ(central.address(), "127.0.0.1:" + std::to_string(central.port()));
+    KMIP_CHECK_EQ(serial(guard), 1u);
+
+    // Deprecated: no longer applied.
+    const std::filesystem::path written = deprecate(folder.string(), "payments");
+    KMIP_CHECK_EQ(written.filename().string(), "payments.yaml");
+    KMIP_CHECK_EQ(central.refresh(), std::vector<std::string>{"payments"});
+    store.refresh();
+    KMIP_CHECK_EQ(serial(guard), 0u);
+    // Restored: applied again, a later serial.
+    restore(folder.string(), "payments");
+    KMIP_CHECK_EQ(central.refresh(), std::vector<std::string>{"payments"});
+    store.refresh();
+    KMIP_CHECK_EQ(serial(guard), 3u);
+    fails(Status::Failed, [&] { deprecate(folder.string(), "nothing"); });
+    const std::string status = central.status();
+    KMIP_CHECK(contains(status, "\"payments\"") && contains(status, "client"));
+}
+
+/// A store of a KMS reads what is not there as not had; the connection itself works.
+void a_store_of_a_kms() {
+    const Store store(Source::kmip(connection(server().port), {"nothing"}));
+    fails(Status::Unavailable, [&] { (void)store.guard(Mode::Enforce); });
+}
+
+void listeners_are_replaced_and_a_closed_guard_refuses() {
+    Told<Finding> first;
+    Told<Finding> second;
+    std::optional<Guard> guard(std::in_place, Policy::from_yaml(kPolicy), Mode::Enforce);
+    const RequestHook hook = guard->hook();
+    auto client = Client::connect(options(0, hook));
+    guard->on_finding(first.listener());
+    guard->on_finding(second.listener());
+    kmipkit::test::error_of<RefusedError>([&] { (void)client.send(aes(128)); }, ErrorKind::Refused);
+    KMIP_CHECK(first.all().empty() && second.all().size() == 1);
+
+    // Moved, it is the same guard.
+    Guard moved(std::move(*guard));
+    fails(Status::InvalidArgument, [&] { (void)guard->mode(); });
+    (void)client.send(aes(256));
+
+    // Closed, or gone, it refuses everything: the policies are always followed.
+    moved.close();
+    moved.close();
+    fails(Status::InvalidArgument, [&] { (void)moved.mode(); });
+    const auto refused = kmipkit::test::error_of<RefusedError>(
+        [&] { (void)client.send(aes(256)); }, ErrorKind::Refused);
+    KMIP_CHECK(contains(refused.what(), "closed"));
+    client.set_request_hook(Guard(Policy::from_yaml(kPolicy), Mode::Enforce).hook());
+    kmipkit::test::error_of<RefusedError>([&] { (void)client.send(aes(256)); }, ErrorKind::Refused);
+}
+
+void a_store_reads_on_its_own_and_its_guards_keep_it() {
+    const Folder folder;
+    const std::string policies = folder.in("policies");
+    std::filesystem::create_directory(policies);
+    const auto signing = SigningKey::from_pem(kPrivate);
+    put(policies, signing.sign(version(1, "DES")));
+    Told<Change> told;
+    // Nothing but the guard holds the store: it still reads every 20 ms.
+    const Guard guard = [&] {
+        Store store(
+            Source::folder(policies),
+            {
+                .every = 20ms,
+                .floor = Policy::from_yaml(version(1, "DES")),
+                .signed_by = {TrustedKey::from_pem(kPublic)},
+                .reconnect_shortest = 1s,
+                .reconnect_longest = 2s,
+                .remember_serials = folder.in("serials.json"),
+            });
+        store.on_change(told.listener());
+        return store.guard(Mode::Enforce);
+    }();
+    put(policies, signing.sign(version(2, "DES")));
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (serial(guard) != 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(20ms);
+    }
+    KMIP_CHECK_EQ(serial(guard), 2u);
+    KMIP_CHECK(contains(read(folder.in("serials.json")), "payments"));
+    // The listener went with the store.
+    KMIP_CHECK_EQ(told.all().size(), 1u);
+}
+
+void the_options_of_a_central_server_arrive() {
+    const Folder folder;
+    const std::string policies = folder.in("policies");
+    std::filesystem::create_directory(policies);
+    put(policies, version(1, "DES"));
+    const std::string clients = folder.in("who.yaml");
+    write(clients, "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+    CentralOptions options{
+        .folder = policies,
+        .certificate_file = file("server.pem"),
+        .key_file = file("server.key"),
+        .ca_file = file("ca.pem"),
+        .address = "127.0.0.1:0",
+        .every = 30s,
+        .ping_every = 30s,
+        .clients_file = clients,
+        .state_folder = folder.in("state"),
+        .handshakes = 4,
+        .handshakes_per_address = 2,
+        .handshake_timeout = 2s,
+        .max_connections = 8,
+    };
+    auto central = CentralServer::start(options);
+    KMIP_CHECK(!central.status().empty());
+    central.close();
+    central.close();
+    fails(Status::InvalidArgument, [&] { (void)central.port(); });
+    KMIP_CHECK(std::filesystem::is_regular_file(folder.in("state") + "/status.json"));
+    // Signatures asked for, and a policy without one.
+    options.signed_by = {TrustedKey::from_pem(kPublic)};
+    KMIP_CHECK(!validate(policies, clients, options.signed_by).empty());
+    options.state_folder = folder.in("another");
+    KMIP_CHECK(contains(CentralServer::start(options).status(), "the policy is not signed"));
+}
+
+void what_cannot_cross_is_refused() {
+    const Folder folder;
+    const auto refused = [](auto&& body) { return fails(Status::InvalidArgument, body); };
+    // A zero byte, which C would cut the text short at.
+    refused([] { (void)Policy::from_yaml(kPolicy + std::string("\0# more", 7)); });
+    refused([&] { deprecate(folder.string(), std::string_view("payments\0-staging", 17)); });
+    refused([&] { (void)Source::kmip(connection(0), {std::string("a\0b", 3)}); });
+    // Every connection is mutual TLS.
+    const auto alone = refused([] { (void)Source::central({.host = "localhost"}); });
+    KMIP_CHECK(contains(alone.what(), "certificate_file"));
+    Connection keyless = connection(0);
+    keyless.key_file.clear();
+    refused([&] { (void)Source::kmip(keyless, {"payments"}); });
+    // A time is not negative.
+    Connection back = connection(0);
+    back.timeout = -1s;
+    refused([&] { (void)Source::central(back); });
+    refused([&] { Store store(Source::folder(folder.string()), {.every = -20ms}); });
+    refused([&] {
+        (void)CentralServer::start({
+            .folder = folder.string(),
+            .certificate_file = file("server.pem"),
+            .key_file = file("server.key"),
+            .ca_file = file("ca.pem"),
+            .handshake_timeout = -5s,
+        });
+    });
+}
+
+void what_a_newer_library_says_is_not_lost() {
+    // A verdict this package does not know refuses.
+    const Verdict unknown = detail::verdict_of(3, nullptr, {});
+    KMIP_CHECK(unknown.reason() != nullptr && contains(*unknown.reason(), "(3)"));
+    const Verdict sent = detail::verdict_of(0, nullptr, {});
+    KMIP_CHECK(sent.reason() == nullptr && sent.message() == nullptr);
+    const Item message = Item::text(Tag::ApplicationData, "a secret");
+    const Verdict filled = detail::verdict_of(2, nullptr, message.encode(Encoding::Ttlv));
+    KMIP_CHECK(filled.message() != nullptr && *filled.message() == message);
+
+    // Neither a key nor a pair is not made as a pair.
+    KMIP_CHECK(detail::is_key(1) && !detail::is_key(2));
+    fails(Status::Internal, [] { (void)detail::is_key(3); });
+
+    // Only the fields within the size the library gave are read.
+    kmip_agility_finding found{};
+    found.size = offsetof(kmip_agility_finding, kind);
+    found.policy = "payments";
+    found.rule = "a rule";
+    found.kind = 1;
+    found.message = reinterpret_cast<const char*>(1); // Read, it would crash.
+    const Finding older = detail::finding_of(found);
+    KMIP_CHECK_EQ(older.policy + " " + older.rule, "payments a rule");
+    KMIP_CHECK(older.kind == Finding::Kind{} && older.message.empty() && !older.enforced);
+    kmip_agility_change changed{};
+    changed.size = offsetof(kmip_agility_change, message);
+    changed.policy = "payments";
+    changed.kind = 99; // One it does not know is its number.
+    changed.message = reinterpret_cast<const char*>(1);
+    const Change change = detail::change_of(changed);
+    KMIP_CHECK(static_cast<std::uint32_t>(change.kind) == 99 && change.message.empty());
+
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
+    fails(Status::InvalidArgument, [&] { guard.set_mode(static_cast<Mode>(99)); });
+    fails(Status::InvalidArgument, [&] { guard.set_tag(static_cast<PolicyTag>(99)); });
+}
+
+void an_object_the_program_marked_itself_is_found_not_marked() {
+    Told<Finding> told;
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
+    auto client = Client::connect(options(0, guard.hook()));
+    guard.on_finding(told.listener());
+    CreateRequest request = aes(256);
+    request.attributes.add_item(Item::structure(
+        Tag::ApplicationSpecificInformation,
+        {Item::text(Tag::ApplicationNamespace, "billing"),
+         Item::text(Tag::ApplicationData, "acct-42")}));
+    (void)client.send(request);
+    KMIP_CHECK_EQ(told.all().size(), 1u);
+    KMIP_CHECK(told.all().at(0).kind == Finding::Kind::NotMarked);
+}
+
+/// A request of a key of 128 bits, which the rule finds.
+Item short_key() {
+    std::optional<Item> sent;
+    auto client = Client::connect(options(0, [&](Item message) {
+        sent = std::move(message);
+        return Verdict::send();
+    }));
+    (void)client.send(aes(128));
+    return sent.value();
+}
+
+void listeners_changed_at_once_leave_the_last_one_the_library_has() {
+    constexpr int kThreads = 4;
+    constexpr int kRounds = 3000;
+    const Item message = short_key();
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+    std::atomic<int> called{0};
+    int wrong = 0;
+    // Once every thread has set its own, exactly one is told.
+    std::barrier start(kThreads);
+    std::barrier set(kThreads, [&]() noexcept {
+        called = 0;
+        (void)guard.decide(message);
+        wrong += called == 1 ? 0 : 1;
+    });
+    std::vector<std::thread> threads;
+    for (int index = 0; index < kThreads; ++index) {
+        threads.emplace_back([&] {
+            for (int round = 0; round < kRounds; ++round) {
+                start.arrive_and_wait();
+                guard.on_finding([&](const Finding&) { ++called; });
+                set.arrive_and_wait();
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    KMIP_CHECK_EQ(wrong, 0);
+}
+
+void a_listener_uses_its_own_guard_or_store_but_does_not_change_itself() {
+    std::vector<std::size_t> said;
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+    auto client = Client::connect(options(0, guard.hook()));
+    guard.on_finding([&](const Finding&) {
+        said.push_back(guard.policies().size());
+        fails(Status::InvalidArgument, [&] { guard.on_finding({}); });
+        said.push_back(100);
+        throw std::runtime_error("ignored");
+    });
+    (void)client.send(aes(128));
+    (void)client.send(aes(128));
+    KMIP_CHECK_EQ(said, (std::vector<std::size_t>{1, 100, 1, 100}));
+
+    said.clear();
+    const Folder folder;
+    put(folder.string(), kPolicy);
+    Store store(Source::folder(folder.string()));
+    store.on_change([&](const Change&) {
+        said.push_back(store.refresh().size());
+        fails(Status::InvalidArgument, [&] { store.on_change({}); });
+        said.push_back(100);
+        throw 1;
+    });
+    (void)store.guard(Mode::Enforce);
+    KMIP_CHECK_EQ(said, (std::vector<std::size_t>{0, 100}));
+}
+
+/// A change of the listener waits for the call in progress; one the listener asks for meanwhile is
+/// refused, and neither waits for the other.
+void a_listener_that_changes_itself_while_another_thread_does() {
+    const Item message = short_key();
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+    std::atomic<bool> changing{false};
+    std::atomic<int> refused{0};
+    std::thread other;
+    guard.on_finding([&](const Finding&) {
+        other = std::thread([&] {
+            changing = true;
+            guard.on_finding({});
+        });
+        // However far the other thread is by then, the answer is the same.
+        while (!changing) {
+            std::this_thread::yield();
+        }
+        std::this_thread::sleep_for(50ms);
+        fails(Status::InvalidArgument, [&] { guard.on_finding({}); });
+        ++refused;
+    });
+    (void)guard.decide(message);
+    other.join();
+    (void)guard.decide(message);
+    KMIP_CHECK_EQ(refused.load(), 1);
+}
+
+/// Closed from its own listener, or while another thread uses it: the call in progress ends.
+void closed_while_in_use() {
+    const Item message = short_key();
+    {
+        Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+        int called = 0;
+        guard.on_finding([&](const Finding&) {
+            ++called;
+            guard.close();
+        });
+        (void)guard.decide(message);
+        fails(Status::InvalidArgument, [&] { (void)guard.decide(message); });
+        KMIP_CHECK_EQ(called, 1);
+    }
+    const Folder folder;
+    put(folder.string(), kPolicy);
+    {
+        Store store(Source::folder(folder.string()));
+        store.on_change([&](const Change&) { store.close(); });
+        const Guard guard = store.guard(Mode::Enforce);
+        KMIP_CHECK_EQ(serial(guard), 7u);
+        fails(Status::InvalidArgument, [&] { store.refresh(); });
+    }
+    for (int round = 0; round < 50; ++round) {
+        std::atomic<int> told{0};
+        Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+        guard.on_finding([&](const Finding&) { ++told; });
+        std::barrier start(3);
+        std::vector<std::thread> threads;
+        for (int index = 0; index < 2; ++index) {
+            threads.emplace_back([&] {
+                start.arrive_and_wait();
+                for (int call = 0; call < 20; ++call) {
+                    try {
+                        (void)guard.decide(message);
+                    } catch (const AgilityError& closed) {
+                        if (closed.status() != Status::InvalidArgument) {
+                            told = -1000;
+                        }
+                    }
+                }
+            });
+        }
+        start.arrive_and_wait();
+        guard.close();
+        const int then = told;
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        // Closed, the listener is called no more.
+        KMIP_CHECK(then >= 0 && told == then);
+    }
+}
+
+void a_profile_is_loaded_into_the_agility_library() {
+    const std::string path = "crates/kmipkit/tests/profile-files/example-kms.yaml";
+    Connection example = connection(0);
+    example.profile_product = "Example KMS";
+    example.profile_version = "1.2.0";
+    fails(Status::Configuration, [&] { (void)Source::central(example); });
+    load_profile(path);
+    (void)Source::central(example);
+    load_profile_text(read(path));
+    fails(Status::InvalidArgument, [] { load_profile_text("format: 1\nnothing: here\n"); });
+}
+
+} // namespace
+
+int main() {
+    return kmipkit::test::run_suite(
+        "agility",
+        {{"policies", policies},
+         {"signatures", signatures},
+         {"the_guard", the_guard},
+         {"the_store", the_store},
+         {"the_central_server", the_central_server},
+         {"a_store_of_a_kms", a_store_of_a_kms},
+         {"listeners_are_replaced_and_a_closed_guard_refuses",
+          listeners_are_replaced_and_a_closed_guard_refuses},
+         {"a_store_reads_on_its_own_and_its_guards_keep_it",
+          a_store_reads_on_its_own_and_its_guards_keep_it},
+         {"the_options_of_a_central_server_arrive", the_options_of_a_central_server_arrive},
+         {"what_cannot_cross_is_refused", what_cannot_cross_is_refused},
+         {"what_a_newer_library_says_is_not_lost", what_a_newer_library_says_is_not_lost},
+         {"an_object_the_program_marked_itself_is_found_not_marked",
+          an_object_the_program_marked_itself_is_found_not_marked},
+         {"listeners_changed_at_once_leave_the_last_one_the_library_has",
+          listeners_changed_at_once_leave_the_last_one_the_library_has},
+         {"a_listener_uses_its_own_guard_or_store_but_does_not_change_itself",
+          a_listener_uses_its_own_guard_or_store_but_does_not_change_itself},
+         {"a_listener_that_changes_itself_while_another_thread_does",
+          a_listener_that_changes_itself_while_another_thread_does},
+         {"closed_while_in_use", closed_while_in_use},
+         {"a_profile_is_loaded_into_the_agility_library",
+          a_profile_is_loaded_into_the_agility_library}});
+}

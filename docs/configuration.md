@@ -266,7 +266,9 @@ installs it; without it, nothing here exists. The Rust names, as in
 | `StoreBuilder::reconnect_between(shortest, longest)` | 1 second to 5 minutes | The waits before a lost connection to a central server is opened again. | Many programs share one central server. |
 
 The settings of the central server, the program `kmipkit-agility-server`,
-are on [its page](agility/central-server.md#running-it).
+are on [its page](agility/central-server.md#running-it). In C++ the settings are
+the fields of `StoreOptions`, `ReencryptOptions`, `VerifyOptions` and
+`CentralOptions` ([the page](cpp/agility.md)).
 
 ## What is not a setting
 

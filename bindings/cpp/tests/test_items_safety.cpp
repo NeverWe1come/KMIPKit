@@ -144,6 +144,8 @@ int main() {
             const Item large = Item::bytes(
                 Tag::Data, std::vector<std::uint8_t>((std::size_t{16} << 20) + 1));
             KMIP_CHECK(Item::decode(Encoding::Ttlv, large.encode(Encoding::Ttlv)) == large);
+            const Item empty = Item::bytes(Tag::Data, std::vector<std::uint8_t>{});
+            KMIP_CHECK(Item::decode(Encoding::Ttlv, empty.encode(Encoding::Ttlv)) == empty);
         }},
         {"the_identifiers_of_kmip_3_are_read_and_written", [&] {
             const std::vector<std::uint8_t> wire = {

@@ -18,7 +18,7 @@ whole program, and no call can forget it.
 **It is a building block, not where policies are written.** A policy of
 algorithms (only AES, how each key is made) is a file that
 [`kmipkit-agility`](agility.md) reads and applies through this hook, with
-no code of the program's, in every language but C# and C++, which do not have
+no code of the program's, in every language but C#, which does not have
 that package. A program writes a hook of its
 own for what a policy does not cover: to refuse an operation it must never
 make, or to measure or log in a way of its own. The examples on these pages

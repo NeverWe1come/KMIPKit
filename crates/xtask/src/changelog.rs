@@ -74,6 +74,14 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/java-agility/src/main/"),
     },
     Package {
+        changelog: "bindings/cpp-agility/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("bindings/cpp-agility/include/")
+                || path.starts_with("bindings/cpp-agility/src/")
+                || path == "bindings/cpp-agility/CMakeLists.txt"
+        },
+    },
+    Package {
         changelog: "bindings/python-agility/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/python-agility/src/"),
     },
