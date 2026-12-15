@@ -451,8 +451,8 @@ public sealed class AsyncChangesTest
             Assert.Equal(0, transport.Closed);
         }
         Assert.Equal(1, transport.Closed);
-        // Key material included, each message was erased.
-        Assert.All(transport.Handed, request => Assert.All(request, one => Assert.Equal(0, one)));
+        // Key material included, each message is erased, just after its answer is given.
+        await WaitFor("erased", () => transport.Handed.All(request => request.All(one => one == 0)));
     }
 
     public static TheoryData<string, Func<byte[], Task<byte[]>>> Broken() => new()
@@ -486,7 +486,7 @@ public sealed class AsyncChangesTest
             Assert.Single(transport.Handed);
         }
         Assert.Equal(1, transport.Closed);
-        Assert.All(transport.Handed.First(), one => Assert.Equal(0, one));
+        await WaitFor("erased", () => transport.Handed.First().All(one => one == 0));
         // While the version is asked.
         Assert.Contains(says, Assert.Throws<KmipLibraryException>(() => AsyncPool.Over(transport)).Message);
         Assert.Equal(2, transport.Closed);
