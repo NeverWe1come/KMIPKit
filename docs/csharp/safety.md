@@ -30,11 +30,11 @@ implements `IAsyncDisposable`). Always wrap them in `using` or `await using`:
 |---|---|---|
 | `Client` | Sends TLS `close_notify`, closes socket, frees handle, unregisters trace callback. | Any active call on another thread. |
 | `Client` borrowed from `Pool` | Returns the connection to the pool (connection stays open). | Any active call on another thread. |
-| `Pool` | Frees the pool once all lent clients are returned. | Every lent `Client` to be disposed. |
+| `Pool` | Closes the clients it lent, then the pool. | Any active call of the pool or of a lent `Client` on another thread. |
 | `AsyncPool` (`Dispose` / `DisposeAsync`) | Stops accepting new requests, closes connections, stops native worker thread. | Every in-flight request and batch. |
-| `Batch` | Frees native batch handle and releases its hold on its parent `Client`/`AsyncPool`. | Any active call on the batch. |
-| `Listener` | Signals `kmip_listener_close` so waiting `Accept()` throws `ErrorKind.ListenerClosed` promptly, then frees listener. | Any in-progress `Accept()` and accepted `Connection`s. |
-| `Connection` | Closes accepted inbound connection and releases hold on parent `Listener`. | Any active `Serve(...)`. |
+| `Batch` | Frees native batch handle. | Any active call on the batch. |
+| `Listener` | Signals `kmip_listener_close` so waiting `Accept()` throws `ErrorKind.ListenerClosed` promptly, then frees listener. | Any in-progress `Accept()`. Accepted `Connection`s are not touched. |
+| `Connection` | Closes accepted inbound connection. | Any active `Serve(...)`. |
 
 How `HandleLock` guards every handle:
 
@@ -43,12 +43,13 @@ How `HandleLock` guards every handle:
   `HandleLock` rejects new calls with `ObjectDisposedException` before touching
   native code (for `Listener.Accept()`, it throws `KmipLibraryException` with
   `ErrorKind.ListenerClosed`).
-- **Parent-child lifetime tracking:** a `Pool` cannot free its native handle
-  while a lent `Client` is still open; a `Client` or `AsyncPool` cannot free
-  while a `Batch` is open; a `Listener` cannot free while an accepted
-  `Connection` is open.
+- **Parents and children:** a `Pool` closes the clients it lent before its
+  native handle is freed. A `Batch` does not hold its `Client` or `AsyncPool`:
+  sending it once they are closed throws `ObjectDisposedException`. A
+  `Connection` does not need its `Listener`.
 - **Finalizer safety net:** all six types define finalizers calling
-  `HandleLock.TryTakeForFinalizer()` so leaked handles are still freed by GC
+  `HandleLock.TryTakeForFinalizer()` so leaked handles are still freed by GC,
+  a `Pool` after the clients it lent
   (`AsyncPool`'s finalizer queues native teardown onto the `ThreadPool` so it
   never blocks the GC finalizer thread). Always dispose explicitly rather than
   relying on finalizers.
@@ -74,15 +75,17 @@ Safety guarantees on every upcall:
 - **Re-entry prevention:** `HandleLock` tracks the managed thread ID of active
   calls. Re-entering or calling `Dispose()` on the same `Client`, `Batch`, or
   `Connection` from inside its own callback throws `InvalidOperationException`
-  instead of deadlocking or corrupting memory. Similarly, calling
-  `AsyncPool.Dispose()` on the pool's native worker thread throws
+  instead of deadlocking or corrupting memory, and so does calling
+  `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
+  `AsyncPool.Dispose()` from any callback of the library throws
   `InvalidOperationException`.
 - **No managed exception crosses into C:** every `[UnmanagedCallersOnly]`
   trampoline runs inside `Upcalls.Guarded(...)`. Trace, progress, and log
   exceptions are swallowed; `ITransport.Exchange` exceptions fail the call with
   `KmipLibraryException`; `Handler` exceptions either translate `KmipRefusal` to
   the chosen KMIP `ResultReason` or redact unexpected exceptions to
-  `ResultReason.GeneralFailure` with `"the client failed to handle the request"`.
+  `ResultReason.GeneralFailure` with `"the client failed to handle the request"`,
+  and write them to `System.Diagnostics.Trace`.
 - **No GC pointers passed to C:** `Upcalls` maps a monotonic integer ID to the
   managed target in a `ConcurrentDictionary<nint, object>`. Native code never
   holds raw pointers into the .NET GC heap.
@@ -137,7 +140,8 @@ operations on the server ([cryptography](cryptography.md)) rather than calling
   `Pkcs12`, `KeyPassphrase`, and `Password` as `<set>`.
 - Request and response `ToString()` methods show `<N bytes>` in place of byte
   arrays.
-- `Item.ToString()` and `Item.Describe()` hide byte strings and passwords.
+- `Item.ToString()` and `Item.Describe()` hide byte strings, passwords and one
+  time passwords.
 - `UnreadAnswer.ToString()` prints only encoding and sizes, never content.
 - Traces, `PreviewRequest`, and native logs (`Kmip.EnableLogging` / `KMIPKIT_LOG`)
   never emit keys, passwords, plaintexts, or ciphertexts.

@@ -104,7 +104,8 @@ Unexpected exceptions are never forwarded verbatim to the server (preventing
 file paths, stack traces, or internal details from leaking over the wire):
 `Upcalls` catches them at the `[UnmanagedCallersOnly]` boundary and replies with
 the redacted generic refusal `"the client failed to handle the request"`, while
-keeping the connection intact.
+keeping the connection intact. The exception itself, with its stack trace, is
+written to `System.Diagnostics.Trace`, on this side only.
 
 Requests passed to callbacks (`PutRequest`, `NotifyRequest`, `QueryRequest`) are
 managed copies valid even after the callback returns. An object delivered by

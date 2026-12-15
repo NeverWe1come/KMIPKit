@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace KmipKit;
@@ -13,6 +14,9 @@ public sealed class Pool : IDisposable
 {
     private readonly HandleLock _lock;
     private nint _traceUser;
+
+    /// <summary>The clients lent: weakly, so that a lost one is collected, and until it really is.</summary>
+    private readonly List<WeakReference<Client>> _lent = new();
 
     private Pool(nint handle, nint traceUser)
     {
@@ -30,7 +34,7 @@ public sealed class Pool : IDisposable
 
     ~Pool()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             Native.kmip_pool_free(h);
@@ -67,6 +71,34 @@ public sealed class Pool : IDisposable
 
     internal void ReleaseChild() => _lock.Release();
 
+    private Client Lend(nint handle)
+    {
+        _lock.Hold();
+        var client = Client.Lent(handle, this);
+        lock (_lent)
+        {
+            _lent.RemoveAll(one => !one.TryGetTarget(out var lent) || lent.IsClosed);
+            _lent.Add(new WeakReference<Client>(client, trackResurrection: true));
+        }
+        return client;
+    }
+
+    private List<Client> Lent()
+    {
+        var clients = new List<Client>();
+        lock (_lent)
+        {
+            foreach (var one in _lent)
+            {
+                if (one.TryGetTarget(out var client))
+                {
+                    clients.Add(client);
+                }
+            }
+        }
+        return clients;
+    }
+
     /// <summary>Whether the pool has been closed.</summary>
     public bool IsClosed => _lock.IsClosed;
 
@@ -86,8 +118,7 @@ public sealed class Pool : IDisposable
             nint errPtr = arena.AllocPointer();
             uint status = Native.kmip_pool_get(h, outPtr, errPtr);
             KmipException.Check(status, errPtr);
-            _lock.Hold();
-            return Client.Lent(*(nint*)outPtr, this);
+            return Lend(*(nint*)outPtr);
         });
     }
 
@@ -106,15 +137,23 @@ public sealed class Pool : IDisposable
             {
                 return null;
             }
-            _lock.Hold();
-            return Client.Lent(clientPtr, this);
+            return Lend(clientPtr);
         });
     }
 
-    /// <summary>Closes the pool once all lent clients have been returned.</summary>
+    /// <summary>
+    /// Closes the clients it lent, waiting for a call one of them is making, then the pool.
+    /// Throws <see cref="InvalidOperationException"/> from a callback of a call on this thread
+    /// with the pool or one of those clients.
+    /// </summary>
     public void Dispose()
     {
-        _lock.Close();
+        if (Lent().Exists(client => client.IsInCallHere))
+        {
+            throw new InvalidOperationException(
+                "a client of the pool is in a call on this thread: a callback cannot close the pool");
+        }
+        _lock.Close(() => Lent().ForEach(client => client.Dispose()));
         GC.SuppressFinalize(this);
     }
 
@@ -132,6 +171,10 @@ public sealed class Pool : IDisposable
         catch (ObjectDisposedException)
         {
             return "Pool[closed]";
+        }
+        catch (InvalidOperationException)
+        {
+            return "Pool[in a call]";
         }
     }
 }

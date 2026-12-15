@@ -30,7 +30,7 @@ int exitCode = Probe.Command(
 All CLI flags, environment variables (`KMIPKIT_PROBE_PASSWORD`,
 `KMIPKIT_PROBE_PKCS12_PASSWORD`), output files, and exit codes match the
 standalone [`kmipkit-probe`](../probe.md#options) command. Cancelling the
-`CancellationToken` (or process exit) triggers clean object destruction before
+`CancellationToken` (or Ctrl-C, or process exit) triggers clean object destruction before
 returning.
 
 ## A run
@@ -121,9 +121,14 @@ Whatever stops a probe run cleanly, temporary objects are destroyed first
   created, and returns a `ProbeResult` with `Stopped == true` and
   `Exit == ProbeExit.Failed` (it does **not** throw `OperationCanceledException`,
   so the cleanup report is preserved).
-- **`AppDomain.CurrentDomain.ProcessExit`**: while a probe is running, `Probe`
-  attaches a `ProcessExit` handler that triggers `kmip_probe_stop_now` and waits
-  for cleanup to finish before the process exits.
+- **`AppDomain.CurrentDomain.ProcessExit`** (also what `SIGTERM` raises): while a
+  probe is running, `Probe` attaches a `ProcessExit` handler that triggers
+  `kmip_probe_stop_now` and waits for cleanup to finish before the process exits.
+- **Ctrl-C (`SIGINT`)**: while a probe is running, it stops it and waits for its
+  cleanup; then the signal does what it would have done, which is to end the
+  process. A handler of the program comes first: if it was registered before the
+  run and cancels the signal (`e.Cancel = true` in `Console.CancelKeyPress`), the
+  run goes on until the program stops it, as with the token above.
 
 ```csharp
 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));

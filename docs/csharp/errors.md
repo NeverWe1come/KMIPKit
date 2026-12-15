@@ -83,7 +83,7 @@ catch (KmipException error)
 | `IsNotInVersion` | `true` when a feature is absent from the negotiated KMIP version. |
 | `UnreadAnswer` | `UnreadAnswer?` for `ErrorKind.InvalidResponse` when `KeepUnreadAnswer` was enabled; `null` otherwise. |
 | `KmipException.From(Exception?)` | Unwraps a single-inner `AggregateException` to extract a `KmipException?`. |
-| `ToString()` | `KmipServerException[Server]: ...` or `KmipLibraryException[Tls]: ...`. |
+| `ToString()` | `KmipServerException[Server]: ...` or `KmipLibraryException[Tls]: ...`, with the hint, `(hint: ...)`, and the stack trace. |
 
 ## The answer that could not be read
 

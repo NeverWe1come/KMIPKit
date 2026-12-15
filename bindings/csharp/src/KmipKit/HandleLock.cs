@@ -8,8 +8,8 @@ namespace KmipKit;
 
 /// <summary>
 /// Thread-safe native handle lifecycle guard:
-/// - Tracks active calls and held children (e.g., clients lent by a pool).
-/// - Prevents freeing while any call or child is active.
+/// - Tracks active calls and the clients a pool has lent.
+/// - Prevents freeing while any call is running or any client is lent.
 /// - Detects and rejects re-entrant calls or Dispose() from inside a callback on the same thread.
 /// </summary>
 internal sealed class HandleLock
@@ -40,6 +40,18 @@ internal sealed class HandleLock
             lock (_sync)
             {
                 return _handle == 0 || _closing;
+            }
+        }
+    }
+
+    /// <summary>Whether this thread is in a call with the handle: it is then in a callback of that call.</summary>
+    internal bool IsInCallHere
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _threads.Contains(Environment.CurrentManagedThreadId);
             }
         }
     }
@@ -108,7 +120,11 @@ internal sealed class HandleLock
         }
     }
 
-    internal bool Close()
+    /// <summary>
+    /// Refuses new calls, waits for those under way and frees the handle. <paramref name="closeLent"/>
+    /// closes what the handle has lent, which is waited for too.
+    /// </summary>
+    internal bool Close(Action? closeLent = null)
     {
         int me = Environment.CurrentManagedThreadId;
         nint handle;
@@ -121,6 +137,22 @@ internal sealed class HandleLock
             }
             _closing = true;
             Monitor.PulseAll(_sync);
+        }
+        if (closeLent is not null)
+        {
+            // First, so that a call that waits for one of them goes on; then, what such a call was lent.
+            closeLent();
+            lock (_sync)
+            {
+                while (_calls > 0)
+                {
+                    Monitor.Wait(_sync);
+                }
+            }
+            closeLent();
+        }
+        lock (_sync)
+        {
             while (_freeing)
             {
                 Monitor.Wait(_sync);
@@ -156,17 +188,26 @@ internal sealed class HandleLock
         return true;
     }
 
-    /// <summary>Called from a finalizer: takes ownership only if idle and uncontended.</summary>
-    internal nint TryTakeForFinalizer()
+    /// <summary>
+    /// Called from the finalizer of <paramref name="owner"/>: takes ownership only if idle and
+    /// uncontended. If not, the finalizer runs again at a later collection.
+    /// </summary>
+    internal nint TryTakeForFinalizer(object owner)
     {
         if (!Monitor.TryEnter(_sync, 0))
         {
+            GC.ReRegisterForFinalize(owner);
             return 0;
         }
         try
         {
-            if (_handle == 0 || _freeing || _calls > 0 || _held > 0)
+            if (_handle == 0)
             {
+                return 0;
+            }
+            if (_freeing || _calls > 0 || _held > 0)
+            {
+                GC.ReRegisterForFinalize(owner);
                 return 0;
             }
             nint h = _handle;

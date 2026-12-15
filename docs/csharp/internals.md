@@ -67,7 +67,7 @@ followed by `cargo xtask csharp` ([codegen.md](../codegen.md)).
   `Kmip.HasProbe`.
 - **P/Invoke (`Native.g.cs`).** Uses .NET 8 `[LibraryImport("kmipkit_c")]` with
   blittable types (`nint`, `nuint`, `uint`, `int`, `byte`, `bool` with
-  `UnmanagedType.I1`) so the Roslyn source generator produces AOT-safe stubs at
+  `UnmanagedType.U1`) so the Roslyn source generator produces AOT-safe stubs at
   compile time.
 - **Marshalling (`MarshalArena.cs`, `NativeRead.cs`).** Each call allocates a
   scoped `MarshalArena` using `NativeMemory.AllocZeroed`, writes UTF-8 strings,
@@ -77,8 +77,8 @@ followed by `cargo xtask csharp` ([codegen.md](../codegen.md)).
   calling `NativeMemory.Free`.
 - **Handles (`HandleLock.cs`).** Guards every native handle (`Client`, `Pool`,
   `AsyncPool`, `Batch`, `Listener`, `Connection`) against concurrent disposal,
-  use-after-dispose, premature parent disposal while children are open, and
-  same-thread callback re-entry.
+  use-after-dispose, closing a pool before the clients it lent, and same-thread
+  callback re-entry.
 - **Upcalls (`Upcalls.cs`).** Exposes static
   `[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]` trampolines for
   traces, custom transports, async completions, server handlers, probe progress,
@@ -109,10 +109,15 @@ dotnet test bindings/csharp/KmipKit.sln
 | `ServeAndDiagnosticsTest.cs` | `Listener`, `Connection`, `Handler`, `KmipRefusal`, unexpected-exception redaction, `Client.Serve`, `Kmip.Respond`, traces, `ValidateRequest`/`PreviewRequest`, `KeepUnreadAnswer`/`UnreadAnswer`, `IdentifierCheck`, and native logging. |
 | `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup. |
 | `ItemsStructuresSafetyTest.cs` | `Item` encode/decode across TTLV/JSON/XML, `Attributes`, `Structures`, `CryptographicParameters`, `CosmianCertificateAttributes`, vendor lookups, secret redaction in `ToString()`, `HandleLock` re-entry and disposal safety. |
+| `LifetimeTest.cs` | Finalizers of lost handles, and closing a `Pool`, `Client`, `AsyncPool` or `Listener` with clients, batches or connections still open. |
+| `ProcessTest.cs` | What needs a process of its own (`ChildProgram.cs`, the `Main` of the test assembly): loading, answers of the default depth, a log sink that never returns, signals during a probe. |
+| `CNamesTest.cs` | The names of C# in messages and hints: every hint of `crates/kmipkit-ffi/tests/hints.txt` and every name of `c-names.txt` is public. |
+| `SecretsTest.cs` | No `ToString()` of a request, response, item or options shows a secret. |
+| `LayoutTest.cs` | The native structs have the size and offsets of the C headers. |
 | `ExamplesTest.cs` | Runs the runnable example programs in `bindings/csharp/examples/` end-to-end against `kmipkit-test-server`. |
 
-All C# projects compile with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`
-and `<Nullable>enable</Nullable>`.
+All C# projects compile with `<Nullable>enable</Nullable>`, and all but the tests
+with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
 
 [`.github/workflows/csharp.yml`](../../.github/workflows/csharp.yml) runs
 `cargo xtask csharp --check`, builds and runs the full test suite and

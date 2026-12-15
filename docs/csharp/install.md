@@ -186,7 +186,8 @@ The assembly is generated for one binary interface of the C library, its ABI
 (`Abi.AbiVersion`, `1` today). When the library is loaded, `KmipKit` calls
 `kmip_abi_version()` and refuses a library of another ABI with
 `InvalidOperationException` naming the file and both ABI numbers
-([troubleshooting](troubleshooting.md#the-library-has-another-abi)).
+([troubleshooting](troubleshooting.md#the-library-has-another-abi)). A library
+without that function is refused the same way.
 `Kmip.AbiVersion` gives the loaded library's ABI and `Kmip.LibraryVersion` its
 version string.
 

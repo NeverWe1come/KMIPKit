@@ -84,28 +84,15 @@ public sealed class Batch : IDisposable
     {
         _client = client;
         _pool = pool;
-        _client?.HoldChild();
-        _pool?.HoldChild();
-        _lock = new HandleLock(
-            handle,
-            freed =>
-            {
-                Native.kmip_batch_free(freed);
-                _client?.ReleaseChild();
-                _pool?.ReleaseChild();
-            },
-            "batch",
-            oneAtATime: true);
+        _lock = new HandleLock(handle, Native.kmip_batch_free, "batch", oneAtATime: true);
     }
 
     ~Batch()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             Native.kmip_batch_free(h);
-            _client?.ReleaseChild();
-            _pool?.ReleaseChild();
         }
     }
 

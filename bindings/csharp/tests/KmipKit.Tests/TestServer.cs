@@ -14,7 +14,7 @@ namespace KmipKit.Tests;
 /// KMIP 2.1 over TLS, KMIP 3.0 over HTTPS, echo server, unreadable server, other-identifier server,
 /// and four product-identity servers.
 /// </summary>
-internal sealed class TestServer
+internal sealed class TestServer : IDisposable
 {
     private static readonly object Sync = new();
     private static readonly object StartSync = new();
@@ -164,7 +164,8 @@ internal sealed class TestServer
         }
     }
 
-    private static TestServer Start()
+    /// <summary>A server of its own, for a test that counts what it stores.</summary>
+    internal static TestServer Start()
     {
         string? given = Environment.GetEnvironmentVariable("KMIPKIT_TEST_SERVER");
         string program = !string.IsNullOrEmpty(given) ? given : LocateOrBuildServer();
@@ -191,23 +192,25 @@ internal sealed class TestServer
 
         Process process = Process.Start(psi) ?? throw new IOException("failed to start kmipkit-test-server");
         var server = new TestServer(process, tempDir);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                    process.WaitForExit(3000);
-                }
-            }
-            catch
-            {
-                // Ignore cleanup errors on exit.
-            }
-            DeleteTree(tempDir);
-        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => server.Dispose();
         return server;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(3000);
+            }
+        }
+        catch
+        {
+            // Ignore cleanup errors.
+        }
+        DeleteTree(DirectoryPath);
     }
 
     private static string LocateOrBuildServer()

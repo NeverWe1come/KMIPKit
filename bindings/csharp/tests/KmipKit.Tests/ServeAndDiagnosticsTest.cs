@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using KmipKit.Spec;
@@ -84,10 +86,24 @@ public sealed class ServeAndDiagnosticsTest
         Assert.Equal(ResultReason.PermissionDenied, refused.ResultReason);
         Assert.Contains("policy denied", refused.ResultMessage ?? refused.Message);
 
-        var boomEx = Assert.Throws<KmipServerException>(() => loopback.Put(new PutRequest()
-            .WithUniqueIdentifier("boom")
-            .WithPutFunction(PutFunction.New)
-            .WithObject(symKey)));
+        using var traced = new StringWriter();
+        using var listener = new TextWriterTraceListener(TextWriter.Synchronized(traced));
+        Trace.Listeners.Add(listener);
+        KmipServerException boomEx;
+        try
+        {
+            boomEx = Assert.Throws<KmipServerException>(() => loopback.Put(new PutRequest()
+                .WithUniqueIdentifier("boom")
+                .WithPutFunction(PutFunction.New)
+                .WithObject(symKey)));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+        // What is thrown stays on this side, where it is traced.
+        Assert.Contains("a handler failed; the request is refused", traced.ToString());
+        Assert.Contains("internal-db-password-leak", traced.ToString());
         Assert.Equal("boom", seenPutId);
         Assert.Equal(ResultReason.GeneralFailure, boomEx.ResultReason);
         Assert.DoesNotContain("internal-db-password-leak", boomEx.Message);
@@ -113,6 +129,8 @@ public sealed class ServeAndDiagnosticsTest
             Assert.Equal(ErrorKind.Server, srv.Kind);
             Assert.False(srv.NothingWasSent);
             Assert.NotEqual(0u, srv.ResultStatus);
+            Assert.StartsWith($"KmipServerException[Server]: {srv.Message} (hint: {srv.Hint})", srv.ToString());
+            Assert.Contains(nameof(ErrorOriginsAndNativeLoggingWork), srv.ToString());
         }
 
         // Library error
@@ -135,6 +153,20 @@ public sealed class ServeAndDiagnosticsTest
             Kmip.DisableLogging();
         }
         Assert.Equal(LogLevel.Off, Kmip.LoggingLevel);
+        Assert.NotEmpty(lines);
+
+        // A level the library refuses changes nothing: the sink before it stays.
+        lines.Clear();
+        Kmip.EnableLogging(LogLevel.Debug, (level, target, msg) => lines.Enqueue((level, target, msg)));
+        try
+        {
+            Assert.ThrowsAny<KmipException>(() => Kmip.EnableLogging((LogLevel)99, (_, _, _) => { }));
+            Client.Connect(server.Options()).Dispose();
+        }
+        finally
+        {
+            Kmip.DisableLogging();
+        }
         Assert.NotEmpty(lines);
     }
 

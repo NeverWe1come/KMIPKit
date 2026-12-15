@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace KmipKit;
@@ -274,7 +275,7 @@ public sealed class ProbeOptions
 
 /// <summary>
 /// Measures a KMIP server's wire behavior and produces a ready-to-use <see cref="Profile"/>,
-/// cleaning up every temporary object it creates (even on cancellation or process exit).
+/// cleaning up every temporary object it creates (even on cancellation, Ctrl-C, SIGTERM or process exit).
 /// </summary>
 public static class Probe
 {
@@ -368,6 +369,7 @@ public static class Probe
     {
         private readonly object _sync = new();
         private readonly CancellationTokenRegistration _cancelReg;
+        private readonly PosixSignalRegistration _interrupt;
         private bool _done;
         private nint _stop;
 
@@ -380,6 +382,8 @@ public static class Probe
             }
             _cancelReg = ct.Register(Stop);
             AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+            // Ctrl-C ends a .NET process with no ProcessExit; SIGTERM, with it.
+            _interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
         }
 
         internal nint StopHandle => _stop;
@@ -392,6 +396,18 @@ public static class Probe
                 {
                     Native.kmip_probe_stop_now(_stop);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Cleans up before the signal does what it does without this handler, which changes nothing of
+        /// that. A handler of the program that cancels the signal has decided: the run goes on.
+        /// </summary>
+        private void OnSignal(PosixSignalContext signal)
+        {
+            if (!signal.Cancel)
+            {
+                OnProcessExit(null, EventArgs.Empty);
             }
         }
 
@@ -424,6 +440,8 @@ public static class Probe
                     _stop = 0;
                 }
             }
+            // Last: a handler that is running waits for what is above.
+            _interrupt.Dispose();
         }
     }
 }

@@ -220,8 +220,16 @@ public class KmipException : Exception
         return new UnreadAnswer(encoding, bytes, total, text);
     }
 
-    /// <inheritdoc />
-    public override string ToString() => $"{GetType().Name}[{Kind}]: {Message}";
+    /// <summary>The type, the kind, the message, the hint if there is one, and the stack trace.</summary>
+    public override string ToString()
+    {
+        string text = $"{GetType().Name}[{Kind}]: {Message}";
+        if (Hint is not null)
+        {
+            text += $" (hint: {Hint})";
+        }
+        return StackTrace is null ? text : text + Environment.NewLine + StackTrace;
+    }
 }
 
 /// <summary>

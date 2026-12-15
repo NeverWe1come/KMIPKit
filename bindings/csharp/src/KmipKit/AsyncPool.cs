@@ -32,7 +32,7 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
 
     ~AsyncPool()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             // Free on a background thread pool worker so the finalizer thread never blocks waiting for I/O.
@@ -77,9 +77,6 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// <summary>Opens an asynchronous pool without blocking the caller's thread.</summary>
     public static Task<AsyncPool> OpenAsync(ClientOptions options, int size, CancellationToken cancellationToken = default) =>
         Task.Run(() => Open(options, size), cancellationToken);
-
-    internal void HoldChild() => _lock.Hold();
-    internal void ReleaseChild() => _lock.Release();
 
     /// <summary>Whether the pool has been closed.</summary>
     public bool IsClosed => _lock.IsClosed;
@@ -415,16 +412,26 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// <summary>Waits for all in-flight operations to finish, closes all connections, and stops the worker thread.</summary>
     public void Dispose()
     {
-        if (Upcalls.IsOnPoolThread)
-        {
-            throw new InvalidOperationException("an asynchronous pool cannot be closed from its own thread");
-        }
+        RefuseInCallback();
         _lock.Close();
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>The pool's own thread runs callbacks, and closing the pool waits for that thread.</summary>
+    private static void RefuseInCallback()
+    {
+        if (Upcalls.IsInside)
+        {
+            throw new InvalidOperationException("an asynchronous pool cannot be closed from a callback of the library");
+        }
+    }
+
     /// <summary>Asynchronously waits for all in-flight operations to finish and closes the pool.</summary>
-    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+    public ValueTask DisposeAsync()
+    {
+        RefuseInCallback();
+        return new(Task.Run(Dispose));
+    }
 
     /// <inheritdoc />
     public override string ToString()
@@ -440,6 +447,10 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         catch (ObjectDisposedException)
         {
             return "AsyncPool[closed]";
+        }
+        catch (InvalidOperationException)
+        {
+            return "AsyncPool[in a call]";
         }
     }
 }

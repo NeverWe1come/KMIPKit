@@ -92,7 +92,7 @@ public enum ErrorKind : uint
     Http = 12u,
 
     /// <summary>
-    /// The listener was closed (<c>kmip_listener_close</c>) before or while
+    /// The listener was closed (<c>Listener.Dispose()</c>) before or while
     /// <c>Listener.Accept()</c> waited for a server: not a failure, the end of accepting.
     /// Nothing was sent.
     /// </summary>

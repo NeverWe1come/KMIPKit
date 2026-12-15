@@ -126,6 +126,9 @@ public sealed class ItemsStructuresSafetyTest
         Assert.DoesNotContain("PRIVATE-KEY-SECRET", optsStr);
         Assert.DoesNotContain("my-passphrase", optsStr);
         Assert.DoesNotContain("p12-pass", optsStr);
+        string limits = new ClientOptions("h").WithMaxDepth(9).WithPoolWait(TimeSpan.FromSeconds(3)).ToString();
+        Assert.Contains("MaxDepth=9", limits);
+        Assert.Contains("PoolWait=", limits);
 
         Item secretItem = Item.Bytes(Tag.KeyMaterial, "RAW-KEY-BYTES"u8.ToArray());
         Assert.DoesNotContain("RAW-KEY-BYTES", secretItem.ToString());

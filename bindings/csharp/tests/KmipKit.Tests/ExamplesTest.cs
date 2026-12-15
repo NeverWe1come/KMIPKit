@@ -46,7 +46,7 @@ public sealed class ExamplesTest
         Assert.True(proc.ExitCode == 0, $"example {exampleName} exited with {proc.ExitCode}\nstdout:\n{stdout}\nstderr:\n{stderr}");
     }
 
-    private static string LocateDotnet()
+    internal static string LocateDotnet()
     {
         string? processPath = Environment.ProcessPath;
         if (!string.IsNullOrEmpty(processPath) && Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
@@ -74,7 +74,7 @@ public sealed class ExamplesTest
         throw new FileNotFoundException("KmipKit.Examples.dll not found; build bindings/csharp/KmipKit.sln first");
     }
 
-    private static string LocateNativeLibrary()
+    internal static string LocateNativeLibrary()
     {
         string? env = Environment.GetEnvironmentVariable("KMIPKIT_LIBRARY");
         if (!string.IsNullOrEmpty(env)) return env;

@@ -8,7 +8,7 @@ namespace KmipKit;
 /// Callbacks answering server-to-client KMIP requests (<c>kmip_handler</c> in C):
 /// used with <see cref="Client.Serve"/>, <see cref="Connection.Serve"/>, and <see cref="Kmip.Respond"/>.
 /// Throw <see cref="KmipRefusal"/> to refuse a request with a specific Result Reason and message;
-/// any other exception is logged locally and turned into a generic General Failure without leaking details.
+/// any other exception is written to <see cref="System.Diagnostics.Trace"/> and turned into a generic General Failure without leaking details.
 /// </summary>
 public sealed class Handler
 {
@@ -248,7 +248,7 @@ public sealed class Listener : IDisposable
 
     ~Listener()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             Native.kmip_listener_free(h);
@@ -295,7 +295,7 @@ public sealed class Listener : IDisposable
                 nint outPtr = arena.AllocPointer();
                 nint errPtr = arena.AllocPointer();
                 KmipException.Check(Native.kmip_listener_accept(h, outPtr, errPtr), errPtr);
-                return new Connection(*(nint*)outPtr, this);
+                return new Connection(*(nint*)outPtr);
             });
         }
         catch (ObjectDisposedException)
@@ -307,11 +307,9 @@ public sealed class Listener : IDisposable
         }
     }
 
-    internal void HoldChild() => _lock.Hold();
-    internal void ReleaseChild() => _lock.Release();
-
     /// <summary>
     /// Signals any waiting <see cref="Accept"/> calls to stop immediately and frees the listener.
+    /// The connections already accepted are not touched.
     /// </summary>
     public void Dispose()
     {
@@ -350,30 +348,18 @@ public sealed class Listener : IDisposable
 public sealed class Connection : IDisposable
 {
     private readonly HandleLock _lock;
-    private readonly Listener _listener;
 
-    internal Connection(nint handle, Listener listener)
+    internal Connection(nint handle)
     {
-        _listener = listener;
-        _listener.HoldChild();
-        _lock = new HandleLock(
-            handle,
-            freed =>
-            {
-                Native.kmip_connection_free(freed);
-                _listener.ReleaseChild();
-            },
-            "connection",
-            oneAtATime: true);
+        _lock = new HandleLock(handle, Native.kmip_connection_free, "connection", oneAtATime: true);
     }
 
     ~Connection()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             Native.kmip_connection_free(h);
-            _listener.ReleaseChild();
         }
     }
 

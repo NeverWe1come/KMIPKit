@@ -115,9 +115,7 @@ public sealed class Item : IEquatable<Item>
     public static Item NameReference(uint tag, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        using var arena = new MarshalArena();
-        nint ptr = Native.kmip_item_name_reference(tag, arena.WriteText(text, "text"));
-        return TakeNative(ptr, "invalid NameReference");
+        return new Item(tag, ItemType.NameReference, text);
     }
 
     public static Item UniqueIdentifier(uint tag, string text, KmipVersion version)
@@ -232,7 +230,7 @@ public sealed class Item : IEquatable<Item>
     public bool? BooleanValue => Type == ItemType.Boolean ? (bool)_value : null;
     public long? DateTimeValue => Type is ItemType.DateTime or ItemType.DateTimeExtended ? (long)_value : null;
     public uint? IntervalValue => Type == ItemType.Interval ? (uint)_value : null;
-    public string? TextValue => Type is ItemType.TextString or ItemType.Identifier or ItemType.Reference ? (string)_value : null;
+    public string? TextValue => Type is ItemType.TextString or ItemType.Identifier or ItemType.Reference or ItemType.NameReference ? (string)_value : null;
     public byte[]? BytesValue => Type is ItemType.ByteString or ItemType.BigInteger ? (byte[])((byte[])_value).Clone() : null;
 
     /// <summary>Extracts raw key bytes from a managed object item (equivalent to <see cref="Kmip.ObjectKeyBytes"/>).</summary>
@@ -340,6 +338,7 @@ public sealed class Item : IEquatable<Item>
             ItemType.DateTimeExtended => Native.kmip_item_date_time_extended(Tag, (long)_value),
             ItemType.Identifier => Native.kmip_item_identifier(Tag, arena.WriteText((string)_value, "Item.Identifier")),
             ItemType.Reference => Native.kmip_item_reference(Tag, arena.WriteText((string)_value, "Item.Reference")),
+            ItemType.NameReference => Native.kmip_item_name_reference(Tag, arena.WriteText((string)_value, "Item.NameReference")),
             _ => throw KmipException.OfBinding(ErrorKind.InvalidArgument, $"unsupported ItemType 0x{Type:X2}"),
         };
         if (ptr == 0)
@@ -353,9 +352,9 @@ public sealed class Item : IEquatable<Item>
                 foreach (var child in (Item[])_value)
                 {
                     nint childPtr = child.ToNative();
+                    // kmip_item_add takes the child whatever it returns: freeing it here would free it twice.
                     if (!Native.kmip_item_add(ptr, childPtr))
                     {
-                        Native.kmip_item_free(childPtr);
                         throw KmipException.OfBinding(ErrorKind.Internal, "failed to add child to structure");
                     }
                 }
@@ -431,6 +430,7 @@ public sealed class Item : IEquatable<Item>
             case ItemType.TextString:
             case ItemType.Identifier:
             case ItemType.Reference:
+            case ItemType.NameReference:
             {
                 string s = NativeRead.BytesAsUtf8(Native.kmip_item_get_text(ptr)) ?? string.Empty;
                 return new Item(tag, type, s);
@@ -469,6 +469,11 @@ public sealed class Item : IEquatable<Item>
                     string val = desc[(colon + 2)..];
                     if (TextValue is not null)
                     {
+                        // A password is not shown, as the library's own description hides it in a structure.
+                        if (Tag is Spec.Tag.Password or Spec.Tag.OneTimePassword)
+                        {
+                            return $"Item({head}=<{TextValue.Length} characters>)";
+                        }
                         return $"Item({head}=\"{Show.EscapeControl(TextValue)}\")";
                     }
                     return $"Item({head}={val})";

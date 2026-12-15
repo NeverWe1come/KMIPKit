@@ -137,9 +137,9 @@ public sealed class Attributes : IEnumerable<Item>, IEquatable<Attributes>
                 bool ok = _rawIndices.Contains(i)
                     ? Native.kmip_attributes_add_raw(list, ptr)
                     : Native.kmip_attributes_add_item(list, ptr);
+                // Both take the item whatever they return: freeing it here would free it twice.
                 if (!ok)
                 {
-                    Native.kmip_item_free(ptr);
                     throw KmipException.OfBinding(ErrorKind.InvalidArgument, "could not add item to attributes");
                 }
             }

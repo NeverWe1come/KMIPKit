@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace KmipKit;
 
@@ -55,9 +56,21 @@ internal static class Library
                 }
                 throw new InvalidOperationException("the KMIPKit library is already loaded");
             }
+            string? pathBefore = _explicitPath;
+            bool checkBefore = _checkAbi;
             _explicitPath = path;
             _checkAbi = checkAbi;
-            _ = LoadLocked();
+            try
+            {
+                _ = LoadLocked();
+            }
+            catch
+            {
+                // A path that failed is not what every later load tries.
+                _explicitPath = pathBefore;
+                _checkAbi = checkBefore;
+                throw;
+            }
         }
     }
 
@@ -99,7 +112,7 @@ internal static class Library
 
     internal static void EnsureLoaded()
     {
-        if (_handle != 0)
+        if (Volatile.Read(ref _handle) != 0)
         {
             return;
         }
@@ -154,8 +167,15 @@ internal static class Library
 
     private static unsafe void VerifyAndAccept(nint loaded, string source)
     {
-        if (_checkAbi && NativeLibrary.TryGetExport(loaded, "kmip_abi_version", out var abiSym))
+        if (_checkAbi)
         {
+            if (!NativeLibrary.TryGetExport(loaded, "kmip_abi_version", out var abiSym))
+            {
+                // Not kmipkit_c, or one from before it had an ABI number: none of its functions is called.
+                NativeLibrary.Free(loaded);
+                throw new InvalidOperationException(
+                    $"{source}: not a KMIPKit C library this C# binding can use: it has no kmip_abi_version");
+            }
             var abiFn = (delegate* unmanaged[Cdecl]<uint>)abiSym;
             uint found = abiFn();
             if (found != Abi.AbiVersion)
@@ -168,7 +188,7 @@ internal static class Library
         }
         _hasAsync = NativeLibrary.TryGetExport(loaded, "kmip_async_pool_new", out _);
         _hasProbe = NativeLibrary.TryGetExport(loaded, "kmip_probe_run", out _);
-        _handle = loaded;
+        Volatile.Write(ref _handle, loaded);
         Logs.ApplyEnvironmentDefault(loaded);
     }
 
@@ -233,5 +253,15 @@ internal static class Library
             _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
         };
         return $"{os}-{arch}";
+    }
+}
+
+internal static unsafe partial class Native
+{
+    // The first call of the library may be any function, not one that goes through Library:
+    // the resolver (KMIPKIT_LIBRARY, the ABI check) is there before every one of them.
+    static Native()
+    {
+        Library.EnsureResolver();
     }
 }

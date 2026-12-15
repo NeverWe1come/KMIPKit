@@ -74,8 +74,9 @@ static Item[] FetchAll(ClientOptions options, IReadOnlyList<string> keys)
   back to the pool.
 - `pool.Size` is the maximum capacity; `pool.Idle` is the number of currently
   open idle connections.
-- `pool.Dispose()` waits for every lent `Client` to be returned before freeing
-  the pool.
+- `pool.Dispose()` closes the clients it lent, waiting for a call one of them is
+  making, then the pool. Using such a client afterwards throws
+  `ObjectDisposedException`; disposing it does nothing.
 
 ## Without blocking: the asynchronous pool
 
@@ -132,7 +133,8 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   any `*Async` operation method returns a cancelled task immediately without
   sending anything. Once a request has been handed to the native worker thread,
   KMIP has no wire-level request cancellation; `Timeout` and `ExchangeTimeout`
-  bound how long it can run.
+  bound how long it can run. To stop waiting for it, while it goes on, use
+  `task.WaitAsync(cancellationToken)`.
 - **Batches.** `using var batch = pool.Batch();` creates a batch sent with
   `await batch.SendAsync()`.
 - **Counters.** `pool.Version`, `pool.Size`, `pool.Idle`, and `pool.InFlight`.
@@ -140,10 +142,10 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   in-flight operations to finish, closes every connection, and stops the native
   worker thread. Use `await using` (`DisposeAsync()`) in async methods so
   shutdown does not block the caller's thread.
-- **Avoiding deadlocks on the pool thread.** `AsyncPool.Dispose()` checks
-  `Upcalls.IsOnPoolThread` and throws `InvalidOperationException` if called from
-  inside a callback executing on the pool's native thread (for instance, a trace
-  callback attached to the `AsyncPool`), preventing a self-deadlock.
+- **Avoiding deadlocks on the pool thread.** `AsyncPool.Dispose()` and
+  `DisposeAsync()` throw `InvalidOperationException` if called from inside a
+  callback of the library (for instance, the trace callback of the `AsyncPool`,
+  which runs on the pool's native thread), preventing a self-deadlock.
 
 ## Which thread runs your callbacks
 
@@ -154,7 +156,7 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
 | `ITransport.Exchange` / `Dispose` | The thread calling the client. |
 | `Handler` callbacks (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | The thread calling `Serve` or `Kmip.Respond`. |
 | `await` continuations on `AsyncPool` tasks | The .NET thread pool (`RunContinuationsAsynchronously`). |
-| `ProbeOptions.Progress` | The probe's worker thread. |
+| `ProbeOptions.Progress` | The thread calling `Probe.Run` or `Probe.Cleanup`. |
 
 Rules for all callbacks invoked from native code are in
 [safety](safety.md#functions-the-library-calls).

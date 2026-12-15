@@ -20,11 +20,9 @@ internal static unsafe class Upcalls
     private static readonly ConcurrentDictionary<nint, object> Targets = new();
     private static long _nextId;
     private static readonly ThreadLocal<int> InsideDepth = new();
-    private static readonly ThreadLocal<bool> OnPoolThreadFlag = new();
 
     internal static int RegisteredCount => Targets.Count;
     internal static bool IsInside => InsideDepth.Value > 0;
-    internal static bool IsOnPoolThread => OnPoolThreadFlag.Value;
 
     internal static nint Register(object target)
     {
@@ -44,14 +42,9 @@ internal static unsafe class Upcalls
     internal static object? Get(nint user) =>
         user != 0 && Targets.TryGetValue(user, out var obj) ? obj : null;
 
-    internal static void Guarded(Action action, bool poolThread = false)
+    internal static void Guarded(Action action)
     {
         InsideDepth.Value++;
-        bool prevPool = OnPoolThreadFlag.Value;
-        if (poolThread)
-        {
-            OnPoolThreadFlag.Value = true;
-        }
         try
         {
             action();
@@ -62,7 +55,6 @@ internal static unsafe class Upcalls
         }
         finally
         {
-            OnPoolThreadFlag.Value = prevPool;
             InsideDepth.Value--;
         }
     }
@@ -184,7 +176,7 @@ internal static unsafe class Upcalls
             {
                 handler(status, response, error);
             }
-        }, poolThread: true);
+        });
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -196,7 +188,7 @@ internal static unsafe class Upcalls
             {
                 handler(status, results, error);
             }
-        }, poolThread: true);
+        });
     }
 
     // ---- Server-to-client handler callbacks --------------------------------
@@ -236,10 +228,9 @@ internal static unsafe class Upcalls
                 SetRefusal(refusal, r.Message);
                 result = r.Reason;
             }
-            catch (Exception)
+            catch (Exception failure)
             {
-                SetRefusal(refusal, UnexpectedHandlerFailure);
-                result = ResultReason.GeneralFailure;
+                result = Unexpected(refusal, failure);
             }
         });
         return result;
@@ -266,10 +257,9 @@ internal static unsafe class Upcalls
                 SetRefusal(refusal, r.Message);
                 result = r.Reason;
             }
-            catch (Exception)
+            catch (Exception failure)
             {
-                SetRefusal(refusal, UnexpectedHandlerFailure);
-                result = ResultReason.GeneralFailure;
+                result = Unexpected(refusal, failure);
             }
         });
         return result;
@@ -304,10 +294,9 @@ internal static unsafe class Upcalls
                 SetRefusal(refusal, r.Message);
                 result = r.Reason;
             }
-            catch (Exception)
+            catch (Exception failure)
             {
-                SetRefusal(refusal, UnexpectedHandlerFailure);
-                result = ResultReason.GeneralFailure;
+                result = Unexpected(refusal, failure);
             }
         });
         return result;
@@ -323,6 +312,14 @@ internal static unsafe class Upcalls
                 state.Handler.MessageHandler?.Invoke(KmipVersionExtensions.FromNumber(version));
             }
         });
+    }
+
+    /// <summary>The server learns that the handler failed, not why: that is only for the traces of this side.</summary>
+    private static uint Unexpected(nint refusal, Exception failure)
+    {
+        SetRefusal(refusal, UnexpectedHandlerFailure);
+        System.Diagnostics.Trace.WriteLine($"[Error] KmipKit: a handler failed; the request is refused: {failure}");
+        return ResultReason.GeneralFailure;
     }
 
     private static void SetRefusal(nint refusal, string? message)

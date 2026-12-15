@@ -1825,39 +1825,25 @@ fn csharp_sources(
     let mut sources = BTreeMap::new();
     let lib = root.join(LIB_ROOT);
     for path in csharp_files(&lib)? {
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let class = stem.trim_end_matches(".g");
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        index_csharp_types(&mut sources, class, &text);
+        index_csharp_types(&mut sources, &text);
     }
     for (name, text) in files {
-        if let Some(stem) = name.strip_suffix(".g.cs") {
-            let class = stem.rsplit('/').next().unwrap_or(stem);
-            index_csharp_types(&mut sources, class, text);
+        if name.ends_with(".g.cs") {
+            index_csharp_types(&mut sources, text);
         }
     }
     Ok(sources)
 }
 
-fn index_csharp_types(sources: &mut BTreeMap<String, String>, file_stem: &str, text: &str) {
-    sources
-        .entry(file_stem.to_string())
-        .and_modify(|existing| {
-            existing.push('\n');
-            existing.push_str(text);
-        })
-        .or_insert_with(|| text.to_string());
-
-    // Also index each top-level public type declared in multi-type files (e.g. Types.cs, ServerRequests.cs).
+/// Adds each top-level public type of a file, which may declare several.
+fn index_csharp_types(sources: &mut BTreeMap<String, String>, text: &str) {
     let lines: Vec<&str> = text.lines().collect();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
         if line.starts_with("public ")
             && let Some(name) = declared_type_name(line)
-            && name != file_stem
         {
             let start = i;
             let mut depth = 0i32;
@@ -1923,13 +1909,16 @@ fn declared_type_name(line: &str) -> Option<String> {
     None
 }
 
-/// Looks for a public method or property `member` in `class`.
+/// Looks for a public method or property `member` in `class`, or a parameter
+/// of its record.
 fn member(sources: &BTreeMap<String, String>, class: &str, member_name: &str) -> Option<String> {
     let text = sources.get(class)?;
     let method_sig = format!(" {member_name}(");
     let generic_sig = format!(" {member_name}<");
     let prop_sig = format!(" {member_name} {{");
     let prop_arrow = format!(" {member_name} =>");
+    // A property whose `{` is on the next line, or a parameter of a record.
+    let name_last = format!(" {member_name}");
     for line in text.lines() {
         let trimmed = line.trim();
         if !trimmed.starts_with("public ") {
@@ -1938,11 +1927,27 @@ fn member(sources: &BTreeMap<String, String>, class: &str, member_name: &str) ->
         if trimmed.contains(&method_sig) || trimmed.contains(&generic_sig) {
             return Some(format!("{class}.{member_name}()"));
         }
-        if trimmed.contains(&prop_sig) || trimmed.contains(&prop_arrow) {
+        if trimmed.contains(&prop_sig)
+            || trimmed.contains(&prop_arrow)
+            || trimmed.ends_with(&name_last)
+        {
             return Some(format!("{class}.{member_name}"));
         }
     }
-    None
+    let record = [
+        format!(" record {class}("),
+        format!(" record struct {class}("),
+    ];
+    let parameters = record
+        .iter()
+        .find_map(|start| text.split_once(start.as_str()))?
+        .1
+        .split(')')
+        .next()?;
+    parameters
+        .split(',')
+        .any(|parameter| parameter.ends_with(&name_last))
+        .then(|| format!("{class}.{member_name}"))
 }
 
 fn function_candidates(name: &str) -> Vec<(String, String)> {
@@ -1957,6 +1962,9 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
         if rest == "new" {
             methods.push("Open".into());
             methods.push("Bind".into());
+        }
+        if rest == "close" {
+            methods.push("Dispose".into());
         }
         if rest == "check" {
             methods.push("Find".into());
@@ -2032,12 +2040,11 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
 }
 
 fn in_csharp_names(text: &str, names: &str) -> String {
-    let mut table: BTreeMap<&str, &str> = names
+    let table: BTreeMap<&str, &str> = names
         .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.split_once('\t'))
         .collect();
-    table.insert("kmip_error", "KmipException");
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("<c>") {
@@ -2064,7 +2071,15 @@ fn c_names(
     c_constants: &str,
 ) -> Result<String, String> {
     let sources = csharp_sources(root, files)?;
-    let mut names = BTreeMap::new();
+    // What has another name in C#, not one the rules below find.
+    let mut names: BTreeMap<String, String> = [
+        ("kmip_data", "OperationData"),
+        ("kmip_error", "KmipException"),
+        ("kmip_error_status", "KmipException.Kind"),
+        ("kmip_transport.close", "ITransport.Dispose()"),
+    ]
+    .map(|(c, cs)| (c.into(), cs.into()))
+    .into();
 
     for op in operations {
         let method = op.method();
@@ -2095,7 +2110,14 @@ fn c_names(
                 if !field.contains('_') {
                     continue;
                 }
-                if let Some(cs) = member(&sources, &class, &upper_camel(field)) {
+                // The fields of every response are those of its base class.
+                let name = upper_camel(field);
+                let found = member(&sources, &class, &name).or_else(|| {
+                    COMMON
+                        .contains(&field)
+                        .then(|| member(&sources, "Response", &name))?
+                });
+                if let Some(cs) = found {
                     bare.entry(field.to_string()).or_default().insert(cs);
                 }
             }
@@ -2144,9 +2166,13 @@ fn c_names(
             upper_camel(rest),
             format!("Client{}", upper_camel(rest)),
             format!("Kmip{}", upper_camel(rest)),
+            format!("I{}", upper_camel(rest)),
         ]
         .into_iter()
-        .find(|class| sources.contains_key(class));
+        // `Data` is the enumeration of that name, not `kmip_data`.
+        .find(|class| {
+            sources.contains_key(class) && constants.iter().all(|one| one.class != *class)
+        });
         let Some(class) = class else {
             continue;
         };
@@ -2160,6 +2186,10 @@ fn c_names(
             }
             if let Some(shorter) = field.name.strip_suffix('s') {
                 methods.push(upper_camel(shorter));
+            }
+            // A setting that only its fluent method gives.
+            for i in 0..methods.len() {
+                methods.push(format!("With{}", methods[i]));
             }
             let Some(cs) = methods.iter().find_map(|m| member(&sources, &class, m)) else {
                 continue;

@@ -29,6 +29,7 @@ with `KMIPKIT_LOG=debug` ([the library's logs](diagnostics.md#the-librarys-logs)
 | JSON/XML request refused over mask or enumeration names | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `InvalidArgument`: `the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
 | `PoolTimeout`: `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| `InvalidOperationException: ... it has no kmip_abi_version` | [The library has another ABI](#the-library-has-another-abi) |
 | `InvalidOperationException` on `Dispose` or callback re-entry | [Re-entry and pool-thread disposal](#re-entry-and-pool-thread-disposal) |
 | Running in minimal containers with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | [Globalization invariant mode](#globalization-invariant-mode) |
 
@@ -78,6 +79,10 @@ System.InvalidOperationException: /opt/app/lib/libkmipkit_c.so: KMIPKit C librar
 The loaded `kmipkit_c` binary has a different `kmip_abi_version()` than
 `Abi.AbiVersion` compiled into `KmipKit.dll`. Use a C release archive of the
 matching ABI (or rebuild both from the same commit).
+
+`not a KMIPKit C library this C# binding can use: it has no kmip_abi_version`
+means that the file is another library, or a `kmipkit_c` from before it had an
+ABI number: check the path given in `KMIPKIT_LIBRARY` or to `Kmip.LoadLibrary`.
 
 ## Missing optional feature (`async` or `probe`)
 
@@ -227,10 +232,11 @@ and never held across unrelated I/O, increase pool size, or switch to
 
 - Calling a method on or disposing a `Client`, `Batch`, or `Connection` from
   inside its own callback (`Trace`, `ITransport`, `Handler`) throws
-  `InvalidOperationException` (guarded by `HandleLock`).
-- Calling `AsyncPool.Dispose()` from inside an `AsyncPool` trace callback
-  (which runs on the native pool thread) throws `InvalidOperationException` to
-  prevent self-deadlock. Use `await using` (`DisposeAsync()`) from regular
+  `InvalidOperationException` (guarded by `HandleLock`). So does disposing a
+  `Pool` from a callback of a client it lent.
+- Calling `AsyncPool.Dispose()` or `DisposeAsync()` from inside a callback of the
+  library (such as an `AsyncPool` trace callback, which runs on the native pool
+  thread) throws `InvalidOperationException` to prevent self-deadlock. Use `await using` (`DisposeAsync()`) from regular
   application code.
 
 ## Globalization invariant mode

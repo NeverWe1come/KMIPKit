@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace KmipKit;
 
@@ -19,6 +20,9 @@ internal static class Logs
 {
     private const string Prefix = "KmipKit";
     private const string HintMarker = "; hint: ";
+
+    /// <summary>How long the end of the process waits for the sinks that are running.</summary>
+    private static readonly TimeSpan LastLines = TimeSpan.FromSeconds(2);
 
     private static readonly object Sync = new();
     private static volatile LogSink? _sink;
@@ -43,10 +47,12 @@ internal static class Logs
             {
                 return;
             }
+            var before = _sink;
             _sink = sink ?? DefaultSink;
             uint status = Native.kmip_log_set((uint)level, Upcalls.LogPtr, 0);
             if (status != 0)
             {
+                _sink = before;
                 throw KmipException.OfBinding(ErrorKindExtensions.FromStatus(status), "the library refused the log level");
             }
             if (_ended)
@@ -130,13 +136,20 @@ internal static class Logs
     private static void OnProcessExit(object? sender, EventArgs e)
     {
         _ended = true;
-        try
+        var off = new Thread(() =>
         {
-            Disable();
-        }
-        catch
-        {
-            // Process is exiting.
-        }
+            try
+            {
+                Disable();
+            }
+            catch
+            {
+                // Process is exiting.
+            }
+        })
+        { IsBackground = true };
+        off.Start();
+        // Turning the logs off waits for the sinks that are running, and one may never return.
+        off.Join(LastLines);
     }
 }

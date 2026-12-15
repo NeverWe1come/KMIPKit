@@ -34,7 +34,7 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
 
     ~Client()
     {
-        nint h = _lock.TryTakeForFinalizer();
+        nint h = _lock.TryTakeForFinalizer(this);
         if (h != 0)
         {
             Native.kmip_client_free(h);
@@ -106,8 +106,7 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     }
 
     internal T WithHandle<T>(Func<nint, T> action) => _lock.Use(action);
-    internal void HoldChild() => _lock.Hold();
-    internal void ReleaseChild() => _lock.Release();
+    internal bool IsInCallHere => _lock.IsInCallHere;
 
     /// <summary>Whether this client has been disposed.</summary>
     public bool IsClosed => _lock.IsClosed;
