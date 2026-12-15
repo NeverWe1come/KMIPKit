@@ -190,7 +190,8 @@ public final class AgilityException extends RuntimeException {
      * What each of the two signatures is, with {@link #NOT_VERIFIED}.
      *
      * @return the two, in their order, or null if they were not looked at:
-     *     one key, or one signature, twice
+     *     one key, or one signature, twice, or two keys of the same
+     *     algorithm and length
      */
     public List<SignatureCheck> checks() {
         return checks == null ? null : List.of(checks);

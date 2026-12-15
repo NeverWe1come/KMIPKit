@@ -20,7 +20,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
   the statuses `UNFINISHED`, `PLAINTEXT_NEEDED`, `WRONG_DATA` and
   `NOT_VERIFIED`, with `AgilityException.unfinished()` (`Unfinished`) and
   `AgilityException.checks()`; and the problems `NOT_AS_RECIPE`, `NOT_LINKED`
-  and `OTHER_NAMES`. The example `PolicyMigrateExample`.
+  and `OTHER_NAMES`. Null data is an error; empty data is signed. The example
+  `PolicyMigrateExample`.
 - Keys by name, their rotation and the inventory: `Guard.key`,
   `Guard.rotate`, `Guard.rotateIfDue` and `Guard.inventory`, with their
   answers (`Rotated`, `RotationProblem`, `Inventory`, `InventoryKey`,

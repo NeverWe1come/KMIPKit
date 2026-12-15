@@ -649,7 +649,7 @@ They fail with a `KeyError`, which has four more:
 | `Unfinished` | Of `migrate`: there are keys of an earlier migration it does not go on with. It has an `Unfinished`: `named` (the key with the name, if any), `replaced` (the old keys: **the data is under them**), `waiting` (the new ones) and a `message` that says what to do. |
 | `PlaintextNeeded` | Of `reencrypt`: the server cannot do it without giving the plaintext, and the program did not allow it. |
 | `WrongData` | Of `reencrypt`: what the server encrypted does not decrypt to the same, or has no tag. Keep the old data. |
-| `NotVerified { message, checks }` | Of `verify_dual`: the signatures are not what was asked for. `checks` is what each is; `None` if they were not looked at, being one key or one signature twice. |
+| `NotVerified { message, checks }` | Of `verify_dual`: the signatures are not what was asked for. `checks` is what each is; `None` if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
 
 With the feature `tokio`, each has its `_async`.
 

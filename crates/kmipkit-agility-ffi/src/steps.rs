@@ -471,8 +471,12 @@ pub unsafe extern "C" fn kmip_agility_error_check_why(
     }
 }
 
-/// The bytes `value` lends.
+/// The bytes `value` lends, which are required: there may be none, but null
+/// is a field that was not given, and is not signed for an empty text.
 unsafe fn lent<'a>(value: kmip_bytes, what: &str) -> Result<&'a [u8], Failure> {
+    if value.data.is_null() {
+        return Err(Failure::argument(format!("{what} is null")));
+    }
     // SAFETY: the caller's contract, passed on.
     unsafe { bytes_at(value.data, value.len, what) }
 }

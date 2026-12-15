@@ -330,7 +330,7 @@ What each does, and what to be careful with, in every language:
 |---|---|
 | `kmip_agility_migrate(client, guard, recipe, name, &migrated, &agility_error, &error)` | Replaces the key `name` if it is not what the recipe says now. `migrated` is as `rotated` above; its `unique_identifier` is null if there was nothing to do. The new key is named with `KMIP_AGILITY_MIGRATING_SUFFIX` until it gets the name. |
 | `kmip_agility_reencrypt(client, guard, recipe, name, &encrypted, parameters, options, &reencrypted, &agility_error, &error)` | Encrypts under the key in use what an old key encrypted. `parameters` is a `kmip_item` with the *Cryptographic Parameters* for the new data (with GCM, CCM or CTR, with *Random IV*), or null for the key's own. `reencrypted.encrypted` is the new data, null if that key had encrypted it already. |
-| `kmip_agility_sign_dual(client, guard, &one, &other, data, &signed_, &agility_error, &error)` | Two signatures of `data`, with the keys of two `kmip_agility_sign_with` (a recipe, a name, and parameters if needed): `signed_.signatures`, in the same order. |
+| `kmip_agility_sign_dual(client, guard, &one, &other, data, &signed_, &agility_error, &error)` | Two signatures of `data`, with the keys of two `kmip_agility_sign_with` (a recipe, a name, and parameters if needed): `signed_.signatures`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). `data` may be empty, and not null. |
 | `kmip_agility_verify_dual(client, guard, data, one, other, options, &checked, &agility_error, &error)` | `KMIP_STATUS_OK` if the two are what `options` asks for, and only then. `checked.checks` says what each is. |
 
 Each result is a `kmip_agility_step`, from `KMIP_AGILITY_STEP_INIT`, freed with
@@ -362,7 +362,7 @@ the data of the error, which belongs to it:
 | `KMIP_AGILITY_STATUS_UNFINISHED` | Of a migration: there are keys of an earlier one it does not go on with. `kmip_agility_error_named(error)` is the key with the name, or null; `kmip_agility_error_replaced(error, index)` the old keys, from 0 to the first null: **the data is under them, do not destroy them**; `kmip_agility_error_waiting(error, index)` the new ones. The message says what to do. |
 | `KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
 | `KMIP_AGILITY_STATUS_WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
-| `KMIP_AGILITY_STATUS_NOT_VERIFIED` | The signatures are not what was asked for. `kmip_agility_error_check(error, index)` is what each is (`KMIP_AGILITY_CHECK_VALID`, `_INVALID`, `_DENIED`, `_UNKNOWN`; 0 if it was not looked at, being one key or one signature twice), and `kmip_agility_error_check_why` why. Take any other number as not known. |
+| `KMIP_AGILITY_STATUS_NOT_VERIFIED` | The signatures are not what was asked for. `kmip_agility_error_check(error, index)` is what each is (`KMIP_AGILITY_CHECK_VALID`, `_INVALID`, `_DENIED`, `_UNKNOWN`; 0 if it was not looked at, being one key or one signature twice, or two keys of the same algorithm and length), and `kmip_agility_error_check_why` why. Take any other number as not known. |
 
 A migration has three kinds of problem more:
 `KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`

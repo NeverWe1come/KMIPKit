@@ -341,6 +341,14 @@ class MigrationTest {
                 new VerifyOptions().acceptDenied(true))));
             on.put(policy(256, "Ed25519"));
 
+            // More than a TTLV message has by default, and nothing; null is no data.
+            for (byte[] data : List.of(new byte[(16 << 20) + 1], new byte[0])) {
+                assertEquals(good, states(on.guard.verifyDual(on.client, data,
+                    on.guard.signDual(on.client, List.of(one, two), data))));
+            }
+            fails(AgilityException.INVALID_ARGUMENT, () -> on.guard.signDual(on.client, List.of(one, two), null));
+            fails(AgilityException.INVALID_ARGUMENT, () -> on.guard.verifyDual(on.client, null, signed));
+
             // The private key alone, whatever is accepted.
             on.client.send(new RevokeRequest().uniqueIdentifier(privateKey)
                 .revocationReason(Item.structure(Tag.REVOCATION_REASON,

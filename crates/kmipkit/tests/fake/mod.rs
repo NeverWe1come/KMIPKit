@@ -100,6 +100,14 @@ use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 /// The time stamp of every response: 2001-01-01T00:00:00Z.
 pub const NOW: i64 = 978_307_200;
 
+/// What it reads: more than the library by default, for the tests of data that
+/// a client may send and is larger.
+pub fn limits() -> ttlv::Limits {
+    let mut limits = ttlv::Limits::default();
+    limits.max_message_size *= 2;
+    limits
+}
+
 /// The server's state.
 pub struct FakeServer {
     /// The versions it accepts messages in, the preferred one first.
@@ -371,7 +379,9 @@ impl FakeServer {
 
     /// Answers one encoded request message.
     pub fn handle(&mut self, request: &[u8]) -> Vec<u8> {
-        let response = match ttlv::decode(request).map(|tree| RequestMessage::decode(&tree)) {
+        let response = match ttlv::decode_with(request, &limits())
+            .map(|tree| RequestMessage::decode(&tree))
+        {
             Ok(Ok(request)) if self.versions.contains(&request.header.version) => {
                 let version = request.header.version;
                 let stops = request.header.batch_error_continuation_option

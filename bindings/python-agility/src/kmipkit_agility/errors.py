@@ -108,7 +108,8 @@ class AgilityError(Exception):
     its text: `line` and `column` (from 1; 0 if none) and `key`
     (`rules[2].allow`, or ""). With `UNFINISHED`, the keys are in
     `unfinished`; with `NOT_VERIFIED`, what each signature is in `checks`,
-    None if they were not looked at (one key or one signature twice)."""
+    None if they were not looked at (one key or one signature twice, or two
+    keys of the same algorithm and length)."""
 
     unfinished: Unfinished | None = None
     checks: tuple[SignatureCheck, SignatureCheck] | None = None

@@ -1009,7 +1009,8 @@ kmip_status kmip_item_encode(
 
 /**
  * Reads an item from one of the three encodings. `out` receives an item
- * for the caller to free.
+ * for the caller to free. TTLV may have any size, and JSON and XML up to
+ * 16 MiB.
  */
 kmip_status kmip_item_decode(
     uint32_t encoding_number,

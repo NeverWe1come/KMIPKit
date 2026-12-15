@@ -43,6 +43,8 @@ of the package (docs/releases.md).
 
 ### Fixed
 
+- `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
+  server sends keeps the limit of its connection.
 - `str()` of an `Id` is its text (`INDEX:2` of a form without one), not
   the repr of the dataclass.
 - `Client.set_trace` and `Client.set_request_hook` let the function they

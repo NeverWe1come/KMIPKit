@@ -35,6 +35,11 @@ its shared library: the notes of each release say which release of
   handshake may take. At 0, the listener's `Timeout` now bounds it, not
   only each read and write of it.
 
+### Fixed
+
+- `Decode` and `DecodeNaming` read TTLV of any size: they refused more than
+  16 MiB. What a server sends keeps the limit of its connection.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

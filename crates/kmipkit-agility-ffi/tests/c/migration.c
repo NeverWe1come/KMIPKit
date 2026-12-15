@@ -364,6 +364,54 @@ static kmip_status verify(const char *text, const kmip_agility_signature *one,
     return status;
 }
 
+/* Null is not signed, nor taken for a good signature; empty is, and so is
+ * more than a TTLV message has by default. What a reused step said is not
+ * left in it. */
+static void nothing_and_too_much(const kmip_agility_sign_with keys[2],
+                                 const kmip_agility_signature *first,
+                                 const kmip_agility_signature *second)
+{
+    const size_t large = ((size_t)16 << 20) + 1;
+    uint8_t *data = (uint8_t *)calloc(large, 1);
+    if (data == NULL) {
+        CHECK(!"out of memory");
+        return;
+    }
+    const kmip_bytes null = {NULL, 0};
+    const kmip_bytes given[2] = {{data, 0}, {data, large}};
+    kmip_agility_step done = KMIP_AGILITY_STEP_INIT;
+    for (size_t index = 0; index < 2; index++) {
+        kmip_agility_step signed_ = KMIP_AGILITY_STEP_INIT;
+        kmip_error *error = NULL;
+        kmip_agility_error *why = NULL;
+        CHECK(kmip_agility_sign_dual(client, guard, &keys[0], &keys[1], given[index], &signed_, &why,
+                                     &error) == KMIP_STATUS_OK);
+        CHECK(error == NULL && why == NULL);
+        CHECK(kmip_agility_verify_dual(client, guard, given[index], signed_.signatures[0],
+                                       signed_.signatures[1], 0, &done, NULL, NULL) == KMIP_STATUS_OK);
+        CHECK(done.checks[0] == KMIP_AGILITY_CHECK_VALID);
+        kmip_agility_step_free(&done);
+        kmip_agility_step_free(&signed_);
+    }
+    const int before = requests;
+    done.checks[0] = done.checks[1] = KMIP_AGILITY_CHECK_VALID;
+    CHECK(kmip_agility_verify_dual(client, guard, null, first, second, 0, &done, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(done.checks[0] == 0 && done.checks[1] == 0 && done.size == sizeof done);
+    CHECK(kmip_agility_sign_dual(client, guard, &keys[0], &keys[1], null, &done, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_signature unsigned_ = *second;
+    unsigned_.signature = null;
+    CHECK(kmip_agility_verify_dual(client, guard, given[1], first, &unsigned_, 0, &done, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_agility_encrypted nothing = KMIP_AGILITY_ENCRYPTED_INIT;
+    nothing.unique_identifier = first->public_key;
+    CHECK(kmip_agility_reencrypt(client, guard, "dek", "k", &nothing, NULL, 0, &done, NULL, NULL)
+          == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(requests == before);
+    free(data);
+}
+
 static void signatures(void)
 {
     change(true);
@@ -450,8 +498,10 @@ static void signatures(void)
     CHECK(verify(text, first, second, KMIP_AGILITY_OPTION_ACCEPT_DENIED, checks, &why)
           == KMIP_STATUS_OK);
 
-    /* A private key that was compromised, alone: whatever is accepted. */
     change(true);
+    nothing_and_too_much(keys, first, second);
+
+    /* A private key that was compromised, alone: whatever is accepted. */
     compromise(one.unique_identifier);
     const uint32_t lax = KMIP_AGILITY_OPTION_ACCEPT_DENIED | KMIP_AGILITY_OPTION_WITHOUT_PRIVATE_KEY;
     status = verify(text, first, second, lax, checks, &why);

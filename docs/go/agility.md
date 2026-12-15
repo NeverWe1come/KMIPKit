@@ -305,7 +305,7 @@ What each does, and what to be careful with, in every language:
 |---|---|
 | `guard.Migrate(ctx, client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `*Rotated`, as a rotation, or nil without an error if there was nothing to do. The new key is named with `MigratingSuffix` until it gets the name. |
 | `guard.Reencrypt(ctx, client, recipe, name, data, options)` | Encrypts under the key in use what an old key encrypted: an `*Encrypted`, or nil without an error if that key had encrypted it already. |
-| `guard.SignDual(ctx, client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. |
+| `guard.SignDual(ctx, client, keys, data)` | Two signatures of `data`, with the keys of two `SignWith`: two `KeySignature`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). A nil `data` is signed as no bytes; nil `Data` in an `Encrypted` is an error. |
 | `guard.VerifyDual(ctx, client, data, signatures, options)` | No error if the two are what was asked for, and only then, with what each is: two `SignatureCheck`. With an error, both it returns are `SignatureUnknown`. |
 | `Encrypted` | All that *Decrypt* needs: `UniqueIdentifier` of the key, `Data`, `IVCounterNonce`, `AuthenticatedEncryptionTag`, `AuthenticatedEncryptionAdditionalData` and `CryptographicParameters` (an `*Item`). `EncryptedOf(answer)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
 | `SignWith` | A `Recipe`, a `Name`, and `CryptographicParameters` if needed. |
@@ -329,7 +329,7 @@ They fail as a rotation does, and with four more kinds of `*agility.Error`:
 | `StatusUnfinished` | Of a migration: there are keys of an earlier one it does not go on with. The field `Unfinished` has them: the key `Named`, or ""; those `Replaced`, **which have the data: do not destroy them**; and the new ones, `Waiting`. The message says what to do. |
 | `StatusPlaintextNeeded` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
 | `StatusWrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
-| `StatusNotVerified` | The signatures are not what was asked for. The field `Checks` is what each is; nil if they were not looked at, being one key or one signature twice. |
+| `StatusNotVerified` | The signatures are not what was asked for. The field `Checks` is what each is; nil if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
 
 A migration has three kinds of problem more: `ProblemNotAsRecipe`,
 `ProblemNotLinked` and `ProblemOtherNames`

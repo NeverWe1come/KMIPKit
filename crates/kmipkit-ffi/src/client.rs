@@ -24,7 +24,7 @@ use kmipkit::ttlv::{self, Limits};
 use kmipkit::vendors::{self, Product, ProductVersion, Vendor};
 use kmipkit::{Client, Secret, Version};
 
-use crate::item::{self, kmip_item};
+use crate::item::{self, decode_whole, kmip_item};
 use crate::memory::{self, kmip_bytes, kmip_list};
 use crate::status::{
     Failure, guard, guard_pointer, guard_value, guard_void, kmip_error, kmip_status,
@@ -700,11 +700,7 @@ pub unsafe extern "C" fn kmip_verdict_fill(
         let bytes = unsafe { (kmip_bytes { data: message, len }).read() }
             .map(Zeroizing::new)
             .ok_or_else(|| Failure::argument("message is required"))?;
-        // The program's own message, however large: only the depth keeps
-        // its limit, which protects the stack.
-        let mut limits = ttlv::Limits::default();
-        limits.max_message_size = limits.max_message_size.max(bytes.len());
-        let read = ttlv::decode_with(&bytes, &limits)
+        let read = decode_whole(&bytes)
             .map_err(|e| e.to_string())
             .and_then(|tree| RequestMessage::decode(&tree).map_err(|e| e.to_string()));
         match read {

@@ -171,7 +171,7 @@ pub enum KeyError {
         /// What each is, in words.
         message: String,
         /// What each is; `None` if they were not looked at, being the same
-        /// key or signature twice, or keys of one kind.
+        /// key or signature twice, or keys of the same algorithm and length.
         checks: Option<[crate::SignatureCheck; 2]>,
     },
     /// A request failed, the policies refused it, or no policy in force has

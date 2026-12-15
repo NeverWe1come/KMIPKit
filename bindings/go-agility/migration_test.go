@@ -322,6 +322,20 @@ func TestTwoSignatures(t *testing.T) {
 	accepted(signed, &agility.VerifyOptions{AcceptDenied: true}, valid, valid)
 	on.now()
 
+	// More than a TTLV message has by default, and nothing: nil is empty.
+	for _, data := range [][]byte{make([]byte, 16<<20+1), nil} {
+		pair := must(on.guard.SignDual(on.ctx, on.client, keys, data))
+		must(on.guard.VerifyDual(on.ctx, on.client, append([]byte{}, data...), pair, nil))
+	}
+	unsigned := signed
+	unsigned[1].Signature = nil
+	if checks := refused(unsigned, nil); checks[1].State != invalid {
+		t.Fatalf("not signed: %v", checks)
+	}
+	if _, err := on.reencrypt("go-one", agility.Encrypted{UniqueIdentifier: private}, nil); kindOf(err) != agility.StatusInvalidArgument {
+		t.Fatalf("no data: %v", err)
+	}
+
 	// The private key alone, whatever is accepted.
 	revoke := &kmipkit.RevokeRequest{
 		UniqueIdentifier: kmipkit.TextID(private),

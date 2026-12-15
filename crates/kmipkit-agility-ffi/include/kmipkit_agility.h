@@ -270,7 +270,7 @@ const char *kmip_agility_error_waiting(const kmip_agility_error *error, size_t i
 /**
  * With KMIP_AGILITY_STATUS_NOT_VERIFIED, what the signature `index` (0 or 1)
  * is, KMIP_AGILITY_CHECK_*; 0 if it was not looked at: the same key or
- * signature twice, or two keys of one kind.
+ * signature twice, or two keys of the same algorithm and length.
  */
 uint32_t kmip_agility_error_check(const kmip_agility_error *error, size_t index);
 /** Why it is denied or not known; "" if it is neither, null if not looked at. */
@@ -847,6 +847,7 @@ typedef struct kmip_agility_encrypted {
     size_t size;
     /** The key: its identifier and not its name, which will lead to another. */
     const char *unique_identifier;
+    /** Required: not null. */
     kmip_bytes data;
     kmip_bytes iv_counter_nonce;
     kmip_bytes authenticated_encryption_tag;
@@ -875,6 +876,7 @@ typedef struct kmip_agility_signature {
     size_t size;
     /** The identifier of the public key of the one that signed. */
     const char *public_key;
+    /** Required: not null. */
     kmip_bytes signature;
     /**
      * The Cryptographic Parameters it was made with, in TTLV; null: the
@@ -921,7 +923,7 @@ typedef struct kmip_agility_task {
     const kmip_agility_encrypted *encrypted;
     /** The Cryptographic Parameters to do it with, in TTLV; null: the key's. */
     kmip_bytes cryptographic_parameters;
-    /** What is signed, or was. */
+    /** What is signed, or was. Required: null is an error, and empty is not. */
     kmip_bytes data;
     /** The two keys that sign. */
     const kmip_agility_sign_with *keys[2];
@@ -1427,6 +1429,14 @@ static inline kmip_status kmip_agility_exchange_(
     return status;
 }
 
+/** As kmip_agility_steps_next: what a reused step says is of another call. */
+static inline void kmip_agility_empty_(kmip_agility_step *step)
+{
+    const kmip_agility_step none = KMIP_AGILITY_STEP_INIT;
+    if (step != NULL) {
+        *step = none;
+    }
+}
 
 /**
  * Does `task` with `client`, and fills `done`, to be freed with
@@ -1456,6 +1466,7 @@ static inline kmip_status kmip_agility_run(
     kmip_status status = kmip_agility_guard_start(
         guard, task, kmip_client_version(client), &steps, agility_error);
     if (status != KMIP_STATUS_OK) {
+        kmip_agility_empty_(done);
         return status;
     }
     kmip_status sending = KMIP_STATUS_OK;
@@ -1653,6 +1664,7 @@ static inline kmip_status kmip_agility_reencrypt(
     if (parameters != NULL) {
         kmip_status status = kmip_item_encode(parameters, KMIP_ENCODING_TTLV, &encoded, error);
         if (status != KMIP_STATUS_OK) {
+            kmip_agility_empty_(reencrypted);
             return status;
         }
     }
@@ -1670,11 +1682,11 @@ static inline kmip_status kmip_agility_reencrypt(
 }
 
 /**
- * Signs `data` with the keys in use `one` and `other`, pairs of two kinds
- * (algorithm or length). `signed_` starts as KMIP_AGILITY_STEP_INIT and is
- * freed with kmip_agility_step_free: its `signatures` are the two, which a
- * program keeps whole. If either fails it fails, as kmip_agility_run, and
- * gives none.
+ * Signs `data`, which may be empty and not null, with the keys in use `one`
+ * and `other`, pairs of two kinds (algorithm or length). `signed_` starts as
+ * KMIP_AGILITY_STEP_INIT and is freed with kmip_agility_step_free: its
+ * `signatures` are the two, which a program keeps whole. If either fails it
+ * fails, as kmip_agility_run, and gives none.
  */
 static inline kmip_status kmip_agility_sign_dual(
     kmip_client *client,

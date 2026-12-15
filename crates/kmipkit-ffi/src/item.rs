@@ -589,8 +589,18 @@ pub unsafe extern "C" fn kmip_item_encode(
     })
 }
 
+/// The item in `bytes`, however many: they are in memory already, and their
+/// size was limited where they came from (a connection: `max_message_size`).
+/// The depth keeps its limit, which protects the stack.
+pub(crate) fn decode_whole(bytes: &[u8]) -> Result<Ttlv, ttlv::DecodeError> {
+    let mut limits = ttlv::Limits::default();
+    limits.max_message_size = limits.max_message_size.max(bytes.len());
+    ttlv::decode_with(bytes, &limits)
+}
+
 /// Reads an item from one of the three encodings. `out` receives an item
-/// for the caller to free.
+/// for the caller to free. TTLV may have any size, and JSON and XML up to
+/// 16 MiB.
 ///
 /// # Safety
 /// `data` points to `len` bytes; `out` to a place for a pointer; `error` is
@@ -609,7 +619,7 @@ pub unsafe extern "C" fn kmip_item_decode(
             .ok_or_else(|| Failure::argument("data is required"))?;
         let text = || std::str::from_utf8(&bytes).map_err(codec_failure);
         let item = match encoding(encoding_number)? {
-            Encoding::Ttlv => ttlv::decode(&bytes).map_err(codec_failure)?,
+            Encoding::Ttlv => decode_whole(&bytes).map_err(codec_failure)?,
             Encoding::Json => json::decode(text()?).map_err(codec_failure)?,
             Encoding::Xml => xml::decode(text()?).map_err(codec_failure)?,
             _ => return Err(unknown_encoding()),
@@ -748,7 +758,7 @@ pub unsafe extern "C" fn kmip_item_decode_naming(
         let text = || std::str::from_utf8(&bytes).map_err(codec_failure);
         let limits = ttlv::Limits::default();
         let item = match encoding(encoding_number)? {
-            Encoding::Ttlv => ttlv::decode(&bytes).map_err(codec_failure)?,
+            Encoding::Ttlv => decode_whole(&bytes).map_err(codec_failure)?,
             Encoding::Json => {
                 json::decode_naming(text()?, &limits, &names).map_err(codec_failure)?
             }

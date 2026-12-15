@@ -996,7 +996,8 @@ final class Native {
 
     /**
      * Reads an item from one of the three encodings. {@code out} receives an item
-     * for the caller to free.
+     * for the caller to free. TTLV may have any size, and JSON and XML up to
+     * 16 MiB.
      */
     static int kmip_item_decode(int encodingNumber, MemorySegment data, long len, MemorySegment out, MemorySegment error) {
         try {

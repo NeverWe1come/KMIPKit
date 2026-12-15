@@ -303,6 +303,14 @@ def test_two_signatures(server: Server) -> None:
         assert guard.verify_dual(client, text, signed, accept_denied=True) == (VALID, VALID)
         policy(guard)
 
+        # More than a TTLV message has by default, and nothing.
+        for data in (bytes((16 << 20) + 1), b""):
+            pair = guard.sign_dual(client, keys, data)
+            assert guard.verify_dual(client, data, pair) == (VALID, VALID)
+        nothing: Any = None
+        missing = replace(second, signature=nothing)
+        failed(lambda: guard.verify_dual(client, text, (first, missing)), agility.INVALID_ARGUMENT)
+
         # The private key alone, whatever is accepted.
         reason = RevocationReason(RevocationReasonCode.KEY_COMPROMISE)
         client.revoke(one, reason.to_item())

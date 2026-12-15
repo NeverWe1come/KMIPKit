@@ -48,6 +48,13 @@ says so, and the heading of the release gives the new number.
   handshake too, not only each read and write of it, unless
   `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
 
+### Fixed
+
+- `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size, as
+  `kmip_verdict_fill` did: it is in memory already. They refused more than
+  16 MiB, such as the request of a large *Sign*. What a server sends keeps
+  the limit of its connection (`max_message_size`), and the depth its own.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed

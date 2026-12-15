@@ -22,7 +22,8 @@ A change to the library adds a line under **Unreleased** in the same commit.
   `_PLAINTEXT_NEEDED`, `_WRONG_DATA` and `_NOT_VERIFIED`, with
   `kmip_agility_error_check` and `_check_why`. New problems:
   `KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`. The
-  example `policy_migrate.c`.
+  data, its signature and what was encrypted are required: null is an error,
+  and empty is not. The example `policy_migrate.c`.
 - Keys by name, rotation and the inventory (decision 0039), with the
   program's client: `kmip_agility_key`, `kmip_agility_rotate`,
   `kmip_agility_rotate_if_due` and `kmip_agility_inventory`, written in the

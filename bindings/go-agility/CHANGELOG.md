@@ -19,8 +19,9 @@ A change to the module adds a line under **Unreleased** in the same commit.
   `SignatureState` and `MigratingSuffix`; the statuses `StatusUnfinished`,
   `StatusPlaintextNeeded`, `StatusWrongData` and `StatusNotVerified`, with
   `Error.Unfinished` and `Error.Checks`; and the problems
-  `ProblemNotAsRecipe`, `ProblemNotLinked` and `ProblemOtherNames`. The
-  example `policy_migrate`.
+  `ProblemNotAsRecipe`, `ProblemNotLinked` and `ProblemOtherNames`. Nil data
+  is signed as empty; in an `Encrypted` it is an error. The example
+  `policy_migrate`.
 - Keys by name, their rotation and the inventory: `Guard.Key`,
   `Guard.Rotate`, `Guard.RotateIfDue` and `Guard.Inventory`, with their
   options (`RotateOptions`, `InventoryOptions`), their answers (`Rotated`,

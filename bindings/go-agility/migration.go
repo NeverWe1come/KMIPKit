@@ -21,7 +21,9 @@ const MigratingSuffix = "-migrating"
 type Encrypted struct {
 	// UniqueIdentifier is the key's, and not its name, which will lead to
 	// another.
-	UniqueIdentifier                      string
+	UniqueIdentifier string
+	// Data is required: nil is a StatusInvalidArgument error, as a field
+	// that was forgotten; an empty one is not.
 	Data                                  []byte
 	IVCounterNonce                        []byte
 	AuthenticatedEncryptionTag            []byte
@@ -236,7 +238,8 @@ func (g *Guard) Reencrypt(ctx context.Context, client *kmipkit.Client, recipe, n
 
 // SignDual signs data with the keys in use of two recipes, of different
 // kinds (algorithm or length): two signatures, in the order of keys, for the
-// program to keep both. If either fails it fails, and gives none.
+// program to keep both. If either fails it fails, and gives none. A nil data
+// is no bytes, as everywhere in Go, and they are signed.
 func (g *Guard) SignDual(ctx context.Context, client *kmipkit.Client, keys [2]SignWith, data []byte) ([2]KeySignature, error) {
 	done, err := g.steps(ctx, client, C.KMIP_AGILITY_TASK_SIGN_DUAL, "", "", func(task *C.kmip_agility_task, texts *cstrings) {
 		task.data = texts.given(data)
@@ -251,7 +254,8 @@ func (g *Guard) SignDual(ctx context.Context, client *kmipkit.Client, keys [2]Si
 	return done.signatures, err
 }
 
-// VerifyDual verifies the two signatures of data. The error is nil only if
+// VerifyDual verifies the two signatures of data (nil is no bytes, as in
+// SignDual, and a nil Signature an empty one). The error is nil only if
 // they are what was asked for, by default both valid; otherwise it is
 // StatusNotVerified, and what each is in Error.Checks. What it returns says,
 // with OneIsEnough, which is valid; with an error, both are unknown. options

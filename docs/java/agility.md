@@ -262,7 +262,7 @@ What each does, and what to be careful with, in every language:
 |---|---|
 | `guard.migrate(client, recipe, name)` | Replaces the key `name` if it is not what the recipe says now: a `Rotated`, as a rotation, or null if there was nothing to do. The new key is named with `Guard.MIGRATING_SUFFIX` until it gets the name. |
 | `guard.reencrypt(client, recipe, name, data)`, with a `ReencryptOptions` too | Encrypts under the key in use what an old key encrypted: an `Encrypted`, or null if that key had encrypted it already. |
-| `guard.signDual(client, keys, data)` | Two signatures of `data`, with the keys of a list of two `SignWith`: two `KeySignature`, in the same order. |
+| `guard.signDual(client, keys, data)` | Two signatures of `data`, with the keys of a list of two `SignWith`: two `KeySignature`, in the same order. With a rule on the hash, write it in the parameters of an RSA or ECDSA key ([how the rules are applied](../agility.md#two-signatures)). `data` may be empty, and not null. |
 | `guard.verifyDual(client, data, signatures)`, with a `VerifyOptions` too | Returns if the two are what was asked for, and only then, what each is: two `SignatureCheck`. |
 | `Encrypted` | All that *Decrypt* needs: `uniqueIdentifier()` of the key, `data()`, `ivCounterNonce()`, `authenticatedEncryptionTag()`, `authenticatedEncryptionAdditionalData()` and `cryptographicParameters()` (an `Item`). `Encrypted.of(answer, additionalData, parameters)` takes those an *Encrypt* answered. Store all of it, and the old one until then. |
 | `SignWith` | A `recipe()`, a `name()`, and `cryptographicParameters()` if needed. |
@@ -287,7 +287,7 @@ They fail as a rotation does, and with four statuses more of
 | `UNFINISHED` | Of a migration: there are keys of an earlier one it does not go on with. `unfinished()` is an `Unfinished`: the key `named()`, or null; those `replaced()`, **which have the data: do not destroy them**; and the new ones, `waiting()`. The message says what to do. |
 | `PLAINTEXT_NEEDED` | The server cannot re-encrypt without giving the plaintext, and the program did not allow it. |
 | `WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
-| `NOT_VERIFIED` | The signatures are not what was asked for. `checks()` is what each is; null if they were not looked at, being one key or one signature twice. |
+| `NOT_VERIFIED` | The signatures are not what was asked for. `checks()` is what each is; null if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
 
 A migration has three kinds of problem more: `NOT_AS_RECIPE`, `NOT_LINKED`
 and `OTHER_NAMES` ([what to do with each](../agility.md#replacing-a-key)).

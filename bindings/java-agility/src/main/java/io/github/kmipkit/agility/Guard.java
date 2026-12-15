@@ -630,7 +630,7 @@ public final class Guard extends Owned {
      *
      * @param client the client
      * @param keys the two keys
-     * @param data what to sign
+     * @param data what to sign: it may be empty, and not null
      * @return the two signatures, in the order of {@code keys}
      * @throws AgilityException {@link AgilityException#REFUSED} if the two are
      *     of one kind; or as {@link #rotate(Client, String, String)}
@@ -663,7 +663,7 @@ public final class Guard extends Owned {
      * with the data from somebody else prove nothing.
      *
      * @param client the client
-     * @param data what was signed
+     * @param data what was signed: it may be empty, and not null
      * @param signatures the two signatures
      * @param options the options
      * @return what each is: with {@link VerifyOptions#oneIsEnough()}, which is valid

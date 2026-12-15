@@ -103,7 +103,8 @@ type Error struct {
 	// Unfinished are the keys, with StatusUnfinished; nil with any other.
 	Unfinished *Unfinished
 	// Checks is what each signature is, with StatusNotVerified; nil if they
-	// were not looked at: one key, or one signature, twice.
+	// were not looked at: one key, or one signature, twice, or two keys of
+	// the same algorithm and length.
 	Checks *[2]SignatureCheck
 }
 

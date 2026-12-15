@@ -35,6 +35,11 @@ native library alone is a release of the C library, not of the jar.
   handshake may take. Unset, the listener's `timeout` now bounds it, not
   only each read and write of it.
 
+### Fixed
+
+- `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
+  server sends keeps the limit of its connection.
+
 ## [0.4.0] - 2026-12-12
 
 ### Fixed
