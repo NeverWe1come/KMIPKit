@@ -443,7 +443,7 @@ def run_listener(certificates: Path) -> str:
 def test_the_programs_run_and_print_what_the_guide_shows(tmp_path: Path) -> None:
     printed: dict[str, str] = {}
     # A server of its own for each: the first object of each is `fake-1`.
-    for name in ("quickstart", "batch"):
+    for name in ("quickstart", "batch", "reencrypt"):
         with own_servers(tmp_path / name) as (certificates, tls, _https, _unreadable):
             printed[name] = run([f"examples/{name}.py"], environment(certificates, tls))
     # Two servers, the second (HTTPS, JSON) with the profile of Cosmian KMS.

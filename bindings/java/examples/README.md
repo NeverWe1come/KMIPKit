@@ -27,6 +27,7 @@ field has, and says when to use it.
 | [`PoolExample.java`](PoolExample.java) | Share a pool of connections between threads; retries. |
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
 | [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
+| [`ReencryptExample.java`](ReencryptExample.java) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is, and which profile there is for it. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_JAVA` set for `Kmip.enableLogging`). Written in the request form. |
 | [`ProbeExample.java`](ProbeExample.java) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/java/probe.md)); nothing is left on the server, also after Ctrl-C. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. The jar with `java -jar` is the same as a command. |
@@ -100,7 +101,7 @@ The server the tests of this repository use carries out *Create*,
 saying which product it is)
 ([the fake server](../../../docs/testing.md#the-fake-server)); not *Create
 Key Pair*, *Re-key*, *Sign* or *Certify*. That is enough for
-`Quickstart`, `BatchExample`, `RequestHookExample` and `Profiles` (its
+`Quickstart`, `BatchExample`, `ReencryptExample`, `RequestHookExample` and `Profiles` (its
 HTTPS port as the second server); the others are written for a real server. From the root of the repository:
 
 ```bash
@@ -182,8 +183,9 @@ timeout (`TIMEOUT`), after which it accepts again, and a closed listener
 
 The tests of the binding (`ExamplesTest`) compile every example with every
 warning an error, check that the table above lists each, and run
-`Quickstart`, `BatchExample`, `Profiles` (with the HTTPS port of the same
-server as its second server) and `ListenerExample` against the test server,
+`Quickstart`, `BatchExample`, `ReencryptExample`, `RequestHookExample`,
+`Profiles` (with the HTTPS port of the same server as its second server)
+and `ListenerExample` against the test server,
 each in a JVM of its own, comparing what they print with what the guide
 shows. The others need a real server: the table below is when they last
 ran against one.

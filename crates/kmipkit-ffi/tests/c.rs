@@ -1071,8 +1071,8 @@ fn the_programs_run_and_print_what_the_guide_shows() {
         assert_eq!(ground.stored(), 0, "{name} left objects behind");
         printed
     };
-    let programs =
-        ["quickstart", "batch", "profiles", "listener"].map(|name| (name, printed(name)));
+    let programs = ["quickstart", "batch", "reencrypt", "profiles", "listener"]
+        .map(|name| (name, printed(name)));
     let count = keep_blocks(
         "c-output",
         "text",
@@ -1085,7 +1085,7 @@ fn the_programs_run_and_print_what_the_guide_shows() {
         },
         &|said, real| without_numbers(said) == without_numbers(real),
     );
-    assert!(count >= 4, "the guide shows what the examples print");
+    assert!(count >= 5, "the guide shows what the examples print");
 }
 
 #[test]

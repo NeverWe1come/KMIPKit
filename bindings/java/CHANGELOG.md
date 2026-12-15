@@ -20,6 +20,10 @@ native library alone is a release of the C library, not of the jar.
 
 ### Added
 
+- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`OperationData.outputOf`). The example
+  `ReencryptExample` changes the key under encrypted data with it.
 - The request hook: `ClientOptions.requestHook` and
   `Client.setRequestHook` take a `RequestHook`, which answers each request
   message with a `Verdict` (`send`, `refuse`, `fill`). A refused request

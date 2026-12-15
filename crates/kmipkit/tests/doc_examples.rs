@@ -148,6 +148,7 @@ mod docs_evaluating_adoption_1 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
         let error: kmipkit::Error = todo!();
         use kmipkit::{Client, Error};
@@ -360,6 +361,41 @@ mod docs_rust_batches_2 {
 /// `docs/rust/batches.md`, example 3.
 #[rustfmt::skip]
 mod docs_rust_batches_3 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let old_key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let ciphertext: Vec<u8> = todo!();
+        let iv: Vec<u8> = todo!();
+        let tag: Vec<u8> = todo!();
+        use kmipkit::protocol::operations::Data;
+        use kmipkit::spec;
+
+        // The ciphertext, and the IV and the tag its Encrypt returned.
+        let decrypt = client.decrypt(&old_key, ciphertext).iv(iv).tag(tag).into_request();
+        let encrypt = client
+            .encrypt(&new_key, Data::OutputOf(spec::Data::Decrypt.into()))
+            .into_request();
+
+        let mut batch = client.batch();
+        let decrypted = batch.add(&decrypt)?;
+        let encrypted = batch.add(&encrypt)?;
+        batch.ephemeral(&decrypted)?;          // its output stays on the server
+        let results = batch.send()?;
+
+        assert!(results.get(&decrypted)?.data.is_none());
+        // Kept: data, iv_counter_nonce and authenticated_encryption_tag.
+        let rewrapped = results.get(&encrypted)?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/batches.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_batches_4 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {

@@ -159,5 +159,7 @@ The largest message the library reads is a setting, 16 MiB by default
 ## Chaining operations in a batch
 
 In a [batch](batches.md), the data of a request can be the result of an
-earlier one, without the program seeing it: `OperationData.outputOf(...)`
-and `OperationData.index(n)` in place of the bytes.
+earlier one, without the program sending it again: `OperationData.outputOf(...)`
+and `OperationData.index(n)` in place of the bytes. Each request still
+answers with its output, unless it is marked ephemeral
+([batches](batches.md#keeping-an-output-on-the-server-ephemeral)).

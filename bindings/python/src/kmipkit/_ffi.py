@@ -2188,6 +2188,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_batch_set_asynchronous": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
     "kmip_batch_set_call": (c_uint32, (c_void_p, POINTER(kmip_call), POINTER(c_void_p))),
     "kmip_batch_add": (c_uint32, (c_void_p, c_uint32, c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_batch_set_ephemeral": (c_uint32, (c_void_p, c_size_t, POINTER(c_void_p))),
     "kmip_batch_send": (c_uint32, (c_void_p, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_batch_get": (c_uint32, (c_void_p, c_size_t, c_uint32, c_void_p, POINTER(c_void_p))),
     "kmip_batch_results_count": (c_size_t, (c_void_p,)),

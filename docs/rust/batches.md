@@ -98,6 +98,67 @@ where the server can.
   in JSON unless the client writes enumerations in hexadecimal, which its
   profile does ([interop.md](../interop.md)). In TTLV it does.
 
+### Keeping an output on the server (Ephemeral)
+
+Program: [`reencrypt.rs`](../../crates/kmipkit/examples/reencrypt.rs).
+
+```bash
+cargo run -p kmipkit --example reencrypt
+```
+
+```text
+the plaintext came back: false
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+A request of a batch can ask the server to keep its *Data* instead of
+returning it (*Ephemeral*), and a later request of the same batch can name
+that output instead of bytes (`Data::OutputOf`). So data moves to a new
+key, or to a new algorithm, without the plaintext ever reaching the
+program:
+
+```rust
+use kmipkit::protocol::operations::Data;
+use kmipkit::spec;
+
+// The ciphertext, and the IV and the tag its Encrypt returned.
+let decrypt = client.decrypt(&old_key, ciphertext).iv(iv).tag(tag).into_request();
+let encrypt = client
+    .encrypt(&new_key, Data::OutputOf(spec::Data::Decrypt.into()))
+    .into_request();
+
+let mut batch = client.batch();
+let decrypted = batch.add(&decrypt)?;
+let encrypted = batch.add(&encrypt)?;
+batch.ephemeral(&decrypted)?;          // its output stays on the server
+let results = batch.send()?;
+
+assert!(results.get(&decrypted)?.data.is_none());
+// Kept: data, iv_counter_nonce and authenticated_encryption_tag.
+let rewrapped = results.get(&encrypted)?;
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
+
+- **`batch.ephemeral(&receipt)`** marks a request already added. KMIP 2.0
+  and 2.1 write it as the Boolean true, KMIP 3.0 as the *Ephemeral*
+  enumeration *Data*; both mean "the Data output of the operation is not
+  returned". The answer to that request has `data: None`.
+- **`Data::OutputOf(operation)`** is the output of the last request of
+  that operation earlier in the batch (*Decrypt*, *Encrypt*, *Hash*, *Sign*,
+  ...). `Data::Index(n)` names one by its place.
+- **Whether a server does it** is its own matter: a server that ignores
+  *Ephemeral* returns the plaintext anyway, and one that does not keep
+  outputs refuses the *Encrypt*. The [verification of a server](../interop.md)
+  measures both.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*,
+  *Encapsulate*, *Decapsulate*) cannot be read without it: their answer to
+  an ephemeral request fails to decode. Use it with those whose output
+  another request takes.
+
 With the asynchronous client a batch is the same, with `.await` after
 `send()`.
 

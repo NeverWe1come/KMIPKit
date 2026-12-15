@@ -21,6 +21,11 @@ says so, and the heading of the release gives the new number.
 
 ### Added
 
+- `kmip_batch_set_ephemeral(batch, receipt, &error)` marks a request of a
+  batch *Ephemeral*: the server keeps its *Data* output instead of
+  returning it, for a later request of the batch to name
+  (`KMIP_DATA_OUTPUT_OF`); also for a batch of an asynchronous pool. The
+  example `reencrypt.c` changes the key under encrypted data with it.
 - The request hook: `kmip_options.request_hook` and `request_hook_user` (at
   the end of the structure), `kmip_client_set_request_hook`, and
   `kmip_verdict_refuse` and `kmip_verdict_fill` for the hook to answer with.

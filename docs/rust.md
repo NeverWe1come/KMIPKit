@@ -292,6 +292,7 @@ of it is needed to start.
 | Use it from `async` code | [Asynchronous code](rust/concurrency.md#asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
 | Measure what a server needs beyond the standard, and write its profile: the crate and the command `kmipkit-probe` | [The probe](probe.md), [from Rust](probe.md#from-rust) | [in that page](probe.md#from-rust) |
+| Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](rust/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.rs`](../crates/kmipkit/examples/reencrypt.rs) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](rust/request-hook.md) | [`request_hook.rs`](../crates/kmipkit/examples/request_hook.rs) |
 | Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
 

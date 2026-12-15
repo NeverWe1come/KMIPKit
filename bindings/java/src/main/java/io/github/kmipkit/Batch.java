@@ -298,6 +298,37 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * Asks the server not to return the <i>Data</i> output of the request
+     * {@code receipt} was given for (<i>Ephemeral</i>): what it makes stays on
+     * the server, for a later request of the batch to name
+     * ({@link OperationData#outputOf(int)}). So a key can be changed under
+     * encrypted data without the plaintext reaching the program:
+     * <i>Decrypt</i> with the old key, ephemeral, then <i>Encrypt</i> with the
+     * new one of the output of that <i>Decrypt</i>. The response of that
+     * request then has no data.
+     *
+     * <p>KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the
+     * <i>Ephemeral</i> enumeration <i>Data</i>.
+     *
+     * @param receipt what {@link #add(Request)} gave for that request
+     * @return this batch
+     * @throws IllegalArgumentException if the receipt is not of a request
+     *     waiting in this batch
+     */
+    public synchronized Batch ephemeral(Receipt<?> receipt) {
+        refuseReentry();
+        if (receipt.batch() != this || !waiting.contains(receipt)) {
+            throw new IllegalArgumentException("the receipt is not of a request of this batch");
+        }
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment error = marshal.pointer();
+            KmipException.check(
+                Native.kmip_batch_set_ephemeral(pointer(), receipt.number(), error), error);
+        }
+        return this;
+    }
+
+    /**
      * Sends the batch and waits for the answer. The batch is left empty.
      *
      * @return the results

@@ -20,6 +20,11 @@ of the package (docs/releases.md).
 
 ### Added
 
+- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`DataSource.output_of`);
+  `Batch.ephemeral_requests` is the set of those marked. The example
+  `reencrypt.py` changes the key under encrypted data with it.
 - The request hook: `Options.request_hook` and `Client.set_request_hook`
   take a function that answers each request message with `Send()`,
   `Refuse(reason)` or `Fill(message)`; anything else, `None` included,

@@ -141,6 +141,80 @@ it, with *Continue*, and prints the two outcomes shown at the top.
 - **The output of one request as the data of the next**:
   [cryptography](cryptography.md#chaining-operations-in-a-batch).
 
+### Keeping an output on the server (Ephemeral)
+
+Program: [`reencrypt.c`](../../crates/kmipkit-ffi/examples/reencrypt.c).
+
+```bash
+make -C crates/kmipkit-ffi/examples reencrypt
+crates/kmipkit-ffi/examples/reencrypt
+```
+
+<!-- c-output: reencrypt -->
+```text
+the plaintext came back: false
+encrypted again with the new key: 23 bytes
+the new key opens it: the payroll of December
+```
+
+A request of a batch can ask the server to keep its *Data* instead of
+returning it (*Ephemeral*), and a later request of the same batch can name
+that output instead of bytes (`KMIP_DATA_OUTPUT_OF`). So data moves to a
+new key, or to a new algorithm, without the plaintext ever reaching the
+program:
+
+<!-- c-example: crates/kmipkit-ffi/examples/reencrypt.c#batch -->
+```c
+kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
+decrypt.unique_identifier.text = old_key;
+decrypt.data.data = stored.data.data;
+decrypt.data.len = stored.data.len;
+decrypt.iv_counter_nonce = stored.iv_counter_nonce;
+decrypt.authenticated_encryption_tag = stored.authenticated_encryption_tag;
+kmip_encrypt_request again = KMIP_ENCRYPT_REQUEST_INIT;
+again.unique_identifier.text = new_key;
+again.data.kind = KMIP_DATA_OUTPUT_OF;
+again.data.number = (int32_t)KMIP_DATA_DECRYPT;
+
+kmip_batch *batch = kmip_batch_new(client);
+kmip_batch_results *results = NULL;
+size_t decrypted = 0, encrypted = 0;
+status = kmip_batch_add_decrypt(batch, &decrypt, &decrypted, error);
+if (status == KMIP_STATUS_OK) {
+    status = kmip_batch_add_encrypt(batch, &again, &encrypted, error);
+}
+/* The plaintext stays on the server: the answer to the decrypt has no data. */
+if (status == KMIP_STATUS_OK) {
+    status = kmip_batch_set_ephemeral(batch, decrypted, error);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_batch_send(batch, &results, error);
+}
+kmip_batch_free(batch);
+```
+
+The *Decrypt* takes back the IV and the tag that the first *Encrypt*
+returned (AES-GCM, the usual default, has both), and the new ciphertext is
+kept with its own: without them neither opens.
+
+- **`kmip_batch_set_ephemeral(batch, receipt, &error)`** marks a request
+  already added. KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0
+  as the *Ephemeral* enumeration *Data*; both mean "the Data output of the
+  operation is not returned". The response of that request has a null
+  `data`.
+- **`KMIP_DATA_OUTPUT_OF`** with a value of the *Data* enumeration
+  (`KMIP_DATA_DECRYPT`, `KMIP_DATA_ENCRYPT`, `KMIP_DATA_HASH`...) is the
+  output of the last request of that operation earlier in the batch;
+  `KMIP_DATA_INDEX` names one by its place.
+- **Whether a server does it** is its own matter: a server that ignores
+  *Ephemeral* returns the plaintext anyway, and one that does not keep
+  outputs refuses the *Encrypt*. The [verification of a
+  server](../interop.md) measures both.
+- **Operations whose answer must have *Data*** (*RNG Retrieve*,
+  *Encapsulate*, *Decapsulate*) cannot be read without it: their response
+  to an ephemeral request fails. Use it with those whose output another
+  request takes.
+
 ### Without waiting
 
 A batch made with `kmip_async_batch_new` is filled the same way and sent

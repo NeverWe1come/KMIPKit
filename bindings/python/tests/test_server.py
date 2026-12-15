@@ -215,6 +215,37 @@ def test_batch(servers: Servers, client: Client) -> None:
     assert servers.stored() == 0
 
 
+def test_an_ephemeral_request_keeps_its_data_on_the_server(
+    servers: Servers, client: Client
+) -> None:
+    old = create_key(client, "python-ephemeral-old")
+    new = create_key(client, "python-ephemeral-new")
+    for key in (old, new):
+        client.activate(key)
+    ciphertext = client.encrypt(old, b"secret").data
+    assert ciphertext is not None
+
+    batch = Batch()
+    decrypted = batch.decrypt(old, ciphertext)
+    encrypted = batch.encrypt(new, kmipkit.DataSource.output_of(kmipkit.constants.Data.DECRYPT))
+    batch.ephemeral(decrypted)
+    assert batch.ephemeral_requests == {decrypted.index}
+    results = client.send_batch(batch)
+    assert results.get(decrypted).data is None
+    rewrapped = results.get(encrypted).data
+    assert rewrapped is not None
+    assert client.decrypt(new, rewrapped).data == b"secret"
+
+    # A receipt is of the batch that gave it.
+    other = Batch()
+    other.decrypt(old, ciphertext)
+    with pytest.raises(ValueError):
+        other.ephemeral(encrypted)
+    for key in (old, new):
+        client.destroy(unique_identifier=key)
+    assert servers.stored() == 0
+
+
 def test_pool_timeout_hint_names_the_option(servers: Servers) -> None:
     with Pool(options(servers, pool_wait_ms=1), 1) as pool, pool.get():
         with pytest.raises(kmipkit.PoolTimeout) as waited:

@@ -16,6 +16,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Added
 
+- `Batch::ephemeral(&receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later
+  request of the batch to name (`Data::OutputOf`). KMIP 2.x writes it as
+  the Boolean true, 3.0 as the enumeration *Data*. So data can move to a new
+  key without the plaintext reaching the program; the example
+  `reencrypt.rs` does it.
 - A request hook: `ClientBuilder::request_hook` takes a function asked about
   every request message before it leaves, which says to send it
   (`Verdict::Send`), refuse it (`Verdict::Refuse`: the call fails with

@@ -282,3 +282,74 @@ fn every_response_keeps_the_message_it_came_in() {
         built.encode(Version::V3_0).unwrap()
     );
 }
+
+/// A key changed under encrypted data in one message: *Decrypt* with the old
+/// key, ephemeral, then *Encrypt* with the new one of the output of that
+/// *Decrypt*. The plaintext never comes back: the answer to the Decrypt has
+/// no Data, in every version, and the new ciphertext opens with the new key.
+#[test]
+fn an_ephemeral_request_keeps_its_data_on_the_server() {
+    use kmipkit::protocol::message::EphemeralSetting;
+    use kmipkit::protocol::operations::Data;
+
+    for version in Version::ALL {
+        let shared = Shared::new(&[version]);
+        let mut client = Client::over(shared.clone(), version);
+        let old = client.create_aes_key(256).send().unwrap().unique_identifier;
+        let new = client.create_aes_key(256).send().unwrap().unique_identifier;
+        for key in [&old, &new] {
+            client.activate(key.clone()).send().unwrap();
+        }
+        let plaintext = b"the payroll of december".to_vec();
+        let ciphertext = client
+            .encrypt(old.clone(), plaintext.clone())
+            .send()
+            .unwrap();
+        let ciphertext = ciphertext.data.unwrap().to_vec();
+
+        let decrypt = client.decrypt(old.clone(), ciphertext).into_request();
+        let encrypt = client
+            .encrypt(
+                new.clone(),
+                Data::OutputOf(kmipkit::spec::Data::Decrypt.into()),
+            )
+            .into_request();
+        let mut batch = client.batch();
+        let decrypted = batch.add(&decrypt).unwrap();
+        let encrypted = batch.add(&encrypt).unwrap();
+        batch.ephemeral(&decrypted).unwrap();
+        let results = batch.send().unwrap();
+
+        assert_eq!(results.get(&decrypted).unwrap().data, None, "{version}");
+        let rewrapped = results.get(&encrypted).unwrap().data.unwrap().to_vec();
+        let opened = client.decrypt(new.clone(), rewrapped).send().unwrap();
+        assert_eq!(opened.data.unwrap().to_vec(), plaintext, "{version}");
+
+        let server = shared.0.lock().unwrap();
+        let sent = &server.received[server.received.len() - 2].batch_items;
+        let expected = if version == Version::V3_0 {
+            EphemeralSetting::Mode(kmipkit::spec::Ephemeral::Data.into())
+        } else {
+            EphemeralSetting::Flag(true)
+        };
+        assert_eq!(sent[0].ephemeral, Some(expected), "{version}");
+        assert_eq!(sent[1].ephemeral, None, "{version}");
+    }
+}
+
+#[test]
+fn a_receipt_of_another_batch_cannot_be_made_ephemeral() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared, Version::V2_1);
+    let create = client.create_aes_key(256).into_request();
+    let mut larger = client.batch();
+    larger.add(&create).unwrap();
+    let second = larger.add(&create).unwrap();
+    drop(larger);
+    let mut smaller = client.batch();
+    smaller.add(&create).unwrap();
+    assert!(matches!(
+        smaller.ephemeral(&second),
+        Err(Error::InvalidRequest(_))
+    ));
+}
