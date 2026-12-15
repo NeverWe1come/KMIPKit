@@ -1,0 +1,138 @@
+// What a KMS can do of a policy: asked by the program, by a central server and through its state
+// folder.
+
+#include <chrono>
+#include <thread>
+
+#include "agility_harness.hpp"
+#include "detail/read.hpp"
+
+using namespace kmipkit;
+using namespace kmipkit::agility;
+using namespace kmipkit::agility::test;
+using namespace std::chrono_literals;
+
+namespace {
+
+// The core has names like these.
+namespace detail = kmipkit::agility::detail;
+using detail::Json;
+using Connection = kmipkit::agility::Connection;
+
+constexpr const char* kAsked = R"(format: 1
+name: asked
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+  signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ML-DSA-65}
+)";
+
+/// The fake server does not say what it is: AES is not known, and KMIP 2.1 does not have
+/// ML-DSA-65.
+void check(const KmsReport& report) {
+    KMIP_CHECK(report.version == Version::V2_1);
+    KMIP_CHECK(!report.measured);
+    KMIP_CHECK_EQ(report.recipes.size(), 2u);
+    KMIP_CHECK_EQ(report.recipes[0].recipe, "dek");
+    KMIP_CHECK_EQ(report.recipes[1].recipe, "signing");
+    KMIP_CHECK(report.recipes[0].can == Capability::Unknown);
+    KMIP_CHECK(report.recipes[1].can == Capability::No);
+    KMIP_CHECK(!report.recipes[0].why.empty() && !report.recipes[1].why.empty());
+}
+
+void whether_a_kms_can_make_the_keys() {
+    const Connection kms = connection(server().port);
+    const Connection gone = connection(1); // nothing listens there
+    const auto policy = Policy::from_yaml(kAsked);
+    check(policy.check(kms));
+    fails(static_cast<Status>(ErrorKind::Connection), [&] { (void)policy.check(gone); });
+
+    const Folder folder;
+    const auto central = agility::test::central(folder.string());
+    const Store store(Source::central(connection(central.port())));
+    const Guard guard = store.guard(Mode::Enforce);
+    // The program listens a moment after its first guard is made.
+    auto answers = central.check(kAsked, "client", 10s);
+    for (int tries = 0;
+         tries < 100 && answers.at(0).outcome.state == CheckOutcome::State::NotConnected; ++tries) {
+        std::this_thread::sleep_for(100ms);
+        answers = central.check(kAsked, "client", 10s);
+    }
+    KMIP_CHECK(answers.at(0).outcome.state == CheckOutcome::State::NoConnections);
+    KMIP_CHECK(!answers.at(0).has_trouble);
+
+    store.check_with("main", kms);
+    store.check_with("gone", gone);
+    const std::string state = folder.in(".state");
+    for (const auto& asked :
+         {central.check(kAsked, "cli*", 10s), check_with_server(state, kAsked, "*", 10s)}) {
+        KMIP_CHECK_EQ(asked.size(), 1u);
+        const CheckAnswer& answer = asked[0];
+        KMIP_CHECK_EQ(answer.cn, "client");
+        KMIP_CHECK(answer.connection.value() > 0 && answer.has_trouble);
+        KMIP_CHECK(answer.outcome.state == CheckOutcome::State::Checked);
+        const auto& connections = answer.outcome.connections;
+        KMIP_CHECK_EQ(connections.size(), 2u);
+        KMIP_CHECK_EQ(connections[0].name, "main");
+        check(connections[0].report.value());
+        KMIP_CHECK(!connections[0].error);
+        KMIP_CHECK_EQ(connections[1].name, "gone");
+        KMIP_CHECK(!connections[1].report);
+        KMIP_CHECK_EQ(
+            connections[1].error.value(), "could not connect, or the connection was lost");
+    }
+    KMIP_CHECK(central.check(kAsked, "nobody", 0ms).empty());
+    const auto invalid =
+        fails(Status::InvalidPolicy, [&] { (void)central.check("format: 2\n", "*", 10s); });
+    KMIP_CHECK_EQ(invalid.line(), 1u);
+    fails(Status::Failed, [&] { (void)check_with_server(state, "format: 2\n", "*", 2s); });
+
+    // What cannot cross is refused before C is called.
+    fails(Status::InvalidArgument, [&] { (void)central.check(kAsked, "*", -1s); });
+    fails(Status::InvalidArgument, [&] { (void)check_with_server(state, kAsked, "*", -1s); });
+    fails(Status::InvalidArgument,
+          [&] { (void)central.check(kAsked, std::string_view("*\0", 2), 10s); });
+    fails(Status::InvalidArgument,
+          [&] { store.check_with(std::string_view("main\0", 5), kms); });
+}
+
+void what_a_newer_library_answers_is_not_lost() {
+
+    const auto answers = detail::answers_of(Json::read(R"(
+        [{"cn": "a", "connection": null, "trouble": true, "outcome": {"state": "asleep", "since": [-3, {}, []]}},
+         {"cn": "b", "connection": 7, "trouble": false, "outcome": {"state": "checked", "connections": [
+           {"name": "main", "vendor": "\u00e1\n\"\\/\ud83d\udd11", "server": null, "product": null, "server_version": null,
+            "kmip": "4.1", "measured": {"product": "P", "version": "1"},
+            "recipes": [{"recipe": "dek", "can": "maybe", "why": "who knows"}]}]}}]
+        )"));
+    KMIP_CHECK_EQ(
+        answers.at(0),
+        (CheckAnswer{"a", std::nullopt, {CheckOutcome::State::Other, {}, std::nullopt}, true}));
+    KMIP_CHECK(answers.at(1).connection == 7u);
+    KmsReport expected{};
+    expected.vendor_identification = "\xc3\xa1\n\"\\/\xf0\x9f\x94\x91";
+    expected.measured = MeasuredOn{"P", "1"};
+    expected.recipes = {{"dek", Capability::Unknown, "who knows"}};
+    KMIP_CHECK(answers.at(1).outcome.connections.at(0).report == expected);
+
+    KMIP_CHECK(Json::read(" {} ")["nothing"].is_null());
+    for (const char* broken :
+         {"", "{", "[1,", "\"a", "{\"a\" 1}", "[] []", "\"\\u12", "\"\\ud83d\"", "nothing", "-"}) {
+        fails(Status::Internal, [&] { (void)Json::read(broken); });
+    }
+    // Nor what has another shape.
+    fails(Status::Internal, [] { (void)detail::answers_of(Json::read("{\"cn\":1}")); });
+    fails(Status::Internal, [] { (void)detail::answers_of(Json::read("[{\"cn\":1}]")); });
+}
+
+} // namespace
+
+int main() {
+    return kmipkit::test::run_suite(
+        "check",
+        {{"whether_a_kms_can_make_the_keys", whether_a_kms_can_make_the_keys},
+         {"what_a_newer_library_answers_is_not_lost", what_a_newer_library_answers_is_not_lost}});
+}

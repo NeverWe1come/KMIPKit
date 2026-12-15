@@ -7,7 +7,7 @@ name: Interop
 # A difference is a change of the library, of a battery or of the server to
 # look at; when it is meant, the published report is made again
 # (verifications/cosmian/README.md). The reports are an artifact of the run.
-# A second job runs the examples of crypto-agility of the five languages
+# A second job runs the examples of crypto-agility of every language
 # against the same server (verifications/cosmian/agility-examples.sh).
 
 on:
@@ -44,6 +44,9 @@ jobs:
           java-version: '25'
           # Maven Central answers 429 to runners at times (java.yml).
           cache: maven # zizmor: ignore[cache-poisoning] nothing here is published
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '8.0.x'
@@ -95,7 +98,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The examples of crypto-agility of the five languages against the same
+  # The examples of crypto-agility of every language against the same
   # server: each package makes its keys there as the policy says, refuses
   # what it forbids and follows a new version
   # (verifications/cosmian/agility-examples.sh).
@@ -117,6 +120,9 @@ jobs:
           java-version: '25'
           # Maven Central answers 429 to runners at times (java.yml).
           cache: maven # zizmor: ignore[cache-poisoning] nothing here is published
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
@@ -131,7 +137,10 @@ jobs:
           cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
           mvn -B -ntp -q -f bindings/java/pom.xml install -DskipTests
           mvn -B -ntp -q -f bindings/java-agility/pom.xml install -DskipTests
+          dotnet build bindings/csharp-agility/examples
           make -C bindings/go-agility
+          cmake -S bindings/cpp-agility -B bindings/cpp-agility/build -DCMAKE_BUILD_TYPE=Release -DKMIPKIT_AGILITY_CPP_BUILD_TESTS=OFF
+          cmake --build bindings/cpp-agility/build --parallel
           cd bindings/python-agility
           uv venv --python 3.10
           uv pip install --only-binary :all: --build-constraints ../python/requirements-build.txt --no-deps -e . -e ../python # NOSONAR

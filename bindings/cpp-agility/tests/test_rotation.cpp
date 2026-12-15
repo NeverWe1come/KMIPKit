@@ -1,0 +1,375 @@
+// Keys by name, their rotation and the inventory, with the client of the core's binding: what is
+// asked, what fails, and that no failure after the Re-key loses the new key.
+
+#include <atomic>
+#include <chrono>
+#include <new>
+#include <thread>
+
+#include "agility_harness.hpp"
+#include "detail/access.hpp"
+#include "detail/read.hpp"
+#include "detail/state.hpp"
+#include "detail/steps.hpp"
+
+using namespace kmipkit;
+using namespace kmipkit::agility;
+using namespace kmipkit::agility::test;
+using namespace std::chrono_literals;
+
+using spec::Operation;
+
+namespace {
+
+// The core has names like these.
+namespace detail = kmipkit::agility::detail;
+using detail::Json;
+
+constexpr const char* kPolicy = R"(format: 1
+name: orders
+serial: 1
+recipes:
+  dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+  short:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 128}
+  signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}
+)";
+
+struct Orders : Connected {
+    explicit Orders(std::uint16_t port = server().port)
+        : Connected(port, Policy::from_yaml(kPolicy)) {}
+
+    void date(const std::string& id, Tag tag, std::chrono::hours ago) {
+        client.set_attribute(id, Item::date_time(tag, std::chrono::system_clock::now() - ago))
+            .send();
+    }
+};
+
+const InventoryKey& one(const Inventory& inventory, const std::string& id) {
+    const auto found = std::find_if(
+        inventory.keys.begin(), inventory.keys.end(),
+        [&](const auto& key) { return key.unique_identifier == id; });
+    KMIP_CHECK(found != inventory.keys.end());
+    return *found;
+}
+
+void a_key_is_rotated_and_found_by_its_name() {
+    Orders on;
+    const std::string old = on.make("dek", "cpp-orders");
+    KMIP_CHECK_EQ(on.guard.key(on.client, "cpp-orders"), old);
+    KMIP_CHECK(!on.guard.rotate_if_due(on.client, "dek", "cpp-orders"));
+    on.sent.clear();
+    const Rotated rotated = on.guard.rotate(on.client, "dek", "cpp-orders");
+    const std::string id = rotated.created.unique_identifier;
+    KMIP_CHECK(id != old);
+    KMIP_CHECK_EQ(rotated.replaced.unique_identifier, old);
+    KMIP_CHECK(rotated.state == spec::State::Active);
+    KMIP_CHECK(rotated.replaced_state == spec::State::Active);
+    KMIP_CHECK(!rotated.public_state && !rotated.created.public_key);
+    KMIP_CHECK(rotated.problems.empty());
+    KMIP_CHECK_EQ(on.count(Operation::ReKey), 1);
+    KMIP_CHECK_EQ(on.guard.key(on.client, "cpp-orders"), id);
+    // Old enough, it is due.
+    on.date(id, Tag::InitialDate, 2400h);
+    const auto due = on.guard.rotate_if_due(on.client, "dek", "cpp-orders");
+    KMIP_CHECK_EQ(due.value().replaced.unique_identifier, id);
+    // With an Offset the name leads to no Active key until it passes.
+    const Rotated later = on.guard.rotate(on.client, "dek", "cpp-orders", 1h);
+    KMIP_CHECK(later.state == spec::State::PreActive);
+    KMIP_CHECK(later.problems.empty());
+    const auto waits =
+        fails(Status::NotFound, [&] { (void)on.guard.key(on.client, "cpp-orders"); });
+    KMIP_CHECK(contains(waits.what(), later.created.unique_identifier));
+    for (const auto wrong : {std::chrono::seconds(-1), std::chrono::seconds(1LL << 32)}) {
+        fails(Status::InvalidArgument,
+              [&] { on.guard.rotate(on.client, "dek", "cpp-orders", wrong); });
+    }
+}
+
+void a_pair_is_rotated_whole_and_marked_again() {
+    Orders on(pairs());
+    on.make("signing", "cpp-signer");
+    // Another version in force: the mark of both new keys is modified.
+    on.guard.set_policy(Policy::from_yaml(replaced(kPolicy, "serial: 1", "serial: 2")));
+    const Rotated rotated = on.guard.rotate(on.client, "signing", "cpp-signer");
+    KMIP_CHECK(rotated.problems.empty());
+    KMIP_CHECK_EQ(on.count(Operation::ReKeyKeyPair), 1);
+    KMIP_CHECK_EQ(on.count(Operation::ModifyAttribute), 2);
+    for (const auto& state : {rotated.state, rotated.public_state, rotated.replaced_state,
+                              rotated.replaced_public_state}) {
+        KMIP_CHECK(state == spec::State::Active);
+    }
+    const std::string public_key = rotated.created.public_key.value();
+    KMIP_CHECK(rotated.replaced.public_key.value() != public_key);
+    KMIP_CHECK_EQ(
+        on.guard.key(on.client, "cpp-signer" + std::string(Guard::kPublicSuffix)), public_key);
+    const Inventory inventory = on.guard.inventory(on.client);
+    KMIP_CHECK(one(inventory, public_key).made_under == InventoryKey::MadeUnder::InForce);
+    KMIP_CHECK(
+        one(inventory, rotated.replaced.unique_identifier).made_under ==
+        InventoryKey::MadeUnder::Other);
+}
+
+void each_kind_of_error() {
+    Orders on;
+    const auto key = [&](std::string_view name) {
+        return [&on, name] { (void)on.guard.key(on.client, name); };
+    };
+    const auto rotate = [&](std::string_view recipe, std::string_view name) {
+        return [&on, recipe, name] { on.guard.rotate(on.client, recipe, name); };
+    };
+    fails(Status::NotFound, key("cpp-nobody"));
+    on.make("dek", "cpp-twice");
+    on.make("dek", "cpp-twice");
+    fails(Status::Several, key("cpp-twice"));
+    const std::string id = on.make("short", "cpp-errors");
+    fails(Status::NotAsRecipe, rotate("dek", "cpp-errors"));
+    fails(Status::Refused, rotate("nothing", "cpp-errors"));
+    on.date(id, Tag::ProtectStopDate, 1h);
+    fails(Status::Expired, rotate("short", "cpp-errors"));
+    KMIP_CHECK_EQ(on.count(Operation::ReKey), 0);
+    // In the future by more than a clock may be wrong.
+    on.date(on.make("dek", "cpp-early"), Tag::InitialDate, -24h);
+    fails(Status::NotKnown, [&] { on.guard.rotate_if_due(on.client, "dek", "cpp-early"); });
+    fails(Status::InvalidArgument, key(std::string_view("a\0b", 3)));
+}
+
+void no_failure_after_the_re_key_loses_the_new_key() {
+    Orders on;
+    int before = 0;
+    int after = 0;
+    bool whole = false;
+    // More requests than a rotation has: the bound only ends a loop that would not.
+    for (std::size_t from = 0; from < 100 && !whole; ++from) {
+        const std::string name = "cpp-stopped-" + std::to_string(from);
+        on.make("dek", name);
+        on.before = [&](const Item&) {
+            return on.sent.size() >= from ? std::optional(Verdict::refuse("the program stopped"))
+                                          : std::nullopt;
+        };
+        try {
+            const Rotated rotated = on.guard.rotate(on.client, "dek", name);
+            KMIP_CHECK(!rotated.created.unique_identifier.empty());
+            whole = rotated.problems.empty();
+            if (!whole) {
+                ++after;
+                KMIP_CHECK(rotated.problems[0].kind == RotationProblem::Kind::Unread);
+                KMIP_CHECK(contains(rotated.problems[0].message, "the program stopped"));
+            }
+        } catch (const RefusedError&) {
+            ++before;
+            KMIP_CHECK_EQ(on.count(Operation::ReKey), 0);
+        }
+        on.before = {};
+    }
+    KMIP_CHECK(whole && before >= 2 && after >= 2);
+}
+
+/// A rotation in which `act` runs before each request that follows the Re-key.
+Rotated during(Orders& on, const std::string& name, const std::function<void()>& act) {
+    on.make("dek", name);
+    on.before = [&](const Item&) -> std::optional<Verdict> {
+        if (on.count(Operation::ReKey) > 0) {
+            act();
+        }
+        return std::nullopt;
+    };
+    return on.guard.rotate(on.client, "dek", name);
+}
+
+void what_the_program_closes_or_throws_under_way() {
+    {
+        // Closed, the guard refuses the rest; the rotation goes on to its end.
+        Orders on;
+        const Rotated rotated = during(on, "cpp-guard", [&] { on.guard.close(); });
+        KMIP_CHECK(!rotated.created.unique_identifier.empty());
+        KMIP_CHECK(contains(rotated.problems.at(0).message, "closed"));
+    }
+    {
+        Orders on;
+        const Rotated rotated = during(on, "cpp-hook", [] { throw 1; });
+        KMIP_CHECK(!rotated.created.unique_identifier.empty());
+        KMIP_CHECK(!rotated.problems.empty());
+    }
+    {
+        // Another thread closes the client, which waits for this request and may let another one
+        // by: whichever it is, the new key is told.
+        Orders on;
+        std::thread closes;
+        const Rotated rotated = during(on, "cpp-client", [&] {
+            if (!closes.joinable()) {
+                closes = std::thread([&] { on.client.close(); });
+            }
+        });
+        closes.join();
+        KMIP_CHECK(!rotated.created.unique_identifier.empty());
+        KMIP_CHECK(!on.client.is_open());
+    }
+    Orders on;
+    on.client.close();
+    // Before anything is sent, what is closed says so.
+    kmipkit::test::error_of<LibraryError>([&] { (void)on.guard.key(on.client, "cpp-closed"); });
+    on.guard.close();
+    fails(Status::InvalidArgument, [&] { (void)on.guard.key(on.client, "cpp-closed"); });
+}
+
+/// What is not the failure of a request is not what the library makes of one: no key with the
+/// name, or an inventory whose keys could not be read.
+void a_serious_failure_is_not_taken_for_another() {
+    Orders on;
+    on.make("dek", "cpp-serious-one");
+    const auto guard = detail::Access::state(on.guard)->handle.get();
+    const detail::Sender through = detail::sender_of(on.client);
+    const auto run = [&](std::uint32_t kind, const char* name, const detail::Sender& sender) {
+        kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+        task.kind = kind;
+        task.recipe = kind == KMIP_AGILITY_TASK_ROTATE ? "dek" : nullptr;
+        task.name = name;
+        return detail::run(guard.get(), sender, task);
+    };
+    for (const std::uint32_t kind :
+         {KMIP_AGILITY_TASK_KEY, KMIP_AGILITY_TASK_ROTATE, KMIP_AGILITY_TASK_INVENTORY}) {
+        const bool inventory = kind == KMIP_AGILITY_TASK_INVENTORY;
+        // The second request of an operation finds no memory.
+        int asked = 0;
+        detail::Sender second = through;
+        second.send = [&](const detail::AnyRequest& request) {
+            const bool counts = inventory ? std::holds_alternative<GetAttributesRequest>(request)
+                                          : std::holds_alternative<LocateRequest>(request);
+            if (counts && ++asked == 2) {
+                throw std::bad_alloc();
+            }
+            return through.send(request);
+        };
+        on.make("dek", "cpp-serious-more");
+        bool thrown = false;
+        try {
+            (void)run(kind, inventory ? nullptr : "cpp-serious-nobody", second);
+        } catch (const std::bad_alloc&) {
+            thrown = true;
+        }
+        KMIP_CHECK(thrown);
+        KMIP_CHECK_EQ(asked, 2);
+    }
+    // After the Re-key, the new key is told.
+    detail::Sender after = through;
+    bool made = false;
+    after.send = [&](const detail::AnyRequest& request) {
+        if (made) {
+            throw 1;
+        }
+        made = std::holds_alternative<ReKeyRequest>(request);
+        return through.send(request);
+    };
+    const Rotated rotated = detail::rotated_of(
+        Json::read(run(KMIP_AGILITY_TASK_ROTATE, "cpp-serious-one", after).json));
+    KMIP_CHECK(!rotated.created.unique_identifier.empty());
+    KMIP_CHECK(contains(rotated.problems.at(0).message, "not a std::exception"));
+}
+
+void the_inventory() {
+    Orders on;
+    const std::string mine = on.make("dek", "cpp-inventory");
+    const Inventory whole = on.guard.inventory(on.client);
+    KMIP_CHECK(whole.complete);
+    const InventoryKey key = one(whole, mine);
+    KMIP_CHECK(key.object_type == spec::ObjectType::SymmetricKey);
+    KMIP_CHECK(key.state == spec::State::Active);
+    KMIP_CHECK(key.algorithm == spec::CryptographicAlgorithm::AES);
+    KMIP_CHECK(key.length == 256);
+    KMIP_CHECK_EQ(key.names, std::vector<std::string>{"cpp-inventory"});
+    KMIP_CHECK(key.recipe == "dek");
+    KMIP_CHECK(key.due == false);
+    KMIP_CHECK(!key.error);
+    KMIP_CHECK(key.made_under == InventoryKey::MadeUnder::InForce);
+    KMIP_CHECK(key.today == RulesToday{.answer = RulesToday::Answer::Allowed});
+    KMIP_CHECK_EQ(key.policies.at(0).name, "orders");
+    KMIP_CHECK_EQ(key.policies.at(0).serial, 1u);
+    on.sent.clear();
+    KMIP_CHECK(on.guard.inventory(on.client, 1) == whole);
+    KMIP_CHECK(on.count(Operation::Locate) > static_cast<std::ptrdiff_t>(whole.keys.size()));
+
+    on.guard.set_policy(Policy::from_yaml(
+        "format: 1\nname: orders\nrules:\n  - rule: no-aes\n    operations: [Create]\n"
+        "    field: Cryptographic Algorithm\n    deny: AES\n"));
+    const InventoryKey now = one(on.guard.inventory(on.client), mine);
+    KMIP_CHECK(now.made_under == InventoryKey::MadeUnder::Other);
+    KMIP_CHECK(now.today.answer == RulesToday::Answer::Refused);
+    KMIP_CHECK(now.today.policy == "orders" && now.today.rule == "no-aes" && now.today.why);
+    // Without a list there is no inventory: the client's own error.
+    on.before = [](const Item&) { return std::optional(Verdict::refuse("no more")); };
+    const auto refused = kmipkit::test::error_of<RefusedError>(
+        [&] { (void)on.guard.inventory(on.client); }, ErrorKind::Refused);
+    KMIP_CHECK(contains(refused.what(), "no more"));
+}
+
+/// Words and numbers this package does not know, and a key added.
+void a_newer_library_is_read() {
+    const std::string half =
+        R"({"unique_identifier":"a","public_key":null,"state":99,"public_state":null})";
+    const Rotated rotated = detail::rotated_of(Json::read(
+        "{\"created\":" + half + ",\"replaced\":" + half +
+        R"(,"problems":[{"kind":"new","message":"m"}],"x":1})"));
+    KMIP_CHECK(rotated.state == static_cast<spec::State>(99));
+    KMIP_CHECK(rotated.problems.at(0).kind == RotationProblem::Kind::Other);
+    const InventoryKey key = detail::inventory_of(Json::read(
+        R"({"complete":false,"keys":[{"unique_identifier":"a","object_type":77,"names":[],"state":null,
+        "algorithm":2147483649,"length":null,"made_under":"new",
+        "policies":[{"name":"n","version":"v","serial":18446744073709551615}],
+        "recipe":null,"today":{"rules":"new"},"due":null,"error":"why"}]})")).keys.at(0);
+    KMIP_CHECK(key.algorithm == static_cast<spec::CryptographicAlgorithm>(0x80000001u));
+    KMIP_CHECK(key.made_under == InventoryKey::MadeUnder::Unknown);
+    KMIP_CHECK(key.today.answer == RulesToday::Answer::Unknown);
+    KMIP_CHECK(!key.due && key.error == "why");
+    KMIP_CHECK_EQ(key.policies.at(0).serial, 18446744073709551615u);
+}
+
+void a_request_this_package_does_not_know() {
+    auto items = Item::structure(Tag::Attributes).encode(Encoding::Ttlv);
+    auto fields = items;
+    kmip_agility_step step = KMIP_AGILITY_STEP_INIT;
+    step.items = items.data();
+    step.items_len = items.size();
+    const auto refused = [&](std::uint32_t operation) {
+        step.operation = operation;
+        step.fields = fields.data();
+        step.fields_len = fields.size();
+        fails(Status::Internal, [&] { (void)detail::request_of(step); });
+    };
+    refused(0x7f);
+    // A request it knows, with a field it does not.
+    fields = Item::structure(
+        Tag::RequestPayload,
+        {Item::bytes(Tag::Data, std::vector<std::uint8_t>{0}), Item::enumeration(Tag::ObjectType, 2u),
+         Item::text(Tag::Comment, "new")}).encode(Encoding::Ttlv);
+    for (const Operation operation :
+         {Operation::Create, Operation::CreateKeyPair, Operation::Encrypt, Operation::Decrypt,
+          Operation::Sign, Operation::SignatureVerify}) {
+        refused(spec::to_raw(operation));
+    }
+}
+
+} // namespace
+
+int main() {
+    return kmipkit::test::run_suite(
+        "rotation",
+        {{"a_key_is_rotated_and_found_by_its_name", a_key_is_rotated_and_found_by_its_name},
+         {"a_pair_is_rotated_whole_and_marked_again", a_pair_is_rotated_whole_and_marked_again},
+         {"each_kind_of_error", each_kind_of_error},
+         {"no_failure_after_the_re_key_loses_the_new_key",
+          no_failure_after_the_re_key_loses_the_new_key},
+         {"what_the_program_closes_or_throws_under_way",
+          what_the_program_closes_or_throws_under_way},
+         {"a_serious_failure_is_not_taken_for_another",
+          a_serious_failure_is_not_taken_for_another},
+         {"the_inventory", the_inventory},
+         {"a_newer_library_is_read", a_newer_library_is_read},
+         {"a_request_this_package_does_not_know", a_request_this_package_does_not_know}});
+}

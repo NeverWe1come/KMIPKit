@@ -1,0 +1,273 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <kmipkit/client.hpp>
+#include <kmipkit/generated/constants.hpp>
+#include <kmipkit/item.hpp>
+#include <kmipkit/request_hook.hpp>
+
+#include "kmipkit/agility/error.hpp"
+#include "kmipkit/agility/keys.hpp"
+#include "kmipkit/agility/policy.hpp"
+
+namespace kmipkit::agility {
+
+namespace detail {
+struct GuardState;
+} // namespace detail
+
+/// What a guard does with what its policies find. A number that is not here is one of a newer
+/// library.
+enum class Mode : std::uint32_t {
+    /// Nothing: every request is sent as it is.
+    Off = 0u,
+    /// Only report: what would be refused or filled in is sent as it is, and told to the listener.
+    Warn = 1u,
+    /// Refuse what the policies do not allow, and fill in what they say.
+    Enforce = 2u,
+};
+
+/// Its name: `"ENFORCE"`.
+[[nodiscard]] std::string_view to_string(Mode mode) noexcept;
+
+/// Where a guard writes, in each object it makes, which policies it was made under
+/// (docs/agility.md#which-policies-each-object-was-made-under). A number that is not here is one
+/// of a newer library.
+enum class PolicyTag : std::uint32_t {
+    /// An *Application Specific Information* of namespace `Guard::kTagNamespace` (the default).
+    ApplicationSpecificInformation = 0u,
+    /// A vendor attribute `Guard::kTagVendor` / `Guard::kTagAttribute`.
+    VendorAttribute = 1u,
+    /// The *Description*.
+    Description = 2u,
+    /// Nowhere.
+    Off = 3u,
+};
+
+/// What a rule of a policy did or found in a request.
+struct Finding {
+    /// What a finding is. A number that is not here is one of a newer library: the message says
+    /// what happened.
+    enum class Kind : std::uint32_t {
+        /// The request was refused, or would have been.
+        Refused = 1u,
+        /// A rule of `effect: warn` matched.
+        Warned = 2u,
+        /// A field was filled in, or would have been.
+        Filled = 3u,
+        /// The policy could not be had, and the store refuses.
+        Unavailable = 4u,
+        /// The object was sent unmarked: the program wrote the attribute the mark goes in
+        /// (`Guard::set_tag`) itself.
+        NotMarked = 5u,
+    };
+
+    /// The policy's `name`.
+    std::string policy{};
+    /// The rule's `rule`; "" for `Kind::Unavailable` and `Kind::NotMarked`.
+    std::string rule{};
+    Kind kind{};
+    /// The operation, or 0.
+    spec::Operation operation{};
+    /// What it found, in words: `Cryptographic Algorithm DES is denied`.
+    std::string message{};
+    /// Whether it was applied: false in `Mode::Warn` for a refusal or a field filled in, which
+    /// were only reported.
+    bool enforced{false};
+};
+
+/// Policies applied to every request of the clients it is the request hook of (`hook`), and keys
+/// made by recipe (`create_key`). Move-only. Its functions may be called from any thread, and
+/// `close` while another call of it runs, which ends as if it had not been closed. Closed, or
+/// destroyed, it refuses every request. A guard of a store keeps the store alive, so that it
+/// keeps following it.
+///
+/// ```cpp
+/// const auto policy = agility::Policy::from_file("payments.yaml");
+/// agility::Guard guard(policy, agility::Mode::Enforce);
+/// options.request_hook = guard.hook();
+/// auto client = Client::connect(options);
+/// const auto key = guard.create_key(client, "payments-dek", "orders-2026");
+/// ```
+class Guard {
+public:
+    /// The namespace of the mark in an *Application Specific Information*.
+    static constexpr std::string_view kTagNamespace = "kmipkit-agility";
+    /// The vendor of the mark as a vendor attribute.
+    static constexpr std::string_view kTagVendor = "kmipkit";
+    /// The name of the mark as a vendor attribute.
+    static constexpr std::string_view kTagAttribute = "agility-policy";
+    /// What the name of the public key of a pair ends with.
+    static constexpr std::string_view kPublicSuffix = "-public";
+    /// What is added to a name while `migrate` makes the new key.
+    static constexpr std::string_view kMigratingSuffix = "-migrating";
+
+    /// A guard with `policy` in `mode`.
+    Guard(const Policy& policy, Mode mode);
+
+    Guard(const Guard&) = delete;
+    Guard& operator=(const Guard&) = delete;
+    Guard(Guard&&) noexcept = default;
+    Guard& operator=(Guard&& other) noexcept;
+    ~Guard() noexcept;
+
+    /// From now on it refuses every request, and its listener is called no more. Closing twice
+    /// does nothing.
+    void close() noexcept;
+
+    /// Puts `policy` in force, alone, for the requests from now on.
+    void set_policy(const Policy& policy);
+
+    /// Changes the mode for the requests from now on.
+    void set_mode(Mode mode);
+    [[nodiscard]] Mode mode() const;
+
+    /// Changes where the guard writes which policies each object was made under;
+    /// `PolicyTag::ApplicationSpecificInformation` by default.
+    void set_tag(PolicyTag tag);
+    [[nodiscard]] PolicyTag tag() const;
+
+    /// The policies in force, by name, taken at once.
+    [[nodiscard]] std::vector<Policy> policies() const;
+
+    /// Calls `listener` with every finding from now on, on the thread that sends the request,
+    /// before it is sent; an empty one stops it. Once that returns, or once the guard is closed,
+    /// the old listener is called no more. It must be quick and must not block; what it throws is
+    /// ignored. It may use its guard (a request of its own is decided, and its findings told, on
+    /// the same thread), but not change its own listener (`Status::InvalidArgument`).
+    void on_finding(std::function<void(const Finding&)> listener);
+
+    /// What the policies say of the request message `message`: the request hook's answer.
+    [[nodiscard]] Verdict decide(const Item& message) const;
+
+    /// The request hook of this guard, for `ClientOptions::request_hook` or
+    /// `Client::set_request_hook`. A message the guard cannot read is refused, not sent: the
+    /// policies are always followed. It may outlive the guard, and then refuses everything.
+    [[nodiscard]] RequestHook hook() const;
+
+    /// The request `create_key` sends: the key the recipe `recipe` says, named `name` (of a pair,
+    /// the private key), in the KMIP version of the client it is sent with, with the mark of the
+    /// policies. Throws `Status::Refused` if no policy in force has the recipe, or its policy is
+    /// deprecated.
+    [[nodiscard]] KeyRequest key_request(
+        std::string_view recipe, std::string_view name, Version version) const;
+
+    /// Makes the key the recipe `recipe` of a policy in force says, named `name` (a pair: the
+    /// private key `name`, the public key `name` + `kPublicSuffix`). This guard should be the hook
+    /// of `client`. Throws `Status::Refused` if no policy in force has the recipe, before anything
+    /// is sent.
+    Created create_key(Client& client, std::string_view recipe, std::string_view name) const;
+
+    /// The *Unique Identifier* of the *Active* key named `name`; of a pair, the private key's, and
+    /// `name` + `kPublicSuffix` leads to the public one. It asks the server each time, so it
+    /// follows a rotation. `client` sends each request, which its hook sees, as in the functions
+    /// that follow. Throws `Status::NotFound` or `Status::Several` if it is not one key;
+    /// `Status::NotKnown` if the server did not look at the name.
+    [[nodiscard]] std::string key(Client& client, std::string_view name) const;
+
+    /// Gives the key named `name`, made as the recipe `recipe` says, new material with *Re-key*
+    /// (*Re-key Key Pair* for a pair): a new key that has its name, *Active* after `offset`, or at
+    /// once. The old one is left as the server leaves it.
+    ///
+    /// Look at `Rotated::problems`: once the server made the new key this does not fail, whatever
+    /// the requests that follow throw (the connection lost, the client closed, a hook that
+    /// refuses). Before it, it throws `AgilityError`, or what the request threw. If that was the
+    /// *Re-key*, and not a refusal, the server may have made the key: ask `key` before trying
+    /// again.
+    ///
+    /// Throws `Status::NotFound`, `Several`, `NotAsRecipe`, `NotKnown` or `Expired`, and
+    /// `Status::Refused` if no policy in force has the recipe.
+    Rotated rotate(
+        Client& client,
+        std::string_view recipe,
+        std::string_view name,
+        std::optional<std::chrono::seconds> offset = std::nullopt) const;
+
+    /// `rotate` if the key is older than the `rotate_every` of its recipe; none if it is not, or
+    /// its recipe has none. Nothing calls it by itself: call it from one program, or one scheduled
+    /// task.
+    std::optional<Rotated> rotate_if_due(
+        Client& client,
+        std::string_view recipe,
+        std::string_view name,
+        std::optional<std::chrono::seconds> offset = std::nullopt) const;
+
+    /// The keys `client` sees, and of each, which policies it was made under, whether the rules
+    /// would allow it today and whether it is due to rotate. It only reads: a *Locate* for each
+    /// `page_size` keys (0: 500), then a request for each key. It fails only if the keys cannot be
+    /// listed.
+    [[nodiscard]] Inventory inventory(Client& client, std::uint32_t page_size = 0) const;
+
+    /// Replaces the *Active* key named `name` with a new one, made as the recipe says now, if it
+    /// is not what the recipe says (its algorithm, length or usage mask, of either key of a pair);
+    /// none if it is already. The old key is left *Active* and without the name, for the data
+    /// under it (`reencrypt`); nothing here revokes or destroys a key.
+    ///
+    /// Look at `Rotated::problems`: once the server made the new key this does not fail. With
+    /// `RotationProblem::Kind::NameNotMoved` it stopped before its end: call it again, and it goes
+    /// on with the same key. While the name moves, for a moment no key has it. If the request that
+    /// makes the key fails without an answer, the server may have made it: the next call finds it
+    /// and says so.
+    ///
+    /// Throws as `rotate`, and `Status::Unfinished` if there are keys of an earlier migration it
+    /// cannot go on with (`AgilityError::unfinished`).
+    std::optional<Rotated> migrate(
+        Client& client, std::string_view recipe, std::string_view name) const;
+
+    /// Encrypts `data`, which an old key did, under the key in use named `name`, which has to be
+    /// what the recipe says now; none if that key encrypted it already. Store what it gives whole
+    /// before letting go of `data`: nothing is given that was not checked, and if it fails `data`
+    /// is as good as before.
+    ///
+    /// The plaintext does not leave the server, and it throws `Status::PlaintextNeeded` if the
+    /// server cannot do it, as Cosmian KMS 5.30.0. With `ReencryptOptions::through_the_client` it
+    /// comes to this program and goes back; it is never given nor logged, and the memory it was in
+    /// is wiped. Throws `Status::WrongData` if what the server encrypted is not the same data; or
+    /// as `rotate`.
+    [[nodiscard]] std::optional<Encrypted> reencrypt(
+        Client& client,
+        std::string_view recipe,
+        std::string_view name,
+        const Encrypted& data,
+        const ReencryptOptions& options = {}) const;
+
+    /// Signs `data`, which may be empty, with the keys in use of two recipes, of different kinds
+    /// (algorithm or length), for the program to keep both signatures, in the order of `keys`. If
+    /// either fails it fails, and gives none. Throws `Status::Refused` if the two are of one kind;
+    /// or as `rotate`.
+    [[nodiscard]] std::array<KeySignature, 2> sign_dual(
+        Client& client,
+        const std::array<SignWith, 2>& keys,
+        std::span<const std::uint8_t> data) const;
+
+    /// Verifies the two signatures of `data`, and gives what each is. It returns only if they are
+    /// what was asked for, by default both valid; else it throws `Status::NotVerified`, with what
+    /// each is in `AgilityError::checks`.
+    ///
+    /// Whose the keys are is the program's to know: identifiers that came with the data from
+    /// somebody else prove nothing.
+    std::array<SignatureCheck, 2> verify_dual(
+        Client& client,
+        std::span<const std::uint8_t> data,
+        const std::array<KeySignature, 2>& signatures,
+        const VerifyOptions& options = {}) const;
+
+private:
+    friend class Store;
+    friend struct detail::Access;
+    explicit Guard(std::shared_ptr<detail::GuardState> state) noexcept;
+
+    std::shared_ptr<detail::GuardState> state_;
+};
+
+} // namespace kmipkit::agility

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The examples of crypto-agility of the five languages (a policy, a store of
+# The examples of crypto-agility of every language (a policy, a store of
 # a folder, a central server, a check of what the KMS can do, a rotation,
 # a migration) against the KMS that verifications/cosmian/start.sh started:
 # that each package makes its keys there as the policy says, refuses what it
@@ -10,7 +10,9 @@
 #
 # From the root of the repository, after building: cargo build -p
 # kmipkit-ffi -p kmipkit-agility-ffi; mvn install of bindings/java and
-# bindings/java-agility; make -C bindings/go-agility; the venv of
+# bindings/java-agility; dotnet build of
+# bindings/csharp-agility/examples; cmake of bindings/cpp-agility into
+# bindings/cpp-agility/build; make -C bindings/go-agility; the venv of
 # bindings/python-agility with both packages (its README). The central
 # server's certificate is the KMS's, for localhost, signed by the same
 # authority as the client's.
@@ -74,6 +76,24 @@ run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-check)"
 run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 run "java: PolicyMigrateExample" "${java[@]}" PolicyMigrateExample
+
+# C#.
+csharp=(dotnet bindings/csharp-agility/examples/bin/Debug/net8.0/KmipKit.Agility.Examples.dll)
+run "csharp: PolicyExample" "${csharp[@]}" PolicyExample
+run "csharp: StoreExample" "${csharp[@]}" StoreExample
+run "csharp: CentralExample" "${csharp[@]}" CentralExample "$(central csharp)"
+run "csharp: PolicyCheckExample" "${csharp[@]}" PolicyCheckExample "$(central csharp-check)"
+run "csharp: PolicyRotateExample" "${csharp[@]}" PolicyRotateExample
+run "csharp: PolicyMigrateExample" "${csharp[@]}" PolicyMigrateExample
+
+# C++.
+cpp=bindings/cpp-agility/build/examples
+run "c++: policy" "$cpp/agility_example_policy"
+run "c++: store" "$cpp/agility_example_store"
+run "c++: central" "$cpp/agility_example_central" "$(central cpp)"
+run "c++: policy_check" "$cpp/agility_example_policy_check" "$(central cpp-check)"
+run "c++: policy_rotate" "$cpp/agility_example_policy_rotate"
+run "c++: policy_migrate" "$cpp/agility_example_policy_migrate"
 
 # Python.
 python=bindings/python-agility/.venv/bin/python

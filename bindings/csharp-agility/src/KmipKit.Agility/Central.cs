@@ -1,0 +1,245 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+
+namespace KmipKit.Agility;
+
+/// <summary>How a <see cref="CentralServer"/> starts; every setting but the four given has a default.</summary>
+/// <param name="folder">The folder of the policies.</param>
+/// <param name="certificateFile">The server's certificate, PEM.</param>
+/// <param name="keyFile">Its key, PEM.</param>
+/// <param name="caFile">The authorities of the clients' certificates, PEM: every client shows a certificate.</param>
+public sealed class CentralOptions(string folder, string certificateFile, string keyFile, string caFile)
+{
+    /// <summary>The folder of the policies.</summary>
+    public string Folder { get; } = folder;
+
+    /// <summary>The server's certificate, PEM.</summary>
+    public string CertificateFile { get; } = certificateFile;
+
+    /// <summary>Its key, PEM.</summary>
+    public string KeyFile { get; } = keyFile;
+
+    /// <summary>The authorities of the clients' certificates, PEM.</summary>
+    public string CaFile { get; } = caFile;
+
+    /// <summary>Where it listens; <c>0.0.0.0:5696</c> by default. Port 0 is any free port.</summary>
+    public string? Address { get; init; }
+
+    /// <summary>How often it reads the folder; every second by default.</summary>
+    public TimeSpan? Every { get; init; }
+
+    /// <summary>How often it asks each client something; every 10 seconds by default.</summary>
+    public TimeSpan? PingEvery { get; init; }
+
+    /// <summary>Publish only policies signed by one of these keys.</summary>
+    public IReadOnlyList<TrustedKey>? SignedBy { get; init; }
+
+    /// <summary>The file of the assignments; <c>clients.yaml</c> in the folder by default.</summary>
+    public string? Clients { get; init; }
+
+    /// <summary>The state folder; <c>.state</c> in the folder by default.</summary>
+    public string? State { get; init; }
+
+    /// <summary>TLS handshakes at once; 64 by default (or 0).</summary>
+    public int Handshakes { get; init; }
+
+    /// <summary>TLS handshakes at once from one address; 8 by default (or 0).</summary>
+    public int HandshakesPerAddress { get; init; }
+
+    /// <summary>How long a handshake may take; 5 seconds by default.</summary>
+    public TimeSpan? HandshakeTimeout { get; init; }
+
+    /// <summary>Connections open at once; 2048 by default (or 0).</summary>
+    public int MaxConnections { get; init; }
+}
+
+/// <summary>
+/// A central server of policies (docs/agility/central-server.md): it serves the policies of its folder to the programs
+/// <c>clients.yaml</c> names, by the Common Name of their certificates, and pushes each new version. It serves on threads
+/// of its own until it is disposed.
+/// </summary>
+public sealed unsafe class CentralServer : NativeObject
+{
+    private CentralServer(nint pointer)
+        : base(pointer, AgilityNative.kmip_agility_central_free)
+    {
+        Address = NativeRead.Text(AgilityNative.kmip_agility_central_address(Handle))!;
+        Port = AgilityNative.kmip_agility_central_port(Handle);
+    }
+
+    /// <summary>Where it listens (<c>127.0.0.1:5696</c>): with port 0 asked for, the port given.</summary>
+    public string Address { get; }
+
+    /// <summary>Its port.</summary>
+    public ushort Port { get; }
+
+    /// <summary>
+    /// Starts one: it reads the folder and <c>clients.yaml</c>, and fails if they cannot be published, or if it cannot
+    /// listen.
+    /// </summary>
+    public static CentralServer Start(CentralOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        using var arena = new MarshalArena();
+        using var holds = new Holds();
+        KmipAgilityCentralOptions made = default;
+        made.Size = (nuint)sizeof(KmipAgilityCentralOptions);
+        made.Folder = arena.Required(options.Folder);
+        made.CertificateFile = arena.Required(options.CertificateFile);
+        made.KeyFile = arena.Required(options.KeyFile);
+        made.CaFile = arena.Required(options.CaFile);
+        made.Address = arena.WriteText(options.Address, nameof(options.Address));
+        made.EveryMs = Given.Millis(options.Every);
+        made.PingMs = Given.Millis(options.PingEvery);
+        made.SignedBy = holds.Pointers(arena, options.SignedBy);
+        made.SignedByCount = (nuint)(options.SignedBy?.Count ?? 0);
+        made.ClientsFile = arena.WriteText(options.Clients, nameof(options.Clients));
+        made.StateFolder = arena.WriteText(options.State, nameof(options.State));
+        made.Handshakes = Count(options.Handshakes);
+        made.HandshakesPerAddress = Count(options.HandshakesPerAddress);
+        made.HandshakeTimeoutMs = Given.Millis(options.HandshakeTimeout);
+        made.MaxConnections = Count(options.MaxConnections);
+        AgilityException.Check(
+            AgilityNative.kmip_agility_central_start((nint)(&made), out nint server, out nint error), error);
+        return new CentralServer(server);
+    }
+
+    private static nuint Count(int count, [CallerArgumentExpression(nameof(count))] string name = "")
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count, name);
+        return (nuint)count;
+    }
+
+    /// <summary>
+    /// Reads the folder now, as it does every so often, and pushes what changed. It returns the names of the policies with
+    /// a new version.
+    /// </summary>
+    public IReadOnlyList<string> Refresh()
+    {
+        AgilityException.Check(AgilityNative.kmip_agility_central_refresh(Handle, out nint names, out nint error), error);
+        return AgilityNative.Strings(names);
+    }
+
+    /// <summary>
+    /// What it knows now, in the JSON of its <c>status.json</c>: the policies and their state, each program and the state
+    /// of each of its policies there.
+    /// </summary>
+    public string Status()
+    {
+        AgilityException.Check(AgilityNative.kmip_agility_central_status(Handle, out nint json, out nint error), error);
+        return AgilityNative.Owned(json);
+    }
+
+    /// <summary>
+    /// Asks the programs that listen, and whose Common Name matches <paramref name="cn"/>, whether the KMSs they registered
+    /// (<see cref="Store.CheckWith"/>) can make the keys of <paramref name="policy"/>. No program applies it. It returns
+    /// one answer for each program, in the order of the names.
+    /// </summary>
+    /// <param name="policy">The text of a policy, which need not be published nor signed.</param>
+    /// <param name="cn">The Common Names, where <c>*</c> stands for any text.</param>
+    /// <param name="wait">How long the answers are waited for, an hour at most; zero does not wait.</param>
+    /// <exception cref="AgilityException"><see cref="AgilityStatus.InvalidPolicy"/> if the policy is not valid.</exception>
+    public IReadOnlyList<CheckAnswer> Check(string policy, string cn, TimeSpan wait)
+    {
+        using var arena = new MarshalArena();
+        AgilityException.Check(
+            AgilityNative.kmip_agility_central_check(
+                Handle, arena.Required(policy), arena.Required(cn), Given.Millis(wait), out nint json, out nint error),
+            error);
+        return Json.Read(AgilityNative.Owned(json), CheckAnswer.All);
+    }
+}
+
+/// <summary>
+/// The commands of whoever administers a central server's folder: check it, deprecate a policy, restore it, ask what the
+/// KMSs of the programs can do (docs/agility/central-server.md). A policy is never deleted: deprecated, it is no longer
+/// applied.
+/// </summary>
+public static class Admin
+{
+    /// <summary>
+    /// Checks a folder as a central server would publish it, without starting anything: each file, that no two say the same
+    /// name, the assignments, and with the server's state folder, that no serial goes down. It returns one line per
+    /// mistake, as a compiler writes them; none if it can be published.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="clients">The assignments; null for <c>clients.yaml</c> in the folder.</param>
+    /// <param name="keys">The keys policies must be signed by; null or none: no signature asked for.</param>
+    /// <param name="state">The server's state folder, or null.</param>
+    public static IReadOnlyList<string> Validate(
+        string folder, string? clients = null, IReadOnlyList<TrustedKey>? keys = null, string? state = null)
+    {
+        using var arena = new MarshalArena();
+        using var holds = new Holds();
+        AgilityException.Check(
+            AgilityNative.kmip_agility_validate(
+                arena.Required(folder),
+                arena.WriteText(clients, nameof(clients)),
+                holds.Pointers(arena, keys),
+                (nuint)(keys?.Count ?? 0),
+                arena.WriteText(state, nameof(state)),
+                out nint mistakes,
+                out nint error),
+            error);
+        return AgilityNative.Strings(mistakes);
+    }
+
+    /// <summary>
+    /// Deprecates the policy <paramref name="name"/> of <paramref name="folder"/>: a new version of its file, with
+    /// <c>deprecated: true</c> and its serial raised by one. <paramref name="signing"/> is the key a signed file is signed
+    /// again with. It returns the file written.
+    /// </summary>
+    /// <exception cref="AgilityException"><see cref="AgilityStatus.Failed"/> if it cannot be written.</exception>
+    public static string Deprecate(string folder, string name, SigningKey? signing = null) =>
+        Mark(AgilityNative.kmip_agility_deprecate, folder, name, signing);
+
+    /// <summary>
+    /// Restores the deprecated policy <paramref name="name"/> of <paramref name="folder"/>, as <see cref="Deprecate"/>
+    /// deprecates one.
+    /// </summary>
+    /// <exception cref="AgilityException"><see cref="AgilityStatus.Failed"/> if it cannot be written.</exception>
+    public static string Restore(string folder, string name, SigningKey? signing = null) =>
+        Mark(AgilityNative.kmip_agility_restore, folder, name, signing);
+
+    /// <summary>
+    /// Has the central server that runs with the state folder <paramref name="state"/>, in this process or another, do what
+    /// <see cref="CentralServer.Check"/> does, as the command <c>kmipkit-agility-server check</c>: the question is left in
+    /// that folder, where the caller must be able to write.
+    /// </summary>
+    /// <param name="state">The server's state folder.</param>
+    /// <param name="policy">The text of a policy, which need not be published nor signed.</param>
+    /// <param name="cn">The Common Names, where <c>*</c> stands for any text.</param>
+    /// <param name="wait">How long the answers are waited for, an hour at most.</param>
+    /// <exception cref="AgilityException">
+    /// <see cref="AgilityStatus.Failed"/> if the policy is not valid or no server answers.
+    /// </exception>
+    public static IReadOnlyList<CheckAnswer> CheckWithServer(string state, string policy, string cn, TimeSpan wait)
+    {
+        using var arena = new MarshalArena();
+        AgilityException.Check(
+            AgilityNative.kmip_agility_check_with_server(
+                arena.Required(state),
+                arena.Required(policy),
+                arena.Required(cn),
+                Given.Millis(wait),
+                out nint json,
+                out nint error),
+            error);
+        return Json.Read(AgilityNative.Owned(json), CheckAnswer.All);
+    }
+
+    private delegate uint Command(nint folder, nint name, nint signing, out nint written, out nint error);
+
+    private static string Mark(Command command, string folder, string name, SigningKey? signing)
+    {
+        using var arena = new MarshalArena();
+        using var holds = new Holds();
+        AgilityException.Check(
+            command(arena.Required(folder), arena.Required(name), holds.Pointer(signing), out nint written, out nint error),
+            error);
+        return AgilityNative.Owned(written);
+    }
+}

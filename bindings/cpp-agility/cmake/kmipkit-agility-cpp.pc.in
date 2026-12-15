@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: kmipkit-agility-cpp
+Description: Crypto-agility for KMIPKit in C++20, over the C ABI of kmipkit-agility
+Version: @PROJECT_VERSION@
+Requires: kmipkit-cpp
+Libs: -L${libdir} -lkmipkit_agility_cpp -lkmipkit_agility_c
+Cflags: -I${includedir}

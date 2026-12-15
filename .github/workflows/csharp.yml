@@ -1,7 +1,8 @@
 name: C#
 
-# The C# (.NET 8) binding (bindings/csharp) and the verification battery
-# written with it (verifications/csharp). docs/csharp.md says how they are
+# The C# (.NET 8) binding (bindings/csharp), its package of crypto-agility
+# (bindings/csharp-agility) and the verification battery written with the
+# binding (verifications/csharp). docs/csharp.md says how they are
 # made and tested.
 
 on:
@@ -66,8 +67,8 @@ jobs:
         run: |
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
-      - name: Build the library and the test server
-        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      - name: Build the libraries and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi -p kmipkit-test-server --locked
       - name: Put OpenSSL in PATH
         if: runner.os == 'Windows'
         shell: bash
@@ -79,6 +80,13 @@ jobs:
           dotnet build bindings/csharp/KmipKit.sln
           dotnet test bindings/csharp/KmipKit.sln --no-build --logger "console;verbosity=normal"
           dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -o bindings/csharp/nupkg
+      - name: Build, test, pack (crypto-agility)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build bindings/csharp-agility/KmipKit.Agility.sln
+          dotnet test bindings/csharp-agility/KmipKit.Agility.sln --no-build --logger "console;verbosity=normal"
+          dotnet pack bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj -c Release -o bindings/csharp-agility/nupkg
 
   verifier:
     name: battery (C#) / Linux

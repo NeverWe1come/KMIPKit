@@ -121,6 +121,7 @@ public:
     std::uint16_t unreadable_port{0};
     std::uint16_t other_identifier_port{0};
     std::vector<std::uint16_t> identity_ports{};
+    std::uint16_t forgets_output_port{0};
     std::filesystem::path dir{};
 
     static TestServer start() {
@@ -156,7 +157,7 @@ public:
         SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
 
         std::string cmd = "\"" + bin + "\" \"" + s.dir.string() +
-            "\" --echo --unreadable --other-identifier";
+            "\" --echo --unreadable --other-identifier --forgets-output";
         for (const auto& id : identities) {
             cmd += " --identity \"" + id + "\"";
         }
@@ -196,6 +197,7 @@ public:
             close(out_pipe[1]);
             std::vector<std::string> args = {
                 bin, s.dir.string(), "--echo", "--unreadable", "--other-identifier",
+                "--forgets-output",
             };
             for (const auto& id : identities) {
                 args.push_back("--identity");
@@ -228,6 +230,7 @@ public:
         for (std::size_t i = 0; i < identities.size(); ++i) {
             s.identity_ports.push_back(s.read_port_line("identity "));
         }
+        s.forgets_output_port = s.read_port_line("forgets-output ");
         return s;
     }
 
@@ -241,6 +244,7 @@ public:
           unreadable_port(o.unreadable_port),
           other_identifier_port(o.other_identifier_port),
           identity_ports(std::move(o.identity_ports)),
+          forgets_output_port(o.forgets_output_port),
           dir(std::move(o.dir)),
 #ifdef _WIN32
           proc_(o.proc_), out_pipe_(o.out_pipe_), in_pipe_(o.in_pipe_)

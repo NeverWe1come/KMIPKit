@@ -2,8 +2,9 @@
 # there as a pattern, and "++" is not a valid one.
 name: Cpp
 
-# The C++20 binding (bindings/cpp) and the battery written with it
-# (verifications/cpp). docs/cpp.md says how they are made and tested.
+# The C++20 binding (bindings/cpp), the package of crypto-agility on it
+# (bindings/cpp-agility) and the battery written with it (verifications/cpp).
+# docs/cpp.md says how they are made and tested.
 
 on:
   push:
@@ -62,8 +63,8 @@ jobs:
         run: |
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
-      - name: Build the library and the test server
-        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      - name: Build the libraries and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi -p kmipkit-test-server --locked
       # Windows looks for DLLs (kmipkit_c.dll, OpenSSL) next to the executable
       # or in PATH.
       - name: Put kmipkit_c and OpenSSL in PATH
@@ -76,15 +77,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cmake -S bindings/cpp -B build-cpp -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-cpp --config Release --parallel
           if [ "$RUNNER_OS" = Linux ]; then
             export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           elif [ "$RUNNER_OS" = macOS ]; then
             export DYLD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
           fi
-          ctest --test-dir build-cpp -C Release --output-on-failure
-          cmake --install build-cpp --config Release --prefix "$RUNNER_TEMP/kmipkit-cpp-install"
+          # The core's package, then that of crypto-agility, which builds the
+          # core's again, inside.
+          for package in cpp cpp-agility; do
+            cmake -S "bindings/$package" -B "build-$package" -DCMAKE_BUILD_TYPE=Release
+            cmake --build "build-$package" --config Release --parallel
+            ctest --test-dir "build-$package" -C Release --output-on-failure
+            cmake --install "build-$package" --config Release --prefix "$RUNNER_TEMP/kmipkit-$package-install"
+          done
 
   verifier:
     name: battery (C++) / Linux
