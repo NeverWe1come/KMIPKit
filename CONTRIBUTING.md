@@ -35,7 +35,7 @@ The task you have probably come for has its own page:
 | Record what a server does differently | [`docs/interop.md`](docs/interop.md) |
 | Contribute the profile of a server | [below](#contributing-a-server-profile), and [`docs/profiles.md`](docs/profiles.md#adding-a-profile) |
 | Add a check to the verification of a server | [`verifications/README.md`](verifications/README.md#adding-a-check) |
-| Change the C ABI or a binding | [`docs/c-abi.md`](docs/c-abi.md), [`docs/java.md`](docs/java.md), [`docs/python.md`](docs/python.md), [`docs/go.md`](docs/go.md) |
+| Change the C ABI or a binding | [`docs/c-abi.md`](docs/c-abi.md), [`docs/java.md`](docs/java.md), [`docs/csharp.md`](docs/csharp.md), [`docs/python.md`](docs/python.md), [`docs/go.md`](docs/go.md) |
 | Write or run tests | [`docs/testing.md`](docs/testing.md) |
 | Release a package, or change the C ABI | [`docs/releases.md`](docs/releases.md) |
 | Stabilise a release, or fix a released version | [`docs/branching.md`](docs/branching.md) |
@@ -45,7 +45,7 @@ The task you have probably come for has its own page:
 Rust 1.94 or later, OpenSSL with its headers, and a C compiler
 ([`docs/platforms.md`](docs/platforms.md)). For the fuzzers, a nightly
 compiler and cargo-fuzz ([`fuzz/README.md`](fuzz/README.md)). For a
-binding, its language: Java 22 with Maven, Python 3.10 with
+binding, its language: Java 22 with Maven, .NET 8, Python 3.10 with
 [uv](https://docs.astral.sh/uv/), Go 1.24.
 
 ## Building and testing, per language
@@ -60,6 +60,7 @@ real KMIP server ([testing](docs/testing.md)).
 | Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
 | C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
 | Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
+| C# | `dotnet build bindings/csharp/KmipKit.sln` | `dotnet test bindings/csharp/KmipKit.sln` | [C# internals](docs/csharp/internals.md) |
 | Python | `cd bindings/python && uv venv && uv pip install --require-hashes -r requirements-dev.txt && uv pip install --build-constraints requirements-build.txt -e .` (pytest, ruff, mypy and the build backend at the versions CI uses, checked against their hashes) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
 | Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |
 
@@ -117,9 +118,9 @@ be accepted.
   headers are generated: never edited
   ([decision 0019](docs/decisions/0019-the-c-abi.md)).
 - **What C can do, the bindings can do.** After `cargo xtask ffi`, run
-  `cargo xtask java`, `cargo xtask python` and `cargo xtask go`: an
-  operation or a constant reaches the three without writing a line. A new
-  function of the ABI gets its wrapper in each runtime, with its test
+  `cargo xtask java`, `csharp`, `python` and `go`: an operation or a
+  constant reaches the four without writing a line. A new function of the
+  ABI gets its wrapper in each runtime, with its test
   ([decision 0020](docs/decisions/0020-the-bindings.md)).
 - **What the client decides is a setting.** A timeout, a number of
   attempts, a size: if the value is the program's to choose, it has a
@@ -134,7 +135,7 @@ be accepted.
   needs a reason that outweighs what every user then has to review, and
   must pass [`deny.toml`](deny.toml). The bindings have none.
 - **A change says what it changes for users.** A change to a published
-  package (the crate, the C library, Java, Python, Go, the probe) adds its line under
+  package (the crate, the C library, Java, C#, Python, Go, the probe) adds its line under
   *Unreleased* in that package's `CHANGELOG.md`, in the same commit
   (`cargo xtask changelog --since <rev>` finds the packages whose code
   changed and whose changelog did not; a commit whose change needs no line
@@ -222,6 +223,7 @@ and the tests of the bindings it touches
 
 ```bash
 cargo xtask java --check
+cargo xtask csharp --check
 cargo xtask python --check
 cargo xtask go --check
 ```
@@ -260,6 +262,7 @@ GitHub release, then publishes to the registries
    setting, a KMIP version), PATCH for a fix; while it is 0.x, a MINOR may
    break. The version is in `crates/kmipkit/Cargo.toml`,
    `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
+   `bindings/csharp/src/KmipKit/KmipKit.csproj`,
    `bindings/python/pyproject.toml` with `__version__` in
    `src/kmipkit/__init__.py`, `bindings/go/version.go`, or
    `crates/kmipkit-probe/Cargo.toml`. A new version of
@@ -274,7 +277,7 @@ GitHub release, then publishes to the registries
    `pyproject.toml`, to the new version.
 3. For the C library, if its binary interface broke since its last
    release, give `KMIP_ABI_VERSION` (in `crates/kmipkit-ffi/src/item.rs`)
-   the next number and run `cargo xtask ffi`, `java`, `python` and `go`.
+   the next number and run `cargo xtask ffi`, `java`, `csharp`, `python` and `go`.
    A fix of the core that Python users need is also a PATCH of the Python
    package, whose wheels carry the library.
 4. `cargo xtask check` (it checks the versions against the changelogs),
@@ -285,7 +288,7 @@ GitHub release, then publishes to the registries
    at that version; on a `release/` branch of another name (a release of
    several packages), every package whose version is bumped.
 
-When CI, Java, Python, Go and Dependencies pass on that commit,
+When CI, Java, C#, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
 A version without its dated section is never released. Then it publishes
 the crates to crates.io, the Python package to PyPI and

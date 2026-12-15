@@ -3,7 +3,7 @@
 Protocol numbers (tags, enumeration values and mask bits) are never typed by
 hand ([decision 0005](decisions/0005-no-hardcoded-protocol-constants.md)).
 They are extracted from the OASIS specification and turned into Rust, and
-from there into C, Java, Python and Go: one source for every language.
+from there into C, Java, C#, Python and Go: one source for every language.
 
 Everything here is run with `cargo xtask <command>`, the repository's own
 tool (`crates/xtask`); `cargo xtask help` lists the commands.

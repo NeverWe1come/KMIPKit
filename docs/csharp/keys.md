@@ -1,0 +1,352 @@
+# Keys, certificates and attributes
+
+Part of the [C# guide](../csharp.md). The programs named here are in
+[`bindings/csharp/examples/`](../../bindings/csharp/examples/README.md), which
+says how to run them.
+
+A key on a KMIP server is an *object* with an identifier the server chose, a set
+of *attributes* (its name, algorithm, length, what it may be used for) and a
+*state*. [kmip.md](../kmip.md) explains the model; this page is how to work with
+it from C#. Requests start with the [shortcuts](shortcuts.md), named as the Rust
+client's calls; operations that have none use the [request form](requests.md).
+
+## The life of a key
+
+Program: [`KeyLifecycle.cs`](../../bindings/csharp/examples/KeyLifecycle.cs).
+
+A key is created *Pre-Active* (nobody can use it yet), becomes *Active*, and is
+revoked (*Deactivated* or *Compromised*) when it is retired. KMIP destroys an
+object only in the *Pre-Active* or *Deactivated* state (KMIP 2.1 §6.1.15), and a
+*Compromised* one becomes *Destroyed Compromised* (the state model, §4.57), so
+an Active key is revoked first: that works with every server and records why.
+The library does not check the state; the server does. A server may enforce the
+rule strictly (Cosmian KMS 5.30.0 refuses with *Wrong Key Lifecycle State*, and
+also refuses to revoke a Pre-Active key). `client.Retire(id, reason)` does the
+right thing in every state (below).
+
+**In KMIP 3.0, *Revoke* always makes the object Compromised**, whatever the
+reason (§6.1.51). To end the use of a key that is not compromised there is
+*Deactivate* (`client.Deactivate(...)`), which 2.0 and 2.1 do not have.
+`client.Retire(...)` sends whichever is appropriate for the negotiated version.
+
+Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key (including the old key
+after a *Re-key*) with *Permission Denied*; `client.Export(...)` returns the key
+([D17](../interop/cosmian-kms-5.30.0.md#d17-get-of-a-deactivated-key-is-denied)).
+
+```csharp
+// 1. Create. The server makes the key; it never has to leave it. The usage
+//    mask says what the key may do, and the server refuses the rest.
+string created = client.CreateAesKey(256)
+    .WithName("backups-2026")
+    .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+    .Send()
+    .UniqueIdentifier!.Text!;
+
+// 2. Activate: from now on the key can be used.
+client.Activate(created).Send();
+
+// 3. Rotate: a new key with the same attributes replaces this one. The
+//    server links the two, so the old one can still decrypt old data.
+string rotated = client.ReKey(created).Send().UniqueIdentifier!.Text!;
+
+// 4. Retire. Revoking says why, and puts the key in a state KMIP lets be
+//    destroyed.
+client.Revoke(created, Structures.RevocationReason(
+    RevocationReasonCode.CessationOfOperation, $"replaced by {rotated}")).Send();
+client.Destroy(created).Send();
+```
+
+- **Revoking** with `RevocationReasonCode.KeyCompromise` (or `CaCompromise`)
+  leaves the key *Compromised*; any other reason leaves it *Deactivated*.
+  `.WithCompromisedAt(seconds)` or `.WithCompromisedAt(DateTimeOffset)` records
+  when.
+- **Destroying** erases the key material; a server may keep the attributes.
+  KMIP 3.0 adds `client.Deactivate(...)` and `client.Obliterate(...)`, which an
+  older connection refuses locally before sending
+  ([versioning.md](../versioning.md)).
+- **Archive and recover** (`client.Archive`, `client.Recover`) move an object to
+  and from offline storage where supported by the server.
+
+**Retire, whatever the state.** `client.Retire(id, reason)` is a library
+convenience over standard KMIP operations. `.Send()` sends, in separate
+messages: *Get Attributes* for *State* (setting aside any unreadable attributes);
+*Revoke* (or *Deactivate* in KMIP 3.0 for non-compromise reasons) only if
+*Active*; and *Destroy*, returning `DestroyResponse`. `.WithState(State.Deactivated)`
+skips *Get Attributes* when the current state is already known
+([retiring an object](../shortcuts.md#retiring-an-object)).
+
+```csharp
+Item reason = Structures.RevocationReason(RevocationReasonCode.CessationOfOperation);
+client.Retire(key, reason).Send();                                      // Get Attributes, Revoke if Active, Destroy
+client.Retire(certificate, reason).WithState(State.Deactivated).Send(); // known state: Destroy only
+```
+
+Always clean up created keys in a `finally` block so failed tests or scripts
+leave nothing behind on the server.
+
+## Other key types
+
+A key pair creates two objects. Each gets its own usage mask; shared attributes
+go in *Common Attributes*:
+
+```csharp
+// Algorithm, length and name go in Common Attributes; WithUsage takes the
+// private key's mask first, then the public key's mask.
+CreateKeyPairResponse pair = client.CreateKeyPair(CryptographicAlgorithm.Rsa, 2048)
+    .WithName("signing-2026")
+    .WithUsage(CryptographicUsageMask.Sign, CryptographicUsageMask.Verify)
+    .Send();
+Id signingKey = pair.PrivateKeyUniqueIdentifier!;
+Id verifyingKey = pair.PublicKeyUniqueIdentifier!;
+```
+
+An elliptic curve pair specifies its curve in *Common Attributes* with
+*Cryptographic Domain Parameters*:
+
+```csharp
+CreateKeyPairResponse ec = client.CreateKeyPair(CryptographicAlgorithm.Ec, 256)
+    .WithAttribute(Structures.CryptographicDomainParameters(RecommendedCurve.P256))
+    .WithUsage(CryptographicUsageMask.Sign, CryptographicUsageMask.Verify)
+    .Send();
+Console.WriteLine($"private key {ec.PrivateKeyUniqueIdentifier}");
+```
+
+`.WithPrivateKeyAttribute(item)` and `.WithPublicKeyAttribute(item)` add
+attributes to one key only.
+
+Deriving a key with PBKDF2 from a secret on the server (*Derive Key* has no
+shortcut, so use the request form):
+
+```csharp
+Item derivation = Item.Structure(Tag.DerivationParameters,
+    new CryptographicParameters().WithHashingAlgorithm(HashingAlgorithm.Sha256).ToItem(),
+    Item.Bytes(Tag.Salt, new byte[16]),
+    Item.Integer(Tag.IterationCount, 100_000));
+
+Id derived = client.DeriveKey(new DeriveKeyRequest()
+    .WithObjectType(ObjectType.SymmetricKey)
+    .WithUniqueIdentifiers([Id.Of(key)])
+    .WithDerivationMethod(DerivationMethod.Pbkdf2)
+    .WithDerivationParameters(derivation)
+    .WithAttributes(new Attributes()
+        .AddEnumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes)
+        .AddInteger(Tag.CryptographicLength, 256)))
+    .UniqueIdentifier!;
+```
+
+Non-key secrets (passwords, seeds) are stored as *Secret Data* with
+[*Register*](#importing-and-exporting-keys). Split keys use
+`client.CreateSplitKey` and `client.JoinSplitKey`.
+
+## Attributes
+
+Building and reading `Attributes` and `Item` is covered in
+[requests, responses, attributes and items](requests.md#attributes). Here are
+the server operations on attributes.
+
+**Reading them.**
+
+```csharp
+// Only the requested attributes, by tag. Omit WithAttribute to request all.
+Attributes read = client.GetAttributes(key)
+    .WithAttribute(Tag.State)
+    .WithAttribute(Tag.Name)
+    .Send().Attributes!;
+Item? state = read.First(Tag.State);
+if (state?.EnumerationValue is uint stateVal)
+{
+    Console.WriteLine($"state: {Kmip.ValueName(Tag.State, stateVal)}");
+}
+Console.WriteLine($"name: {read.Name()}");
+foreach (Item attribute in read)
+{
+    Console.WriteLine(attribute.Describe());
+}
+
+// Which attributes exist on the object, without their values (request form).
+var has = client.GetAttributeList(new GetAttributeListRequest()
+    .WithUniqueIdentifier(key)).AttributeReferences;
+Console.WriteLine($"{has.Count} attributes");
+```
+
+**Links.** A link to another object is a *Link* structure in KMIP 2.0 and 2.1
+(carrying a *Link Type*), and a dedicated attribute per link type in KMIP 3.0
+(*Replacement Object Link*...). `Item.LinkTag(linkType, version)` returns the
+tag for that version, `Item.Link(linkType, linkedObject, version)` builds the
+attribute, and `item.AsLink()` decodes either form as an `ItemLink?`
+(`LinkType`, `LinkedObject`):
+
+```csharp
+uint replacementTag = Item.LinkTag(LinkType.ReplacementObjectLink, client.Version);
+Attributes links = client.GetAttributes(key).WithAttribute(replacementTag).Send().Attributes!;
+foreach (Item attribute in links)
+{
+    if (attribute.AsLink() is ItemLink link && link.LinkType == LinkType.ReplacementObjectLink)
+    {
+        Console.WriteLine($"replaced by {link.LinkedObject}");
+    }
+}
+```
+
+**Changing them.**
+
+```csharp
+// Add one more value to a multi-valued attribute.
+client.AddAttribute(key, Item.Text(Tag.ObjectGroup, "finance")).Send();
+// Set a single-valued attribute whether or not it existed.
+client.SetAttribute(key, Item.Text(Tag.Description, "nightly backups")).Send();
+// Add a Name (encoded properly for KMIP 2.x vs 3.0).
+client.AddAttribute(key, Structures.Name("nightly-backups")).Send();
+// Modify an attribute; WithReplacing specifies which value for multi-valued ones.
+client.ModifyAttribute(key, Item.Text(Tag.ContactInformation, "sec@example.com")).Send();
+client.ModifyAttribute(key, Item.Text(Tag.ObjectGroup, "accounting"))
+    .WithReplacing(Item.Text(Tag.ObjectGroup, "finance"))
+    .Send();
+// Delete an attribute by tag.
+client.DeleteAttribute(key, Tag.ContactInformation).Send();
+```
+
+Read-only attributes (algorithm, length) are rejected by the server with
+`ResultReason.AttributeReadOnly` or `ResultReason.PermissionDenied`.
+
+**Unreadable attributes.** Attributes from newer KMIP versions or vendors are
+preserved intact. Malformed attributes fail decoding with
+`ErrorKind.InvalidResponse` unless `UnreadableAttributes.Keep` is set, in which
+case they appear in `response.UnreadAttributes`
+([interop.md](../interop.md#standard-first-flexible-on-request)).
+
+## Finding objects: Locate
+
+*Locate* returns the identifiers of objects matching all given attributes:
+
+```csharp
+foreach (Id found in client.Locate().WithName("backups-2026").Send().UniqueIdentifiers)
+{
+    Console.WriteLine(found.Text);
+}
+
+// Paginated lookup by multiple attributes.
+LocateResponse page = client.Locate()
+    .WithAttribute(Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey))
+    .WithAttribute(Item.Enumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes))
+    .WithAttribute(Item.Enumeration(Tag.State, State.Active))
+    .WithMaximumItems(50)
+    .WithOffsetItems(100)
+    .Send();
+Console.WriteLine($"{page.UniqueIdentifiers.Count} of {page.LocatedItems}");
+```
+
+Without attributes, *Locate* returns every object visible to the client.
+`LocatedItems` is `null` if the server does not send a total count.
+
+## Importing and exporting keys
+
+Program: [`WrapExport.cs`](../../bindings/csharp/examples/WrapExport.cs).
+
+**Out, in the clear.** *Get* returns the managed object. Servers only release
+raw key material if the key is extractable and not sensitive:
+
+```csharp
+GetResponse got = client.Get(key).Send();
+byte[] bytes = client.KeyBytes(got.Object!);
+Console.WriteLine($"{bytes.Length} bytes");
+CryptographicOperations.ZeroMemory(bytes); // wipe your copy when done
+```
+
+`got.Object` is the managed object `Item` (e.g., *Symmetric Key* containing a
+*Key Block*). `client.KeyBytes(obj)` extracts the raw bytes for unwrapped key
+formats (`Raw`, `Pkcs1`, `Pkcs8`, `X509`...) and throws `KmipLibraryException`
+if the object has none (such as a wrapped key). Pass
+`.WithKeyFormat(KeyFormatType.Pkcs8)` to request a specific format.
+
+Note that the `GetResponse` still holds its managed `Item` and raw wire bytes in
+the .NET heap until garbage collected ([secrets](safety.md#secrets)).
+
+**Out, wrapped.** The server wraps the key with another key before returning it
+so it never travels in the clear:
+
+```csharp
+Item specification = Item.Structure(Tag.KeyWrappingSpecification,
+    Item.Enumeration(Tag.WrappingMethod, WrappingMethod.Encrypt),
+    Item.Structure(Tag.EncryptionKeyInformation,
+        client.UniqueIdentifier(Tag.UniqueIdentifier, wrappingKey),
+        new CryptographicParameters()
+            .WithBlockCipherMode(BlockCipherMode.NISTKeyWrap) // RFC 3394
+            .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
+            .ToItem()),
+    Item.Enumeration(Tag.EncodingOption, EncodingOption.NoEncoding));
+
+Item wrapped = client.Get(key).WithWrappedWith(specification).Send().Object!;
+Item value = wrapped.Child(Tag.KeyBlock)!.Child(Tag.KeyValue)!;
+Console.WriteLine($"{value.BytesValue!.Length} bytes, wrapped");
+```
+
+The wrapping key must be Active and have `CryptographicUsageMask.WrapKey`.
+
+**In.** *Register* imports key material into the server. `Structures` constructs
+the standard managed objects and `Register` infers *Object Type*:
+
+```csharp
+byte[] material = new byte[32]; // key material to import
+Item obj = Structures.SymmetricKey(Structures.KeyBlock(
+    KeyFormatType.Raw, material, CryptographicAlgorithm.Aes, 256));
+Id registered = client.Register(obj)
+    .WithName("imported")
+    .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+    .Send().UniqueIdentifier!;
+CryptographicOperations.ZeroMemory(material);
+```
+
+`Structures.PrivateKey(block)` and `Structures.PublicKey(block)` wrap asymmetric
+keys (`Pkcs8`, `Pkcs1`, `X509`), `Structures.SecretData(SecretDataType.Password, Structures.KeyBlock(KeyFormatType.Opaque, bytes))`
+wraps opaque secrets, and `Structures.Certificate(CertificateType.X509, der)`
+wraps X.509 certificates. Other object types can be assembled directly with
+`Item.Structure`.
+
+**From one server to another.** *Export* returns an object with all its
+attributes and *Import* stores it on another server under the same identifier:
+
+```csharp
+static void Copy(Client from, Client to, string key)
+{
+    ExportResponse exported = from.Export(new ExportRequest().WithUniqueIdentifier(key));
+    to.Import(new ImportRequest()
+        .WithUniqueIdentifier(exported.UniqueIdentifier)
+        .WithObjectType(exported.ObjectType)
+        .WithObject(exported.Object)
+        .WithAttributes(exported.Attributes));
+}
+```
+
+## Certificates
+
+Program: [`Certificate.cs`](../../bindings/csharp/examples/Certificate.cs).
+
+*Certify* issues a certificate for a public key (or CSR) on the server, and
+*Get* retrieves it in DER format:
+
+```csharp
+Id issued = client.Certify(publicKey)
+    .WithAttribute(Item.Enumeration(Tag.CertificateType, CertificateType.X509))
+    .WithAttribute(Item.Text(Tag.CertificateSubjectCn, "service.example.com"))
+    .WithAttribute(Item.Text(Tag.CertificateSubjectO, "Example"))
+    .Send().UniqueIdentifier!;
+
+GetResponse fetched = client.Get(issued).Send();
+if (fetched.ObjectType == ObjectType.Certificate)
+{
+    byte[] der = fetched.Object!.Child(Tag.CertificateValue)!.BytesValue!;
+    Console.WriteLine($"{der.Length} bytes of DER");
+}
+```
+
+The DER bytes can be loaded directly into `new X509Certificate2(der)` if needed.
+
+- `client.ReCertify(...)` renews a certificate; `client.Validate(...)` asks the
+  server to validate a certificate chain.
+- An existing certificate is stored with
+  `client.Register(Structures.Certificate(CertificateType.X509, der))`.
+- Servers vary in how they accept certificate subjects. Cosmian KMS 5.30.0
+  requires its own *Certificate Attributes* vendor structure, built with
+  `CosmianCertificateAttributes`
+  ([vendor extensions](vendors.md#cosmian-kms-certificate-attributes)).

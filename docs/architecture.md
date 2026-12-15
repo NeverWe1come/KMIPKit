@@ -14,6 +14,7 @@ flowchart TD
         R["Rust"]
         C["C, C++"]
         J["Java<br/>bindings/java (FFM)"]
+        CS["C#<br/>bindings/csharp (LibraryImport)"]
         P["Python<br/>bindings/python (ctypes)"]
         G["Go<br/>bindings/go (cgo)"]
     end
@@ -25,6 +26,7 @@ flowchart TD
     R --> K
     C --> F
     J --> F
+    CS --> F
     P --> F
     G --> F
     F --> K
@@ -32,6 +34,7 @@ flowchart TD
     X -. generates .-> K
     X -. generates .-> F
     X -. generates .-> J
+    X -. generates .-> CS
     X -. generates .-> P
     X -. generates .-> G
 ```
@@ -40,7 +43,7 @@ Three consequences, which the rest of the repository relies on:
 
 - **A behaviour exists once.** How a message is encoded, when a request
   is sent again, what an error means: decided in `kmipkit`, the same in
-  five languages ([decision 0019](decisions/0019-the-c-abi.md),
+  six languages ([decision 0019](decisions/0019-the-c-abi.md),
   [0020](decisions/0020-the-bindings.md)).
 - **A protocol number is written once**, in the tables of `spec/`, copied
   from the OASIS documents. Every constant in every language is generated
@@ -381,6 +384,6 @@ client.encrypt(&key, data).send()
     5.30.0, see [interop.md](interop.md); `verifications/` verifies any
     other server)*
 11. The C ABI, generated from the Rust source. *(done)*
-12. The Java, Python and Go bindings on the C ABI, each with its examples
+12. The Java, C#, Python and Go bindings on the C ABI, each with its examples
     and its verification of a server. *(done)*
 13. The profile probe, in every language. *(done)*

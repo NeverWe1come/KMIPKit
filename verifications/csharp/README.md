@@ -1,0 +1,97 @@
+# kmipkit-verify-csharp
+
+The verification battery of KMIPKit, written in C# on the C# (.NET 8) binding
+(`bindings/csharp`). It is the counterpart of `verifications/rust`,
+`verifications/c`, `verifications/go`, `verifications/java`, and
+`verifications/python`: the same command line, the same claims files
+(`verifications/claims`), the same catalogue of checks and the same report, so
+that the reports of one server can be compared line by line. What the battery
+is and how to read its report is in [`../README.md`](../README.md).
+
+Its second purpose is to prove the C# binding: every check the Rust battery
+makes with the Rust API is made here with the binding. The binding's guide is
+[`docs/csharp.md`](../../docs/csharp.md).
+
+## Building
+
+```sh
+cargo build -p kmipkit-ffi                                             # the library, in target/debug
+dotnet build verifications/csharp/KmipKit.Verify/KmipKit.Verify.csproj # KmipKit.Verify.dll
+```
+
+.NET 8 or later, with zero external NuGet dependencies: it references only
+`bindings/csharp/src/KmipKit/KmipKit.csproj`.
+
+## Running
+
+```sh
+C=/path/to/certs
+KMIPKIT_LIBRARY_PATH=target/debug/libkmipkit_c.so \
+dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll \
+    --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output reports
+```
+
+`--help` lists every option; they are those of the Rust battery, and each one
+can also come from the environment (`KMIPKIT_INTEROP_<OPTION>`). The report is
+written to `<output>/<name>-results.md`. The program ends with 0 when the
+battery ran, whatever the server answered, and with 1 when it could not run
+(wrong options, no connection) or left objects on the server.
+
+### With a profile
+
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and
+nothing else: a check that passes shows that the profile is enough for it.
+The report says which profile it was.
+
+```sh
+KMIPKIT_LIBRARY_PATH=target/debug/libkmipkit_c.so \
+dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll \
+    --host kms.example.com --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports json-https --profile acme-kms-1.2.0-profile.yaml
+```
+
+## The sources
+
+In `KmipKit.Verify/`:
+
+| File | What it holds | In Rust |
+|---|---|---|
+| `Main.cs` | The run: configurations, identification of the server, the report file | `main.rs` |
+| `Options.cs` | The command line and its environment variables | `options.rs` |
+| `Claims.cs` | The claims file of a server | `claims.rs` |
+| `Catalogue.cs` | The tables of the report and their rows | `catalogue.rs` |
+| `Session.cs`, `Outcome.cs`, `Fail.cs`, `Record.cs`, `Transport.cs`, `Config.cs`, `Way.cs`, `Area.cs`, `Reach.cs` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `Kit.cs` | Steps many checks share: create, register, read, compare | `kit.rs` |
+| `Local.cs`, `Ec.cs`, `Der.cs` | Cryptography on this side | `local.rs` |
+| `Report.cs` | The report | `report.rs` |
+| `Checks/Operations.cs` | One check or more for every operation | `checks/operations.rs` |
+| `Checks/Messages.cs` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
+| `Checks/Connection.cs` | TLS 1.2, TLS 1.3, the key exchange X25519MLKEM768 and IPv6 | `checks/connection.rs` |
+| `Checks/Objects.cs` | Object types, key formats, transparent keys | `checks/objects.rs` |
+| `Checks/Algorithms.cs` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
+| `Checks/Attributes.cs` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+| `Checks/Versions.cs` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
+| `Checks/Agility.cs` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept | `checks/agility.rs` |
+
+A check is a `Session.Body` given to `session.Check(area, row, variant, sent,
+body)`; the first `Fail` it throws is its outcome. The objects it creates are
+tracked by the session and revoked and destroyed when it ends.
+
+## Cryptography on this side
+
+The battery computes on its own side what it compares with the server's
+answers (a signature the server makes is verified here, a key it wraps is
+unwrapped here). It uses .NET 8 `System.Security.Cryptography` (MD5, SHA-1,
+SHA-256, SHA-384, SHA-512, AES-ECB, AES-CBC, AES-GCM, 3DES-CBC, RSA, DSA,
+ECDsa, X.509 PKCS #12 export) and small self-contained implementations for what
+.NET 8 does not expose directly (SHA-224, SHA-512/224, SHA-512/256, SHA-3,
+HMAC, AES-CTR/CFB/OFB/CMAC/XTS/CCM, AES Key Wrap RFC 3394/5649,
+ChaCha20/ChaCha20-Poly1305, PBKDF2 over raw bytes, HKDF, RSA-PSS auto salt
+length verification, prime-field EC including secp256k1, Ed25519/Ed448
+verification, and ASN.1 DER).

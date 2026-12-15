@@ -58,7 +58,7 @@ which says why each borderline kind is where it is).
 The message is for a person: what failed, in words that need no source
 code. The technical part, what OpenSSL or the operating system or a
 parser said, is apart, in the error's **detail** (Rust `detail()`, C
-`kmip_error_detail`, Java `detail()`, Python `detail`, Go `Detail()`):
+`kmip_error_detail`, Java `detail()`, C# `Detail`, Python `detail`, Go `Detail()`):
 
 ```text
 message: KMIPKit: could not connect to kms.example.com:5696 (connection refused)

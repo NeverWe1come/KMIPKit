@@ -17,6 +17,7 @@ objects, and try operations such as *Archive* and *Re-key*.
 | `rust/` | `kmipkit-verify`, built on the Rust library ([`rust/README.md`](rust/README.md)). |
 | `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
 | `java/` | `kmipkit-verify-java`, built on the Java binding ([`java/README.md`](java/README.md)). |
+| `csharp/` | `KmipKit.Verify`, built on the C# binding ([`csharp/README.md`](csharp/README.md)). |
 | `python/` | `kmipkit-verify-python`, built on the Python binding ([`python/README.md`](python/README.md)). |
 | `go/` | `kmipkit-verify-go`, built on the Go binding ([`go/README.md`](go/README.md)). |
 | `claims/` | What each server's documentation says it supports, as data, to compare with what is measured. Shared by every language. |
@@ -49,7 +50,7 @@ verifications/c/kmipkit-verify-c --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-In Java, Python and Go the options are the same too; the README of each
+In Java, C#, Python and Go the options are the same too; the README of each
 says how it is built and run. For a server nobody has tried yet, start with
 [adding-a-server.md](../docs/adding-a-server.md).
 
@@ -85,14 +86,14 @@ The program ends with 0 when the verification was done, whatever the server
 supports, and with 1 when it could not be done (the server cannot be
 reached, an option is wrong) or it left objects on the server.
 
-### The five at once
+### The six at once
 
 ```bash
 cargo xtask verify --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-Builds the C library and the five programs, runs them one after another with
+Builds the C library and the six programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
 It ends with an error if one cannot be built, does not end well, or says
@@ -107,6 +108,7 @@ time, because some checks change what the whole server does for a moment.
 | Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
 | Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
+| C# | .NET 8 SDK | `DOTNET` |
 | Python | `verifications/python/.venv`, [installed once](python/README.md#installing) | |
 | Go | `go`, `pkg-config`, a C compiler | `GO` |
 
@@ -128,9 +130,9 @@ the check got (what the server does once it can read the request), with
 the standard way's failure as a note ("the standard way: ...") when it was
 another.
 
-The five programs do the same the flexible way: enumeration values in
+The programs do the same the flexible way: enumeration values in
 hexadecimal, masks as numbers (`MaskNames::Number`; `MaskNames.NUMBER` in
-Java and Python, `MaskNamesNumber` in Go, `KMIP_MASK_NAMES_NUMBER` in C),
+Java and Python, `MaskNames.Number` in C#, `MaskNamesNumber` in Go, `KMIP_MASK_NAMES_NUMBER` in C),
 and unreadable attributes kept apart. By default the library writes masks
 by the names of their bits, as KMIP's test cases do; a server that reads
 only numbers, as Cosmian KMS 5.30.0 does in JSON, gets them from its
@@ -156,7 +158,7 @@ could let somebody in.
 
 ## Every night
 
-The workflow `interop.yml` runs the five programs against Cosmian KMS
+The workflow `interop.yml` runs the six programs against Cosmian KMS
 5.30.0 in a container ([`cosmian/`](cosmian/README.md)): they must say the
 same of every check, and the summary of the Rust report must be the one
 published in `docs/interop/`.
@@ -224,15 +226,15 @@ row in `rust/src/catalogue.rs` if it is new. It is about KMIP, not about a
 server: what only one product does is tried only when `--vendor` names it
 (`Session::server_is`).
 
-A check added to the Rust program is added to the other four: the five
+A check added to the Rust program is added to the other five: the six
 must give the same counts against the same server, and that is how a
 forgotten one is noticed
 ([decision 0020](../docs/decisions/0020-the-bindings.md)).
 
 A new row goes in the catalogue of every language: `cargo xtask check`
-fails, naming each row that differs, unless the five catalogues
+fails, naming each row that differs, unless the six catalogues
 (`catalogue.rs`, `catalogue.c`, `catalogue.go`, `Catalogue.java`,
-`catalogue.py`) hold the same tables and the same rows in the same order.
+`Catalogue.cs`, `catalogue.py`) hold the same tables and the same rows in the same order.
 It compares the rows, not the checks of each row: those are code, and only
 a run against a server shows a check that one program lacks.
 

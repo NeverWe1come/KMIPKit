@@ -50,12 +50,14 @@ enum Source {
     Toml(&'static str, &'static str),
     /// The `<version>` after the first `<artifactId>` of a pom.
     Pom(&'static str),
+    /// The `<Version>` element of a `.csproj` file.
+    Csproj(&'static str),
     /// `<prefix>"x"` on a line of a source file.
     Line(&'static str, &'static str),
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 6] = [
+pub const PACKAGES: [Package; 7] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -73,6 +75,12 @@ pub const PACKAGES: [Package; 6] = [
         tag_prefix: "java-v",
         changelog: "bindings/java/CHANGELOG.md",
         source: Source::Pom("bindings/java/pom.xml"),
+    },
+    Package {
+        name: "csharp",
+        tag_prefix: "csharp-v",
+        changelog: "bindings/csharp/CHANGELOG.md",
+        source: Source::Csproj("bindings/csharp/src/KmipKit/KmipKit.csproj"),
     },
     Package {
         name: "python",
@@ -150,6 +158,15 @@ impl Package {
                 });
                 (file, found)
             }
+            Source::Csproj(file) => {
+                let text = read(root, file)?;
+                let found = text.find("<Version>").and_then(|start| {
+                    let open = start + "<Version>".len();
+                    let close = text[open..].find("</Version>")?;
+                    Some(text[open..open + close].trim().to_string())
+                });
+                (file, found)
+            }
             Source::Line(file, prefix) => (file, from_line(&read(root, file)?, prefix)),
         };
         let version = found.ok_or_else(|| format!("{file}: no version of the package"))?;
@@ -167,7 +184,10 @@ impl Package {
     /// The file that states the version.
     fn file(&self) -> &'static str {
         match self.source {
-            Source::Toml(file, _) | Source::Pom(file) | Source::Line(file, _) => file,
+            Source::Toml(file, _)
+            | Source::Pom(file)
+            | Source::Csproj(file)
+            | Source::Line(file, _) => file,
         }
     }
 }
@@ -366,6 +386,14 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/java/install.md",
         },
+        "csharp" => Install {
+            language: "C#",
+            registry: Some((
+                "NuGet",
+                format!("https://www.nuget.org/packages/KmipKit/{version}"),
+            )),
+            guide: "docs/csharp/install.md",
+        },
         "python" => Install {
             language: "Python",
             registry: Some((
@@ -478,6 +506,11 @@ fn head(
             "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
              <artifactId>kmipkit</artifactId>\n  <version>{version}</version>\n</dependency>\n```\n\n\
              The jar holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
+             {c_archives}.\n"
+        )),
+        "csharp" => out.push_str(&format!(
+            "```bash\ndotnet add package KmipKit --version {version}\n```\n\n\
+             The NuGet package holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
              {c_archives}.\n"
         )),
         "python" => out.push_str(&format!(
@@ -764,7 +797,7 @@ mod tests {
             assert!(package.tag(&version).ends_with(&version));
             notes(&root(), package, true).unwrap();
         }
-        assert_eq!(PACKAGES[4].tag("1.2.3"), "bindings/go/v1.2.3");
+        assert_eq!(PACKAGES[5].tag("1.2.3"), "bindings/go/v1.2.3");
     }
 
     #[test]
@@ -796,6 +829,8 @@ mod tests {
         let java = head("java", "0.1.0", &others, None, "1", "o/r");
         assert!(java.contains("<version>0.1.0</version>"));
         assert!(java.contains("a build of it from the source"));
+        let csharp = head("csharp", "0.1.0", &others, None, "1", "o/r");
+        assert!(csharp.contains("dotnet add package KmipKit --version 0.1.0"));
         let python = head("python", "0.1.0", &others, None, "1", "o/r");
         assert!(python.contains("pip install kmipkit==0.1.0"));
         let c = head("c", "0.1.1", &others, Some("0.1.1"), "1", "o/r");

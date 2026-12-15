@@ -11,7 +11,7 @@ setting, no import. The page is for a program that uses what one product
 adds. To use it, read [Sending](#sending), [Receiving](#receiving) and
 [What is included](#what-is-included), then the vendors page of your
 language, which has the code ([Rust](rust/vendors.md), [C](c/vendors.md),
-[Java](java/vendors.md), [Python](python/vendors.md), [Go](go/vendors.md));
+[Java](java/vendors.md), [C#](csharp/vendors.md), [Python](python/vendors.md), [Go](go/vendors.md));
 the rest is how it is built and how to add a vendor.
 
 ```
@@ -49,7 +49,7 @@ profile is told the product as `.vendor(..)` would
   enumerations KMIP defines no values for, like *Opaque Data Type*).
 - An item with a vendor's tag goes as an attribute, with the same method
   as a KMIP attribute (`attribute` in Rust, Java, Python and Go,
-  `kmip_attributes_add_item` in C), or as a field of the request payload.
+  `WithAttribute` in C#, `kmip_attributes_add_item` in C), or as a field of the request payload.
   Such a field belongs to the call, not to the request: a request put in a
   batch does not carry it.
 

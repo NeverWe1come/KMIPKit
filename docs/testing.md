@@ -19,7 +19,7 @@ checks that the code agrees with itself is of little value.
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
 | Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
-| Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 580 checks per configuration, the same from Rust, C, Java, Python and Go. Not a test of the library alone: it measures the server too. `cargo xtask verify` runs the five against a server and compares what they say. `cargo xtask check` fails if the five catalogues of tables and rows differ. | [`verifications/`](../verifications/README.md) |
+| Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 580 checks per configuration, the same from Rust, C, Java, C#, Python and Go. Not a test of the library alone: it measures the server too. `cargo xtask verify` runs them against a server and compares what they say. `cargo xtask check` fails if the catalogues of tables and rows differ. | [`verifications/`](../verifications/README.md) |
 
 ## Specification examples
 
@@ -320,7 +320,7 @@ CI runs it with `--check`.
 
 | Part of a page | Where it comes from |
 |---|---|
-| What the operation is for, what can go wrong, related operations | [`docs/operations.yaml`](operations.yaml), written once for the five languages |
+| What the operation is for, what can go wrong, related operations | [`docs/operations.yaml`](operations.yaml), written once for the six languages |
 | The call, the fields of the request and the response, the versions | The sources of the library and of the bindings |
 | The basic and the advanced example | Written by hand in the page. The command never changes them. |
 
@@ -372,7 +372,7 @@ payload or anything `extern "C"`.
 ## The bindings
 
 Each binding has its tests in its own language and its own workflow
-(`.github/workflows/java.yml`, `python.yml`, `go.yml`), on Linux, macOS and
+(`.github/workflows/java.yml`, `csharp.yml`, `python.yml`, `go.yml`), on Linux, macOS and
 Windows. All of them run against the same servers: `kmipkit-test-server`
 (`crates/kmipkit-test-server`), the fake servers of the Rust tests as a
 program, which writes its certificates in a directory, says its ports and
@@ -382,12 +382,13 @@ The tests build it with cargo and are skipped where there is none.
 | | Run with | Guide |
 |---|---|---|
 | Java | `mvn -f bindings/java/pom.xml install` | [java.md](java.md) |
+| C# | `dotnet test bindings/csharp/KmipKit.sln` | [csharp.md](csharp.md) |
 | Python | `pytest` in `bindings/python` | [python.md](python.md) |
 | Go | `make -C bindings/go test` | [go.md](go.md) |
 
-`cargo xtask java --check`, `python --check` and `go --check` fail if the
-generated part of a binding is not what the C headers and `spec/` generate:
-after `cargo xtask ffi`, run the three.
+`cargo xtask java --check`, `csharp --check`, `python --check` and `go --check`
+fail if the generated part of a binding is not what the C headers and `spec/`
+generate: after `cargo xtask ffi`, run all four.
 
 ## Continuous integration
 
@@ -405,11 +406,12 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 |---|---|---|
 | `ci.yml` | **Checks**, on Linux: format; Clippy, warnings as errors, on the workspace, on the library without its asynchronous client (`-p kmipkit`) and on the C library without its asynchronous pool and the probe (`-p kmipkit-ffi --no-default-features`); rustdoc; and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`, `operation-pages --check`, `server-pages --check`, `measured --check`, the changelogs against the code that changed (`changelog --since`), and the branch's name against the versions, `xtask release branch`: [branching](branching.md#what-checks-the-names)). On a pull request, **the sign-off** (DCO) of every commit. **Tests** on Linux, macOS and Windows: the workspace (`cargo test --workspace`, which has the asynchronous client: the default feature of `kmipkit-ffi` turns `tokio` on for every crate of the workspace), then the library without it (`cargo test -p kmipkit`), then the stack each call uses, in a release build ([the measures](evaluating/stack.md)). **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and, on Linux, the library without its asynchronous pool and the probe, tested (`cargo test -p kmipkit-ffi --no-default-features`) and linked by a program. **The oldest Rust supported** (1.94) builds the workspace and the library without its asynchronous client. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), and every test uses it: no job builds with `vendored-openssl`, the OpenSSL of `Cargo.lock` built into the library, which only the release workflow uses ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
 | `java.yml` | The generated classes are up to date (`xtask java --check`); the binding's lint, tests and package on the three systems, with Java 22 and 25; the verification program builds and starts. | Weekly; by hand |
+| `csharp.yml` | The generated C# files are up to date (`xtask csharp --check`); `dotnet build`, `dotnet test` (xUnit against `kmipkit-test-server`) and `dotnet pack` on Linux, macOS and Windows with .NET 8; the C# verification battery builds and starts. | Weekly; by hand |
 | `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. Every package from PyPI is a wheel (`--only-binary :all:`) at the version and SHA-256 of a requirements file: pytest, ruff and mypy from `requirements-dev.txt` (in `bindings/python` and `verifications/python`, with `--require-hashes`), the battery's `cryptography` from `verifications/python/requirements.txt` (the same), and the build backend from `bindings/python/requirements-build.txt` (`--build-constraints`). The repository's own two packages are built from the checkout, with `--no-deps`. | Weekly; by hand |
 | `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |
 | `dependencies.yml` | `cargo-deny` with the policy in [`deny.toml`](../deny.toml): no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers ([supply chain](evaluating/supply-chain.md#the-policy-and-who-enforces-it)). | Daily |
 | `fuzz.yml` | The fuzzers of `fuzz/`: twenty seconds each on every change, ten minutes every night, from the corpus the nightly run keeps ([fuzzing](#fuzzing)). | Nightly; by hand |
-| `interop.yml` | **The five verification programs against Cosmian KMS 5.30.0** in a container ([`verifications/cosmian`](../verifications/cosmian/README.md)): they must say the same of every check (`cargo xtask verify`), and the summary of the Rust report must be the published one ([the report](interop/cosmian-kms-5.30.0.md#every-check)). The reports are an artifact of the run. A second job runs the examples of crypto-agility of the five languages against the same server (`verifications/cosmian/agility-examples.sh`): a policy, a store of a folder, a central server, a check of what the KMS can do, a rotation and a migration, thirty in all, each of which must end well. | Nightly; by hand (`gh workflow run interop.yml`) |
+| `interop.yml` | **The six verification programs against Cosmian KMS 5.30.0** in a container ([`verifications/cosmian`](../verifications/cosmian/README.md)): they must say the same of every check (`cargo xtask verify`), and the summary of the Rust report must be the published one ([the report](interop/cosmian-kms-5.30.0.md#every-check)). The reports are an artifact of the run. A second job runs the examples of crypto-agility of the five languages against the same server (`verifications/cosmian/agility-examples.sh`): a policy, a store of a folder, a central server, a check of what the KMS can do, a rotation and a migration, thirty in all, each of which must end well. | Nightly; by hand (`gh workflow run interop.yml`) |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
 | `docs.yml` | **The website** ([how it is made](website/README.md)): mdBook, at a fixed version installed with `--locked`, builds every Markdown file of the repository (`cargo xtask site`), which fails when a file is missing from the sidebar, a link leads to no page or file, or an anchor is not on the page it points to. On `main`, a second job publishes the site to GitHub Pages; it is the only job with `pages: write`. | Every change, no schedule; on `main` and by hand (`gh workflow run docs.yml`), publishes too |
@@ -424,8 +426,8 @@ Two more check nothing of their own.
 comments on a pull request between branches the branch model does not
 allow, once, with the rules and how to go on, and keeps that comment up to
 date; it closes nothing ([branching](branching.md#what-checks-the-names)).
-[`release.yml`](../.github/workflows/release.yml) makes the releases. It runs when the five above
-that a release waits for (CI, Java, Python, Go, Dependencies) have all
+[`release.yml`](../.github/workflows/release.yml) makes the releases. It runs when the six above
+that a release waits for (CI, Java, C#, Python, Go, Dependencies) have all
 succeeded on a commit of `main`, `release/*` or `hotfix/*`, or by hand. It compares the C headers
 with those of the last C release (`cargo xtask ffi --since`), builds the
 files of each package to release with a Rust, a uv and a hatchling of
@@ -459,7 +461,7 @@ The rules the workflows keep, so that a new one keeps them too:
 - No workflow that checks a change has secrets; only the registry jobs of
   `release.yml` do, in their environments
   ([releases](releases.md#environments-and-secrets)).
-- Each of `ci.yml`, `java.yml`, `python.yml` and `go.yml` ends with a job
+- Each of `ci.yml`, `java.yml`, `csharp.yml`, `python.yml` and `go.yml` ends with a job
   `<name> passed` that needs every other job of the workflow: it is the
   check the rulesets require ([branching](branching.md#what-github-enforces)),
   so a job can be added or a matrix changed without touching them. A new

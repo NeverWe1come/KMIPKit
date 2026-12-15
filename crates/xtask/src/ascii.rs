@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// The directories where the texts are written: those of the library and
 /// the bindings, and the logger of the programs, which the C library shares.
-const SOURCES: [&str; 11] = [
+const SOURCES: [&str; 12] = [
     "crates/kmipkit/src",
     "crates/kmipkit-agility/src",
     "crates/kmipkit-agility-ffi/src",
@@ -29,6 +29,7 @@ const SOURCES: [&str; 11] = [
     "crates/kmipkit-probe/src/logs",
     "bindings/go",
     "bindings/java/src/main/java",
+    "bindings/csharp/src/KmipKit",
     "bindings/java-agility/src/main/java",
     "bindings/python-agility/src/kmipkit_agility",
     "bindings/go-agility",
@@ -36,9 +37,10 @@ const SOURCES: [&str; 11] = [
 ];
 
 /// Texts that are data: read whole.
-const DATA: [&str; 2] = [
+const DATA: [&str; 3] = [
     "crates/kmipkit-ffi/tests/hints.txt",
     "bindings/java/src/main/resources/io/github/kmipkit/c-names.txt",
+    "bindings/csharp/src/KmipKit/Generated/c-names.txt",
 ];
 
 /// Files whose literals are not looked at, and why.
@@ -144,7 +146,7 @@ fn list(directory: &Path, out: &mut Vec<(PathBuf, Language)>) -> Result<(), Stri
     for path in entries {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if path.is_dir() {
-            if !name.starts_with('.') && name != "examples" {
+            if !name.starts_with('.') && name != "examples" && name != "bin" && name != "obj" {
                 list(&path, out)?;
             }
         } else if let Some(language) = Language::of(&path)
@@ -164,6 +166,7 @@ enum Language {
     /// Go, and the C of its shim, which has no raw texts.
     Go,
     Java,
+    CSharp,
     Python,
 }
 
@@ -173,6 +176,7 @@ impl Language {
             "rs" => Some(Language::Rust),
             "go" | "c" | "h" => Some(Language::Go),
             "java" => Some(Language::Java),
+            "cs" => Some(Language::CSharp),
             "py" => Some(Language::Python),
             _ => None,
         }
@@ -245,7 +249,7 @@ struct Opening {
 fn opening(rest: &str, language: Language) -> Option<Opening> {
     let quotes: &[&str] = match language {
         Language::Python => &["\"\"\"", "'''", "\"", "'"],
-        Language::Java => &["\"\"\"", "\"", "'"],
+        Language::Java | Language::CSharp => &["\"\"\"", "\"", "'"],
         Language::Go => &["`", "\"", "'"],
         Language::Rust => {
             if let Some(after) = rest.strip_prefix('r') {

@@ -84,46 +84,47 @@ the spelling changes. Each value is an enumeration of the language; what is
 not given (`null`, `None`, `0`) is left to the next level. The pages of each
 language say more: [C](c/options.md#server-compatibility),
 [Java](java/settings.md#server-compatibility),
+[C#](csharp/settings.md#server-compatibility),
 [Python](python/settings.md#server-compatibility),
 [Go](go/settings.md#server-compatibility).
 
-| | Rust | C | Java | Python | Go |
-|---|---|---|---|---|---|
-| Every profile, built in and loaded | `profiles::tables()` (`profiles::ALL`: the built-in ones) | `kmip_profile_count()`, `kmip_profile_at(i)` | `Profile.all()` | `Profile.all()` | `kmipkit.Profiles()` |
-| A profile | `profiles::find(product, version)` | `kmip_profile_find(product, version, &profile, &error)`, or `kmip_profile_check` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
-| ...what it sets, and why | `profile.entries()`: `Entry`, `Note` | `kmip_profile_entry_count`, `kmip_profile_entry_at`: `kmip_profile_entry` | `profile.entries()`: `Profile.Entry`, `Profile.Note` | `profile.entries()`: `ProfileEntry`, `ProfileNote` | `profile.Entries()`: `ProfileEntry`, `ProfileNote` |
-| ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
-| ...its name and product | `profile.product_name()`, `profile.version()`, `profile.name()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
-| ...where it comes from | `profile.table()`: `source`, `built_in`, `identifies` | `kmip_profile_source`, `kmip_profile_built_in`, `kmip_profile_identifies` | `source()`, `builtIn()`, `identifies()` | `source`, `built_in`, `identifies` | `Source()`, `BuiltIn()`, `Identifies()` |
-| Which profile a server needs | `client.detect_profile()` (also `.await` on `aio::Client`), `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_async_detect_profile(pool, completion, user, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `pool.detectProfile()` (`AsyncPool`), `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `await pool.detect_profile()` (`AsyncPool`), `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `pool.DetectProfile(ctx)` (`AsyncPool`), `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
-| A profile from a file | `Profile::from_file(path, version)`, `Profile::from_str(text, version)`, `profiles::load_file`, `load_str`, `validate` (feature `profile-files`) | `kmip_profile_load_file`, `kmip_profile_load_text`, `kmip_profile_validate` | `Profile.fromFile`, `fromString`, `load`, `loadText`, `validate` | `Profile.from_file`, `from_text`, `load`, `load_text`, `validate` | `kmipkit.LoadProfile`, `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile` |
-| ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
-| The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
-| A call's settings | `client.create(..).mask_names(..)`, `CallOptions` for `send_with`, `send_raw`, `validate_request`, `preview_request` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `sendRaw`, `validateRequest`, `previewRequest` (of `Client` and `AsyncPool`) | `Call(mask_names=..)`, the `call=` of every operation and of `send`, `send_raw`, `validate_request`, `preview_request` | `CallOptions.MaskNames`, given to `SendWith`, `SendRaw`, `ValidateRequest`, `PreviewRequest`, and to `AsyncPool.Go`, `GoRaw`, `SendRaw` |
-| A batch's settings | `client.batch().mask_names(..)` | `kmip_batch_set_call` | `Batch.maskNames(..)` | `Batch(mask_names=..)` | `Batch.MaskNames` |
-| The settings as one value | `Settings`, `Settings::or` | `kmip_settings` | `Settings`, `Settings.or` | `Settings`, `Settings.or_` | `Settings`, `Settings.Or` |
-| ...given to a connection, a call, a batch | `.settings(s)` of the builder, `Call`, `Batch`, `CallOptions` | the fields of `kmip_options`, `kmip_call` | `ClientOptions.settings(s)`, `Call.settings(s)`, `Batch.settings(s)` | `Options.with_settings(s)`, `Call.with_settings(s)`, `Batch.set_settings(s)` | `Options.SetSettings(s)`, `CallOptions.SetSettings(s)`, `Batch.SetSettings(s)` |
-| A client already connected | `client.set_settings(s)`, `client.settings()` | `kmip_client_set_settings`, `kmip_client_settings` | `client.setSettings(s)`, `client.settings()` | `client.set_settings(s)`, `client.settings()` | `client.SetSettings(s)`, `client.Settings()` |
-| A listener's forms | `ListenerConfig::naming(Naming)` | `naming` of `kmip_listener_options` | `ListenerOptions.naming(Naming)` | `ListenerOptions(naming=Naming(..))` | `ListenerOptions.Naming` |
-| Two servers, one with a profile, and a call with a setting of its own | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) | [`Profiles.java`](../bindings/java/examples/Profiles.java) | [`profiles.py`](../bindings/python/examples/profiles.py) | [`examples/profiles`](../bindings/go/examples/profiles/main.go) |
+| | Rust | C | Java | C# | Python | Go |
+|---|---|---|---|---|---|---|
+| Every profile, built in and loaded | `profiles::tables()` (`profiles::ALL`: the built-in ones) | `kmip_profile_count()`, `kmip_profile_at(i)` | `Profile.all()` | `Profile.All()` | `Profile.all()` | `kmipkit.Profiles()` |
+| A profile | `profiles::find(product, version)` | `kmip_profile_find(product, version, &profile, &error)`, or `kmip_profile_check` | `Profile.find(product, version)` | `Profile.Find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
+| ...what it sets, and why | `profile.entries()`: `Entry`, `Note` | `kmip_profile_entry_count`, `kmip_profile_entry_at`: `kmip_profile_entry` | `profile.entries()`: `Profile.Entry`, `Profile.Note` | `profile.Entries`: `ProfileEntry`, `ProfileNote` | `profile.entries()`: `ProfileEntry`, `ProfileNote` | `profile.Entries()`: `ProfileEntry`, `ProfileNote` |
+| ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.Settings`, `profile.Negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
+| ...its name and product | `profile.product_name()`, `profile.version()`, `profile.name()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `Product`, `Version`, `Name`, `Vendor` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
+| ...where it comes from | `profile.table()`: `source`, `built_in`, `identifies` | `kmip_profile_source`, `kmip_profile_built_in`, `kmip_profile_identifies` | `source()`, `builtIn()`, `identifies()` | `Source`, `BuiltIn`, `Identifies` | `source`, `built_in`, `identifies` | `Source()`, `BuiltIn()`, `Identifies()` |
+| Which profile a server needs | `client.detect_profile()` (also `.await` on `aio::Client`), `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_async_detect_profile(pool, completion, user, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `pool.detectProfile()` (`AsyncPool`), `Profile.identify(answer)`: `Profile.Detected` | `client.DetectProfile()`, `pool.DetectProfileAsync()` (`AsyncPool`), `Profile.Identify(answer)`: `DetectedProfile` | `client.detect_profile()`, `await pool.detect_profile()` (`AsyncPool`), `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `pool.DetectProfile(ctx)` (`AsyncPool`), `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
+| A profile from a file | `Profile::from_file(path, version)`, `Profile::from_str(text, version)`, `profiles::load_file`, `load_str`, `validate` (feature `profile-files`) | `kmip_profile_load_file`, `kmip_profile_load_text`, `kmip_profile_validate` | `Profile.fromFile`, `fromString`, `load`, `loadText`, `validate` | `Profile.FromFile`, `FromString`, `Load`, `LoadText`, `Validate` | `Profile.from_file`, `from_text`, `load`, `load_text`, `validate` | `kmipkit.LoadProfile`, `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile` |
+| ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `ClientOptions.Profile(p)` | `Options(profile=p)` | `Options.Profile` |
+| The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `ClientOptions.MaskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
+| A call's settings | `client.create(..).mask_names(..)`, `CallOptions` for `send_with`, `send_raw`, `validate_request`, `preview_request` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `sendRaw`, `validateRequest`, `previewRequest` (of `Client` and `AsyncPool`) | `Call.MaskNames(..)`, given to `Send`, `SendRaw`, `ValidateRequest`, `PreviewRequest` (of `Client` and `AsyncPool`) | `Call(mask_names=..)`, the `call=` of every operation and of `send`, `send_raw`, `validate_request`, `preview_request` | `CallOptions.MaskNames`, given to `SendWith`, `SendRaw`, `ValidateRequest`, `PreviewRequest`, and to `AsyncPool.Go`, `GoRaw`, `SendRaw` |
+| A batch's settings | `client.batch().mask_names(..)` | `kmip_batch_set_call` | `Batch.maskNames(..)` | `Batch.MaskNames(..)` | `Batch(mask_names=..)` | `Batch.MaskNames` |
+| The settings as one value | `Settings`, `Settings::or` | `kmip_settings` | `Settings`, `Settings.or` | `Settings`, `Settings.Or` | `Settings`, `Settings.or_` | `Settings`, `Settings.Or` |
+| ...given to a connection, a call, a batch | `.settings(s)` of the builder, `Call`, `Batch`, `CallOptions` | the fields of `kmip_options`, `kmip_call` | `ClientOptions.settings(s)`, `Call.settings(s)`, `Batch.settings(s)` | `ClientOptions.Settings(s)`, `Call.Settings(s)`, `Batch.Settings(s)` | `Options.with_settings(s)`, `Call.with_settings(s)`, `Batch.set_settings(s)` | `Options.SetSettings(s)`, `CallOptions.SetSettings(s)`, `Batch.SetSettings(s)` |
+| A client already connected | `client.set_settings(s)`, `client.settings()` | `kmip_client_set_settings`, `kmip_client_settings` | `client.setSettings(s)`, `client.settings()` | `client.SetSettings(s)`, `client.Settings` | `client.set_settings(s)`, `client.settings()` | `client.SetSettings(s)`, `client.Settings()` |
+| A listener's forms | `ListenerConfig::naming(Naming)` | `naming` of `kmip_listener_options` | `ListenerOptions.naming(Naming)` | `ListenerOptions.Naming(Naming)` | `ListenerOptions(naming=Naming(..))` | `ListenerOptions.Naming` |
+| Two servers, one with a profile, and a call with a setting of its own | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) | [`Profiles.java`](../bindings/java/examples/Profiles.java) | [`Profiles.cs`](../bindings/csharp/examples/Profiles.cs) | [`profiles.py`](../bindings/python/examples/profiles.py) | [`examples/profiles`](../bindings/go/examples/profiles/main.go) |
 
 The settings, with the values of each (the default first):
 
-| Rust | C constants | Java | Python | Go |
-|---|---|---|---|---|
-| `tag_names`: `TagNames::{ByName, Hexadecimal}` | `KMIP_TAG_NAMES_*` | `tagNames`: `TagNames.{BY_NAME, HEXADECIMAL}` | `tag_names`: `TagNames.{BY_NAME, HEXADECIMAL}` | `TagNames`: `TagNames{ByName, Hexadecimal}` |
-| `enumeration_names`: `EnumerationNames::{ByName, Hexadecimal}` | `KMIP_ENUMERATION_NAMES_*` | `enumerationNames`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `enumeration_names`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `EnumerationNames`: `EnumerationNames{ByName, Hexadecimal}` |
-| `mask_names`: `MaskNames::{ByName, Number}` | `KMIP_MASK_NAMES_*` | `maskNames`: `MaskNames.{BY_NAME, NUMBER}` | `mask_names`: `MaskNames.{BY_NAME, NUMBER}` | `MaskNames`: `MaskNames{ByName, Number}` |
-| `extension_names`: `ExtensionNames::{Hexadecimal, ByName}` | `KMIP_EXTENSION_NAMES_*` | `extensionNames`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `extension_names`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `ExtensionNames`: `ExtensionNames{Hexadecimal, ByName}` |
-| `json_numbers`: `JsonNumbers::{Number, Hexadecimal}` | `KMIP_JSON_NUMBERS_*` | `jsonNumbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `json_numbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `JSONNumbers`: `JSONNumbers{Number, Hexadecimal}` |
-| `json_date_times`: `JsonDateTimes::{Text, Hexadecimal}` | `KMIP_JSON_DATE_TIMES_*` | `jsonDateTimes`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `json_date_times`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `JSONDateTimes`: `JSONDateTimes{Text, Hexadecimal}` |
-| `structure_types`: `StructureTypes::{Omitted, Written}` | `KMIP_STRUCTURE_TYPES_*` | `structureTypes`: `StructureTypes.{OMITTED, WRITTEN}` | `structure_types`: `StructureTypes.{OMITTED, WRITTEN}` | `StructureTypes`: `StructureTypes{Omitted, Written}` |
-| `xml_namespace`: `XmlNamespace::{Omitted, Written}` | `KMIP_XML_NAMESPACE_*` | `xmlNamespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `xml_namespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `XMLNamespace`: `XMLNamespace{Omitted, Written}` |
-| `text_reading`: `TextReading::{Lenient, Strict}` | `KMIP_TEXT_READING_*` | `textReading`: `TextReading.{LENIENT, STRICT}` | `text_reading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading{Lenient, Strict}` |
-| `unreadable_attributes`: `UnreadableAttributes::{Fail, Keep}` | `KMIP_UNREADABLE_ATTRIBUTES_*` | `unreadableAttributes`: `UnreadableAttributes.{FAIL, KEEP}` | `unreadable_attributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes{Fail, Keep}` |
-| `negotiation` (the connection only): `Negotiation::{UnreadableIsRefusal, OnlyRefusals}` | `KMIP_NEGOTIATION_*` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation{UnreadableIsRefusal, OnlyRefusals}` |
-| `identifier_check` (no profile sets it): `IdentifierCheck::{Match, Off}` | `KMIP_IDENTIFIER_CHECK_*` | `identifierCheck`: `IdentifierCheck.{MATCH, OFF}` | `identifier_check`: `IdentifierCheck.{MATCH, OFF}` | `IdentifierCheck`: `IdentifierCheck{Match, Off}` |
-| `keep_unread_answer` (a number of bytes, for diagnosing; no profile sets it): `Some(0)` none, `Some(n)` up to n | `keep_unread_answer`, `int64_t`: 0 nothing said, negative none, positive up to that | `keepUnreadAnswer`: `Integer`, `null` nothing said, 0 none | `keep_unread_answer`: `int`, 0 nothing said, negative none | `KeepUnreadAnswer`: `int`, 0 nothing said, negative none |
+| Rust | C constants | Java | C# | Python | Go |
+|---|---|---|---|---|---|
+| `tag_names`: `TagNames::{ByName, Hexadecimal}` | `KMIP_TAG_NAMES_*` | `tagNames`: `TagNames.{BY_NAME, HEXADECIMAL}` | `TagNames`: `TagNames.{ByName, Hexadecimal}` | `tag_names`: `TagNames.{BY_NAME, HEXADECIMAL}` | `TagNames`: `TagNames{ByName, Hexadecimal}` |
+| `enumeration_names`: `EnumerationNames::{ByName, Hexadecimal}` | `KMIP_ENUMERATION_NAMES_*` | `enumerationNames`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `EnumerationNames`: `EnumerationNames.{ByName, Hexadecimal}` | `enumeration_names`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `EnumerationNames`: `EnumerationNames{ByName, Hexadecimal}` |
+| `mask_names`: `MaskNames::{ByName, Number}` | `KMIP_MASK_NAMES_*` | `maskNames`: `MaskNames.{BY_NAME, NUMBER}` | `MaskNames`: `MaskNames.{ByName, Number}` | `mask_names`: `MaskNames.{BY_NAME, NUMBER}` | `MaskNames`: `MaskNames{ByName, Number}` |
+| `extension_names`: `ExtensionNames::{Hexadecimal, ByName}` | `KMIP_EXTENSION_NAMES_*` | `extensionNames`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `ExtensionNames`: `ExtensionNames.{Hexadecimal, ByName}` | `extension_names`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `ExtensionNames`: `ExtensionNames{Hexadecimal, ByName}` |
+| `json_numbers`: `JsonNumbers::{Number, Hexadecimal}` | `KMIP_JSON_NUMBERS_*` | `jsonNumbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `JsonNumbers`: `JsonNumbers.{Number, Hexadecimal}` | `json_numbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `JSONNumbers`: `JSONNumbers{Number, Hexadecimal}` |
+| `json_date_times`: `JsonDateTimes::{Text, Hexadecimal}` | `KMIP_JSON_DATE_TIMES_*` | `jsonDateTimes`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `JsonDateTimes`: `JsonDateTimes.{Text, Hexadecimal}` | `json_date_times`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `JSONDateTimes`: `JSONDateTimes{Text, Hexadecimal}` |
+| `structure_types`: `StructureTypes::{Omitted, Written}` | `KMIP_STRUCTURE_TYPES_*` | `structureTypes`: `StructureTypes.{OMITTED, WRITTEN}` | `StructureTypes`: `StructureTypes.{Omitted, Written}` | `structure_types`: `StructureTypes.{OMITTED, WRITTEN}` | `StructureTypes`: `StructureTypes{Omitted, Written}` |
+| `xml_namespace`: `XmlNamespace::{Omitted, Written}` | `KMIP_XML_NAMESPACE_*` | `xmlNamespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `XmlNamespace`: `XmlNamespace.{Omitted, Written}` | `xml_namespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `XMLNamespace`: `XMLNamespace{Omitted, Written}` |
+| `text_reading`: `TextReading::{Lenient, Strict}` | `KMIP_TEXT_READING_*` | `textReading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading.{Lenient, Strict}` | `text_reading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading{Lenient, Strict}` |
+| `unreadable_attributes`: `UnreadableAttributes::{Fail, Keep}` | `KMIP_UNREADABLE_ATTRIBUTES_*` | `unreadableAttributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes.{Fail, Keep}` | `unreadable_attributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes{Fail, Keep}` |
+| `negotiation` (the connection only): `Negotiation::{UnreadableIsRefusal, OnlyRefusals}` | `KMIP_NEGOTIATION_*` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation.{UnreadableIsRefusal, OnlyRefusals}` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation{UnreadableIsRefusal, OnlyRefusals}` |
+| `identifier_check` (no profile sets it): `IdentifierCheck::{Match, Off}` | `KMIP_IDENTIFIER_CHECK_*` | `identifierCheck`: `IdentifierCheck.{MATCH, OFF}` | `IdentifierCheck`: `IdentifierCheck.{Match, Off}` | `identifier_check`: `IdentifierCheck.{MATCH, OFF}` | `IdentifierCheck`: `IdentifierCheck{Match, Off}` |
+| `keep_unread_answer` (a number of bytes, for diagnosing; no profile sets it): `Some(0)` none, `Some(n)` up to n | `keep_unread_answer`, `int64_t`: 0 nothing said, negative none, positive up to that | `keepUnreadAnswer`: `Integer`, `null` nothing said, 0 none | `KeepUnreadAnswer`: `int?`, `null` nothing said, 0 none | `keep_unread_answer`: `int`, 0 nothing said, negative none | `KeepUnreadAnswer`: `int`, 0 nothing said, negative none |
 
 In Go the constants join the type and the value: `MaskNamesNumber`,
 `JSONNumbersHexadecimal`, `NegotiationOnlyRefusals`. A `Naming` (for a
@@ -133,7 +134,7 @@ language's spelling.
 
 A value of an entry is the language's own: `Setting::MaskNames(MaskNames::Number)`
 in Rust, `KMIP_MASK_NAMES_NUMBER` (with `value_name` `"Number"`) in C,
-`MaskNames.NUMBER` in Java and Python, `MaskNamesNumber` in Go. The note is
+`MaskNames.NUMBER` in Java and Python, `MaskNames.Number` in C#, `MaskNamesNumber` in Go. The note is
 the same text everywhere.
 
 ### Changing the settings of a live connection
@@ -144,7 +145,7 @@ not say stays, and a call still comes first. It applies to the calls that
 start after it returns, and to the connections the client opens again.
 
 - **A client** serves one call at a time. In C the caller keeps that rule,
-  as for every function that takes a `kmip_client`; Java, Python and Go
+  as for every function that takes a `kmip_client`; Java, C#, Python and Go
   hold a lock, so a change made from another thread waits for the call in
   progress and is never seen half-way by one.
 - **A client lent by a pool** keeps the change until it goes back to the
@@ -156,7 +157,7 @@ start after it returns, and to the connections the client opens again.
   batch.
 - **An asynchronous pool** can be changed: `aio::Pool::set_settings` in
   Rust, `kmip_async_pool_set_settings` in C, `AsyncPool.setSettings` in Java,
-  `AsyncPool.set_settings` in Python and `AsyncPool.SetSettings` in Go. The
+  `AsyncPool.set_settings` in Python and `AsyncPool.SetSettings` in C# and Go. The
   change does not wait, and holds for the requests that take a connection
   after it; one already on a connection keeps what it had.
 

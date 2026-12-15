@@ -48,14 +48,16 @@ enum Language {
     Rust,
     C,
     Java,
+    CSharp,
     Python,
     Go,
 }
 
-const LANGUAGES: [Language; 5] = [
+const LANGUAGES: [Language; 6] = [
     Language::Rust,
     Language::C,
     Language::Java,
+    Language::CSharp,
     Language::Python,
     Language::Go,
 ];
@@ -66,6 +68,7 @@ impl Language {
             Language::Rust => "rust",
             Language::C => "c",
             Language::Java => "java",
+            Language::CSharp => "csharp",
             Language::Python => "python",
             Language::Go => "go",
         }
@@ -76,6 +79,7 @@ impl Language {
             Language::Rust => "Rust",
             Language::C => "C",
             Language::Java => "Java",
+            Language::CSharp => "C#",
             Language::Python => "Python",
             Language::Go => "Go",
         }
@@ -87,6 +91,7 @@ impl Language {
             Language::Rust => "rust.md",
             Language::C => "c-abi.md",
             Language::Java => "java.md",
+            Language::CSharp => "csharp.md",
             Language::Python => "python.md",
             Language::Go => "go.md",
         }
@@ -611,6 +616,7 @@ impl Sources {
             Language::Rust => BTreeMap::new(),
             Language::C => structures,
             Language::Java => java_types(root)?,
+            Language::CSharp => csharp_types(root)?,
             Language::Python => {
                 python_types(&read(root, "bindings/python/src/kmipkit/operations.py")?)
             }
@@ -638,6 +644,11 @@ impl Sources {
             ),
             Language::Java => (
                 format!("client.{}", java::lower_camel(snake)),
+                format!("{}Request", java::upper_camel(snake)),
+                format!("{}Response", java::upper_camel(snake)),
+            ),
+            Language::CSharp => (
+                format!("client.{}", java::upper_camel(snake)),
                 format!("{}Request", java::upper_camel(snake)),
                 format!("{}Response", java::upper_camel(snake)),
             ),
@@ -678,6 +689,7 @@ impl Sources {
                 let name = match self.language {
                     Language::Rust | Language::C | Language::Python => field.name.clone(),
                     Language::Java => java::lower_camel(&field.name),
+                    Language::CSharp => java::upper_camel(&field.name),
                     Language::Go => go::field_name(&field.name),
                 };
                 let kind = if self.language == Language::Rust {
@@ -895,6 +907,46 @@ fn java_types(root: &Path) -> Result<BTreeMap<String, Vec<(String, String)>>, St
             }
         }
         types.insert(class, fields);
+    }
+    Ok(types)
+}
+
+/// The generated classes of C#: the public auto-properties of each request and response.
+fn csharp_types(root: &Path) -> Result<BTreeMap<String, Vec<(String, String)>>, String> {
+    let mut types = BTreeMap::new();
+    let directory = root.join("bindings/csharp/src/KmipKit/Generated/Operations");
+    let files = fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
+    for file in files {
+        let path = file.map_err(|e| e.to_string())?.path();
+        let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(class) = file_name.strip_suffix(".g.cs") else {
+            continue;
+        };
+        if !class.ends_with("Request") && !class.ends_with("Response") {
+            continue;
+        }
+        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut fields = Vec::new();
+        for line in source.lines() {
+            let Some(rest) = line.strip_prefix("    public ") else {
+                continue;
+            };
+            if rest.starts_with("override ")
+                || rest.starts_with("static ")
+                || rest.starts_with("const ")
+            {
+                continue;
+            }
+            let Some((decl, _)) = rest.split_once(" { get;") else {
+                continue;
+            };
+            if let Some((kind, name)) = decl.trim().rsplit_once(' ') {
+                fields.push((name.to_string(), kind.trim().to_string()));
+            }
+        }
+        types.insert(class.to_string(), fields);
     }
     Ok(types)
 }

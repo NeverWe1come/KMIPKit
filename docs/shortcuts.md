@@ -11,6 +11,7 @@ things ([decision 0028](decisions/0028-shortcuts-in-every-binding.md)):
 |---|---|---|
 | Rust | `client.create_aes_key(256).name("backups").usage(ENCRYPT \| DECRYPT).send()?` | [rust/shortcuts.md](rust/shortcuts.md) |
 | Java | `client.createAesKey(256).name("backups").usage(ENCRYPT \| DECRYPT).send()` | [java/shortcuts.md](java/shortcuts.md) |
+| C# | `client.CreateAesKey(256).WithName("backups").WithUsage(Encrypt \| Decrypt).Send()` | [csharp/shortcuts.md](csharp/shortcuts.md) |
 | Python | `client.create_aes_key(256, name="backups", usage=ENCRYPT \| DECRYPT)` | [python/shortcuts.md](python/shortcuts.md) |
 | Go | `client.CreateAESKey(ctx, 256, kmipkit.WithName("backups"), kmipkit.WithUsage(...))` | [go/shortcuts.md](go/shortcuts.md) |
 | C | `kmip_create_request_set_aes_key(&create, attributes, 256, &error)`, then `kmip_attributes_add_name`, `kmip_attributes_add_usage` | [c/shortcuts.md](c/shortcuts.md) |
@@ -56,7 +57,7 @@ the Rust client and says which the bindings have.
 
 A batch is the same thing everywhere: requests added one by one, each
 giving a receipt; one message; each result asked for with its receipt.
-Rust and Java start it from the client, which it then belongs to; Python
+Rust, Java and C# start it from the client, which it then belongs to; Python
 and Go make it on its own and give it to whatever sends it (a client, a
 pool, an asynchronous pool), since it holds only requests; C starts it from
 the client, as Rust does.
@@ -65,12 +66,13 @@ the client, as Rust does.
 |---|---|---|---|---|
 | Rust | `client.batch()` | `batch.add(&call.into_request())?` | `batch.send()?` | `results.get(&receipt)?` |
 | Java | `client.batch()` | `batch.add(call.request())` | `batch.send()` | `results.get(receipt)` |
+| C# | `client.Batch()` | `batch.Add(call.Request)` | `batch.Send()` | `results.Get(receipt)` |
 | Python | `Batch()` | `batch.create_aes_key(...)`, one method per operation | `client.send_batch(batch)` | `results.get(receipt)` |
 | Go | `kmipkit.NewBatch()` | `batch.Add(kmipkit.New...Request(...), &response)` | `client.SendBatch(ctx, batch)` | `results.Err(receipt)`, the response already filled |
 | C | `kmip_batch_new(client)` | `kmip_batch_add_<operation>(batch, &request, &receipt, &error)` | `kmip_batch_send(batch, &results, &error)` | `kmip_batch_get_<operation>(results, receipt, &response, &error)` |
 
 Each guide's batches page has the whole of it:
-[Rust](rust/batches.md), [Java](java/batches.md),
+[Rust](rust/batches.md), [Java](java/batches.md), [C#](csharp/batches.md),
 [Python](python/batches.md), [Go](go/batches.md), [C](c/batches.md).
 
 ## Retiring an object
@@ -103,15 +105,16 @@ and what was done stays done.
 |---|---|---|
 | Rust | `client.retire(id, reason).send()?` | `.state(State::Active)` |
 | Java | `client.retire(id, reason).send()` | `.state(State.ACTIVE)` |
+| C# | `client.Retire(id, reason).Send()` | `.WithState(State.Active)` |
 | Python | `client.retire(id, reason.to_item())` | `state=State.ACTIVE` |
 | Go | `client.Retire(ctx, kmipkit.TextID(id), reason.Item())` | `kmipkit.WithState(kmipkit.StateActive)` |
 | C | `kmip_retire(client, id, reason, 0, &destroyed, &error)` | `KMIP_STATE_ACTIVE` instead of 0 |
 
 The reason is a *Revocation Reason*: `RevocationReason::new(code)` in
 Rust; in the bindings an item of that structure, as each makes one: Java
-`Structures.revocationReason(code)`, Python `RevocationReason(...).to_item()`,
-Go `kmipkit.RevocationReason{...}.Item()`, C
-`kmip_item_revocation_reason`.
+`Structures.revocationReason(code)`, C# `Structures.RevocationReason(code)`,
+Python `RevocationReason(...).to_item()`, Go `kmipkit.RevocationReason{...}.Item()`,
+C `kmip_item_revocation_reason`.
 
 ### Where retire is
 
@@ -125,6 +128,7 @@ connections, without blocking the caller.
 |---|---|---|---|
 | Rust | `client.retire(..)` | `pool.get()?.retire(..)`: a pool lends clients and has no calls of its own | `pool.get().await?.retire(..).send().await` (`aio::Pool` lends `aio::Client`s) |
 | Java | `client.retire(..)`, `RetireCall<DestroyResponse>` | `pool.get().retire(..)`: as in Rust | `pool.retire(..).send()`, `RetireCall<CompletableFuture<DestroyResponse>>` |
+| C# | `client.Retire(..)`, `RetireCall<DestroyResponse>` | `pool.Get().Retire(..)`: as in Rust | `await pool.Retire(..).Send()`, `RetireCall<Task<DestroyResponse>>` |
 | Python | `client.retire(..)` | `pool.get().retire(..)`: as in Rust | `await pool.retire(..)` |
 | Go | `client.Retire(..)` | `pool.Retire(..)`: a Go pool has the methods of a client | `pool.Retire(..)`, which waits for the answer as the pool's other methods do |
 | C | `kmip_retire` | `kmip_pool_get`, then `kmip_retire`: as in Rust | `kmip_async_retire`, whose completion receives a `kmip_destroy_response` |
@@ -153,6 +157,7 @@ takes the same two forms:
 | Language | A tag | An *Attribute Reference* item |
 |---|---|---|
 | Java | `deleteAttribute(id, Tag.STATE)`, `.attribute(Tag.STATE)`: an `int` | `deleteAttribute(id, item)`, `.attribute(item)`: an `Item` |
+| C# | `DeleteAttribute(id, Tag.State)`, `.WithAttribute(Tag.State)`: a `uint` | `DeleteAttribute(id, item)`, `.WithAttribute(item)`: an `Item` |
 | Python | `delete_attribute(id, Tag.STATE)`, `attribute_references=[Tag.STATE]`: an `int` | `delete_attribute(id, item)`, `attribute_references=[item]`: an `Item` |
 | Go | `NewDeleteAttributeRequest(id, kmipkit.TagState)`, `WithAttributeReference(kmipkit.TagState)`: a `Tag` | the same with an `*Item`; both take a `kmipkit.AttributeReference` |
 | C | `kmip_item_attribute_reference(KMIP_TAG_STATE)` | any item, built with `kmip_item_structure` |
@@ -163,7 +168,7 @@ the structure; each binding's vendors page shows it in its language.
 ## Where the shortcuts are tested
 
 Each binding checks that the request every shortcut builds is the one the
-request form builds: `ShortcutsTest` in Java, `tests/test_shortcuts.py` in
+request form builds: `ShortcutsTest` in Java and C#, `tests/test_shortcuts.py` in
 Python, `shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`
 (`tests/c/abi.c`). Then it sends them to the test server of the
 repository, which carries out *Create*, *Register*, *Get*, *Get
@@ -176,6 +181,7 @@ Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
 | Binding | Round trips with the test server | The other eight |
 |---|---|---|
 | Java | every shortcut of an operation it carries out | sent, and refused as not supported: the message went through |
+| C# | the same | the same |
 | Go | the same | the same |
 | Python | the same | *Create Key Pair*, *Sign*, *Signature Verify*, *MAC* and *MAC Verify* make their round trips with a server in memory; *Re-key*, *Re-key Key Pair* and *Certify* are compared with the request form only |
 | C | the same, but for *Set* and *Modify Attribute*, which are compared with the request form only | compared with the request form only |

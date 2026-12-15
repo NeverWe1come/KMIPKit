@@ -58,6 +58,10 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/java/src/main/"),
     },
     Package {
+        changelog: "bindings/csharp/CHANGELOG.md",
+        ships: |path| path.starts_with("bindings/csharp/src/"),
+    },
+    Package {
         changelog: "bindings/java-agility/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/java-agility/src/main/"),
     },
@@ -165,6 +169,8 @@ mod tests {
             "bindings/go/kmipkit_test.go",
             "bindings/go/examples/basic/main.go",
             "bindings/java/src/test/java/A.java",
+            "bindings/csharp/tests/KmipKit.Tests/ClientTest.cs",
+            "bindings/csharp/examples/Quickstart.cs",
             "bindings/python/tests/test_a.py",
             "docs/rust/keys.md",
             "verifications/rust/src/main.rs",

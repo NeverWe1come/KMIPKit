@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <PackageId>KmipKit</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>The KMIPKit contributors</Authors>
+    <Description>KMIP 2.0, 2.1 and 3.0 client library for .NET, over the KMIPKit C ABI.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/garaguv/KMIPKit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/garaguv/KMIPKit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>kmip;kms;hsm;cryptography;key-management;security</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Generated/c-names.txt" LogicalName="KmipKit.c-names.txt" />
+    <InternalsVisibleTo Include="KmipKit.Tests" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" Condition="Exists('../../README.md')" />
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="/" Condition="Exists('../../../../LICENSE')" />
+  </ItemGroup>
+
+</Project>

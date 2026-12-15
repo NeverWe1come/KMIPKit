@@ -1,0 +1,555 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace KmipKit;
+
+/// <summary>
+/// A non-blocking pool of KMIP connections (<c>kmip_async_pool</c> in C) returning <see cref="Task{TResult}"/>.
+/// All requests in flight advance on a single native worker thread; task continuations run asynchronously on the .NET thread pool.
+/// </summary>
+public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisposable, IAsyncDisposable
+{
+    private readonly HandleLock _lock;
+    /// <summary>Guards which functions the pool has: to replace one, and to hold on to them for a request.</summary>
+    private readonly object _functions = new();
+    private Registered _trace;
+    private Registered _hook;
+
+    private AsyncPool(nint handle, Registered trace, Registered hook)
+    {
+        _trace = trace;
+        _hook = hook;
+        _lock = new HandleLock(handle, Free, "asynchronous pool");
+    }
+
+    /// <summary>
+    /// A trace or a request hook given to a pool, registered while something holds it: the pool, or a request.
+    /// A request may call the one the pool had when it was sent, and those given since, until its completion is
+    /// called. So each holds the one that replaced it, and a request the first: a function that was replaced goes
+    /// with the last request that could call it, and no list of them grows.
+    /// </summary>
+    private sealed class Registered
+    {
+        private int _holders = 1;
+
+        internal Registered(object? function) => User = Upcalls.Register(function);
+
+        internal nint User { get; }
+
+        private Registered? Next { get; set; }
+
+        /// <summary>Only while something else holds it.</summary>
+        internal Registered Hold()
+        {
+            Interlocked.Increment(ref _holders);
+            return this;
+        }
+
+        internal void ReplacedBy(Registered next) => Next = next.Hold();
+
+        internal void Release()
+        {
+            for (Registered? one = this; one is not null && Interlocked.Decrement(ref one._holders) == 0; one = one.Next)
+            {
+                Upcalls.Unregister(one.User);
+            }
+        }
+    }
+
+    ~AsyncPool()
+    {
+        nint h = _lock.TryTakeForFinalizer(this);
+        if (h != 0)
+        {
+            // Free on a background thread pool worker so the finalizer thread never blocks waiting for I/O.
+            ThreadPool.UnsafeQueueUserWorkItem(_ => Free(h), null);
+        }
+    }
+
+    private void Free(nint handle)
+    {
+        Native.kmip_async_pool_free(handle);
+        _trace.Release();
+        _hook.Release();
+    }
+
+    /// <summary>
+    /// Opens an asynchronous pool of at most <paramref name="size"/> connections.
+    /// Establishes the first connection to negotiate the KMIP version.
+    /// </summary>
+    public static unsafe AsyncPool Open(ClientOptions options, int size)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (size < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), "pool size cannot be negative");
+        }
+        Library.RequireAsync();
+        var trace = new Registered(options.Trace);
+        var hook = new Registered(options.RequestHook);
+        try
+        {
+            using var arena = new MarshalArena();
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_async_pool_new(options.Write(arena, trace.User, hook.User), (nuint)size, outPtr, errPtr);
+            KmipException.Check(status, errPtr);
+            return new AsyncPool(*(nint*)outPtr, trace, hook);
+        }
+        catch
+        {
+            trace.Release();
+            hook.Release();
+            throw;
+        }
+    }
+
+    /// <summary>Opens an asynchronous pool without blocking the caller's thread.</summary>
+    public static Task<AsyncPool> OpenAsync(ClientOptions options, int size, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Open(options, size), cancellationToken);
+
+    /// <summary>
+    /// An asynchronous pool over a transport of the program instead of TLS: a tunnel, a test double.
+    /// </summary>
+    /// <remarks>
+    /// It has one connection: its requests go one after the other. The pool cannot open the transport again, and
+    /// repeats nothing. Once an exchange fails or runs out of time, the transport is closed
+    /// (<see cref="IDisposable.Dispose"/> is called then, not when the pool is closed), and every later request
+    /// fails with <see cref="ErrorKind.Connection"/> without sending anything: make a new pool over a new transport
+    /// then. An answer that comes back keeps the transport, even one that cannot be read.
+    /// </remarks>
+    /// <param name="transport">What carries the messages. The pool closes it, also if this fails.</param>
+    /// <param name="version">
+    /// The version of KMIP to speak, or null to ask the server: then this waits for the answer, which must not need
+    /// the thread that called this.
+    /// </param>
+    public static unsafe AsyncPool Over(IAsyncTransport transport, KmipVersion? version = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        Library.RequireAsync();
+        nint user = Upcalls.Register(new Upcalls.Carrier(transport));
+        try
+        {
+            using var arena = new MarshalArena();
+            var cTransport = (KmipAsyncTransport*)arena.Alloc((nuint)sizeof(KmipAsyncTransport));
+            cTransport->Size = (nuint)sizeof(KmipAsyncTransport);
+            cTransport->User = user;
+            cTransport->Exchange = Upcalls.AsyncTransportExchangePtr;
+            cTransport->Close = Upcalls.AsyncTransportClosePtr;
+            nint outPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            KmipException.Check(
+                Native.kmip_async_pool_over((nint)cTransport, version.HasValue ? (uint)version.Value : 0u, outPtr, errPtr),
+                errPtr);
+            return new AsyncPool(*(nint*)outPtr, new Registered(null), new Registered(null));
+        }
+        catch
+        {
+            Upcalls.Unregister(user);
+            throw;
+        }
+    }
+
+    /// <summary>Whether the pool has been closed.</summary>
+    public bool IsClosed => _lock.IsClosed;
+
+    /// <summary>The KMIP protocol version negotiated for this pool.</summary>
+    public KmipVersion Version => _lock.Use(h => KmipVersionExtensions.FromNumber(Native.kmip_async_pool_version(h)));
+
+    /// <summary>Maximum number of concurrent connections.</summary>
+    public int Size => _lock.Use(h => checked((int)Native.kmip_async_pool_size(h)));
+
+    /// <summary>Number of open idle connections.</summary>
+    public int Idle => _lock.Use(h => checked((int)Native.kmip_async_pool_idle(h)));
+
+    /// <summary>Number of requests and batches currently in flight.</summary>
+    public int InFlight => _lock.Use(h => checked((int)Native.kmip_async_pool_in_flight(h)));
+
+    /// <summary>Sends a request without blocking and returns a task for its response.</summary>
+    public Task<TResponse> SendAsync<TResponse>(Request<TResponse> request, CancellationToken cancellationToken = default)
+        where TResponse : Response =>
+        SendAsync(request, null, cancellationToken);
+
+    /// <summary>Sends a request with per-call overrides without blocking.</summary>
+    public Task<TResponse> SendAsync<TResponse>(Request<TResponse> request, Call? call, CancellationToken cancellationToken = default)
+        where TResponse : Response
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResponse>(cancellationToken);
+        }
+
+        return Start(request.ReadResponse, (h, arena, user, errPtr) => Native.kmip_async_send_with(
+            h,
+            request.Operation,
+            request.Write(arena),
+            arena.WriteCall(call),
+            Upcalls.CompletionPtr,
+            user,
+            errPtr));
+    }
+
+    /// <summary>
+    /// Sends what <paramref name="send"/> does, and gives what <paramref name="read"/> makes of the answer, which
+    /// lives only while it is read. The functions the pool may call for it are kept until it is answered.
+    /// </summary>
+    private Task<T> Start<T>(Func<nint, T> read, Func<nint, MarshalArena, nint, nint, uint> send)
+    {
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Registered trace, hook;
+        lock (_functions)
+        {
+            trace = _trace.Hold();
+            hook = _hook.Hold();
+        }
+        void LetGo()
+        {
+            trace.Release();
+            hook.Release();
+        }
+        nint user = Upcalls.Register((Upcalls.CompletionHandler)((status, answerPtr, errorPtr) =>
+        {
+            try
+            {
+                if (status == 0)
+                {
+                    tcs.TrySetResult(read(answerPtr));
+                }
+                else
+                {
+                    tcs.TrySetException(KmipException.Lent(status, errorPtr));
+                }
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+            finally
+            {
+                LetGo();
+            }
+        }));
+
+        try
+        {
+            _lock.Use(h =>
+            {
+                using var arena = new MarshalArena();
+                nint errPtr = arena.AllocPointer();
+                // If the call itself fails, the completion is never called.
+                KmipException.Check(send(h, arena, user, errPtr), errPtr);
+            });
+        }
+        catch (Exception ex)
+        {
+            Upcalls.Unregister(user);
+            LetGo();
+            tcs.TrySetException(ex);
+        }
+
+        return tcs.Task;
+    }
+
+    /// <summary>Sends a request without blocking and returns the raw decoded Response Payload <see cref="Item"/>.</summary>
+    public Task<Item> SendRawAsync(Request request, Call? call = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<Item>(cancellationToken);
+        }
+
+        return Start(Item.FromNative, (h, arena, user, errPtr) => Native.kmip_async_send_raw(
+            h,
+            request.Operation,
+            request.Write(arena),
+            arena.WriteCall(call),
+            Upcalls.CompletionPtr,
+            user,
+            errPtr));
+    }
+
+    /// <summary>Revokes the object if Active, then destroys it, asynchronously on a pooled connection.</summary>
+    public RetireCall<Task<DestroyResponse>> Retire(string id, Item reason) =>
+        new(SendRetireAsync, id, reason);
+
+    /// <summary>Retires the object identified by a server-assigned text <see cref="Id"/>.</summary>
+    public RetireCall<Task<DestroyResponse>> Retire(Id id, Item reason) =>
+        Retire(Id.RequireServerText(id, nameof(Retire)), reason);
+
+    private Task<DestroyResponse> SendRetireAsync(string id, Item reason, uint state) =>
+        Start(new DestroyRequest().ReadResponse, (h, arena, user, errPtr) => Native.kmip_async_retire(
+            h,
+            arena.WriteText(id, "id"),
+            arena.WriteItem(reason),
+            state,
+            Upcalls.CompletionPtr,
+            user,
+            errPtr));
+
+    /// <summary>Queries the server for its identity and returns matching profiles asynchronously.</summary>
+    public Task<DetectedProfile> DetectProfileAsync(CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<DetectedProfile>(cancellationToken);
+        }
+
+        return Start(DetectedProfile.Read, (h, _, user, errPtr) =>
+            Native.kmip_async_detect_profile(h, Upcalls.CompletionPtr, user, errPtr));
+    }
+
+    internal Task<BatchResults> SendBatchAsync(nint batchPtr, IReadOnlyList<Receipt> receipts, Action onTaken) =>
+        Start(results => BatchResults.Read(results, receipts), (h, _, user, errPtr) =>
+        {
+            uint status = Native.kmip_async_batch_send(h, batchPtr, Upcalls.CompletionPtr, user, errPtr);
+            if (status == 0)
+            {
+                onTaken();
+            }
+            return status;
+        });
+
+    /// <summary>
+    /// Sends <paramref name="credential"/> with every request that takes a connection from now on, as
+    /// <see cref="Client.AddCredential"/>.
+    /// </summary>
+    /// <remarks>
+    /// This and the methods below that change the pool send nothing and do not wait, whatever is in flight, and any
+    /// thread may call them, the library's own included. A request already on a connection keeps what it had.
+    /// </remarks>
+    public void AddCredential(Item credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        Change((h, arena, errPtr) => Native.kmip_async_pool_add_credential(h, arena.WriteItem(credential), errPtr));
+    }
+
+    /// <summary>
+    /// Stops sending every credential equal to <paramref name="credential"/>; returns whether there was one. To renew
+    /// a ticket, add the new one first, so that no request goes without.
+    /// </summary>
+    public unsafe bool RemoveCredential(Item credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        bool removed = false;
+        Change((h, arena, errPtr) =>
+        {
+            nint removedPtr = arena.Alloc(1);
+            uint status = Native.kmip_async_pool_remove_credential(h, arena.WriteItem(credential), removedPtr, errPtr);
+            removed = *(byte*)removedPtr != 0;
+            return status;
+        });
+        return removed;
+    }
+
+    /// <summary>Tells the pool one more product the server is, as <see cref="Client.AddVendor"/>.</summary>
+    public unsafe void AddVendor(Vendor vendor)
+    {
+        ArgumentNullException.ThrowIfNull(vendor);
+        Change((h, arena, errPtr) =>
+        {
+            var v = (KmipVendor*)arena.Alloc((nuint)sizeof(KmipVendor));
+            *v = arena.WriteVendor(vendor, "vendor");
+            return Native.kmip_async_pool_add_vendor(h, (nint)v, errPtr);
+        });
+    }
+
+    /// <summary>Changes what the pool does with attributes it cannot read.</summary>
+    public void SetUnreadableAttributes(UnreadableAttributes what) =>
+        Change((h, _, errPtr) => Native.kmip_async_pool_set_unreadable_attributes(h, (uint)what, errPtr));
+
+    /// <summary>
+    /// Changes the settings of the pool from now on: what <paramref name="settings"/> says over what the pool had; what
+    /// it does not say stays as it was. A <see cref="Call"/> still comes before them.
+    /// </summary>
+    public void SetSettings(Settings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Change((h, arena, errPtr) => Native.kmip_async_pool_set_settings(h, arena.WriteSettings(settings), errPtr));
+    }
+
+    /// <summary>The settings of the pool as they are now.</summary>
+    public unsafe Settings Settings()
+    {
+        Settings? read = null;
+        Change((h, arena, errPtr) =>
+        {
+            var s = (KmipSettings*)arena.Alloc((nuint)sizeof(KmipSettings));
+            s->Size = (nuint)sizeof(KmipSettings);
+            uint status = Native.kmip_async_pool_settings(h, (nint)s, errPtr);
+            read = KmipKit.Settings.FromNative(*s);
+            return status;
+        });
+        return read!;
+    }
+
+    /// <summary>
+    /// Sets the function told what the requests do from now on; null for none. It runs on the library's thread, which
+    /// every answer needs: it must not block, and must not close the pool. The requests sent before may still call the
+    /// old function until they are answered; then it is let go.
+    /// </summary>
+    public void SetTrace(Action<Event>? trace) => Replace(ref _trace, trace, (h, user, errPtr) =>
+        Native.kmip_async_pool_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr));
+
+    /// <summary>
+    /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>), by
+    /// <see cref="ValidateRequest"/> and <see cref="PreviewRequest"/> too; null stops asking. It runs on the library's
+    /// thread, which every answer needs: it must not block, and must not close the pool. No request is sent unjudged
+    /// because of the change: one already on a connection is judged by the old function, which is let go once the
+    /// requests sent before are answered.
+    /// </summary>
+    public void SetRequestHook(Func<Item, Verdict>? hook) => Replace(ref _hook, hook, (h, user, errPtr) =>
+        Native.kmip_async_pool_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr));
+
+    private void Change(Func<nint, MarshalArena, nint, uint> change) => _lock.Use(h =>
+    {
+        using var arena = new MarshalArena();
+        nint errPtr = arena.AllocPointer();
+        KmipException.Check(change(h, arena, errPtr), errPtr);
+    });
+
+    /// <summary>Gives the pool <paramref name="function"/> with <paramref name="give"/>, in the place of <paramref name="current"/>.</summary>
+    private void Replace(ref Registered current, object? function, Func<nint, nint, nint, uint> give)
+    {
+        var given = new Registered(function);
+        try
+        {
+            // One at a time, and no request starts holding the old one once the pool has the new.
+            lock (_functions)
+            {
+                Change((h, _, errPtr) => give(h, given.User, errPtr));
+                Registered old = current;
+                old.ReplacedBy(given);
+                current = given;
+                old.Release();
+            }
+        }
+        catch
+        {
+            given.Release();
+            throw;
+        }
+    }
+
+    /// <summary><see cref="HandleLock.Use{T}"/> for a call that asks the request hook itself, which is kept until it ends.</summary>
+    private T Judged<T>(Func<nint, T> action)
+    {
+        Registered hook;
+        lock (_functions)
+        {
+            hook = _hook.Hold();
+        }
+        try
+        {
+            return _lock.Use(action);
+        }
+        finally
+        {
+            hook.Release();
+        }
+    }
+
+    /// <summary>Validates a request locally against the pool's KMIP version, vendors, and limits.</summary>
+    public void ValidateRequest(Request request, Call? call = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Judged(h =>
+        {
+            using var arena = new MarshalArena();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_async_request_validate(
+                h,
+                request.Operation,
+                request.Write(arena),
+                arena.WriteCall(call),
+                errPtr);
+            KmipException.Check(status, errPtr);
+            return 0;
+        });
+    }
+
+    /// <summary>Returns the redacted human-readable preview of the message that would be sent, without sending it.</summary>
+    public unsafe string PreviewRequest(Request request, Call? call = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Judged(h =>
+        {
+            using var arena = new MarshalArena();
+            nint textPtr = arena.AllocPointer();
+            nint errPtr = arena.AllocPointer();
+            uint status = Native.kmip_async_request_preview(
+                h,
+                request.Operation,
+                request.Write(arena),
+                arena.WriteCall(call),
+                textPtr,
+                errPtr);
+            KmipException.Check(status, errPtr);
+            return NativeRead.OwnedText(*(nint*)textPtr) ?? string.Empty;
+        });
+    }
+
+    /// <summary>Starts a new empty <see cref="Batch"/> to send through this pool with <see cref="Batch.SendAsync"/>.</summary>
+    public Batch Batch()
+    {
+        return _lock.Use(h =>
+        {
+            nint batchPtr = Native.kmip_async_batch_new(h);
+            if (batchPtr == 0)
+            {
+                throw new InvalidOperationException("the library made no batch");
+            }
+            return new Batch(batchPtr, null, this);
+        });
+    }
+
+    /// <summary>Waits for all in-flight operations to finish, closes all connections, and stops the worker thread.</summary>
+    public void Dispose()
+    {
+        RefuseInCallback();
+        _lock.Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>The pool's own thread runs callbacks, and closing the pool waits for that thread.</summary>
+    private static void RefuseInCallback()
+    {
+        if (Upcalls.IsInside)
+        {
+            throw new InvalidOperationException("an asynchronous pool cannot be closed from a callback of the library");
+        }
+    }
+
+    /// <summary>Asynchronously waits for all in-flight operations to finish and closes the pool.</summary>
+    public ValueTask DisposeAsync()
+    {
+        RefuseInCallback();
+        return new(Task.Run(Dispose));
+    }
+
+    /// <inheritdoc />
+    public override string ToString()
+    {
+        if (IsClosed)
+        {
+            return "AsyncPool[closed]";
+        }
+        try
+        {
+            return $"AsyncPool[{Version}, size={Size}, in flight={InFlight}]";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "AsyncPool[closed]";
+        }
+        catch (InvalidOperationException)
+        {
+            return "AsyncPool[in a call]";
+        }
+    }
+}

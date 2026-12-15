@@ -1,0 +1,1898 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using KmipKit;
+using KmipKit.Spec;
+using KmipKit.Vendors;
+using KmipAttributes = KmipKit.Attributes;
+
+namespace KmipKit.Verify.Checks;
+
+/// <summary>
+/// The checks of verifications/rust/src/checks/algorithms.rs: key generation,
+/// key pairs, encryption, signatures, MACs, hashes, key derivation and key wrapping.
+/// </summary>
+public static class Algorithms
+{
+    private const uint SignUsage = CryptographicUsageMask.Sign;
+    private const uint VerifyUsage = CryptographicUsageMask.Verify;
+    private static readonly byte[] NoBytes = Array.Empty<byte>();
+
+    public static void Run(Session s)
+    {
+        KeyGeneration(s);
+        KeyPairs(s);
+        SymmetricEncryption(s);
+        AsymmetricEncryption(s);
+        Signatures(s);
+        Macs(s);
+        Hashes(s);
+        Derivations(s);
+        Wrapping(s);
+    }
+
+    // ---- Small helpers
+
+    private static bool Same(byte[]? a, byte[]? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+        return a.AsSpan().SequenceEqual(b);
+    }
+
+    private static byte[] Slice(byte[] bytes, int from, int length) => bytes[from..(from + length)];
+
+    private static string ValidityText(uint indicator) => indicator switch
+    {
+        0 => "None",
+        ValidityIndicator.Valid => "Some(Known(Valid))",
+        ValidityIndicator.Invalid => "Some(Known(Invalid))",
+        ValidityIndicator.Unknown => "Some(Known(Unknown))",
+        _ => $"Some(Unknown({indicator}))",
+    };
+
+    private static void InvalidOrRefused(Session s, Func<uint> request, string what)
+    {
+        uint indicator;
+        try
+        {
+            indicator = request();
+        }
+        catch (Fail f)
+        {
+            if (!f.WasRefused)
+            {
+                throw;
+            }
+            s.Note($"{what} is refused with {f.RefusalReason} instead of answered Invalid");
+            return;
+        }
+        Session.Ensure(indicator == ValidityIndicator.Invalid, () => $"{what} gives {ValidityText(indicator)}");
+    }
+
+    // ---- Create
+
+    private sealed record GeneratedKey(string Row, uint Algorithm, int Bits, uint Usage);
+
+    private static readonly GeneratedKey[] GeneratedKeys = [
+        new GeneratedKey("AES-128", CryptographicAlgorithm.Aes, 128, Kit.CipherUsage),
+        new GeneratedKey("AES-192", CryptographicAlgorithm.Aes, 192, Kit.CipherUsage),
+        new GeneratedKey("AES-256", CryptographicAlgorithm.Aes, 256, Kit.CipherUsage),
+        new GeneratedKey("AES-512 (for XTS)", CryptographicAlgorithm.Aes, 512, Kit.CipherUsage),
+        new GeneratedKey("ChaCha20-256", CryptographicAlgorithm.ChaCha20, 256, Kit.CipherUsage),
+        new GeneratedKey("ChaCha20-Poly1305-256", CryptographicAlgorithm.ChaCha20Poly1305, 256, Kit.CipherUsage),
+        new GeneratedKey("HMAC-SHA1", CryptographicAlgorithm.HmacSha1, 160, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA224", CryptographicAlgorithm.HmacSha224, 224, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA256", CryptographicAlgorithm.HmacSha256, 256, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA384", CryptographicAlgorithm.HmacSha384, 384, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA512", CryptographicAlgorithm.HmacSha512, 512, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA3-256", CryptographicAlgorithm.HmacSha3_256, 256, Kit.MacUsage),
+        new GeneratedKey("HMAC-SHA3-512", CryptographicAlgorithm.HmacSha3_512, 512, Kit.MacUsage),
+        new GeneratedKey("3DES-168", CryptographicAlgorithm.TripleDes, 168, Kit.CipherUsage),
+        new GeneratedKey("Camellia-256", CryptographicAlgorithm.Camellia, 256, Kit.CipherUsage),
+        new GeneratedKey("ARIA-256", CryptographicAlgorithm.Aria, 256, Kit.CipherUsage),
+        new GeneratedKey("SM4-128", CryptographicAlgorithm.Sm4, 128, Kit.CipherUsage),
+        new GeneratedKey("Twofish-256", CryptographicAlgorithm.Twofish, 256, Kit.CipherUsage),
+    ];
+
+    private static void CreateAndGet(Session s, GeneratedKey wanted)
+    {
+        KmipAttributes attributes = new KmipAttributes()
+            .AddEnumeration(Tag.CryptographicAlgorithm, wanted.Algorithm)
+            .AddInteger(Tag.CryptographicLength, wanted.Bits)
+            .AddMask(Tag.CryptographicUsageMask, wanted.Usage).AddName(s.Name());
+        string id = Kit.TextOf(s.Go("Create", new CreateRequest()
+            .WithObjectType(ObjectType.SymmetricKey).WithAttributes(attributes)).UniqueIdentifier)!;
+        s.Track(id);
+
+        byte[] key = Kit.GetBytes(s, id);
+        int bytes = wanted.Bits / (wanted.Algorithm == CryptographicAlgorithm.TripleDes ? 7 : 8);
+        Session.Ensure(key.Length == bytes, () => $"the key has {key.Length * 8} bits");
+        IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.CryptographicAlgorithm, Tag.CryptographicLength);
+        Item algorithm = Item.Enumeration(Tag.CryptographicAlgorithm, wanted.Algorithm);
+        Item length = Item.Integer(Tag.CryptographicLength, wanted.Bits);
+        Session.Ensure(Kit.ItemsContain(found, algorithm) && Kit.ItemsContain(found, length),
+            () => $"the attributes are {Kit.ItemsLine(found)}");
+    }
+
+    private static void KeyGeneration(Session s)
+    {
+        foreach (GeneratedKey key in GeneratedKeys)
+        {
+            GeneratedKey k = key;
+            string sent = $"Create (Symmetric Key, {Kit.EnumName(Tag.CryptographicAlgorithm, k.Algorithm)}, "
+                + $"{k.Bits}); Get; Get Attributes (Cryptographic Algorithm, Cryptographic Length)";
+            s.Check(Area.KeyGeneration, k.Row, "Create and Get", sent, x => CreateAndGet(x, k));
+        }
+    }
+
+    // ---- Create Key Pair
+
+    private enum PairKind
+    {
+        Rsa,
+        Ec,
+        Other,
+        Unchecked,
+    }
+
+    private const int EvpPkeyRsa = 6;
+    private const int EvpPkeyEc = 408;
+    private const int EvpPkeyX25519 = 1034;
+    private const int EvpPkeyX448 = 1035;
+    private const int EvpPkeyEd25519 = 1087;
+    private const int EvpPkeyEd448 = 1088;
+    private const int NidPrime192v1 = 409;
+    private const int NidSecp224r1 = 713;
+    private const int NidPrime256v1 = 415;
+    private const int NidSecp384r1 = 715;
+    private const int NidSecp521r1 = 716;
+    private const int NidSecp256k1 = 714;
+    private const int NidBrainpoolP256r1 = 927;
+
+    private static int KeyType(string oid) => oid switch
+    {
+        "1.2.840.113549.1.1.1" => EvpPkeyRsa,
+        "1.2.840.113549.1.1.10" => 912,
+        "1.2.840.10040.4.1" => 116,
+        "1.2.840.113549.1.3.1" => 28,
+        "1.2.840.10046.2.1" => 920,
+        Ec.EcPublicKeyOid => EvpPkeyEc,
+        "1.3.101.110" => EvpPkeyX25519,
+        "1.3.101.111" => EvpPkeyX448,
+        "1.3.101.112" => EvpPkeyEd25519,
+        "1.3.101.113" => EvpPkeyEd448,
+        _ => 0,
+    };
+
+    private static int CurveNid(string oid) => oid switch
+    {
+        "1.2.840.10045.3.1.1" => NidPrime192v1,
+        "1.3.132.0.33" => NidSecp224r1,
+        "1.2.840.10045.3.1.7" => NidPrime256v1,
+        "1.3.132.0.34" => NidSecp384r1,
+        "1.3.132.0.35" => NidSecp521r1,
+        "1.3.132.0.10" => NidSecp256k1,
+        "1.3.36.3.3.2.8.1.1.7" => NidBrainpoolP256r1,
+        _ => 0,
+    };
+
+    private static int CurveBits(int nid) => nid switch
+    {
+        NidPrime192v1 => 192,
+        NidSecp224r1 => 224,
+        NidSecp384r1 => 384,
+        NidSecp521r1 => 521,
+        0 => 0,
+        _ => 256,
+    };
+
+    private readonly record struct Spki(int Type, int Bits, int Curve);
+
+    private static Spki ReadSpki(byte[] der)
+    {
+        Der.Node spki = Der.Parse(der);
+        List<Der.Node> parts = spki.Children();
+        if (spki.Tag != Der.SequenceTag || parts.Count != 2 || parts[0].Tag != Der.SequenceTag
+            || parts[1].Tag != Der.BitStringTag)
+        {
+            throw new ArgumentException("not a SubjectPublicKeyInfo");
+        }
+        List<Der.Node> algorithm = parts[0].Children();
+        string oid = algorithm[0].AsOid();
+        int type = KeyType(oid);
+        if (type == EvpPkeyRsa)
+        {
+            BigInteger modulus = parts[1].Inner().Children()[0].AsInteger();
+            return new Spki(type, (int)modulus.GetBitLength(), 0);
+        }
+        if (type == EvpPkeyEc)
+        {
+            int nid = algorithm.Count > 1 && algorithm[1].Tag == Der.OidTag ? CurveNid(algorithm[1].AsOid()) : 0;
+            return new Spki(type, CurveBits(nid), nid);
+        }
+        if (type == 0 && !oid.StartsWith("2.16.840.1.101.3.4.3.", StringComparison.Ordinal)
+            && !oid.StartsWith("2.16.840.1.101.3.4.4.", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"a public key of the algorithm {oid}");
+        }
+        return new Spki(type, 0, 0);
+    }
+
+    private static string KeyTypeText(int type) => $"Id({type})";
+    private static string CurveText(int nid) => nid == 0 ? "None" : $"Some(Nid({nid}))";
+
+    private sealed record KeyPairCase(string Row, string Variant, uint Algorithm, bool ByValue, int Bits, uint Curve,
+        PairKind Kind, int Expected);
+
+    private const string ByValue = "by the KMIP 3.0 value, in this version's message";
+
+    private static readonly KeyPairCase[] KeyPairCases = [
+        new KeyPairCase("RSA-1024", "RSA", CryptographicAlgorithm.Rsa, false, 1024, 0, PairKind.Rsa, 1024),
+        new KeyPairCase("RSA-2048", "RSA", CryptographicAlgorithm.Rsa, false, 2048, 0, PairKind.Rsa, 2048),
+        new KeyPairCase("RSA-3072", "RSA", CryptographicAlgorithm.Rsa, false, 3072, 0, PairKind.Rsa, 3072),
+        new KeyPairCase("RSA-4096", "RSA", CryptographicAlgorithm.Rsa, false, 4096, 0, PairKind.Rsa, 4096),
+        new KeyPairCase("EC P-192", "EC", CryptographicAlgorithm.Ec, false, 192, RecommendedCurve.P192, PairKind.Ec,
+            NidPrime192v1),
+        new KeyPairCase("EC P-224", "EC", CryptographicAlgorithm.Ec, false, 224, RecommendedCurve.P224, PairKind.Ec,
+            NidSecp224r1),
+        new KeyPairCase("EC P-256", "EC", CryptographicAlgorithm.Ec, false, 256, RecommendedCurve.P256, PairKind.Ec,
+            NidPrime256v1),
+        new KeyPairCase("EC P-256", "ECDSA", CryptographicAlgorithm.Ecdsa, false, 256, RecommendedCurve.P256,
+            PairKind.Ec, NidPrime256v1),
+        new KeyPairCase("EC P-256", "ECDH", CryptographicAlgorithm.Ecdh, false, 256, RecommendedCurve.P256,
+            PairKind.Ec, NidPrime256v1),
+        new KeyPairCase("EC P-256", "EC, the curve implied by the length", CryptographicAlgorithm.Ec, false, 256, 0,
+            PairKind.Ec, NidPrime256v1),
+        new KeyPairCase("EC P-384", "EC", CryptographicAlgorithm.Ec, false, 384, RecommendedCurve.P384, PairKind.Ec,
+            NidSecp384r1),
+        new KeyPairCase("EC P-521", "EC", CryptographicAlgorithm.Ec, false, 521, RecommendedCurve.P521, PairKind.Ec,
+            NidSecp521r1),
+        new KeyPairCase("EC secp256k1", "EC", CryptographicAlgorithm.Ec, false, 256, RecommendedCurve.Secp256k1,
+            PairKind.Ec, NidSecp256k1),
+        new KeyPairCase("EC brainpoolP256r1", "EC", CryptographicAlgorithm.Ec, false, 256,
+            RecommendedCurve.Brainpoolp256r1, PairKind.Ec, NidBrainpoolP256r1),
+        new KeyPairCase("X25519", "ECDH with CURVE25519", CryptographicAlgorithm.Ecdh, false, 256,
+            RecommendedCurve.Curve25519, PairKind.Other, EvpPkeyX25519),
+        new KeyPairCase("X25519", "EC with CURVE25519", CryptographicAlgorithm.Ec, false, 256,
+            RecommendedCurve.Curve25519, PairKind.Other, EvpPkeyX25519),
+        new KeyPairCase("X448", "ECDH with CURVE448", CryptographicAlgorithm.Ecdh, false, 448,
+            RecommendedCurve.Curve448, PairKind.Other, EvpPkeyX448),
+        new KeyPairCase("Ed25519", "Cryptographic Algorithm Ed25519", CryptographicAlgorithm.Ed25519, false, 256, 0,
+            PairKind.Other, EvpPkeyEd25519),
+        new KeyPairCase("Ed25519", "Cryptographic Algorithm Ed25519 with CURVE25519", CryptographicAlgorithm.Ed25519,
+            false, 256, RecommendedCurve.Curve25519, PairKind.Other, EvpPkeyEd25519),
+        new KeyPairCase("Ed448", "Cryptographic Algorithm Ed448", CryptographicAlgorithm.Ed448, false, 456, 0,
+            PairKind.Other, EvpPkeyEd448),
+        new KeyPairCase("DSA-2048", "DSA", CryptographicAlgorithm.Dsa, false, 2048, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("DH-2048", "DH", CryptographicAlgorithm.Dh, false, 2048, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("ML-KEM-768", "by name", CryptographicAlgorithm.MlKem768, false, 0, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("ML-KEM-768", ByValue, CryptographicAlgorithm.MlKem768, true, 0, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("ML-DSA-65", "by name", CryptographicAlgorithm.MlDsa65, false, 0, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("ML-DSA-65", ByValue, CryptographicAlgorithm.MlDsa65, true, 0, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("SLH-DSA-SHA2-128s", "by name", CryptographicAlgorithm.SlhDsaSha2_128s, false, 0, 0,
+            PairKind.Unchecked, 0),
+        new KeyPairCase("SLH-DSA-SHA2-128s", ByValue, CryptographicAlgorithm.SlhDsaSha2_128s, true, 0, 0,
+            PairKind.Unchecked, 0),
+    ];
+
+    private static void CreateKeyPair(Session s, KeyPairCase pair)
+    {
+        bool agreement = pair.Kind == PairKind.Other
+            && (pair.Expected == EvpPkeyX25519 || pair.Expected == EvpPkeyX448);
+        uint privateUsage = agreement ? CryptographicUsageMask.Decrypt : SignUsage;
+        uint publicUsage = agreement ? CryptographicUsageMask.Encrypt : VerifyUsage;
+        Kit.Pair created = pair.ByValue
+            ? Kit.CreateKeyPairByValue(s, pair.Algorithm, pair.Bits, pair.Curve, privateUsage, publicUsage)
+            : Kit.CreateKeyPair(s, pair.Algorithm, pair.Bits, pair.Curve, privateUsage, publicUsage);
+        Operations.ExpectLink(s, created.PrivateId, LinkType.PublicKeyLink, created.PublicId);
+        Operations.ExpectLink(s, created.PublicId, LinkType.PrivateKeyLink, created.PrivateId);
+        byte[] der = Kit.BlockBytes(Kit.GetBlock(s, created.PublicId, KeyFormatType.Pkcs8));
+        Spki key;
+        try
+        {
+            key = ReadSpki(der);
+        }
+        catch (Exception e) when (e is ArgumentException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            if (pair.Kind == PairKind.Unchecked)
+            {
+                s.Note("the public key is not one this OpenSSL reads");
+                return;
+            }
+            throw Fail.Wrong($"OpenSSL cannot read the public key: {e.Message}");
+        }
+        switch (pair.Kind)
+        {
+            case PairKind.Rsa:
+                Session.Ensure(key.Type == EvpPkeyRsa && key.Bits == pair.Expected,
+                    () => $"the public key is {KeyTypeText(key.Type)} of {key.Bits} bits");
+                break;
+            case PairKind.Ec:
+                Session.Ensure(key.Curve == pair.Expected,
+                    () => $"the public key is {KeyTypeText(key.Type)} on {CurveText(key.Curve)}");
+                break;
+            case PairKind.Other:
+                Session.Ensure(key.Type == pair.Expected,
+                    () => $"the public key is {KeyTypeText(key.Type)}, expected {KeyTypeText(pair.Expected)}");
+                break;
+            case PairKind.Unchecked:
+                break;
+        }
+    }
+
+    private static string Value(uint tag, uint value) => Kit.EnumName(tag, value);
+
+    private static void KeyPairs(Session s)
+    {
+        foreach (KeyPairCase pair in KeyPairCases)
+        {
+            KeyPairCase p = pair;
+            string algorithm = p.ByValue ? string.Format(CultureInfo.InvariantCulture, "0x{0:X8}", p.Algorithm)
+                : Value(Tag.CryptographicAlgorithm, p.Algorithm);
+            var sent = new StringBuilder($"Create Key Pair (Cryptographic Algorithm {algorithm}");
+            if (p.Bits != 0)
+            {
+                sent.Append(", Cryptographic Length ").Append(p.Bits);
+            }
+            if (p.Curve != 0)
+            {
+                sent.Append(", Recommended Curve ").Append(Value(Tag.RecommendedCurve, p.Curve));
+            }
+            sent.Append("); Get the public key (PKCS#8); Get Attributes (Link)");
+            s.Check(Area.KeyPair, p.Row, p.Variant, sent.ToString(), x => CreateKeyPair(x, p));
+        }
+    }
+
+    // ---- Encrypt and Decrypt
+
+    private sealed record Symmetric(string Row, string Variant, uint KeyAlgorithm, int KeyBytes, uint Algorithm,
+        uint Mode, uint Padding, int IvBytes, int PlaintextBytes, Local.Ciphers? LocalCipher, bool Pads, bool Aead)
+    {
+        public Item Parameters() => new Kit.Parameters().Mode(Mode).Padding(Padding).Algorithm(Algorithm).ToItem();
+    }
+
+    private const uint AesAlg = CryptographicAlgorithm.Aes;
+
+    private static readonly Symmetric[] SymmetricCases = [
+        new Symmetric("AES-GCM", "AES-128", AesAlg, 16, AesAlg, BlockCipherMode.Gcm, 0, 12, 45, Local.Ciphers.Aes128Gcm,
+            false, true),
+        new Symmetric("AES-GCM", "AES-192", AesAlg, 24, AesAlg, BlockCipherMode.Gcm, 0, 12, 45, Local.Ciphers.Aes192Gcm,
+            false, true),
+        new Symmetric("AES-GCM", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Gcm, 0, 12, 45, Local.Ciphers.Aes256Gcm,
+            false, true),
+        new Symmetric("AES-CBC (PKCS#5 padding)", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Cbc, PaddingMethod.Pkcs5,
+            16, 45, Local.Ciphers.Aes256Cbc, true, false),
+        new Symmetric("AES-CBC (PKCS#5 padding)", "AES-128", AesAlg, 16, AesAlg, BlockCipherMode.Cbc, PaddingMethod.Pkcs5,
+            16, 45, Local.Ciphers.Aes128Cbc, true, false),
+        new Symmetric("AES-CBC (no padding)", "AES-256, Padding Method None", AesAlg, 32, AesAlg, BlockCipherMode.Cbc,
+            PaddingMethod.None, 16, 48, Local.Ciphers.Aes256Cbc, false, false),
+        new Symmetric("AES-CBC (PKCS#5 padding)",
+            "AES-256, no Padding Method: the server pads (the standard gives no default)", AesAlg, 32, AesAlg,
+            BlockCipherMode.Cbc, 0, 16, 48, Local.Ciphers.Aes256Cbc, true, false),
+        new Symmetric("AES-ECB", "AES-256, Padding Method None", AesAlg, 32, AesAlg, BlockCipherMode.Ecb, PaddingMethod.None,
+            0, 48, Local.Ciphers.Aes256Ecb, false, false),
+        new Symmetric("AES-ECB", "AES-256, PKCS5", AesAlg, 32, AesAlg, BlockCipherMode.Ecb, PaddingMethod.Pkcs5, 0, 45,
+            Local.Ciphers.Aes256Ecb, true, false),
+        new Symmetric("AES-CTR", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Ctr, 0, 16, 45, Local.Ciphers.Aes256Ctr,
+            false, false),
+        new Symmetric("AES-CFB", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Cfb, 0, 16, 45, Local.Ciphers.Aes256Cfb128,
+            false, false),
+        new Symmetric("AES-OFB", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Ofb, 0, 16, 45, Local.Ciphers.Aes256Ofb,
+            false, false),
+        new Symmetric("AES-CCM", "AES-256", AesAlg, 32, AesAlg, BlockCipherMode.Ccm, 0, 12, 45, Local.Ciphers.Aes256Ccm,
+            false, true),
+        new Symmetric("AES-XTS", "a 512-bit key", AesAlg, 64, AesAlg, BlockCipherMode.Xts, 0, 16, 48,
+            Local.Ciphers.Aes256Xts, false, false),
+        new Symmetric("AES-XTS", "a 256-bit key", AesAlg, 32, AesAlg, BlockCipherMode.Xts, 0, 16, 48,
+            Local.Ciphers.Aes128Xts, false, false),
+        new Symmetric("AES-GCM-SIV", "AES-256, Cosmian's Block Cipher Mode 0x80000002", AesAlg, 32, AesAlg,
+            Cosmian.BlockCipherModeGcmSiv, 0, 12, 45, null, false, true),
+        new Symmetric("AES Key Wrap (RFC 3394) as a mode of Encrypt", "AES-256", AesAlg, 32, AesAlg,
+            BlockCipherMode.NISTKeyWrap, 0, 0, 32, null, false, false),
+        new Symmetric("AES Key Wrap with Padding (RFC 5649) as a mode of Encrypt", "AES-256", AesAlg, 32, AesAlg,
+            BlockCipherMode.AESKeyWrapPadding, 0, 0, 20, null, false, false),
+        new Symmetric("ChaCha20-Poly1305", "a ChaCha20-Poly1305 key", CryptographicAlgorithm.ChaCha20Poly1305, 32,
+            CryptographicAlgorithm.ChaCha20Poly1305, 0, 0, 12, 45, Local.Ciphers.ChaCha20Poly1305, false, true),
+        new Symmetric("ChaCha20-Poly1305", "a ChaCha20 key, Cryptographic Algorithm ChaCha20Poly1305",
+            CryptographicAlgorithm.ChaCha20, 32, CryptographicAlgorithm.ChaCha20Poly1305, 0, 0, 12, 45,
+            Local.Ciphers.ChaCha20Poly1305, false, true),
+        new Symmetric("ChaCha20", "a 12-byte nonce (RFC 8439)", CryptographicAlgorithm.ChaCha20, 32,
+            CryptographicAlgorithm.ChaCha20, 0, 0, 12, 45, Local.Ciphers.ChaCha20, false, false),
+        new Symmetric("ChaCha20", "an 8-byte nonce (the original ChaCha20)", CryptographicAlgorithm.ChaCha20, 32,
+            CryptographicAlgorithm.ChaCha20, 0, 0, 8, 45, Local.Ciphers.ChaCha20, false, false),
+        new Symmetric("3DES-CBC", "a 192-bit key, PKCS5", CryptographicAlgorithm.TripleDes, 24,
+            CryptographicAlgorithm.TripleDes, BlockCipherMode.Cbc, PaddingMethod.Pkcs5, 8, 45, Local.Ciphers.DesEde3Cbc,
+            true, false),
+    ];
+
+    private static void SymmetricCipher(Session s, Symmetric cipher)
+    {
+        byte[] material = Kit.Bytes(50, cipher.KeyBytes);
+        string id = Kit.RegisterSymmetric(s, cipher.KeyAlgorithm, material, Kit.CipherUsage);
+        byte[] plaintext = Kit.Bytes(51, cipher.PlaintextBytes);
+        byte[] iv = Kit.Bytes(52, cipher.IvBytes);
+        Item parameters = cipher.Parameters();
+
+        EncryptRequest encrypt = new EncryptRequest().WithUniqueIdentifier(id).WithCryptographicParameters(parameters)
+            .WithData(plaintext);
+        if (iv.Length > 0)
+        {
+            encrypt.WithIvCounterNonce(iv);
+        }
+        EncryptResponse encrypted = s.Go("Encrypt", encrypt);
+        if (encrypted.Data is null)
+        {
+            throw Fail.Wrong("no Data");
+        }
+        byte[] ciphertext = encrypted.Data;
+        byte[]? tag = encrypted.AuthenticatedEncryptionTag;
+        if (cipher.Aead)
+        {
+            Session.Ensure(tag is not null, "no Authenticated Encryption Tag in the response");
+        }
+        if (encrypted.IvCounterNonce is not null)
+        {
+            Session.Ensure(Same(encrypted.IvCounterNonce, iv),
+                "the response has another IV/Counter/Nonce than the request");
+        }
+
+        bool compared = true;
+        byte[]? expected = null;
+        byte[]? expectedTag = null;
+        if (cipher.LocalCipher is not null && cipher.Aead)
+        {
+            Local.Sealed sealedData = Local.Seal(cipher.LocalCipher.Value, material, iv, NoBytes, plaintext);
+            expected = sealedData.Ciphertext;
+            expectedTag = sealedData.Tag;
+        }
+        else if (cipher.LocalCipher is not null)
+        {
+            int counter = cipher.Row == "ChaCha20" ? 16 - iv.Length : 0;
+            byte[]? localIv = null;
+            if (counter + iv.Length > 0)
+            {
+                localIv = new byte[counter + iv.Length];
+                Buffer.BlockCopy(iv, 0, localIv, counter, iv.Length);
+            }
+            expected = Local.Crypt(cipher.LocalCipher.Value, Local.Mode.Encrypt, material, localIv, plaintext, cipher.Pads);
+        }
+        else if (cipher.Mode == BlockCipherMode.NISTKeyWrap)
+        {
+            expected = Local.AesWrap(material, plaintext, false);
+        }
+        else if (cipher.Mode == BlockCipherMode.AESKeyWrapPadding)
+        {
+            expected = Local.AesWrap(material, plaintext, true);
+        }
+        else
+        {
+            compared = false;
+        }
+        if (compared)
+        {
+            byte[] computed = expected!;
+            byte[] answered = ciphertext;
+            Session.Ensure(Same(answered, computed), () => $"the ciphertext ({Kit.Hex(answered)})"
+                + $" is not the one OpenSSL computes ({Kit.Hex(computed)})");
+            if (expectedTag is not null)
+            {
+                Session.Ensure(tag is not null && Same(tag, expectedTag), "the tag is not the one OpenSSL computes");
+            }
+            ciphertext = computed;
+            if (expectedTag is not null)
+            {
+                tag = expectedTag;
+            }
+        }
+        else
+        {
+            s.Note("not compared with OpenSSL: only the round trip through the server is checked");
+        }
+
+        DecryptRequest decrypt = new DecryptRequest().WithUniqueIdentifier(id).WithCryptographicParameters(parameters)
+            .WithData(ciphertext);
+        if (iv.Length > 0)
+        {
+            decrypt.WithIvCounterNonce(iv);
+        }
+        if (tag is not null)
+        {
+            decrypt.WithAuthenticatedEncryptionTag(tag);
+        }
+        DecryptResponse decrypted = s.Go("Decrypt", decrypt);
+        Session.Ensure(decrypted.Data is not null && Same(decrypted.Data, plaintext), "Decrypt returned other data");
+    }
+
+    private static void SymmetricEncryption(Session s)
+    {
+        foreach (Symmetric cipher in SymmetricCases)
+        {
+            if (cipher.Row == "AES-GCM-SIV" && !s.ServerIs("cosmian"))
+            {
+                continue;
+            }
+            Symmetric c = cipher;
+            var sent = new StringBuilder();
+            sent.Append("Register (").Append(Value(Tag.CryptographicAlgorithm, c.KeyAlgorithm))
+                .Append(" key of ").Append(c.KeyBytes * 8).Append(" bits); Activate; Encrypt (");
+            sent.Append("Cryptographic Algorithm ").Append(Value(Tag.CryptographicAlgorithm, c.Algorithm));
+            if (c.Mode != 0)
+            {
+                sent.Append(", Block Cipher Mode ").Append(Value(Tag.BlockCipherMode, c.Mode));
+            }
+            if (c.Padding != 0)
+            {
+                sent.Append(", Padding Method ").Append(Value(Tag.PaddingMethod, c.Padding));
+            }
+            sent.Append(", IV/Counter/Nonce of ").Append(c.IvBytes).Append(" bytes, ")
+                .Append(c.PlaintextBytes)
+                .Append(" bytes of data) compared with OpenSSL; Decrypt of OpenSSL's ciphertext");
+            s.Check(Area.Encryption, c.Row, c.Variant, sent.ToString(), x => SymmetricCipher(x, c));
+        }
+    }
+
+    private static void RoundTrip(Session s, string encryptionKey, string decryptionKey, Item? parameters)
+    {
+        byte[] plaintext = Kit.Bytes(53, 32);
+        EncryptRequest encrypt = new EncryptRequest().WithUniqueIdentifier(encryptionKey).WithData(plaintext);
+        if (parameters is not null)
+        {
+            encrypt.WithCryptographicParameters(parameters);
+        }
+        EncryptResponse encrypted = s.Go("Encrypt", encrypt);
+        if (encrypted.Data is null)
+        {
+            throw Fail.Wrong("no Data");
+        }
+        byte[] ciphertext = encrypted.Data;
+        Session.Ensure(!Same(ciphertext, plaintext), "the data came back as it was sent");
+        byte[]? iv = encrypted.IvCounterNonce;
+        byte[]? tag = encrypted.AuthenticatedEncryptionTag;
+        s.Note($"{ciphertext.Length} bytes of ciphertext for 32 of plaintext; IV/Counter/Nonce "
+            + (iv is null ? "absent" : $"{iv.Length} bytes") + ", tag "
+            + (tag is null ? "absent" : $"{tag.Length} bytes"));
+
+        DecryptRequest decrypt = new DecryptRequest().WithUniqueIdentifier(decryptionKey).WithData(ciphertext);
+        if (parameters is not null)
+        {
+            decrypt.WithCryptographicParameters(parameters);
+        }
+        if (iv is not null)
+        {
+            decrypt.WithIvCounterNonce(iv);
+        }
+        if (tag is not null)
+        {
+            decrypt.WithAuthenticatedEncryptionTag(tag);
+        }
+        DecryptResponse decrypted = s.Go("Decrypt", decrypt);
+        Session.Ensure(decrypted.Data is not null && Same(decrypted.Data, plaintext), "Decrypt returned other data");
+    }
+
+    private static Item Oaep(uint hash, bool mgf1)
+    {
+        Kit.Parameters parameters = new Kit.Parameters().Padding(PaddingMethod.Oaep).Hash(hash)
+            .Algorithm(CryptographicAlgorithm.Rsa);
+        if (mgf1)
+        {
+            parameters.MaskGenerator(MaskGenerator.Mgf1).MaskGeneratorHash(hash);
+        }
+        return parameters.ToItem();
+    }
+
+    private static Item RsaPadded(uint padding, uint hash) =>
+        Kit.Padded(CryptographicAlgorithm.Rsa, padding, hash);
+
+    private sealed record RsaEncryption(string Row, string Variant, Item Parameters, uint Hash);
+
+    private static readonly RsaEncryption[] RsaEncryptionCases = [
+        new RsaEncryption("RSA-OAEP", "Hashing Algorithm SHA-1", Oaep(HashingAlgorithm.Sha1, false),
+            HashingAlgorithm.Sha1),
+        new RsaEncryption("RSA-OAEP", "Hashing Algorithm SHA-256", Oaep(HashingAlgorithm.Sha256, false),
+            HashingAlgorithm.Sha256),
+        new RsaEncryption("RSA-OAEP", "Hashing Algorithm SHA-384", Oaep(HashingAlgorithm.Sha384, false),
+            HashingAlgorithm.Sha384),
+        new RsaEncryption("RSA-OAEP", "Hashing Algorithm SHA-512", Oaep(HashingAlgorithm.Sha512, false),
+            HashingAlgorithm.Sha512),
+        new RsaEncryption("RSA-OAEP", "SHA-256, with Mask Generator MGF1 and its Hashing Algorithm",
+            Oaep(HashingAlgorithm.Sha256, true), HashingAlgorithm.Sha256),
+        new RsaEncryption("RSA PKCS#1 v1.5", "Padding Method PKCS1 v1.5", RsaPadded(PaddingMethod.Pkcs1V1_5, 0), 0),
+    ];
+
+    private static void RsaEncryptBothWays(Session s, RsaEncryption scheme)
+    {
+        Kit.Pair pair = Objects.RegisterRsa(s);
+        byte[] plaintext = Kit.Bytes(54, 32);
+        EncryptResponse encrypted = s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(pair.PublicId)
+            .WithCryptographicParameters(scheme.Parameters).WithData(plaintext));
+        if (encrypted.Data is null)
+        {
+            throw Fail.Wrong("no Data");
+        }
+        byte[]? opened;
+        try
+        {
+            opened = Local.RsaDecrypt(Local.Rsa().Private, scheme.Hash, encrypted.Data);
+        }
+        catch (Fail)
+        {
+            opened = null;
+        }
+        Session.Ensure(opened is not null && Same(opened, plaintext),
+            "OpenSSL cannot decrypt what the server encrypted with these parameters");
+        byte[] ciphertext = Local.RsaEncrypt(Local.Rsa().Public, scheme.Hash, plaintext);
+        DecryptResponse decrypted = s.Go("Decrypt", new DecryptRequest().WithUniqueIdentifier(pair.PrivateId)
+            .WithCryptographicParameters(scheme.Parameters).WithData(ciphertext));
+        Session.Ensure(decrypted.Data is not null && Same(decrypted.Data, plaintext), "Decrypt returned other data");
+    }
+
+    private static void RsaHybrid(Session s)
+    {
+        Kit.Pair pair = Objects.RegisterRsa(s);
+        RoundTrip(s, pair.PublicId, pair.PrivateId, Kit.Padded(CryptographicAlgorithm.Aes, 0, 0));
+    }
+
+    private sealed record EncryptionPair(string Variant, uint Algorithm, uint Curve, int Bits);
+
+    private static readonly EncryptionPair[] EciesPairs = [
+        new EncryptionPair("P-256", CryptographicAlgorithm.Ec, RecommendedCurve.P256, 256),
+        new EncryptionPair("P-384", CryptographicAlgorithm.Ec, RecommendedCurve.P384, 384),
+        new EncryptionPair("P-521", CryptographicAlgorithm.Ec, RecommendedCurve.P521, 521),
+    ];
+
+    private static readonly EncryptionPair X25519Pair = new("an X25519 pair",
+        CryptographicAlgorithm.Ecdh, RecommendedCurve.Curve25519, 256);
+
+    private static void PairRoundTrip(Session s, EncryptionPair pair)
+    {
+        Kit.Pair keys = Kit.KeyPair(s, pair.Algorithm, pair.Bits, pair.Curve, CryptographicUsageMask.Decrypt,
+            CryptographicUsageMask.Encrypt);
+        RoundTrip(s, keys.PublicId, keys.PrivateId, null);
+    }
+
+    private static void AsymmetricEncryption(Session s)
+    {
+        foreach (RsaEncryption scheme in RsaEncryptionCases)
+        {
+            RsaEncryption sc = scheme;
+            s.Check(Area.Encryption, sc.Row, sc.Variant,
+                "Register an RSA-2048 pair made here; Activate; Encrypt with the public key and decrypt with OpenSSL; "
+                    + "encrypt with OpenSSL and Decrypt with the private key",
+                x => RsaEncryptBothWays(x, sc));
+        }
+
+        // KMIP has no hybrid encryption with an RSA key: the scheme is one
+        // Cosmian KMS adds, tried only against it (--vendor cosmian).
+        if (s.ServerIs("cosmian"))
+        {
+            s.Check(Area.Encryption, "RSA-OAEP with AES-128-GCM (hybrid)", "an RSA key, Cryptographic Algorithm AES",
+                "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); "
+                    + "Decrypt with the private key",
+                RsaHybrid);
+        }
+
+        foreach (EncryptionPair pair in EciesPairs)
+        {
+            EncryptionPair p = pair;
+            s.Check(Area.Encryption, "ECIES (NIST curves)", p.Variant,
+                "Create Key Pair (EC, the curve; Encrypt / Decrypt); Activate; Encrypt with the public key, no "
+                    + "Cryptographic Parameters; Decrypt with the private key",
+                x => PairRoundTrip(x, p));
+        }
+        s.Check(Area.Encryption, "Salsa sealed box (X25519)", X25519Pair.Variant,
+            "Create Key Pair (ECDH, CURVE25519; Encrypt / Decrypt); Activate; Encrypt with the public key, no "
+                + "Cryptographic Parameters; Decrypt with the private key",
+            x => PairRoundTrip(x, X25519Pair));
+    }
+
+    // ---- Sign and Signature Verify
+
+    private static bool Verifies(Local.LocalPublicKey key, uint hash, Local.RsaScheme? scheme, byte[] data, byte[] signature)
+    {
+        try
+        {
+            return Local.Verify(key, hash, scheme, data, signature);
+        }
+        catch (Fail)
+        {
+            return false;
+        }
+    }
+
+    private static bool VerifyHere(Session s, Local.LocalPublicKey key, uint hash, Local.RsaScheme? scheme, byte[] data,
+        byte[] signature)
+    {
+        if (Verifies(key, hash, scheme, data, signature))
+        {
+            return true;
+        }
+        if (key is Ec.Public && signature.Length > 0 && signature.Length % 2 == 0)
+        {
+            int half = signature.Length / 2;
+            byte[] structure = Der.Sequence(Der.Integer(Slice(signature, 0, half)),
+                Der.Integer(Slice(signature, half, half)));
+            if (Verifies(key, hash, scheme, data, structure))
+            {
+                s.Note("the ECDSA signature is r || s, not the DER structure");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static readonly uint[] UsualHashes = [
+        HashingAlgorithm.Sha1, HashingAlgorithm.Sha256, HashingAlgorithm.Sha384, HashingAlgorithm.Sha512,
+    ];
+
+    private static string WhatItIs(Local.LocalPublicKey key, byte[] data, byte[] signature)
+    {
+        bool rsa = key is Local.RsaPublicKey;
+        Local.RsaScheme?[] schemes = rsa ? [Local.RsaScheme.Pkcs1, Local.RsaScheme.Pss] : [null];
+        foreach (Local.RsaScheme? scheme in schemes)
+        {
+            foreach (uint hash in UsualHashes)
+            {
+                if (Verifies(key, hash, scheme, data, signature))
+                {
+                    string name = scheme == Local.RsaScheme.Pkcs1 ? "RSA PKCS#1 v1.5 with "
+                        : scheme == Local.RsaScheme.Pss ? "RSASSA-PSS with " : "ECDSA with ";
+                    return "it is a valid " + name + Kit.EnumName(Tag.HashingAlgorithm, hash) + " signature";
+                }
+            }
+        }
+        return "it is not valid under PKCS#1 v1.5, PSS or ECDSA with SHA-1, SHA-256, SHA-384 or SHA-512 either";
+    }
+
+    private static uint SignatureVerify(Session s, string step, string publicId, Item? parameters, byte[] data,
+        byte[] signature)
+    {
+        SignatureVerifyRequest request = new SignatureVerifyRequest().WithUniqueIdentifier(publicId).WithData(data)
+            .WithSignatureData(signature);
+        if (parameters is not null)
+        {
+            request.WithCryptographicParameters(parameters);
+        }
+        return s.Go(step, request).ValidityIndicator;
+    }
+
+    private static byte[] Sign(Session s, string privateId, Item? parameters, SignRequest request)
+    {
+        request.WithUniqueIdentifier(privateId);
+        if (parameters is not null)
+        {
+            request.WithCryptographicParameters(parameters);
+        }
+        byte[]? signature = s.Go("Sign", request).SignatureData;
+        if (signature is null)
+        {
+            throw Fail.Wrong("no Signature Data");
+        }
+        return signature;
+    }
+
+    private static void SignBothWays(Session s, Kit.Pair pair, Local.LocalKeyPair key, Item parameters, uint hash,
+        Local.RsaScheme? scheme)
+    {
+        byte[] data = Kit.Text("the message both ends sign");
+        byte[] signed = Sign(s, pair.PrivateId, parameters, new SignRequest().WithData(data));
+        if (!VerifyHere(s, key.Public, hash, scheme, data, signed))
+        {
+            throw Fail.Wrong("OpenSSL does not accept the server's signature for these parameters; "
+                + WhatItIs(key.Public, data, signed));
+        }
+
+        byte[] signature = Local.Sign(key.Private, hash, scheme, data);
+        uint indicator = SignatureVerify(s, "Signature Verify", pair.PublicId, parameters, data, signature);
+        Session.Ensure(indicator == ValidityIndicator.Valid,
+            () => $"a signature made by OpenSSL gives {ValidityText(indicator)}");
+        InvalidOrRefused(s, () => SignatureVerify(s, "Signature Verify of other data", pair.PublicId, parameters,
+            Kit.Text("another message"), signature), "a signature of other data");
+    }
+
+    private static void ServerSignature(Session s, Kit.Pair pair, Item? parameters, bool here)
+    {
+        byte[] data = Kit.Text("the message the server signs");
+        byte[] signature = Sign(s, pair.PrivateId, parameters, new SignRequest().WithData(data));
+        s.Note($"a signature of {signature.Length} bytes");
+        if (here)
+        {
+            byte[] spki = Kit.BlockBytes(Kit.GetBlock(s, pair.PublicId, KeyFormatType.Pkcs8));
+            Local.LocalPublicKey key = Local.PublicKeyFromDer(spki);
+            Session.Ensure(Local.Verify(key, 0, null, data, signature),
+                "OpenSSL does not accept the server's signature");
+        }
+        uint indicator = SignatureVerify(s, "Signature Verify", pair.PublicId, parameters, data, signature);
+        Session.Ensure(indicator == ValidityIndicator.Valid,
+            () => $"the server's own signature gives {ValidityText(indicator)}");
+        InvalidOrRefused(s, () => SignatureVerify(s, "Signature Verify of other data", pair.PublicId, parameters,
+            Kit.Text("another message"), signature), "a signature of other data");
+    }
+
+    private static void Digested(Session s, Kit.Pair pair, Local.LocalKeyPair key, Item parameters, Local.RsaScheme? scheme)
+    {
+        byte[] data = Kit.Text("the message whose digest is signed");
+        byte[]? digest = Local.Hashed(HashingAlgorithm.Sha256, data);
+        if (digest is null)
+        {
+            throw Fail.Wrong("the local computation failed: no SHA-256");
+        }
+        byte[] signed = Sign(s, pair.PrivateId, parameters, new SignRequest().WithDigestedData(digest));
+        Session.Ensure(VerifyHere(s, key.Public, HashingAlgorithm.Sha256, scheme, data, signed),
+            "OpenSSL does not accept the signature as one of the message with that digest");
+        byte[] signature = Local.Sign(key.Private, HashingAlgorithm.Sha256, scheme, data);
+        SignatureVerifyRequest verify = new SignatureVerifyRequest().WithUniqueIdentifier(pair.PublicId)
+            .WithCryptographicParameters(parameters).WithDigestedData(digest).WithSignatureData(signature);
+        uint indicator = s.Go("Signature Verify", verify).ValidityIndicator;
+        Session.Ensure(indicator == ValidityIndicator.Valid,
+            () => $"a valid signature gives {ValidityText(indicator)}");
+    }
+
+    private static Item BySignatureAlgorithm(uint algorithm) =>
+        new Kit.Parameters().Signature(algorithm).ToItem();
+
+    private static Item Ecdsa(uint hash) =>
+        new Kit.Parameters().Hash(hash).Algorithm(CryptographicAlgorithm.Ecdsa).ToItem();
+
+    private sealed record SignatureCase(string Row, string Variant, Ec.Curve? Curve, Item Parameters, uint Hash,
+        Local.RsaScheme? Scheme);
+
+    private const string PssAndHash = "Padding Method PSS and Hashing Algorithm";
+    private const string Pkcs1AndHash = "Padding Method PKCS1 v1.5 and Hashing Algorithm";
+
+    private static readonly SignatureCase[] RsaSignatures = [
+        new SignatureCase("RSASSA-PSS, SHA-256", PssAndHash, null,
+            RsaPadded(PaddingMethod.Pss, HashingAlgorithm.Sha256), HashingAlgorithm.Sha256, Local.RsaScheme.Pss),
+        new SignatureCase("RSASSA-PSS, SHA-256", "Digital Signature Algorithm RSASSA-PSS and Hashing Algorithm", null,
+            new Kit.Parameters().Hash(HashingAlgorithm.Sha256).Signature(DigitalSignatureAlgorithm.RsassaPss).ToItem(),
+            HashingAlgorithm.Sha256, Local.RsaScheme.Pss),
+        new SignatureCase("RSASSA-PSS, SHA-384", PssAndHash, null,
+            RsaPadded(PaddingMethod.Pss, HashingAlgorithm.Sha384), HashingAlgorithm.Sha384, Local.RsaScheme.Pss),
+        new SignatureCase("RSASSA-PSS, SHA-512", PssAndHash, null,
+            RsaPadded(PaddingMethod.Pss, HashingAlgorithm.Sha512), HashingAlgorithm.Sha512, Local.RsaScheme.Pss),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-1", Pkcs1AndHash, null,
+            RsaPadded(PaddingMethod.Pkcs1V1_5, HashingAlgorithm.Sha1), HashingAlgorithm.Sha1,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-256", Pkcs1AndHash, null,
+            RsaPadded(PaddingMethod.Pkcs1V1_5, HashingAlgorithm.Sha256), HashingAlgorithm.Sha256,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-256", "Digital Signature Algorithm SHA-256 with RSA Encryption", null,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.Sha256WithRsaEncryption), HashingAlgorithm.Sha256,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-384", Pkcs1AndHash, null,
+            RsaPadded(PaddingMethod.Pkcs1V1_5, HashingAlgorithm.Sha384), HashingAlgorithm.Sha384,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-384", "Digital Signature Algorithm SHA-384 with RSA Encryption", null,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.Sha384WithRsaEncryption), HashingAlgorithm.Sha384,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-512", Pkcs1AndHash, null,
+            RsaPadded(PaddingMethod.Pkcs1V1_5, HashingAlgorithm.Sha512), HashingAlgorithm.Sha512,
+            Local.RsaScheme.Pkcs1),
+        new SignatureCase("RSA PKCS#1 v1.5, SHA-512", "Digital Signature Algorithm SHA-512 with RSA Encryption", null,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.Sha512WithRsaEncryption), HashingAlgorithm.Sha512,
+            Local.RsaScheme.Pkcs1),
+    ];
+
+    private const string AlgorithmAndHash = "Cryptographic Algorithm ECDSA and Hashing Algorithm";
+
+    private static readonly SignatureCase[] EcSignatures = [
+        new SignatureCase("ECDSA P-256, SHA-256", AlgorithmAndHash, Ec.Curve.P256, Ecdsa(HashingAlgorithm.Sha256),
+            HashingAlgorithm.Sha256, null),
+        new SignatureCase("ECDSA P-256, SHA-256", "Digital Signature Algorithm ECDSA with SHA256", Ec.Curve.P256,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.EcdsaWithSha256), HashingAlgorithm.Sha256, null),
+        new SignatureCase("ECDSA P-256, SHA-256", "no Cryptographic Parameters", Ec.Curve.P256,
+            new Kit.Parameters().ToItem(), HashingAlgorithm.Sha256, null),
+        new SignatureCase("ECDSA P-384, SHA-384", AlgorithmAndHash, Ec.Curve.P384, Ecdsa(HashingAlgorithm.Sha384),
+            HashingAlgorithm.Sha384, null),
+        new SignatureCase("ECDSA P-384, SHA-384", "Digital Signature Algorithm ECDSA with SHA384", Ec.Curve.P384,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.EcdsaWithSha384), HashingAlgorithm.Sha384, null),
+        new SignatureCase("ECDSA P-521, SHA-512", AlgorithmAndHash, Ec.Curve.P521, Ecdsa(HashingAlgorithm.Sha512),
+            HashingAlgorithm.Sha512, null),
+        new SignatureCase("ECDSA P-521, SHA-512", "Digital Signature Algorithm ECDSA with SHA512", Ec.Curve.P521,
+            BySignatureAlgorithm(DigitalSignatureAlgorithm.EcdsaWithSha512), HashingAlgorithm.Sha512, null),
+        new SignatureCase("ECDSA secp256k1, SHA-256", AlgorithmAndHash, Ec.Curve.Secp256k1,
+            Ecdsa(HashingAlgorithm.Sha256), HashingAlgorithm.Sha256, null),
+    ];
+
+    private static void SignWithLocalKey(Session s, SignatureCase wanted)
+    {
+        Kit.Pair pair;
+        Local.LocalKeyPair key;
+        if (wanted.Curve is null)
+        {
+            pair = Objects.RegisterRsa(s);
+            key = Local.Rsa();
+        }
+        else
+        {
+            pair = Objects.RegisterEc(s, wanted.Curve);
+            key = Local.EcPair(wanted.Curve);
+        }
+        SignBothWays(s, pair, key, wanted.Parameters, wanted.Hash, wanted.Scheme);
+    }
+
+    private sealed record ServerSigner(string Row, string Variant, uint Algorithm, int Bits, bool Here, bool ByValue);
+
+    private static void SignWithServerKey(Session s, ServerSigner signer)
+    {
+        Kit.Pair pair = signer.ByValue
+            ? Kit.KeyPairByValue(s, signer.Algorithm, signer.Bits, 0, SignUsage, VerifyUsage)
+            : Kit.KeyPair(s, signer.Algorithm, signer.Bits, 0, SignUsage, VerifyUsage);
+        ServerSignature(s, pair, null, signer.Here);
+    }
+
+    private static void DigestedRsa(Session s)
+    {
+        Kit.Pair pair = Objects.RegisterRsa(s);
+        Digested(s, pair, Local.Rsa(), RsaPadded(PaddingMethod.Pss, HashingAlgorithm.Sha256), Local.RsaScheme.Pss);
+    }
+
+    private static void DigestedEc(Session s)
+    {
+        Kit.Pair pair = Objects.RegisterEc(s, Ec.Curve.P256);
+        Digested(s, pair, Local.EcPair(Ec.Curve.P256),
+            Kit.Padded(CryptographicAlgorithm.Ecdsa, 0, HashingAlgorithm.Sha256), null);
+    }
+
+    private static void Signatures(Session s)
+    {
+        foreach (SignatureCase wanted in RsaSignatures)
+        {
+            SignatureCase w = wanted;
+            s.Check(Area.Signature, w.Row, w.Variant,
+                "Register an RSA-2048 pair made here; Activate; Sign and verify with OpenSSL; sign with OpenSSL and "
+                    + "Signature Verify; Signature Verify of other data",
+                x => SignWithLocalKey(x, w));
+        }
+        foreach (SignatureCase wanted in EcSignatures)
+        {
+            SignatureCase w = wanted;
+            s.Check(Area.Signature, w.Row, w.Variant,
+                "Register an EC pair made here; Activate; Sign and verify with OpenSSL; sign with OpenSSL and "
+                    + "Signature Verify; Signature Verify of other data",
+                x => SignWithLocalKey(x, w));
+        }
+
+        ServerSigner[] edwards = [
+            new ServerSigner("Ed25519", "a pair the server generates", CryptographicAlgorithm.Ed25519, 256, true, false),
+            new ServerSigner("Ed448", "a pair the server generates", CryptographicAlgorithm.Ed448, 456, true, false),
+        ];
+        foreach (ServerSigner signer in edwards)
+        {
+            ServerSigner sg = signer;
+            s.Check(Area.Signature, sg.Row, sg.Variant,
+                "Create Key Pair (the algorithm); Activate; Sign with no Cryptographic Parameters; Get the public key "
+                    + "and verify with OpenSSL; Signature Verify (valid, then other data)",
+                x => SignWithServerKey(x, sg));
+        }
+
+        s.Check(Area.Signature, "Digested Data (RSASSA-PSS, SHA-256)", "the digest computed here",
+            "Register an RSA-2048 pair; Activate; Sign (Digested Data: SHA-256 of the message; PSS, SHA-256); verify "
+                + "with OpenSSL over the message; Signature Verify (Digested Data)",
+            DigestedRsa);
+        s.Check(Area.Signature, "Digested Data (ECDSA P-256, SHA-256)", "the digest computed here",
+            "Register an EC P-256 pair; Activate; Sign (Digested Data: SHA-256 of the message; ECDSA, SHA-256); "
+                + "verify with OpenSSL over the message; Signature Verify (Digested Data)",
+            DigestedEc);
+
+        ServerSigner[] mlDsa = [
+            new ServerSigner("ML-DSA-65", "by name", CryptographicAlgorithm.MlDsa65, 0, false, false),
+            new ServerSigner("ML-DSA-65", ByValue, CryptographicAlgorithm.MlDsa65, 0, false, true),
+        ];
+        foreach (ServerSigner signer in mlDsa)
+        {
+            ServerSigner sg = signer;
+            s.Check(Area.Signature, sg.Row, sg.Variant,
+                "Create Key Pair (ML-DSA-65); Activate; Sign with no Cryptographic Parameters; Signature Verify "
+                    + "(valid, then other data)",
+                x => SignWithServerKey(x, sg));
+        }
+    }
+
+    // ---- MAC and MAC Verify
+
+    private static uint MacVerifyOnce(Session s, string step, string id, byte[] data, byte[] mac, Item? parameters)
+    {
+        MacVerifyRequest request = new MacVerifyRequest().WithUniqueIdentifier(id).WithData(data).WithMacData(mac);
+        if (parameters is not null)
+        {
+            request.WithCryptographicParameters(parameters);
+        }
+        return s.Go(step, request).ValidityIndicator;
+    }
+
+    private static void MacVerify(Session s, string id, byte[] data, byte[] mac, Item? parameters)
+    {
+        uint indicator = MacVerifyOnce(s, "MAC Verify", id, data, mac, parameters);
+        Session.Ensure(indicator == ValidityIndicator.Valid, () => $"a valid MAC gives {ValidityText(indicator)}");
+        InvalidOrRefused(s,
+            () => MacVerifyOnce(s, "MAC Verify of other data", id, Kit.Text("other data"), mac, parameters),
+            "the MAC of other data");
+    }
+
+    private static byte[] MacOf(Session s, string id, byte[] data, Item? parameters)
+    {
+        MacRequest request = new MacRequest().WithUniqueIdentifier(id).WithData(data);
+        if (parameters is not null)
+        {
+            request.WithCryptographicParameters(parameters);
+        }
+        byte[]? mac = s.Go("MAC", request).MacData;
+        if (mac is null)
+        {
+            throw Fail.Wrong("no MAC Data");
+        }
+        return mac;
+    }
+
+    private sealed record HmacCase(string Row, uint Algorithm, uint Hash);
+
+    private static readonly HmacCase[] Hmacs = [
+        new HmacCase("HMAC-MD5", CryptographicAlgorithm.HmacMd5, HashingAlgorithm.Md5),
+        new HmacCase("HMAC-SHA1", CryptographicAlgorithm.HmacSha1, HashingAlgorithm.Sha1),
+        new HmacCase("HMAC-SHA224", CryptographicAlgorithm.HmacSha224, HashingAlgorithm.Sha224),
+        new HmacCase("HMAC-SHA256", CryptographicAlgorithm.HmacSha256, HashingAlgorithm.Sha256),
+        new HmacCase("HMAC-SHA384", CryptographicAlgorithm.HmacSha384, HashingAlgorithm.Sha384),
+        new HmacCase("HMAC-SHA512", CryptographicAlgorithm.HmacSha512, HashingAlgorithm.Sha512),
+        new HmacCase("HMAC-SHA3-224", CryptographicAlgorithm.HmacSha3_224, HashingAlgorithm.Sha3_224),
+        new HmacCase("HMAC-SHA3-256", CryptographicAlgorithm.HmacSha3_256, HashingAlgorithm.Sha3_256),
+        new HmacCase("HMAC-SHA3-384", CryptographicAlgorithm.HmacSha3_384, HashingAlgorithm.Sha3_384),
+        new HmacCase("HMAC-SHA3-512", CryptographicAlgorithm.HmacSha3_512, HashingAlgorithm.Sha3_512),
+    ];
+
+    private enum HmacNaming
+    {
+        ByAlgorithm,
+        ByKey,
+        ByHash,
+    }
+
+    private static string HmacVariant(HmacNaming naming) => naming switch
+    {
+        HmacNaming.ByAlgorithm => "Cryptographic Algorithm in the parameters",
+        HmacNaming.ByKey => "no Cryptographic Parameters: the key's algorithm",
+        HmacNaming.ByHash => "Hashing Algorithm in the parameters",
+        _ => string.Empty,
+    };
+
+    private static void HmacBothWays(Session s, HmacCase hmac, HmacNaming naming)
+    {
+        Item? parameters = naming switch
+        {
+            HmacNaming.ByAlgorithm => Kit.Padded(hmac.Algorithm, 0, 0),
+            HmacNaming.ByHash => Kit.Padded(0, 0, hmac.Hash),
+            HmacNaming.ByKey => null,
+            _ => null,
+        };
+        byte[] material = Kit.Bytes(60, 32);
+        string id = Kit.RegisterSymmetric(s, hmac.Algorithm, material, Kit.MacUsage);
+        byte[] data = Kit.Text("the data both ends authenticate");
+        byte[] mac = MacOf(s, id, data, parameters);
+        byte[]? expected = Local.Hmac(hmac.Hash, material, data);
+        if (expected is null)
+        {
+            throw Fail.Wrong("this OpenSSL does not have the hash");
+        }
+        Session.Ensure(Same(mac, expected),
+            () => $"MAC Data is {Kit.Hex(mac)}, OpenSSL computes {Kit.Hex(expected)}");
+        MacVerify(s, id, data, expected, parameters);
+    }
+
+    private static void CmacBothWays(Session s, int bytes)
+    {
+        byte[] material = Kit.Bytes(61, bytes);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.MacUsage);
+        byte[] data = Kit.Text("the data both ends authenticate");
+        Item parameters = Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Cmac, 0);
+        byte[] mac = MacOf(s, id, data, parameters);
+        byte[] expected = Local.Cmac(material, data);
+        Session.Ensure(Same(mac, expected),
+            () => $"MAC Data is {Kit.Hex(mac)}, OpenSSL computes {Kit.Hex(expected)}");
+        MacVerify(s, id, data, expected, parameters);
+    }
+
+    private static void Gmac(Session s)
+    {
+        byte[] material = Kit.Bytes(62, 32);
+        string id = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material, Kit.MacUsage);
+        byte[] data = Kit.Text("the data both ends authenticate");
+        Item parameters = Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Gcm, 0);
+        byte[] mac = MacOf(s, id, data, parameters);
+        Session.Ensure(mac.Length == 28, () => $"MAC Data has {mac.Length} bytes, expected IV (12) and tag (16)");
+        byte[] iv = Slice(mac, 0, 12);
+        byte[] tag = Slice(mac, 12, 16);
+        Local.Sealed expected = Local.Seal(Local.Ciphers.Aes256Gcm, material, iv, data, NoBytes);
+        Session.Ensure(Same(tag, expected.Tag), "the tag is not the GMAC OpenSSL computes");
+        MacVerify(s, id, data, mac, parameters);
+    }
+
+    private static void Macs(Session s)
+    {
+        HmacNaming[] namings = [HmacNaming.ByAlgorithm, HmacNaming.ByKey, HmacNaming.ByHash];
+        foreach (HmacCase hmac in Hmacs)
+        {
+            HmacCase h = hmac;
+            foreach (HmacNaming naming in namings)
+            {
+                HmacNaming n = naming;
+                s.Check(Area.Mac, h.Row, HmacVariant(n),
+                    "Register (a 256-bit key of the HMAC algorithm); Activate; MAC compared with OpenSSL; MAC Verify "
+                        + "(valid, then other data)",
+                    x => HmacBothWays(x, h, n));
+            }
+        }
+
+        foreach (int bytes in new[] { 16, 24, 32 })
+        {
+            int b = bytes;
+            s.Check(Area.Mac, "AES-CMAC", $"AES-{b * 8}",
+                "Register (AES key, MAC Generate | MAC Verify); Activate; MAC (AES, Block Cipher Mode CMAC) compared "
+                    + "with OpenSSL; MAC Verify (valid, then other data)",
+                x => CmacBothWays(x, b));
+        }
+
+        s.Check(Area.Mac, "AES-GMAC", "AES-256",
+            "Register (AES-256 key, MAC Generate | MAC Verify); Activate; MAC (AES, Block Cipher Mode GCM); check IV "
+                + "|| tag with OpenSSL; MAC Verify (valid, then other data)",
+            Gmac);
+    }
+
+    // ---- Hash
+
+    private sealed record HashRow(string Row, uint Algorithm);
+
+    private static readonly HashRow[] HashRows = [
+        new HashRow("MD5", HashingAlgorithm.Md5),
+        new HashRow("SHA-1", HashingAlgorithm.Sha1),
+        new HashRow("SHA-224", HashingAlgorithm.Sha224),
+        new HashRow("SHA-256", HashingAlgorithm.Sha256),
+        new HashRow("SHA-384", HashingAlgorithm.Sha384),
+        new HashRow("SHA-512", HashingAlgorithm.Sha512),
+        new HashRow("SHA-512/224", HashingAlgorithm.Sha512_224),
+        new HashRow("SHA-512/256", HashingAlgorithm.Sha512_256),
+        new HashRow("SHA3-224", HashingAlgorithm.Sha3_224),
+        new HashRow("SHA3-256", HashingAlgorithm.Sha3_256),
+        new HashRow("SHA3-384", HashingAlgorithm.Sha3_384),
+        new HashRow("SHA3-512", HashingAlgorithm.Sha3_512),
+        new HashRow("RIPEMD-160", HashingAlgorithm.Ripemd160),
+    ];
+
+    private static void HashOneRequest(Session s, HashRow wanted)
+    {
+        byte[] data = Kit.Text("The quick brown fox jumps over the lazy dog");
+        byte[]? hashed = s.Go("Hash", new HashRequest()
+            .WithCryptographicParameters(Kit.Padded(0, 0, wanted.Algorithm))
+            .WithData(data)).Data;
+        if (hashed is null)
+        {
+            throw Fail.Wrong("no Data");
+        }
+        byte[]? expected = Local.Hashed(wanted.Algorithm, data);
+        if (expected is null)
+        {
+            s.Note("this OpenSSL does not have the algorithm: the digest is not compared");
+            return;
+        }
+        Session.Ensure(Same(hashed, expected),
+            () => $"the digest is {Kit.Hex(hashed)}, OpenSSL computes {Kit.Hex(expected)}");
+    }
+
+    private static void Hashes(Session s)
+    {
+        foreach (HashRow wanted in HashRows)
+        {
+            HashRow h = wanted;
+            s.Check(Area.Hash, h.Row, "one request",
+                "Hash (the Hashing Algorithm, 43 bytes of data); compare with OpenSSL", x => HashOneRequest(x, h));
+        }
+    }
+
+    // ---- Derive Key
+
+    private static Item DerivationParameters(Item? cryptographic, byte[]? initializationVector, byte[]? derivationData,
+        byte[]? salt, int? iterationCount)
+    {
+        var fields = new List<Item>();
+        if (cryptographic is not null)
+        {
+            fields.Add(cryptographic);
+        }
+        if (initializationVector is not null)
+        {
+            fields.Add(Item.Bytes(Tag.InitializationVector, initializationVector));
+        }
+        if (derivationData is not null)
+        {
+            fields.Add(Item.Bytes(Tag.DerivationData, derivationData));
+        }
+        if (salt is not null)
+        {
+            fields.Add(Item.Bytes(Tag.Salt, salt));
+        }
+        if (iterationCount is not null)
+        {
+            fields.Add(Item.Integer(Tag.IterationCount, iterationCount.Value));
+        }
+        return Item.Structure(Tag.DerivationParameters, fields);
+    }
+
+    private static Item Hashing(uint hash) => new Kit.Parameters().Hash(hash).ToItem();
+
+    private static byte[] Derive(Session s, string baseId, uint method, Item parameters, int bits)
+    {
+        DeriveKeyRequest request = new DeriveKeyRequest().WithObjectType(ObjectType.SymmetricKey)
+            .WithUniqueIdentifiers([Id.Of(baseId)]).WithDerivationMethod(method).WithDerivationParameters(parameters)
+            .WithAttributes(Kit.KeyAttributes(CryptographicAlgorithm.Aes, bits, Kit.CipherUsage));
+        string derived = Kit.TextOf(s.Go("Derive Key", request).UniqueIdentifier)!;
+        s.Track(derived);
+        return Kit.GetBytes(s, derived);
+    }
+
+    private static string DerivationBase(Session s, byte[] material) =>
+        Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, material,
+            CryptographicUsageMask.DeriveKey | Kit.CipherUsage);
+
+    private sealed record HashedDerivation(string Row, uint Hash);
+
+    private static void DerivePbkdf2(Session s, HashedDerivation wanted)
+    {
+        byte[] password = Kit.Text("correct horse battery staple");
+        string baseId = Operations.RegisterPassword(s, password);
+        byte[] salt = Kit.Bytes(70, 16);
+        Item parameters = DerivationParameters(Hashing(wanted.Hash), null, null, salt, 1000);
+        byte[] key = Derive(s, baseId, DerivationMethod.Pbkdf2, parameters, 256);
+        byte[]? expected = Local.Pbkdf2(wanted.Hash, password, salt, 1000, 32);
+        Session.Ensure(expected is not null && Same(key, expected), "the derived key is not what OpenSSL derives");
+    }
+
+    private static void DeriveHkdf(Session s, HashedDerivation wanted)
+    {
+        byte[] material = Kit.Bytes(71, 32);
+        string baseId = DerivationBase(s, material);
+        byte[] salt = Kit.Bytes(72, 16);
+        byte[] info = Kit.Text("kmipkit-interop");
+        Item parameters = DerivationParameters(Hashing(wanted.Hash), null, info, salt, null);
+        byte[] key = Derive(s, baseId, DerivationMethod.Hkdf, parameters, 256);
+        byte[] expected = Local.Hkdf(wanted.Hash, material, salt, info, 32);
+        Session.Ensure(Same(key, expected), "the derived key is not what OpenSSL derives");
+    }
+
+    private static void DeriveHash(Session s)
+    {
+        byte[] material = Kit.Bytes(73, 32);
+        string baseId = DerivationBase(s, material);
+        Item parameters = DerivationParameters(Hashing(HashingAlgorithm.Sha256), null, null, null, null);
+        byte[] key = Derive(s, baseId, DerivationMethod.Hash, parameters, 128);
+        byte[]? expected = Local.Hashed(HashingAlgorithm.Sha256, material);
+        Session.Ensure(expected is not null && Same(key, Slice(expected, 0, 16)),
+            "the derived key is not the truncated hash of the base key");
+    }
+
+    private static void DeriveHmac(Session s)
+    {
+        byte[] material = Kit.Bytes(74, 32);
+        string baseId = DerivationBase(s, material);
+        byte[] data = Kit.Text("kmipkit-interop");
+        Item parameters = DerivationParameters(Hashing(HashingAlgorithm.Sha256), null, data, null, null);
+        byte[] key = Derive(s, baseId, DerivationMethod.Hmac, parameters, 128);
+        byte[]? expected = Local.Hmac(HashingAlgorithm.Sha256, material, data);
+        Session.Ensure(expected is not null && Same(key, Slice(expected, 0, 16)),
+            "the derived key is not the truncated HMAC of the derivation data");
+    }
+
+    private static byte[] Agree(Session s, string privateId, string publicId)
+    {
+        KmipAttributes attributes = new KmipAttributes()
+            .AddInteger(Tag.CryptographicLength, 256).AddMask(Tag.CryptographicUsageMask,
+                CryptographicUsageMask.DeriveKey);
+        DeriveKeyRequest request = new DeriveKeyRequest().WithObjectType(ObjectType.SecretData)
+            .WithUniqueIdentifiers([Id.Of(privateId), Id.Of(publicId)])
+            .WithDerivationMethod(DerivationMethod.AsymmetricKey)
+            .WithDerivationParameters(DerivationParameters(null, null, null, null, null)).WithAttributes(attributes);
+        string secret = Kit.TextOf(s.Go("Derive Key", request).UniqueIdentifier)!;
+        s.Track(secret);
+        Kit.Activate(s, secret);
+        Item parameters = DerivationParameters(Hashing(HashingAlgorithm.Sha256), null, Kit.Text("kmipkit-interop"),
+            Kit.Bytes(78, 16), null);
+        return Derive(s, secret, DerivationMethod.Hkdf, parameters, 256);
+    }
+
+    private static void DeriveByAgreement(Session s)
+    {
+        const uint usage = CryptographicUsageMask.KeyAgreement | CryptographicUsageMask.DeriveKey;
+        Kit.Pair a = Kit.KeyPair(s, CryptographicAlgorithm.Ecdh, 256, RecommendedCurve.Curve25519, usage, usage);
+        Kit.Pair b = Kit.KeyPair(s, CryptographicAlgorithm.Ecdh, 256, RecommendedCurve.Curve25519, usage, usage);
+        byte[] one = Agree(s, a.PrivateId, b.PublicId);
+        byte[] other = Agree(s, b.PrivateId, a.PublicId);
+        Session.Ensure(one.Length == 32 && Same(one, other), "the two sides derive different keys");
+    }
+
+    private sealed record OtherDerivation(string Row, uint Method);
+
+    private static void DeriveOther(Session s, OtherDerivation wanted)
+    {
+        string baseId = DerivationBase(s, Kit.Bytes(75, 32));
+        Item cryptographic = new Kit.Parameters().Mode(BlockCipherMode.Cbc).Hash(HashingAlgorithm.Sha256)
+            .Algorithm(CryptographicAlgorithm.Aes).ToItem();
+        Item parameters = DerivationParameters(cryptographic, Kit.Bytes(76, 16), Kit.Bytes(77, 16), null, null);
+        byte[] key = Derive(s, baseId, wanted.Method, parameters, 128);
+        Session.Ensure(key.Length == 16, () => $"the derived key has {key.Length} bytes");
+    }
+
+    private static void Derivations(Session s)
+    {
+        HashedDerivation[] pbkdf2 = [
+            new HashedDerivation("PBKDF2, SHA-1", HashingAlgorithm.Sha1),
+            new HashedDerivation("PBKDF2, SHA-256", HashingAlgorithm.Sha256),
+            new HashedDerivation("PBKDF2, SHA-512", HashingAlgorithm.Sha512),
+        ];
+        foreach (HashedDerivation wanted in pbkdf2)
+        {
+            HashedDerivation w = wanted;
+            s.Check(Area.Derivation, w.Row, "from Secret Data, 1000 iterations",
+                "Register (Secret Data, Password); Activate; Derive Key (PBKDF2, the Hashing Algorithm, Salt, "
+                    + "Iteration Count 1000; AES-256); Get; compare with OpenSSL",
+                x => DerivePbkdf2(x, w));
+        }
+
+        HashedDerivation[] hkdf = [
+            new HashedDerivation("HKDF, SHA-256", HashingAlgorithm.Sha256),
+            new HashedDerivation("HKDF, SHA-512", HashingAlgorithm.Sha512),
+        ];
+        foreach (HashedDerivation wanted in hkdf)
+        {
+            HashedDerivation w = wanted;
+            s.Check(Area.Derivation, w.Row, "with Salt and Derivation Data as info",
+                "Register (AES-256, Derive Key); Activate; Derive Key (HKDF, the Hashing Algorithm, Salt, Derivation "
+                    + "Data; AES-256); Get; compare with OpenSSL",
+                x => DeriveHkdf(x, w));
+        }
+
+        s.Check(Area.Derivation, "HASH, SHA-256", "the hash of the base key",
+            "Register (AES-256, Derive Key); Activate; Derive Key (HASH, SHA-256; AES-128); Get; compare with the "
+                + "first 16 bytes of SHA-256 of the key",
+            DeriveHash);
+        s.Check(Area.Derivation, "HMAC, SHA-256", "HMAC of the Derivation Data under the base key",
+            "Register (AES-256, Derive Key); Activate; Derive Key (HMAC, SHA-256, Derivation Data; AES-128); Get; "
+                + "compare with the first 16 bytes of the HMAC",
+            DeriveHmac);
+
+        s.Check(Area.Derivation, "Asymmetric Key", "key agreement between two X25519 pairs, from both sides",
+            "Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; Derive Key (Asymmetric "
+                + "Key; private key of one, public key of the other; Secret Data of 256 bits) from each side; Derive "
+                + "Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare",
+            DeriveByAgreement);
+
+        OtherDerivation[] others = [
+            new OtherDerivation("ENCRYPT", DerivationMethod.Encrypt),
+            new OtherDerivation("NIST 800-108-C", DerivationMethod.Nist800_108C),
+            new OtherDerivation("NIST 800-108-F", DerivationMethod.Nist800_108F),
+            new OtherDerivation("NIST 800-108-DPI", DerivationMethod.Nist800_108Dpi),
+            new OtherDerivation("AWS Signature Version 4", DerivationMethod.AwsSignatureVersion4),
+        ];
+        foreach (OtherDerivation wanted in others)
+        {
+            OtherDerivation w = wanted;
+            s.Check(Area.Derivation, w.Row, "from an AES-256 key",
+                "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, "
+                    + "Initialization Vector, Derivation Data; AES-128)",
+                x => DeriveOther(x, w));
+        }
+    }
+
+    // ---- Key wrapping
+
+    private static Item KeyInformation(Session s, uint tag, string key, Item? parameters)
+    {
+        Item information = Item.Structure(tag, Item.UniqueIdentifier(Tag.UniqueIdentifier, key, s.Version));
+        return parameters is not null ? information.With(parameters) : information;
+    }
+
+    private static Item Specification(Session s, string kek, Item? parameters, uint encoding)
+    {
+        Item item = Item.Structure(Tag.KeyWrappingSpecification,
+            Item.Enumeration(Tag.WrappingMethod, WrappingMethod.Encrypt),
+            KeyInformation(s, Tag.EncryptionKeyInformation, kek, parameters));
+        return encoding != 0 ? item.With(Item.Enumeration(Tag.EncodingOption, encoding)) : item;
+    }
+
+    private sealed record Wrapped(Item Object, byte[] Bytes, Item Data);
+
+    private static Wrapped WrappedBytes(Item? obj)
+    {
+        Item? block = Kit.KeyBlock(obj);
+        if (block is null)
+        {
+            throw Fail.Wrong("the response has no key block");
+        }
+        Item? data = block.Child(Tag.KeyWrappingData);
+        if (data is null)
+        {
+            throw Fail.Wrong("the key block has no Key Wrapping Data: the key came unwrapped");
+        }
+        Item? value = block.Child(Tag.KeyValue);
+        if (value is null || value.Type != ItemType.ByteString || value.BytesValue is null)
+        {
+            throw Fail.Wrong("the key block has Key Wrapping Data, and a Key Value that is a structure instead of "
+                + "the wrapped bytes");
+        }
+        return new Wrapped(obj!, value.BytesValue, data);
+    }
+
+    private static Wrapped GetWrapped(Session s, string key, Item spec) =>
+        WrappedBytes(s.Go("Get", new GetRequest().WithUniqueIdentifier(key).WithKeyWrappingSpecification(spec)).Object);
+
+    private enum WrapScheme
+    {
+        KeyWrap,
+        KeyWrapPadded,
+        Gcm,
+    }
+
+    private static Item SchemeParameters(WrapScheme scheme)
+    {
+        uint mode = scheme == WrapScheme.KeyWrap ? BlockCipherMode.NISTKeyWrap
+            : scheme == WrapScheme.KeyWrapPadded ? BlockCipherMode.AESKeyWrapPadding : BlockCipherMode.Gcm;
+        return new Kit.Parameters().Mode(mode).Algorithm(CryptographicAlgorithm.Aes).ToItem();
+    }
+
+    private static byte[] SchemeUnwrap(Session s, WrapScheme scheme, byte[] kek, byte[] wrapped, Item data)
+    {
+        if (scheme == WrapScheme.KeyWrap)
+        {
+            try
+            {
+                return Local.AesUnwrap(kek, wrapped, false);
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot unwrap the key with AES Key Wrap (RFC 3394)");
+            }
+        }
+        if (scheme == WrapScheme.KeyWrapPadded)
+        {
+            try
+            {
+                return Local.AesUnwrap(kek, wrapped, true);
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot unwrap the key with AES Key Wrap with Padding (RFC 5649)");
+            }
+        }
+        byte[]? iv = Kit.ChildBytes(data, Tag.IvCounterNonce);
+        if (iv is not null)
+        {
+            s.Note("the IV is in Key Wrapping Data");
+            int body = wrapped.Length > 16 ? wrapped.Length - 16 : 0;
+            try
+            {
+                return Local.Open(Local.Ciphers.Aes256Gcm, kek, iv, NoBytes, Slice(wrapped, 0, body),
+                    Slice(wrapped, body, wrapped.Length - body));
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot open the wrapped key with the IV of Key Wrapping Data");
+            }
+        }
+        Session.Ensure(wrapped.Length > 28, "the wrapped key is too short");
+        s.Note("no IV/Counter/Nonce in Key Wrapping Data: the wrapped key is IV || ciphertext || tag");
+        try
+        {
+            return Local.Open(Local.Ciphers.Aes256Gcm, kek, Slice(wrapped, 0, 12), NoBytes,
+                Slice(wrapped, 12, wrapped.Length - 28), Slice(wrapped, wrapped.Length - 16, 16));
+        }
+        catch (Fail)
+        {
+            throw Fail.Wrong("OpenSSL cannot open the wrapped key as IV || ciphertext || tag");
+        }
+    }
+
+    private static byte[] SchemeWrap(WrapScheme scheme, byte[] kek, byte[] key)
+    {
+        if (scheme != WrapScheme.Gcm)
+        {
+            return Local.AesWrap(kek, key, scheme == WrapScheme.KeyWrapPadded);
+        }
+        byte[] iv = Kit.Bytes(80, 12);
+        Local.Sealed sealedData = Local.Seal(Local.Ciphers.Aes256Gcm, kek, iv, NoBytes, key);
+        byte[] all = new byte[iv.Length + sealedData.Ciphertext.Length + sealedData.Tag.Length];
+        Buffer.BlockCopy(iv, 0, all, 0, iv.Length);
+        Buffer.BlockCopy(sealedData.Ciphertext, 0, all, iv.Length, sealedData.Ciphertext.Length);
+        Buffer.BlockCopy(sealedData.Tag, 0, all, iv.Length + sealedData.Ciphertext.Length, sealedData.Tag.Length);
+        return all;
+    }
+
+    private sealed record WrappingPair(string Kek, byte[] KekMaterial, string Key, byte[] KeyMaterial);
+
+    private static WrappingPair MakeWrappingPair(Session s)
+    {
+        byte[] kekMaterial = Kit.Bytes(81, 32);
+        byte[] keyMaterial = Kit.Bytes(82, 32);
+        string kek = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, kekMaterial, Kit.WrapUsage);
+        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
+        return new WrappingPair(kek, kekMaterial, key, keyMaterial);
+    }
+
+    private static Item WrappedKey(Session s, string kek, Item parameters, byte[] wrapped)
+    {
+        Item data = Item.Structure(Tag.KeyWrappingData, Item.Enumeration(Tag.WrappingMethod, WrappingMethod.Encrypt),
+            KeyInformation(s, Tag.EncryptionKeyInformation, kek, parameters),
+            Item.Enumeration(Tag.EncodingOption, EncodingOption.NoEncoding));
+        Item block = Item.Structure(Tag.KeyBlock, Item.Enumeration(Tag.KeyFormatType, KeyFormatType.Raw),
+            Item.Bytes(Tag.KeyValue, wrapped),
+            Item.Enumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.Aes),
+            Item.Integer(Tag.CryptographicLength, 256), data);
+        return Kit.MakeKey(Tag.SymmetricKey, block);
+    }
+
+    private static void ImportUnwrapping(Session s, Item obj, byte[] keyMaterial)
+    {
+        ImportRequest request = new ImportRequest().WithUniqueIdentifier(s.Name()).WithObjectType(ObjectType.SymmetricKey)
+            .WithKeyWrapType(KeyWrapType.NotWrapped)
+            .WithAttributes(Kit.KeyAttributes(CryptographicAlgorithm.Aes, 256, Kit.CipherUsage)).WithObject(obj);
+        string imported = Kit.TextOf(s.Go("Import", request).UniqueIdentifier)!;
+        s.Track(imported);
+        Item? got = Kit.Get(s, imported);
+        byte[]? bytes = Kit.KeyBytes(s, got);
+        Session.Ensure(bytes is not null && Same(bytes, keyMaterial), () => $"Get returned {Kit.Describe(got)}");
+    }
+
+    private static Item? GetAs(Session s, string step, string id, uint keyWrapType) =>
+        s.Go(step, new GetRequest().WithUniqueIdentifier(id).WithKeyWrapType(keyWrapType)).Object;
+
+    private static void GetWrappedAndUnwrap(Session s, WrapScheme scheme)
+    {
+        WrappingPair pair = MakeWrappingPair(s);
+        Item spec = Specification(s, pair.Kek, SchemeParameters(scheme), EncodingOption.NoEncoding);
+        Wrapped wrapped = GetWrapped(s, pair.Key, spec);
+        uint method = Kit.ChildEnumeration(wrapped.Data, Tag.WrappingMethod);
+        Session.Ensure(method == WrappingMethod.Encrypt,
+            () => $"the Wrapping Method is {Kit.EnumName(Tag.WrappingMethod, method)}");
+        byte[] unwrapped = SchemeUnwrap(s, scheme, pair.KekMaterial, wrapped.Bytes, wrapped.Data);
+        Session.Ensure(Same(unwrapped, pair.KeyMaterial),
+            () => $"what OpenSSL unwraps ({unwrapped.Length} bytes) is not the key");
+    }
+
+    private static void ExportWrappedAndUnwrap(Session s, WrapScheme scheme)
+    {
+        WrappingPair pair = MakeWrappingPair(s);
+        ExportRequest request = new ExportRequest().WithUniqueIdentifier(pair.Key)
+            .WithKeyWrappingSpecification(Specification(s, pair.Kek, SchemeParameters(scheme), EncodingOption.NoEncoding));
+        Kit.Exported exported = Kit.Export(s, request);
+        Wrapped wrapped = WrappedBytes(exported.Object);
+        byte[] unwrapped = SchemeUnwrap(s, scheme, pair.KekMaterial, wrapped.Bytes, wrapped.Data);
+        Session.Ensure(Same(unwrapped, pair.KeyMaterial), "what OpenSSL unwraps is not the key");
+    }
+
+    private static void RegisterWrapped(Session s, WrapScheme scheme)
+    {
+        byte[] kekMaterial = Kit.Bytes(83, 32);
+        string kek = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, kekMaterial, Kit.WrapUsage);
+        byte[] keyMaterial = Kit.Bytes(84, 32);
+        byte[] wrapped = SchemeWrap(scheme, kekMaterial, keyMaterial);
+        Item obj = WrappedKey(s, kek, SchemeParameters(scheme), wrapped);
+        string id = Kit.Register(s, obj, Kit.KeyAttributes(CryptographicAlgorithm.Aes, 256, Kit.CipherUsage));
+        Item? plain = GetAs(s, "Get (Not Wrapped)", id, KeyWrapType.NotWrapped);
+        byte[]? bytes = Kit.KeyBytes(s, plain);
+        Session.Ensure(bytes is not null && Same(bytes, keyMaterial),
+            () => $"Get (Not Wrapped) returned {Kit.Describe(plain)}");
+        Item? registered = GetAs(s, "Get (As Registered)", id, KeyWrapType.AsRegistered);
+        Session.Ensure(Same(WrappedBytes(registered).Bytes, wrapped),
+            "Get (As Registered) returned other bytes than the ones registered");
+    }
+
+    private static void ImportWrapped(Session s, WrapScheme scheme)
+    {
+        byte[] kekMaterial = Kit.Bytes(85, 32);
+        string kek = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, kekMaterial, Kit.WrapUsage);
+        byte[] keyMaterial = Kit.Bytes(86, 32);
+        byte[] wrapped = SchemeWrap(scheme, kekMaterial, keyMaterial);
+        ImportUnwrapping(s, WrappedKey(s, kek, SchemeParameters(scheme), wrapped), keyMaterial);
+    }
+
+    private static string EncodingText(Item data)
+    {
+        uint encoding = Kit.ChildEnumeration(data, Tag.EncodingOption);
+        return encoding switch
+        {
+            0 => "None",
+            EncodingOption.NoEncoding => "Some(Known(NoEncoding))",
+            EncodingOption.TtlvEncoding => "Some(Known(TtlvEncoding))",
+            _ => $"Some(Unknown({encoding}))",
+        };
+    }
+
+    private static void ExpectTtlvKeyValue(Session s, byte[] unwrapped, byte[] keyMaterial)
+    {
+        Item item;
+        try
+        {
+            item = Item.Decode(Encoding.Ttlv, unwrapped);
+        }
+        catch (KmipException e)
+        {
+            throw Fail.Wrong($"the unwrapped data ({unwrapped.Length} bytes) is not TTLV: {e.Message}");
+        }
+        Session.Ensure(item.Tag == Tag.KeyValue,
+            () => $"the unwrapped TTLV is a {Kit.TagLabel(item.Tag)}, expected a Key Value");
+        Item? material = item.Child(Tag.KeyMaterial);
+        if (material is null)
+        {
+            throw Fail.Wrong("the Key Value has no Key Material");
+        }
+        s.Note("the unwrapped data is a TTLV-encoded Key Value");
+        if (material.Type == ItemType.ByteString)
+        {
+            Session.Ensure(Same(material.BytesValue, keyMaterial), "the Key Material is not the key");
+            return;
+        }
+        IReadOnlyList<Item> inside = material.Children;
+        Item? inner = inside.Count == 0 ? null : inside[0];
+        Session.Ensure(inner is not null && inner.Type == ItemType.ByteString && Same(inner.BytesValue, keyMaterial),
+            "the Key Material structure does not hold the key");
+    }
+
+    private sealed record Encoded(byte[] KeyMaterial, Item Data, byte[] Unwrapped);
+
+    private static Encoded GetEncoded(Session s, uint encoding, bool noteEncoding)
+    {
+        WrappingPair pair = MakeWrappingPair(s);
+        Wrapped wrapped = GetWrapped(s, pair.Key,
+            Specification(s, pair.Kek, SchemeParameters(WrapScheme.KeyWrapPadded), encoding));
+        if (noteEncoding)
+        {
+            s.Note("Encoding Option in the response: " + EncodingText(wrapped.Data));
+        }
+        byte[] unwrapped = SchemeUnwrap(s, WrapScheme.KeyWrapPadded, pair.KekMaterial, wrapped.Bytes,
+            wrapped.Data);
+        return new Encoded(pair.KeyMaterial, wrapped.Data, unwrapped);
+    }
+
+    private static void TtlvEncodingAsked(Session s)
+    {
+        Encoded encoded = GetEncoded(s, EncodingOption.TtlvEncoding, false);
+        ExpectTtlvKeyValue(s, encoded.Unwrapped, encoded.KeyMaterial);
+    }
+
+    private static void TtlvEncodingByDefault(Session s)
+    {
+        Encoded encoded = GetEncoded(s, 0, true);
+        bool bare = Same(encoded.Unwrapped, encoded.KeyMaterial);
+        if (bare && Kit.ChildEnumeration(encoded.Data, Tag.EncodingOption) != EncodingOption.NoEncoding)
+        {
+            throw Fail.Wrong("the wrapped data is the bare key, and Key Wrapping Data does not say No Encoding: a "
+                + "client following the standard would read it as a TTLV-encoded Key Value");
+        }
+        if (bare)
+        {
+            s.Note("the server chose No Encoding and said so");
+            return;
+        }
+        ExpectTtlvKeyValue(s, encoded.Unwrapped, encoded.KeyMaterial);
+    }
+
+    private sealed record RsaWrapping(string Row, string Variant, uint Padding, uint Hash, Item Parameters);
+
+    private static RsaWrapping MakeRsaWrapping(string row, string variant, uint padding, uint hash)
+    {
+        Item parameters = padding == PaddingMethod.Oaep ? Oaep(hash, false) : RsaPadded(padding, hash);
+        return new RsaWrapping(row, variant, padding, hash, parameters);
+    }
+
+    private static readonly RsaWrapping[] RsaWrappingCases = [
+        MakeRsaWrapping("RSA-OAEP", "SHA-256", PaddingMethod.Oaep, HashingAlgorithm.Sha256),
+        MakeRsaWrapping("RSA-OAEP", "SHA-1", PaddingMethod.Oaep, HashingAlgorithm.Sha1),
+        MakeRsaWrapping("RSA PKCS#1 v1.5", "Padding Method PKCS1 v1.5", PaddingMethod.Pkcs1V1_5, 0),
+        MakeRsaWrapping("RSA-AES Key Wrap (CKM_RSA_AES_KEY_WRAP)", "Padding Method None, SHA-256", PaddingMethod.None,
+            HashingAlgorithm.Sha256),
+    ];
+
+    private static void RsaGetWrapped(Session s, RsaWrapping wanted)
+    {
+        Kit.Pair pair = Objects.RegisterRsa(s);
+        byte[] keyMaterial = Kit.Bytes(87, 32);
+        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
+        Item spec = Specification(s, pair.PublicId, wanted.Parameters, EncodingOption.NoEncoding);
+        byte[] wrapped = GetWrapped(s, key, spec).Bytes;
+        uint hash = wanted.Hash;
+        byte[] unwrapped;
+        if (wanted.Padding == PaddingMethod.None)
+        {
+            Session.Ensure(wrapped.Length > 256, () => $"the wrapped key has only {wrapped.Length} bytes");
+            byte[] aes;
+            try
+            {
+                aes = Local.RsaDecrypt(Local.Rsa().Private, hash, Slice(wrapped, 0, 256));
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot decrypt the first 256 bytes with RSA-OAEP");
+            }
+            try
+            {
+                unwrapped = Local.AesUnwrap(aes, Slice(wrapped, 256, wrapped.Length - 256), true);
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot unwrap the rest with RFC 5649");
+            }
+        }
+        else
+        {
+            try
+            {
+                unwrapped = Local.RsaDecrypt(Local.Rsa().Private, hash, wrapped);
+            }
+            catch (Fail)
+            {
+                throw Fail.Wrong("OpenSSL cannot decrypt the wrapped key with these parameters");
+            }
+        }
+        Session.Ensure(Same(unwrapped, keyMaterial), "what OpenSSL unwraps is not the key");
+    }
+
+    private static void RsaRegisterWrapped(Session s)
+    {
+        Kit.Pair pair = Objects.RegisterRsa(s);
+        byte[] keyMaterial = Kit.Bytes(88, 32);
+        byte[] wrapped = Local.RsaEncrypt(Local.Rsa().Public, HashingAlgorithm.Sha256, keyMaterial);
+        Item obj = WrappedKey(s, pair.PrivateId, Oaep(HashingAlgorithm.Sha256, false), wrapped);
+        string id = Kit.Register(s, obj, Kit.KeyAttributes(CryptographicAlgorithm.Aes, 256, Kit.CipherUsage));
+        Item? plain = GetAs(s, "Get (Not Wrapped)", id, KeyWrapType.NotWrapped);
+        byte[]? bytes = Kit.KeyBytes(s, plain);
+        Session.Ensure(bytes is not null && Same(bytes, keyMaterial),
+            () => $"Get (Not Wrapped) returned {Kit.Describe(plain)}");
+    }
+
+    private static void CopyChild(List<Item> fields, Item? source, uint tag)
+    {
+        Item? child = source?.Child(tag);
+        if (child is not null)
+        {
+            fields.Add(child);
+        }
+    }
+
+    private sealed record WrappingPairRow(string Row, string Variant, uint Algorithm, uint Curve);
+
+    private static void WrapWithPair(Session s, WrappingPairRow wanted)
+    {
+        Kit.Pair pair = Kit.KeyPair(s, wanted.Algorithm, 256, wanted.Curve,
+            CryptographicUsageMask.Decrypt | CryptographicUsageMask.UnwrapKey,
+            CryptographicUsageMask.Encrypt | CryptographicUsageMask.WrapKey);
+        byte[] keyMaterial = Kit.Bytes(89, 32);
+        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
+        Item spec = Specification(s, pair.PublicId, null, EncodingOption.NoEncoding);
+        Wrapped wrapped = GetWrapped(s, key, spec);
+        Session.Ensure(!Same(wrapped.Bytes, keyMaterial), "the key came back unwrapped");
+        Item data = wrapped.Data;
+        var newData = new List<Item>();
+        CopyChild(newData, data, Tag.WrappingMethod);
+        newData.Add(KeyInformation(s, Tag.EncryptionKeyInformation, pair.PrivateId, null));
+        CopyChild(newData, data, Tag.MacSignatureKeyInformation);
+        CopyChild(newData, data, Tag.MacSignature);
+        CopyChild(newData, data, Tag.IvCounterNonce);
+        CopyChild(newData, data, Tag.EncodingOption);
+        Item? block = Kit.KeyBlock(wrapped.Object);
+        var newBlock = new List<Item>();
+        CopyChild(newBlock, block, Tag.KeyFormatType);
+        CopyChild(newBlock, block, Tag.KeyCompressionType);
+        CopyChild(newBlock, block, Tag.KeyValue);
+        CopyChild(newBlock, block, Tag.CryptographicAlgorithm);
+        CopyChild(newBlock, block, Tag.CryptographicLength);
+        newBlock.Add(Item.Structure(Tag.KeyWrappingData, newData));
+        Item again = Kit.MakeKey(Tag.SymmetricKey, Item.Structure(Tag.KeyBlock, newBlock));
+        ImportUnwrapping(s, again, keyMaterial);
+    }
+
+    private static void GetWithMac(Session s)
+    {
+        string macKey = Kit.RegisterSymmetric(s, CryptographicAlgorithm.HmacSha256, Kit.Bytes(90, 32), Kit.MacUsage);
+        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, Kit.Bytes(91, 32), Kit.CipherUsage);
+        Item parameters = new Kit.Parameters().Algorithm(CryptographicAlgorithm.HmacSha256).ToItem();
+        Item spec = Item.Structure(Tag.KeyWrappingSpecification,
+            Item.Enumeration(Tag.WrappingMethod, WrappingMethod.MacSign),
+            KeyInformation(s, Tag.MacSignatureKeyInformation, macKey, parameters),
+            Item.Enumeration(Tag.EncodingOption, EncodingOption.NoEncoding));
+        Item? obj = s.Go("Get", new GetRequest().WithUniqueIdentifier(key).WithKeyWrappingSpecification(spec)).Object;
+        Item? block = Kit.KeyBlock(obj);
+        if (block is null)
+        {
+            throw Fail.Wrong("no key block");
+        }
+        Item? data = block.Child(Tag.KeyWrappingData);
+        if (data is null)
+        {
+            throw Fail.Wrong("the key block has no Key Wrapping Data");
+        }
+        Session.Ensure(data.Child(Tag.MacSignature) is not null, "Key Wrapping Data has no MAC/Signature");
+    }
+
+    private static void Wrapping(Session s)
+    {
+        (string Row, WrapScheme Scheme)[] symmetricWrapping = [
+            ("AES Key Wrap (RFC 3394)", WrapScheme.KeyWrap),
+            ("AES Key Wrap with Padding (RFC 5649)", WrapScheme.KeyWrapPadded),
+            ("AES-GCM", WrapScheme.Gcm),
+        ];
+        foreach (var (row, scheme) in symmetricWrapping)
+        {
+            WrapScheme sc = scheme;
+            s.Check(Area.Wrapping, row, "Get wrapped, Encoding Option No Encoding; unwrap with OpenSSL",
+                "Register a wrapping key and a key (AES-256); Activate; Get (Key Wrapping Specification: Encrypt, the "
+                    + "wrapping key, the mode, No Encoding); unwrap with OpenSSL",
+                x => GetWrappedAndUnwrap(x, sc));
+            if (sc == WrapScheme.KeyWrap)
+            {
+                s.Also(Area.BaseObject, "Key Wrapping Data");
+                s.Also(Area.BaseObject, "Key Wrapping Specification");
+            }
+            s.Check(Area.Wrapping, row, "Export wrapped, Encoding Option No Encoding; unwrap with OpenSSL",
+                "Register a wrapping key and a key (AES-256); Activate; Export (Key Wrapping Specification: Encrypt, "
+                    + "the wrapping key, the mode, No Encoding); unwrap with OpenSSL",
+                x => ExportWrappedAndUnwrap(x, sc));
+            s.Check(Area.Wrapping, row,
+                "Register a key wrapped with OpenSSL; Get it unwrapped and as registered",
+                "Register a wrapping key; wrap a key with OpenSSL; Register (Key Value: the wrapped bytes; Key "
+                    + "Wrapping Data: Encrypt, the wrapping key, the mode, No Encoding); Get (Key Wrap Type Not "
+                    + "Wrapped); Get (Key Wrap Type As Registered)",
+                x => RegisterWrapped(x, sc));
+            s.Check(Area.Wrapping, row,
+                "Import a key wrapped with OpenSSL, unwrapping it (Key Wrap Type Not Wrapped)",
+                "Register a wrapping key; wrap a key with OpenSSL; Import (Key Wrap Type Not Wrapped; the wrapped key "
+                    + "block); Get",
+                x => ImportWrapped(x, sc));
+        }
+
+        s.Check(Area.Wrapping, "Encoding Option: TTLV Encoding", "Get wrapped, Encoding Option TTLV Encoding",
+            "Register a wrapping key and a key; Activate; Get (Key Wrapping Specification: Encrypt, AES Key Wrap with "
+                + "Padding, TTLV Encoding); unwrap with OpenSSL; decode the TTLV",
+            TtlvEncodingAsked);
+        s.Check(Area.Wrapping, "Encoding Option: TTLV Encoding",
+            "Get wrapped with no Encoding Option (the standard's default is TTLV Encoding)",
+            "Register a wrapping key and a key; Activate; Get (Key Wrapping Specification: Encrypt, AES Key Wrap with "
+                + "Padding, no Encoding Option); unwrap with OpenSSL; decode the TTLV",
+            TtlvEncodingByDefault);
+
+        foreach (RsaWrapping wanted in RsaWrappingCases)
+        {
+            RsaWrapping w = wanted;
+            s.Check(Area.Wrapping, w.Row, $"Get wrapped ({w.Variant}); unwrap with OpenSSL",
+                "Register an RSA-2048 public key made here and an AES-256 key; Activate; Get (Key Wrapping "
+                    + "Specification: Encrypt, the RSA key, the parameters, No Encoding); unwrap with OpenSSL",
+                x => RsaGetWrapped(x, w));
+        }
+        s.Check(Area.Wrapping, "RSA-OAEP", "Register a key wrapped with OpenSSL (SHA-256); Get it unwrapped",
+            "Register an RSA-2048 pair made here; wrap a key with OpenSSL (RSA-OAEP, SHA-256); Register (the wrapped "
+                + "bytes; Key Wrapping Data naming the private key); Get (Key Wrap Type Not Wrapped)",
+            RsaRegisterWrapped);
+
+        WrappingPairRow[] pairs = [
+            new WrappingPairRow("ECIES (NIST curves)", "P-256", CryptographicAlgorithm.Ec, RecommendedCurve.P256),
+            new WrappingPairRow("Salsa sealed box (X25519)", "X25519", CryptographicAlgorithm.Ecdh,
+                RecommendedCurve.Curve25519),
+        ];
+        foreach (WrappingPairRow wanted in pairs)
+        {
+            WrappingPairRow w = wanted;
+            s.Check(Area.Wrapping, w.Row,
+                $"Get wrapped with a {w.Variant} public key; Import it back with the private key",
+                "Create Key Pair; Activate; Register an AES-256 key; Get (Key Wrapping Specification: Encrypt, the "
+                    + "public key, No Encoding); Import (Key Wrap Type Not Wrapped; the wrapped block naming the "
+                    + "private key); Get",
+                x => WrapWithPair(x, w));
+        }
+
+        s.Check(Area.Wrapping, "Wrapping Method: MAC/sign", "Get with a MAC over the key",
+            "Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping Specification: MAC/sign, "
+                + "MAC/Signature Key Information)",
+            GetWithMac);
+    }
+}
