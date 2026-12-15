@@ -254,7 +254,7 @@ fn the_status_says_where_each_program_stands() {
     let guard = store.guard(Mode::Enforce).unwrap();
     let applied = eventually("both applied", || {
         let status = server.status();
-        let client = status.clients.first()?.clone();
+        let client = status.clients.last()?.clone();
         (client.policies.len() == 2
             && client
                 .policies
@@ -270,7 +270,7 @@ fn the_status_says_where_each_program_stands() {
     server.refresh();
     eventually("payments deprecated there", || {
         let status = server.status();
-        let client = status.clients.first()?.clone();
+        let client = status.clients.last()?.clone();
         client
             .policies
             .contains(&("payments".to_string(), PolicyState::Deprecated))
@@ -341,7 +341,7 @@ fn a_store_with_signatures_keeps_a_policy_withdrawn_and_the_server_knows() {
         let status = server.status();
         status
             .clients
-            .first()?
+            .last()?
             .policies
             .iter()
             .find(|(name, _)| name == "payments")
@@ -406,7 +406,7 @@ fn a_store_that_refused_the_last_version_still_says_it_keeps_the_policy() {
         let status = server.status();
         status
             .clients
-            .first()?
+            .last()?
             .policies
             .iter()
             .find_map(|(_, state)| matches!(state, PolicyState::Refused(_)).then_some(()))
@@ -424,7 +424,7 @@ fn a_store_that_refused_the_last_version_still_says_it_keeps_the_policy() {
         let status = server.status();
         status
             .clients
-            .first()?
+            .last()?
             .policies
             .iter()
             .find_map(|(name, state)| {
