@@ -38,6 +38,9 @@ __pycache__/
 bindings/csharp/**/bin/
 bindings/csharp/**/obj/
 bindings/csharp/nupkg/
+bindings/csharp-agility/**/bin/
+bindings/csharp-agility/**/obj/
+bindings/csharp-agility/nupkg/
 verifications/csharp/**/bin/
 verifications/csharp/**/obj/
 *.nupkg

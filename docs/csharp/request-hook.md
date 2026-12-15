@@ -4,10 +4,12 @@ What a request hook is, what it sees and its rules are the same in every
 language and are explained once in [request-hook.md](../request-hook.md);
 this page is how it is written and given in C#.
 
-> **A building block, not where policies are written.** A hook is for a rule
-> of your own program, or a log of what it sends. Policies of algorithms are
-> files that [`kmipkit-agility`](../agility.md) applies through this hook;
-> that package does not exist for C#.
+> **A building block, not where policies are written.** To allow only some
+> algorithms, or to say how every key is made, write a policy file for
+> [`KmipKit.Agility`](../agility.md) ([in C#](agility.md)): it reads the
+> file and gives the client its hook, `guard.Hook`, with no code of
+> yours. Write a hook yourself for what a policy does not cover: a
+> rule of your own program, or a log of what it sends.
 
 ## The function
 

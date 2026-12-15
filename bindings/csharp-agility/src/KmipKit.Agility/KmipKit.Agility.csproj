@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <PackageId>KmipKit.Agility</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>The KMIPKit contributors</Authors>
+    <Description>Crypto-agility for KmipKit: policies kept outside the program, applied to every KMIP request.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/garaguv/KMIPKit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/garaguv/KMIPKit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>kmip;kms;cryptography;crypto-agility;key-management;policy</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../csharp/src/KmipKit/KmipKit.csproj" />
+    <InternalsVisibleTo Include="KmipKit.Agility.Tests" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!-- It uses internals of KmipKit, which another version may change: the package asks for the one it was built with. -->
+  <Target Name="ExactVersionOfKmipKit" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(ProjectVersion)]" />
+    </ItemGroup>
+  </Target>
+
+</Project>

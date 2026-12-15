@@ -1,0 +1,442 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace KmipKit.Agility;
+
+/// <summary>The JSON the library gives.</summary>
+internal static class Json
+{
+    /// <summary>What <paramref name="of"/> reads of <paramref name="text"/>.</summary>
+    /// <exception cref="AgilityException"><see cref="AgilityStatus.Internal"/> if it cannot be read.</exception>
+    internal static T Read<T>(string text, Func<JsonElement, T> of)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(text);
+            return of(document.RootElement);
+        }
+        catch (Exception unreadable) when (unreadable
+            is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            throw new AgilityException(
+                AgilityStatus.Internal, $"kmipkit-agility: the library's JSON cannot be read: {unreadable.Message}");
+        }
+    }
+
+    /// <summary>The value <paramref name="name"/>; null if it is null or is not there.</summary>
+    internal static JsonElement? Value(this JsonElement json, string name) =>
+        json.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null ? value : null;
+
+    internal static string? Text(this JsonElement json, string name) => json.Value(name)?.GetString();
+
+    /// <summary>A text that is always there.</summary>
+    internal static string Word(this JsonElement json, string name) =>
+        json.GetProperty(name).GetString() ?? throw new FormatException($"{name} is null");
+
+    internal static uint? Number(this JsonElement json, string name) => json.Value(name)?.GetUInt32();
+
+    internal static IReadOnlyList<T> All<T>(this JsonElement list, Func<JsonElement, T> of) =>
+        Array.AsReadOnly(list.EnumerateArray().Select(of).ToArray());
+}
+
+// ---- what a KMS can do (docs/agility.md#can-the-kms-do-it)
+
+/// <summary>Whether a KMS can make the key of a recipe.</summary>
+public enum Capability
+{
+    /// <summary>Nothing says; or an answer of a newer library that this package does not know.</summary>
+    Unknown,
+
+    /// <summary>The verification made such a key on this product, over this version of KMIP.</summary>
+    Yes,
+
+    /// <summary>
+    /// The server does not say it can, that version of KMIP does not have what the recipe asks, or the verification was
+    /// refused such a key.
+    /// </summary>
+    No,
+}
+
+/// <summary>What a check found of one recipe.</summary>
+/// <param name="Recipe">The recipe's name.</param>
+/// <param name="Can">Whether the KMS can make its key.</param>
+/// <param name="Why">Why, in words.</param>
+public sealed record RecipeCheck(string Recipe, Capability Can, string Why);
+
+/// <summary>
+/// The version of a product whose verification a <see cref="KmsReport"/> compares with: the server's own may be another.
+/// </summary>
+/// <param name="Product">The product.</param>
+/// <param name="Version">The version verified.</param>
+public sealed record MeasuredOn(string Product, string Version);
+
+/// <summary>What a KMS can do of what a policy asks (<see cref="Policy.Check"/>).</summary>
+/// <param name="VendorIdentification"><i>Vendor Identification</i>, as the server says it, or null.</param>
+/// <param name="ServerName"><i>Server Name</i>, as the server says it, or null.</param>
+/// <param name="ProductName"><i>Product Name</i>, as the server says it, or null.</param>
+/// <param name="ServerVersion"><i>Server Version</i>, as the server says it, or null.</param>
+/// <param name="Version">
+/// The version of KMIP of the connection; null for one of a newer library that <see cref="KmipVersion"/> does not have.
+/// </param>
+/// <param name="Measured">
+/// What the recipes were compared with; null if the product is not recognised, or was not verified over this version of
+/// KMIP.
+/// </param>
+/// <param name="Recipes">Each recipe of the policy, in its order.</param>
+public sealed record KmsReport(
+    string? VendorIdentification,
+    string? ServerName,
+    string? ProductName,
+    string? ServerVersion,
+    KmipVersion? Version,
+    MeasuredOn? Measured,
+    IReadOnlyList<RecipeCheck> Recipes)
+{
+    internal static KmsReport Of(JsonElement json)
+    {
+        string? kmip = json.Text("kmip");
+        KmipVersion? version = null;
+        foreach (KmipVersion known in KmipVersionExtensions.All)
+        {
+            if (known.Label() == kmip)
+            {
+                version = known;
+            }
+        }
+        return new KmsReport(
+            json.Text("vendor"),
+            json.Text("server"),
+            json.Text("product"),
+            json.Text("server_version"),
+            version,
+            json.Value("measured") is { } on ? new MeasuredOn(on.Word("product"), on.Word("version")) : null,
+            json.GetProperty("recipes").All(recipe => new RecipeCheck(
+                recipe.Word("recipe"),
+                recipe.Word("can") switch
+                {
+                    "yes" => Capability.Yes,
+                    "no" => Capability.No,
+                    _ => Capability.Unknown,
+                },
+                recipe.Word("why"))));
+    }
+}
+
+/// <summary>One connection registered with <see cref="Store.CheckWith"/>, checked.</summary>
+/// <param name="Name">The name it was registered with.</param>
+/// <param name="Report">The report; null if the KMS could not be asked.</param>
+/// <param name="Error">Why it could not be asked; null if there is a report.</param>
+public sealed record KmsCheck(string Name, KmsReport? Report, string? Error)
+{
+    internal static KmsCheck Of(JsonElement json)
+    {
+        string? error = json.Text("error");
+        return new KmsCheck(json.Word("name"), error is null ? KmsReport.Of(json) : null, error);
+    }
+}
+
+/// <summary>How a program answered to a check.</summary>
+public enum CheckState
+{
+    /// <summary>A state of a newer library that this package does not know yet.</summary>
+    Other,
+
+    /// <summary>It checked its KMSs.</summary>
+    Checked,
+
+    /// <summary>It registered no connection to check.</summary>
+    NoConnections,
+
+    /// <summary>It cannot read the policy, which is valid for the server (another version of the library).</summary>
+    Invalid,
+
+    /// <summary>It does not know how to check.</summary>
+    Unsupported,
+
+    /// <summary>The server knows the program, and it has no connection that listens now.</summary>
+    NotConnected,
+
+    /// <summary>It did not answer in time, or its connection ended.</summary>
+    NoAnswer,
+
+    /// <summary>
+    /// It refused the question, its answer cannot be read, or it has no line in <c>clients.yaml</c> any more and was not
+    /// asked.
+    /// </summary>
+    Failed,
+}
+
+/// <summary>What a program answered to a check, or why there is no answer.</summary>
+/// <param name="State">How it answered.</param>
+/// <param name="Connections">With <see cref="CheckState.Checked"/>, its KMSs, each apart; else none.</param>
+/// <param name="Why">With <see cref="CheckState.Invalid"/> and <see cref="CheckState.Failed"/>, why; else null.</param>
+public sealed record CheckOutcome(CheckState State, IReadOnlyList<KmsCheck> Connections, string? Why)
+{
+    internal static CheckOutcome Of(JsonElement json) => new(
+        json.Word("state") switch
+        {
+            "checked" => CheckState.Checked,
+            "no connections" => CheckState.NoConnections,
+            "invalid" => CheckState.Invalid,
+            "unsupported" => CheckState.Unsupported,
+            "not connected" => CheckState.NotConnected,
+            "no answer" => CheckState.NoAnswer,
+            "failed" => CheckState.Failed,
+            _ => CheckState.Other,
+        },
+        json.Value("connections")?.All(KmsCheck.Of) ?? [],
+        json.Text("why"));
+}
+
+/// <summary>What one program answered to <see cref="CentralServer.Check"/>.</summary>
+/// <param name="Cn">The Common Name of the program's certificate.</param>
+/// <param name="Connection">
+/// The number of its connection, from 1, as in the server's status: two programs may have one name; null if it is not
+/// connected.
+/// </param>
+/// <param name="Outcome">What it answered.</param>
+/// <param name="HasTrouble">
+/// Whether it did not answer, or one of its KMSs could not be asked or cannot make the key of a recipe; a recipe not
+/// known, or a program without connections to check, is not trouble.
+/// </param>
+public sealed record CheckAnswer(string Cn, ulong? Connection, CheckOutcome Outcome, bool HasTrouble)
+{
+    internal static IReadOnlyList<CheckAnswer> All(JsonElement json) => json.All(answer => new CheckAnswer(
+        answer.Word("cn"),
+        answer.Value("connection")?.GetUInt64(),
+        CheckOutcome.Of(answer.GetProperty("outcome")),
+        answer.GetProperty("trouble").GetBoolean()));
+}
+
+// ---- rotation and migration
+
+/// <summary>What a <see cref="RotationProblem"/> is.</summary>
+public enum RotationProblemKind
+{
+    /// <summary>A kind of a newer library that this package does not know.</summary>
+    Other,
+
+    /// <summary>
+    /// A new key does not have the name: another program rotated the key first, or the server does not move names. A
+    /// migration that stopped before its end always has it: call it again.
+    /// </summary>
+    NameNotMoved,
+
+    /// <summary>A new key is not <i>Active</i>, and does not wait for an <i>Offset</i>.</summary>
+    NotActive,
+
+    /// <summary>A date of a new key ends its use, or will before its next rotation.</summary>
+    Dates,
+
+    /// <summary>
+    /// With an <i>Offset</i>, a replaced key was not left <i>Active</i>: no key protects data until it passes.
+    /// </summary>
+    ReplacedNotActive,
+
+    /// <summary>A new key does not have the mark of the policies in force.</summary>
+    NotMarked,
+
+    /// <summary>Something could not be read, so it is not known to be right.</summary>
+    Unread,
+
+    /// <summary>
+    /// Of a migration: the server made a key that is not what the recipe says. The name was not moved to it.
+    /// </summary>
+    NotAsRecipe,
+
+    /// <summary>
+    /// Of a migration: the links between the two keys could not be written, or one has another: another program replaces
+    /// the key too. The name was not moved.
+    /// </summary>
+    NotLinked,
+
+    /// <summary>Of a migration: the replaced key has other names, which lead to it.</summary>
+    OtherNames,
+}
+
+/// <summary>
+/// Something that is not as it should be after a <see cref="Guard.Rotate"/> or a <see cref="Guard.Migrate"/>, although the
+/// new key was made.
+/// </summary>
+/// <param name="Kind">What it is, for a program to decide by.</param>
+/// <param name="Message">
+/// The same in words, with the identifier of the key; text of a server: escape its control characters before a terminal
+/// sees it.
+/// </param>
+public sealed record RotationProblem(RotationProblemKind Kind, string Message)
+{
+    internal static RotationProblem Of(JsonElement json) => new(
+        json.Word("kind") switch
+        {
+            "name not moved" => RotationProblemKind.NameNotMoved,
+            "not active" => RotationProblemKind.NotActive,
+            "dates" => RotationProblemKind.Dates,
+            "replaced not active" => RotationProblemKind.ReplacedNotActive,
+            "not marked" => RotationProblemKind.NotMarked,
+            "unread" => RotationProblemKind.Unread,
+            "not as recipe" => RotationProblemKind.NotAsRecipe,
+            "not linked" => RotationProblemKind.NotLinked,
+            "other names" => RotationProblemKind.OtherNames,
+            _ => RotationProblemKind.Other,
+        },
+        json.Word("message"));
+}
+
+/// <summary>
+/// What <see cref="Guard.Rotate"/> or <see cref="Guard.Migrate"/> did. A state is one of the numbers of
+/// <see cref="Spec.State"/>, read afterwards; null if it could not be read, and those of the public keys if it is not a
+/// pair.
+/// </summary>
+/// <param name="Created">The new key, which has the name now.</param>
+/// <param name="State">Its state.</param>
+/// <param name="PublicState">The state of its public key.</param>
+/// <param name="Replaced">The key it replaces, which the server keeps: what decrypts the data encrypted before.</param>
+/// <param name="ReplacedState">The state the server left it in.</param>
+/// <param name="ReplacedPublicState">The state of its public key.</param>
+/// <param name="Problems">What is not as it should be; empty if nothing is.</param>
+public sealed record Rotated(
+    Created Created,
+    uint? State,
+    uint? PublicState,
+    Created Replaced,
+    uint? ReplacedState,
+    uint? ReplacedPublicState,
+    IReadOnlyList<RotationProblem> Problems)
+{
+    internal static Rotated Of(JsonElement json)
+    {
+        JsonElement created = json.GetProperty("created");
+        JsonElement replaced = json.GetProperty("replaced");
+        return new Rotated(
+            Key(created),
+            created.Number("state"),
+            created.Number("public_state"),
+            Key(replaced),
+            replaced.Number("state"),
+            replaced.Number("public_state"),
+            json.GetProperty("problems").All(RotationProblem.Of));
+    }
+
+    private static Created Key(JsonElement json) => new(json.Word("unique_identifier"), json.Text("public_key"));
+}
+
+// ---- the inventory
+
+/// <summary>Which policies a key was made under, as its mark says.</summary>
+public enum MadeUnder
+{
+    /// <summary>Its mark cannot be read; or an answer of a newer library that this package does not know.</summary>
+    Unknown,
+
+    /// <summary>Those in force.</summary>
+    InForce,
+
+    /// <summary>Another version, or another set of policies.</summary>
+    Other,
+
+    /// <summary>It has no mark.</summary>
+    Unmarked,
+}
+
+/// <summary>What the rules in force say of a key made today.</summary>
+public enum RulesAnswer
+{
+    /// <summary>Something is not known; or an answer of a newer library that this package does not know.</summary>
+    Unknown,
+
+    /// <summary>It could be made today.</summary>
+    Allowed,
+
+    /// <summary>A rule refuses it.</summary>
+    Refused,
+}
+
+/// <summary>Whether the rules in force would allow a key to be made today.</summary>
+/// <param name="Answer">What they say.</param>
+/// <param name="Policy">With <see cref="RulesAnswer.Refused"/>, the policy; else null.</param>
+/// <param name="Rule">With <see cref="RulesAnswer.Refused"/>, its rule; else null.</param>
+/// <param name="Why">Why it is refused, or what is not known; null if it is allowed.</param>
+public sealed record RulesToday(RulesAnswer Answer, string? Policy, string? Rule, string? Why)
+{
+    internal static RulesToday Of(JsonElement json) => new(
+        json.Word("rules") switch
+        {
+            "allowed" => RulesAnswer.Allowed,
+            "refused" => RulesAnswer.Refused,
+            _ => RulesAnswer.Unknown,
+        },
+        json.Text("policy"),
+        json.Text("rule"),
+        json.Text("why"));
+}
+
+/// <summary>A policy that the mark of a key names.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Version">Its version, 16 digits of its text's SHA-256.</param>
+/// <param name="Serial">Its serial.</param>
+public sealed record MarkedPolicy(string Name, string Version, ulong Serial);
+
+/// <summary>
+/// A key of an <see cref="Inventory"/>. Its texts come from the server: escape their control characters before a terminal
+/// sees them.
+/// </summary>
+/// <param name="UniqueIdentifier">Its <i>Unique Identifier</i>.</param>
+/// <param name="ObjectType">Its type, a number of <see cref="Spec.ObjectType"/>.</param>
+/// <param name="Names">Its names.</param>
+/// <param name="State">A number of <see cref="Spec.State"/>, or null if the server does not say it.</param>
+/// <param name="Algorithm">A number of <see cref="Spec.CryptographicAlgorithm"/>, or null.</param>
+/// <param name="Length">Its <i>Cryptographic Length</i>, or null.</param>
+/// <param name="MadeUnder">Which policies it was made under.</param>
+/// <param name="Policies">The policies its mark names.</param>
+/// <param name="Recipe">The recipe its mark names, or null.</param>
+/// <param name="Today">Whether the rules would allow it today.</param>
+/// <param name="Due">Whether it is older than its recipe's <c>rotate_every</c>; null if it is not known.</param>
+/// <param name="Error">Why the key could not be read, or null.</param>
+public sealed record InventoryKey(
+    string UniqueIdentifier,
+    uint ObjectType,
+    IReadOnlyList<string> Names,
+    uint? State,
+    uint? Algorithm,
+    int? Length,
+    MadeUnder MadeUnder,
+    IReadOnlyList<MarkedPolicy> Policies,
+    string? Recipe,
+    RulesToday Today,
+    bool? Due,
+    string? Error)
+{
+    internal static InventoryKey Of(JsonElement json) => new(
+        json.Word("unique_identifier"),
+        json.GetProperty("object_type").GetUInt32(),
+        json.GetProperty("names").All(name => name.GetString()!),
+        json.Number("state"),
+        json.Number("algorithm"),
+        json.Value("length")?.GetInt32(),
+        json.Word("made_under") switch
+        {
+            "in force" => MadeUnder.InForce,
+            "other" => MadeUnder.Other,
+            "unmarked" => MadeUnder.Unmarked,
+            _ => MadeUnder.Unknown,
+        },
+        json.GetProperty("policies").All(policy => new MarkedPolicy(
+            policy.Word("name"), policy.Word("version"), policy.GetProperty("serial").GetUInt64())),
+        json.Text("recipe"),
+        RulesToday.Of(json.GetProperty("today")),
+        json.Value("due")?.GetBoolean(),
+        json.Text("error"));
+}
+
+/// <summary>The keys a client sees (<see cref="Guard.Inventory"/>).</summary>
+/// <param name="Keys">The keys.</param>
+/// <param name="Complete">False if the server did not give every key it says it has.</param>
+public sealed record Inventory(IReadOnlyList<InventoryKey> Keys, bool Complete)
+{
+    internal static Inventory Of(JsonElement json) =>
+        new(json.GetProperty("keys").All(InventoryKey.Of), json.GetProperty("complete").GetBoolean());
+}

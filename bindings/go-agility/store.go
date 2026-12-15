@@ -7,7 +7,6 @@ import "C"
 import (
 	"runtime"
 	"runtime/cgo"
-	"sync"
 	"time"
 	"unsafe"
 
@@ -245,7 +244,6 @@ type Stored struct {
 // while another call on it does.
 type Store struct {
 	owned[*C.kmip_agility_store]
-	mu       sync.Mutex
 	listener *slot
 }
 
@@ -303,7 +301,7 @@ func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 	s := &Store{listener: listener}
 	own(s, &s.owned, out, func(q *C.kmip_agility_store) {
 		C.kmip_agility_store_free(q)
-		listener.set(0)
+		listener.forget()
 	})
 	return s, nil
 }
@@ -383,22 +381,15 @@ func (s *Store) OnChange(listener func(Change)) error {
 		return err
 	}
 	defer runtime.KeepAlive(s)
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var handle cgo.Handle
 	if listener != nil {
 		handle = cgo.NewHandle(listener)
 	}
-	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmipkit_agility_go_on_change(pointer, C.uintptr_t(handle), e)
-	}); err != nil {
-		if handle != 0 {
-			handle.Delete()
-		}
-		return err
-	}
-	s.listener.set(handle)
-	return nil
+	return s.listener.change(handle, func() error {
+		return call(func(e **C.kmip_agility_error) C.kmip_status {
+			return C.kmipkit_agility_go_on_change(pointer, C.uintptr_t(handle), e)
+		})
+	})
 }
 
 // Close stops it and frees it; its listener is called no more. Its guards

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/cgo"
-	"sync"
 	"unsafe"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
@@ -113,7 +112,6 @@ type KeyRequest struct {
 // it keeps following it.
 type Guard struct {
 	owned[*C.kmip_agility_guard]
-	mu       sync.Mutex
 	listener *slot
 	store    *Store
 }
@@ -123,7 +121,7 @@ func newGuard(pointer *C.kmip_agility_guard, store *Store) *Guard {
 	g := &Guard{listener: listener, store: store}
 	own(g, &g.owned, pointer, func(q *C.kmip_agility_guard) {
 		C.kmip_agility_guard_free(q)
-		listener.set(0)
+		listener.forget()
 	})
 	return g
 }
@@ -245,23 +243,15 @@ func (g *Guard) OnFinding(listener func(Finding)) error {
 		return err
 	}
 	defer runtime.KeepAlive(g)
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	var handle cgo.Handle
 	if listener != nil {
 		handle = cgo.NewHandle(listener)
 	}
-	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
-		return C.kmipkit_agility_go_on_finding(pointer, C.uintptr_t(handle), e)
-	}); err != nil {
-		if handle != 0 {
-			handle.Delete()
-		}
-		return err
-	}
-	// The old one is called no more: its handle may go.
-	g.listener.set(handle)
-	return nil
+	return g.listener.change(handle, func() error {
+		return call(func(e **C.kmip_agility_error) C.kmip_status {
+			return C.kmipkit_agility_go_on_finding(pointer, C.uintptr_t(handle), e)
+		})
+	})
 }
 
 // Decide is what the policies say of message: the request hook's answer. A

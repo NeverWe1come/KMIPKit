@@ -36,6 +36,8 @@ the binary interface it was generated for (`Abi.AbiVersion`).
   - Full xUnit test suite, 16 runnable examples, verification battery
     (`verifications/csharp`), CI workflow, release packaging, and guide
     (`docs/csharp.md` and `docs/csharp/`).
+- The package of crypto-agility, `KmipKit.Agility` (`bindings/csharp-agility`),
+  may use the internals of this one (`InternalsVisibleTo`).
 - `ClientOptions.Groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.TlsDetails()` says what TLS
   agreed on (`TlsDetails`: version, cipher suite, group).

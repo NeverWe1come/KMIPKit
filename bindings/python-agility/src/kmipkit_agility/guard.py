@@ -14,7 +14,7 @@ from kmipkit.operations import CreateKeyPairRequest, CreateRequest
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, c_bytes, c_text, known, made, wipe
+from ._owned import Inside, Owned, c_bytes, c_text, known, made, wipe
 from .errors import INTERNAL, AgilityError, SignatureCheck, check
 from .migration import (
     ACCEPT_DENIED,
@@ -147,6 +147,7 @@ class Guard(Owned):
         super().__init__(handle, "kmip_agility_guard_free")
         self._listener: Any = None
         self._lock = threading.Lock()
+        self._inside = Inside()
         # A guard of a store follows it only while the store lives.
         self._store = store
 
@@ -202,29 +203,31 @@ class Guard(Owned):
         its own is decided, and its findings told, on the same thread), but
         not change its own listener (`AgilityError` with `INVALID_ARGUMENT`)
         nor close it."""
+        self._inside.refuse()
         if listener is None:
             function = _ffi.FindingListener()
         else:
+            inside = self._inside
 
-            def told(user: Any, pointer: Any) -> None:
+            def tell(user: Any, pointer: Any) -> None:
                 del user
                 try:
                     finding = pointer.contents
                     # Only the fields that fit in the library's structure are there.
-                    listener(
-                        Finding(
-                            _text(finding.policy if fits(finding, "policy") else None),
-                            _text(finding.rule if fits(finding, "rule") else None),
-                            known(FindingKind, finding.kind if fits(finding, "kind") else 0),
-                            int(finding.operation) if fits(finding, "operation") else 0,
-                            _text(finding.message if fits(finding, "message") else None),
-                            bool(finding.enforced) if fits(finding, "enforced") else False,
-                        )
+                    told = Finding(
+                        _text(finding.policy if fits(finding, "policy") else None),
+                        _text(finding.rule if fits(finding, "rule") else None),
+                        known(FindingKind, finding.kind if fits(finding, "kind") else 0),
+                        int(finding.operation) if fits(finding, "operation") else 0,
+                        _text(finding.message if fits(finding, "message") else None),
+                        bool(finding.enforced) if fits(finding, "enforced") else False,
                     )
+                    with inside:
+                        listener(told)
                 except Exception:  # noqa: BLE001 - nothing may cross into the library
                     pass
 
-            function = _ffi.FindingListener(told)
+            function = _ffi.FindingListener(tell)
         with self._lock:
             check(
                 lambda error: lib().kmip_agility_guard_on_finding(
