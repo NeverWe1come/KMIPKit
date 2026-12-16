@@ -3,6 +3,7 @@ kmipkit-agility-ffi and the Java ones do."""
 
 from __future__ import annotations
 
+import os
 import contextlib
 import dataclasses
 import gc
@@ -643,6 +644,7 @@ def test_a_listener_uses_its_own_guard_or_store_but_does_not_change_itself(
     assert said == [[], agility.INVALID_ARGUMENT, agility.INVALID_ARGUMENT]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not replace a link to a folder")
 def test_a_store_let_go_by_its_own_listener_calls_nothing_freed(tmp_path: Path) -> None:
     def put(serial: int) -> None:
         """Every policy at once: one refresh finds several changes."""
