@@ -177,8 +177,9 @@ extern "C" {
 /** Something could not be read, so it is not known to be right. */
 #define KMIP_AGILITY_PROBLEM_UNREAD 32u
 /**
- * Of a migration: the server made a key that is not what the recipe says.
- * The name was not moved to it.
+ * The server made a key that is not what the recipe says, or answered with
+ * the one to replace. A rotation neither activates nor marks it; a migration
+ * does not move the name to it.
  */
 #define KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE 64u
 /**

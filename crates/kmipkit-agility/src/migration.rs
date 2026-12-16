@@ -20,7 +20,7 @@ use kmipkit::{Client, Error, Version};
 
 use crate::rotation::{
     AnyClient, Failed, Wanted, as_recipe, ends, find, is_pair, kind_of, left, marked, names_in,
-    now, private_key, public_key, search, state, to_compare, today, unread,
+    now, private_key, public_key, search_all, state, to_compare, today, unread,
 };
 use crate::{
     Created, Guard, KeyError, KeyRequest, PUBLIC_SUFFIX, Recipe, Rotated, RotationProblem,
@@ -58,10 +58,17 @@ fn link(kind: LinkType, to: &Identifier, version: Version) -> Attribute {
             link_type: kind.into(),
             linked_object: to.clone(),
         })
-    } else if kind == LinkType::ReplacementObjectLink {
-        Attribute::ReplacementObjectLink(to.clone())
     } else {
-        Attribute::ReplacedObjectLink(to.clone())
+        // KMIP 3.0 writes a link as a Reference, not as the Identifier that
+        // names the object in a request.
+        let to = match to {
+            Identifier::Id(id) => Identifier::Reference(id.clone()),
+            other => other.clone(),
+        };
+        match kind {
+            LinkType::ReplacementObjectLink => Attribute::ReplacementObjectLink(to),
+            _ => Attribute::ReplacedObjectLink(to),
+        }
     }
 }
 
@@ -187,6 +194,13 @@ fn not_linked(
     };
     wrong(old, LinkType::ReplacementObjectLink, new.0)
         .or_else(|| wrong(new, LinkType::ReplacedObjectLink, old.0))
+        .or_else(|| superseded(new))
+}
+
+/// Why a new key is not the last of its line, if it is not.
+fn superseded((id, read): (&Identifier, &GetAttributesResponse)) -> Option<String> {
+    let by = links(read, LinkType::ReplacementObjectLink);
+    (!by.is_empty()).then(|| format!("{id} says that {by:?} replaces it already"))
 }
 
 impl Half {
@@ -205,6 +219,9 @@ impl Half {
     ) -> Result<Ready, Stopped> {
         use RotationProblemKind::{Dates, NotActive, NotAsRecipe, NotLinked, Unread};
         let version = client.version();
+        if self.old.to_string() == self.new.to_string() {
+            return Err((NotAsRecipe, format!("{} is the one to replace", self.who())));
+        }
         let mut written = false;
         loop {
             let unreadable = |id: &Identifier, why: &dyn fmt::Display| {
@@ -242,6 +259,9 @@ impl Half {
                         tag.name()
                     ),
                 ));
+            }
+            if let Some(why) = superseded((&self.new, &new)) {
+                return Err((NotLinked, why));
             }
             let not_linked = not_linked((&self.old, &old), (&self.new, &new));
             let new_state = state(&new.attributes);
@@ -485,7 +505,7 @@ async fn add_name(client: &mut AnyClient<'_>, id: &Identifier, name: &str) -> Re
 /// Whether a key that can be used, or will, has the name.
 async fn taken(client: &mut AnyClient<'_>, name: &str) -> Result<bool, KeyError> {
     for state in [State::Active, State::PreActive] {
-        if !search(client, name, state, &[]).await?.0.is_empty() {
+        if !search_all(client, name, state, &[]).await?.is_empty() {
             return Ok(true);
         }
     }
@@ -504,6 +524,33 @@ fn whole(id: Identifier, read: &GetAttributesResponse, pair: bool) -> Result<Cre
         unique_identifier: id,
         public_key: public,
     })
+}
+
+/// The keys of [`whole`], and what `wanted` of the attributes of the public
+/// one says, which has to be one and lead back to the private one: who
+/// replaces a pair writes on both.
+async fn whole_both_ways(
+    client: &mut AnyClient<'_>,
+    id: Identifier,
+    read: &GetAttributesResponse,
+    pair: bool,
+) -> Result<(Created, Option<GetAttributesResponse>), KeyError> {
+    let keys = whole(id, read, pair)?;
+    let Some(public) = &keys.public_key else {
+        return Ok((keys, None));
+    };
+    let private = &keys.unique_identifier;
+    let read = client.attributes(public, to_compare()).await?;
+    let is_public = read.attributes.iter().any(|attribute| {
+        matches!(attribute, Attribute::ObjectType(found) if *found == ObjectType::PublicKey)
+    });
+    let back = private_key(&read.attributes).map(|id| id.to_string());
+    if !is_public || back != Some(private.to_string()) {
+        return Err(KeyError::NotKnown(format!(
+            "{private} says that its public key is {public}, and the server does not say that {public} is a public key whose private key is {private}: they are not known to be one pair"
+        )));
+    }
+    Ok((keys, Some(read)))
 }
 
 /// What a server did not take as a name of a key to make: the request of
@@ -555,7 +602,9 @@ impl Guard {
     /// the key is of another type than the recipe makes, or of another
     /// recipe in force; and with [`KeyError::Unfinished`] if there are keys
     /// of an earlier migration that are not proved to belong together, or
-    /// that the recipe, changed since, no longer makes. Once
+    /// that the recipe, changed since, no longer makes. An earlier migration
+    /// is gone on with only if the rules would let the key be made now with
+    /// its final name. Of a pair, each key has to lead to the other. Once
     /// the new key is made it does not fail: what goes wrong is in
     /// [`Rotated::problems`]. **Look at them**: if one is
     /// [`NameNotMoved`](RotationProblemKind::NameNotMoved), the migration
@@ -596,22 +645,30 @@ impl Guard {
         recipe_name: &str,
         name: &str,
     ) -> Result<Option<Rotated>, KeyError> {
-        let (recipe, mark) = self.recipe(recipe_name)?;
+        let (recipe, _) = self.recipe(recipe_name)?;
         let Some((old, new)) = self.to_migrate(client, &recipe, name).await? else {
             return Ok(None);
         };
+        // Also for a key an earlier call made: the rules on the name it gets
+        // may have changed since.
+        let request = self.next_key(recipe_name, name, client.version())?;
+        // The policies may have changed while the server was asked.
+        let (now, mark) = self.recipe(recipe_name)?;
+        if now != recipe {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "the recipe {recipe_name:?} changed while the migration of {name:?} began: nothing was made, migrate again"
+            ))));
+        }
         let new = match new {
             Some(new) => new,
-            None => {
-                let request = self.next_key(recipe_name, name, client.version())?;
-                match request {
-                    KeyRequest::Object(request) => Created::object(client.send(&request).await?),
-                    KeyRequest::Pair(request) => Created::pair(client.send(&request).await?),
-                }
-            }
+            None => match request {
+                KeyRequest::Object(request) => Created::object(client.send(&request).await?),
+                KeyRequest::Pair(request) => Created::pair(client.send(&request).await?),
+            },
         };
         // From here on nothing returns early.
         let wanted = Wanted {
+            recipe: &recipe,
             mark,
             waits: false,
             every: recipe.rotate_every(),
@@ -717,7 +774,7 @@ impl Guard {
         let waiting = format!("{name}{MIGRATING_SUFFIX}");
         let mut made = Vec::new();
         for state in [State::Active, State::PreActive] {
-            made.extend(search(client, &waiting, state, &wanted).await?.0);
+            made.extend(search_all(client, &waiting, state, &wanted).await?);
         }
         // The key in use may have both names, if the server added the one and
         // kept the other: nobody waits then.
@@ -766,9 +823,8 @@ impl Guard {
                         "{id} says that {replaced_by:?} replaces it already"
                     )));
                 }
-                let old = whole(id.clone(), read, pair)?;
-                if let Some(public) = &old.public_key {
-                    let read = client.attributes(public, [Tag::Name.into()]).await?;
+                let (old, read) = whole_both_ways(client, id.clone(), read, pair).await?;
+                if let (Some(public), Some(read)) = (&old.public_key, read) {
                     let name = format!("{name}{PUBLIC_SUFFIX}");
                     if !names_in(&read.attributes).contains(&name) {
                         return Err(KeyError::NotFound(format!(
@@ -816,10 +872,23 @@ impl Guard {
         if nobody && taken(client, name).await? {
             return Err(KeyError::NotFound(none.unwrap_or_default()));
         }
-        Ok(Some((
-            whole(id, &read, pair)?,
-            Some(whole(next.clone(), next_read, pair)?),
-        )))
+        let (old, public_read) = whole_both_ways(client, id, &read, pair).await?;
+        let (new, _) = whole_both_ways(client, next.clone(), next_read, pair).await?;
+        if nobody {
+            // Found by a link, and not by its name: the same is asked of it.
+            let public = old.public_key.iter().zip(&public_read);
+            let public = public.map(|(id, read)| (ObjectType::PublicKey, id, read));
+            let private = (kind, &old.unique_identifier, &read);
+            for (kind, id, read) in std::iter::once(private).chain(public) {
+                match as_recipe(read, recipe, kind, place, version, &id.to_string()) {
+                    Err(KeyError::NotAsRecipe(why)) => another(read, kind, why).map_err(|why| {
+                        unfinished(format!("{next} says it replaces {id}: {why}"))
+                    })?,
+                    other => other?,
+                }
+            }
+        }
+        Ok(Some((old, Some(new))))
     }
 
     /// Fails if the name of the public key of `private`, the key in use named
@@ -834,7 +903,7 @@ impl Guard {
     ) -> Result<(), KeyError> {
         let of_public = format!("{name}{PUBLIC_SUFFIX}");
         for state in [State::Active, State::PreActive] {
-            let found = search(client, &of_public, state, &to_compare()).await?.0;
+            let found = search_all(client, &of_public, state, &to_compare()).await?;
             let Some((other, read)) = found
                 .iter()
                 .find(|(id, _)| id.to_string() != public.to_string())
@@ -866,7 +935,7 @@ impl Guard {
         name: &str,
         old: Created,
         new: Created,
-        wanted: &Wanted,
+        wanted: &Wanted<'_>,
     ) -> Rotated {
         let waiting = format!("{name}{MIGRATING_SUFFIX}");
         let mut halves = Vec::new();
@@ -925,7 +994,7 @@ impl Guard {
             let problems = &mut rotated.problems;
             let names = [half.name.clone()];
             let new = self
-                .finish(client, &half.new, &names, wanted, problems)
+                .finish(client, &half.new, half.kind, &names, wanted, problems)
                 .await;
             let old = left(client, &half.old, false, &names, problems).await;
             rotated.says(half.kind, new, old);

@@ -840,13 +840,13 @@ fn the_states_of_both_old_keys_are_looked_at() {
 }
 
 #[test]
-fn a_pair_whose_public_key_is_not_known_says_what_was_not_looked_at() {
+fn a_pair_whose_public_key_is_not_known_is_not_rotated() {
     let (mut client, shared, guard) = connected(Version::V2_1);
     active(&mut client, &shared, &guard, "signing", "k");
     shared.0.lock().unwrap().hides = vec![Tag::Link];
-    let rotated = rotate(&guard, &mut client, "signing").unwrap();
-    assert_eq!(rotated.replaced.public_key, None);
-    assert_eq!(kinds(&rotated), [RotationProblemKind::Unread]);
+    let why = refusal(rotate(&guard, &mut client, "signing"));
+    assert!(why.contains("which is the public key"), "{why}");
+    assert!(!sent(&shared).contains(&Operation::ReKeyKeyPair));
 }
 
 #[test]

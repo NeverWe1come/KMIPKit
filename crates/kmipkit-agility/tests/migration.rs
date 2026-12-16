@@ -5,11 +5,12 @@
 
 mod keys;
 
-use keys::{At, Lost, active, after, connected, names, over, read, sent, set, turns};
+use keys::{Answers, At, Lost, active, after, connected, names, over, read, sent, set, turns};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, Link, Name};
 use kmipkit::protocol::operations::{AddAttributeRequest, ReKeyRequest};
 use kmipkit::spec::{CryptographicAlgorithm, LinkType, Operation, State, Tag};
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
     Guard, KeyError, MIGRATING_SUFFIX, Mode, Policy, Rotated, RotationProblemKind,
@@ -956,4 +957,241 @@ fn a_public_key_of_another_recipe_is_not_replaced() {
         "{error}"
     );
     assert!(!sent(&shared).contains(&Operation::CreateKeyPair));
+}
+
+/// A key of `recipe` in use, named `k`, and the one that waits for its name,
+/// linked both ways; the policies are those of after.
+fn half_done(
+    recipe: &str,
+    version: Version,
+) -> (
+    Client,
+    keys::fake::Shared,
+    Guard,
+    [kmipkit_agility::Created; 2],
+) {
+    let (mut client, shared, guard) = connected(version);
+    let old = active(&mut client, &guard, recipe, "k");
+    guard.set_policy(after());
+    let new = active(&mut client, &guard, recipe, &format!("k{MIGRATING_SUFFIX}"));
+    let (from, to) = (&old.unique_identifier, &new.unique_identifier);
+    add(&mut client, from, link(LinkType::ReplacementObjectLink, to));
+    add(&mut client, to, link(LinkType::ReplacedObjectLink, from));
+    shared.0.lock().unwrap().received.clear();
+    (client, shared, guard, [old, new])
+}
+
+/// What writes on a key.
+fn writes(shared: &keys::fake::Shared) -> bool {
+    use Operation::{AddAttribute, Create, CreateKeyPair, DeleteAttribute, ModifyAttribute};
+    let writes = [
+        AddAttribute,
+        Create,
+        CreateKeyPair,
+        DeleteAttribute,
+        ModifyAttribute,
+    ];
+    sent(shared).iter().any(|sent| writes.contains(sent))
+}
+
+#[test]
+fn a_migration_goes_on_only_if_the_name_may_have_such_a_key_now() {
+    let (mut client, shared, guard, [old, _]) = half_done("dek", Version::V2_1);
+    let recipes = "format: 1
+name: payments
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256, Cryptographic Usage Mask: [Encrypt, Decrypt]}
+rules:
+  - rule: not-for-k
+    names: [k]
+    field: Cryptographic Algorithm
+    deny: AES
+";
+    guard.set_policy(Policy::from_yaml(recipes).unwrap());
+    let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+    assert!(error.to_string().contains("not-for-k"), "{error}");
+    assert!(!writes(&shared));
+    assert_eq!(guard.key(&mut client, "k").unwrap(), old.unique_identifier);
+}
+
+#[test]
+fn a_recipe_that_changes_meanwhile_makes_no_key() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &guard, "dek", "k");
+    guard.set_policy(after());
+    shared.0.lock().unwrap().received.clear();
+    let other = guard.clone();
+    let change = At(shared.clone(), 0, move |_: &keys::fake::Shared, turn| {
+        if turn == 1 {
+            let third = "format: 1\nname: payments\nrecipes:\n  dek:\n    object_type: Symmetric Key\n    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 192}\n";
+            other.set_policy(Policy::from_yaml(third).unwrap());
+        }
+    });
+    let mut client = over(&guard, change, Version::V2_1);
+    let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert!(!writes(&shared));
+}
+
+#[test]
+fn a_key_replaced_already_does_not_get_the_name() {
+    let (mut client, shared, guard, [_, new]) = half_done("dek", Version::V2_1);
+    let third = active(&mut client, &guard, "dek", "third").unique_identifier;
+    add(
+        &mut client,
+        &new.unique_identifier,
+        link(LinkType::ReplacementObjectLink, &third),
+    );
+    shared.0.lock().unwrap().received.clear();
+    let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+    assert!(error.to_string().contains("replaces it already"), "{error}");
+    unfinished(error, &[&new.unique_identifier]);
+    assert!(!writes(&shared));
+}
+
+/// The old key, found by the link of the new one, is of another recipe.
+#[test]
+fn the_key_a_link_leads_to_is_looked_at_as_one_found_by_name() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let old = active(&mut client, &guard, "other", "elsewhere").unique_identifier;
+    guard.set_policy(after());
+    let waiting = format!("k{MIGRATING_SUFFIX}");
+    let new = active(&mut client, &guard, "dek", &waiting).unique_identifier;
+    add(
+        &mut client,
+        &old,
+        link(LinkType::ReplacementObjectLink, &new),
+    );
+    add(&mut client, &new, link(LinkType::ReplacedObjectLink, &old));
+    shared.0.lock().unwrap().received.clear();
+    let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+    assert!(error.to_string().contains("another key"), "{error}");
+    assert!(!writes(&shared));
+}
+
+#[test]
+fn the_keys_of_a_pair_have_to_lead_to_each_other() {
+    // The new private key leads to the old public one.
+    let (mut client, shared, guard, [old, new]) = half_done("signing", Version::V2_1);
+    let (private, public) = (&new.unique_identifier, old.public_key.as_ref().unwrap());
+    set(&mut client, private, link(LinkType::PublicKeyLink, public));
+    add(
+        &mut client,
+        private,
+        link(LinkType::ReplacedObjectLink, &old.unique_identifier),
+    );
+    shared.0.lock().unwrap().received.clear();
+    let error = guard.migrate(&mut client, "signing", "k").unwrap_err();
+    assert!(error.to_string().contains("one pair"), "{error}");
+    assert!(!writes(&shared));
+}
+
+/// A *Locate* that found more keys than it gives.
+#[test]
+fn a_key_is_not_chosen_among_those_the_server_does_not_give() {
+    for (given, found) in [(1, 2), (0, 1)] {
+        let (_, shared, guard, _) = half_done("dek", Version::V2_1);
+        let mut waits = 0;
+        // Of the searches, the one of the name that waits: the second.
+        let fewer = move |_, _, payload: &mut Vec<Ttlv>| {
+            if !payload.iter().any(|field| field.tag == Tag::LocatedItems) {
+                return;
+            }
+            waits += 1;
+            if waits == 2 {
+                payload.retain(|field| field.tag != Tag::LocatedItems);
+                payload.truncate(given);
+                payload.insert(0, Ttlv::new(Tag::LocatedItems, Value::Integer(found)));
+            }
+        };
+        let mut client = over(&guard, Answers(shared.clone(), fewer), Version::V2_1);
+        let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
+        assert!(
+            matches!(&error, KeyError::Several(_) | KeyError::NotKnown(_)),
+            "{error:?}"
+        );
+        assert!(!writes(&shared));
+    }
+}
+
+#[test]
+fn the_links_of_kmip_3_0_are_references() {
+    let (mut client, shared, guard) = connected(Version::V3_0);
+    active(&mut client, &guard, "dek", "k");
+    guard.set_policy(after());
+    shared.0.lock().unwrap().received.clear();
+    guard.migrate(&mut client, "dek", "k").unwrap().unwrap();
+    let server = shared.0.lock().unwrap();
+    let items = server.received.iter().flat_map(|m| &m.batch_items);
+    let mut links = 0;
+    for item in items.filter(|item| item.operation == Operation::AddAttribute) {
+        let mut inside = item.payload.iter().flat_map(|field| match &field.value {
+            Value::Structure(fields) => fields.clone(),
+            _ => Vec::new(),
+        });
+        links += usize::from(inside.any(|field| matches!(field.value, Value::Reference(_))));
+    }
+    assert_eq!(links, 2);
+}
+
+/// Of a rotation, which the server makes: what it made is looked at.
+#[test]
+fn a_rotated_key_that_is_not_right_is_neither_activated_nor_marked() {
+    // It says the new key is shorter.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &guard, "dek", "k");
+    shared.0.lock().unwrap().rekeyed_state = Some(State::PreActive);
+    shared.0.lock().unwrap().received.clear();
+    let shorter = |_, _, payload: &mut Vec<Ttlv>| {
+        let new = Value::TextString("fake-2".into());
+        if payload[0].value != new {
+            return;
+        }
+        for field in payload {
+            if let Value::Structure(attributes) = &mut field.value {
+                for item in attributes {
+                    if item.tag == Tag::CryptographicLength {
+                        item.value = Value::Integer(64);
+                    }
+                }
+            }
+        }
+    };
+    let mut wrong = over(&guard, Answers(shared.clone(), shorter), Version::V2_1);
+    let rotated = guard.rotate(&mut wrong, "dek", "k", Default::default());
+    let rotated = rotated.unwrap();
+    assert_eq!(kinds(&rotated)[0], NotAsRecipe, "{:?}", rotated.problems);
+    assert_eq!(rotated.state, Some(State::PreActive));
+    assert!(!sent(&shared).contains(&Operation::Activate));
+
+    // It answers with the key to replace.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let old = active(&mut client, &guard, "dek", "k").unique_identifier;
+    shared.0.lock().unwrap().received.clear();
+    let mut rekeyed = false;
+    let same = move |_, _, payload: &mut Vec<Ttlv>| {
+        if !rekeyed && payload.len() == 1 && payload[0].value == Value::TextString("fake-2".into())
+        {
+            rekeyed = true;
+            payload[0].value = Value::TextString(old.to_string());
+        }
+    };
+    let mut wrong = over(&guard, Answers(shared.clone(), same), Version::V2_1);
+    let rotated = guard.rotate(&mut wrong, "dek", "k", Default::default());
+    assert_eq!(kinds(&rotated.unwrap()), [NotAsRecipe]);
+    assert_eq!(sent(&shared).last(), Some(&Operation::ReKey));
+
+    // It says it activated it, and did not.
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &guard, "dek", "k");
+    let mut server = shared.0.lock().unwrap();
+    server.rekeyed_state = Some(State::PreActive);
+    server.ignores = vec![Operation::Activate];
+    drop(server);
+    let rotated = guard.rotate(&mut client, "dek", "k", Default::default());
+    let rotated = rotated.unwrap();
+    assert_eq!(kinds(&rotated), [NotActive]);
+    assert_eq!(rotated.state, Some(State::PreActive));
 }

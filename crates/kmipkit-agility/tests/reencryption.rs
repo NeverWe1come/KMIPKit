@@ -561,3 +561,42 @@ fn an_answer_without_data_is_no_encrypted_data() {
     };
     assert!(Encrypted::try_from(answer).is_err());
 }
+
+/// With a key and an IV used twice, both data are given away.
+#[test]
+fn an_iv_used_twice_is_an_error() {
+    for options in [ReencryptOptions::default(), through()] {
+        let (mut client, shared, guard, data) = encrypted(Version::V2_1);
+        // Encrypted under the key in use, to be done again with others.
+        let data = guard.reencrypt(&mut client, "dek", "k", &data, &through());
+        let data = data.unwrap().unwrap();
+        // That of the old data, or of the first that the server answers.
+        let iv = data.iv_counter_nonce.clone().map(Value::ByteString);
+        let mut iv = iv.filter(|_| options.through_the_client);
+        let constant = move |_, _, payload: &mut Vec<Ttlv>| {
+            for field in payload {
+                if field.tag == Tag::IvCounterNonce {
+                    field.value = iv.get_or_insert(field.value.clone()).clone();
+                }
+            }
+        };
+        let mut client = over(&guard, Answers(shared, constant), Version::V2_1);
+        let options = options.parameters(gcm());
+        let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+        assert!(
+            matches!(&new, Err(KeyError::WrongData(why)) if why.contains("used twice")),
+            "{new:?}"
+        );
+    }
+}
+
+#[test]
+fn parameters_that_are_not_known_to_be_the_same_are_others() {
+    let (mut client, _, guard, data) = encrypted(Version::V2_1);
+    let options = through().parameters(gcm());
+    let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+    let new = new.unwrap().unwrap();
+    // The key has none of its own, so the server's are not known.
+    let again = guard.reencrypt(&mut client, "dek", "k", &new, &through());
+    assert_eq!(again.unwrap().unwrap().cryptographic_parameters, None);
+}

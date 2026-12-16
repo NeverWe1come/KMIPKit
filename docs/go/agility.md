@@ -335,8 +335,8 @@ They fail as a rotation does, and with four more kinds of `*agility.Error`:
 | `StatusWrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
 | `StatusNotVerified` | The signatures are not what was asked for. The field `Checks` is what each is; nil if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
 
-A migration has three kinds of problem more: `ProblemNotAsRecipe`,
-`ProblemNotLinked` and `ProblemOtherNames`
+A migration has two kinds of problem more: `ProblemNotLinked` and
+`ProblemOtherNames`
 ([what to do with each](../agility.md#replacing-a-key)). With
 `ProblemNameNotMoved` it stopped before its end, as when `ctx` is done: call
 it again. If the request that makes the key fails without an answer, the

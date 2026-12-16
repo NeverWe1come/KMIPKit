@@ -183,6 +183,19 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `Guard::rotate` refuses a pair whose public key the server does not say,
+  neither activates nor marks a new key that is not what the recipe says
+  (`RotationProblemKind::NotAsRecipe`), and reads its state once activated.
+- `Guard::migrate` goes on with a key it made before only if the rules still
+  let the name have it, nothing replaced it and the two keys of each pair lead
+  to each other; makes no key if the recipe changed meanwhile or the server
+  says it found keys it does not give; and writes the links of KMIP 3.0 as
+  references.
+- `Guard::verify_dual` asks that the private key be one and lead back to the
+  public one, and refuses a key given by its name.
+- `Guard::reencrypt` fails if an IV repeats that of other data of the key, and
+  encrypts again if the key does not say its parameters and the old data had
+  some.
 - A store gives its guards all a refresh changed at once, and looks at the
   first set whole: the order of its policies does not matter. `validate`
   puts them together by name too, as a program does.
