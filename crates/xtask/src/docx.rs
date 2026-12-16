@@ -3,8 +3,7 @@
 //! Only what spec extraction needs: the sequence of headings and tables, with
 //! the plain text of each table cell.
 
-use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -18,10 +17,11 @@ pub enum Block {
     Table(Vec<Vec<String>>),
 }
 
-/// Reads the headings and tables of a `.docx` file, in document order.
-pub fn read_blocks(path: &Path) -> Result<Vec<Block>, String> {
-    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", path.display()))?;
+/// Reads the headings and tables of the bytes of a `.docx` file, in document
+/// order. `path` is for the errors.
+pub fn read_blocks(path: &Path, bytes: &[u8]) -> Result<Vec<Block>, String> {
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut xml = String::new();
     archive
         .by_name("word/document.xml")

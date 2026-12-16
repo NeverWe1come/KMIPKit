@@ -99,6 +99,7 @@ public sealed class CheckResponse : Response, IEquatable<CheckResponse>
         ptr->UsageLimitsCount = arena.WriteOptionalLong(UsageLimitsCount);
         ptr->CryptographicUsageMask = arena.WriteOptionalUInt(CryptographicUsageMask);
         ptr->LeaseTime = arena.WriteOptionalUInt(LeaseTime);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

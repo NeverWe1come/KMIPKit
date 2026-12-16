@@ -64,6 +64,7 @@ public sealed class PollResponse : Response, IEquatable<PollResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->Fields = arena.WriteItems(Fields);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Fields"/> replaced.</summary>

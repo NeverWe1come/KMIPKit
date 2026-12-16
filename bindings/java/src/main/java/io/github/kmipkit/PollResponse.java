@@ -79,6 +79,7 @@ public record PollResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.items(structure, FIELDS, fields);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

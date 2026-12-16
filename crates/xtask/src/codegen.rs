@@ -125,6 +125,8 @@ pub(crate) struct Spec {
     /// Ranges of the `(Unused)` rows of the Tag table.
     unused_tags: Vec<(u32, u32)>,
     pub(crate) enumerations: BTreeMap<String, Table>,
+    /// The enumerations with a row for extensions, those with no other too.
+    pub(crate) extensible: BTreeSet<String>,
     pub(crate) masks: BTreeMap<String, Table>,
 }
 
@@ -147,6 +149,7 @@ impl Spec {
         let mut extension_tags = None;
         let mut unused_tags: Option<Vec<(u32, u32)>> = None;
         let mut enumerations = BTreeMap::new();
+        let mut extensible = BTreeSet::new();
         let mut masks = BTreeMap::new();
 
         for (vi, version) in VERSIONS.iter().enumerate() {
@@ -187,6 +190,9 @@ impl Spec {
             unused_tags = Some(unused);
             for row in read("enumerations.csv", &["enumeration", "name", "value"])? {
                 let ctx = Row::new(version, &row[0], &row[1], &row[2], &mut corrections)?;
+                if ctx.name == EXTENSIONS_NAME {
+                    extensible.insert(row[0].clone());
+                }
                 if ctx.skipped() || ctx.name == EXTENSIONS_NAME {
                     continue;
                 }
@@ -232,6 +238,7 @@ impl Spec {
             extension_tags: extension_tags.ok_or("no Extensions row in the Tag tables")?,
             unused_tags: unused_tags.unwrap_or_default(),
             enumerations,
+            extensible,
             masks,
         })
     }

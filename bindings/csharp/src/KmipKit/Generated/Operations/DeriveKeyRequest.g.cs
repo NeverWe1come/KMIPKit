@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Derive Key*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DeriveKeyResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DeriveKeyResponse.
 /// </summary>
 public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
 {
@@ -28,13 +28,13 @@ public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
 
     /// <summary>
     /// *Object Type* to create: a symmetric key or secret data.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type* to create: a symmetric key or secret data.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public DeriveKeyRequest WithObjectType(uint value)
     {
@@ -60,13 +60,13 @@ public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
 
     /// <summary>
     /// *Derivation Method*.
-    /// Values of <c>KmipKit.Spec.DerivationMethod</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.DerivationMethod</c>.
     /// </summary>
     public uint DerivationMethod { get; set; }
 
     /// <summary>
     /// *Derivation Method*.
-    /// Values of <c>KmipKit.Spec.DerivationMethod</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.DerivationMethod</c>.
     /// </summary>
     public DeriveKeyRequest WithDerivationMethod(uint value)
     {
@@ -77,14 +77,12 @@ public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
     /// <summary>
     /// *Derivation Parameters*.
     /// An item with tag <c>DerivationParameters</c>.
-    /// Null if absent.
     /// </summary>
     public Item? DerivationParameters { get; set; }
 
     /// <summary>
     /// *Derivation Parameters*.
     /// An item with tag <c>DerivationParameters</c>.
-    /// Null if absent.
     /// </summary>
     public DeriveKeyRequest WithDerivationParameters(Item? value)
     {

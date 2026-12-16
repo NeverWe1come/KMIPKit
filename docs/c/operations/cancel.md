@@ -98,7 +98,7 @@ static kmip_status cancel_creation(kmip_client *client, kmip_bytes value, const 
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `kmip_bytes` | *Asynchronous Correlation Value* of the request to cancel. |
+| `asynchronous_correlation_value` | `kmip_bytes` | **Required.** *Asynchronous Correlation Value* of the request to cancel. |
 
 ## The response
 

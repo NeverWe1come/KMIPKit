@@ -82,6 +82,9 @@ native library alone is a release of the C library, not of the jar.
 - `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
   another thread closes meanwhile says it is closed: it could throw.
 - `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
+- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they
+  were left out.
+- The Javadoc says *absent* only of the fields that may be.
 
 ## [0.4.0] - 2026-12-12
 

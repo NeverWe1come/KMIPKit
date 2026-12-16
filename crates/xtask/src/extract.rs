@@ -40,7 +40,7 @@ pub fn run(docs_dir: &Path, spec_dir: &Path) -> Result<(), String> {
             digest.iter().map(|b| format!("{b:02x}")).collect(),
         ]);
 
-        let tables = extract_tables(&docx::read_blocks(&path)?)
+        let tables = extract_tables(&docx::read_blocks(&path, &bytes)?)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let out = spec_dir.join(version);
         fs::create_dir_all(&out).map_err(|e| e.to_string())?;

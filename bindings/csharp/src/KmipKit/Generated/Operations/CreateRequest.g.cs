@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Create*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateResponse.
 /// </summary>
 public sealed class CreateRequest : Request<CreateResponse>
 {
@@ -26,13 +26,13 @@ public sealed class CreateRequest : Request<CreateResponse>
 
     /// <summary>
     /// *Object Type*: what to create.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type*: what to create.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public CreateRequest WithObjectType(uint value)
     {

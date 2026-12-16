@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Log*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a LogResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a LogResponse.
 /// </summary>
 public sealed class LogRequest : Request<LogResponse>
 {
@@ -24,13 +24,11 @@ public sealed class LogRequest : Request<LogResponse>
 
     /// <summary>
     /// *Log Message*: the message.
-    /// Null if absent.
     /// </summary>
     public string? LogMessage { get; set; }
 
     /// <summary>
     /// *Log Message*: the message.
-    /// Null if absent.
     /// </summary>
     public LogRequest WithLogMessage(string? value)
     {

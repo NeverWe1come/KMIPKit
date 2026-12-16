@@ -81,7 +81,7 @@ func finishEverything(ctx context.Context, client *kmipkit.Client) error {
 
 | Field | Type | What it is |
 |---|---|---|
-| `AsynchronousCorrelationValue` | `[]byte` | *Asynchronous Correlation Value* of the request to process. |
+| `AsynchronousCorrelationValue` | `[]byte` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

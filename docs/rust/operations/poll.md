@@ -96,7 +96,7 @@ The pair may exist even after the cancel, if it was too late:
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Vec<u8>` | *Asynchronous Correlation Value* of the request polled. |
+| `asynchronous_correlation_value` | `Vec<u8>` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

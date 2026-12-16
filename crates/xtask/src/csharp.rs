@@ -1033,6 +1033,8 @@ impl Kind {
 }
 
 struct OperationField {
+    /// Whether it may be absent.
+    absent: bool,
     docs: Vec<String>,
     name: String,
     kind: Kind,
@@ -1119,6 +1121,7 @@ fn parse_operations(text: &str) -> Result<Vec<Operation>, String> {
                             continue;
                         }
                         fields.push(OperationField {
+                            absent: crate::java::may_be_absent(&docs),
                             docs: docs
                                 .into_iter()
                                 .filter(|line| !crate::java::is_c_note(line))
@@ -1177,12 +1180,12 @@ fn parse_operations(text: &str) -> Result<Vec<Operation>, String> {
 fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String> {
     let mut docs = field.docs.clone();
     for line in &mut docs {
-        if let Some(name) = line.strip_prefix("Values of `").and_then(|rest| {
-            rest.strip_suffix("`; 0 if absent.")
-                .or_else(|| rest.strip_suffix("`."))
-        }) && classes.contains(name)
+        if let Some((name, absent)) = line
+            .strip_prefix("Values of `")
+            .and_then(|rest| rest.split_once('`'))
+            && classes.contains(name)
         {
-            *line = format!("Values of `KmipKit.Spec.{name}`; 0 if absent.");
+            *line = format!("Values of `KmipKit.Spec.{name}`{absent}");
         } else if let Some(start) = line.strip_suffix("; null if absent.") {
             *line = format!("{start}.");
         }
@@ -1193,6 +1196,7 @@ fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String>
         Kind::UIntegers if field.name.ends_with("protection_storage_masks") => {
             docs.push("Null if absent, which is not the same as empty.".into());
         }
+        Kind::Id | Kind::Bytes | Kind::Text | Kind::Item | Kind::Data if !field.absent => {}
         _ => docs.push("Null if absent.".into()),
     }
     docs
@@ -1263,7 +1267,7 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
     let mut docs = operation.request.docs.clone();
     docs.push(String::new());
     docs.push(format!(
-        "Every field starts absent (null, or 0 for an enumeration); set properties directly or \
+        "Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or \
          chain fluent With... methods. Sent with Client.Send, it returns a {response}."
     ));
     xml_summary(&mut out, "", &docs);
@@ -1484,7 +1488,7 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
         let expr = write_field_expr(&class, field, &prop);
         let _ = writeln!(out, "        ptr->{prop} = {expr};");
     }
-    out.push_str("    }\n\n");
+    out.push_str("        ptr->Extensions = arena.WriteItems(Extensions);\n    }\n\n");
 
     // The raw messages by their fields: their properties give a copy, which nobody would wipe.
     // With<Field> copy methods for immutability (especially QueryResponse in OnQuery).

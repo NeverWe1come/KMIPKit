@@ -31,13 +31,11 @@ public sealed class ReKeyKeyPairResponse : Response, IEquatable<ReKeyKeyPairResp
 
     /// <summary>
     /// *Private Key Unique Identifier* of the new private key.
-    /// Null if absent.
     /// </summary>
     public Id? PrivateKeyUniqueIdentifier { get; }
 
     /// <summary>
     /// *Public Key Unique Identifier* of the new public key.
-    /// Null if absent.
     /// </summary>
     public Id? PublicKeyUniqueIdentifier { get; }
 
@@ -74,6 +72,7 @@ public sealed class ReKeyKeyPairResponse : Response, IEquatable<ReKeyKeyPairResp
         var ptr = (NativeStruct*)pointer;
         ptr->PrivateKeyUniqueIdentifier = arena.WriteId(PrivateKeyUniqueIdentifier, "ReKeyKeyPairResponse.PrivateKeyUniqueIdentifier");
         ptr->PublicKeyUniqueIdentifier = arena.WriteId(PublicKeyUniqueIdentifier, "ReKeyKeyPairResponse.PublicKeyUniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="PrivateKeyUniqueIdentifier"/> replaced.</summary>

@@ -77,7 +77,7 @@ def cancel_creation(correlation_value: bytes) -> str:
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Bytes \| None` | *Asynchronous Correlation Value* of the request to cancel. |
+| `asynchronous_correlation_value` | `Bytes \| None` | **Required.** *Asynchronous Correlation Value* of the request to cancel. |
 
 ## The response
 

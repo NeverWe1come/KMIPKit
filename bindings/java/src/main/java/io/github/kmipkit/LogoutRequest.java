@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Logout</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link LogoutResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link LogoutResponse}.
  */
 @SuppressWarnings("unused")
 public final class LogoutRequest extends Request<LogoutResponse> {
@@ -28,13 +28,12 @@ public final class LogoutRequest extends Request<LogoutResponse> {
 
     private Item ticket;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public LogoutRequest() {}
 
     /**
      * <em>Ticket</em> to invalidate.
      * An item with tag {@code Ticket}.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -45,7 +44,6 @@ public final class LogoutRequest extends Request<LogoutResponse> {
     /**
      * <em>Ticket</em> to invalidate.
      * An item with tag {@code Ticket}.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

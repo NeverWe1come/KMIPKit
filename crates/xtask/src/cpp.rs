@@ -174,6 +174,8 @@ struct Names {
     enumerations: BTreeMap<String, String>,
     masks: BTreeMap<String, String>,
     by_spec_name: BTreeMap<String, String>,
+    /// The constant of each tag, by its Rust name.
+    tags: BTreeMap<String, String>,
 }
 
 impl Names {
@@ -182,7 +184,14 @@ impl Names {
             enumerations: BTreeMap::new(),
             masks: BTreeMap::new(),
             by_spec_name: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
+        for entry in spec.tags.entries.values() {
+            let name = &entry.name;
+            names
+                .tags
+                .insert(ident::camel("Tag", name)?, cpp_pascal(name)?);
+        }
         for name in spec.enumerations.keys() {
             let cpp = cpp_pascal(name)?;
             names
@@ -255,8 +264,8 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
     };
     let structure_note = |many: bool, optional: bool| {
         let tag_cpp = tag
-            .map(|t| cpp_pascal(t).unwrap_or_else(|_| t.to_string()))
-            .unwrap_or_else(|| "?".to_string());
+            .and_then(|tag| names.tags.get(tag))
+            .map_or("?", String::as_str);
         Some(format!(
             "{} with tag `Tag::{tag_cpp}`{}.",
             if many { "Items" } else { "An item" },
@@ -1591,5 +1600,7 @@ mod tests {
         assert!(hpp.contains("struct CreateRequest"));
         assert!(hpp.contains("struct CreateResponse"));
         assert!(hpp.contains("OperationTraits<CreateRequest>"));
+        // The constant as it is declared, not its Rust name.
+        assert!(hpp.contains("`Tag::RNGParameters`") && !hpp.contains("Tag::Rng"));
     }
 }

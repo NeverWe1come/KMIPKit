@@ -16,8 +16,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param privateKeyUniqueIdentifier <em>Private Key Unique Identifier</em> of the new private key. Null if absent.
- * @param publicKeyUniqueIdentifier <em>Public Key Unique Identifier</em> of the new public key. Null if absent.
+ * @param privateKeyUniqueIdentifier <em>Private Key Unique Identifier</em> of the new private key.
+ * @param publicKeyUniqueIdentifier <em>Public Key Unique Identifier</em> of the new public key.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -83,6 +83,7 @@ public record CreateKeyPairResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.id(structure, PRIVATE_KEY_UNIQUE_IDENTIFIER, privateKeyUniqueIdentifier, "CreateKeyPairResponse.privateKeyUniqueIdentifier");
         marshal.id(structure, PUBLIC_KEY_UNIQUE_IDENTIFIER, publicKeyUniqueIdentifier, "CreateKeyPairResponse.publicKeyUniqueIdentifier");
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

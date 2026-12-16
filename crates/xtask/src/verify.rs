@@ -154,6 +154,13 @@ pub fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
         output.display()
     );
 
+    let idle = idle(&runs);
+    if !idle.is_empty() {
+        return Err(format!(
+            "no check ran in {}: what --only or the other options ask for matches none",
+            idle.join(", ")
+        ));
+    }
     if !failed.is_empty() {
         return Err(format!(
             "did not end well, as it says above: {}",
@@ -267,13 +274,17 @@ impl Tools<'_> {
                 Ok(Command::new(debug.join(format!("kmipkit-verify{exe}"))))
             }
             Language::C => {
+                let program = project.join(format!("kmipkit-verify-c{exe}"));
+                // Linked again each time: it holds the path of the libraries,
+                // and make does not see that another one is asked for.
+                let _ = fs::remove_file(&program);
                 build(
                     Command::new("make")
                         .arg("-C")
                         .arg(&project)
                         .arg(format!("KMIPKIT_LIB={}", debug.display())),
                 )?;
-                Ok(Command::new(project.join(format!("kmipkit-verify-c{exe}"))))
+                Ok(Command::new(program))
             }
             Language::Cpp => {
                 let cmake = tool("CMAKE", "cmake");
@@ -300,19 +311,30 @@ impl Tools<'_> {
                         .arg(format!(
                             "-DKMIPKIT_C_INCLUDE_DIR={}",
                             root.join("crates/kmipkit-ffi/include").display()
+                        ))
+                        // Visual Studio would put it in a folder `Debug`.
+                        .arg(format!(
+                            "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG={}",
+                            build_dir.display()
                         )),
                 )?;
-                build(
-                    Command::new(&cmake)
-                        .arg("--build")
-                        .arg(&build_dir)
-                        .arg("--parallel"),
-                )?;
+                build(Command::new(&cmake).arg("--build").arg(&build_dir).args([
+                    "--config",
+                    "Debug",
+                    "--parallel",
+                ]))?;
                 let mut command = Command::new(build_dir.join(format!("kmipkit-verify-cpp{exe}")));
                 if cfg!(target_os = "linux") {
                     command.env("LD_LIBRARY_PATH", &debug);
                 } else if cfg!(target_os = "macos") {
                     command.env("DYLD_LIBRARY_PATH", &debug);
+                } else if cfg!(windows) {
+                    let path = env::var_os("PATH").unwrap_or_default();
+                    let path = [debug].into_iter().chain(env::split_paths(&path));
+                    command.env(
+                        "PATH",
+                        env::join_paths(path).map_err(|e| format!("PATH: {e}"))?,
+                    );
                 }
                 Ok(command)
             }
@@ -524,6 +546,12 @@ fn check(line: &str) -> Option<(String, String)> {
 /// in each run, if it ran there.
 type Difference = (String, Vec<Option<String>>);
 
+/// The programs that said nothing of any check: their silence is no proof.
+fn idle<'a>(runs: &[(&'a str, Said)]) -> Vec<&'a str> {
+    let silent = runs.iter().filter(|(_, said)| said.checks.is_empty());
+    silent.map(|(language, _)| *language).collect()
+}
+
 fn compare(runs: &[(&str, Said)]) -> Vec<Difference> {
     // A name may come more than once (the same row and variant): the first
     // of one run is compared with the first of another.
@@ -656,6 +684,16 @@ mod tests {
         let text = document(&runs, &found);
         assert!(text.contains("| [2.0 TTLV/TLS] Get / a | pass | wrong result |"));
         assert!(text.contains("did not run"));
+    }
+
+    #[test]
+    fn a_run_without_checks_is_no_proof() {
+        let ran = said(&["[2.0 T] A / a: pass"]);
+        let runs = [
+            ("rust", said(&["2.0 T: 0 of 0 checks pass, 0"])),
+            ("c", ran),
+        ];
+        assert_eq!(idle(&runs), ["rust"]);
     }
 
     #[test]

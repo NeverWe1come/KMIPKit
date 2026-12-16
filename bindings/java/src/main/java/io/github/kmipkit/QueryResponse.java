@@ -17,18 +17,18 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param operations <em>Operation</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.Operation}; 0 if absent. Null if absent, which is not the same as empty.
- * @param objectTypes <em>Object Type</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent. Null if absent, which is not the same as empty.
+ * @param operations <em>Operation</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.Operation}. Null if absent, which is not the same as empty.
+ * @param objectTypes <em>Object Type</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.ObjectType}. Null if absent, which is not the same as empty.
  * @param vendorIdentification <em>Vendor Identification</em>: who made the server. Null if absent.
  * @param serverInformation <em>Server Information</em>. An item with tag {@code ServerInformation}. Null if absent.
  * @param applicationNamespaces <em>Application Namespace</em>, once for each one supported. Null if absent, which is not the same as empty.
  * @param extensionInformation <em>Extension Information</em>, once for each extension. Items with tag {@code ExtensionInformation}. Null if absent, which is not the same as empty.
- * @param attestationTypes <em>Attestation Type</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.AttestationType}; 0 if absent. Null if absent, which is not the same as empty.
+ * @param attestationTypes <em>Attestation Type</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.AttestationType}. Null if absent, which is not the same as empty.
  * @param rngParameters <em>RNG Parameters</em>, once for each random number generator. Items with tag {@code RngParameters}. Null if absent, which is not the same as empty.
  * @param profileInformation <em>Profile Information</em>, once for each profile. Items with tag {@code ProfileInformation}. Null if absent, which is not the same as empty.
  * @param validationInformation <em>Validation Information</em>, once for each validation. Items with tag {@code ValidationInformation}. Null if absent, which is not the same as empty.
  * @param capabilityInformation <em>Capability Information</em>. KMIP 2.x allows several; KMIP 3.0 only one from a server. Items with tag {@code CapabilityInformation}. Null if absent, which is not the same as empty.
- * @param clientRegistrationMethods <em>Client Registration Method</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.ClientRegistrationMethod}; 0 if absent. Null if absent, which is not the same as empty.
+ * @param clientRegistrationMethods <em>Client Registration Method</em>, once for each one supported. Values of {@link io.github.kmipkit.spec.ClientRegistrationMethod}. Null if absent, which is not the same as empty.
  * @param defaultsInformation <em>Defaults Information</em>. An item with tag {@code DefaultsInformation}. Null if absent.
  * @param protectionStorageMasks <em>Protection Storage Masks</em> the server supports. Null if absent, which is not the same as empty.
  * @param credentialInformation <em>Credential Information</em>. KMIP 3.0. An item with tag {@code CredentialInformation}. Null if absent.
@@ -173,6 +173,7 @@ public record QueryResponse(
         marshal.item(structure, DEFAULTS_INFORMATION, defaultsInformation);
         marshal.integers(structure, PROTECTION_STORAGE_MASKS, protectionStorageMasks);
         marshal.item(structure, CREDENTIAL_INFORMATION, credentialInformation);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

@@ -83,6 +83,7 @@ public record HashResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.bytes(structure, DATA, data);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

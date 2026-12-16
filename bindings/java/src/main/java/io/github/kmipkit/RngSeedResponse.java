@@ -77,6 +77,7 @@ public record RngSeedResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.integer(structure, DATA_LENGTH, dataLength);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

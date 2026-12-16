@@ -72,7 +72,7 @@ The list may have requests of other programs that use the same identity.
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronousCorrelationValue` | `byte[]` | *Asynchronous Correlation Value* of the request to process. |
+| `asynchronousCorrelationValue` | `byte[]` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

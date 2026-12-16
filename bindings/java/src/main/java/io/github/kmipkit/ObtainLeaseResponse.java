@@ -16,7 +16,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object. Null if absent.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object.
  * @param leaseTime <em>Lease Time</em>: how long the client may use the object, in seconds.
  * @param lastChangeDate <em>Last Change Date</em>: when the object or its attributes last changed, in seconds since the Unix epoch.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
@@ -89,6 +89,7 @@ public record ObtainLeaseResponse(
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ObtainLeaseResponse.uniqueIdentifier");
         marshal.integer(structure, LEASE_TIME, leaseTime);
         marshal.longInteger(structure, LAST_CHANGE_DATE, lastChangeDate);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

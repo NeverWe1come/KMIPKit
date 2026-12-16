@@ -101,6 +101,7 @@ public record Pkcs11Response(
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
         marshal.bytes(structure, OUTPUT_PARAMETERS, outputParameters);
         marshal.integer(structure, RETURN_CODE, returnCode);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

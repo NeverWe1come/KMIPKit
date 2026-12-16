@@ -69,7 +69,7 @@ time limit of the client has to allow it.
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Vec<u8>` | *Asynchronous Correlation Value* of the request to process. |
+| `asynchronous_correlation_value` | `Vec<u8>` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

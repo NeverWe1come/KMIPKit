@@ -48,6 +48,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy, the library without the asynchronous client
         run: cargo clippy -p kmipkit --all-targets --locked -- -D warnings
+      # No crate of the workspace turns on the `tokio` of kmipkit-agility.
+      - name: Clippy, crypto-agility with the asynchronous client
+        run: cargo clippy -p kmipkit-agility --features tokio --all-targets --locked -- -D warnings
       - name: Clippy, the C library without the asynchronous pool and the probe
         run: cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
       - name: Docs
@@ -128,7 +131,11 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           missing=0
-          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+          # Apart from the loop, which would do nothing, and pass, without
+          # it. Not the merges: the button "Update branch" of GitHub makes
+          # them with no sign-off.
+          commits="$(git rev-list --no-merges "$BASE..$HEAD")"
+          for commit in $commits; do
             author="$(git show -s --format='%an <%ae>' "$commit")"
             email="$(git show -s --format='%ae' "$commit")"
             # Dependabot cannot sign off; its commits only bump versions,
@@ -186,6 +193,8 @@ jobs:
         run: cargo test --workspace --locked
       - name: Test the library without the asynchronous client
         run: cargo test -p kmipkit --locked
+      - name: Test crypto-agility with the asynchronous client
+        run: cargo test -p kmipkit-agility --features tokio --locked
       # What each call uses of the stack of its caller, in the build a
       # release has (docs/evaluating/stack.md); the debug one is above.
       - name: Measure the stack

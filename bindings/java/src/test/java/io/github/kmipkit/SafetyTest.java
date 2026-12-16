@@ -107,6 +107,19 @@ class SafetyTest {
     }
 
     @Test
+    void theExtensionsOfAQueryAnswerAreSent() {
+        Handler handler = new Handler().onQuery((query, version, answer) -> new QueryResponse(
+            answer.operations(), null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, List.of(Item.text(0x540001, "ours")), null));
+        try (Client client = loopBack(handler)) {
+            List<Item> extensions = client.query(QUERY).extensions();
+            assertEquals(1, extensions.size());
+            assertEquals(0x540001, extensions.get(0).tag());
+            assertEquals("ours", extensions.get(0).textValue());
+        }
+    }
+
+    @Test
     void whatAHandlerThrowsStaysOnThisSide() {
         Handler handler = new Handler().onPut(put -> {
             throw new IllegalStateException("the database password is hunter2");

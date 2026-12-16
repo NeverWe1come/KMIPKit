@@ -97,8 +97,9 @@ cargo xtask verify --host kms.example.com \
 Builds the C libraries and the seven programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
-It ends with an error if one cannot be built, does not end well, or says
-something else than the others.
+It ends with an error if one cannot be built, does not end well, runs no
+check (an `--only` that matches no row), or says something else than the
+others.
 
 Everything is built each time: a program left from before a change would
 measure another thing and nothing would say it. They never run at the same
