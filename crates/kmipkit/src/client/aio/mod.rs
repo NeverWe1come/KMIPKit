@@ -5,7 +5,10 @@ mod pool;
 pub use pool::{Pool, PooledClient};
 
 use std::fmt;
+use std::mem::take;
 use std::time::Duration;
+
+use zeroize::Zeroizing;
 
 #[cfg(doc)]
 use super::Retry;
@@ -50,6 +53,14 @@ impl Client {
         }
     }
 
+    /// Speaks `version` from now on, also over a connection opened later.
+    fn speak(&mut self, version: Version) {
+        self.core.version = version;
+        if let Some(connector) = &mut self.connector {
+            connector.version = Some(version);
+        }
+    }
+
     /// Starts configuring a connection to `host`: the builder of the
     /// synchronous client ([`Client::builder`](crate::Client::builder)),
     /// to finish with [`ClientBuilder::connect_async`].
@@ -87,8 +98,8 @@ impl Client {
         }
     }
 
-    /// A client over an open transport that speaks the newest KMIP version
-    /// the server and this library share: what
+    /// A client over an open transport that speaks the KMIP version the
+    /// server lists first of those this library has: what
     /// [`Client::negotiate`](crate::Client::negotiate) does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
         Client::negotiate_among(
@@ -349,6 +360,8 @@ impl Client {
         settings: &Settings,
         limit: Option<Option<Duration>>,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
+        // A call whose future was dropped did not end its number.
+        self.core.calls.forget();
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
         // What the transport logs is about this call.
@@ -374,12 +387,21 @@ impl Client {
         let mut failures = 0;
         loop {
             let (error, sent) = match self.carry_once(request, naming, limit).await {
-                Ok(received) => {
+                Ok(Received { ttlv, text }) => {
+                    // Erased if the future is dropped while the connection
+                    // closes.
+                    let mut ttlv = Zeroizing::new(ttlv);
+                    let mut text = text.map(|(encoding, text)| (encoding, Zeroizing::new(text)));
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
                         self.close().await;
                     }
-                    return Ok(received);
+                    return Ok(Received {
+                        ttlv: take(&mut ttlv),
+                        text: text
+                            .as_mut()
+                            .map(|(encoding, text)| (*encoding, take(&mut **text))),
+                    });
                 }
                 Err(failure) => failure,
             };
@@ -515,7 +537,7 @@ impl ClientBuilder {
             Some(path) => Box::new(
                 AsyncHttpsTransport::connect(host, port, &tls)
                     .await?
-                    .with_path(path.clone())
+                    .with_path(path.0.clone())
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),

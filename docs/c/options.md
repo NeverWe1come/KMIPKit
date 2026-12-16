@@ -29,8 +29,8 @@ defect), on standard error ([safety](safety.md#what-a-program-can-make-the-libra
 
 Given to `kmip_connect`, `kmip_pool_new` and `kmip_async_pool_new`. With
 only the host and the certificates set, a program gets: port 5696, TTLV
-straight over TLS 1.2 or later, the newest KMIP version the server also
-speaks, a connection that stays open and is opened again when lost, a
+straight over TLS 1.2 or later, the KMIP version the server prefers of
+those both speak, a connection that stays open and is opened again when lost, a
 30-second timeout, and one retry of read-only requests.
 
 ```c
@@ -214,8 +214,13 @@ with. A request with no identifier that goes on with a multi-part
 operation (it has a *Correlation Value*) is not compared: its key is the
 one of the operation it continues. Nothing changes in what is sent.
 
+It also asks, in a batch of KMIP 2.0 or 2.1, that each answer returns the
+*Unique Batch Item ID* of its request, as KMIP requires: the batch fails
+with `KMIP_STATUS_INVALID_RESPONSE` if one that is not a failure does not.
+
 `KMIP_IDENTIFIER_CHECK_OFF` stops the comparison, for a server known to
-write identifiers in a form of its own: in `kmip_options` for the
+write identifiers in a form of its own, and takes the answers of a batch in
+the order of the requests: in `kmip_options` for the
 connection, in `kmip_call` or a batch's call for one request or batch, or
 later with `kmip_settings`. The call comes first.
 [Decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)

@@ -7,10 +7,12 @@ mod fake;
 use std::sync::{Arc, Mutex};
 
 use fake::Shared;
-use kmipkit::client::Event;
+use kmipkit::client::{Event, IdentifierCheck, Settings};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
-use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
+use kmipkit::protocol::message::{
+    MessageExtension, ResponseBatchItem, ResponseHeader, ResponseMessage,
+};
 use kmipkit::protocol::operations::{CreateResponse, GetRequest, Payload};
 use kmipkit::spec::{
     AsynchronousIndicator, BatchErrorContinuationOption, ObjectType, Operation, ResultReason,
@@ -147,6 +149,10 @@ impl Transport for Canned {
 }
 
 fn created(id: &str) -> ResponseBatchItem {
+    created_in(Version::V3_0, id)
+}
+
+fn created_in(version: Version, id: &str) -> ResponseBatchItem {
     let payload = CreateResponse {
         object_type: ObjectType::SymmetricKey.into(),
         unique_identifier: id.into(),
@@ -156,7 +162,7 @@ fn created(id: &str) -> ResponseBatchItem {
         extensions: Vec::new(),
         unread_attributes: Vec::new(),
     };
-    let payload = payload.encode(Version::V3_0).unwrap();
+    let payload = payload.encode(version).unwrap();
     ResponseBatchItem::success(Operation::Create, payload)
 }
 
@@ -191,6 +197,99 @@ fn answers_without_identifiers_go_by_position_and_strays_are_refused() {
     batch.add(&create).unwrap();
     batch.send().unwrap_err();
     assert_eq!(*failures.lock().unwrap(), 1);
+}
+
+/// KMIP 2.x: the server must return the Unique Batch Item ID, and without it
+/// nobody knows whose of several requests an answer is.
+#[test]
+fn an_answer_without_its_identifier_is_not_taken_for_one_of_several() {
+    let answers = |items: Vec<ResponseBatchItem>| {
+        Canned(ResponseMessage {
+            header: ResponseHeader::new(Version::V2_1, 0),
+            batch_items: items,
+        })
+    };
+    let two = || {
+        let item = |id| created_in(Version::V2_1, id);
+        answers(vec![item("a"), item("b")])
+    };
+    let mut client = Client::over(two(), Version::V2_1);
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    batch.add(&create).unwrap();
+    assert!(matches!(batch.send(), Err(Error::UnexpectedResponse(_))));
+
+    // For a server known not to return it.
+    let mut client = Client::over(two(), Version::V2_1);
+    client.set_settings(Settings::new().identifier_check(IdentifierCheck::Off));
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    let second = batch.add(&create).unwrap();
+    let results = batch.send().unwrap();
+    assert_eq!(results.get(&second).unwrap().unique_identifier, "b".into());
+
+    // The one answer to a message refused whole still says why.
+    let mut refused = created("unused");
+    refused.result_status = ResultStatus::OperationFailed.into();
+    refused.result_reason = Some(ResultReason::InvalidMessage.into());
+    refused.payload = None;
+    let mut client = Client::over(answers(vec![refused]), Version::V2_1);
+    let mut batch = client.batch();
+    let first = batch.add(&create).unwrap();
+    batch.add(&create).unwrap();
+    let error = batch.send().unwrap().get(&first).unwrap_err();
+    assert!(matches!(error, Error::Server { .. }), "{error:?}");
+}
+
+#[test]
+fn a_receipt_is_of_its_batch_only_and_debug_shows_no_payload() {
+    let message = ResponseMessage {
+        header: ResponseHeader::new(Version::V3_0, 0),
+        batch_items: vec![created("the-payload")],
+    };
+    let mut client = Client::over(Canned(message), Version::V3_0);
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client.batch();
+    let other = batch.add(&create).unwrap();
+    drop(batch);
+    let mut batch = client.batch();
+    let own = batch.add(&create).unwrap();
+    assert!(batch.ephemeral(&other).is_err());
+    let results = batch.send().unwrap();
+    assert!(results.get(&own).is_ok());
+    assert!(matches!(
+        results.get(&other),
+        Err(Error::UnexpectedResponse(_))
+    ));
+    let shown = format!("{results:?}");
+    assert!(
+        shown.contains("Create") && !shown.contains("the-payload"),
+        "{shown}"
+    );
+}
+
+/// "The receiver SHALL reject the entire message."
+#[test]
+fn a_critical_extension_of_a_response_rejects_it() {
+    for critical in [false, true] {
+        let mut item = created_in(Version::V2_1, "a");
+        item.message_extensions.push(MessageExtension {
+            vendor_identification: "example".into(),
+            criticality_indicator: critical,
+            vendor_extension: Vec::new(),
+        });
+        let message = ResponseMessage {
+            header: ResponseHeader::new(Version::V2_1, 0),
+            batch_items: vec![item],
+        };
+        let mut client = Client::over(Canned(message), Version::V2_1);
+        let answer = client.create_aes_key(128).send();
+        assert_eq!(answer.is_err(), critical);
+        if let Err(error) = answer {
+            assert!(matches!(error, Error::UnexpectedResponse(_)), "{error:?}");
+        }
+    }
 }
 
 #[test]

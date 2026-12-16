@@ -26,7 +26,7 @@ static Pool OpenPool()
 ```
 
 A program setting only `Host` and certificates gets: port 5696, TTLV straight
-over TLS 1.2+, the newest common KMIP version, a persistent reconnecting
+over TLS 1.2+, the KMIP version the server prefers of those both speak, a persistent reconnecting
 connection, 30 s read/write timeout, 120 s exchange timeout, and one automatic
 retry of read-only requests.
 
@@ -106,7 +106,7 @@ Pool capacity is passed as the `size` argument to `Pool.Open(options, size)` and
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
-| `Versions` / `WithVersions(params KmipVersion[])` | `V2_0`, `V2_1`, `V3_0` | Allowed KMIP versions (empty negotiates newest common; one version pins without *Discover Versions*). |
+| `Versions` / `WithVersions(params KmipVersion[])` | `V2_0`, `V2_1`, `V3_0` | Allowed KMIP versions (empty negotiates the one the server prefers; one version pins without *Discover Versions*). |
 | `MaxMessageSize` / `WithMaxMessageSize(nuint)` | 16 MiB (`0` = default) | Maximum accepted response size in bytes. |
 | `MaxDepth` / `WithMaxDepth(nuint)` | 64 (`0` = default) | Maximum nesting depth (capped at 128 to prevent stack overflow). |
 | `MinimumTlsVersion` / `WithMinimumTlsVersion(TlsVersion?)` | `TlsVersion.Tls1_2` | Oldest TLS version accepted (`Tls1_2` or `Tls1_3`). |

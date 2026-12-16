@@ -52,7 +52,7 @@ public final class Connect {
             options.port(Common.port(System.getenv("KMIP_PORT")));
         }
 
-        // Connecting agrees on the newest KMIP version both ends speak. The
+        // Connecting agrees on a KMIP version both ends speak. The
         // connection is closed when the try block ends.
         try (Client client = Client.connect(options)) {
             System.out.println("connected to " + host + ", speaking KMIP " + client.version());

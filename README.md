@@ -22,7 +22,7 @@ One library written in Rust, and the same library from **C**, **Java**, **C#**,
 
 | | |
 |---|---|
-| KMIP versions | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). The client agrees with the server on the newest both speak. KMIP 1.x is not supported. |
+| KMIP versions | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). The client speaks the first version in the server's list, its order of preference, that it also has. KMIP 1.x is not supported. |
 | Operations | Every one in the specification: the 64 a client sends (*Create*, *Get*, *Locate*, *Encrypt*, *Sign*, *Re-key*, *Certify*...), and answering the 5 a server can send (*Notify*, *Put*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
 | Encodings | TTLV (binary), JSON and XML. |
 | Transports | TLS on port 5696, and HTTPS. TLS is OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |

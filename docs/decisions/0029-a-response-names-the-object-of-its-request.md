@@ -63,6 +63,17 @@ KMIP gives two ways to tell:
   an operation begun on another (added 2026-12-10, after an external
   audit). With a *Unique Identifier*, or the *ID Placeholder* written out,
   it is compared as any other.
+- **An answer is one identifier, as text.** When the request named its
+  object by its identifier, an answer that names one by a *Name*, an index
+  or an enumeration, or that has several, says nothing of which object it
+  is about, and is a mismatch too (added 2026-12-16).
+- **In a batch of KMIP 2.x, the *Unique Batch Item ID* is required back.**
+  The client sends one with each of several requests, as KMIP requires, and
+  the server must return it ("REQUIRED if present in Request Batch Item").
+  A batch with an answer without it fails, because nobody can tell whose it
+  is; a failure without it keeps its position, since it is often the one
+  answer to a message the server could not read. `Off` takes the answers in
+  the order of the requests, as KMIP 3.0 does (added 2026-12-16).
 - **It is a setting, on by default** ([decision 0017](0017-client-decisions-are-settings.md)):
   `identifier_check(IdentifierCheck::Match | Off)`, in `Settings`, on the
   builder, a call, a batch and `CallOptions`, the most specific first

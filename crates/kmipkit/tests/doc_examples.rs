@@ -715,7 +715,7 @@ mod docs_rust_connecting_11 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         use kmipkit::Version;
 
-        // One of these two only, the newest the server has.
+        // One of these two only, the one the server lists first.
         let builder = Client::builder("kms.example.com").versions([Version::V2_0, Version::V2_1]);
         // This one, without asking.
         let builder = Client::builder("kms.example.com").version(Version::V2_1);

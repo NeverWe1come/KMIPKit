@@ -290,6 +290,13 @@ impl Calls {
         }
     }
 
+    /// Ends the call in progress, if one is: the future of an asynchronous
+    /// one was dropped before it said how it ended.
+    #[cfg(feature = "tokio")]
+    pub(crate) fn forget(&self) {
+        self.open.store(false, Ordering::Relaxed);
+    }
+
     /// The ids of the call in progress, which ends: the next starts anew.
     pub(crate) fn end(&self) -> Ids {
         let ids = self.start();
@@ -357,6 +364,15 @@ mod tests {
         for wrong in ["", "5", "verbose", "kmipkit=debug"] {
             assert_eq!(parse_level(wrong), None, "{wrong:?}");
         }
+    }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn a_call_after_an_abandoned_one_has_its_own_number() {
+        let calls = Calls::new();
+        let abandoned = calls.start().call;
+        calls.forget();
+        assert_ne!(calls.start().call, abandoned);
     }
 
     #[test]

@@ -565,11 +565,11 @@ shows a *Password*.
 ## The KMIP version
 
 By default `Client.connect` asks the server which versions it speaks
-(*Discover Versions*) and uses the newest one both have. The program can
+(*Discover Versions*) and uses the first of its list that the client has too. The program can
 narrow that:
 
 ```java
-// One of these two only, the newest the server has.
+// One of these two only, the one the server lists first.
 ClientOptions narrowed = new ClientOptions().host("kms.example.com")
     .versions(KmipVersion.V2_0, KmipVersion.V2_1);
 // This one, without asking.

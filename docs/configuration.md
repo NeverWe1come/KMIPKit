@@ -20,8 +20,8 @@ the connection, which every call shares. An asynchronous client or pool
 takes the same settings, and every setting means the same for it.
 
 A program that sets nothing but the host and the certificates gets: port
-5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
-server also speaks, a connection that stays open and is opened again when
+5696, TTLV straight over TLS 1.2 or later, the KMIP version the
+server prefers of those both speak, a connection that stays open and is opened again when
 lost, a 30-second timeout, and one retry of read-only requests.
 
 ## Server address and client identity
@@ -99,7 +99,7 @@ it*: the library cannot know, so it does not assume it.
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `.versions([...])` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. | The program must not speak one of them, for example 3.0 while it is a draft. |
+| `.versions([...])` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the first of the server's list, its order of preference, that is one of them. | The program must not speak one of them, for example 3.0 while it is a draft. |
 | `.version(v)` | agreed with the server | One KMIP version, without asking. | The server does not answer *Discover Versions*, or a test needs a fixed one. |
 | `.limits(limits)` (`Limits::default()` with `max_message_size` or `max_depth` changed) | 16 MiB, 64 levels | The largest and most deeply nested response read. The depth is at most `Limits::DEEPEST` (128): more is taken as 128, so that no message can overflow the stack of the thread that reads it. | Responses are legitimately larger (a *Locate* of very many objects), or a tighter bound is wanted. |
 | `TlsConfig::minimum_version(TlsVersion::...)` | TLS 1.2 | The oldest TLS accepted. KMIP allows none older, so none is offered. | Only TLS 1.3 is allowed. |
@@ -133,7 +133,7 @@ inventory, with what each profile sets, is in [profiles.md](profiles.md).
 | `.xml_namespace(XmlNamespace::...)` | `Omitted` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns`. | yes | A server requires the namespace. |
 | `.text_reading(TextReading::...)` | `Lenient` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number. | yes | Testing that a server writes only the Profiles' forms (`Strict`). |
 | `.unreadable_attributes(UnreadableAttributes::...)` | `Fail` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`Keep`) is read without it and the attribute is kept as it arrived in `unread_attributes`. A raw send gives the payload whole either way ([profiles](profiles.md#what-a-raw-send-gives)). | yes | A server sends such attributes and the rest of the response is needed. |
-| `.identifier_check(IdentifierCheck::...)` | `Match` | Whether the response to an operation on one object (Get, Activate, Destroy, Encrypt...) must name the object its request named, as KMIP says: one about another object fails with `Error::IdentifierMismatch` (kind `InvalidResponse`). In a batch, a request by the *ID Placeholder* or an earlier request's index must be answered about an object an earlier request was answered with; one with no identifier that goes on with a multi-part operation (a *Correlation Value*) is not compared. Nothing changes on the wire. `Off` stops the comparison. No profile sets it. | yes | A server known to write identifiers in a form of its own (`Off`). |
+| `.identifier_check(IdentifierCheck::...)` | `Match` | Whether the response to an operation on one object (Get, Activate, Destroy, Encrypt...) must name the object its request named, as KMIP says: one about another object fails with `Error::IdentifierMismatch` (kind `InvalidResponse`). In a batch, a request by the *ID Placeholder* or an earlier request's index must be answered about an object an earlier request was answered with; one with no identifier that goes on with a multi-part operation (a *Correlation Value*) is not compared. In a batch of KMIP 2.x, an answer without the *Unique Batch Item ID* of its request, other than a failure, fails the batch. Nothing changes on the wire. `Off` stops the comparison and takes the answers of a batch in the order of the requests. No profile sets it. | yes | A server known to write identifiers in a form of its own, or not to return the *Unique Batch Item ID* (`Off`). |
 | `.negotiation(Negotiation::...)` | `UnreadableIsRefusal` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement. | no: the version is the connection's | To see the error of such an answer (`OnlyRefusals`). |
 | `.settings(Settings)` | nothing said | Any of the above, as values: for a program that reads them from its configuration. | yes | |
 | `.vendor(product)` | none, or the profile's | Which product the server is ([vendors.md](vendors.md#the-version-of-the-product)). A request that uses something the product's version lacks fails before it is sent; in JSON and XML the product's own names are read. `Client::add_vendor` says it after connecting, with the same effect from then on, JSON and XML names included. | no | The server is a product the library has tables for and its extensions are used. |

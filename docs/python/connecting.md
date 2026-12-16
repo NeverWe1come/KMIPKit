@@ -568,7 +568,7 @@ want the certificate in any case). The password is not in the `repr` of
 
 | `versions` | The client |
 |---|---|
-| empty (the default) | Asks the server (*Discover Versions*) and speaks the newest of 2.0, 2.1 and 3.0 that both have. |
+| empty (the default) | Asks the server (*Discover Versions*) and speaks the first of its list that the client has too (2.0, 2.1 or 3.0). |
 | several (`[Version.V2_1, Version.V2_0]`) | Agrees on the newest of those the server also has. |
 | one (`[Version.V2_1]`) | Speaks that one, without asking: for a server that does not answer *Discover Versions*. |
 

@@ -59,6 +59,15 @@ says so, and the heading of the release gives the new number.
   says, unless it says *Continue*; *Undo* is refused (*Feature Not
   Supported*). Before, the rest was always performed.
 - A client's TLS handshake is bounded as a whole by `timeout_ms`.
+- In KMIP 2.x, a batch fails with `KMIP_STATUS_INVALID_RESPONSE` if an answer
+  to one of several requests, other than a failure, has no *Unique Batch Item
+  ID*. `KMIP_IDENTIFIER_CHECK_OFF` takes the answers by their position, as
+  before.
+- The other refusals of the core under *Unreleased* in its
+  [changelog](../kmipkit/CHANGELOG.md): an answer with a critical *Message
+  Extension* or that names its object by something other than its identifier,
+  an *Object Type* that is not that of the object, and a *Create Credential*
+  of what is not a credential.
 
 ### Fixed
 

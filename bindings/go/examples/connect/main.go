@@ -57,7 +57,7 @@ func example(ctx context.Context) error {
 		options.Port = uint16(port)
 	}
 
-	// Connecting agrees on the newest KMIP version both ends speak.
+	// Connecting agrees on a KMIP version both ends speak.
 	client, err := kmipkit.Connect(options)
 	if err != nil {
 		return err

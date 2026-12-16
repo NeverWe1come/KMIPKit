@@ -708,11 +708,11 @@ goroutine that shares it
 ## The KMIP version
 
 By default `Connect` asks the server which versions it speaks (*Discover
-Versions*) and uses the newest one both have. The program can narrow that:
+Versions*) and uses the first of its list that the client has too. The program can narrow that:
 
 ```go
 func versions() []*kmipkit.Options {
-	// One of these two only, the newest the server has.
+	// One of these two only, the one the server lists first.
 	narrowed := &kmipkit.Options{Host: "kms.example.com",
 		Versions: []kmipkit.Version{kmipkit.Version20, kmipkit.Version21}}
 	// This one, without asking.

@@ -6,6 +6,7 @@ use crate::protocol::objects::{KeyBlock, ManagedObject};
 use crate::protocol::operations::{Operation as Request, PingRequest};
 use crate::protocol::{Identifier, operations};
 use crate::spec::{CryptographicAlgorithm, PutFunction, Tag};
+use crate::ttlv::Value;
 
 const NOW: i64 = 1_800_000_000;
 
@@ -312,6 +313,42 @@ fn a_request_that_cannot_be_read_is_still_answered() {
 }
 
 #[test]
+fn a_batch_whose_requests_cannot_be_told_apart_is_not_performed() {
+    let version = Version::V2_1;
+    let mut same = vec![item(&put("a"), version), item(&put("b"), version)];
+    for item in &mut same {
+        item.unique_batch_item_id = Some(vec![1]);
+    }
+    let request = RequestMessage::new(version, same);
+    assert!(request.encode().is_err());
+    let one = message(
+        version,
+        vec![item(&put("a"), version), item(&put("b"), version)],
+    );
+    let mut tree = ttlv::decode(&one).unwrap();
+    let Value::Structure(parts) = &mut tree.value else {
+        panic!()
+    };
+    for part in parts.iter_mut().filter(|part| part.tag == Tag::BatchItem) {
+        let Value::Structure(fields) = &mut part.value else {
+            panic!()
+        };
+        for field in fields {
+            if field.tag == Tag::UniqueBatchItemId {
+                field.value = Value::ByteString(vec![1]);
+            }
+        }
+    }
+    let mut handler = Recorder::default();
+    let reply = respond(&mut handler, &ttlv::encode(&tree).unwrap(), NOW);
+    assert_eq!(
+        items(&reply)[0].result_reason,
+        Some(ResultReason::InvalidMessage.into())
+    );
+    assert!(handler.puts.is_empty());
+}
+
+#[test]
 fn handlers_can_answer_query_themselves() {
     struct Vendor;
     impl Handler for Vendor {
@@ -451,13 +488,18 @@ fn a_critical_extension_not_understood_rejects_the_whole_message() {
                 Some(ResultReason::UnknownMessageExtension.into())
             );
             let why = answer.result_message.as_deref().unwrap();
-            assert!(why.contains("\"example\""), "{why}");
+            assert!(why.contains("example"), "{why}");
         }
         if version < Version::V3_0 {
             assert_eq!(answers[0].unique_batch_item_id, Some(vec![1]));
             assert_eq!(answers[1].unique_batch_item_id, Some(vec![2]));
         }
         assert!(handler.puts.is_empty());
+
+        // What the server wrote is not repeated whole.
+        let long = extended(item(&put("k"), version), &"x".repeat(10_000), true);
+        let answers = items(&respond(&mut handler, &message(version, vec![long]), NOW));
+        assert!(answers[0].result_message.as_deref().unwrap().len() < 200);
 
         // Not critical: as if it were not there.
         let request = message(

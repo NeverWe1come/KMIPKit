@@ -165,7 +165,7 @@ func run(ctx context.Context) error {
 		options.Profile = profile
 	}
 
-	// Connecting agrees on the newest KMIP version both ends speak. Close
+	// Connecting agrees on a KMIP version both ends speak. Close
 	// frees the connection when run returns.
 	client, err := kmipkit.Connect(options)
 	if err != nil {
