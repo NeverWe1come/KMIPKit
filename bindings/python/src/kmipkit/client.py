@@ -1604,7 +1604,7 @@ class Pool(Uncopied):
         long as `Options.pool_wait_ms` says). Closing it gives it back. Not
         from a function that one of its clients calls: `RuntimeError`, since it
         could wait for the connection of that call."""
-        self._not_in_a_call("take another connection and wait for it")
+        self._not_in_a_call("take another connection of the pool and wait for it")
         error = c_void_p()
         with self._life.call() as pool, received(_lib().kmip_client_free) as handle:
             status = _lib().kmip_pool_get(pool, byref(handle), byref(error))
@@ -1654,7 +1654,7 @@ class Pool(Uncopied):
     def _not_in_a_call(self, what: str) -> None:
         if any(client._life.here for client in self._not_back()):
             raise RuntimeError(
-                "a function that a client of the pool calls (trace, request hook) "
+                "a function that one of its clients calls (trace, request hook) "
                 f"cannot {what}: do it after the call returns"
             )
 

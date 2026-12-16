@@ -514,7 +514,7 @@ def test_a_trace_cannot_wait_for_a_connection_of_its_pool(servers: Servers) -> N
     def trace(event: object) -> None:
         try:
             pool.get()
-        except (RuntimeError, KmipError) as error:
+        except (RuntimeError, kmipkit.KmipError) as error:
             refused.append(type(error))
 
     with Pool(options(servers, trace=trace, pool_wait_ms=100), 1) as pool, pool.get() as client:
