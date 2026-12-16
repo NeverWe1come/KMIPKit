@@ -34,6 +34,7 @@ operation!(RegisterRequest, Register, RegisterResponse);
 // Written by hand: the object is a field whose tag depends on its type.
 impl Payload for RegisterRequest {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        super::check_object_type(self.object_type, &self.object)?;
         let mut request = Writer::new(Tag::RequestPayload, version)?;
         <Required<Enumerate<ObjectType>>>::put(&mut request, Tag::ObjectType, &self.object_type)?;
         <Required<Attributes>>::put(&mut request, Tag::Attributes, &self.attributes)?;
@@ -58,6 +59,7 @@ impl Payload for RegisterRequest {
             )?,
         };
         request.finish()?;
+        super::check_object_type(decoded.object_type, &decoded.object)?;
         Ok(decoded)
     }
 }

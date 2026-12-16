@@ -121,7 +121,7 @@ answer was read past what KMIP defines.
   (`kmipkit.enable_logging`), Go's `log/slog` (`kmipkit.EnableLogging`).
 - **Without touching the program**, `KMIPKIT_LOG=<level>` turns the logs
   on, to the standard error, and `KMIPKIT_LOG_FILE=<path>` to a file,
-  appended to and readable by its owner only. The C library reads them
+  appended to, and created readable by its owner only. The C library reads them
   once, when it is first used, for every language that loads it; Java's
   `-Dkmipkit.log=<level>` is the same. What the program sets wins over the
   environment. A value that is not a level leaves the logs off, and says

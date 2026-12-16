@@ -107,7 +107,6 @@ pub(super) fn holds_secrets(tag: TagId, inside: bool) -> bool {
 /// Whether the value of `item`, which is not a structure nor bytes, is
 /// hidden.
 pub(super) fn is_hidden(item: &Ttlv, inside: bool) -> bool {
-    let public = || item.tag.known().is_some_and(|tag| PUBLIC.contains(&tag));
     match item.value {
         // The *Data* of a request may be the number of an earlier one.
         Value::Integer(_) if item.tag == Tag::Data => inside,
@@ -116,9 +115,16 @@ pub(super) fn is_hidden(item: &Ttlv, inside: bool) -> bool {
         | Value::Reference(_)
         | Value::NameReference(_)
         | Value::Integer(_)
-        | Value::LongInteger(_) => is_secret(item.tag) || (inside && !public()),
+        | Value::LongInteger(_) => stands_for_secret(item.tag, inside),
         _ => false,
     }
+}
+
+/// Whether what an item with `tag` holds may be a secret, the item being
+/// `inside` one that holds secrets or not.
+pub(super) fn stands_for_secret(tag: TagId, inside: bool) -> bool {
+    let public = || tag.known().is_some_and(|tag| PUBLIC.contains(&tag));
+    is_secret(tag) || (inside && !public())
 }
 
 fn is_secret(tag: TagId) -> bool {

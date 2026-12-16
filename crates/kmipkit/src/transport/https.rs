@@ -28,6 +28,7 @@ use openssl::ssl::SslStream;
 
 use zeroize::Zeroizing;
 
+use super::lines::without_query;
 use super::tls::{TlsConfig, TlsDetails};
 use super::{Encoding, Error, Received, Transport};
 use crate::codec::Naming;
@@ -104,6 +105,17 @@ impl HttpsTransport {
     }
 }
 
+/// A request target in the settings of a client: its `{:?}` has no query,
+/// which may hold a credential.
+#[derive(Clone)]
+pub(crate) struct Target(pub(crate) String);
+
+impl fmt::Debug for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        without_query(&self.0).fmt(f)
+    }
+}
+
 /// The head of the request that carries a message of `length` bytes in
 /// `encoding` to `path`.
 pub(super) fn request_head(
@@ -117,7 +129,8 @@ pub(super) fn request_head(
     let valid = path.starts_with('/') && path.bytes().all(|byte| byte.is_ascii_graphic());
     if !valid {
         return Err(Error::Configuration(format!(
-            "{path:?} is not an HTTP path"
+            "{:?} is not an HTTP path",
+            without_query(path)
         )));
     }
     // Nor may the host break the line, nor hold a port of its own.
@@ -231,7 +244,7 @@ impl fmt::Debug for HttpsTransport {
         f.debug_struct("HttpsTransport")
             .field("host", &self.host)
             .field("port", &self.port)
-            .field("path", &self.path)
+            .field("path", &without_query(&self.path))
             .field("encoding", &self.encoding)
             .field("connected", &self.stream.is_some())
             .finish()
@@ -278,7 +291,7 @@ impl Response {
                 head.header(&line)?;
             }
         };
-        if !has_body(status) {
+        if status != 200 {
             return Ok(Response::without_body(status, reason));
         }
         let rest = Rest::read(&mut reader, &version, true, limits)?;
@@ -291,8 +304,10 @@ impl Response {
         })
     }
 
-    /// A response whose status has no body ([`has_body`]): it is not a
-    /// message, and the connection is not used again.
+    /// A response whose body is not read: any but a 200, whose status says
+    /// already that it is not a message. The rest of it may be cut, never
+    /// end, or not exist (101, 204 and 304 have none, whatever their headers
+    /// say), and the connection is not used again.
     pub(super) fn without_body(status: u16, reason: String) -> Response {
         Response {
             status,
@@ -329,13 +344,6 @@ pub(super) fn is_interim(status: u16) -> bool {
     (100..200).contains(&status) && status != 101
 }
 
-/// Whether a response with `status` can have a body: `101`, `204` and `304`
-/// end with their headers, whatever these say (RFC 9112 §6.3). Waiting for
-/// one would last until the server closes or the time runs out.
-pub(super) fn has_body(status: u16) -> bool {
-    !matches!(status, 101 | 204 | 304)
-}
-
 /// Counts one more interim answer, of which at most [`MAX_INTERIM`] are
 /// skipped.
 pub(super) fn interim_seen(seen: &mut usize) -> Result<(), Error> {
@@ -353,8 +361,14 @@ pub(super) fn interim_seen(seen: &mut usize) -> Result<(), Error> {
 pub(super) fn status(status_line: &str) -> Result<(u16, String, String), Error> {
     let mut parts = status_line.splitn(3, ' ');
     let version = parts.next().unwrap_or_default();
-    let status = parts.next().and_then(|status| status.parse().ok());
-    let (true, Some(status)) = (version.starts_with("HTTP/1."), status) else {
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    let minor = version.strip_prefix("HTTP/1.").unwrap_or_default();
+    let status = parts
+        .next()
+        .filter(|status| status.len() == 3 && digits(status))
+        .and_then(|status| status.parse().ok())
+        .filter(|status| (100..600).contains(status));
+    let (true, Some(status)) = (minor.len() == 1 && digits(minor), status) else {
         return Err(Error::Http(format!(
             "not an HTTP response: {status_line:?}"
         )));
@@ -724,8 +738,10 @@ mod tests {
 
     /// Without a length they would be read until the server closes.
     #[test]
-    fn a_status_without_a_body_ends_with_its_headers() {
+    fn a_status_other_than_200_ends_with_its_headers() {
         for head in [
+            "503 Service Unavailable\r\nContent-Length: 9\r\n",
+            "500 Internal Server Error\r\n",
             "204 No Content\r\n",
             "304 Not Modified\r\nContent-Length: 9\r\n",
         ] {
@@ -760,11 +776,26 @@ mod tests {
         assert_eq!(*chunked.body, b"body0123456789");
         assert!(chunked.keep_alive);
 
-        let unsized_body = read("HTTP/1.1 500 Internal Server Error\r\n\r\nto the end").unwrap();
-        assert_eq!(unsized_body.status, 500);
-        assert_eq!(unsized_body.reason, "Internal Server Error");
+        let unsized_body = read("HTTP/1.1 200 OK\r\n\r\nto the end").unwrap();
         assert_eq!(*unsized_body.body, b"to the end");
         assert!(!unsized_body.keep_alive);
+    }
+
+    #[test]
+    fn a_status_line_that_is_not_one_is_refused() {
+        for line in [
+            "HTTP/1. 200 OK",
+            "HTTP/1.x 200 OK",
+            "HTTP/1.11 200 OK",
+            "HTTP/1.1 +200 OK",
+            "HTTP/1.1 0200 OK",
+            "HTTP/1.1 099 OK",
+            "HTTP/1.1 600 OK",
+        ] {
+            let answer = read(&format!("{line}\r\nContent-Length: 0\r\n\r\n"));
+            assert!(matches!(answer, Err(Error::Http(_))), "{line}");
+        }
+        assert!(read("HTTP/1.1 200\r\nContent-Length: 0\r\n\r\n").is_ok());
     }
 
     #[test]

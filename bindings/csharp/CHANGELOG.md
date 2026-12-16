@@ -71,6 +71,8 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers.
 - `AsyncPool.Dispose()` and `DisposeAsync()` were refused in any function the
   library calls, such as a trace of a `Client`. Now only in those an `AsyncPool`
   calls and in a `LogSink`, where they could wait for themselves.

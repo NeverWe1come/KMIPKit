@@ -196,6 +196,8 @@ pub(crate) struct ValueNames {
     /// if exactly one does: what lenient reading also accepts
     /// ([`codec::Naming::strict_reading`](crate::codec::Naming::strict_reading)).
     pub(crate) value_like: fn(&str) -> Option<u32>,
+    /// Whether a version has a value the library knows; true for any other.
+    pub(crate) is_defined_in: fn(u32, Version) -> bool,
 }
 
 /// The one entry whose wire name differs from `name` only in underscores.
@@ -218,6 +220,7 @@ pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
         // Profile:  profiles/cosmian-kms/profile.yaml, row `text_reading`:
         //           its Date, Server, Change, Reason, Standard and Tested.
         value_like: |n| alike(n, T::ENTRIES.iter().map(|e| (e.wire_name, e.value))),
+        is_defined_in: |v, version| T::from_value(v).is_none_or(|e| e.is_defined_in(version)),
     })
 }
 
@@ -254,6 +257,8 @@ pub(crate) const fn mask_names<T: Mask>() -> TagValues {
         spec_name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.name),
         value_of: |n| T::FLAGS.iter().find(|f| f.wire_name == n).map(|f| f.value),
         value_like: |n| alike(n, T::FLAGS.iter().map(|f| (f.wire_name, f.value))),
+        // As the typed requests, which keep every bit.
+        is_defined_in: |_, _| true,
     })
 }
 

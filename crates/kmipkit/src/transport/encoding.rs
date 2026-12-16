@@ -5,9 +5,9 @@
 //! [`Encoding`] translates on the way out and on the way back, with
 //! [`codec`](crate::codec), so that nothing above it changes.
 
-use std::io::Read;
+use std::io::{self, BufRead, Read};
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::{Error, Received, UnreadAnswer};
 use crate::codec::{self, Naming};
@@ -164,8 +164,9 @@ impl Encoding {
         })
     }
 
-    /// Reads one message in this encoding from a stream that has nothing
-    /// else to say where the message ends (TLS without HTTP).
+    /// Reads one message in this encoding, and nothing after it, from a
+    /// stream that has nothing else to say where the message ends (TLS
+    /// without HTTP).
     ///
     /// A TTLV message carries its length. A JSON or XML message ends where
     /// its outermost object or element closes.
@@ -174,7 +175,7 @@ impl Encoding {
     /// way.
     pub(super) fn read_from(
         self,
-        stream: &mut impl Read,
+        stream: &mut impl BufRead,
         limits: &Limits,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
         match self {
@@ -197,7 +198,7 @@ impl Encoding {
     /// space came first (the line break after the previous document).
     pub(super) fn read_from_or_end(
         self,
-        stream: &mut impl Read,
+        stream: &mut impl BufRead,
         limits: &Limits,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let mut first = [0];
@@ -217,7 +218,8 @@ impl Encoding {
                 Err(error) => return Err(error.into()),
             }
         }
-        self.read_from(&mut first.chain(stream), limits).map(Some)
+        self.read_from(&mut first.as_slice().chain(stream), limits)
+            .map(Some)
     }
 
     /// What finds the end of a document in this encoding on a stream that
@@ -251,6 +253,74 @@ impl Encoding {
     }
 }
 
+/// What was read from a connection beyond the message it was read for: the
+/// start of the next one, if the other end sent them together.
+#[derive(Default)]
+pub(super) struct Ahead {
+    /// The bytes last read; those before `at` were taken, and erased once
+    /// all were.
+    buffer: Zeroizing<Vec<u8>>,
+    at: usize,
+}
+
+/// How many bytes are read from a connection at once.
+const CHUNK: usize = 8192;
+
+impl Ahead {
+    /// Reads from `stream`, the connection, after what was read of it ahead.
+    pub(super) fn over<'a, S: Read>(&'a mut self, stream: &'a mut S) -> Buffered<'a, S> {
+        Buffered {
+            ahead: self,
+            stream,
+        }
+    }
+
+    /// Erases what was read ahead.
+    pub(super) fn forget(&mut self) {
+        self.buffer.as_mut_slice().zeroize();
+        self.buffer.clear();
+        self.at = 0;
+    }
+}
+
+/// A connection read through its [`Ahead`].
+pub(super) struct Buffered<'a, S> {
+    ahead: &'a mut Ahead,
+    stream: &'a mut S,
+}
+
+impl<S: Read> BufRead for Buffered<'_, S> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let Ahead { buffer, at } = &mut *self.ahead;
+        if buffer.is_empty() {
+            buffer.resize(CHUNK, 0);
+            let read = self.stream.read(buffer);
+            buffer.truncate(*read.as_ref().unwrap_or(&0));
+            read?;
+        }
+        Ok(&buffer[*at..])
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.ahead.at += amount;
+        if self.ahead.at >= self.ahead.buffer.len() {
+            self.ahead.forget();
+        }
+    }
+}
+
+impl<S: Read> Read for Buffered<'_, S> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        // A long message goes straight to its place.
+        if self.ahead.buffer.is_empty() && out.len() >= CHUNK {
+            return self.stream.read(out);
+        }
+        let read = self.fill_buf()?.read(out)?;
+        self.consume(read);
+        Ok(read)
+    }
+}
+
 /// Finds the end of a document as its bytes arrive.
 pub(super) trait DocumentEnd {
     /// Takes the next byte; true if it is the last one of the document.
@@ -258,24 +328,27 @@ pub(super) trait DocumentEnd {
 }
 
 /// Reads from `stream` until `end` sees the last byte of a document. The
-/// document, and the chunk it is read in, are erased.
+/// document is erased, and what follows it is left in `stream`.
 fn read_document(
-    stream: &mut impl Read,
+    stream: &mut impl BufRead,
     limits: &Limits,
     mut end: impl DocumentEnd,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut document = Zeroizing::new(Vec::new());
-    let mut chunk = Zeroizing::new([0; 8192]);
     loop {
-        let read = stream.read(&mut chunk[..])?;
-        if document_ends(&mut document, &chunk[..read], &mut end, limits)? {
+        let read = stream.fill_buf()?;
+        let length = read.len();
+        let last = document_ends(&mut document, read, &mut end, limits)?;
+        stream.consume(last.unwrap_or(length));
+        if last.is_some() {
             return Ok(document);
         }
     }
 }
 
 /// Adds to `document` the bytes just read from a stream, up to the last one
-/// of the document if it is among them: true then. Reading nothing means
+/// of the document if it is among them: how many they are, then. Reading
+/// nothing means
 /// the stream ended before the document did. The document grows without
 /// leaving copies of itself behind.
 pub(super) fn document_ends(
@@ -283,11 +356,10 @@ pub(super) fn document_ends(
     read: &[u8],
     end: &mut (impl DocumentEnd + ?Sized),
     limits: &Limits,
-) -> Result<bool, Error> {
+) -> Result<Option<usize>, Error> {
     if read.is_empty() {
         return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
     }
-    // Nothing follows a response but, at most, a line break.
     let last = read.iter().position(|byte| end.ends_with(*byte));
     let read = last.map_or(read, |last| &read[..=last]);
     // Where a message ends on the stream is the framing's to say, as the
@@ -299,9 +371,9 @@ pub(super) fn document_ends(
         }));
     }
     super::append_erasing(document, read);
-    if last.is_none() {
-        return Ok(false);
-    }
+    let Some(last) = last else {
+        return Ok(None);
+    };
     // White space before the document is not part of it: the line break a
     // peer may send after the previous one, when it arrives on its own. It
     // counted against the limit all the same. The bytes move within the
@@ -311,7 +383,7 @@ pub(super) fn document_ends(
         .take_while(|byte| byte.is_ascii_whitespace())
         .count();
     document.drain(..blank);
-    Ok(true)
+    Ok(Some(last + 1))
 }
 
 /// The end of a JSON document: the bracket that closes the first one opened,
@@ -635,9 +707,9 @@ mod tests {
             max_message_size: 16,
             ..limits
         };
-        let endless = std::io::repeat(b' ');
+        let mut endless = io::BufReader::new(std::io::repeat(b' ').take(1 << 20));
         assert!(matches!(
-            Encoding::Json.read_from(&mut endless.take(1 << 20), &small),
+            Encoding::Json.read_from(&mut endless, &small),
             Err(Error::Framing(ttlv::DecodeError {
                 kind: ttlv::DecodeErrorKind::TooLarge,
                 ..
@@ -649,6 +721,24 @@ mod tests {
             let read = Encoding::Json.read_from(&mut over.as_bytes(), &small);
             assert!(matches!(read, Err(Error::Framing(_))), "{over:?}");
         }
+    }
+
+    /// Two messages the other end sent together are two, whatever it takes
+    /// to read each.
+    #[test]
+    fn what_follows_a_message_is_left_for_the_next_read() {
+        let limits = Limits::default();
+        let long = format!("{{\"a\":\"{}\"}}", "x".repeat(CHUNK));
+        let sent = format!("{{\"a\":1}}\n{long}{{\"b\":2}}");
+        let (mut stream, mut ahead) = (sent.as_bytes(), Ahead::default());
+        for document in ["{\"a\":1}", &long, "{\"b\":2}"] {
+            let read = Encoding::Json
+                .read_from_or_end(&mut ahead.over(&mut stream), &limits)
+                .unwrap();
+            assert_eq!(**read.as_ref().unwrap(), document.as_bytes());
+        }
+        let end = Encoding::Json.read_from_or_end(&mut ahead.over(&mut stream), &limits);
+        assert!(end.unwrap().is_none());
     }
 
     /// What arrived whole and is not KMIP in its encoding is said apart

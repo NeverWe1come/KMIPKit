@@ -31,26 +31,32 @@
 //! or the error of that request alone: one request failing does not make
 //! `send` fail.
 
+use std::fmt;
 use std::marker::PhantomData;
 use std::time::Duration;
 
 use super::identifiers::{self, Named};
 use super::{Client, Error, IdentifierCheck, Sent, Settings, UnreadableAttributes, result};
 use crate::Version;
+use crate::logging;
 #[cfg(doc)]
 use crate::protocol::Identifier;
 use crate::protocol::message::{
     EphemeralSetting, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
 };
 use crate::protocol::operations::{Operation, Raw, RawMessages};
-use crate::spec::{self, AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
+use crate::spec::{
+    self, AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, ResultStatus, Tag,
+};
 
 /// Requests that will travel in one message: [`add`](Batch::add) them, then
 /// [`send`](Batch::send). Made by [`Client::batch`].
-#[derive(Debug)]
 #[must_use = "a batch does nothing until it is sent"]
 pub struct Batch<'c, C = Client> {
     pub(crate) client: &'c mut C,
+    /// What its receipts and results carry, to tell them from those of
+    /// another batch.
+    id: u64,
     /// The KMIP version of the client.
     version: Version,
     items: Vec<RequestBatchItem>,
@@ -70,13 +76,16 @@ super::settings::setting_methods!([C] Batch<'_, C>, settings);
 /// operation it asks for, to read its response from [`BatchResults`].
 #[derive(Debug)]
 pub struct Receipt<O> {
+    /// The batch it is of.
+    batch: u64,
     index: usize,
     operation: PhantomData<fn() -> O>,
 }
 
 /// The server's answers to the requests of a [`Batch`].
-#[derive(Debug)]
 pub struct BatchResults {
+    /// The batch they are of.
+    batch: u64,
     /// The version the response message is written in.
     version: Version,
     /// The answer to each request, in the order they were added; `None` for
@@ -91,6 +100,37 @@ pub struct BatchResults {
     /// What each request named, in order, if its response's identifier is
     /// to be compared with it ([`IdentifierCheck`]); empty if not.
     named: Vec<Named>,
+}
+
+/// Without the requests, whose payloads may hold secrets.
+impl<C: fmt::Debug> fmt::Debug for Batch<'_, C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let operations: Vec<_> = self.items.iter().map(|item| item.operation).collect();
+        f.debug_struct("Batch")
+            .field("client", &self.client)
+            .field("version", &self.version)
+            .field("operations", &operations)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What each request was answered, without the payloads: they may hold a
+/// key.
+impl fmt::Debug for BatchResults {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let answers: Vec<_> = self
+            .items
+            .iter()
+            .map(|item| {
+                let item = item.as_ref()?;
+                Some((item.operation, item.result_status, item.result_reason))
+            })
+            .collect();
+        f.debug_struct("BatchResults")
+            .field("version", &self.version)
+            .field("answers", &answers)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a batch is read with, besides the server's message: the settings
@@ -112,6 +152,7 @@ impl Client {
 
 /// A batch as a message, and what is needed to read the answer to it.
 pub(crate) struct Sealed {
+    batch: u64,
     pub(crate) message: RequestMessage,
     /// The settings of the batch.
     pub(crate) settings: Settings,
@@ -127,6 +168,7 @@ impl<'c, C> Batch<'c, C> {
     pub(crate) fn new(client: &'c mut C, version: Version) -> Batch<'c, C> {
         Batch {
             client,
+            id: logging::next_id(),
             version,
             items: Vec::new(),
             on_error: None,
@@ -148,6 +190,7 @@ impl<'c, C> Batch<'c, C> {
         self.items
             .push(RequestBatchItem::new(O::OPERATION, payload));
         Ok(Receipt {
+            batch: self.id,
             index: self.items.len() - 1,
             operation: PhantomData,
         })
@@ -164,8 +207,8 @@ impl<'c, C> Batch<'c, C> {
     /// The response of that request comes without its *Data*
     /// (`data: None`). KMIP 2.0 and 2.1 write it as the Boolean true; KMIP
     /// 3.0 as the *Ephemeral* enumeration *Data*: "only the Data tag is
-    /// omitted from the Response Payload". Fails if `receipt` is beyond the
-    /// requests of this batch; a receipt of another batch is not detected.
+    /// omitted from the Response Payload". Fails if `receipt` is of another
+    /// batch.
     ///
     /// [`Data::OutputOf`]: crate::protocol::operations::Data::OutputOf
     pub fn ephemeral<O>(&mut self, receipt: &Receipt<O>) -> Result<(), Error> {
@@ -174,13 +217,13 @@ impl<'c, C> Batch<'c, C> {
         } else {
             EphemeralSetting::Flag(true)
         };
-        let item = self.items.get_mut(receipt.index).ok_or_else(|| {
-            Error::InvalidRequest(crate::protocol::Error::Invalid {
+        if receipt.batch != self.id {
+            return Err(Error::InvalidRequest(crate::protocol::Error::Invalid {
                 tag: Tag::Ephemeral.into(),
                 reason: "the receipt is not of a request of this batch".into(),
-            })
-        })?;
-        item.ephemeral = Some(setting);
+            }));
+        }
+        self.items[receipt.index].ephemeral = Some(setting);
         Ok(())
     }
 
@@ -226,6 +269,7 @@ impl<'c, C> Batch<'c, C> {
         message.header.batch_error_continuation_option = self.on_error.map(Into::into);
         message.header.asynchronous_indicator = self.asynchronous.map(Into::into);
         let sealed = Sealed {
+            batch: self.id,
             message,
             settings: self.settings,
             timeout: self.timeout,
@@ -268,17 +312,28 @@ impl Sealed {
                 response.batch_items.len()
             )));
         }
-        // An answer goes with the request whose identifier it carries or,
-        // without one, with the request in the same position: answers come
-        // in the order of the requests.
+        // An answer goes with the request whose identifier it carries. KMIP
+        // 3.0 has none: answers come in the order of the requests. In 2.x
+        // the server must return it, so the answer without one to several
+        // requests is nobody's; unless it is a failure, often the one answer
+        // to a message the server could not read, or nothing is compared.
+        let by_position =
+            !identified || requests == 1 || reading.identifier_check == IdentifierCheck::Off;
         let mut items: Vec<Option<ResponseBatchItem>> = vec![None; requests];
         for (position, item) in response.batch_items.into_iter().enumerate() {
             let index = match &item.unique_batch_item_id {
-                Some(id) if identified => (0..requests)
-                    .find(|index| identifier(*index) == *id)
+                Some(id) if identified => index_of(id)
+                    .filter(|index| *index < requests)
                     .ok_or_else(|| {
                         Error::UnexpectedResponse("an answer to no request of the batch".into())
                     })?,
+                None if !by_position && item.result_status != ResultStatus::OperationFailed => {
+                    return Err(Error::UnexpectedResponse(
+                        "an answer to one of several requests without the Unique Batch Item ID \
+                         of its request"
+                            .into(),
+                    ));
+                }
                 _ => position,
             };
             if items[index].replace(item).is_some() {
@@ -297,6 +352,7 @@ impl Sealed {
                 .collect(),
         };
         Ok(BatchResults {
+            batch: self.batch,
             version: response.header.version,
             items,
             raw,
@@ -312,6 +368,12 @@ fn identifier(index: usize) -> Vec<u8> {
     (index as u64).to_be_bytes().to_vec()
 }
 
+/// The index of the request whose *Unique Batch Item ID* is `id`, if it is
+/// one of [`identifier`]'s.
+fn index_of(id: &[u8]) -> Option<usize> {
+    usize::try_from(u64::from_be_bytes(id.try_into().ok()?)).ok()
+}
+
 impl BatchResults {
     /// The response to the request `receipt` was given for, or why there is
     /// none: the server's refusal ([`Error::Server`]), that it will perform
@@ -324,18 +386,20 @@ impl BatchResults {
     /// named its object by the *ID Placeholder* must be answered with an
     /// object an earlier request of the batch was answered with.
     pub fn get<O: Operation>(&self, receipt: &Receipt<O>) -> Result<O::Response, Error> {
-        match self.items.get(receipt.index) {
-            Some(Some(item)) => {
+        if receipt.batch != self.batch {
+            return Err(Error::UnexpectedResponse(
+                "the receipt is of another batch".into(),
+            ));
+        }
+        match &self.items[receipt.index] {
+            Some(item) => {
                 self.about_its_object::<O>(receipt.index, item)?;
                 let operation = item.operation.unwrap_or(O::OPERATION.into());
                 result::<O>(item, self.version, &self.raw, self.unreadable_attributes).map_err(
                     |error| error.sent_as(self.sent.map(|sent| sent.with_operation(operation))),
                 )
             }
-            Some(None) => Err(Error::NotPerformed),
-            None => Err(Error::UnexpectedResponse(
-                "the receipt is from a larger batch".into(),
-            )),
+            None => Err(Error::NotPerformed),
         }
     }
 

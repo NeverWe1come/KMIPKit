@@ -404,10 +404,10 @@ prints a *Password*.
 ## The KMIP version
 
 By default `Client.Connect` asks the server which versions it speaks (*Discover
-Versions*) and negotiates the newest common version. You can narrow or pin it:
+Versions*) and takes the first of its list, its order of preference, that the client allows. You can narrow or pin it:
 
 ```csharp
-// Accept only 2.0 or 2.1, picking the newest the server supports.
+// Accept only 2.0 or 2.1, the one the server lists first.
 var narrowed = new ClientOptions("kms.example.com")
     .WithVersions(KmipVersion.V2_0, KmipVersion.V2_1);
 

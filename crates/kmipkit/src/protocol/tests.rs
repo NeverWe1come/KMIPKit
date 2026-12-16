@@ -1254,7 +1254,7 @@ mod objects {
     fn wrapped_keys_name_the_wrapping_key_as_their_version_does() {
         let wrapped = |identifier: Identifier| {
             ManagedObject::SymmetricKey(KeyBlock {
-                key_value: Some(KeyValue::Wrapped(vec![0xEE; 24])),
+                key_value: Some(KeyValue::Wrapped(vec![0xEE; 24].into())),
                 key_wrapping_data: Some(KeyWrappingData {
                     wrapping_method: WrappingMethod::Encrypt.into(),
                     encryption_key_information: Some(KeyInformation {
@@ -1784,8 +1784,21 @@ mod operations {
                 extensions: Vec::new(),
                 unread_attributes: Vec::new(),
             };
-            let fields = round_trip(&response, Version::V2_1);
+            let mut fields = round_trip(&response, Version::V2_1);
             assert_eq!(fields[2].tag, response.object.tag());
+            // It is the object it says it is.
+            let declared = std::mem::replace(
+                &mut fields[0],
+                Ttlv::new(
+                    Tag::ObjectType,
+                    Value::Enumeration(crate::spec::Enumeration::value(ObjectType::PublicKey)),
+                ),
+            );
+            assert!(matches!(
+                GetResponse::decode(&fields, Version::V2_1),
+                Err(Error::Invalid { .. })
+            ));
+            fields[0] = declared;
             assert!(matches!(
                 GetResponse::decode(&fields[..2], Version::V2_1),
                 Err(Error::Invalid { .. })

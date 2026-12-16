@@ -388,7 +388,7 @@ public final class ClientOptions {
 
     /**
      * The versions of KMIP to accept. One: that one, without asking the
-     * server. None (the default): the newest both have.
+     * server. None (the default): the one the server prefers.
      *
      * @param versions the versions
      * @return these options

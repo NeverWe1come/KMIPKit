@@ -271,8 +271,24 @@ fn quoted_value(text: &str) -> String {
 }
 
 /// A name from a document as an error message shows it ([`SHOWN_NAME`]).
-fn quoted_name(text: &str) -> String {
+pub(crate) fn quoted_name(text: &str) -> String {
     quoted_up_to(text, SHOWN_NAME)
+}
+
+/// `why` the value of an item with `tag` cannot be read or, if the value
+/// may be a secret (its tag's, or that of an item it is `inside` of), only
+/// that it cannot: `why` may quote it. What is said of a Byte String or a Big
+/// Integer never does.
+fn why_not(tag: TagId, item_type: ItemType, inside: bool, why: String) -> String {
+    let quotes = !matches!(item_type, ItemType::ByteString | ItemType::BigInteger);
+    if quotes && describe::stands_for_secret(tag, inside) {
+        format!(
+            "invalid {} value (not shown: it may be a secret)",
+            item_type.wire_name()
+        )
+    } else {
+        why
+    }
 }
 
 /// Why `text` is not a Byte String or a Big Integer in hexadecimal, without

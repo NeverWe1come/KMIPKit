@@ -415,12 +415,12 @@ shown by `{:?}`, in previews or in traces.
 ## The KMIP version
 
 By default `connect()` asks the server which versions it speaks (*Discover
-Versions*) and uses the newest one both have. The program can narrow that:
+Versions*) and uses the first of its list that the client has too. The program can narrow that:
 
 ```rust
 use kmipkit::Version;
 
-// One of these two only, the newest the server has.
+// One of these two only, the one the server lists first.
 let builder = Client::builder("kms.example.com").versions([Version::V2_0, Version::V2_1]);
 // This one, without asking.
 let builder = Client::builder("kms.example.com").version(Version::V2_1);

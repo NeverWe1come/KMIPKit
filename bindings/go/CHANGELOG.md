@@ -42,6 +42,8 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers.
 - A response could be given as a request, and a request as the response to
   fill: the library read one structure of C as another, and the program
   could crash. It no longer compiles (below), and a type of the program that

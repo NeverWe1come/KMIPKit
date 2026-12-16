@@ -171,7 +171,7 @@ public final class Quickstart {
             options.profile(Profile.find(profile.substring(0, Math.max(space, 0)), profile.substring(space + 1)));
         }
 
-        // Connecting agrees on the newest KMIP version both ends speak. The
+        // Connecting agrees on a KMIP version both ends speak. The
         // connection is closed when the try block ends.
         try (Client client = Client.connect(options)) {
             System.out.println("connected, speaking KMIP " + client.version());

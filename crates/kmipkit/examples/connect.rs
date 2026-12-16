@@ -51,7 +51,7 @@ fn example() -> Result<(), Error> {
         builder = builder.port(port.parse().expect("KMIP_PORT is a number"));
     }
 
-    // Connecting agrees on the newest KMIP version both ends speak.
+    // Connecting agrees on a KMIP version both ends speak.
     let mut client = builder.connect()?;
     println!("connected to {host}, speaking KMIP {}", client.version());
     // What TLS agreed on: the group is a post-quantum one (X25519MLKEM768)

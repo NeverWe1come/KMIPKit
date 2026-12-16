@@ -111,7 +111,7 @@ int main(void)
         options.profile_version = space + 1;
     }
 
-    /* Connecting agrees on the newest KMIP version both ends speak. */
+    /* Connecting agrees on a KMIP version both ends speak. */
     kmip_client *client = NULL;
     kmip_error *error = NULL;
     kmip_status status = kmip_connect(&options, &client, &error);
