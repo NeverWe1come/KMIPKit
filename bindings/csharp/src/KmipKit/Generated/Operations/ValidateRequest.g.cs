@@ -27,14 +27,14 @@ public sealed class ValidateRequest : Request<ValidateResponse>
     /// <summary>
     /// *Certificate*: certificates of the chain, given by value.
     /// Items with tag <c>Certificate</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? Certificates { get; set; }
 
     /// <summary>
     /// *Certificate*: certificates of the chain, given by value.
     /// Items with tag <c>Certificate</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public ValidateRequest WithCertificates(IReadOnlyList<Item>? value)
     {
@@ -44,13 +44,13 @@ public sealed class ValidateRequest : Request<ValidateResponse>
 
     /// <summary>
     /// *Unique Identifier* of certificates of the chain the server holds.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Id>? UniqueIdentifiers { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of certificates of the chain the server holds.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public ValidateRequest WithUniqueIdentifiers(IReadOnlyList<Id>? value)
     {
@@ -102,7 +102,7 @@ public sealed class ValidateRequest : Request<ValidateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ValidateResponse.NativeStruct);
 
-    internal override ValidateResponse ReadResponse(nint pointer) => ValidateResponse.Read(pointer);
+    internal override Func<nint, ValidateResponse> ReadResponse => ValidateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ValidateRequest", "Certificates", Certificates, "UniqueIdentifiers", UniqueIdentifiers, "ValidityDate", ValidityDate);

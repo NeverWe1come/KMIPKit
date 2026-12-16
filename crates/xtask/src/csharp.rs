@@ -1189,7 +1189,8 @@ fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String>
     }
     match field.kind {
         Kind::Int | Kind::UInt | Kind::Long | Kind::Bool => {}
-        Kind::Ids | Kind::BytesList | Kind::Texts | Kind::Items | Kind::UIntegers => {
+        // The only lists the library tells apart (`optional_masks` in convert.rs).
+        Kind::UIntegers if field.name.ends_with("protection_storage_masks") => {
             docs.push("Null if absent, which is not the same as empty.".into());
         }
         _ => docs.push("Null if absent.".into()),
@@ -1342,7 +1343,7 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
     let _ = writeln!(
         out,
         "    internal override unsafe nuint ResponseSize => (nuint)sizeof({response}.NativeStruct);\n\n\
-         \x20   internal override {response} ReadResponse(nint pointer) => {response}.Read(pointer);\n\n\
+         \x20   internal override Func<nint, {response}> ReadResponse => {response}.Read;\n\n\
          \x20   /// <inheritdoc />\n\
          \x20   public override string ToString() => Show.Structure(\"{class}\"{});\n}}",
         operation
@@ -1485,6 +1486,7 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
     }
     out.push_str("    }\n\n");
 
+    // The raw messages by their fields: their properties give a copy, which nobody would wipe.
     // With<Field> copy methods for immutability (especially QueryResponse in OnQuery).
     let all_props: Vec<String> = operation
         .response
@@ -1493,9 +1495,9 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
         .map(|f| upper_camel(&f.name))
         .chain(
             [
-                "RawTtlv",
-                "RawJson",
-                "RawXml",
+                "_rawTtlv",
+                "_rawJson",
+                "_rawXml",
                 "Extensions",
                 "UnreadAttributes",
             ]
@@ -1531,9 +1533,9 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
         .map(|f| (upper_camel(&f.name), f.kind.is_primitive()))
         .chain(
             [
-                "RawTtlv",
-                "RawJson",
-                "RawXml",
+                "_rawTtlv",
+                "_rawJson",
+                "_rawXml",
                 "Extensions",
                 "UnreadAttributes",
             ]

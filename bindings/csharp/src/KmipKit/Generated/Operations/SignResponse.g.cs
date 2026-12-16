@@ -90,22 +90,22 @@ public sealed class SignResponse : Response, IEquatable<SignResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public SignResponse WithUniqueIdentifier(Id? value) => new(value, SignatureData, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignResponse WithUniqueIdentifier(Id? value) => new(value, SignatureData, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="SignatureData"/> replaced.</summary>
-    public SignResponse WithSignatureData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignResponse WithSignatureData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public SignResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, SignatureData, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, SignatureData, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(SignResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(SignatureData, other.SignatureData)
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -113,7 +113,7 @@ public sealed class SignResponse : Response, IEquatable<SignResponse>
     public override bool Equals(object? obj) => obj is SignResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, SignatureData, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, SignatureData, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SignResponse", "UniqueIdentifier", UniqueIdentifier, "SignatureData", SignatureData, "CorrelationValue", CorrelationValue);

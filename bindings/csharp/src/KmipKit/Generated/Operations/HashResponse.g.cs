@@ -78,18 +78,18 @@ public sealed class HashResponse : Response, IEquatable<HashResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>
-    public HashResponse WithData(byte[]? value) => new(value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public HashResponse WithData(byte[]? value) => new(value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public HashResponse WithCorrelationValue(byte[]? value) => new(Data, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public HashResponse WithCorrelationValue(byte[]? value) => new(Data, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(HashResponse? other) => other is not null
         && Show.Same(Data, other.Data)
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -97,7 +97,7 @@ public sealed class HashResponse : Response, IEquatable<HashResponse>
     public override bool Equals(object? obj) => obj is HashResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("HashResponse", "Data", Data, "CorrelationValue", CorrelationValue);

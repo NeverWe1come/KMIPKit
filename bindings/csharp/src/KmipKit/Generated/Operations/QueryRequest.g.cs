@@ -26,14 +26,14 @@ public sealed class QueryRequest : Request<QueryResponse>
     /// <summary>
     /// *Query Function*, once for each thing asked.
     /// Values of <c>KmipKit.Spec.QueryFunction</c>; 0 if absent.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? QueryFunctions { get; set; }
 
     /// <summary>
     /// *Query Function*, once for each thing asked.
     /// Values of <c>KmipKit.Spec.QueryFunction</c>; 0 if absent.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public QueryRequest WithQueryFunctions(IReadOnlyList<uint>? value)
     {
@@ -83,7 +83,7 @@ public sealed class QueryRequest : Request<QueryResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(QueryResponse.NativeStruct);
 
-    internal override QueryResponse ReadResponse(nint pointer) => QueryResponse.Read(pointer);
+    internal override Func<nint, QueryResponse> ReadResponse => QueryResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("QueryRequest", "QueryFunctions", QueryFunctions, "ObjectGroups", ObjectGroups);

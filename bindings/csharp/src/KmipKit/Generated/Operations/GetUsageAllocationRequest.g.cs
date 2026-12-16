@@ -92,7 +92,7 @@ public sealed class GetUsageAllocationRequest : Request<GetUsageAllocationRespon
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(GetUsageAllocationResponse.NativeStruct);
 
-    internal override GetUsageAllocationResponse ReadResponse(nint pointer) => GetUsageAllocationResponse.Read(pointer);
+    internal override Func<nint, GetUsageAllocationResponse> ReadResponse => GetUsageAllocationResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetUsageAllocationRequest", "UniqueIdentifier", UniqueIdentifier, "UsageLimitsCount", UsageLimitsCount);

@@ -73,7 +73,7 @@ public sealed class GetAttributeListRequest : Request<GetAttributeListResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(GetAttributeListResponse.NativeStruct);
 
-    internal override GetAttributeListResponse ReadResponse(nint pointer) => GetAttributeListResponse.Read(pointer);
+    internal override Func<nint, GetAttributeListResponse> ReadResponse => GetAttributeListResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetAttributeListRequest", "UniqueIdentifier", UniqueIdentifier);

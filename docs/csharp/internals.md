@@ -83,7 +83,9 @@ followed by `cargo xtask csharp` ([codegen.md](../codegen.md)).
   `[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]` trampolines for
   traces, request hooks, custom transports, async completions, server handlers,
   probe progress, and native logs, backed by an integer-keyed
-  `ConcurrentDictionary<nint, object>`. A trace or a request hook replaced on an
+  `ConcurrentDictionary<nint, object>`. What a client, a pool, a guard or a store
+  was given is kept alive by that object, not by the table (`Registration`): one
+  that refers to its owner does not keep it for ever. A trace or a request hook replaced on an
   `AsyncPool` leaves the table with the last request that could call it: each
   request, and each check or preview, holds the one the pool had, and that one
   holds those that replaced it (`AsyncPool.Registered`).
@@ -115,7 +117,7 @@ dotnet test bindings/csharp/KmipKit.sln
 | `ProfilesAndProbeTest.cs` | Built-in and file-loaded profiles, settings precedence, `DetectProfile`, `Profile.Identify`, `Probe.Run`, `Probe.Cleanup`, `Probe.Command`, cancellation and cleanup; every [scenario](../../crates/kmipkit-probe/tests/scenarios/README.md) of the probe finds what it finds in the other languages. |
 | `ItemsStructuresSafetyTest.cs` | `Item` encode/decode across TTLV/JSON/XML, `Attributes`, `Structures`, `CryptographicParameters`, `CosmianCertificateAttributes`, vendor lookups, secret redaction in `ToString()`, `HandleLock` re-entry and disposal safety. |
 | `RequestHookTest.cs` | The request hook on `Client`, `Pool`, `AsyncPool` and batches: what it sees, refusing, filling, every way it can fail (each refuses), and that it is let go when replaced, closed, lost or not taken. |
-| `LifetimeTest.cs` | Finalizers of lost handles, and closing a `Pool`, `Client`, `AsyncPool` or `Listener` with clients, batches or connections still open. |
+| `LifetimeTest.cs` | Finalizers of lost handles, also of those their own functions refer to, and closing a `Pool`, `Client`, `AsyncPool` or `Listener` with clients, batches or connections still open. |
 | `ProcessTest.cs` | What needs a process of its own (`ChildProgram.cs`, the `Main` of the test assembly): loading, answers of the default depth, a log sink that never returns, signals during a probe. |
 | `CNamesTest.cs` | The names of C# in messages and hints: every hint of `crates/kmipkit-ffi/tests/hints.txt` and every name of `c-names.txt` is public. |
 | `SecretsTest.cs` | No `ToString()` of a request, response, item or options shows a secret. |

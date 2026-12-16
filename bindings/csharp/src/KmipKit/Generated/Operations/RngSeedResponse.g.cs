@@ -65,14 +65,14 @@ public sealed class RngSeedResponse : Response, IEquatable<RngSeedResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="DataLength"/> replaced.</summary>
-    public RngSeedResponse WithDataLength(int value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public RngSeedResponse WithDataLength(int value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(RngSeedResponse? other) => other is not null
         && DataLength == other.DataLength
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -80,7 +80,7 @@ public sealed class RngSeedResponse : Response, IEquatable<RngSeedResponse>
     public override bool Equals(object? obj) => obj is RngSeedResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(DataLength, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(DataLength, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RngSeedResponse", "DataLength", DataLength);

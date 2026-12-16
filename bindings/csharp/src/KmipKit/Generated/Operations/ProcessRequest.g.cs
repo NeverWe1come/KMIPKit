@@ -60,7 +60,7 @@ public sealed class ProcessRequest : Request<ProcessResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ProcessResponse.NativeStruct);
 
-    internal override ProcessResponse ReadResponse(nint pointer) => ProcessResponse.Read(pointer);
+    internal override Func<nint, ProcessResponse> ReadResponse => ProcessResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ProcessRequest", "AsynchronousCorrelationValue", AsynchronousCorrelationValue);

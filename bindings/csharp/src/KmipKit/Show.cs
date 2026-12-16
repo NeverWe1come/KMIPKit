@@ -3,6 +3,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace KmipKit;
@@ -28,7 +29,15 @@ internal static class Show
         {
             arr[i] = list[i];
         }
-        return arr;
+        return Array.AsReadOnly(arr);
+    }
+
+    /// <summary>Puts a copy of <paramref name="value"/>, a key, in <paramref name="kept"/>, and erases what it had.</summary>
+    internal static void Keep(ref byte[]? kept, byte[]? value)
+    {
+        byte[]? before = kept;
+        kept = (byte[]?)value?.Clone();
+        CryptographicOperations.ZeroMemory(before);
     }
 
     internal static IReadOnlyList<T> List<T>(IReadOnlyList<T>? list) =>

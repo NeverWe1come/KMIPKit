@@ -66,14 +66,14 @@ public sealed class RngRetrieveResponse : Response, IEquatable<RngRetrieveRespon
     }
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>
-    public RngRetrieveResponse WithData(byte[]? value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public RngRetrieveResponse WithData(byte[]? value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(RngRetrieveResponse? other) => other is not null
         && Show.Same(Data, other.Data)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -81,7 +81,7 @@ public sealed class RngRetrieveResponse : Response, IEquatable<RngRetrieveRespon
     public override bool Equals(object? obj) => obj is RngRetrieveResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Data, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Data, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RngRetrieveResponse", "Data", Data);

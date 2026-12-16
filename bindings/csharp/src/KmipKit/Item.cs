@@ -176,15 +176,18 @@ public sealed class Item : IEquatable<Item>
 
     // ---- Inspection --------------------------------------------------------
 
-    public IReadOnlyList<Item> Children => IsStructure ? (Item[])_value : Array.Empty<Item>();
+    public IReadOnlyList<Item> Children => Array.AsReadOnly(Inside);
 
-    public int Count => IsStructure ? ((Item[])_value).Length : 0;
+    /// <summary><see cref="Children"/> themselves, not to be changed.</summary>
+    private Item[] Inside => IsStructure ? (Item[])_value : Array.Empty<Item>();
 
-    public Item At(int index) => Children[index];
+    public int Count => Inside.Length;
+
+    public Item At(int index) => Inside[index];
 
     public Item? Child(uint tag)
     {
-        foreach (var child in Children)
+        foreach (var child in Inside)
         {
             if (child.Tag == tag)
             {
@@ -197,7 +200,7 @@ public sealed class Item : IEquatable<Item>
     public IReadOnlyList<Item> ChildrenWith(uint tag)
     {
         var list = new List<Item>();
-        foreach (var child in Children)
+        foreach (var child in Inside)
         {
             if (child.Tag == tag)
             {
@@ -213,7 +216,7 @@ public sealed class Item : IEquatable<Item>
         {
             return this;
         }
-        foreach (var child in Children)
+        foreach (var child in Inside)
         {
             var found = child.Find(tag);
             if (found is not null)

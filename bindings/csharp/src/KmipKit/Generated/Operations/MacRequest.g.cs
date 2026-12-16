@@ -188,7 +188,7 @@ public sealed class MacRequest : Request<MacResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(MacResponse.NativeStruct);
 
-    internal override MacResponse ReadResponse(nint pointer) => MacResponse.Read(pointer);
+    internal override Func<nint, MacResponse> ReadResponse => MacResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("MacRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator);

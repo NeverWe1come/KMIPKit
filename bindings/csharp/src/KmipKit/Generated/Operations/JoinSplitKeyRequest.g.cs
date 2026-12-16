@@ -44,13 +44,13 @@ public sealed class JoinSplitKeyRequest : Request<JoinSplitKeyResponse>
 
     /// <summary>
     /// *Unique Identifier* of each part to join; at least the threshold.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Id>? UniqueIdentifiers { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of each part to join; at least the threshold.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public JoinSplitKeyRequest WithUniqueIdentifiers(IReadOnlyList<Id>? value)
     {
@@ -138,7 +138,7 @@ public sealed class JoinSplitKeyRequest : Request<JoinSplitKeyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(JoinSplitKeyResponse.NativeStruct);
 
-    internal override JoinSplitKeyResponse ReadResponse(nint pointer) => JoinSplitKeyResponse.Read(pointer);
+    internal override Func<nint, JoinSplitKeyResponse> ReadResponse => JoinSplitKeyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("JoinSplitKeyRequest", "ObjectType", ObjectType, "UniqueIdentifiers", UniqueIdentifiers, "SecretDataType", SecretDataType, "Attributes", Attributes, "ProtectionStorageMasks", ProtectionStorageMasks);
