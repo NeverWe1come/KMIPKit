@@ -46,6 +46,7 @@ from kmipkit.constants import (
     ExtensionNames,
     MaskNames,
     RevocationReasonCode,
+    State,
     Status,
     Tag,
     UnreadableAttributes,
@@ -359,6 +360,24 @@ class Record:
 
 # ---- The session ------------------------------------------------------------
 
+
+def _exists(client: Client, identifier: str) -> bool:
+    """Whether the server still has an object it did not destroy: it answers
+    for it with a State other than the destroyed ones."""
+    try:
+        answer = client.get_attributes(
+            unique_identifier=identifier,
+            attribute_references=[Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE)],
+        )
+    except KmipError:
+        return False
+    return not any(
+        item.tag == Tag.STATE
+        and item.get_enumeration() in (State.DESTROYED, State.DESTROYED_COMPROMISED)
+        for item in answer.attributes
+    )
+
+
 Body = Callable[["Session", Any], bool]
 
 
@@ -495,6 +514,12 @@ class Session:
         self._set_failure(_wrong(what))
         return False
 
+    def fail_library(self, step: str, what: str) -> bool:
+        """Fails the check: the library cannot read what `step` answered.
+        Always returns False."""
+        self._set_failure(_at(Kind.LIBRARY, step, "library error", what))
+        return False
+
     def fail_not_in_version(self, what: str) -> bool:
         """Fails the check: what it sends does not exist in the KMIP version
         of the session. Always returns False."""
@@ -517,6 +542,12 @@ class Session:
         """Whether the running attempt failed because the server refused a
         request."""
         return self._failure is not None and self._failure.kind is Kind.REFUSED
+
+    def refusal_step(self) -> str:
+        """The step of that refusal."""
+        if self._failure is None or self._failure.kind is not Kind.REFUSED:
+            return ""
+        return self._failure.step or ""
 
     def refusal_reason(self) -> str:
         """The name of the Result Reason of that refusal."""
@@ -615,10 +646,13 @@ class Session:
             try:
                 client.destroy(unique_identifier=identifier)
             except KmipError as error:
-                if error.kind != Status.SERVER:
-                    # A refusal means destroyed already, with its key pair or
-                    # by the check; anything else, that the object may still
-                    # be there, and the ones before it too.
+                if error.kind == Status.SERVER:
+                    # Destroyed already, with its key pair or by the check, or
+                    # refused and still there.
+                    if _exists(client, identifier):
+                        self.left_behind.append(identifier)
+                else:
+                    # Nor were the ones before it destroyed.
                     self.left_behind.extend(created[: i + 1])
                     self.left_behind.extend(system)
                     self._drop_client()

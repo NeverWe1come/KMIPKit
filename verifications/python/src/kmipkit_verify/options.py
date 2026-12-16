@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from functools import cache
+from ipaddress import IPv6Address
 
 from kmipkit import InvalidArgument, Profile
 from kmipkit.errors import LIBRARY_PREFIX
@@ -129,6 +130,12 @@ def parse(arguments: list[str]) -> None:
         port = _value_of(name) if placeholder == "PORT" else None
         if port and not (port.isascii() and port.isdigit() and 0 < int(port) <= 65535):
             raise OptionError(f"--{name} {port}: a port is a number from 1 to 65535")
+    for name in ("transports", "versions"):
+        if option(name) is not None and not option_list(name):
+            raise OptionError(f"--{name} {option(name)}: the list is empty")
+    address = option("ipv6-host")
+    if address is not None and not _is_ipv6(address):
+        raise OptionError(f"--ipv6-host {address}: not an IPv6 address")
     mode = _value_of("connection")
     if mode is not None and mode not in ("persistent", "per-request"):
         raise OptionError(f"--connection {mode}: persistent or per-request")
@@ -140,6 +147,15 @@ def parse(arguments: list[str]) -> None:
                 f'{_variable(name)} is "{said}": a switch is 1, true, yes or on, or 0, false, '
                 "no or off"
             )
+
+
+def _is_ipv6(address: str) -> bool:
+    """Whether it is an IPv6 address, and not an IPv4 one written as IPv6."""
+    try:
+        # Without the zone of a link-local address, which is the system's.
+        return IPv6Address(address.partition("%")[0]).ipv4_mapped is None
+    except ValueError:
+        return False
 
 
 def _switch(value: str) -> bool | None:

@@ -690,6 +690,15 @@ def pkcs12_archive(key: PrivateKey, password: str) -> bytes | None:
         return None
 
 
+def pkcs12_certificate(archive: bytes, password: str) -> x509.Certificate | None:
+    """The certificate of the key in a PKCS#12 archive."""
+    try:
+        return pkcs12.load_key_and_certificates(archive, password.encode())[1]
+    except (ValueError, TypeError) as error:
+        _failed(error)
+        return None
+
+
 def x509_from_der(der: bytes | None) -> x509.Certificate | None:
     """A certificate read from DER; None if it is not one."""
     try:
@@ -716,15 +725,6 @@ _LONG_NAMES = {
     NameOID.SURNAME: "surname",
     NameOID.GIVEN_NAME: "givenName",
 }
-
-
-def same_public_key(certificate_: x509.Certificate, key: PrivateKey) -> bool:
-    """Whether the public key of a certificate is that of `key`."""
-    spki = serialization.PublicFormat.SubjectPublicKeyInfo
-    der = serialization.Encoding.DER
-    ours: bytes = key.public_key().public_bytes(der, spki)
-    theirs: bytes = certificate_.public_key().public_bytes(der, spki)
-    return ours == theirs
 
 
 def subject_of(certificate_: x509.Certificate) -> str:
