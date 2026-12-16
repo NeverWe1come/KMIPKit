@@ -319,7 +319,13 @@ fn meant(
     let written = parameters.padding_method.and_then(|found| found.known());
     let hashed = parameters.hashing_algorithm.and_then(|found| found.known());
     // The other way round: the name of what the fields say, all of them.
-    let name = match (named, algorithm, written) {
+    let pads = written.filter(|padding| *padding != PaddingMethod::None);
+    // Some servers call the algorithm of an ECDSA key EC.
+    let signs = match algorithm {
+        Some(A::Ec) => Some(A::Ecdsa),
+        other => other,
+    };
+    let name = match (named, signs, pads) {
         (None, Some(A::Rsa), Some(PaddingMethod::Pss)) => Some(D::RsassaPss),
         (None, Some(of), padding) => SIGNATURES
             .iter()
@@ -356,6 +362,29 @@ fn meant(
         mask_generator_hashing_algorithm: its_hash.then(|| H::Sha1.into()),
         deterministic: hedges.then_some(false),
         ..CryptographicParameters::default()
+    }
+}
+
+/// `given`, with what it leaves out and `own` says. `None` if they are not of
+/// this version of KMIP.
+fn with_own(
+    given: &CryptographicParameters,
+    own: &CryptographicParameters,
+    version: Version,
+) -> Option<CryptographicParameters> {
+    let item = |parameters: &CryptographicParameters| {
+        let item = Attribute::CryptographicParameters(parameters.clone());
+        item.encode(version).ok()
+    };
+    let (mut both, own) = (item(given)?, item(own)?);
+    if let (Value::Structure(fields), Value::Structure(own)) = (&mut both.value, &own.value) {
+        let left_out = |item: &&Ttlv| !fields.iter().any(|field| field.tag == item.tag);
+        let left_out: Vec<Ttlv> = own.iter().filter(left_out).cloned().collect();
+        fields.extend(left_out);
+    }
+    match Attribute::decode(&both, version) {
+        Ok(Attribute::CryptographicParameters(both)) => Some(both),
+        _ => None,
     }
 }
 
@@ -510,7 +539,19 @@ impl Against {
             _ => None,
         });
         let unread = |tag: Tag| read.unread_attributes.iter().any(|item| item.tag == tag);
-        let own_unread = parameters.is_none() && unread(Tag::CryptographicParameters);
+        let own_unread = unread(Tag::CryptographicParameters);
+        // What `parameters` leave out the server may take from the key's own,
+        // or not: the rules are asked about both.
+        let mut inherits = RulesToday::Allowed;
+        if let (Some(given), Some(own)) = (parameters, own)
+            && let Some(both) = with_own(given, own, self.version)
+            && both != *given
+        {
+            inherits = self.rules_to_use(operation, kind, read, Some(&both));
+            if matches!(inherits, RulesToday::Refused { .. }) {
+                return inherits;
+            }
+        }
         let parameters = parameters.or(own).cloned().unwrap_or_default();
         let meant = meant(&parameters, algorithm, self.version);
         let type_of_key = Value::Enumeration(kind.value());
@@ -589,7 +630,7 @@ impl Against {
                 }
             }
         }
-        unknown.map_or(RulesToday::Allowed, RulesToday::Unknown)
+        unknown.map_or(inherits, RulesToday::Unknown)
     }
 
     /// What each key is asked for.
@@ -671,10 +712,12 @@ impl Against {
                 Err(_) => unread.push(tag),
             }
         }
-        let with_domain = !read.attributes.iter().any(|attribute| {
-            matches!(attribute, Attribute::CryptographicAlgorithm(found)
+        // Secret data has no Cryptographic Domain Parameters either (2.1 4.12).
+        let with_domain = kind != ObjectType::SecretData
+            && !read.attributes.iter().any(|attribute| {
+                matches!(attribute, Attribute::CryptographicAlgorithm(found)
                 if !found.known().is_some_and(|found| WITH_DOMAIN.contains(&found)))
-        });
+            });
         let (makes, attributes, private, public) = match kind {
             ObjectType::PrivateKey => (Makes::KeyPair, Vec::new(), items.clone(), Vec::new()),
             ObjectType::PublicKey => (Makes::KeyPair, Vec::new(), Vec::new(), items.clone()),
@@ -706,12 +749,22 @@ impl Against {
                             && !engine::has(&items, *field))
                 }
             };
-            // What the key does say may be enough to leave the rule out. Not
-            // what it does not have, which another rule may fill in.
+            // What the key does say may be enough to leave the rule out, and
+            // so may an attribute it does not have, unless another rule fills
+            // it in.
+            let absent = |field: Tag| {
+                let fills = |rule: &Rule| matches!(rule.effect, Effect::Fill(_));
+                names::is_attribute(field)
+                    && !self
+                        .policy
+                        .rules
+                        .iter()
+                        .any(|rule| rule.field == field && fills(rule))
+            };
             let mut known = rule.clone();
-            known
-                .when
-                .retain(|(field, _)| !gone(field) && engine::has(&items, *field));
+            known.when.retain(|(field, _)| {
+                !gone(field) && (engine::has(&items, *field) || absent(*field))
+            });
             if gone(&Tag::Name) {
                 known.names.clear();
             }

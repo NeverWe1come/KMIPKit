@@ -65,7 +65,9 @@ The server reads it again every `--every`, with the policies:
   its set again and stops applying it (`Withdrawn`), or, if the program
   asks for signed policies, keeps it and says so (`Kept`): only a signed
   deprecation takes a signed policy away
-  ([the policy format](policy-format.md#signed-policies)).
+  ([the policy format](policy-format.md#signed-policies)). It also keeps
+  one that the others do not go together without (it fills in what another
+  requires), until they no longer need it.
 - **A program that only reads** gets the new assignments at its next
   read.
 - **A program whose line is gone** is refused from then on, like one that
@@ -76,11 +78,12 @@ The server reads it again every `--every`, with the policies:
 
 ## Mistakes
 
-A file that cannot be read, is not valid, or names a policy that no file
-of the folder says is not put in force: the server logs it once and keeps
-the last valid assignments. So a policy file removed by mistake takes
-nothing away: the assignments that name it are no longer valid, and its
-last version stays published. At start, the same mistakes keep the
+A file that cannot be read, is not valid, or names a policy that is not
+published (no file of the folder says it, or its file is not valid or not
+signed) is not put in force: the server logs it once and keeps the last
+valid assignments. A policy file removed, or broken, by mistake takes nothing
+away: while the assignments in force name it, its last version stays
+published, and new assignments may still name it. At start, the same mistakes keep the
 server from starting, and it says the shortest assignments that would
 do:
 

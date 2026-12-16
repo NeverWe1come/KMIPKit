@@ -842,3 +842,52 @@ fn a_lost_connection_is_an_error_and_not_a_check() {
         }
     }
 }
+
+/// The parameters leave something out that the key's own say: the server may
+/// take it from there, or not.
+#[test]
+fn what_the_parameters_leave_out_and_the_key_says_is_looked_at() {
+    let (mut client, _, guard, mut signatures) = signed(Version::V2_1);
+    signatures[0].cryptographic_parameters = Some(padded(PaddingMethod::Pkcs1V1_5));
+    let rule =
+        "operations: [Sign, Signature Verify]\n    field: Hashing Algorithm\n    allow: [SHA-256]";
+    guard.set_policy(later(rule));
+    for (own, expected) in [
+        (HashingAlgorithm::Sha1, Refused),
+        (HashingAlgorithm::Sha256, NotSaid),
+    ] {
+        let own = Attribute::CryptographicParameters(hash(own));
+        set(&mut client, &signatures[0].public_key, own);
+        let checks = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+        assert_eq!(is(&checks[0]), expected, "{:?}", checks[0]);
+    }
+}
+
+/// *EC* is what some servers call the algorithm of an ECDSA key.
+#[test]
+fn a_signature_of_an_ec_key_is_an_ecdsa_one() {
+    let (mut client, _, guard) = connected(Version::V2_1);
+    guard.set_policy(policy(""));
+    active(&mut client, &guard, "ec", "one");
+    active(&mut client, &guard, "rsa", "other");
+    let keys = [SignWith::new("ec", "one"), SignWith::new("rsa", "other")];
+    let mut signatures = guard.sign_dual(&mut client, &keys, DATA).unwrap();
+    signatures[1].cryptographic_parameters =
+        Some(named(DigitalSignatureAlgorithm::Sha256WithRsaEncryption));
+    guard.set_policy(later(
+        "field: Digital Signature Algorithm\n    allow: [ECDSA with SHA256, SHA-256 with RSA Encryption]",
+    ));
+    for padding_method in [None, Some(PaddingMethod::None.into())] {
+        for (of, expected) in [
+            (HashingAlgorithm::Sha256, Good),
+            (HashingAlgorithm::Sha1, Refused),
+        ] {
+            signatures[0].cryptographic_parameters = Some(Parameters {
+                padding_method,
+                ..hash(of)
+            });
+            let checks = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+            assert_eq!(is(&checks[0]), expected, "{:?}", checks[0]);
+        }
+    }
+}

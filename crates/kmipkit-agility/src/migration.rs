@@ -547,6 +547,10 @@ impl Guard {
     /// ([`reencrypt`](Guard::reencrypt)), and nothing here revokes or
     /// destroys it.
     ///
+    /// The rules are asked about the final name before the key is made, and by
+    /// the client's hook about the one it is made with: a rule that warns may
+    /// be reported for each.
+    ///
     /// Fails before anything changes as [`rotate`](Guard::rotate) does; if
     /// the key is of another type than the recipe makes, or of another
     /// recipe in force; and with [`KeyError::Unfinished`] if there are keys

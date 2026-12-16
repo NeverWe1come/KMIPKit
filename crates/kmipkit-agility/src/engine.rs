@@ -170,7 +170,7 @@ pub(crate) fn in_scope(rule: &Rule, item: &Item<'_>) -> bool {
     let when = rule.when.iter().all(|(field, listed)| {
         values(searched(rule, item), *field)
             .into_iter()
-            .any(|value| among(listed, value, false))
+            .any(|value| among(*field, listed, value, false))
     });
     operation && object_type && name && when
 }
@@ -199,18 +199,10 @@ pub(crate) fn has(items: &[Ttlv], tag: Tag) -> bool {
     !values(items, tag).is_empty()
 }
 
-fn number(value: &Value) -> Option<i64> {
-    match value {
-        Value::Integer(number) => Some(i64::from(*number)),
-        Value::LongInteger(number) | Value::DateTime(number) => Some(*number),
-        Value::Interval(number) => Some(i64::from(*number)),
-        _ => None,
-    }
-}
-
-/// Whether `value` is one of `values`. For a mask: whether every bit set is
+/// Whether `value`, of `field`, is one of `values`. For a mask: whether every bit set is
 /// one of them (`every`), or whether any is (`!every`).
-fn among(values: &Values, value: &Value, every: bool) -> bool {
+fn among(field: Tag, values: &Values, value: &Value, every: bool) -> bool {
+    let number = names::number(value);
     match (values, value) {
         (Values::Enumeration(known), Value::Enumeration(number)) => {
             known.iter().any(|(value, _)| value == number)
@@ -223,22 +215,25 @@ fn among(values: &Values, value: &Value, every: bool) -> bool {
                 set & bits != 0
             }
         }
-        // A number or a boolean of a field whose type the policy guessed
-        // from its values (`policy::scalar_of`) may meet a text.
-        (Values::Numbers(numbers), value) => match names::text(value) {
-            Some(text) => numbers.iter().any(|n| n.to_string() == text),
-            None => number(value).is_some_and(|n| numbers.contains(&n)),
-        },
-        (Values::Range { at_least, at_most }, value) => number(value).is_some_and(|n| {
+        (Values::Numbers(numbers), _) => number.is_some_and(|n| numbers.contains(&n)),
+        (Values::Range { at_least, at_most }, _) => number.is_some_and(|n| {
             at_least.is_none_or(|low| n >= low) && at_most.is_none_or(|high| n <= high)
         }),
+        // A field whose type is not known (`policy::scalar_of`) may hold a
+        // number or a boolean, and an identifier a value of its enumeration.
         (Values::Texts(patterns), value) => {
-            names::text(value).is_some_and(|text| patterns.iter().any(|p| names::glob(p, text)))
+            let shown =
+                number.is_some() || matches!(value, Value::Boolean(_) | Value::Enumeration(_));
+            let text = match names::text(value) {
+                Some(text) => text.to_string(),
+                None if shown => names::show(field, value),
+                None => return false,
+            };
+            patterns.iter().any(|pattern| {
+                names::glob(pattern, &text) || number.is_some_and(|n| pattern.parse() == Ok(n))
+            })
         }
         (Values::Booleans(flags), Value::Boolean(flag)) => flags.contains(flag),
-        (Values::Booleans(flags), value) => {
-            names::text(value).is_some_and(|text| flags.iter().any(|f| f.to_string() == text))
-        }
         _ => false,
     }
 }
@@ -254,7 +249,7 @@ pub(crate) fn refusal(rule: &Rule, item: &Item<'_>) -> Option<String> {
     match &rule.effect {
         Effect::Allow(allowed) => found
             .into_iter()
-            .find(|value| !among(allowed, value, true))
+            .find(|value| !among(rule.field, allowed, value, true))
             .map(|value| {
                 format!(
                     "{field} {} is not allowed (allowed: {})",
@@ -264,7 +259,7 @@ pub(crate) fn refusal(rule: &Rule, item: &Item<'_>) -> Option<String> {
             }),
         Effect::Deny(denied) => found
             .into_iter()
-            .find(|value| among(denied, value, false))
+            .find(|value| among(rule.field, denied, value, false))
             .map(|value| format!("{field} {} is denied", names::show(rule.field, value))),
         // Re-key copies the attributes of the key: what the request leaves
         // out is not missing, unless the rule is about that request.
@@ -292,7 +287,7 @@ fn warning(rule: &Rule, item: &Item<'_>) -> Option<String> {
     }
     values(searched(rule, item), rule.field)
         .into_iter()
-        .find(|value| among(listed, value, false))
+        .find(|value| among(rule.field, listed, value, false))
         .map(|value| {
             format!(
                 "{} {} is discouraged",
@@ -362,7 +357,7 @@ pub(crate) fn evaluate(
     let mut any_filled = false;
     for item in &mut filled.batch_items {
         for rule in &rules {
-            let Effect::Fill(added) = &rule.effect else {
+            let Effect::Fill(value) = &rule.effect else {
                 continue;
             };
             let view = Item::of(item, Some(version));
@@ -371,7 +366,7 @@ pub(crate) fn evaluate(
                 .is_some_and(|operation| MAKING.contains(&operation));
             // A value this version does not have (a type it writes
             // otherwise, an algorithm of a later version) is not added.
-            let readable = names::attribute_in(added, version);
+            let readable = names::attribute_in(value, version);
             if !making
                 || !readable
                 || !in_scope(rule, &view)
@@ -389,7 +384,10 @@ pub(crate) fn evaluate(
                 None => attributes(&mut item.payload),
             };
             if let Some(attributes) = target {
-                attributes.push(added.clone());
+                let Ok(added) = names::attribute_for(value, version) else {
+                    continue;
+                };
+                attributes.push(added);
                 any_filled = true;
                 found.push(Found {
                     owner: rule.owner.clone(),
@@ -399,7 +397,7 @@ pub(crate) fn evaluate(
                     message: format!(
                         "{} filled in: {}",
                         rule.field.name(),
-                        names::show(rule.field, &added.value)
+                        names::show(rule.field, &value.value)
                     ),
                 });
             }
@@ -467,7 +465,10 @@ pub(crate) fn recipe_message(recipe: &Recipe, version: Version, name: &str) -> R
         }
     };
     let with = |items: &[Ttlv], name: Option<String>| {
-        let mut items = items.to_vec();
+        let mut items: Vec<Ttlv> = items
+            .iter()
+            .map(|item| names::attribute_for(item, version).unwrap_or_else(|_| item.clone()))
+            .collect();
         items.extend(name.map(named));
         items
     };
@@ -482,7 +483,7 @@ pub(crate) fn recipe_message(recipe: &Recipe, version: Version, name: &str) -> R
         Makes::KeyPair => creation(
             version,
             recipe.makes,
-            recipe.attributes.clone(),
+            with(&recipe.attributes, None),
             with(&recipe.private_key_attributes, Some(name.to_string())),
             with(
                 &recipe.public_key_attributes,

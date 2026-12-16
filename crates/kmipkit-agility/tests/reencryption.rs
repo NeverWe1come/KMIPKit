@@ -110,6 +110,19 @@ fn other_parameters_are_a_reason_to_do_it_with_the_same_key() {
     let again = again.unwrap().unwrap();
     assert_eq!(again.cryptographic_parameters, Some(gcm()));
     assert_eq!(open(&mut client, &again), PLAIN);
+    // The key's own, if none are asked for.
+    let mut own = gcm();
+    own.tag_length = Some(16);
+    set(
+        &mut client,
+        &again.unique_identifier,
+        Attribute::CryptographicParameters(own.clone()),
+    );
+    let of_its_own = guard.reencrypt(&mut client, "dek", "k", &again, &through());
+    assert_eq!(of_its_own.unwrap().unwrap().cryptographic_parameters, None);
+    let same = again.parameters(own);
+    let nothing = guard.reencrypt(&mut client, "dek", "k", &same, &through());
+    assert_eq!(nothing.unwrap(), None);
 }
 
 /// The plaintext of the program's data is in no answer, unless it may be.
@@ -289,7 +302,11 @@ fn what_a_rule_on_the_key_refuses_is_not_encrypted() {
         ("operations: [Encrypt]", true, true),
     ] {
         let (mut client, shared, guard, data) = encrypted(Version::V2_1);
-        let mut options = through();
+        // The server may take the mode from the key's own.
+        let mut options = through().parameters(CryptographicParameters {
+            random_iv: Some(true),
+            ..Default::default()
+        });
         match own {
             true => {
                 let key = guard.key(&mut client, "k").unwrap();
@@ -389,11 +406,44 @@ fn the_mode_of_the_key_itself_needs_its_iv_too() {
     let silent =
         |_, _, payload: &mut Vec<Ttlv>| payload.retain(|field| field.tag != Tag::IvCounterNonce);
     let mut client = over(&guard, Answers(shared, silent), Version::V2_1);
-    let new = guard.reencrypt(&mut client, "dek", "k", &data, &through());
-    assert!(
-        matches!(&new, Err(KeyError::WrongData(why)) if why.contains("Random IV")),
-        "{new:?}"
-    );
+    let partial = CryptographicParameters {
+        random_iv: Some(true),
+        ..Default::default()
+    };
+    for options in [through(), through().parameters(partial)] {
+        let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
+        assert!(
+            matches!(&new, Err(KeyError::WrongData(why)) if why.contains("Random IV")),
+            "{new:?}"
+        );
+    }
+}
+
+/// A ChaCha20 has an IV, and no mode to say so.
+#[test]
+fn a_chacha20_key_needs_its_iv_and_its_tag() {
+    for (algorithm, expected) in [
+        ("ChaCha20", "Random IV"),
+        ("ChaCha20Poly1305", "Authenticated Encryption Tag"),
+    ] {
+        let (mut client, shared, guard, data) = encrypted(Version::V2_1);
+        let text = format!(
+            "format: 1\nname: payments\nrecipes:\n  stream:\n    object_type: Symmetric Key\n    attributes: {{Cryptographic Algorithm: {algorithm}, Cryptographic Length: 256}}\n"
+        );
+        guard.set_policy(Policy::from_yaml(&text).unwrap());
+        active(&mut client, &guard, "stream", "s");
+        let data = Encrypted::new(data.unique_identifier, data.data);
+        shared.0.lock().unwrap().authenticates = false;
+        let silent = |_, _, payload: &mut Vec<Ttlv>| {
+            payload.retain(|field| field.tag != Tag::IvCounterNonce);
+        };
+        let mut client = over(&guard, Answers(shared, silent), Version::V2_1);
+        let new = guard.reencrypt(&mut client, "stream", "s", &data, &through());
+        assert!(
+            matches!(&new, Err(KeyError::WrongData(why)) if why.contains(expected)),
+            "{new:?}"
+        );
+    }
 }
 
 /// A server that gives a tag, and leaves the additional data out of it.

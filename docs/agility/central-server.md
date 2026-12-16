@@ -201,7 +201,8 @@ for a store of a folder:
   Common Name of a program's certificate decides. It is read again with
   the folder: what a change gives a program that listens is sent to it,
   and what it takes away, told (*Notify*). Assignments that name a policy
-  no file says are not put in force: logged, and the last valid ones
+  that is not published (no file says it, or its file is not valid) are not
+  put in force: logged, and the last valid ones
   stay.
 - **A file removed** takes nothing away: while the assignments name it,
   its last version stays published, and assignments may still name it. To take a policy away from the programs,

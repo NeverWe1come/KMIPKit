@@ -7,7 +7,7 @@
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::protocol::operations::{Data, DecryptRequest, EncryptRequest, EncryptResponse};
-use kmipkit::spec::{self, BlockCipherMode, Enumeration, Operation, Tag};
+use kmipkit::spec::{self, BlockCipherMode, CryptographicAlgorithm, Enumeration, Operation, Tag};
 use kmipkit::{Client, Error, Secret};
 
 use crate::inventory::Against;
@@ -161,7 +161,8 @@ pub struct ReencryptOptions {
     /// `None` (the default): the key's own. Those of the old data are not
     /// taken: they may be of another algorithm. For a mode with an IV, KMIP
     /// asks for *Random IV* here, or among the key's own, for the server to
-    /// make it. GCM, CCM or CTR without the IV in the answer is an error.
+    /// make it. GCM, CCM, CTR or ChaCha20 without the IV in the answer is an
+    /// error.
     /// Those a rule refuses for this key are too, if the guard
     /// [enforces](Mode::Enforce), also if they are the key's own.
     pub cryptographic_parameters: Option<CryptographicParameters>,
@@ -187,6 +188,9 @@ struct Target<'a> {
     parameters: Option<&'a CryptographicParameters>,
     /// The mode of those, or of the key's own.
     mode: Option<BlockCipherMode>,
+    /// The algorithms of the key and of the parameters: a ChaCha20 has no
+    /// mode.
+    algorithms: [Option<CryptographicAlgorithm>; 2],
     additional_data: Option<&'a Vec<u8>>,
 }
 
@@ -211,7 +215,14 @@ impl Target<'_> {
         let authenticates = matches!(
             mode,
             Some(BlockCipherMode::Gcm | BlockCipherMode::Ccm | BlockCipherMode::Aead)
-        );
+        ) || self
+            .algorithms
+            .contains(&Some(CryptographicAlgorithm::ChaCha20Poly1305));
+        let needs_iv = authenticates
+            || mode == Some(BlockCipherMode::Ctr)
+            || self
+                .algorithms
+                .contains(&Some(CryptographicAlgorithm::ChaCha20));
         let tag = answer
             .authenticated_encryption_tag
             .filter(|tag| !tag.is_empty());
@@ -223,7 +234,7 @@ impl Target<'_> {
         // One used twice with a key gives the data away, and a server that
         // does not say it may use one of its own for all.
         let iv = answer.iv_counter_nonce.filter(|iv| !iv.is_empty());
-        if iv.is_none() && (tag.is_some() || authenticates || mode == Some(BlockCipherMode::Ctr)) {
+        if iv.is_none() && (tag.is_some() || needs_iv) {
             return Err(wrong(
                 "came without its IV/Counter/Nonce: ask for Random IV in the Cryptographic Parameters",
             ));
@@ -418,9 +429,14 @@ impl Guard {
             )));
         }
         let parameters = options.cryptographic_parameters.as_ref();
-        if key.to_string() == data.unique_identifier.to_string()
-            && (parameters.is_none() || parameters == data.cryptographic_parameters.as_ref())
-        {
+        let own = read.attributes.iter().find_map(|item| match item {
+            Attribute::CryptographicParameters(own) => Some(own),
+            _ => None,
+        });
+        let before = data.cryptographic_parameters.as_ref();
+        let same = parameters == before
+            || (parameters.is_none() && own.is_none_or(|own| Some(own) == before));
+        if key.to_string() == data.unique_identifier.to_string() && same {
             return Ok(None);
         }
         // The hook sees what an Encrypt writes, which is not the key's type,
@@ -438,14 +454,16 @@ impl Guard {
             ))));
         }
         let data = &data.without_empty();
-        let own = read.attributes.iter().find_map(|item| match item {
-            Attribute::CryptographicParameters(own) => Some(own),
+        let algorithm = read.attributes.iter().find_map(|item| match item {
+            Attribute::CryptographicAlgorithm(found) => found.known(),
             _ => None,
         });
+        let asked = parameters.and_then(|asked| asked.cryptographic_algorithm);
         let target = Target {
             key,
             parameters,
-            mode: mode(parameters.or(own)),
+            mode: mode(parameters).or(mode(own)),
+            algorithms: [algorithm, asked.and_then(|asked| asked.known())],
             additional_data: data.authenticated_encryption_additional_data.as_ref(),
         };
         let cannot = |why: Failed| match why.lost() {

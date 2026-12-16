@@ -313,7 +313,8 @@ Things to know:
   key has the name, give it back to the old one; and migrate again.
 - **A rule on the names.** The new key is asked for as `<name>-migrating`, so
   a policy that allows only some exact names refuses it before it is made.
-  Allow `<name>*`.
+  Allow `<name>*`. The rules are asked about the final name too, so one that
+  warns may be reported twice, once for each name.
 - **A server that does not delete a name.** If *Delete Attribute* does not
   take the name from the old key, *Modify Attribute* changes it to
   `<name>-replaced-<identifier>`. Utimaco ESKM 8.54.9 needs it, by
@@ -353,14 +354,18 @@ way with Cosmian KMS 5.30.0.
 - Additional data is kept, and needs a mode that authenticates: if the
   server gives no tag, or opens the new data with other additional data, it
   is an error.
-- GCM, CCM and CTR need an IV that is never used twice with a key. If the
-  server does not give the one it used, it is an error: ask for *Random IV*
+- GCM, CCM, CTR and ChaCha20 need an IV that is never used twice with a
+  key. If the server does not give the one it used, it is an error: ask for *Random IV*
   in the parameters.
 - New data shorter than the old allows is an error.
 - A mode that does not authenticate (CBC, CTR) decrypts to something also
   with a wrong IV, and nobody can tell. Give the data whole.
 - The parameters of the new data are the program's to say, or the key's own.
-  They cannot be written in a recipe.
+  They cannot be written in a recipe. What those of the program leave out,
+  the server may take from the key's own: a rule that refuses what those say
+  refuses it.
+- Data already under the key in use is left alone if it was encrypted with the
+  parameters asked for, or, if none are, with the key's own.
 
 ### Two signatures
 

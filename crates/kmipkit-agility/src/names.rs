@@ -5,12 +5,13 @@
 //! version is known.
 
 use kmipkit::Version;
-use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::attributes::{Attribute, RotateName};
 use kmipkit::spec::{self, Enumeration, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 
 /// The largest value of an enumeration of the specification that is looked
-/// for by name. The largest the tables have is `0x12C`; extensions (from
+/// for by name, but for the tags, which *Attribute Reference* has as its
+/// values and are looked for apart ([`numbers`]). The largest the tables have is `0x12C`; extensions (from
 /// `0x8000_0000`) are not named. Kept small: a policy may come from outside,
 /// and each name it gives is looked for among these.
 const LARGEST_VALUE: u32 = 0x1000;
@@ -26,11 +27,26 @@ pub enum Kind {
     Other,
 }
 
+/// The numbers that may be a value of an enumeration.
+fn numbers() -> impl Iterator<Item = u32> {
+    (0..=LARGEST_VALUE).chain(Tag::ENTRIES.iter().map(|entry| entry.value))
+}
+
+/// Whether `tag` holds the identifier of an object (*Unique Identifier*, the
+/// links of KMIP 3.0): a text, or a value of the *Unique Identifier*
+/// enumeration (*ID Placeholder*), which is compared by its name.
+fn is_identifier(tag: Tag) -> bool {
+    let placeholder = spec::UniqueIdentifier::IdPlaceholder;
+    spec::value_name(tag, placeholder.value()) == Some(placeholder.name())
+}
+
 /// How `tag` holds its value.
 pub fn kind(tag: Tag) -> Kind {
     if spec::holds_mask(tag) {
         Kind::Mask
-    } else if (0..=LARGEST_VALUE).any(|value| spec::value_name(tag, value).is_some()) {
+    } else if is_identifier(tag) {
+        Kind::Other
+    } else if numbers().any(|value| spec::value_name(tag, value).is_some()) {
         Kind::Enumeration
     } else {
         Kind::Other
@@ -55,6 +71,9 @@ pub enum Scalar {
 /// for a field it cannot tell the type of (one that is a structure in every
 /// version, or that its structure does not take alone).
 pub fn scalar(tag: Tag) -> Option<Scalar> {
+    if is_identifier(tag) {
+        return Some(Scalar::Text);
+    }
     let candidates = [
         (Value::Integer(0), Scalar::Number),
         (Value::Interval(0), Scalar::Number),
@@ -103,7 +122,7 @@ pub fn tag(name: &str) -> Option<Tag> {
 
 /// The value of the enumeration of `tag` the specification calls `name`.
 pub fn enumeration_value(tag: Tag, name: &str) -> Option<u32> {
-    (0..=LARGEST_VALUE).find(|value| spec::value_name(tag, *value) == Some(name))
+    numbers().find(|value| spec::value_name(tag, *value) == Some(name))
 }
 
 /// The bit of the mask of `tag` the specification calls `name`.
@@ -117,7 +136,7 @@ pub fn mask_bit(tag: Tag, name: &str) -> Option<u32> {
 /// refusal of the policy lists, when there are few.
 pub fn value_names(tag: Tag) -> Vec<&'static str> {
     match kind(tag) {
-        Kind::Enumeration => (0..=LARGEST_VALUE)
+        Kind::Enumeration => numbers()
             .filter_map(|value| spec::value_name(tag, value))
             .collect(),
         Kind::Mask => (0..32)
@@ -131,7 +150,7 @@ pub fn value_names(tag: Tag) -> Vec<&'static str> {
 /// value, the names of the bits of a mask, a number, a text.
 pub fn show(tag: Tag, value: &Value) -> String {
     match (kind(tag), value) {
-        (Kind::Enumeration, Value::Enumeration(number)) => {
+        (_, Value::Enumeration(number)) => {
             spec::value_name(tag, *number).map_or_else(|| format!("{number:#x}"), str::to_string)
         }
         (Kind::Mask, Value::Integer(bits)) => {
@@ -145,13 +164,24 @@ pub fn show(tag: Tag, value: &Value) -> String {
                 .collect();
             format!("[{}]", names.join(", "))
         }
-        (_, Value::Integer(number)) => number.to_string(),
-        (_, Value::LongInteger(number)) => number.to_string(),
-        (_, Value::Interval(number)) => number.to_string(),
-        (_, Value::DateTime(number)) => number.to_string(),
         (_, Value::Boolean(flag)) => flag.to_string(),
         (_, Value::Structure(_)) => "a structure".to_string(),
-        (_, value) => text(value).map_or_else(|| "a value".to_string(), str::to_string),
+        (_, value) => match (number(value), text(value)) {
+            (Some(number), _) => number.to_string(),
+            (_, Some(text)) => text.to_string(),
+            _ => "a value".to_string(),
+        },
+    }
+}
+
+/// The number of a value that is one: an Integer, Long Integer, Interval or
+/// Date-Time.
+pub fn number(value: &Value) -> Option<i64> {
+    match value {
+        Value::Integer(number) => Some(i64::from(*number)),
+        Value::LongInteger(number) | Value::DateTime(number) => Some(*number),
+        Value::Interval(number) => Some(i64::from(*number)),
+        _ => None,
     }
 }
 
@@ -194,11 +224,15 @@ pub fn attribute_item(tag: Tag, texts: &[String]) -> Result<Ttlv, String> {
             };
             let mut candidates = Vec::new();
             match text.as_str() {
+                // Not the number of an object in a batch.
+                _ if is_identifier(tag) => {}
                 "true" => candidates.push(Value::Boolean(true)),
                 "false" => candidates.push(Value::Boolean(false)),
                 _ => {}
             }
-            if let Ok(number) = text.parse::<i64>() {
+            if let Ok(number) = text.parse::<i64>()
+                && !is_identifier(tag)
+            {
                 if let Ok(small) = i32::try_from(number) {
                     candidates.push(Value::Integer(small));
                 }
@@ -240,11 +274,22 @@ pub fn unknown_name(tag: Tag, text: &str) -> String {
     }
 }
 
+/// `item`, of a recipe or a `fill` rule ([`attribute_item`]), as `version`
+/// writes it: a *Rotate Name* is a text in KMIP 3.0 and a structure before.
+pub fn attribute_for(item: &Ttlv, version: Version) -> Result<Ttlv, kmipkit::protocol::Error> {
+    match (item.tag.known(), &item.value) {
+        (Some(Tag::RotateName), Value::TextString(text)) => {
+            Attribute::RotateName(RotateName::new(text)).encode(version)
+        }
+        _ => Ok(item.clone()),
+    }
+}
+
 /// Whether `item` is an attribute `kmipkit` reads and writes in `version`,
 /// with a value that version has: its type, and for an enumeration, its
 /// value (*ML-KEM-768* is of KMIP 3.0 only).
 pub fn attribute_in(item: &Ttlv, version: Version) -> bool {
-    match Attribute::decode(item, version) {
+    match attribute_for(item, version).and_then(|item| Attribute::decode(&item, version)) {
         Ok(Attribute::Other(_)) | Err(_) => false,
         Ok(attribute) => attribute.encode(version).is_ok(),
     }
@@ -320,14 +365,17 @@ mod tests {
     #[test]
     fn every_value_of_every_enumeration_is_below_the_largest_looked_for() {
         for tag in Tag::ENTRIES.iter().map(|entry| entry.item) {
-            if kind(tag) == Kind::Enumeration {
-                assert!(
-                    (LARGEST_VALUE + 1..=0xFFFF)
+            assert!(
+                spec::holds_mask(tag)
+                    || (LARGEST_VALUE + 1..=0xFFFF)
                         .all(|value| spec::value_name(tag, value).is_none()),
-                    "{}",
-                    tag.name()
-                );
-            }
+                "{}",
+                tag.name()
+            );
+        }
+        for tag in [Tag::AttributeReference, Tag::Tag] {
+            assert_eq!(kind(tag), Kind::Enumeration);
+            assert_eq!(enumeration_value(tag, "Name"), Some(Tag::Name.value()));
         }
     }
 

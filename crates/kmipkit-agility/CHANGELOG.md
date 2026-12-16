@@ -185,6 +185,30 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 Found in review before the first release:
 
+- Assignments (`clients.yaml`) that name a policy whose file cannot be
+  published are not put in force, and keep the server from starting, which
+  then writes nothing. They took the policies before from the programs, and
+  gave them nothing instead.
+- A store keeps a policy no longer given (`ChangeKind::Kept`) while the others
+  do not go together without it. It said `Withdrawn`, and went on applying it.
+- A rule on an identifier (*Unique Identifier*, the links of KMIP 3.0) takes
+  texts; one on an *Attribute Reference* takes the names of the attributes, and
+  is no longer passed over; a text of a field of no known type is compared as
+  it is written (`"007"`).
+- A *Rotate Name* in a recipe or a `fill` works in KMIP 2.1 too.
+- A recipe named `""` is refused.
+- The rules look at what the *Cryptographic Parameters* of a re-encryption or
+  a signature leave out and the key's own say. An *EC* key signs with ECDSA for
+  a rule on the *Digital Signature Algorithm*, and *Padding Method* *None* is
+  no padding.
+- `Guard::reencrypt` fails if a ChaCha20 key gives no IV, or a
+  ChaCha20Poly1305 one no tag, and encrypts again what the key in use encrypted
+  with other parameters than its own, if none are asked for.
+- `Guard::inventory` asks secret data for no curve, and leaves out a rule whose
+  `when` is about an attribute the key does not have.
+- `deprecate` and `restore` refuse a file whose rules or recipes they would
+  change (a text of several lines, one of which starts as a key does), and the
+  command `check` says that a file is too long rather than not text.
 - A guard that refuses because its policies cannot be had
   (`WhenUnavailable::Refuse`) went on sending once another version was put in force
   in its store. It refuses until the store can read them all again.

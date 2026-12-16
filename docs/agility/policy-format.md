@@ -329,6 +329,8 @@ key made by recipe has one already, and a `fill` of it adds nothing.
 | bits of a mask | one name, or a list | `allow: [Encrypt, Decrypt]` |
 | a number | one number, a list, or a range | `warn: 128`, `allow: [128, 256]`, `allow: {at_least: 256}`, `deny: {at_most: 2047}`, `allow: {at_least: 2048, at_most: 4096}` |
 | a text | one text, or a list; `*` stands for any text | `deny: [test-*]` |
+| the identifier of an object (*Unique Identifier*, *Public Key Link*) | a text, as above, or the name of a value of the *Unique Identifier* enumeration | `deny: [root-*]`, `deny: ID Placeholder` |
+| an attribute (*Attribute Reference*) | its name, as a value of an enumeration | `deny: [Name]` |
 | a boolean | `true`, `false` | `allow: false` |
 
 The type is the field's: the one the library reads the attribute with
@@ -338,7 +340,7 @@ mistake), or, for a field inside one, the one it reads it with there
 field whose type the library cannot tell (*Application Data*, which it
 does not read alone), the values say it, and must all be of one type:
 `[4, abc]` is a mistake; a number or `true` so written also matches a
-text that is written the same. A range takes `at_least`, `at_most` or
+text that is written the same, so `"007"` matches the text `007` and not `7`. A range takes `at_least`, `at_most` or
 both, is for numbers only (not for a field whose type the library cannot
 tell), and may not be empty.
 

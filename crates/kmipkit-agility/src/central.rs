@@ -157,8 +157,8 @@ pub enum Answer {
     /// It could not be sent, or the answer read: the connection ended.
     Failed(String),
     /// The store was told the policy is no longer given, and keeps it:
-    /// with signatures, only a signed deprecation takes a policy away. Why,
-    /// in its words.
+    /// with signatures, only a signed deprecation takes a policy away; or its
+    /// other policies do not go together without it. Why, in its words.
     Kept(String),
 }
 
@@ -283,13 +283,18 @@ fn now() -> i64 {
         })
 }
 
+/// The identifier of the version of `name` with these `bytes`.
+fn version_id(name: &str, bytes: &[u8]) -> String {
+    format!("{name}-{}", &hex(&openssl::sha::sha256(bytes))[..16])
+}
+
 impl State {
     /// Reads the folder, publishes what changed and is valid, and pushes
     /// it. Returns the names of the policies with a new version.
     fn publish(&self) -> Vec<String> {
         let reading = lock(&self.reading);
-        let (changed, seen) = self.read_folder();
-        match self.read_clients(&seen) {
+        let changed = self.read_folder();
+        match self.read_clients() {
             Ok(Some((old, new))) => {
                 log::info!(target: LOG_TARGET, "{}: new assignments in force", self.clients_path.display());
                 self.reassign(&old, &new);
@@ -309,14 +314,16 @@ impl State {
         lock(&self.clients).policies_of(cn).map(<[String]>::to_vec)
     }
 
-    /// Reads `clients.yaml`; if it is valid, names only policies some file
-    /// says, and is new, puts it in force and returns the assignments it
-    /// replaces and itself.
-    fn read_clients(&self, seen: &[String]) -> Result<Option<Reassigned>, String> {
+    /// Reads `clients.yaml`; if it is valid, names only policies that are
+    /// published, and is new, puts it in force and returns the assignments it
+    /// replaces and itself. A file that cannot be published is not enough: a
+    /// program would be told to stop applying the policies it has, and be
+    /// given nothing in their place.
+    fn read_clients(&self) -> Result<Option<Reassigned>, String> {
         // A policy published stays nameable when its file is gone or
         // wrong: the history publishes it.
         let published: Vec<String> = lock(&self.policies).keys().cloned().collect();
-        let clients = self.load_clients(&[seen, &published].concat())?;
+        let clients = self.load_clients(&published)?;
         self.mended(CLIENTS_KEY);
         let mut current = lock(&self.clients);
         if **current == clients {
@@ -338,7 +345,7 @@ impl State {
         if !unknown.is_empty() {
             let unknown: Vec<&str> = unknown.into_iter().collect();
             return Err(format!(
-                "{path} names policies no file says: {}",
+                "{path} names policies no valid file says: {}",
                 unknown.join(", ")
             ));
         }
@@ -395,14 +402,13 @@ impl State {
     }
 
     /// Reads the folder and publishes each valid new version. Returns
-    /// the names of those, and every name a file says.
-    fn read_folder(&self) -> (Vec<String>, Vec<String>) {
+    /// the names of those.
+    fn read_folder(&self) -> Vec<String> {
         let files = match self.files() {
             Ok(files) => files,
             Err(error) => {
                 log::warn!(target: LOG_TARGET, "{error}; the policies published stay");
-                let seen = lock(&self.policies).keys().cloned().collect();
-                return (Vec::new(), seen);
+                return Vec::new();
             }
         };
         // A file that says a name now, or is gone, is no longer a problem;
@@ -503,36 +509,89 @@ impl State {
             log::info!(target: LOG_TARGET, "policy {:?}: its file is gone; no program is given it", published.name);
             self.retire(Some(published));
         }
-        (changed, seen)
+        changed
+    }
+
+    /// The policies [`read_folder`](State::read_folder) would publish if the
+    /// assignments name them: those of the files, those of the history
+    /// without one, and why not each of the other files. It publishes and
+    /// writes nothing.
+    fn publishable(&self) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let mut named: BTreeMap<String, Result<(), String>> = BTreeMap::new();
+        for file in self.files().unwrap_or_default() {
+            let Ok(name) = file.name else {
+                continue;
+            };
+            let path = file.path.display();
+            let read = match named.contains_key(&name) {
+                true => Err(format!("policy {name:?}: more than one file says it")),
+                false => self
+                    .readable(&name, &file.bytes)
+                    .map(drop)
+                    .map_err(|why| format!("policy {name:?}: {path}: {why}")),
+            };
+            named.insert(name, read);
+        }
+        let journal = lock(&self.journal).clone();
+        let mut history = Vec::new();
+        for (name, (serial, id)) in &journal {
+            let read = named.get_mut(name);
+            if matches!(read, Some(Ok(()))) || self.in_history(name, *serial, id).is_err() {
+                continue;
+            }
+            match read {
+                Some(read) => *read = Ok(()),
+                None => history.push(name.clone()),
+            }
+        }
+        let (mut names, mut wrong) = (Vec::new(), Vec::new());
+        for (name, read) in named {
+            match read {
+                Ok(()) => names.push(name),
+                Err(why) => wrong.push(why),
+            }
+        }
+        (names, history, wrong)
+    }
+
+    /// The policy `name` in the `bytes` of a file, if it may be published.
+    fn readable(&self, name: &str, bytes: &[u8]) -> Result<Policy, String> {
+        if bytes.len() > MAX_BYTES {
+            return Err(format!("over {MAX_BYTES} bytes"));
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_string())?;
+        let policy = self.check(name, text)?;
+        self.later(name, &version_id(name, bytes), policy)
     }
 
     /// The version `id` of `name`, as the history keeps it, if it is
     /// still valid.
+    fn in_history(&self, name: &str, serial: u64, id: &str) -> Result<Published, String> {
+        let bytes = std::fs::read(admin::kept(&self.state, name, serial, id))
+            .map_err(|error| error.to_string())?;
+        if version_id(name, &bytes) != id {
+            return Err("it is not the version the journal says".into());
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| "not UTF-8 text".to_string())?;
+        let policy = self.check(name, text)?;
+        Ok(Published {
+            name: name.to_string(),
+            serial,
+            deprecated: policy.deprecated(),
+            id: id.to_string(),
+            digest: openssl::sha::sha256(&bytes),
+            text: Arc::new(bytes),
+            changed: now(),
+        })
+    }
+
+    /// [`in_history`](State::in_history), to publish it again: logged.
     fn kept_in_history(&self, name: &str, serial: u64, id: &str) -> Option<Published> {
         let path = admin::kept(&self.state, name, serial, id);
-        let read = std::fs::read(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| {
-                let digest = openssl::sha::sha256(&bytes);
-                if format!("{name}-{}", &hex(&digest)[..16]) != id {
-                    return Err("it is not the version the journal says".into());
-                }
-                let text = std::str::from_utf8(&bytes).map_err(|_| "not UTF-8 text".to_string())?;
-                let policy = self.check(name, text)?;
-                Ok((bytes, digest, policy))
-            });
-        match read {
-            Ok((bytes, digest, policy)) => {
+        match self.in_history(name, serial, id) {
+            Ok(published) => {
                 log::warn!(target: LOG_TARGET, "policy {name:?}: no file can be published; version {id} (serial {serial}), the last published, is published again from {}", path.display());
-                Some(Published {
-                    name: name.to_string(),
-                    serial,
-                    deprecated: policy.deprecated(),
-                    id: id.to_string(),
-                    text: Arc::new(bytes),
-                    digest,
-                    changed: now(),
-                })
+                Some(published)
             }
             Err(why) => {
                 log::error!(target: LOG_TARGET, "policy {name:?}: version {id}, the last published, cannot be published again from {}: {why}", path.display());
@@ -576,16 +635,8 @@ impl State {
         if lock(&self.rejected).get(name) == Some(&hex(&digest)) {
             return None;
         }
-        let id = format!("{name}-{}", &hex(&digest)[..16]);
-        let checked = if bytes.len() > MAX_BYTES {
-            Err(format!("over {MAX_BYTES} bytes"))
-        } else {
-            std::str::from_utf8(bytes)
-                .map_err(|_| "not UTF-8 text".to_string())
-                .and_then(|text| self.check(name, text))
-                .and_then(|policy| self.later(name, &id, policy))
-        };
-        let policy = match checked {
+        let id = version_id(name, bytes);
+        let policy = match self.readable(name, bytes) {
             Ok(policy) => policy,
             Err(why) => {
                 let kept = if lock(&self.policies).contains_key(name) {
@@ -907,9 +958,7 @@ impl CentralBuilder {
         if self.ping >= Duration::from_secs(30) {
             log::warn!(target: LOG_TARGET, "asking every {:?} whether each store is there: a store whose client waits 30 seconds, the default, opens its connection again before", self.ping);
         }
-        let invalid = |why: String, mut names: Vec<String>| {
-            names.sort();
-            names.dedup();
+        let invalid = |why: String, names: Vec<String>| {
             transport::Error::Configuration(format!(
                 "{why}: the server does not start without valid assignments; the shortest gives every program every policy:\n\nformat: 1\nclients:\n  - cn: \"*\"\n    policies: [{}]\n",
                 names.join(", ")
@@ -917,15 +966,15 @@ impl CentralBuilder {
         };
         // The assignments first: what they name is published again from the
         // history if its file is gone or wrong (0037, point 4).
-        let files = state.files().unwrap_or_default();
-        let names: Vec<String> = files
-            .into_iter()
-            .filter_map(|file| file.name.ok())
-            .collect();
-        let published: Vec<String> = lock(&state.journal).keys().cloned().collect();
-        match state.load_clients(&[&names[..], &published].concat()) {
+        let (names, history, wrong) = state.publishable();
+        match state.load_clients(&[&names[..], &history].concat()) {
             Ok(clients) => *lock(&state.clients) = Arc::new(clients),
-            Err(why) => return Err(invalid(why, names)),
+            Err(mut why) => {
+                for wrong in wrong {
+                    why.push_str(&format!("; {wrong}"));
+                }
+                return Err(invalid(why, names));
+            }
         }
         let address = self
             .address
@@ -939,9 +988,9 @@ impl CentralBuilder {
         let local = listener.local_addr()?;
         // Only once the server can start: what is published stays in the
         // history, and no other version with its serial is taken.
-        let (_, seen) = state.read_folder();
-        if let Err(why) = state.read_clients(&seen) {
-            return Err(invalid(why, seen));
+        state.read_folder();
+        if let Err(why) = state.read_clients() {
+            return Err(invalid(why, names));
         }
         let mut threads: Vec<JoinHandle<()>> = vec![{
             let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
@@ -2042,7 +2091,8 @@ pub enum PolicyState {
     Deprecated,
     /// It refused the version published, and why.
     Refused(String),
-    /// It is no longer given it, and keeps it (signatures), and why.
+    /// It is no longer given it, and keeps it (signatures, or another policy
+    /// needs it), and why.
     Kept(String),
     /// It has not answered for the version published yet.
     Pending,

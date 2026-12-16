@@ -623,7 +623,7 @@ Store all its fields.
 | `ReencryptOptions` | The default | What it is |
 |---|---|---|
 | `through_the_client` | `false` | Whether it is done through the program: the plaintext comes and goes back, and the server is not asked to keep it. |
-| `cryptographic_parameters` (`parameters`) | `None`: the key's own | Those to encrypt with under the key in use. With GCM, CCM or CTR, with `random_iv`. |
+| `cryptographic_parameters` (`parameters`) | `None`: the key's own | Those to encrypt with under the key in use. With GCM, CCM, CTR or ChaCha20, with `random_iv`. |
 
 `sign_dual(client, &keys, data)` takes two `SignWith` (a recipe, the name of
 a key and, if needed, its parameters) and gives two `KeySignature` (the
@@ -958,7 +958,7 @@ each new version in force in the guards it gives
 | `store.guard(mode)` | A `Guard` that applies every policy of the store at once. The first one reads them all, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)` if one cannot be had or put in force: a program does not start with part of its policies; the next ones get the policies in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
 | `store.policies()` | Every policy the store holds, deprecated ones too: `StoredPolicy`, with `policy` (`name()`, `serial()`, `deprecated()`) and `fingerprint`. |
 | `store.refresh()` | Reads the source again, and returns the `Change`s: what changed, not what did not. |
-| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` and `message`. The kinds: `Applied` (a new version in force), `Invalid` (a version not put in force; the previous one stays), `Deprecated` (a new version says `deprecated: true`, and the policy is no longer applied), `Withdrawn` (a central server no longer gives the policy; from a folder, a file removed is `Invalid` and the policy stays), `Kept` (the server no longer gives it, and, with signatures, it stays in force), `Unavailable` and `Available` (the source cannot be read, and can again). On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
+| `store.on_change(function)` | Calls `function` with every `Change`: `policy`, `kind` and `message`. The kinds: `Applied` (a new version in force), `Invalid` (a version not put in force; the previous one stays), `Deprecated` (a new version says `deprecated: true`, and the policy is no longer applied), `Withdrawn` (a central server no longer gives the policy; from a folder, a file removed is `Invalid` and the policy stays), `Kept` (the server no longer gives it, and it stays in force: with signatures, or because the others do not go together without it), `Unavailable` and `Available` (the source cannot be read, and can again). On the thread that read the policy (the store's, or the program's in `refresh` and in the first `guard` of a policy), with no lock of the store held; when the program refreshes while the thread does, the two may tell in either order. A function that panics is logged at `error`, and the store goes on. |
 
 Dropping the store stops its thread, once a refresh in progress ends; its
 guards keep the policy they have. The client `Source::kmip` makes must not

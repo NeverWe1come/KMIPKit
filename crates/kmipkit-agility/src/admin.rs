@@ -415,6 +415,9 @@ fn mark(
         || check.name() != name
         || check.serial() != serial
         || check.deprecated() != deprecated
+        // A line of a text of several may start as a key does.
+        || check.recipes != policy.recipes
+        || check.rules != policy.rules
     {
         return Err(format!(
             "{path}: the new version could not be written; edit it by hand"

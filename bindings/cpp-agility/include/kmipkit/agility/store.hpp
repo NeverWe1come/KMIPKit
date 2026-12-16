@@ -88,7 +88,8 @@ struct Change {
         Deprecated = 5u,
         /// The source no longer gives it, and it is no longer applied.
         Withdrawn = 6u,
-        /// The source no longer gives it, and with signatures it stays in force.
+        /// The source no longer gives it, and it stays in force: with signatures, or because
+        /// another needs it.
         Kept = 7u,
     };
 

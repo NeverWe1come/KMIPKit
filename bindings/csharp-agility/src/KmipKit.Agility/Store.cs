@@ -188,7 +188,8 @@ public enum ChangeKind : uint
     /// <summary>The source no longer gives it, and it is no longer applied.</summary>
     Withdrawn = 6,
 
-    /// <summary>The source no longer gives it, and with signatures it stays in force.</summary>
+    /// <summary>The source no longer gives it, and it stays in force: with signatures, or
+    /// because another needs it.</summary>
     Kept = 7,
 }
 

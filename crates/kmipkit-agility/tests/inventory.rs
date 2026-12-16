@@ -283,7 +283,7 @@ fn what_was_not_said_is_unknown_and_never_allowed() {
 
 #[test]
 fn what_every_key_has_and_the_server_did_not_say_is_unknown() {
-    let (mut client, _shared, guard) = connected(Version::V2_1);
+    let (mut client, shared, guard) = connected(Version::V2_1);
     let key = active(&mut client, &guard, "dek", "k", LONG_AGO);
     let pair = active(&mut client, &guard, "signing", "pair", LONG_AGO);
     guard.set_mode(Mode::Off);
@@ -329,6 +329,15 @@ fn what_every_key_has_and_the_server_did_not_say_is_unknown() {
         "field: Cryptographic Algorithm\n    deny: DES",
         &secret
     ));
+    // Nor a curve; but a length, as a key has.
+    assert!(!unknown(curve, &secret));
+    shared.0.lock().unwrap().hides = vec![Tag::CryptographicLength, Tag::CryptographicAlgorithm];
+    let length = "field: Cryptographic Length\n    allow: {at_least: 3072}";
+    let of_rsa = format!("when: {{Cryptographic Algorithm: RSA}}\n    {length}");
+    let fills = "\n  - rule: f\n    field: Cryptographic Algorithm\n    fill: RSA";
+    assert!(unknown(length, &secret));
+    assert!(!unknown(&of_rsa, &secret));
+    assert!(unknown(&format!("{of_rsa}{fills}"), &secret));
     assert!(!unknown("field: Object Group\n    deny: old", &key));
 }
 
