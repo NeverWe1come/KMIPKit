@@ -8,15 +8,17 @@ can be compared line by line. What the battery is and how to read its report
 is in [`../README.md`](../README.md).
 
 Its second purpose is to prove the C ABI: every check the Rust battery makes
-with the Rust API is made here with the functions of `kmipkit.h`.
+with the Rust API is made here with the functions of `kmipkit.h`, and those of
+the package of crypto-agility with `kmipkit_agility.h`
+(`crates/kmipkit-agility-ffi`).
 
 ## Building
 
 ```sh
-cargo build -p kmipkit-ffi          # the library, in target/debug
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi   # the libraries, in target/debug
 make -C verifications/c             # ./kmipkit-verify-c
 make -C verifications/c SANITIZE=1  # the same, with ASan and UBSan
-make -C verifications/c KMIPKIT_LIB=/another/dir   # another build of the library
+make -C verifications/c KMIPKIT_LIB=/another/dir   # another build of the libraries
 ```
 
 On macOS, with OpenSSL 3 from Homebrew:
@@ -28,7 +30,7 @@ make -C verifications/c OPENSSL_PREFIX="$(brew --prefix openssl@3)"
 Linux and macOS are the targets (gcc and clang). Windows is not: the sources
 use POSIX (`getpid`, `mkdir`) and the Makefile is for a Unix toolchain.
 
-It needs a C11 compiler, the KMIPKit library and its headers, and OpenSSL 3
+It needs a C11 compiler, the two KMIPKit libraries and their headers, and OpenSSL 3
 (`libcrypto` and its headers). OpenSSL is what the battery computes with on
 its own side, to compare with what the server answers (a signature the server
 makes is verified here, a key the server wraps is unwrapped here); the Rust
@@ -82,6 +84,7 @@ reported at the end.
 | `checks_attributes.c` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks_versions.c` | What each KMIP version defines of its own: links and groups in each, the additions of 2.1, and those of 3.0 (users, groups, credentials, key encapsulation) | `checks/versions.rs` |
 | `checks_agility.c` | Crypto-agility: Re-key and where the Name goes, finding the key in use, re-encrypting in one batch, replacement links, Rotate Automatic, Quantum Safe, and whether Protect Stop Date and Set Constraints are applied, and where the Application Specific Information that kmipkit-agility writes in each object is kept | `checks/agility.rs` |
+| `checks_policies.c` | The package of crypto-agility, `kmipkit_agility.h`, against the server: keys by recipe, what rules refuse, fill in and report, the mark, the inventory, a new version from a folder, rotation, migration, encrypting again and two signatures ([what these rows are](../README.md#the-package-of-crypto-agility)) | `checks/policies.rs` |
 | `util.c`, `verify.h`, `checks.h` | Text, lists, and what the files share | |
 
 [`verifications/cpp`](../cpp/README.md) compiles `main.c`, `options.c`,

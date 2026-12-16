@@ -1,0 +1,665 @@
+/*
+ * The package of crypto-agility, kmipkit::agility, against the server: the
+ * keys its recipes make, the requests its rules refuse, fill in or report,
+ * and what it does over time (rotation, migration, encrypting again, two
+ * signatures). checks_agility.cpp measures what the server does by itself;
+ * here the package does the work, and a check that does not pass says what a
+ * program with policies cannot do on this server.
+ *
+ * The central server is not here: it needs a certificate of a server, which
+ * a verification is not given (verifications/cosmian/agility-examples.sh
+ * runs it).
+ *
+ * The counterpart of ../c/checks_policies.c: the same checks, in the same
+ * order, with the same rows, variants and texts.
+ */
+
+#include "checks.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <random>
+
+#include <kmipkit/agility/agility.hpp>
+
+namespace kmipkit::verify {
+
+namespace {
+
+constexpr area AREA = AREA_AGILITY;
+
+/// The plaintext the checks encrypt and sign.
+Bytes plaintext() {
+    return kit::text_bytes("kmipkit crypto-agility");
+}
+
+const std::string CONTACT = "kmipkit-interop@example.com";
+
+/// The policy of the checks, with the length of its data keys. Its rules are of Create only, so
+/// that what a check cleans up is never refused.
+std::string policy_text(std::int32_t length) {
+    return std::format(
+        R"(format: 1
+name: interop
+recipes:
+  dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: {0}
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+  signing:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: RSA, Cryptographic Length: 2048}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
+  signing-long:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: RSA, Cryptographic Length: 3072}}
+    private_key_attributes: {{Cryptographic Usage Mask: [Sign]}}
+    public_key_attributes: {{Cryptographic Usage Mask: [Verify]}}
+rules:
+  - rule: length
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {{at_least: {0}}}
+  - rule: contact
+    operations: [Create]
+    field: Contact Information
+    fill: {1}
+)",
+        length, CONTACT);
+}
+
+// ---- Under a guard
+
+using Guarded = std::function<void(Session&, agility::Guard&)>;
+
+/// Runs `body` with every request of the connection under `guard`. The connection is dropped
+/// afterwards, so that no other check has the guard.
+void guarded(Session& s, agility::Guard& guard, const Guarded& body) {
+    s.client().set_request_hook(guard.hook());
+    try {
+        body(s, guard);
+    } catch (...) {
+        s.reconnect();
+        throw;
+    }
+    s.reconnect();
+}
+
+/// A check that runs under a guard of its own with the policy.
+Session::Body under_policy(
+    Guarded body, std::int32_t length = 256, agility::Mode mode = agility::Mode::Enforce) {
+    return [body = std::move(body), length, mode](Session& s) {
+        try {
+            agility::Guard guard(agility::Policy::from_yaml(policy_text(length)), mode);
+            guarded(s, guard, body);
+        } catch (const agility::AgilityError& error) {
+            throw Fail::wrong(std::format("the policy: {}", error.what()));
+        }
+    };
+}
+
+/// What a step of the package gave. What it says by itself, and is no failure of a request, is a
+/// wrong result.
+template <typename Call>
+auto step(Session& s, const std::string& name, const Call& call) {
+    Client& client = s.client();
+    return s.settle(name, [&] {
+        try {
+            return call(client);
+        } catch (const agility::AgilityError& error) {
+            throw Fail::wrong(std::format("{}: {}", name, error.what()));
+        }
+    });
+}
+
+void track(Session& s, const agility::Created& key) {
+    s.track(key.unique_identifier);
+    if (key.public_key) {
+        s.track(*key.public_key);
+    }
+}
+
+/// A key made by a recipe.
+agility::Created make(
+    Session& s, const agility::Guard& guard, const std::string& recipe, const std::string& name) {
+    agility::Created made =
+        step(s, "Create by recipe", [&](Client& c) { return guard.create_key(c, recipe, name); });
+    track(s, made);
+    return made;
+}
+
+/// The same, Active.
+agility::Created make_active(
+    Session& s, const agility::Guard& guard, const std::string& recipe, const std::string& name) {
+    agility::Created made = make(s, guard, recipe, name);
+    kit::activate(s, made.unique_identifier);
+    if (made.public_key) {
+        kit::activate(s, *made.public_key);
+    }
+    return made;
+}
+
+void expect_name(
+    Session& s, const agility::Guard& guard, const std::string& name, const std::string& key) {
+    const std::string found =
+        step(s, "the key by its name", [&](Client& c) { return guard.key(c, name); });
+    ensure(found == key, [&] { return std::format("{} leads to {}, not {}", name, found, key); });
+}
+
+/// What a rotation or a migration made, with nothing left to look at.
+std::string replaced(
+    Session& s,
+    const agility::Guard& guard,
+    const std::string& name,
+    const agility::Rotated& done) {
+    track(s, done.created);
+    std::vector<std::string> kinds;
+    for (const agility::RotationProblem& problem : done.problems) {
+        kinds.emplace_back(to_string(problem.kind));
+        s.note(std::format("{}: {}", kinds.back(), problem.message));
+    }
+    ensure(kinds.empty(), [&] {
+        return std::format("the new key was made, with problems: {}", kit::join(kinds));
+    });
+    expect_name(s, guard, name, done.created.unique_identifier);
+    return done.created.unique_identifier;
+}
+
+void expect_length(Session& s, const std::string& key, std::int32_t length) {
+    const Item read = kit::attribute(s, key, Tag::CryptographicLength);
+    ensure(read.as_integer() == length, [&] {
+        return std::format("the key has {}, not {}", kit::item_line(read), length);
+    });
+}
+
+agility::Encrypted encrypt(Session& s, const std::string& key) {
+    const EncryptResponse answer = s.go(
+        "Encrypt",
+        EncryptRequest{
+            .unique_identifier = Id::of(key),
+            .cryptographic_parameters = gcm(),
+            .data = OperationData::of(plaintext())});
+    ensure(answer.data.has_value(), "Encrypt returned no data");
+    return agility::Encrypted::of(answer, std::nullopt, gcm());
+}
+
+void expect_decrypts(Session& s, const agility::Encrypted& encrypted) {
+    const DecryptResponse answer = s.go(
+        "Decrypt",
+        DecryptRequest{
+            .unique_identifier = Id::of(encrypted.unique_identifier),
+            .cryptographic_parameters = gcm(),
+            .data = OperationData::of(encrypted.data),
+            .iv_counter_nonce = encrypted.iv_counter_nonce,
+            .authenticated_encryption_tag = encrypted.authenticated_encryption_tag});
+    ensure(
+        kit::same(answer.data, plaintext()), "Decrypt gave something else than what was encrypted");
+}
+
+std::vector<Id> locate_by_name(Session& s, const std::string& name) {
+    return locate(s, Attributes{}.name(name)).unique_identifiers;
+}
+
+// ---- Recipes
+
+void key_by_recipe(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    const std::string key = make(s, guard, "dek", name).unique_identifier;
+    const std::vector<Item> read =
+        kit::attributes(s, key, {Tag::CryptographicAlgorithm, Tag::CryptographicLength});
+    for (const Item& expected :
+         {Item::enumeration(Tag::CryptographicAlgorithm, CryptographicAlgorithm::AES),
+          Item::integer(Tag::CryptographicLength, 256)}) {
+        ensure(kit::items_contain(read, expected), [&] {
+            return std::format("the key does not have {}", kit::item_line(expected));
+        });
+    }
+    const std::vector<Id> found = locate_by_name(s, name);
+    ensure(
+        found.size() == 1 && found[0].text == key,
+        "Locate by its Name does not give the key alone");
+}
+
+void pair_by_recipe(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    const agility::Created made = make_active(s, guard, "signing", name);
+    ensure(made.public_key.has_value(), "no public key was given");
+    expect_name(s, guard, name, made.unique_identifier);
+    expect_name(s, guard, name + std::string(agility::Guard::kPublicSuffix), *made.public_key);
+}
+
+void whether_it_can(Session& s, agility::Guard& guard) {
+    const agility::KmsReport report = step(
+        s, "Query", [&](Client& client) { return guard.policies().at(0).check(client); });
+    for (const agility::RecipeCheck& recipe : report.recipes) {
+        const std::string_view can = to_string(recipe.can);
+        s.note(std::format("{}: {} ({})", recipe.recipe, can, recipe.why));
+        bool made = true;
+        try {
+            (void)make(s, guard, recipe.recipe, s.name());
+        } catch (const Fail&) {
+            made = false;
+        }
+        ensure(
+            recipe.can == agility::Capability::Unknown ||
+                (recipe.can == agility::Capability::Yes) == made,
+            [&] {
+                return std::format(
+                    "the check says {} of {}, and the server {} it", can, recipe.recipe,
+                    made ? "made" : "did not make");
+            });
+    }
+}
+
+void recipes(Session& s) {
+    s.check(
+        AREA, "Policy: a key by recipe", "AES-256, named by the program",
+        "Create (as the recipe says); Get Attributes (Cryptographic Algorithm, Cryptographic "
+        "Length); Locate (Name)",
+        under_policy(key_by_recipe));
+    s.check(
+        AREA, "Policy: a key pair by recipe", "RSA-2048, each key with its Name",
+        "Create Key Pair (as the recipe says); Activate both; the key by its name, of each",
+        under_policy(pair_by_recipe));
+    s.check(
+        AREA, "Policy: whether the server can make its keys",
+        "what the check says, and what the server does",
+        "Query; Create and Create Key Pair (as each recipe says)", under_policy(whether_it_can));
+}
+
+// ---- Rules
+
+void refused_before_sent(Session& s, agility::Guard&) {
+    const std::string name = s.name();
+    const CreateRequest request{
+        .object_type = ObjectType::SymmetricKey,
+        .attributes = Attributes{}
+                          .cryptographic_algorithm(CryptographicAlgorithm::AES)
+                          .cryptographic_length(128)
+                          .name(name)
+                          .usage(kit::cipher_usage)};
+    Client& client = s.client();
+    try {
+        s.track(client.send(request).unique_identifier);
+        throw Fail::wrong("the AES-128 key was made");
+    } catch (const Error& error) {
+        if (error.kind() != ErrorKind::Refused) {
+            throw s.failed("Create", error);
+        }
+        ensure(error.message().find("length") != std::string::npos, [&] {
+            return std::format("the refusal does not name the rule: {}", error.message());
+        });
+    }
+    ensure(locate_by_name(s, name).empty(), "the server has the refused key");
+}
+
+/// The Contact Information of a new AES-256 key.
+Item contact(Session& s) {
+    return kit::attribute(
+        s, kit::create_aes(s, 256, kit::cipher_usage), Tag::ContactInformation);
+}
+
+void filled_in(Session& s, agility::Guard&) {
+    const Item read = contact(s);
+    ensure(read.as_text() == CONTACT, [&] {
+        return std::format("the key has {}", kit::item_line(read));
+    });
+}
+
+void warned(Session& s, agility::Guard& guard) {
+    // Shared: the guard outlives this function.
+    const auto reported = std::make_shared<bool>(false);
+    guard.on_finding([reported](const agility::Finding& finding) {
+        *reported |= finding.kind == agility::Finding::Kind::Filled && !finding.enforced;
+    });
+    const Item read = contact(s);
+    ensure(read.empty(), [&] { return std::format("the key has {}", kit::item_line(read)); });
+    ensure(*reported, "the rule was not reported");
+}
+
+void rules(Session& s) {
+    s.check(
+        AREA, "Policy: what a rule refuses is not sent",
+        "an AES-128 key, where the policy asks for 256 bits",
+        "Create (AES-128, refused before it is sent); Locate (Name)",
+        under_policy(refused_before_sent));
+    s.check(
+        AREA, "Policy: a field a rule fills in", "Contact Information",
+        "Create (AES-256, the rule adds the attribute); Get Attributes (Contact Information)",
+        under_policy(filled_in));
+    s.check(
+        AREA, "Policy: warn mode sends and reports", "a field it would fill in",
+        "Create (AES-256, sent as it is); Get Attributes (Contact Information)",
+        under_policy(warned, 256, agility::Mode::Warn));
+}
+
+// ---- What the keys say
+
+void mark(Session& s, agility::Guard& guard) {
+    const std::string space(agility::Guard::kTagNamespace);
+    const std::string key = make(s, guard, "dek", s.name()).unique_identifier;
+    std::optional<std::string> written;
+    for (const Item& item : kit::attributes(s, key, {Tag::ApplicationSpecificInformation})) {
+        if (!written && kit::child_text(item, Tag::ApplicationNamespace) == space) {
+            written = kit::child_text(item, Tag::ApplicationData);
+        }
+    }
+    ensure(written.has_value(), "the key has no mark");
+    ensure(written->find("\"recipe\":\"dek\"") != std::string::npos, [&] {
+        return std::format("the mark does not name the recipe: {}", *written);
+    });
+    const std::vector<Id> found =
+        locate(
+            s, Attributes{}.add_item(Item::structure(
+                   Tag::ApplicationSpecificInformation,
+                   {Item::text(Tag::ApplicationNamespace, space),
+                    Item::text(Tag::ApplicationData, *written)})))
+            .unique_identifiers;
+    ensure(
+        std::ranges::any_of(found, [&](const Id& id) { return id.text == key; }),
+        "Locate by the mark does not find the key");
+}
+
+const agility::InventoryKey& in(const agility::Inventory& inventory, const std::string& id) {
+    const auto found =
+        std::ranges::find(inventory.keys, id, &agility::InventoryKey::unique_identifier);
+    ensure(found != inventory.keys.end(), [&] { return id + " is not in the inventory"; });
+    return *found;
+}
+
+void the_inventory(Session& s) {
+    const std::string old = create_aes(s, 128, {});
+    under_policy([&old](Session& session, agility::Guard& guard) {
+        const std::string made = make(session, guard, "dek", session.name()).unique_identifier;
+        const agility::Inventory inventory = step(
+            session, "the inventory", [&](Client& c) { return guard.inventory(c); });
+        ensure(inventory.complete, "the inventory is not complete");
+        const auto told = [](std::string_view which, const agility::InventoryKey& key) {
+            return std::format(
+                "{}: {}, {}", which, to_string(key.made_under),
+                key.today.why.value_or("the rules allow it"));
+        };
+        using Key = agility::InventoryKey;
+        using Answer = agility::RulesToday::Answer;
+        const Key& key = in(inventory, made);
+        const Key& unmarked = in(inventory, old);
+        ensure(
+            key.made_under == Key::MadeUnder::InForce && key.today.answer == Answer::Allowed,
+            [&] { return told("the new key", key); });
+        ensure(
+            unmarked.made_under == Key::MadeUnder::Unmarked &&
+                unmarked.today.answer == Answer::Refused && unmarked.today.rule == "length",
+            [&] { return told("the AES-128 key", unmarked); });
+    })(s);
+}
+
+void marks(Session& s) {
+    s.check(
+        AREA, "Policy: the mark of the policies in a key", "Application Specific Information",
+        "Create (as the recipe says, marked); Get Attributes (Application Specific Information); "
+        "Locate (by it)",
+        under_policy(mark));
+    s.check(
+        AREA, "Policy: the inventory",
+        "a key made under the policy, and one the policy would refuse today",
+        "Create (as the recipe says); Create (AES-128, without the policy); Locate and Get "
+        "Attributes of every key",
+        the_inventory);
+}
+
+// ---- A new version
+
+/// A new folder, removed with what it has.
+class Folder {
+public:
+    Folder() {
+        std::random_device random;
+        path_ = std::filesystem::temp_directory_path() /
+                std::format("kmipkit-interop-{:08x}{:08x}", random(), random());
+        if (!std::filesystem::create_directory(path_)) {
+            throw Fail::wrong("the folder of policies: it is there already");
+        }
+    }
+    Folder(const Folder&) = delete;
+    Folder& operator=(const Folder&) = delete;
+    ~Folder() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+
+    [[nodiscard]] std::string path() const { return path_.string(); }
+    void write_policy(std::int32_t length) const {
+        std::ofstream file(path_ / "interop.yaml", std::ios::binary | std::ios::trunc);
+        file << policy_text(length);
+        file.close();
+        ensure(file.good(), "the folder of policies: it cannot be written");
+    }
+
+private:
+    std::filesystem::path path_;
+};
+
+void from_folder(Session& s) {
+    const Folder folder;
+    folder.write_policy(128);
+    try {
+        // Without a time to read again, it is read when the check says.
+        const agility::Store store(agility::Source::folder(folder.path()));
+        agility::Guard guard = store.guard(agility::Mode::Enforce);
+        guarded(s, guard, [&](Session&, agility::Guard&) {
+            expect_length(s, make(s, guard, "dek", s.name()).unique_identifier, 128);
+            folder.write_policy(256);
+            ensure(
+                std::ranges::any_of(
+                    store.refresh(),
+                    [](const agility::Change& change) {
+                        return change.kind == agility::Change::Kind::Applied;
+                    }),
+                "the new version was not applied");
+            expect_length(s, make(s, guard, "dek", s.name()).unique_identifier, 256);
+        });
+    } catch (const agility::AgilityError& error) {
+        throw Fail::wrong(std::format("the store: {}", error.what()));
+    }
+}
+
+void new_versions(Session& s) {
+    s.check(
+        AREA, "Policy: a new version while the program runs", "from a folder",
+        "Create (as the recipe says: AES-128); the policy changes; Create (as the recipe says: "
+        "AES-256); Get Attributes (Cryptographic Length)",
+        from_folder);
+}
+
+// ---- Rotation and migration
+
+void rotated(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    const std::string old = make_active(s, guard, "dek", name).unique_identifier;
+    const agility::Encrypted before = encrypt(s, old);
+    const agility::Rotated done =
+        step(s, "Re-key by policy", [&](Client& c) { return guard.rotate(c, "dek", name); });
+    const std::string key = replaced(s, guard, name, done);
+    expect_decrypts(s, before);
+    expect_decrypts(s, encrypt(s, key));
+}
+
+void pair_rotated(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    (void)make_active(s, guard, "signing", name);
+    const agility::Rotated done = step(s, "Re-key Key Pair by policy", [&](Client& c) {
+        return guard.rotate(c, "signing", name);
+    });
+    (void)replaced(s, guard, name, done);
+}
+
+void not_due(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    (void)make_active(s, guard, "dek", name);
+    const std::optional<agility::Rotated> due = step(
+        s, "Re-key if due", [&](Client& c) { return guard.rotate_if_due(c, "dek", name); });
+    if (due) {
+        track(s, due->created);
+        throw Fail::wrong("a key just made was rotated");
+    }
+}
+
+void rotation(Session& s) {
+    s.check(
+        AREA, "Policy: a key rotated by its name", "AES-256, with what the old key encrypted",
+        "Create (as the recipe says); Activate; Encrypt; Re-key; the key by its name; Decrypt "
+        "with the old key; Encrypt and Decrypt with the new one",
+        under_policy(rotated));
+    s.check(
+        AREA, "Policy: a key pair rotated by its name", "RSA-2048",
+        "Create Key Pair (as the recipe says); Activate both; Re-key Key Pair; the key by its "
+        "name",
+        under_policy(pair_rotated));
+    s.check(
+        AREA, "Policy: a key that is not due is not rotated",
+        "just made, with rotate_every 90 days",
+        "Create (as the recipe says); Activate; Get Attributes (its dates)",
+        under_policy(not_due));
+}
+
+void migrated(Session& s, agility::Guard& guard) {
+    const std::string name = s.name();
+    const std::string old = make_active(s, guard, "dek", name).unique_identifier;
+    const agility::Encrypted before = encrypt(s, old);
+    guard.set_policy(agility::Policy::from_yaml(policy_text(256)));
+    const auto migrate = [&](Client& c) { return guard.migrate(c, "dek", name); };
+    const std::optional<agility::Rotated> done = step(s, "the migration", migrate);
+    ensure(done.has_value(), "the AES-128 key was not migrated");
+    const std::string key = replaced(s, guard, name, *done);
+    expect_length(s, key, 256);
+    expect_decrypts(s, before);
+    const std::optional<agility::Rotated> again = step(s, "the migration, again", migrate);
+    if (again) {
+        track(s, again->created);
+        throw Fail::wrong("it was migrated twice");
+    }
+}
+
+void migration(Session& s) {
+    s.check(
+        AREA, "Policy: a key migrated to what the recipe says now",
+        "AES-128 to AES-256, with what the old key encrypted",
+        "Create (as the recipe says: AES-128); Activate; Encrypt; the policy changes; Create "
+        "(AES-256); the links, the Name and Activate; the key by its name; Decrypt with the old "
+        "key",
+        under_policy(migrated, 128));
+}
+
+// ---- Encrypting again
+
+void encrypted_again(Session& s, agility::Guard& guard, bool through_the_client) {
+    const std::string name = s.name();
+    const std::string old = make_active(s, guard, "dek", name).unique_identifier;
+    const agility::Encrypted before = encrypt(s, old);
+    const agility::Created key = step(s, "Re-key by policy", [&](Client& c) {
+                                     return guard.rotate(c, "dek", name);
+                                 }).created;
+    track(s, key);
+    const agility::ReencryptOptions options{
+        .through_the_client = through_the_client, .cryptographic_parameters = gcm()};
+    const std::optional<agility::Encrypted> moved = step(s, "encrypting again", [&](Client& c) {
+        return guard.reencrypt(c, "dek", name, before, options);
+    });
+    ensure(moved.has_value(), "the data was taken for encrypted already");
+    ensure(moved->unique_identifier == key.unique_identifier, [&] {
+        return std::format(
+            "it is under {}, not {}", moved->unique_identifier, key.unique_identifier);
+    });
+    expect_decrypts(s, *moved);
+}
+
+void encrypting_again(Session& s) {
+    const std::string sent =
+        "Create (as the recipe says); Activate; Encrypt; Re-key; Decrypt with the old key and "
+        "Encrypt with the new one; Decrypt";
+    s.check(
+        AREA, "Policy: data encrypted again inside the server",
+        "in one batch, without giving the plaintext", sent,
+        under_policy([](Session& session, agility::Guard& guard) {
+            encrypted_again(session, guard, false);
+        }));
+    s.check(
+        AREA, "Policy: data encrypted again through the program",
+        "the plaintext comes and goes back", sent,
+        under_policy([](Session& session, agility::Guard& guard) {
+            encrypted_again(session, guard, true);
+        }));
+}
+
+// ---- Two signatures
+
+void two_signatures(Session& s, agility::Guard& guard) {
+    const Item parameters =
+        kit::padded(CryptographicAlgorithm::RSA, PaddingMethod::PSS, HashingAlgorithm::SHA256);
+    const std::array<agility::SignWith, 2> keys{
+        agility::SignWith{"signing", s.name(), parameters},
+        agility::SignWith{"signing-long", s.name(), parameters}};
+    for (const agility::SignWith& key : keys) {
+        (void)make_active(s, guard, key.recipe, key.name);
+    }
+    const Bytes document = plaintext();
+    const auto signatures = step(
+        s, "two signatures", [&](Client& c) { return guard.sign_dual(c, keys, document); });
+    (void)step(s, "verifying the two", [&](Client& c) {
+        return guard.verify_dual(c, document, signatures);
+    });
+
+    auto altered = signatures;
+    altered[0].signature.at(0) ^= 1;
+    const bool taken = step(s, "verifying one altered", [&](Client& c) {
+        try {
+            (void)guard.verify_dual(c, document, altered);
+            return true;
+        } catch (const agility::AgilityError& error) {
+            if (error.status() != agility::Status::NotVerified) {
+                throw;
+            }
+            return false;
+        }
+    });
+    ensure(!taken, "an altered signature was taken for valid");
+    const auto checks = step(s, "verifying one altered, if one is enough", [&](Client& c) {
+        return guard.verify_dual(c, document, altered, {.one_is_enough = true});
+    });
+    using State = agility::SignatureCheck::State;
+    ensure(checks[0].state != State::Valid && checks[1].state == State::Valid, [&] {
+        return std::format(
+            "the checks are {} and {}", to_string(checks[0].state), to_string(checks[1].state));
+    });
+}
+
+void signatures(Session& s) {
+    s.check(
+        AREA, "Policy: two signatures of a document", "RSA-2048 and RSA-3072, PSS with SHA-256",
+        "Create Key Pair (as two recipes say); Activate; Sign with both; Signature Verify of "
+        "both; the same with one altered",
+        under_policy(two_signatures));
+}
+
+} // namespace
+
+} // namespace kmipkit::verify
+
+void checks_policies(session* raw) {
+    using namespace kmipkit::verify;
+    Session s(raw);
+    recipes(s);
+    rules(s);
+    marks(s);
+    new_versions(s);
+    rotation(s);
+    migration(s);
+    encrypting_again(s);
+    signatures(s);
+}

@@ -425,7 +425,23 @@ public final class Catalogue {
         "Application Specific Information: 1024 characters of Application Data",
         "Application Specific Information: in the common attributes of Create Key Pair",
         "Application Specific Information: kept by Register",
-        "Application Specific Information: Re-key gives it to the new key");
+        "Application Specific Information: Re-key gives it to the new key",
+        "Policy: a key by recipe",
+        "Policy: a key pair by recipe",
+        "Policy: whether the server can make its keys",
+        "Policy: what a rule refuses is not sent",
+        "Policy: a field a rule fills in",
+        "Policy: warn mode sends and reports",
+        "Policy: the mark of the policies in a key",
+        "Policy: the inventory",
+        "Policy: a new version while the program runs",
+        "Policy: a key rotated by its name",
+        "Policy: a key pair rotated by its name",
+        "Policy: a key that is not due is not rotated",
+        "Policy: a key migrated to what the recipe says now",
+        "Policy: data encrypted again inside the server",
+        "Policy: data encrypted again through the program",
+        "Policy: two signatures of a document");
 
     /** Every table, in the order of the report. */
     public static final List<Table> TABLES = List.of(

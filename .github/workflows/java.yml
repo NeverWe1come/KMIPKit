@@ -129,11 +129,12 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
-      - name: Build the binding and the battery
+      - name: Build the libraries
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
+      - name: Build the bindings and the battery
         run: |
           mvn -B -ntp -f bindings/java/pom.xml install -DskipTests
+          mvn -B -ntp -f bindings/java-agility/pom.xml install -DskipTests
           mvn -B -ntp -f verifications/java/pom.xml package
       # There is no KMIP server here: the battery's command line and claims
       # file are read, and it fails as it must when the server cannot be
@@ -143,6 +144,7 @@ jobs:
           run() {
             java --enable-native-access=ALL-UNNAMED \
               -Dkmipkit.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so" \
+              -Dkmipkit.agility.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_agility_c.so" \
               -jar verifications/java/target/kmipkit-verify.jar "$@"
           }
           run --help
@@ -152,6 +154,7 @@ jobs:
           fi
           verifications/check-options.sh java --enable-native-access=ALL-UNNAMED \
             -Dkmipkit.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so" \
+            -Dkmipkit.agility.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_agility_c.so" \
             -jar verifications/java/target/kmipkit-verify.jar
 
   # One check that stands for every job above: the one the rulesets

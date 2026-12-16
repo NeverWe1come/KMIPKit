@@ -1,7 +1,8 @@
 # kmipkit-verify-python
 
 The verification battery of KMIPKit, written in Python on the package
-`kmipkit` ([`bindings/python`](../../bindings/python)). It is the counterpart
+`kmipkit` ([`bindings/python`](../../bindings/python)) and, for crypto-agility,
+`kmipkit-agility` ([`bindings/python-agility`](../../bindings/python-agility)). It is the counterpart
 of [`verifications/rust`](../rust) and [`verifications/c`](../c): the same
 command line, the same claims files ([`verifications/claims`](../claims)), the
 same catalogue of checks and the same report, so that the reports of one
@@ -17,19 +18,22 @@ how it finds the library named below, in
 ## Installing
 
 ```sh
-cargo build -p kmipkit-ffi                    # the library, in target/debug
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi   # the libraries, in target/debug
 cd verifications/python
 uv venv && uv pip install --require-hashes -r requirements.txt   # cryptography, at the version CI uses
-uv pip install -e . -e ../../bindings/python
+uv pip install -e . -e ../../bindings/python -e ../../bindings/python-agility
 export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
+export KMIPKIT_AGILITY_LIBRARY=$PWD/../../target/debug/libkmipkit_agility_c.so
 ```
 
-It needs Python 3.10 or later, the KMIPKit package and library, and the
+It needs Python 3.10 or later, the KMIPKit packages and libraries, and the
 package `cryptography`, which is what the battery computes with on its own
 side, to compare with what the server answers (a signature the server makes
 is verified here, a key the server wraps is unwrapped here); the Rust battery
 uses the `openssl` crate and the C battery OpenSSL for the same. The KMIP
-client itself is only `kmipkit`, which needs nothing.
+client itself is only `kmipkit`, which needs nothing. An installation made
+before the battery used `kmipkit-agility` needs the second `uv pip install`
+again.
 
 ## Running
 
@@ -83,6 +87,7 @@ The report says which profile it was.
 | `checks/attributes.py` | Every attribute, set by the client and by the server | `checks_attributes.c` | `checks/attributes.rs` |
 | `checks/versions.py` | What each KMIP version defines of its own, and what KMIP 3.0 adds | `checks_versions.c` | `checks/versions.rs` |
 | `checks/agility.py` | Crypto-agility: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept (two instances, a long text, the common attributes of a key pair, *Register*, *Re-key*) | `checks_agility.c` | `checks/agility.rs` |
+| `checks/policies.py` | The package of crypto-agility, `kmipkit_agility`, against the server: keys by recipe, what rules refuse, fill in and report, the mark, the inventory, a new version from a folder, rotation, migration, encrypting again and two signatures ([what these rows are](../README.md#the-package-of-crypto-agility)) | `checks_policies.c` | `checks/policies.rs` |
 
 A check is a function `body(s: Session, argument) -> bool` given to
 `Session.check()`. Every step that can fail returns a false value (`False`,

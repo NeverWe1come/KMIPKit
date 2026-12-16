@@ -19,6 +19,7 @@ import io.github.kmipkit.verify.checks.Connection;
 import io.github.kmipkit.verify.checks.Messages;
 import io.github.kmipkit.verify.checks.Objects;
 import io.github.kmipkit.verify.checks.Operations;
+import io.github.kmipkit.verify.checks.Policies;
 import io.github.kmipkit.verify.checks.Versions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -293,6 +294,7 @@ public final class Main {
             Attributes.run(s);
             Versions.run(s);
             Agility.run(s);
+            Policies.run(s);
             long passed = s.records().stream().filter(x -> x.outcome().isPass()).count();
             long flexible = s.records().stream().filter(x -> x.outcome().isPass() && !x.outcome().isStandardPass())
                 .count();

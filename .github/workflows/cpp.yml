@@ -3,7 +3,7 @@
 name: Cpp
 
 # The C++20 binding (bindings/cpp), the package of crypto-agility on it
-# (bindings/cpp-agility) and the battery written with it (verifications/cpp).
+# (bindings/cpp-agility) and the battery written with both (verifications/cpp).
 # docs/cpp.md says how they are made and tested.
 
 on:
@@ -102,8 +102,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the libraries
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
       - name: Build the battery
         run: |
           cmake -S verifications/cpp -B build-verify -DCMAKE_BUILD_TYPE=Release

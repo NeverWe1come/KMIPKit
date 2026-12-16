@@ -39,7 +39,7 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
 The same in C, with the same options:
 
 ```bash
-cargo build -p kmipkit-ffi
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
 ```
 
 ```bash
@@ -94,7 +94,7 @@ cargo xtask verify --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 
-Builds the C library and the seven programs, runs them one after another with
+Builds the C libraries and the seven programs, runs them one after another with
 the options given, and compares what they say check by check. The reports go
 to `target/verify/<language>/` (or `--output DIR`), next to `comparison.md`.
 It ends with an error if one cannot be built, does not end well, or says
@@ -106,7 +106,7 @@ time, because some checks change what the whole server does for a moment.
 
 | Language | What it needs | Says another |
 |---|---|---|
-| Rust, and the C library | `cargo`, OpenSSL with its headers | `CARGO` |
+| Rust, and the C libraries | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
 | Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
 | C# | .NET 8 SDK | `DOTNET` |
@@ -178,6 +178,28 @@ Two checks of the *Credential* row change the credential of the run: one
 sends a *Device* credential, one sends none even if `--username` gives one,
 as servers that let *Query* through without authentication allow.
 
+## The package of crypto-agility
+
+The last rows of the table *Crypto-agility*, those that start with
+`Policy:`, use the package of crypto-agility of each language
+([agility.md](../docs/agility.md)). The other rows of that table measure
+what the server does by itself; in these the package does the work, with a
+policy of their own: keys made by recipe, requests that rules refuse, fill
+in or report, the mark in a key, the inventory, a policy that changes while
+the program runs, rotation, migration, data encrypted again, and two
+signatures. One that does not pass says what a program with policies cannot
+do on that server: *server refuses* if a request was refused, and *wrong
+result* for what the package says by itself.
+
+*Policy: whether the server can make its keys* compares what the package
+says before making a key with what happens.
+
+The central server of policies is not tried here: it needs the certificate
+of a server, which a verification is not given. It is in the examples that
+[`cosmian/agility-examples.sh`](cosmian/README.md) runs.
+
+`--only "Policy:"` runs these rows alone.
+
 ## What is tested in each version
 
 Every check runs in every version, written in the forms of that version (a
@@ -243,15 +265,15 @@ a run against a server shows a check that one program lacks.
 
 ## Status
 
-Two servers have been verified, with the five programs
+Two servers have been verified
 ([the record](../docs/interop.md#servers-tested)). Every check had the
-same outcome in the five: against Cosmian KMS on 2026-12-13, with the table
-*Crypto-agility* and its checks of *Application Specific Information*;
-against Utimaco ESKM on 2026-12-11, before that table existed.
+same outcome in every program: the seven, against Cosmian KMS, on 2026-12-16;
+and those of Rust, C, Java, Python and Go, against Utimaco ESKM, on
+2026-12-11, before the table *Crypto-agility* existed.
 
-- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3618
-  checks, 1772 pass the standard way and 773 more only the flexible way, 443
-  are refused, 4 are library errors, 320 wrong results and 306 not in the
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3714
+  checks, 1834 pass the standard way and 801 more only the flexible way, 443
+  are refused, 4 are library errors, 326 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
 - **Utimaco ESKM 8.54.9**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1746
