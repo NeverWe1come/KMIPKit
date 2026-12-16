@@ -766,7 +766,7 @@ impl Session {
             return;
         }
         let client = self.client.as_mut().expect("connected");
-        for id in created.iter().rev() {
+        for (i, id) in created.iter().enumerate().rev() {
             let reason = RevocationReason {
                 code: RevocationReasonCode::CessationOfOperation.into(),
                 message: None,
@@ -779,9 +779,9 @@ impl Session {
                 // Destroyed already, with its key pair or by the check.
                 Err(Error::Server { .. }) => {}
                 Err(_) => {
-                    self.left_behind.push(id.to_string());
+                    // Nor were the ones before it destroyed.
                     self.left_behind
-                        .extend(system.iter().map(ToString::to_string));
+                        .extend(created[..=i].iter().chain(&system).map(ToString::to_string));
                     self.client = None;
                     return;
                 }
@@ -814,6 +814,28 @@ mod tests {
             reason: "Invalid Message".into(),
             message: "a mask by name".into(),
         })
+    }
+
+    /// A connection that is lost with the first request.
+    struct Lost;
+
+    impl transport::Transport for Lost {
+        fn exchange(&mut self, _: &[u8]) -> Result<Vec<u8>, transport::Error> {
+            Err(transport::Error::Io(
+                std::io::ErrorKind::ConnectionReset.into(),
+            ))
+        }
+    }
+
+    #[test]
+    fn every_object_not_destroyed_is_reported() {
+        let mut s = session();
+        s.client = Some(Client::over(Lost, Version::V2_1));
+        s.track(&"first".into());
+        s.track(&"second".into());
+        s.track_system(&"a user".into());
+        s.clean_up();
+        assert_eq!(s.left_behind, ["first", "second", "a user"]);
     }
 
     #[test]

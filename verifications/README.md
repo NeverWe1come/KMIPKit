@@ -108,7 +108,7 @@ time, because some checks change what the whole server does for a moment.
 |---|---|---|
 | Rust, and the C libraries | `cargo`, OpenSSL with its headers | `CARGO` |
 | C | `make`, a C compiler, OpenSSL with its headers | `CC` |
-| Java | JDK 25 or later and Maven | `JAVA_HOME`, `MVN` |
+| Java | JDK 22 or later and Maven | `JAVA_HOME`, `MVN` |
 | C# | .NET 8 SDK | `DOTNET` |
 | C++ | `cmake`, a C++20 compiler with `std::format` (GCC 13, Clang 17 or later), OpenSSL with its headers | `CMAKE`, `CXX` |
 | Python | `verifications/python/.venv`, [installed once](python/README.md#installing) | |
@@ -265,7 +265,7 @@ a run against a server shows a check that one program lacks.
 
 ## Status
 
-Two servers have been verified
+Three servers have been verified
 ([the record](../docs/interop.md#servers-tested)). Every check had the
 same outcome in every program: the seven, against Cosmian KMS, on 2026-12-16;
 and those of Rust, C, Java, Python and Go, against Utimaco ESKM, on
@@ -281,10 +281,14 @@ and those of Rust, C, Java, Python and Go, against Utimaco ESKM, on
   errors, 58 wrong results, 108 not in the version and 3 transport errors
   (TLS 1.3, which the server refuses)
   ([the analysis](../docs/interop/utimaco-eskm-8.54.9.md#the-differences)).
+- **PQCToday KMIP server 0.17.0**, in KMIP 3.0, over TTLV: of 581 checks,
+  276 pass, all the standard way
+  ([the analysis](../docs/interop/pqctoday-kmip-0.17.0.md#the-differences)).
 
 XML is accepted by the programs and has not met a server yet. What another
 server shows to be an assumption about Cosmian in a check is a defect of the
 check ([decision 0016](../docs/decisions/0016-verification-is-its-own-project.md)).
 
-In CI the programs are built and started, not run: no job has a KMIP
-server ([testing.md](../docs/testing.md#continuous-integration)).
+On every change CI builds and starts the programs, with no KMIP server
+([testing.md](../docs/testing.md#continuous-integration)); they run against
+one [every night](#every-night).

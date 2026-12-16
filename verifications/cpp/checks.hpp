@@ -37,6 +37,10 @@ LocateResponse locate(
 std::string re_key(Session& s, const std::string& old, std::optional<std::uint32_t> offset = {});
 /// Set Constraints; nothing clears them.
 void set_constraints(Session& s, const std::string& step, const std::optional<Item>& constraints);
+/// Set Constraints with none, so that the server does not keep those of a check: as the test
+/// cases TC-MD-22 to 24 do (no Constraints), and, if a server refuses that, with an empty
+/// Constraints (2.1 Table 325 has the field REQUIRED).
+void clear_constraints(Session& s);
 /// Set Defaults; nothing returns the server to its own.
 void set_defaults(Session& s, const std::string& step, const std::optional<Item>& defaults);
 /// Defaults Information with a Cryptographic Length of 256 for symmetric keys.
@@ -74,5 +78,17 @@ kit::Pair register_rsa(Session& s);
 /// Registers and activates the EC key pair of the run on `curve` (an OpenSSL NID, as local_ec
 /// takes).
 kit::Pair register_ec(Session& s, int curve);
+
+// ---- checks_versions.cpp ----
+
+/// A Create the server left pending: the name of its key and its Asynchronous Correlation Value.
+struct Pending {
+    std::string name;
+    Bytes correlation;
+};
+
+/// Waits for a pending Create with Poll and tracks its key, found by its name, whatever Poll
+/// says. Returns how many times Poll said it was still pending.
+int finish(Session& s, const Pending& create);
 
 } // namespace kmipkit::verify

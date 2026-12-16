@@ -32,9 +32,8 @@ to `java -jar`: no `--enable-native-access` flag is needed to run it that way
 
 On every change, the job `battery / Linux` of
 [`java.yml`](../../.github/workflows/java.yml) builds it, prints its `--help`
-and checks that it fails, as it must, when no server answers. No job runs it
-against a real server: its reports come from runs by hand
-([`docs/interop.md`](../../docs/interop.md)).
+and checks that it fails, as it must, when no server answers. Against a real
+server it runs [every night](../README.md#every-night).
 
 ## Running
 
@@ -87,6 +86,7 @@ In `src/main/java/io/github/kmipkit/verify`:
 | `Report.java` | The report | `report.rs` |
 | `checks/Operations.java` | One check or more for every operation | `checks/operations.rs` |
 | `checks/Messages.java` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
+| `checks/Connection.java` | TLS 1.2, TLS 1.3, the key exchange X25519MLKEM768 and IPv6 | `checks/connection.rs` |
 | `checks/Objects.java` | Object types, key formats, transparent keys | `checks/objects.rs` |
 | `checks/Algorithms.java` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
 | `checks/Attributes.java` | Every attribute, set by the client and by the server | `checks/attributes.rs` |

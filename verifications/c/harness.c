@@ -732,7 +732,10 @@ static void clean_up(session *s)
         if (status != KMIP_STATUS_OK && status != KMIP_STATUS_SERVER) {
             /* A refusal means destroyed already, with its key pair or by
              * the check; anything else, that the object may still be there. */
-            strings_add(&s->left_behind, id);
+            for (size_t left = 0; left < i; left++) {
+                /* Nor were the ones before it destroyed. */
+                strings_add(&s->left_behind, created.items[left]);
+            }
             leave_behind(s, &system);
             drop_client(s);
             break;

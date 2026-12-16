@@ -697,26 +697,39 @@ public static class Attributes
         Session.Ensure(IsFalse(found), () => $"Get Attributes returns {OptionalLine(found)}");
     }
 
+    private static void EncryptOnce(Session s, string id, int nonce) =>
+        s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id).WithData(Kit.Bytes(96, 16))
+            .WithCryptographicParameters(Operations.Gcm()).WithIvCounterNonce(Kit.Bytes(nonce, 12)));
+
     private static void UsageLimitsCount(Session s)
     {
         string id = CreateWith(s, UsageLimits(2));
         Kit.Activate(s, id);
-        bool refused = false;
-        for (int use = 0; use < 3; use++)
+        EncryptOnce(s, id, 97);
+        EncryptOnce(s, id, 98);
+        Fail? third = null;
+        try
         {
-            try
-            {
-                s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id).WithData(Kit.Bytes(96, 16)));
-                refused = false;
-            }
-            catch (Fail)
-            {
-                refused = true;
-            }
+            EncryptOnce(s, id, 99);
+        }
+        catch (Fail failure)
+        {
+            third = failure;
         }
         Item? found = Kit.GetAttribute(s, id, Tag.UsageLimits);
         s.Note("after three uses: " + OptionalLine(found));
-        Session.Ensure(refused, "a key limited to two uses encrypted three times");
+        if (third is null)
+        {
+            throw Fail.Wrong("a key limited to two uses encrypted three times");
+        }
+        if (!third.WasRefused)
+        {
+            throw third;
+        }
+        s.Note("the third Encrypt is refused with " + third.RefusalReason);
+        // 2.1 §4.59: the count is of the uses that remain.
+        Session.Ensure(found?.Child(Tag.UsageLimitsCount)?.LongValue == 0,
+            "the Usage Limits Count is not 0 after the two uses");
     }
 
     private static void ActivationDateInThePast(Session s)
@@ -755,7 +768,8 @@ public static class Attributes
         s.Check(TableArea, "Fresh", "false once the key has been returned",
             "Create (AES-256); Get; Get Attributes (Fresh)", FreshAfterGet);
         s.Check(TableArea, "Usage Limits", "the count goes down with use",
-            "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits)",
+            "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) "
+                + "three times; Get Attributes (Usage Limits)",
             UsageLimitsCount);
         s.Check(TableArea, "Activation Date", "a date in the past at Create makes the key Active",
             "Create (AES-256, Activation Date in the past); Get Attributes (State)",

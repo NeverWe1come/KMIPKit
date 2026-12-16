@@ -3,8 +3,8 @@
 The verification battery of KMIPKit, written in C# on the C# (.NET 8) binding
 (`bindings/csharp`) and its package of crypto-agility
 (`bindings/csharp-agility`). It is the counterpart of `verifications/rust`,
-`verifications/c`, `verifications/go`, `verifications/java`, and
-`verifications/python`: the same command line, the same claims files
+`verifications/c`, `verifications/cpp`, `verifications/go`,
+`verifications/java` and `verifications/python`: the same command line, the same claims files
 (`verifications/claims`), the same catalogue of checks and the same report, so
 that the reports of one server can be compared line by line. What the battery
 is and how to read its report is in [`../README.md`](../README.md).

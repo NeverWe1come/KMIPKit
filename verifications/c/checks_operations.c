@@ -2701,6 +2701,22 @@ bool set_constraints(session *s, const char *step, const kmip_item *constraints)
     return GO(s, step, kmip_set_constraints, &request, &answer);
 }
 
+bool clear_constraints(session *s)
+{
+    outcome earlier = set_aside(s);
+    bool cleared = set_constraints(s, "Set Constraints (none)", NULL);
+    if (!cleared) {
+        forgive(s);
+        cleared = set_constraints(s, "Set Constraints (empty)",
+                                  keep_item(s, kmip_item_structure(KMIP_TAG_CONSTRAINTS)));
+    }
+    if (earlier.kind != OUTCOME_PASS) {
+        forgive(s);
+        fail_again(s, earlier);
+    }
+    return cleared;
+}
+
 /* Get Constraints. */
 static bool get_constraints(session *s, const kmip_item **constraints)
 {
@@ -2744,7 +2760,7 @@ static bool set_constraints_and_clear(session *s, const void *argument)
     const kmip_item *set = NULL;
     bool got = get_constraints(s, &set);
     /* Whatever happened, the server must not keep the constraints. */
-    bool cleared = set_constraints(s, "Set Constraints (none)", NULL);
+    bool cleared = clear_constraints(s);
     if (!got || !cleared) {
         /* The first of the two failures is the one the session recorded. */
         return false;
@@ -2823,7 +2839,8 @@ static void sessions(session *s)
           "Delegated Login (Rights: Operations [Get])", delegated_login, NULL);
 
     check(s, OP, "Set Constraints", "a constraint every object of this suite satisfies, then none",
-          "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "
+          "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set "
+          "Constraints (none, or else empty); "
           "Get Constraints",
           set_constraints_and_clear, NULL);
     check(s, OP, "Get Constraints", "with no constraints set by the client", "Get Constraints",
@@ -2837,7 +2854,7 @@ static void sessions(session *s)
 
 /* ---- Operations the server is expected to refuse -------------------------------------- */
 
-static bool archive_active(session *s, const void *argument)
+static bool archive(session *s, const void *argument)
 {
     (void)argument;
     const char *id = NULL;
@@ -3049,7 +3066,7 @@ static bool re_provision(session *s, const void *argument)
 
 static void unsupported(session *s)
 {
-    check(s, OP, "Archive", "an Active key", "Create; Archive", archive_active, NULL);
+    check(s, OP, "Archive", "a key", "Create; Archive", archive, NULL);
     check(s, OP, "Recover", "a key", "Create; Archive; Recover; Get", recover_key, NULL);
     check(s, OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease, NULL);
     check(s, OP, "Get Usage Allocation", "a key with Usage Limits",

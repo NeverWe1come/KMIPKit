@@ -488,14 +488,9 @@ void create_outside_constraints(Session& s) {
     // them.
     const auto outside = failure_of([&] { create(s, "Create (AES-128)", aes_attributes(128)); });
     const auto inside = failure_of([&] { create(s, "Create (AES-256)", aes_attributes(256)); });
-    // Whatever happened, the server must not keep the constraints: cleared as
-    // the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
-    // refuses that, with an empty Constraints (2.1 Table 325 has the field
-    // REQUIRED). If that goes wrong, it is the failure that counts, then that
-    // of the AES-256 key.
-    if (failure_of([&] { set_constraints(s, "Set Constraints (none)", {}); })) {
-        set_constraints(s, "Set Constraints (empty)", Item::structure(Tag::Constraints));
-    }
+    // Whatever happened, the server must not keep the constraints. If that
+    // goes wrong, it is the failure that counts, then that of the AES-256 key.
+    clear_constraints(s);
     if (inside) {
         throw Fail(*inside);
     }

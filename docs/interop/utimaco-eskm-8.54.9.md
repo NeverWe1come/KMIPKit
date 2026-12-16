@@ -961,6 +961,17 @@ From giving each row that does not pass its comment, on 8.54.9, fixed on
 | Link of a certificate the server issued | Accepted a certificate of a PKCS#10 request, whose key is no object of the server, so there is nothing to link to (KMIP 2.1, 6.1.7). | Asks a certificate of a public key the server holds; this server refuses to certify one. |
 | RSA-OAEP with AES-128-GCM | Tried a scheme of Cosmian KMS, not of KMIP, on every server. | Only with `--vendor cosmian`. |
 
+**Note of 2026-12-16.** Two checks of table 16 passed without proof and are
+stricter since that day; this run was not repeated. Five of its 1140 passes
+are not passes:
+
+- *Usage Limits*, *the count goes down with use*, in 2.0, 2.1 and 3.0: any
+  refusal of the third *Encrypt* passed. The limits noted have no *Usage
+  Limits Count*, which has to be 0 by then.
+- *Rotate Latest*, *not true on the key that was replaced*, in 2.1 and 3.0:
+  the replaced key has no *Rotate Latest*, but neither has its replacement
+  (E24).
+
 ### What was left on the server
 
 Every run ended with its objects destroyed. KMIP has no operation that erases

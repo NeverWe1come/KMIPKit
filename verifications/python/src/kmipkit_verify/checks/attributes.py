@@ -60,7 +60,7 @@ from .. import kit, local
 from ..catalogue import Area
 from ..harness import Session, Way
 from ..kit import CIPHER_USAGE
-from .operations import issued, self_signed
+from .operations import gcm, issued, self_signed
 
 AREA = Area.ATTRIBUTE
 
@@ -1247,22 +1247,41 @@ def _fresh_after_get(s: Session, argument: Any) -> bool:
     return s.ensure(_is_false(found), f"Get Attributes returns {_optional_line(found)}")
 
 
+def _encrypt_once(s: Session, identifier: str, nonce: int) -> bool:
+    request = EncryptRequest(
+        unique_identifier=identifier,
+        cryptographic_parameters=gcm(),
+        data=kit.kit_bytes(96, 16),
+        iv_counter_nonce=kit.kit_bytes(nonce, 12),
+    )
+    return s.go("Encrypt", request) is not None
+
+
 def _usage_limits_count(s: Session, argument: Any) -> bool:
     identifier = _create_with(s, _make_usage_limits(2))
     if identifier is None or not kit.activate(s, identifier):
         return False
-    # Whether the last of three uses failed, whatever the reason.
-    refused = False
-    for _ in range(3):
-        data = kit.kit_bytes(96, 16)
-        refused = s.go("Encrypt", EncryptRequest(unique_identifier=identifier, data=data)) is None
-        # That failure is what the check looks for, not its own.
-        s.forgive()
+    if not _encrypt_once(s, identifier, 97) or not _encrypt_once(s, identifier, 98):
+        return False
+    third = _encrypt_once(s, identifier, 99)
+    refusal = s.set_aside()
     found = kit.attribute(s, identifier, Tag.USAGE_LIMITS)
     if isinstance(found, kit.Failed):
         return False
     s.note(f"after three uses: {_optional_line(found)}")
-    return s.ensure(refused, "a key limited to two uses encrypted three times")
+    if third:
+        return s.fail_wrong("a key limited to two uses encrypted three times")
+    s.put_back(refusal)
+    if not s.was_refused():
+        return False
+    s.note(f"the third Encrypt is refused with {s.refusal_reason()}")
+    s.forgive()
+    # 2.1 §4.59: the count is of the uses that remain.
+    count = found.child(Tag.USAGE_LIMITS_COUNT) if found is not None else None
+    return s.ensure(
+        count is not None and count.get_long_integer() == 0,
+        "the Usage Limits Count is not 0 after the two uses",
+    )
 
 
 def _activation_date_in_the_past(s: Session, argument: Any) -> bool:
@@ -1351,8 +1370,8 @@ def _special_cases(s: Session) -> None:
         AREA,
         "Usage Limits",
         "the count goes down with use",
-        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "
-        "Attributes (Usage Limits)",
+        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, "
+        "IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits)",
         _usage_limits_count,
     )
     s.check(

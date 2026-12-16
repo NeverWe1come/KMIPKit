@@ -3,11 +3,11 @@
 The verification of a KMIP server, written with the Rust library: it tries
 everything KMIP defines against the server, check by check, and writes what
 it found as a report. What a run does, every option, the report and the
-claims files are described once for the five languages, in
+claims files are described once for the seven languages, in
 [`verifications/README.md`](../README.md). This page is what is particular
 to the Rust program.
 
-It is the first of the five and the one the others follow: a check is
+It is the first of the seven and the one the others follow: a check is
 added here first.
 
 ## Running it
@@ -59,8 +59,6 @@ cargo run -p kmipkit-verify -- --host kms.example.com \
     --transports json-https --profile acme-kms-1.2.0-profile.yaml
 ```
 
-Only this program has the option.
-
 ## How it is made
 
 It uses the library as any other program does, through its public
@@ -77,14 +75,18 @@ interface, and nothing in it names a server
 | `checks/algorithms.rs` | Algorithms and modes: key generation, encryption, signatures, MACs, hashes, derivation, wrapping. |
 | `checks/attributes.rs` | For each attribute, whether a client can set it, read it back and find objects by it, or whether the server sets it. |
 | `checks/messages.rs` | Batches, the *ID Placeholder*, what happens when a request of a batch fails, the *Asynchronous Indicator*. |
+| `checks/connection.rs` | TLS 1.2, TLS 1.3, the key exchange X25519MLKEM768 and IPv6. |
+| `checks/versions.rs` | What each KMIP version defines of its own. |
 | `checks/agility.rs` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept (two instances, a long text, the common attributes of a key pair, *Register*, *Re-key*). |
+| `checks/policies.rs` | The package of crypto-agility, `kmipkit-agility`, against the server ([what these rows are](../README.md#the-package-of-crypto-agility)). |
 | `harness.rs` | Connecting, running one check without letting it stop the run, the standard way and then the flexible way, recording, cleaning up. |
 | `kit.rs` | Steps most checks share: making keys on the server, reading attributes, building parameters. |
 | `local.rs` | Cryptography done on this side with OpenSSL, to compare with what the server computes: a round trip through the server alone does not show that both ends mean the same algorithm. |
 | `claims.rs` | Reading a claims file ([`../claims/`](../README.md#claims)). |
 | `report.rs` | Writing the report. |
 
-Its only dependencies are `kmipkit` and `openssl` (for `local.rs`).
+Its only dependencies are `kmipkit`, `kmipkit-agility`, `openssl` (for
+`local.rs`) and `log` (for `KMIPKIT_LOG`).
 
 ## Adding a check
 
@@ -96,5 +98,6 @@ rows whose name contains the text and writes no report.
 
 Then add it to the programs of the other languages
 ([`c/`](../c/README.md), [`java/`](../java/README.md),
-[`python/`](../python/README.md), [`go/`](../go/README.md)): the five must
+[`csharp/`](../csharp/README.md), [`cpp/`](../cpp/README.md),
+[`python/`](../python/README.md), [`go/`](../go/README.md)): the seven must
 give the same counts against the same server.

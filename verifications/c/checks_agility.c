@@ -813,17 +813,10 @@ static bool create_outside_constraints(session *s, const void *argument)
     outcome refused = set_aside(s);
     bool created_inside = create_sized(s, "Create (AES-256)", 256, &inside);
     outcome failed = set_aside(s);
-    /* Whatever happened, the server must not keep the constraints: cleared as
-     * the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
-     * refuses that, with an empty Constraints (2.1 Table 325 has the field
-     * REQUIRED). If that goes wrong, it is the failure that counts, then that
-     * of the AES-256 key. */
-    bool cleared = set_constraints(s, "Set Constraints (none)", NULL);
-    if (!cleared) {
-        forgive(s);
-        cleared = set_constraints(s, "Set Constraints (empty)",
-                                  keep_item(s, kmip_item_structure(KMIP_TAG_CONSTRAINTS)));
-    }
+    /* Whatever happened, the server must not keep the constraints. If that
+     * goes wrong, it is the failure that counts, then that of the AES-256
+     * key. */
+    bool cleared = clear_constraints(s);
     if (!cleared || !created_inside) {
         drop_aside(refused);
         return fail_again(s, failed);

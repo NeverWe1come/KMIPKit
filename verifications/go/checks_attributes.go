@@ -1106,22 +1106,37 @@ func usageLimitsCount(s *session) bool {
 	if !ok || !s.activate(id) {
 		return false
 	}
-	// Whether the last of three uses failed, whatever the reason.
-	refused := false
-	for use := 0; use < 3; use++ {
-		refused = !s.send("Encrypt", &kmipkit.EncryptRequest{
-			UniqueIdentifier: kmipkit.TextID(id),
-			Data:             kmipkit.OperationData{Bytes: kitBytes(96, 16)},
+	encrypt := func(nonce byte) bool {
+		return s.send("Encrypt", &kmipkit.EncryptRequest{
+			UniqueIdentifier:        kmipkit.TextID(id),
+			CryptographicParameters: gcm(),
+			Data:                    kmipkit.DataBytes(kitBytes(96, 16)),
+			IVCounterNonce:          kitBytes(nonce, 12),
 		}, &kmipkit.EncryptResponse{})
-		// That failure is what the check looks for, not its own.
-		s.forgive()
 	}
+	if !encrypt(97) || !encrypt(98) {
+		return false
+	}
+	third := encrypt(99)
+	refusal := s.failure
+	s.forgive()
 	found, ok := s.attribute(id, kmipkit.TagUsageLimits)
 	if !ok {
 		return false
 	}
 	s.note("after three uses: %s", optionalLine(found))
-	return s.ensure(refused, "a key limited to two uses encrypted three times")
+	if third {
+		return s.failWrong("a key limited to two uses encrypted three times")
+	}
+	s.setFailure(refusal)
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("the third Encrypt is refused with %s", s.refusalReason())
+	s.forgive()
+	// 2.1 §4.59: the count is of the uses that remain.
+	count, ok := found.Child(kmipkit.TagUsageLimitsCount).AsLongInteger()
+	return s.ensure(ok && count == 0, "the Usage Limits Count is not 0 after the two uses")
 }
 
 func activationDateInThePast(s *session) bool {
@@ -1160,8 +1175,8 @@ func specialCases(s *session) {
 	s.check(areaAttribute, "Fresh", "false once the key has been returned",
 		"Create (AES-256); Get; Get Attributes (Fresh)", freshAfterGet)
 	s.check(areaAttribute, "Usage Limits", "the count goes down with use",
-		"Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "+
-			"Attributes (Usage Limits)",
+		"Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, "+
+			"IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits)",
 		usageLimitsCount)
 	s.check(areaAttribute, "Activation Date", "a date in the past at Create makes the key Active",
 		"Create (AES-256, Activation Date in the past); Get Attributes (State)",

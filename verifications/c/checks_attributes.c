@@ -1266,6 +1266,20 @@ static bool fresh_after_get(session *s, const void *argument)
     return ensure(s, is_false(found), "Get Attributes returns %s", optional_line(s, found));
 }
 
+/* Encrypt (AES, GCM) with the 12 bytes of `nonce` as the IV. */
+static bool encrypt_once(session *s, const char *id, uint8_t nonce)
+{
+    kmip_bytes data = kit_bytes(s, 96, 16);
+    kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = gcm(s);
+    request.data.data = data.data;
+    request.data.len = data.len;
+    request.iv_counter_nonce = kit_bytes(s, nonce, 12);
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+    return GO(s, "Encrypt", kmip_encrypt, &request, &encrypted);
+}
+
 static bool usage_limits_count(session *s, const void *argument)
 {
     (void)argument;
@@ -1274,25 +1288,33 @@ static bool usage_limits_count(session *s, const void *argument)
     if (!create_with(s, limits, &id) || !kit_activate(s, id)) {
         return false;
     }
-    /* Whether the last of three uses failed, whatever the reason. */
-    bool refused = false;
-    for (int use = 0; use < 3; use++) {
-        kmip_bytes data = kit_bytes(s, 96, 16);
-        kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
-        request.unique_identifier.text = id;
-        request.data.data = data.data;
-        request.data.len = data.len;
-        kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
-        refused = !GO(s, "Encrypt", kmip_encrypt, &request, &encrypted);
-        /* That failure is what the check looks for, not its own. */
-        forgive(s);
+    if (!encrypt_once(s, id, 97) || !encrypt_once(s, id, 98)) {
+        return false;
     }
+    bool third = encrypt_once(s, id, 99);
+    outcome refused = set_aside(s);
     const kmip_item *found = NULL;
     if (!kit_attribute(s, id, KMIP_TAG_USAGE_LIMITS, &found)) {
+        drop_aside(refused);
         return false;
     }
     note(s, "after three uses: %s", optional_line(s, found));
-    return ensure(s, refused, "a key limited to two uses encrypted three times");
+    if (third) {
+        return fail_wrong(s, "a key limited to two uses encrypted three times");
+    }
+    fail_again(s, refused);
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "the third Encrypt is refused with %s", refusal_reason(s));
+    forgive(s);
+    /* 2.1 §4.59: the count is of the uses that remain. */
+    int64_t count = -1;
+    return ensure(s,
+                  kmip_item_get_long_integer(
+                      kmip_item_child(found, KMIP_TAG_USAGE_LIMITS_COUNT), &count) &&
+                      count == 0,
+                  "the Usage Limits Count is not 0 after the two uses");
 }
 
 static bool activation_date_in_the_past(session *s, const void *argument)
@@ -1342,8 +1364,8 @@ static void special_cases(session *s)
     check(s, AREA, "Fresh", "false once the key has been returned",
           "Create (AES-256); Get; Get Attributes (Fresh)", fresh_after_get, NULL);
     check(s, AREA, "Usage Limits", "the count goes down with use",
-          "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "
-          "Attributes (Usage Limits)",
+          "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, "
+          "IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits)",
           usage_limits_count, NULL);
     check(s, AREA, "Activation Date", "a date in the past at Create makes the key Active",
           "Create (AES-256, Activation Date in the past); Get Attributes (State)",

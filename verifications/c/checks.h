@@ -31,6 +31,11 @@ bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximu
 bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id);
 /* Set Constraints; NULL clears them. */
 bool set_constraints(session *s, const char *step, const kmip_item *constraints);
+/* Set Constraints with none, so that the server does not keep those of a
+ * check: as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+ * server refuses that, with an empty Constraints (2.1 Table 325 has the
+ * field REQUIRED). A failure the attempt had before is the one that counts. */
+bool clear_constraints(session *s);
 /* Set Defaults; NULL returns the server to its own. */
 bool set_defaults(session *s, const char *step, const kmip_item *defaults);
 /* Defaults Information with a Cryptographic Length of 256 for symmetric
@@ -65,5 +70,12 @@ bool register_rsa(session *s, const char **private_id, const char **public_id);
 /* Registers and activates the EC key pair of the run on `curve` (an
  * OpenSSL NID, as local_ec takes). */
 bool register_ec(session *s, int curve, const char **private_id, const char **public_id);
+
+/* ---- checks_versions.c ------------------------------------------------------ */
+
+/* Waits for a pending Create with Poll and tracks its key, found by its
+ * name, whatever Poll says. `pending` receives how many times Poll said it
+ * was still pending. */
+bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pending);
 
 #endif /* KMIPKIT_VERIFY_CHECKS_H */

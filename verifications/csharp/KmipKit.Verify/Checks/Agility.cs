@@ -500,20 +500,10 @@ public static class Agility
         {
             first = f;
         }
-        // Whatever happened, the server must not keep the constraints: cleared
-        // as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
-        // server refuses that, with an empty Constraints (2.1 Table 325 has
-        // the field REQUIRED).
+        // Whatever happened, the server must not keep the constraints.
         try
         {
-            try
-            {
-                Operations.SetConstraints(s, "Set Constraints (none)", null);
-            }
-            catch (Fail)
-            {
-                Operations.SetConstraints(s, "Set Constraints (empty)", Item.Structure(Tag.Constraints));
-            }
+            Operations.ClearConstraints(s);
         }
         catch (Fail f)
         {

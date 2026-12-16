@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-#include "kit.h"
+#include "checks.h"
 
 #define AREA AREA_MESSAGE
 
@@ -558,7 +558,8 @@ static bool asynchronous_create(session *s, const void *argument)
     kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
                                     KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
     kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    kmip_attributes_add_name(attributes, new_name(s), 0);
+    const char *name = new_name(s);
+    kmip_attributes_add_name(attributes, name, 0);
     kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
@@ -591,10 +592,12 @@ static bool asynchronous_create(session *s, const void *argument)
     }
     if (create_answer.status == KMIP_STATUS_PENDING) {
         if (indicator == KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED) {
-            return fail_wrong(
-                s, "the server answered Operation Pending to a request that prohibits it");
+            fail_wrong(s, "the server answered Operation Pending to a request that prohibits it");
         }
-        return true;
+        /* The key must not be left behind; the first failure counts. */
+        unsigned pending = 0;
+        return finish(s, name, kmip_error_correlation_value(create_answer.error), &pending) &&
+               indicator != KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED;
     }
     return fail_answer(s, "Create", create_answer);
 }
@@ -611,7 +614,8 @@ static void asynchronous(session *s)
     };
     for (size_t i = 0; i < sizeof indicators / sizeof indicators[0]; i++) {
         check(s, AREA, indicators[i].row, "on a Create",
-              "Create (AES-256) with the Asynchronous Indicator in the header",
+              "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the "
+              "answer is Operation Pending",
               asynchronous_create, &indicators[i].indicator);
     }
 }

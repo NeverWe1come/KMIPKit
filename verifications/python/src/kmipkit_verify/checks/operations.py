@@ -2719,6 +2719,22 @@ def set_constraints(s: Session, step: str, constraints: Item | None) -> bool:
     return s.go(step, SetConstraintsRequest(constraints=constraints)) is not None
 
 
+def clear_constraints(s: Session) -> bool:
+    """Set Constraints with none, so that the server does not keep those of a
+    check: as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+    server refuses that, with an empty Constraints (2.1 Table 325 has the
+    field REQUIRED). A failure the attempt had before is the one that counts."""
+    earlier = s.set_aside()
+    cleared = set_constraints(s, "Set Constraints (none)", None)
+    if not cleared:
+        s.forgive()
+        cleared = set_constraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS))
+    if earlier is not None:
+        s.forgive()
+        s.put_back(earlier)
+    return cleared
+
+
 class _Failed:
     """What get_constraints() gives when the step failed."""
 
@@ -2760,7 +2776,7 @@ def set_constraints_and_clear(s: Session, argument: Any) -> bool:
         return False
     were_set = get_constraints(s)
     # Whatever happened, the server must not keep the constraints.
-    cleared = set_constraints(s, "Set Constraints (none)", None)
+    cleared = clear_constraints(s)
     if isinstance(were_set, _Failed) or not cleared:
         # The first of the two failures is the one the session recorded.
         return False
@@ -2837,7 +2853,8 @@ def sessions(s: Session) -> None:
         OP,
         "Set Constraints",
         "a constraint every object of this suite satisfies, then none",
-        "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "
+        "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints "
+        "(none, or else empty); "
         "Get Constraints",
         set_constraints_and_clear,
     )
@@ -2862,7 +2879,7 @@ def sessions(s: Session) -> None:
 # ---- Operations the server is expected to refuse --------------------------------------
 
 
-def archive_active(s: Session, argument: Any) -> bool:
+def archive(s: Session, argument: Any) -> bool:
     identifier = kit.create_aes(s, 256, CIPHER_USAGE)
     if identifier is None:
         return False
@@ -2994,7 +3011,7 @@ def re_provision(s: Session, argument: Any) -> bool:
 
 
 def unsupported(s: Session) -> None:
-    s.check(OP, "Archive", "an Active key", "Create; Archive", archive_active)
+    s.check(OP, "Archive", "a key", "Create; Archive", archive)
     s.check(OP, "Recover", "a key", "Create; Archive; Recover; Get", recover_key)
     s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease)
     s.check(

@@ -47,6 +47,7 @@ from ..kit import CIPHER_USAGE
 from .attributes import OPAQUE_DATA_TYPE
 from .operations import (
     add_attribute,
+    clear_constraints,
     create_aes,
     expect_link,
     ids_line,
@@ -690,16 +691,8 @@ def _create_outside_constraints(s: Session, argument: Any) -> bool:
     # them.
     outside = _send_create(s, 128)
     inside = _send_create(s, 256) if outside is not None else None
-    # Whatever happened, the server must not keep the constraints: cleared as
-    # the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
-    # refuses that, with an empty Constraints (2.1 Table 325 has the field
-    # REQUIRED).
-    cleared = set_constraints(s, "Set Constraints (none)", None)
-    if not cleared:
-        # Without a connection, that failure was recorded first and counts.
-        if outside is not None and inside is not None:
-            s.forgive()
-        cleared = set_constraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS))
+    # Whatever happened, the server must not keep the constraints.
+    cleared = clear_constraints(s)
     for created in (outside, inside):
         if isinstance(created, str):
             s.track(created)

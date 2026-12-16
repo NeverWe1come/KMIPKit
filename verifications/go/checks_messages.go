@@ -375,7 +375,8 @@ func asynchronousCreate(indicator kmipkit.AsynchronousIndicator) checkBody {
 		if client == nil {
 			return false
 		}
-		request := batchCreate(256, s.newName(), cipherUsage)
+		name := s.newName()
+		request := batchCreate(256, name, cipherUsage)
 		// Whatever goes wrong here is the answer to the Create, which the
 		// check looks at itself: it does not go through s.send.
 		created := &kmipkit.CreateResponse{}
@@ -396,9 +397,11 @@ func asynchronousCreate(indicator kmipkit.AsynchronousIndicator) checkBody {
 		}
 		if failure(answer).Kind == kmipkit.StatusPending {
 			if indicator == kmipkit.AsynchronousIndicatorProhibited {
-				return s.failWrong("the server answered Operation Pending to a request that prohibits it")
+				s.failWrong("the server answered Operation Pending to a request that prohibits it")
 			}
-			return true
+			// The key must not be left behind; the first failure counts.
+			_, ok := s.finish(name, failure(answer).CorrelationValue)
+			return ok && indicator != kmipkit.AsynchronousIndicatorProhibited
 		}
 		return s.failStep("Create", answer)
 	}
@@ -415,7 +418,8 @@ func messageAsynchronous(s *session) {
 	}
 	for _, each := range indicators {
 		s.check(areaMessage, each.row, "on a Create",
-			"Create (AES-256) with the Asynchronous Indicator in the header",
+			"Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "+
+				"is Operation Pending",
 			asynchronousCreate(each.indicator))
 	}
 }

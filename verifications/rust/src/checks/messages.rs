@@ -8,6 +8,7 @@ use kmipkit::spec::{
 };
 use kmipkit::{Error, Version, codec};
 
+use super::versions::finish;
 use crate::harness::{Area, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 
@@ -268,13 +269,13 @@ fn asynchronous(s: &mut Session) {
             AREA,
             row,
             "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header",
+            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation Pending",
             |s| {
                 let name = s.name();
                 let answer = s
                     .client()?
                     .create_aes_key(256)
-                    .name(name)
+                    .name(&name)
                     .usage(cipher_usage())
                     .asynchronous(indicator)
                     .send();
@@ -282,6 +283,11 @@ fn asynchronous(s: &mut Session) {
                     s.track(&created.unique_identifier);
                 }
                 s.note(format!("the server's answer: {}", describe(&answer)));
+                // The key of a pending Create must not be left behind.
+                let finished = match &answer {
+                    Err(Error::Pending(correlation)) => finish(s, &name, correlation).map(|_| ()),
+                    _ => Ok(()),
+                };
                 match (indicator, answer) {
                     (AsynchronousIndicator::Mandatory, Ok(_)) => Err(Fail::wrong(
                         "the server performed the request synchronously, with no Asynchronous Correlation Value",
@@ -290,7 +296,7 @@ fn asynchronous(s: &mut Session) {
                     (AsynchronousIndicator::Prohibited, Err(Error::Pending(_))) => Err(Fail::wrong(
                         "the server answered Operation Pending to a request that prohibits it",
                     )),
-                    (_, Err(Error::Pending(_))) => Ok(()),
+                    (_, Err(Error::Pending(_))) => finished,
                     (_, Err(error)) => Err(s_fail("Create", error)),
                 }
             },

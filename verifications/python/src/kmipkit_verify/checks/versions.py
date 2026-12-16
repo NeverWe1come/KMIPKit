@@ -309,30 +309,35 @@ def pending_create(s: Session) -> tuple[str, bytes] | None:
 
 def finish(s: Session, name: str, correlation: bytes) -> int | None:
     """Waits for a pending Create with Poll and tracks its key, found by its
-    name. Gives how many times Poll said it was still pending."""
-    client = s.client()
-    if client is None:
-        return None
+    name, whatever Poll says. Gives how many times Poll said it was still
+    pending."""
     pending = 0
-    while True:
+    ended = unfinished = False
+    while (client := s.client()) is not None:
         try:
             client.send(PollRequest(asynchronous_correlation_value=correlation))
+            ended = True
             break
         except KmipError as error:
             if error.kind != Status.PENDING or pending >= 20:
+                unfinished = error.kind == Status.PENDING
                 if error.is_connection_failure:
                     s.reconnect()
                 s.fail_step("Poll", error)
-                return None
+                break
         pending += 1
         time.sleep(0.25)
     found = s.go("Locate", LocateRequest(attributes=Attributes().add_name(name)))
+    if unfinished or found is None:
+        # The key may be there, or be made later: it is reported as left
+        # behind, by its name.
+        s.track_system(name)
     if found is None:
         return None
     identifiers = found.unique_identifiers or ()
     for identifier in identifiers:
         s.track(identifier)
-    if not s.ensure(
+    if not ended or not s.ensure(
         len(identifiers) == 1,
         f"Poll ended, and Locate finds {len(identifiers)} keys with the Name",
     ):
@@ -422,7 +427,10 @@ def replaced_key_is_not_the_latest(s: Session, argument: Any) -> bool:
     if not since(s, Version.V2_1, "Rotate Latest"):
         return False
     identifier = kit.active_aes(s, 256, CIPHER_USAGE)
-    if identifier is None or re_key(s, identifier, None) is None:
+    if identifier is None:
+        return False
+    replacement = re_key(s, identifier, None)
+    if replacement is None:
         return False
     found = kit.attribute(s, identifier, Tag.ROTATE_LATEST)
     if isinstance(found, kit.Failed):
@@ -431,9 +439,18 @@ def replaced_key_is_not_the_latest(s: Session, argument: Any) -> bool:
         s.note("the replaced key has the attribute")
     else:
         s.note("the replaced key has no Rotate Latest")
-    return s.ensure(
+    if not s.ensure(
         found is None or found.get_boolean() is not True,
         "Rotate Latest is true on a key that has a replacement",
+    ):
+        return False
+    # A server without the attribute does not say which is the latest.
+    latest = kit.attribute(s, replacement, Tag.ROTATE_LATEST)
+    if isinstance(latest, kit.Failed):
+        return False
+    return s.ensure(
+        latest is not None and latest.get_boolean() is True,
+        "Rotate Latest is not true on the replacement either",
     )
 
 
@@ -466,7 +483,7 @@ def since_2_1(s: Session) -> None:
         Area.ATTRIBUTE,
         "Rotate Latest",
         "not true on the key that was replaced",
-        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
         replaced_key_is_not_the_latest,
     )
 

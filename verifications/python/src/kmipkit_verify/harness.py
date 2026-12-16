@@ -606,7 +606,7 @@ class Session:
                 Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION
             ),
         )
-        for identifier in reversed(created):
+        for i, identifier in reversed(list(enumerate(created))):
             # Only an active object needs revoking; the result does not matter.
             try:
                 client.revoke(unique_identifier=identifier, revocation_reason=reason)
@@ -618,8 +618,8 @@ class Session:
                 if error.kind != Status.SERVER:
                     # A refusal means destroyed already, with its key pair or
                     # by the check; anything else, that the object may still
-                    # be there.
-                    self.left_behind.append(identifier)
+                    # be there, and the ones before it too.
+                    self.left_behind.extend(created[: i + 1])
                     self.left_behind.extend(system)
                     self._drop_client()
                     return
