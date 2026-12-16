@@ -1,6 +1,7 @@
 #include "kmipkit/agility/store.hpp"
 
 #include <cstddef>
+#include <thread>
 #include <utility>
 
 #include "detail/access.hpp"
@@ -21,35 +22,40 @@ extern "C" void kmipkit_agility_cpp_change(void* user, const kmip_agility_change
     Slot<Change>::tell(user, [&] { return change_of(*changed); });
 }
 
-std::shared_ptr<kmip_agility_store> pointer(const std::shared_ptr<StoreState>& state) {
+const std::shared_ptr<StoreState>& live(const std::shared_ptr<StoreState>& state) {
     if (state == nullptr) {
         fail(Status::InvalidArgument, "the store was moved from");
     }
-    return state->handle.get();
+    return state;
+}
+
+std::shared_ptr<kmip_agility_store> pointer(const std::shared_ptr<StoreState>& state) {
+    return live(state)->handle.get();
+}
+
+/// Frees a store, which waits for its thread; from inside a listener, on another thread: the
+/// store's may be waiting for this one.
+// shortcut: without a thread to free it on, it is not freed; matters if a program closes stores in
+// listeners while it has no threads left.
+void let_go(kmip_agility_store* store) noexcept {
+    if (calling().empty()) {
+        kmip_agility_store_free(store);
+        return;
+    }
+    try {
+        std::thread([store] { kmip_agility_store_free(store); }).detach();
+    } catch (...) {
+    }
 }
 
 } // namespace
 
-void StoreState::listen(
-    const std::shared_ptr<kmip_agility_store>& store, Slot<Change>::Listener listener) {
-    slot.set(std::move(listener), [&](std::uintptr_t number) {
-        call_c([&](auto error) {
-            return kmip_agility_store_on_change(
-                store.get(), number != 0 ? kmipkit_agility_cpp_change : nullptr,
-                reinterpret_cast<void*>(number), error);
-        });
+StoreState::StoreState(Owned<kmip_agility_store, kmip_agility_store_free> store)
+    : handle(std::shared_ptr<kmip_agility_store>(store.release(), let_go), "store") {
+    call_c([&](auto error) {
+        return kmip_agility_store_on_change(
+            handle.get().get(), kmipkit_agility_cpp_change, slot.number(), error);
     });
-}
-
-void StoreState::close() noexcept {
-    if (const auto store = handle.take()) {
-        try {
-            listen(store, {});
-        } catch (...) {
-            // From inside its own listener: see GuardState::close.
-            slot.silence();
-        }
-    }
 }
 
 Change change_of(const kmip_agility_change& changed) {
@@ -108,6 +114,10 @@ Store::Store(Source source, const StoreOptions& options) {
     kmip_agility_store_options given = KMIP_AGILITY_STORE_OPTIONS_INIT;
     given.every_ms = detail::c_millis(options.every, "every");
     given.floor = options.floor ? Access::get(*options.floor) : nullptr;
+    if (options.floor && given.floor == nullptr) {
+        // For the library, no floor.
+        detail::fail(Status::InvalidArgument, "the policy of the floor was moved from");
+    }
     given.signed_by = keys.data();
     given.signed_by_count = keys.size();
     given.reconnect_shortest_ms = detail::c_millis(options.reconnect_shortest, "the shortest wait");
@@ -132,31 +142,29 @@ Store& Store::operator=(Store&& other) noexcept {
 }
 
 Store::~Store() noexcept {
-    try {
-        if (state_ != nullptr) {
-            state_->listen(state_->handle.get(), {});
-        }
-    } catch (...) {
-        // Closed already, or destroyed by its own listener, which its guards would keep.
-        state_->slot.silence();
+    if (state_ != nullptr) {
+        // Its guards may keep the store.
+        state_->slot.close();
     }
 }
 
 void Store::close() noexcept {
-    if (state_ != nullptr) {
-        state_->close();
+    if (const auto state = state_) {
+        state->close();
     }
 }
 
 Guard Store::guard(Mode mode) const {
-    const auto store = detail::pointer(state_);
+    // A change told meanwhile may destroy or move this object.
+    const auto state = detail::live(state_);
+    const auto store = state->handle.get();
     kmip_agility_guard* guard = nullptr;
     call_c([&](auto error) {
         return kmip_agility_store_guard(
             store.get(), static_cast<std::uint32_t>(mode), &guard, error);
     });
     return Access::guard(std::make_shared<detail::GuardState>(
-        detail::Owned<kmip_agility_guard, kmip_agility_guard_free>(guard), state_));
+        detail::Owned<kmip_agility_guard, kmip_agility_guard_free>(guard), state));
 }
 
 std::vector<Stored> Store::policies() const {
@@ -197,8 +205,8 @@ void Store::check_with(std::string_view name, const Connection& connection) cons
 }
 
 void Store::on_change(std::function<void(const Change&)> listener) {
-    const auto store = detail::pointer(state_);
-    state_->listen(store, std::move(listener));
+    const auto state = detail::live(state_);
+    state->slot.set(std::move(listener));
 }
 
 } // namespace kmipkit::agility

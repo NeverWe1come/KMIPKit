@@ -29,13 +29,13 @@ add_test(NAME test_agility_windows_macros COMMAND test_agility_windows_macros)
 # The C++ of the guide and of the README, as a source: that it compiles is a test.
 set(_pages ../../../docs/cpp/agility.md ../README.md)
 list(TRANSFORM _pages PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/" OUTPUT_VARIABLE _page_files)
-add_executable(guide_blocks guide_blocks.cpp)
-target_compile_features(guide_blocks PRIVATE cxx_std_20)
-kmipkit_agility_warnings(guide_blocks)
+add_executable(agility_guide_blocks guide_blocks.cpp)
+target_compile_features(agility_guide_blocks PRIVATE cxx_std_20)
+kmipkit_agility_warnings(agility_guide_blocks)
 add_custom_command(
     OUTPUT guide.cpp
-    COMMAND guide_blocks "${CMAKE_CURRENT_BINARY_DIR}/guide.cpp" ${_page_files}
-    DEPENDS guide_blocks ${_page_files}
+    COMMAND agility_guide_blocks "${CMAKE_CURRENT_BINARY_DIR}/guide.cpp" ${_page_files}
+    DEPENDS agility_guide_blocks ${_page_files}
 )
 add_agility_test(test_guide "${CMAKE_CURRENT_BINARY_DIR}/guide.cpp")
 add_test(NAME test_guide COMMAND test_guide)
