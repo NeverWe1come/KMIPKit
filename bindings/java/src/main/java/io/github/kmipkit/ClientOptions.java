@@ -916,6 +916,9 @@ public final class ClientOptions {
         o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
         o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
         o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites, "ClientOptions.cipherSuites"));
+        if (groups != null || requestHook != null) {
+            Library.requireRequestHook();
+        }
         o.set(ADDRESS, GROUPS, marshal.cText(groups, "ClientOptions.groups"));
         o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
         o.set(JAVA_INT, MAXIMUM_TLS, maximumTlsVersion == null ? 0 : maximumTlsVersion.number());

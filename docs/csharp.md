@@ -60,8 +60,8 @@ release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `macos-x86_64` or `windows-x86_64`. Point the application at that file via
 `KMIPKIT_LIBRARY`, `Kmip.LoadLibrary(path)`, or place it in
 `runtimes/<rid>/native/` next to the application. The archive is of the release
-the package's notes name, or a newer one of its ABI: an older library ignores
-the options it does not know, a request hook among them. (The package has no
+the package's notes name, or a newer one of its ABI: with an older
+library, a request hook or TLS groups fail, and other new options are ignored. (The package has no
 release yet, and `c-v0.4.0` is older than it: build both from source, below.)
 
 ```bash

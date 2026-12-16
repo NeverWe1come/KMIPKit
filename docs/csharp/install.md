@@ -95,8 +95,8 @@ Check what you download against the release's `SHA256SUMS` and its attestations
 first ([checking a download](../releases.md#checking-a-download)).
 
 **The native library.** It is the release the package's notes name, or a newer
-one of its ABI: an older library ignores the options it does not know, a request
-hook or the TLS groups among them, and the call goes on without them. The package
+one of its ABI: with an older library, a request hook or the TLS groups fail
+with `NotSupportedException`, and any other option it does not know is ignored. The package
 has no release yet, and `c-v0.4.0` is older than it: until the first, [build both
 from source](#building-from-source). Then, unpack `kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on
 Windows) for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or

@@ -1289,7 +1289,7 @@ impl Shared {
             return Vec::new();
         }
         let kept = if refuse {
-            "every request is refused until they can"
+            "the guards that enforce refuse every request until they can"
         } else {
             "the last valid ones stay in force"
         };

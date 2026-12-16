@@ -34,6 +34,25 @@ internal static class ChildProgram
                 }
                 Console.WriteLine(Kmip.LibraryVersion);
                 return 0;
+            case "older-library":
+                Kmip.LoadLibrary(arguments[1]);
+                foreach (var options in new[]
+                {
+                    new ClientOptions("localhost").WithRequestHook(_ => Verdict.Send()),
+                    new ClientOptions("localhost").WithGroups("x25519"),
+                })
+                {
+                    try
+                    {
+                        using var client = Client.Connect(options.WithPort(1));
+                        Console.WriteLine("accepted");
+                    }
+                    catch (NotSupportedException refused)
+                    {
+                        Console.WriteLine(refused.Message);
+                    }
+                }
+                return 0;
             case "busy-sink":
                 BusySink();
                 return 7;

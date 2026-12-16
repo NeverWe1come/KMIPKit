@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -36,6 +37,41 @@ public sealed class ProcessTest
         Assert.Contains("it has no kmip_abi_version", lines[0]);
         TestServer.EnsureLibraryLoaded();
         Assert.Equal(Kmip.LibraryVersion, lines[1]);
+    }
+
+    /// <summary>The library of before the request hook: a copy of this one that has the function by another name.</summary>
+    [Fact]
+    public void AnOlderLibraryDoesNotIgnoreTheRequestHook()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // The names are looked for in another way.
+        }
+        TestServer.EnsureLibraryLoaded();
+        string loaded = File.ReadLines("/proc/self/maps").First(line => line.Contains("libkmipkit_c", StringComparison.Ordinal));
+        byte[] bytes = File.ReadAllBytes(loaded[loaded.IndexOf('/', StringComparison.Ordinal)..]);
+        byte[] name = "\0kmip_client_set_request_hook\0"u8.ToArray();
+        int found = 0;
+        for (int at = bytes.AsSpan().IndexOf(name); at >= 0; at = bytes.AsSpan().IndexOf(name))
+        {
+            bytes[at + name.Length - 2] = (byte)'X';
+            found++;
+        }
+        Assert.True(found > 0);
+        string older = Path.Combine(Path.GetTempPath(), $"libkmipkit_c-{Guid.NewGuid():N}.so");
+        File.WriteAllBytes(older, bytes);
+        try
+        {
+            var (code, output) = ChildProgram.Run("older-library", older);
+            Assert.True(code == 0, output);
+            string[] lines = output.ReplaceLineEndings("\n").Trim().Split('\n');
+            Assert.Equal(2, lines.Length);
+            Assert.All(lines, line => Assert.Contains("older than the options", line));
+        }
+        finally
+        {
+            File.Delete(older);
+        }
     }
 
     [Fact]
