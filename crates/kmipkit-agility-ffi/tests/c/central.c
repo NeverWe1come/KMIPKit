@@ -172,14 +172,26 @@ static void what_the_kmss_can_do(const kmip_agility_central *central,
           == KMIP_STATUS_INVALID_ARGUMENT);
     CHECK(kmip_agility_policy_check(client, policy, NULL, NULL, NULL)
           == KMIP_STATUS_INVALID_ARGUMENT);
-    /* What is not the answer of a Query: not TTLV, no structure, and cut short. */
+    /* What is not the answer of a Query: not TTLV, no structure, cut short,
+     * and a structure that is not a Response Payload (an empty one is). */
     static const uint8_t number[] = {0x42, 0x00, 0x0D, 0x02, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0};
     static const size_t lengths[] = {3, sizeof number, sizeof number - 1};
     for (size_t index = 0; index < 3; index++) {
         CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, number, lengths[index], &json,
                                          NULL)
-              == KMIP_STATUS_INVALID_ARGUMENT);
+              == KMIP_STATUS_INVALID_RESPONSE);
     }
+    uint8_t empty[] = {0x42, (uint8_t)(KMIP_TAG_ATTRIBUTES >> 8), (uint8_t)KMIP_TAG_ATTRIBUTES,
+                       0x01, 0, 0, 0, 0};
+    CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, empty, sizeof empty, &json, NULL)
+          == KMIP_STATUS_INVALID_RESPONSE);
+    CHECK(json == NULL);
+    empty[1] = (uint8_t)(KMIP_TAG_RESPONSE_PAYLOAD >> 8);
+    empty[2] = (uint8_t)KMIP_TAG_RESPONSE_PAYLOAD;
+    CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, empty, sizeof empty, &json, NULL)
+          == KMIP_STATUS_OK);
+    kmip_agility_string_free(json);
+    json = NULL;
     CHECK(kmip_agility_policy_report(policy, 7, number, sizeof number, &json, NULL)
           == KMIP_STATUS_INVALID_ARGUMENT);
     CHECK(kmip_agility_policy_report(policy, KMIP_VERSION_2_1, NULL, 1, &json, NULL)

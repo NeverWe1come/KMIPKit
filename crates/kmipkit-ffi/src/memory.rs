@@ -101,6 +101,10 @@ pub struct kmip_buffer {
 }
 
 impl kmip_buffer {
+    /// What the library must be able to write: up to `len`. A field added
+    /// after it is not asked of a program with an older header.
+    const MINIMUM: usize = std::mem::offset_of!(kmip_buffer, len) + size_of::<usize>();
+
     /// A buffer with nothing in it.
     pub(crate) const EMPTY: kmip_buffer = kmip_buffer {
         size: size_of::<kmip_buffer>(),
@@ -137,7 +141,7 @@ impl kmip_buffer {
     /// writable bytes.
     pub(crate) unsafe fn give(out: *mut kmip_buffer, bytes: Vec<u8>) -> Result<(), Failure> {
         // SAFETY: the caller's promise.
-        if let Err(failure) = unsafe { check_size(out, size_of::<kmip_buffer>()) } {
+        if let Err(failure) = unsafe { check_size(out, kmip_buffer::MINIMUM) } {
             drop(Zeroizing::new(bytes));
             return Err(failure);
         }
@@ -156,26 +160,21 @@ impl kmip_buffer {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_buffer_free(buffer: *mut kmip_buffer) {
     guard_void(|| {
-        if buffer.is_null() {
-            return;
-        }
-        // SAFETY: the first field of a buffer is its size; the library fills
-        // only a buffer with room for all of it.
-        let size = unsafe { buffer.cast::<usize>().read_unaligned() };
-        if size < size_of::<kmip_buffer>() {
-            return;
-        }
-        // SAFETY: a valid buffer (kmipkit.h), of the size of this one.
-        let Some(buffer) = (unsafe { buffer.as_mut() }) else {
+        // SAFETY: null or a buffer of the caller, which starts with its size.
+        let Ok(held) = (unsafe { sized(buffer) }) else {
             return;
         };
-        if !buffer.data.is_null() {
-            let bytes = ptr::slice_from_raw_parts_mut(buffer.data, buffer.len);
+        // The library fills only a buffer with room for this.
+        if held.size < kmip_buffer::MINIMUM {
+            return;
+        }
+        if !held.data.is_null() {
+            let bytes = ptr::slice_from_raw_parts_mut(held.data, held.len);
             // SAFETY: made by `kmip_buffer::new` and not freed yet.
             drop(Zeroizing::new(unsafe { Box::from_raw(bytes) }.into_vec()));
         }
-        buffer.data = ptr::null_mut();
-        buffer.len = 0;
+        // SAFETY: as above; its size was just read.
+        let _ = unsafe { write_sized(buffer, &kmip_buffer::EMPTY) };
     })
 }
 
@@ -199,7 +198,8 @@ pub(crate) fn owned_text(text: &str) -> *mut c_char {
 }
 
 /// `text` as C text. A zero byte, which C cannot hold, is U+FFFD: cut there,
-/// the identifier a server gave would name another object.
+/// the rest would be lost. Not for an identifier, which would then name
+/// another object (`convert::put::id` refuses it).
 pub(crate) fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', &char::REPLACEMENT_CHARACTER.to_string()))
         .expect("no zero byte is left")

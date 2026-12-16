@@ -223,16 +223,8 @@ retire:
      * first failure, if there was one, is already noted and stays.
      */
     if (created.key != NULL) {
-        kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
-        revoke.unique_identifier.text = created.key;
-        revoke.revocation_reason = reason;
-        if (kmip_async_revoke(pool, &revoke, on_done, progress, NULL) == KMIP_STATUS_OK) {
-            expect(progress, 1);
-            wait_for(progress);
-        }
-        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-        destroy.unique_identifier.text = created.key;
-        if (kmip_async_destroy(pool, &destroy, on_done, progress, NULL) == KMIP_STATUS_OK) {
+        if (kmip_async_retire(pool, created.key, reason, 0, on_done, progress, NULL) ==
+            KMIP_STATUS_OK) {
             expect(progress, 1);
             wait_for(progress);
         }

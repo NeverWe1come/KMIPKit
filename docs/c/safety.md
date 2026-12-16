@@ -24,11 +24,11 @@ To use the server from several threads, use a pool, not one client and a
 mutex: a pool opens more than one connection, and a thread that waits for
 the server does not hold the others back ([pools](pools.md)).
 
-There is no global state: nothing to initialise before the first call,
-nothing to clean up after the last, and nothing that two parts of a
-program that both use the library could disturb for each other. Two
-exceptions are OpenSSL's, which initialises itself, and the one thread
-that each asynchronous pool starts.
+There is nothing to initialise before the first call and nothing to clean
+up after the last: OpenSSL initialises itself, and each asynchronous pool
+starts and stops a thread of its own. Two parts of a program that both use
+the library share two things: the logs (`kmip_log_set`) and the server
+profiles loaded (`kmip_profile_load_file`).
 
 The library does not change what the program does with signals. A server
 that goes away while a request is in flight is `KMIP_STATUS_CONNECTION`,

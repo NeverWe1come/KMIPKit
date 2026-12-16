@@ -370,7 +370,8 @@ pub unsafe extern "C" fn kmip_attributes_get(
 }
 
 /// The text of the first attribute *Name*, for the caller to free with
-/// `kmip_string_free`; null if the list has none.
+/// `kmip_string_free`; null if the list has none, or one with a zero byte
+/// (`kmip_item_copy_text`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_attributes_copy_name(
     attributes: *const kmip_attributes,

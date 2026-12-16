@@ -336,7 +336,7 @@ pub(crate) mod put {
     use kmipkit::protocol::Enumerated;
     use kmipkit::protocol::attributes::Attribute;
     use kmipkit::protocol::objects::ManagedObject;
-    use kmipkit::protocol::operations::Data;
+    use kmipkit::protocol::operations::{Data, Raw};
     use kmipkit::spec::{Enumeration, Mask};
     use kmipkit::ttlv::Ttlv;
 
@@ -365,15 +365,26 @@ pub(crate) mod put {
     }
 
     pub(crate) fn id(rust: &Identifier, owner: Owner<'_>, _: Context) -> Put<kmip_id> {
-        let text = |kind, text: &str, owner: Owner<'_>| kmip_id {
-            text: owner.text(text),
-            kind,
-            number: 0,
+        let text = |kind, text: &str, owner: Owner<'_>| {
+            // Changed or cut, it would name another object.
+            if text.contains('\0') {
+                return Err(Failure::Library(kmipkit::Error::InvalidResponse(
+                    kmipkit::protocol::Error::Invalid {
+                        tag: Tag::UniqueIdentifier.into(),
+                        reason: format!("{text:?} has a zero byte, which C text cannot hold"),
+                    },
+                )));
+            }
+            Ok(kmip_id {
+                text: owner.text(text),
+                kind,
+                number: 0,
+            })
         };
         Ok(match rust {
-            Identifier::Id(id) => text(KMIP_ID_TEXT, id, owner),
-            Identifier::Reference(id) => text(KMIP_ID_REFERENCE, id, owner),
-            Identifier::Name(name) => text(KMIP_ID_NAME, name, owner),
+            Identifier::Id(id) => text(KMIP_ID_TEXT, id, owner)?,
+            Identifier::Reference(id) => text(KMIP_ID_REFERENCE, id, owner)?,
+            Identifier::Name(name) => text(KMIP_ID_NAME, name, owner)?,
             Identifier::Placeholder(placeholder) => kmip_id {
                 kind: KMIP_ID_PLACEHOLDER,
                 number: placeholder.value() as i32,
@@ -418,13 +429,14 @@ pub(crate) mod put {
     }
 
     /// A response as it arrived: none when it arrived in another encoding,
-    /// which the library keeps as no bytes.
-    pub(crate) fn raw(rust: &[u8], owner: Owner<'_>) -> kmip_bytes {
+    /// which the library keeps as no bytes. Not copied but shared, and alive
+    /// until the last owner is freed: every response of a batch has the same.
+    pub(crate) fn raw(rust: &Raw, owner: Owner<'_>) -> kmip_bytes {
         if rust.is_empty() {
-            kmip_bytes::NONE
-        } else {
-            owner.bytes(rust)
+            return kmip_bytes::NONE;
         }
+        owner.keep(rust.clone());
+        kmip_bytes::of(rust.bytes())
     }
 
     pub(crate) fn optional_bytes(

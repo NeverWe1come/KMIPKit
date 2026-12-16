@@ -95,8 +95,9 @@
  *
  *   A client, a batch, a connection and the items and lists of attributes
  *   are for one thread at a time. A pool, an asynchronous pool and a
- *   listener can be shared. There is no global state: nothing to initialise
- *   and nothing to clean up at the end.
+ *   listener can be shared. There is nothing to initialise and nothing to
+ *   clean up at the end. Two things are the whole program's: the logs
+ *   (kmip_log_set) and the server profiles it loads (kmip_profile_load_file).
  *
  * This file is generated from the Rust source of crates/kmipkit-ffi by
  * `cargo xtask ffi`: it is always what the library exports.

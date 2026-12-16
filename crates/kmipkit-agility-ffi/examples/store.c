@@ -202,7 +202,11 @@ int main(int argc, char **argv)
     common_unique_name(folder, sizeof folder, "policies");
     char path[160];
     snprintf(path, sizeof path, "%s/payments.yaml", folder);
-    portable_mkdir(folder);
+    if (portable_mkdir(folder) != 0) {
+        fprintf(stderr, "error: the folder %s cannot be made: is it of another run?\n", folder);
+        free(first);
+        return EXIT_FAILURE;
+    }
     write_policy(path, first);
 
     int outcome = run(folder, path, first);

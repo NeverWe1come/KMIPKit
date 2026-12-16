@@ -933,7 +933,8 @@ final class Native {
 
     /**
      * The same text as C text, for the caller to free with
-     * {@code kmip_string_free}; null if the item has no text.
+     * {@code kmip_string_free}; null if the item has no text, or one with a zero
+     * byte, which C text cannot hold ({@code kmip_item_get_text} gives it whole).
      */
     static MemorySegment kmip_item_copy_text(MemorySegment item) {
         try {
@@ -1280,7 +1281,8 @@ final class Native {
     /**
      * The identifier of the object an attribute that is a link points to (as
      * {@code kmip_item_link_type} reads it), for the caller to free with
-     * {@code kmip_string_free}; null if it is not such a link.
+     * {@code kmip_string_free}; null if it is not such a link, or if the identifier
+     * has a zero byte, which C text cannot hold.
      */
     static MemorySegment kmip_item_copy_linked_object(MemorySegment attribute) {
         try {
@@ -1776,7 +1778,8 @@ final class Native {
 
     /**
      * The text of the first attribute <em>Name</em>, for the caller to free with
-     * {@code kmip_string_free}; null if the list has none.
+     * {@code kmip_string_free}; null if the list has none, or one with a zero byte
+     * ({@code kmip_item_copy_text}).
      */
     static MemorySegment kmip_attributes_copy_name(MemorySegment attributes) {
         try {
@@ -3496,7 +3499,8 @@ final class Native {
      * or {@code kmip_listener_free} from another thread), a call that waits returns
      * {@code KMIP_STATUS_LISTENER_CLOSED} within a few milliseconds, and so does
      * every call after it: the end of accepting. A handshake already under
-     * way is finished first (it has the {@code timeout_ms} of the options).
+     * way is finished first (it has the {@code handshake_timeout_ms} of the options,
+     * which is their {@code timeout_ms} unless set).
      */
     static int kmip_listener_accept(MemorySegment listenerPointer, MemorySegment connection, MemorySegment error) {
         try {
@@ -4492,8 +4496,10 @@ final class Native {
      * call), and the verdict to fill. It is not asked about the messages that
      * agree on the KMIP version. It is called by the thread that makes the
      * call; the clients of a pool each call it, perhaps at the same time, and
-     * those of an asynchronous client or pool call it on the thread of the
-     * pool. So it must be quick and must not block. The function and its
+     * those of an asynchronous pool call it on the thread of the pool, except
+     * {@code kmip_async_request_validate} and {@code kmip_async_request_preview}, which call
+     * it on the thread that calls them, perhaps at the same time. So it must be
+     * quick, must not block, and must lock what it shares. The function and its
      * {@code user} must stay valid as long as the client or the pool they were
      * given to; {@code kmip_async_pool_set_request_hook} says when those it replaces
      * are no longer used. {@code kmipkit-agility} gives one; a program can write its own.

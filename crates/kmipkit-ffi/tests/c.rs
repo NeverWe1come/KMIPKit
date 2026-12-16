@@ -631,6 +631,11 @@ int main(void)
     let compiler = compiler();
     let both = ["-DKMIP_NO_ASYNC", "-DKMIP_NO_PROBE"];
     accepts(&compiler, "c11", &both, does_not).unwrap();
+    // Not even the names of its objects: a program may declare its own.
+    let own = "#include \"kmipkit.h\"\n\ntypedef int kmip_async_pool;\n\
+               typedef int kmip_probe_stop;\ntypedef int kmip_probe_result;\n\n\
+               int main(void)\n{\n    return 0;\n}\n";
+    accepts(&compiler, "c11", &both, own).unwrap();
     for (handle, without, other) in [
         ("kmip_async_pool", both[0], both[1]),
         ("kmip_probe_result", both[1], both[0]),

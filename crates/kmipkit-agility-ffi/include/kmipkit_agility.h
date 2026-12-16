@@ -474,7 +474,9 @@ typedef struct kmip_agility_finding {
  * it is sent: with a pool, on several threads at once. It must be quick,
  * must not block, and must be safe to call from several threads. It may
  * use its guard (a request of its own is decided, and its findings told,
- * on the same thread), but not change its listener nor free it.
+ * on the same thread), but not free it, nor change any listener, of a guard
+ * or of a store. Nor may two listeners each free the other's guard or store:
+ * each would wait for the other to return, for ever.
  */
 typedef void (*kmip_agility_finding_listener)(void *user, const kmip_agility_finding *finding);
 
@@ -482,8 +484,8 @@ typedef void (*kmip_agility_finding_listener)(void *user, const kmip_agility_fin
  * Calls `listener` with `user` and every finding from now on; null stops
  * it. Once this returns, and once kmip_agility_guard_free returns, the old
  * listener is called no more, on any thread: `user` may then be freed. So
- * the listener cannot call this function for its own guard
- * (KMIP_STATUS_INVALID_ARGUMENT), and must not free its guard.
+ * no listener can call this function, for its own guard or another
+ * (KMIP_STATUS_INVALID_ARGUMENT), and it must not free its guard.
  */
 kmip_status kmip_agility_guard_on_finding(
     const kmip_agility_guard *guard,
@@ -1072,6 +1074,8 @@ void kmip_agility_steps_answer(
  * first, without freeing what it pointed to. Once it fails or is done, the
  * task has ended, except with KMIP_STATUS_INVALID_ARGUMENT, which drops the
  * answers and changes nothing else: give them again, and call it again.
+ * KMIP_STATUS_INVALID_RESPONSE if the server gave an identifier with a zero
+ * byte, which C text cannot hold: the message has it, escaped.
  */
 kmip_status kmip_agility_steps_next(
     kmip_agility_steps *steps,
@@ -2105,8 +2109,9 @@ void kmip_agility_changes_free(kmip_agility_changes *changes);
  * store's, the program's (kmip_agility_store_refresh, the first
  * kmip_agility_store_guard) or the connection to a central server, maybe
  * two at once. It must be safe to call from several threads. It may use
- * its store (a refresh tells its changes on the same thread), but not
- * change its listener nor free it.
+ * its store (a refresh tells its changes on the same thread), but not free
+ * it, nor change any listener, nor may two listeners each free the other's
+ * guard or store (kmip_agility_finding_listener).
  */
 typedef void (*kmip_agility_change_listener)(void *user, const kmip_agility_change *change);
 
@@ -2114,8 +2119,8 @@ typedef void (*kmip_agility_change_listener)(void *user, const kmip_agility_chan
  * Calls `listener` with `user` and every change from now on; null stops
  * it. Once this returns, and once kmip_agility_store_free returns, the old
  * listener is called no more, on any thread: `user` may then be freed. So
- * the listener cannot call this function for its own store
- * (KMIP_STATUS_INVALID_ARGUMENT), and must not free its store.
+ * no listener can call this function, for its own store or another
+ * (KMIP_STATUS_INVALID_ARGUMENT), and it must not free its store.
  */
 kmip_status kmip_agility_store_on_change(
     const kmip_agility_store *store,
