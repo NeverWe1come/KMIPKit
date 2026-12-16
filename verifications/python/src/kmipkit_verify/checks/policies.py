@@ -27,7 +27,6 @@ from kmipkit.constants import (
     ObjectType,
     PaddingMethod,
     Tag,
-    Version,
 )
 from kmipkit.operations import CreateRequest, DecryptRequest, EncryptRequest
 from kmipkit_agility import (
@@ -37,7 +36,6 @@ from kmipkit_agility import (
     AgilityError,
     Capability,
     ChangeKind,
-    Connection,
     Created,
     Encrypted,
     Finding,
@@ -57,9 +55,8 @@ from kmipkit_agility import (
 
 from .. import kit
 from ..catalogue import Area
-from ..harness import Session, is_transport_failure, port_option
+from ..harness import Session, is_transport_failure
 from ..kit import CIPHER_USAGE
-from ..options import option
 from .operations import create_aes, gcm, ids_line, locate, named, only_id
 
 AREA = Area.AGILITY
@@ -265,27 +262,9 @@ def _pair_by_recipe(s: Session, guard: Guard) -> None:
     _expect_name(s, guard, name + PUBLIC_SUFFIX, made.public_key)
 
 
-def _kms_connection(s: Session) -> Connection:
-    """The server as `Policy.check` reaches it: on a connection of its own,
-    over TTLV on TLS whatever the transport, with the names of PEM files. It
-    has no *server name*: the host is the name in the certificate."""
-    certificate, key = option("cert"), option("key")
-    if certificate is None or key is None:
-        raise _wrong(s, "the check of the package needs --cert and --key")
-    return Connection(
-        option("server-name") or option("host") or "",
-        port=port_option("tls-port", 5696),
-        ca_file=option("ca"),
-        certificate_file=certificate,
-        key_file=key,
-        version=Version(s.version),
-    )
-
-
 def _whether_it_can(s: Session, guard: Guard) -> None:
-    connection = _kms_connection(s)
     with guard.policies()[0] as policy:
-        report = _step(s, "Query", lambda _: policy.check(connection))
+        report = _step(s, "Query", policy.check)
     for recipe in report.recipes:
         s.note(f"{recipe.recipe}: {recipe.can.value} ({recipe.why})")
         try:

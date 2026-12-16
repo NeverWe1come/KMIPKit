@@ -234,30 +234,9 @@ void pair_by_recipe(Session& s, agility::Guard& guard) {
     expect_name(s, guard, name + std::string(agility::Guard::kPublicSuffix), *made.public_key);
 }
 
-/// The server as Policy::check reaches it: on a connection of its own, over TTLV on TLS whatever
-/// the transport of the check, with PEM files. It has no server name apart: the host is the name
-/// in the certificate.
-agility::Connection kms_connection(Session& s) {
-    const char* certificate = option("cert");
-    const char* key = option("key");
-    ensure(
-        certificate != nullptr && key != nullptr, "the check of the package needs --cert and --key");
-    agility::Connection connection{
-        .host = option("server-name") != nullptr ? option("server-name") : option("host"),
-        .port = port_option("tls-port", 5696),
-        .certificate_file = certificate,
-        .key_file = key,
-        .version = s.version()};
-    if (const char* authority = option("ca"); authority != nullptr) {
-        connection.ca_file = authority;
-    }
-    return connection;
-}
-
 void whether_it_can(Session& s, agility::Guard& guard) {
-    const agility::Connection connection = kms_connection(s);
     const agility::KmsReport report = step(
-        s, "Query", [&](Client&) { return guard.policies().at(0).check(connection); });
+        s, "Query", [&](Client& client) { return guard.policies().at(0).check(client); });
     for (const agility::RecipeCheck& recipe : report.recipes) {
         const std::string_view can = to_string(recipe.can);
         s.note(std::format("{}: {} ({})", recipe.recipe, can, recipe.why));

@@ -115,8 +115,7 @@ public enum Transport {
         return null;
     }
 
-    /** The port an option holds, or {@code fallback}. */
-    public static int port(String name, int fallback) {
+    private static int port(String name, int fallback) {
         return (int) numberOption(name, fallback, 65535, "a port is a number");
     }
 

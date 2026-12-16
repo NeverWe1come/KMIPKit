@@ -192,11 +192,7 @@ do on that server: *server refuses* if a request was refused, and *wrong
 result* for what the package says by itself.
 
 *Policy: whether the server can make its keys* compares what the package
-says before making a key with what happens. Outside Rust that question goes
-on a connection of its own, always TTLV over TLS (`--tls-port`), with
-`--ca`, `--cert` and `--key` (PEM), to the host `--server-name` says if it
-is given, for the package takes no other name for the certificate. A server
-that cannot be reached that way gives *wrong result* there and not in Rust.
+says before making a key with what happens.
 
 The central server of policies is not tried here: it needs the certificate
 of a server, which a verification is not given. It is in the examples that

@@ -23,7 +23,7 @@ docker rm -f cosmian-kms
 ```
 
 The workflow `interop.yml` runs that every night, and in another job
-`agility-examples.sh`: the thirty-six examples must end well. The seven programs must
+`agility-examples.sh`: the forty-two examples must end well. The seven programs must
 say the same of every check, and the summary of the Rust report must be
 the published one. When a change is meant to move it (a check added, a
 fix of the library), the report is made again in the same commit, and

@@ -470,27 +470,14 @@ static bool pair_by_recipe(session *s, kmip_agility_guard *guard, const void *ar
 static bool whether_it_can(session *s, kmip_agility_guard *guard, const void *argument)
 {
     (void)argument;
-    /* The package reaches the server on a connection of its own, over TTLV
-     * on TLS whatever the transport of the check, with PEM files. It has no
-     * server name apart: the host is the name in the certificate. */
-    kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
-    connection.host = option("server-name") != NULL ? option("server-name") : option("host");
-    connection.port = port_option("tls-port", 5696);
-    connection.ca_file = option("ca");
-    connection.certificate_file = option("cert");
-    connection.key_file = option("key");
-    connection.version = session_version(s);
-    if (!ensure(s, connection.certificate_file != NULL && connection.key_file != NULL,
-                "the check of the package needs --cert and --key")) {
-        return false;
-    }
     kmip_agility_policy *policy = NULL;
     if (!read_policy(s, 256, &policy)) {
         return false;
     }
     kmip_agility_error *said = NULL;
     char *report = NULL;
-    const kmip_status status = kmip_agility_policy_check(policy, &connection, &report, &said);
+    const kmip_status status =
+        kmip_agility_policy_check(s->client, policy, &report, &said, &s->error);
     if (!settle(s, "Query", status, said)) {
         return false;
     }

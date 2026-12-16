@@ -245,33 +245,10 @@ public static class Policies
         ExpectName(s, guard, name + Guard.PublicSuffix, publicKey);
     }
 
-    /// <summary>
-    /// The server as <see cref="Policy.Check"/> reaches it: on a connection of
-    /// its own, over TTLV on TLS whatever the transport of the check, with PEM
-    /// files. It has no server name apart: the host is the name in the
-    /// certificate.
-    /// </summary>
-    private static ServerConnection KmsConnection(Session s)
-    {
-        string? certificate = Options.Option("cert");
-        string? key = Options.Option("key");
-        Session.Ensure(certificate is not null && key is not null,
-            "the check of the package needs --cert and --key");
-        return new ServerConnection(Options.Option("server-name") ?? Options.Option("host")!)
-        {
-            Port = (ushort)TransportExtensions.Port("tls-port", 5696),
-            CaFile = Options.Option("ca"),
-            CertificateFile = certificate,
-            KeyFile = key,
-            Version = s.Version,
-        };
-    }
-
     private static void WhetherItCan(Session s, Guard guard)
     {
-        ServerConnection connection = KmsConnection(s);
         using Policy policy = guard.Policies()[0];
-        KmsReport report = Step(s, "Query", _ => policy.Check(connection));
+        KmsReport report = Step(s, "Query", policy.Check);
         foreach (RecipeCheck recipe in report.Recipes)
         {
             string can = recipe.Can.ToString().ToLowerInvariant();

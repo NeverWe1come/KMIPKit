@@ -118,8 +118,7 @@ public static class TransportExtensions
         return ConnectionMode.Persistent;
     }
 
-    /// <summary>The port an option holds, or <paramref name="fallback"/>.</summary>
-    internal static int Port(string name, int fallback) =>
+    private static int Port(string name, int fallback) =>
         (int)NumberOption(name, fallback, 65535, "a port is a number");
 
     private static string HttpsPath() => Options.Option("https-path") ?? "/kmip";

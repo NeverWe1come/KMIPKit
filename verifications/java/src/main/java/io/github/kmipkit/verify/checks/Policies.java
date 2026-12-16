@@ -12,7 +12,6 @@ import io.github.kmipkit.KmipException;
 import io.github.kmipkit.agility.AgilityException;
 import io.github.kmipkit.agility.Capability;
 import io.github.kmipkit.agility.Change;
-import io.github.kmipkit.agility.Connection;
 import io.github.kmipkit.agility.Created;
 import io.github.kmipkit.agility.Encrypted;
 import io.github.kmipkit.agility.Finding;
@@ -41,9 +40,7 @@ import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.verify.Area;
 import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Kit;
-import io.github.kmipkit.verify.Options;
 import io.github.kmipkit.verify.Session;
-import io.github.kmipkit.verify.Transport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -274,30 +271,10 @@ public final class Policies {
         expectName(s, guard, name + Guard.PUBLIC_SUFFIX, made.publicKey());
     }
 
-    /**
-     * The server as {@link Policy#check} reaches it: on a connection of its
-     * own, over TTLV on TLS whatever the transport of the check, with PEM
-     * files. It has no server name apart: the host is the name in the
-     * certificate.
-     */
-    private static Connection kmsConnection(Session s) throws Fail {
-        String certificate = Options.option("cert");
-        String key = Options.option("key");
-        Session.ensure(certificate != null && key != null, "the check of the package needs --cert and --key");
-        String name = Options.option("server-name");
-        Connection connection = new Connection(name != null ? name : Options.option("host"))
-            .port(Transport.port("tls-port", 5696))
-            .identityFiles(Path.of(certificate), Path.of(key))
-            .version(s.version());
-        String authority = Options.option("ca");
-        return authority != null ? connection.caFile(Path.of(authority)) : connection;
-    }
-
     private static void whetherItCan(Session s, Guard guard) throws Fail {
-        Connection connection = kmsConnection(s);
         KmsReport report;
         try (Policy policy = guard.policies().get(0)) {
-            report = step(s, "Query", c -> policy.check(connection));
+            report = step(s, "Query", policy::check);
         }
         for (RecipeCheck recipe : report.recipes()) {
             String can = recipe.can().name().toLowerCase(Locale.ROOT);

@@ -239,22 +239,7 @@ func policyPairByRecipe(s *session, guard *agility.Guard) bool {
 }
 
 func policyWhetherItCan(s *session, guard *agility.Guard) bool {
-	// The package reaches the server on a connection of its own, over TTLV
-	// on TLS whatever the transport of the check, with PEM files. It has no
-	// server name apart: the host is the name in the certificate.
-	connection := agility.Connection{
-		Host:            option("server-name"),
-		Port:            portOption("tls-port", 5696),
-		CAFile:          option("ca"),
-		CertificateFile: option("cert"),
-		KeyFile:         option("key"),
-		Version:         s.version(),
-	}
-	if connection.Host == "" {
-		connection.Host = option("host")
-	}
-	if !s.ensure(connection.CertificateFile != "" && connection.KeyFile != "",
-		"the check of the package needs --cert and --key") {
+	if s.connection() == nil {
 		return false
 	}
 	policy, err := agility.PolicyFromYAML(policyText(256))
@@ -262,7 +247,7 @@ func policyWhetherItCan(s *session, guard *agility.Guard) bool {
 		return false
 	}
 	defer policy.Close()
-	report, err := policy.Check(connection)
+	report, err := policy.Check(ctx, s.client)
 	if !s.settlePolicy("Query", err) {
 		return false
 	}
