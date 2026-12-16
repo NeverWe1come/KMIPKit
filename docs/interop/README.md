@@ -3,13 +3,14 @@
 The KMIP servers KMIPKit has been run against, one page for each: what the
 server does with every operation, object, algorithm and attribute of KMIP,
 measured with the [verification programs](../../verifications/README.md) in
-Rust, C, Java, Python and Go (those of C# and C++ came after these reports), and what a program needs to know before it uses that
+Rust, C, Java, C#, C++, Python and Go (those of C# and C++ came after the
+report of PQCToday), and what a program needs to know before it uses that
 server.
 
 | Server | KMIP versions | Transports and encodings | Checks that pass | Profile |
 |---|---|---|---|---|
 | [Cosmian KMS 5.30.0](cosmian-kms-5.30.0.md) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | 2635 of 3714 (1828 with the library as it is by default) | Built in: `profiles::cosmian_kms` |
-| [Utimaco ESKM 8.54.9](utimaco-eskm-8.54.9.md) | 2.0, 2.1, 3.0 | TTLV over TLS | 1140 of 1746, all with the library as it is by default | Built in: `profiles::utimaco_eskm` |
+| [Utimaco ESKM 8.54.9](utimaco-eskm-8.54.9.md) | 2.0, 2.1, 3.0 | TTLV over TLS | 1225 of 1845, all with the library as it is by default | Built in: `profiles::utimaco_eskm` |
 | [PQCToday KMIP server 0.17.0](pqctoday-kmip-0.17.0.md) | 3.0 | TTLV over TLS 1.3, a connection for each request | 276 of 582, all with the library as it is by default | None needed |
 
 A check that does not pass is most often something the server does not

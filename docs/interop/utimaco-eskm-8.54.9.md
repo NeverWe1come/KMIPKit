@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | Server | Utimaco Enterprise Secure Key Manager 8.54.9, the virtual appliance, mutual TLS. First measured as 8.50.0, on 2026-12-11. |
-| When | 2026-12-12 |
+| When | 2026-12-16, with the library as it was that day. First on 2026-12-12. |
 | KMIP versions | 2.0, 2.1 and 3.0 |
 | Transports and encodings | TTLV over TLS. The server offers no KMIP over HTTPS, JSON or XML. |
-| Checks | 581 in each of the three configurations: 1743 |
-| Pass | 1140, all with the library as it is by default |
-| Do not pass | 603, of which 107 are not in that version of KMIP. Most are algorithms and operations the server does not offer and refuses cleanly; the rest are the discrepancies below. |
+| Checks | 615 in each of the three configurations: 1845 |
+| Pass | 1225, all with the library as it is by default |
+| Do not pass | 620, of which 111 are not in that version of KMIP. Most are algorithms and operations the server does not offer and refuses cleanly; the rest are the discrepancies below. |
 | Of what the vendor documents | 184 of 206 pass with every check (KMIP 2.0 and 2.1). The other 22, in 11 rows, each have a reason. |
 | Defects of the library found | None by the runs. Reading KMIP 3.0 for it found one, fixed in commit `2d7803f`: `retire` sent *Revoke* in 3.0, which always marks the object Compromised. |
 
@@ -29,14 +29,24 @@ What this says about the library:
   *Create Split Key* splits an existing key and makes none; *Get Usage
   Allocation* needs the key Active; an *Object Group* has to exist on the
   server; and a digest given to *Sign* is hashed again (E5, measured on
-  8.50.0).
+  8.50.0). A key made with *Import* cannot be revoked or destroyed
+  ([E7](#e7-import-does-not-keep-the-identifier)). The server chooses an IV
+  only if the request asks for a *Random IV*.
+- Crypto-agility works: the recipes, the rules, the mark in the keys,
+  rotation, migration and two signatures pass in the three versions.
+  Encrypting data again inside the server passes in 2.0 and 2.1; in 3.0 the
+  server returns the plaintext it is asked to keep
+  ([E26](#e26-ephemeral-is-not-followed-in-kmip-30)), and the library says so
+  as an error. Do not count on the server to rotate keys on its own
+  ([E27](#e27-rotate-automatic-did-not-rotate-a-key)) or to enforce
+  *Constraints* ([E28](#e28-constraints-are-accepted-and-not-enforced)).
 - *Deactivate*, *Obliterate* and the users, groups and credentials of 3.0
   were refused to the user of the run (*Permission Denied*), so they are not
   measured. Over 3.0, `client.retire()` sends *Deactivate* and needs that
   permission.
 - The differences have not been reported to the vendor.
 
-The same verification written in C, Java, Python and Go gives the same
+The same verification written in C, Java, C#, C++, Python and Go gives the same
 outcome for every check.
 
 ## Against what the server documents
@@ -95,12 +105,14 @@ Every check is tried **the standard way** first. If it does not pass, it is trie
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2.0 TTLV/TLS | 581 | 367 | 0 | 135 | 2 | 14 | 62 | 1 |
-| 2.1 TTLV/TLS | 581 | 389 | 0 | 135 | 2 | 17 | 37 | 1 |
-| 3.0 TTLV/TLS | 581 | 384 | 0 | 164 | 2 | 22 | 8 | 1 |
-| **Total** | 1743 | 1140 | 0 | 434 | 6 | 53 | 107 | 3 |
+| 2.0 TTLV/TLS | 615 | 396 | 0 | 136 | 2 | 14 | 65 | 2 |
+| 2.1 TTLV/TLS | 615 | 418 | 0 | 136 | 2 | 20 | 37 | 2 |
+| 3.0 TTLV/TLS | 615 | 411 | 0 | 164 | 2 | 27 | 9 | 2 |
+| **Total** | 1845 | 1225 | 0 | 436 | 6 | 61 | 111 | 6 |
 
 A check that is the evidence for two tables (for example, *Query Server Information* for the operation *Query* and for the base object *Server Information*) is counted in both.
+
+**Objects the verification could not destroy:** 29f0f912-a2d7-456e-8ea6-b3ecbc9b1583, 8407bb4e-8ec1-41e8-9028-b1c8afdafb9c, ad82e79a-6a83-4f9f-823f-d813b0ad731c, 9ff6e50d-f604-4680-8db7-404bdc20de35, 46dcaeb2-954f-4a22-acd4-f884c88c040c, 143d9d89-a7ad-4129-9197-ce7e16af98f4
 
 ### How to read the tables
 
@@ -210,6 +222,7 @@ Claims from: User Guide, the settings of the KMIP server (`kmip ssl protocol`).
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
 | TLS 1.2 | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
 | TLS 1.3 | — | — |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | The server: [E14](#e14-tls-13-is-not-offered) TLS 1.3 is not offered |
+| TLS 1.3 with X25519MLKEM768 | — | — |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | The server: [E14](#e14-tls-13-is-not-offered) TLS 1.3 is not offered |
 | IPv6 | ✅ | ✅ |  | · | · | · | – | – | – |  |  |
 
 - **TLS 1.2**: TLS 1.0 and 1.1 can be turned on too; KMIP allows neither, and KMIPKit offers neither.
@@ -308,7 +321,7 @@ Claims from: User Guide, authentication.
 | DSA Public Key: Transparent DSA Public Key |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
 | Certificate: X.509 |  |  |  | ⚠️ | ⚠️ | ⚠️ | 1/2 | 1/2 | 1/2 |  | Refused by the server ([checks](#check-7-certificate-x509)) |
 | Certificate Request: PKCS#10 |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
-| Private Key: PKCS#12 |  |  |  | ❌ | ❌ | N/A | 0/1 | 0/1 | – |  | The server's design: [E13](#e13-features-the-server-refuses-cleanly-in-a-check-of-something-else) Features the server refuses cleanly in a check of something else |
+| Private Key: PKCS#12 |  |  |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | The server's design: [E13](#e13-features-the-server-refuses-cleanly-in-a-check-of-something-else) Features the server refuses cleanly in a check of something else |
 | ML-KEM Private Key: Seed Private Key |  |  |  | N/A | N/A | ❌ | – | – | 0/1 |  | The server: [E11](#e11-create-key-pair-of-a-post-quantum-algorithm-asks-for-a-cryptographic-length) Create Key Pair of a post-quantum algorithm asks for a Cryptographic Length |
 | Key Compression Type: EC Public Key Type Uncompressed |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
 | Key Compression Type: EC Public Key Type X9.62 Compressed Prime |  |  |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | The server: [E17](#e17-get-ignores-key-compression-type-x962-compressed-prime) Get ignores Key Compression Type X9.62 Compressed Prime |
@@ -518,7 +531,7 @@ Claims from: User Guide, table 43 (KMIP Attributes) and section 3.3.2.
 | Key Value Present | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
 | Last Change Date | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
 | Lease Time | ✅ | ✅ |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
-| Link | ✅ | ✅ |  | ⚠️ | ⚠️ | ❌ | 2/4 | 2/4 | 0/2 | ≠ | Undetermined: [E6](#e6-no-ec-key-pair-can-be-created) No EC key pair can be created |
+| Link | ✅ | ✅ |  | ⚠️ | ⚠️ | N/A | 2/4 | 2/4 | – | ≠ | Undetermined: [E6](#e6-no-ec-key-pair-can-be-created) No EC key pair can be created |
 | Name | ✅ | ✅ |  | ✅ | ✅ | ✅ | 2/2 | 2/2 | 2/2 |  |  |
 | Never Extractable | ✅ | ✅ |  | ✅ | ✅ | ✅ | 2/2 | 2/2 | 2/2 |  |  |
 | NIST Key Type | — | — |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 | ≠ |  |
@@ -541,7 +554,7 @@ Claims from: User Guide, table 43 (KMIP Attributes) and section 3.3.2.
 | Rotate Date | N/A | — |  | N/A | ❌ | ❌ | – | 0/1 | 0/1 |  | Neither: [E24](#e24-rotate-date-rotate-generation-and-rotate-latest-after-re-key) Rotate Date, Rotate Generation and Rotate Latest after Re-key |
 | Rotate Generation | N/A | — |  | N/A | ❌ | ❌ | – | 0/1 | 0/1 |  | Neither: [E24](#e24-rotate-date-rotate-generation-and-rotate-latest-after-re-key) Rotate Date, Rotate Generation and Rotate Latest after Re-key |
 | Rotate Interval | N/A | — |  | N/A | ✅ | ✅ | – | 2/2 | 2/2 | ≠ |  |
-| Rotate Latest | N/A | — |  | N/A | ⚠️ | ⚠️ | – | 1/2 | 1/2 | ≠ | Neither: [E24](#e24-rotate-date-rotate-generation-and-rotate-latest-after-re-key) Rotate Date, Rotate Generation and Rotate Latest after Re-key |
+| Rotate Latest | N/A | — |  | N/A | ❌ | ❌ | – | 0/2 | 0/2 |  | Neither: [E24](#e24-rotate-date-rotate-generation-and-rotate-latest-after-re-key) Rotate Date, Rotate Generation and Rotate Latest after Re-key |
 | Rotate Name | N/A | — |  | N/A | ✅ | ✅ | – | 3/3 | 3/3 | ≠ |  |
 | Rotate Offset | N/A | — |  | N/A | ✅ | ✅ | – | 2/2 | 2/2 | ≠ |  |
 | Sensitive | ✅ | ✅ |  | ✅ | ✅ | ✅ | 4/4 | 4/4 | 4/4 |  |  |
@@ -569,6 +582,44 @@ Claims from: User Guide, table 43 (KMIP Attributes) and section 3.3.2.
 | Groups: Object Group (2.0, 2.1), Group Link (3.0) |  |  |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | Refused by the server ([checks](#check-17-groups-object-group-20-21-group-link-30)) |
 | Unique Identifier: a Name Reference (3.0) |  |  |  | N/A | N/A | ❌ | – | – | 0/1 |  | The server: [E25](#e25-get-by-a-name-reference-is-not-resolved) Get by a Name Reference is not resolved |
 
+## 18. Crypto-agility: changing keys and algorithms
+
+| Behaviour | Claimed 2.0 | Claimed 2.1 | Claimed 3.0 | Measured 2.0 | Measured 2.1 | Measured 3.0 | Passed 2.0 | Passed 2.1 | Passed 3.0 |  | Comment |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| Re-key: the Name moves to the new key |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Re-key: the old key still decrypts |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Re-key: a new Cryptographic Length |  |  |  | ❌ | ❌ | ❌ | 0/1 | 0/1 | 0/1 |  | Refused by the server ([checks](#check-18-re-key-a-new-cryptographic-length)) |
+| Locate by Name and State: the key in use after Re-key |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Locate by Rotate Name and Rotate Latest |  |  |  | N/A | ✅ | ✅ | – | 1/1 | 1/1 |  |  |
+| Batch: Decrypt with Ephemeral, then Encrypt of its output |  |  |  | ✅ | ✅ | ❌ | 1/1 | 1/1 | 0/1 |  | The server: [E26](#e26-ephemeral-is-not-followed-in-kmip-30) Ephemeral is not followed in KMIP 3.0 |
+| Replacement links written by the client |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Rotate Automatic: a short interval rotates the key |  |  |  | N/A | ❌ | ❌ | – | 0/1 | 0/1 |  | Undetermined: [E27](#e27-rotate-automatic-did-not-rotate-a-key) Rotate Automatic did not rotate a key |
+| Quantum Safe: AES-128 for 13 years is refused (QS-M-2) |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Opaque Object: Last Change Date follows a change |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Protect Stop Date: past it, Encrypt is refused |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Set Constraints: a Create outside them is refused |  |  |  | N/A | ❌ | ❌ | – | 0/1 | 0/1 |  | The server: [E28](#e28-constraints-are-accepted-and-not-enforced) Constraints are accepted and not enforced |
+| Application Specific Information: two instances in one Create |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Application Specific Information: 1024 characters of Application Data |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Application Specific Information: in the common attributes of Create Key Pair |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Application Specific Information: kept by Register |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Application Specific Information: Re-key gives it to the new key |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key by recipe |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key pair by recipe |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: whether the server can make its keys |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: what a rule refuses is not sent |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a field a rule fills in |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: warn mode sends and reports |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: the mark of the policies in a key |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: the inventory |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a new version while the program runs |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key rotated by its name |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key pair rotated by its name |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key that is not due is not rotated |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: a key migrated to what the recipe says now |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: data encrypted again inside the server |  |  |  | ✅ | ✅ | ❌ | 1/1 | 1/1 | 0/1 |  | The server: [E26](#e26-ephemeral-is-not-followed-in-kmip-30) Ephemeral is not followed in KMIP 3.0 |
+| Policy: data encrypted again through the program |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+| Policy: two signatures of a document |  |  |  | ✅ | ✅ | ✅ | 1/1 | 1/1 | 1/1 |  |  |
+
 <!-- End of the tables of the report. -->
 
 ## The differences
@@ -589,7 +640,8 @@ Analysis of the results above, which `kmipkit-verify`
   `kmipkit-interop-group`, created for the run. The server refuses some
   algorithms as not FIPS approved.
 - Client: KMIPKit 0.3.0 and what is unreleased after it, KMIP 2.0, 2.1 and
-  3.0, run on 2026-12-12.
+  3.0, run on 2026-12-12, and again on 2026-12-16, which is what the tables
+  show.
 - Claims:
   [`utimaco-eskm-8.54.9.claims`](../../verifications/claims/utimaco-eskm-8.54.9.claims),
   transcribed from the vendor's User Guide of 8.54. It covers KMIP 2.0 and
@@ -606,14 +658,14 @@ E5, E9) was not measured again on 8.54.9.
 
 ### Headline
 
-581 checks in each of three configurations (1743 in total), each tried the
+615 checks in each of three configurations (1845 in total), each tried the
 standard way and, if that does not pass, the flexible way.
 
 | | TTLV/TLS |
 |---|---:|
-| KMIP 2.0 | 367 |
-| KMIP 2.1 | 389 |
-| KMIP 3.0 | 384 |
+| KMIP 2.0 | 396 |
+| KMIP 2.1 | 418 |
+| KMIP 3.0 | 411 |
 
 No check passes only the flexible way. Most of what does not pass is what
 this server does not offer and refuses cleanly: algorithms that are not FIPS
@@ -634,13 +686,13 @@ approved, Curve25519 and Curve448, post-quantum algorithms, HKDF and the NIST
   already on.
 - **No defect of the library that contradicts the standard was found.** The
   six "library error" of the report are the library refusing the answer of
-  E1. The three "transport error" are the server refusing TLS 1.3, which it
-  does not document.
+  E1. The six "transport error" are the server refusing TLS 1.3, in two
+  rows, which it does not document.
 - **What only KMIP 3.0 has is mostly not measured.** *Deactivate*,
   *Obliterate*, *Create User*, *Create Group* and *Create Credential* answer
   *Permission Denied* to the user of the run, and the console has no
   permission for them. Over 3.0 the library's `retire` sends *Deactivate*.
-- The same verification in C, Java, Python and Go gives the same outcome for
+- The same verification in C, Java, C#, C++, Python and Go gives the same outcome for
   every check.
 
 ### Summary of verdicts
@@ -656,6 +708,9 @@ approved, Curve25519 and Curve448, post-quantum algorithms, HKDF and the NIST
 | E7 | *Import* does not keep the identifier it is given | ESKM | Verified |
 | E8 | *Get* with no *Key Format Type* returns the format the key was registered in | ESKM | Verified |
 | E9 | A public key registered as PKCS#8 is stored and then cannot be used, if it is EC | Ambiguous | By hand |
+| E26 | In KMIP 3.0, the output that *Ephemeral* says to leave out is returned | ESKM | Verified |
+| E27 | *Rotate Automatic* did not rotate a key when its interval passed | Undetermined | Verified |
+| E28 | *Set Constraints* is accepted and not enforced | ESKM | Verified |
 
 ### E1. Extension Type is an Integer
 
@@ -741,6 +796,12 @@ refused otherwise (`MISSING-MANDATORY-FIELD:PrivateTemplate:CryptographicLength`
 the server's. The check of *Replace Existing* then fails as a consequence: a
 second *Import* "over" the first is another object.
 
+What *Import* makes cannot be removed. Each full run leaves six such keys on
+the server, two in each version. By hand, on 2026-12-16: *Get* returns the
+key; *Revoke* answers *Item Not Found*; *Destroy*, *Invalid State Transition*,
+as the key is Active; *Deactivate*, *Permission Denied*. A program that has to
+be able to destroy a key should *Register* it, not *Import* it.
+
 ### E8. The default format of Get is the format of Register
 
 *Whose:* the server. *Rows:* 7 RSA Private Key: PKCS#1; 7 RSA Public Key: PKCS#1; 7 EC Private Key: Transparent EC Private Key; 7 EC Public Key: Transparent EC Public Key.
@@ -791,9 +852,9 @@ Two Locate checks first create a key with Protection Storage Mask or Quantum Saf
 
 ### E14. TLS 1.3 is not offered
 
-*Whose:* the server. *Rows:* 3 TLS 1.3.
+*Whose:* the server. *Rows:* 3 TLS 1.3; 3 TLS 1.3 with X25519MLKEM768.
 
-The check connected accepting only TLS 1.3 and the server ended the handshake with the alert "protocol version". With TLS 1.2 it works. The KMIP Profiles 2.1, 3.1.1 (Basic Authentication Suite), say conformant servers SHALL support TLS 1.3 and SHALL NOT support TLS 1.0 or 1.1, which this server also has; the Profiles of 3.0 say the same. The Specification itself does not name a TLS version, so this binds the server only as far as it claims a profile.
+The check connected accepting only TLS 1.3 and the server ended the handshake with the alert "protocol version"; so did it when the post-quantum group X25519MLKEM768, which needs TLS 1.3, was offered. With TLS 1.2 it works. The KMIP Profiles 2.1, 3.1.1 (Basic Authentication Suite), say conformant servers SHALL support TLS 1.3 and SHALL NOT support TLS 1.0 or 1.1, which this server also has; the Profiles of 3.0 say the same. The Specification itself does not name a TLS version, so this binds the server only as far as it claims a profile.
 
 ### E15. Query Validations returns no Validation Information
 
@@ -835,13 +896,31 @@ The check registered an Opaque Object and sent Get Attributes for Opaque Data Ty
 
 *Whose:* neither. *Rows:* 16 Rotate Date; 16 Rotate Generation; 16 Rotate Latest.
 
-The checks created an AES key, activated it, sent Re-key, and read the attribute on the new key; the server returned none. KMIP 2.1, 4.49, 4.50 and 4.52, say these attributes need not always have a value and are set "when the object is rotated"; the text of Re-key (6.1.44) does not mention them. Only the description of Rotate Generation counts Re-key operations. So KMIP does not clearly require them after a Re-key; the check reads it that way. The second Rotate Latest check (the replaced key is not latest) passes.
+The checks created an AES key, activated it, sent Re-key, and read the attribute on the new key; the server returned none. KMIP 2.1, 4.49, 4.50 and 4.52, say these attributes need not always have a value and are set "when the object is rotated"; the text of Re-key (6.1.44) does not mention them. Only the description of Rotate Generation counts Re-key operations. So KMIP does not clearly require them after a Re-key; the check reads it that way. The second Rotate Latest check, the replaced key is not the latest, does not pass either: neither key has the attribute, so nothing says which one is. *Locate* by Rotate Name and Rotate Latest does find the new key.
 
 ### E25. Get by a Name Reference is not resolved
 
 *Whose:* the server. *Rows:* 17 Unique Identifier: a Name Reference (3.0).
 
 Over KMIP 3.0 the check created an AES key with a Name and sent Get whose Unique Identifier is that name with the item type Name Reference (0x0E, which the library writes as KMIP 3.0 Table 571 says). The server answered Object Not Found, as if it took the name as an identifier. KMIP 3.0, 4.68, says that when a Unique Identifier refers to an object the encoding may be a Name Reference, a late binding to the object with that Name, and that all such tags must support it. PQCToday 0.17.0 answers the same, so no server has yet shown the request working.
+
+### E26. Ephemeral is not followed in KMIP 3.0
+
+*Whose:* the server. *Rows:* 18 Batch: Decrypt with Ephemeral, then Encrypt of its output; 18 Policy: data encrypted again inside the server.
+
+One message has a *Decrypt* with *Ephemeral* and an *Encrypt* whose *Data* is the output of the *Decrypt*. In 2.0 and 2.1, where *Ephemeral* is a Boolean, the server leaves the plaintext out of its answer and both checks pass. In 3.0 *Ephemeral* is an enumeration, and the library sends *Data*, "Only the Data tag is omitted from the Response Payload" (3.0, 11.21): the server returns the plaintext. The new ciphertext is right. `Guard::reencrypt` of `kmipkit-agility` sees the plaintext and answers with an error, but by then it has travelled, inside TLS, to the program. To encrypt again without that, use KMIP 2.1 with this server.
+
+### E27. Rotate Automatic did not rotate a key
+
+*Whose:* undetermined. *Rows:* 18 Rotate Automatic: a short interval rotates the key.
+
+In 2.1 and 3.0 the check created a key with *Rotate Automatic* true and a *Rotate Interval* of 3 seconds, activated it and read it 4 seconds later: it had no replacement. KMIP 2.1, 4.48 and 4.51, says the server rotates the object when the interval has passed, and not how promptly. Whether this server does it later, or needs a setting, was not measured.
+
+### E28. Constraints are accepted and not enforced
+
+*Whose:* the server. *Rows:* 18 Set Constraints: a Create outside them is refused.
+
+In 2.1 and 3.0 the check sent *Set Constraints* for symmetric keys of 256 bits only. The server answered *Success*, and then created an AES-128 key. KMIP has the operation set "the constraints that will be applied to Managed Objects during operations". Use the rules of `kmipkit-agility`, which are checked before a request is sent.
 
 ### Against what the server documents
 
@@ -961,51 +1040,21 @@ From giving each row that does not pass its comment, on 8.54.9, fixed on
 | Link of a certificate the server issued | Accepted a certificate of a PKCS#10 request, whose key is no object of the server, so there is nothing to link to (KMIP 2.1, 6.1.7). | Asks a certificate of a public key the server holds; this server refuses to certify one. |
 | RSA-OAEP with AES-128-GCM | Tried a scheme of Cosmian KMS, not of KMIP, on every server. | Only with `--vendor cosmian`. |
 
-**Note of 2026-12-16.** Two checks of table 16 passed without proof and are
-stricter since that day; this run was not repeated. Five of its 1140 passes
-are not passes:
+On 2026-12-16 many checks became stricter, as some passed without proof, and
+the whole verification was run again. Of those that had passed, only one does
+not any more: *Rotate Latest*, *not true on the key that was replaced* (E24).
+That run found two more defects of the verifications:
 
-- *Usage Limits*, *the count goes down with use*, in 2.0, 2.1 and 3.0: any
-  refusal of the third *Encrypt* passed. The limits noted have no *Usage
-  Limits Count*, which has to be 0 by then.
-- *Rotate Latest*, *not true on the key that was replaced*, in 2.1 and 3.0:
-  the replaced key has no *Rotate Latest*, but neither has its replacement
-  (E24).
-
-**Second note of 2026-12-16.** More checks are stricter since that day, and
-this run was not repeated. The results above are those
-of the run. The passes of these checks do not prove all the row says, and do
-not count until it is:
-
-- *Login* and *Credential*, the ticket: it was used in a *Query*, which a
-  server may answer to anybody. *Logout*: the ticket was refused afterwards,
-  but was not seen to work before.
-- *Re-key* of an Active key: the old key was read only afterwards, so one that
-  *Re-key* changed was not noticed. With an *Offset*: the *Activation Date* was
-  not compared. *Re-key Key Pair*: that the public key is another was not
-  compared.
-- *Re-certify*: the identifier is another; that the certificate is too was not
-  compared.
-- *Validate*, both checks: no certificate that is not valid was sent.
-- *Locate* by several attributes: of the wrong values, only another length was
-  tried, not another type or algorithm.
-- *Modify Attribute* of one instance: the object had only one.
-- *Delete Attribute* by reference: the attribute was not read before.
-- The batches, table 2: *ID Placeholder* did not read the state of the key,
-  *Stop* did not look for the key that must not be made, and *Continue* did
-  not read the first of the two that must.
-- *Asynchronous Indicator*, *Process* and *Query Asynchronous Requests*: the
-  answer of *Poll* was not read as that of the *Create*.
-- *Symmetric Key* in its transparent structure: the server chose the format of
-  the first *Get*.
-- *Create Split Key*: that the parts are different objects was not compared.
-- *Hash* and *MAC* in three parts: the last part went with the *Correlation
-  Value* of the first answer, not of the second.
-- Private keys, table 7: only the public part was compared.
+| Check | What it did | What it does now |
+|---|---|---|
+| The checks of crypto-agility that rotate, migrate or encrypt again | What they encrypt first asked for no IV, and this server then refuses (`missing-IV/Counter/Nonce`), so the rest was not tried. | They ask for a *Random IV*. |
+| The clean-up at the end of a run | Left archived objects, which cannot be destroyed until *Recover*, and said that some already destroyed were left. | *Recover*, then *Destroy*. *Item Not Found* means destroyed. |
 
 ### What was left on the server
 
-Every run ended with its objects destroyed. KMIP has no operation that erases
+Every run destroys what it made, but the keys of *Import*, which this server
+does not let anybody destroy over KMIP (E7): six for each full run since
+2026-12-16, harmless test keys. KMIP has no operation that erases
 the record of a destroyed object, so the server keeps those records.
 
 <!-- The list below is copied from the report by `cargo xtask server-pages`. -->
@@ -1025,22 +1074,22 @@ One line per check: what was sent and, when the check noted something, what the 
     - *increment an Interval*. Sent: Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); Get Attributes.
         - every configuration: server refuses Adjust Attribute: Permission Denied: DENIED
 - <a id="check-1-archive"></a>**Archive**
-    - *an Active key*: pass. Sent: Create; Archive.
+    - *a key*: pass. Sent: Create; Archive.
 - <a id="check-1-cancel"></a>**Cancel**
     - *an unknown Asynchronous Correlation Value*: pass. Sent: Cancel (Asynchronous Correlation Value: 8 bytes); the server answers, or says the value is not one of its own.
         - noted: the server says the value is not one of its own, as KMIP has it say
 - <a id="check-1-certify"></a>**Certify**
-    - *a public key, subject as KMIP attributes*. Sent: Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get; parse the certificate.
+    - *a public key, subject as KMIP attributes*. Sent: Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get of the certificate and of the public key; compare the subject and the key.
         - every configuration: server refuses Certify: Permission Denied: DENIED
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
-    - *a PKCS#10 certificate request, signed by an issuer on the server*. Sent: Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; verify the signature with the issuer's certificate.
+    - *a PKCS#10 certificate request, signed by an issuer on the server*. Sent: Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; the subject and the public key are those of the request; verify the signature with the issuer's certificate.
         - every configuration: server refuses Certify: Permission Denied: DENIED
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
     - *a PKCS#10 certificate request, signed by an authority of the server*: pass. Sent: Certify (Certificate Request Type PKCS#10, Certificate Request Value, nothing else); Get; the subject and the public key are those of the request.
         - noted: subject: [countryName = "ES", organizationName = "KMIPKit interoperability", commonName = "\<name\>"]
         - noted: issuer: [countryName = "US", stateOrProvinceName = "CA", localityName = "Campbell", organizationName = "Organization", organizationalUnitName = "Information Security", commonName = "KMIPKit Test CA", emailAddress = "infosec@organization.com"]
 - <a id="check-1-check"></a>**Check**
-    - *Cryptographic Usage Mask*: pass. Sent: Create (Encrypt\|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask).
+    - *Cryptographic Usage Mask*: pass. Sent: Create (Encrypt\|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or return a mask and no Unique Identifier).
         - noted: Check (Sign) refused with Incompatible Cryptographic Usage Mask
 - <a id="check-1-create"></a>**Create**
     - *AES-256 symmetric key*: pass. Sent: Create (Symmetric Key, AES, 256, Encrypt\|Decrypt, Name); Get; Get Attributes (State).
@@ -1093,11 +1142,11 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.1, every transport: not in this version: Deactivate does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Deactivate: Permission Denied: DENIED
 - <a id="check-1-decapsulate"></a>**Decapsulate**
-    - *ML-KEM-768*. Sent: Create Key Pair (ML-KEM-768); Activate; Encapsulate; Decapsulate with the private key; Get both secrets, which must be the same.
+    - *ML-KEM-768*. Sent: Create Key Pair (ML-KEM-768); Activate; Encapsulate; Decapsulate with the private key; Get both Secret Data, which must be two objects with the same secret.
         - KMIP 2.0, every transport: not in this version: Decapsulate does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Decapsulate does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Create Key Pair: Invalid Message: SPECIFICATION_ERROR:MISSING-MANDATORY-FIELD:PrivateTemplate:CryptographicLength
-    - *RSA-2048, RSASVE*. Sent: Create Key Pair (RSA-2048, RSASVE); Activate; Encapsulate; Decapsulate with the private key; Get both secrets, which must be the same.
+    - *RSA-2048, RSASVE*. Sent: Create Key Pair (RSA-2048, RSASVE); Activate; Encapsulate; Decapsulate with the private key; Get both Secret Data, which must be two objects with the same secret.
         - KMIP 2.0, every transport: not in this version: Decapsulate does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Decapsulate does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Encapsulate: Feature Not Supported: NOT_SUPPORTED
@@ -1107,13 +1156,13 @@ One line per check: what was sent and, when the check noted something, what the 
     - *rights over one operation*. Sent: Delegated Login (Rights: Operations [Get]).
         - every configuration: server refuses Delegated Login: Permission Denied: RIGHTS:0:0:0:Operation_Get:
 - <a id="check-1-delete-attribute"></a>**Delete Attribute**
-    - *by Attribute Reference*: pass. Sent: Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes.
-    - *by Current Attribute*. Sent: Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes.
+    - *by Attribute Reference*: pass. Sent: Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute Reference: Comment); Get Attributes.
+    - *by Current Attribute*. Sent: Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute (Current Attribute: the second Name); Get Attributes.
         - every configuration: server refuses Delete Attribute: Item Not Found: NOT_FOUND
 - <a id="check-1-derive-key"></a>**Derive Key**
     - *PBKDF2 with HMAC-SHA256*: pass. Sent: Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, salt, 1000 iterations, AES-256); Get; compare with OpenSSL.
 - <a id="check-1-destroy"></a>**Destroy**
-    - *a Pre-Active key*: pass. Sent: Create; Destroy; Get (must fail); Get Attributes (State).
+    - *a Pre-Active key*: pass. Sent: Create; Get; Destroy; Get (must fail); Get Attributes (State).
         - noted: Get after Destroy: Object Destroyed
     - *an Active key is refused*: pass. Sent: Create; Activate; Destroy (must fail).
         - noted: refused with Wrong Key Lifecycle State
@@ -1122,11 +1171,11 @@ One line per check: what was sent and, when the check noted something, what the 
         - noted: versions: 3.0, 2.1, 2.0, 1.4, 1.3, 1.2, 1.1, 1.0
     - *with the client's list*: pass. Sent: Discover Versions with Protocol Version 3.0, 2.1, 2.0.
 - <a id="check-1-encapsulate"></a>**Encapsulate**
-    - *ML-KEM-768*. Sent: Create Key Pair (ML-KEM-768); Activate; Encapsulate with the public key; Get the new secret.
+    - *ML-KEM-768*. Sent: Create Key Pair (ML-KEM-768); Activate; Encapsulate with the public key (1088 bytes of Data); Get the new Secret Data.
         - KMIP 2.0, every transport: not in this version: Encapsulate does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Encapsulate does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Create Key Pair: Invalid Message: SPECIFICATION_ERROR:MISSING-MANDATORY-FIELD:PrivateTemplate:CryptographicLength
-    - *RSA-2048, RSASVE*. Sent: Create Key Pair (RSA-2048, RSASVE); Activate; Encapsulate with the public key; Get the new secret.
+    - *RSA-2048, RSASVE*. Sent: Create Key Pair (RSA-2048, RSASVE); Activate; Encapsulate with the public key (256 bytes of Data); Get the new Secret Data.
         - KMIP 2.0, every transport: not in this version: Encapsulate does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Encapsulate does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Encapsulate: Feature Not Supported: NOT_SUPPORTED
@@ -1176,7 +1225,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: server refuses Create Split Key: Feature Not Supported: UNSUPPORTED_METHOD:POLYNOMIAL_SHARING_PRIME_FIELD
 - <a id="check-1-locate"></a>**Locate**
     - *by Name*: pass. Sent: Create with a Name; Locate (Name).
-    - *by several attributes*: pass. Sent: Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length).
+    - *by several attributes*: pass. Sent: Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); Locate (Name and another value of each of the other three in turn, which must find nothing).
     - *Maximum Items and Offset Items*: pass. Sent: Create three keys with one Application Specific Information; Locate (the attribute) with Maximum Items 2, then Offset Items 2.
         - noted: Located Items: None
     - *without Maximum Items: the server's own limit, and Offset Items past it*: pass. Sent: Locate (no attributes, no Maximum Items); if fewer than Located Items came back, Locate again with Offset Items.
@@ -1227,10 +1276,11 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-1-log"></a>**Log**
     - *a message*: pass. Sent: Log with a Log Message.
 - <a id="check-1-login"></a>**Login**
-    - *a ticket that authenticates later requests*: pass. Sent: Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential.
+    - *a ticket that authenticates later requests*: pass. Sent: Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, Request Count 5); Create with the Ticket as the only Credential.
+        - noted: the server also does it without a Credential (it knows the client by its TLS certificate, or asks for none): that it reads the ticket is not proved
         - noted: ticket of 36 bytes
 - <a id="check-1-logout"></a>**Logout**
-    - *the ticket stops working*: pass. Sent: Login; Logout (Ticket); Query with the Ticket as a Credential (must fail).
+    - *the ticket stops working*: pass. Sent: Login; Create with the Ticket as the only Credential; Logout (Ticket); the same Create (must fail).
         - noted: after Logout the ticket is refused with Invalid Ticket
 - <a id="check-1-mac"></a>**MAC**
     - *HMAC-SHA256*: pass. Sent: Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL.
@@ -1238,7 +1288,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *HMAC-SHA256, computed here*: pass. Sent: Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data).
 - <a id="check-1-modify-attribute"></a>**Modify Attribute**
     - *a single-valued attribute*: pass. Sent: Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get Attributes.
-    - *one instance of a multi-valued attribute*: pass. Sent: Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get Attributes.
+    - *one instance of a multi-valued attribute*: pass. Sent: Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute (Current Attribute: the first Name, New Attribute: a third Name); Get Attributes.
 - <a id="check-1-notify"></a>**Notify**
     - *sent by the client*: pass. Sent: Notify (Unique Identifier, Attributes: State) as a client request.
 - <a id="check-1-obliterate"></a>**Obliterate**
@@ -1263,7 +1313,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport: not in this version: Operation Process does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
         - noted: the server says the value is not one of its own, as KMIP has it say
-    - *a pending Create*. Sent: Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending.
+    - *a pending Create*. Sent: Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of the Create, and not Operation Pending.
         - KMIP 2.0, every transport: not in this version: Process does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
 - <a id="check-1-put"></a>**Put**
@@ -1296,7 +1346,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *all requests*. Sent: Query Asynchronous Requests with no filter.
         - KMIP 2.0, every transport: not in this version: Operation Query Asynchronous Requests does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
-    - *a pending Create is listed*. Sent: Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation Value); Poll.
+    - *a pending Create is listed*. Sent: Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation Value); Poll, whose answer must be that of the Create.
         - KMIP 2.0, every transport: not in this version: Query Asynchronous Requests does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
 - <a id="check-1-rng-retrieve"></a>**RNG Retrieve**
@@ -1308,15 +1358,15 @@ One line per check: what was sent and, when the check noted something, what the 
     - *with a certificate request*. Sent: Re-Provision (Certificate Request: PKCS#10).
         - every configuration: server refuses Re-Provision: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-1-re-certify"></a>**Re-certify**
-    - *a certificate the server issued*: pass. Sent: Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get Attributes (Link).
+    - *a certificate the server issued*: pass. Sent: Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get (another certificate with the same subject and public key, or the request's); Get Attributes (Link).
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
         - noted: the server did not certify a public key from attributes: the certificate is of a PKCS#10 request, signed by an authority of the server
         - noted: the server renews the certificate with its request sent again
         - noted: subject: [countryName = "ES", organizationName = "KMIPKit interoperability", commonName = "\<name\>"]
 - <a id="check-1-re-key"></a>**Re-key**
-    - *an Active AES key*: pass. Sent: Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both.
+    - *an Active AES key*: pass. Sent: Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both.
         - noted: State of the old key: Active
-    - *with an Offset*: pass. Sent: Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date).
+    - *with an Offset*: pass. Sent: Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, Activation Date).
         - noted: State of the new key: Pre-Active
 - <a id="check-1-re-key-key-pair"></a>**Re-key Key Pair**
     - *an Active RSA-2048 pair*: pass. Sent: Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old private keys.
@@ -1330,7 +1380,7 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-1-set-attribute"></a>**Set Attribute**
     - *replace the value of an attribute*: pass. Sent: Create; Set Attribute (Description) twice; Get Attributes (Description).
 - <a id="check-1-set-constraints"></a>**Set Constraints**
-    - *a constraint every object of this suite satisfies, then none*. Sent: Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints.
+    - *a constraint every object of this suite satisfies, then none*. Sent: Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints (none, or else empty); Get Constraints.
         - KMIP 2.0, every transport: not in this version: Constraints does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
 - <a id="check-1-set-defaults"></a>**Set Defaults**
@@ -1348,43 +1398,44 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-1-signature-verify"></a>**Signature Verify**
     - *RSA-2048, RSASSA-PSS with SHA-256, signed here*: pass. Sent: Register an RSA public key (X.509); Activate; sign here with OpenSSL; Signature Verify (valid, then altered data).
 - <a id="check-1-validate"></a>**Validate**
-    - *a certificate in the request*: pass. Sent: Validate (Certificate: self-signed, made here).
+    - *a certificate in the request*: pass. Sent: Validate (Certificate: self-signed, made here, or else one the server issued); Validate of the same with its signature altered (must not be Valid).
         - noted: Validity Indicator: Invalid
         - noted: the server does not hold valid a self-signed certificate it does not know, which KMIP leaves to its policy: the certificate sent is one the server issued, read with Get
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
         - noted: the server did not certify a public key from attributes: the certificate is of a PKCS#10 request, signed by an authority of the server
         - noted: Validity Indicator: Valid
-    - *a certificate on the server*: pass. Sent: Certify; Validate (Unique Identifier).
+    - *a certificate on the server*: pass. Sent: Certify; Validate (Unique Identifier); Get; Register the certificate with its signature altered; Validate (its Unique Identifier; must not be Valid).
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
         - noted: the server did not certify a public key from attributes: the certificate is of a PKCS#10 request, signed by an authority of the server
         - noted: Validity Indicator: Valid
+        - noted: Validity Indicator: Invalid
 ### Messages: batches and the Asynchronous Indicator
 
 - <a id="check-2-batch-several-operations-in-one-message"></a>**Batch: several operations in one message**
     - *Create, Create and Query*: pass. Sent: One message with Create (AES-256), Create (AES-128) and Query (Query Operations); then Get of each key.
 - <a id="check-2-batch-id-placeholder"></a>**Batch: ID Placeholder**
-    - *written as the Unique Identifier Enumeration value ID Placeholder*: pass. Sent: One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder.
-    - *by leaving the Unique Identifier out*. Sent: One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder.
+    - *written as the Unique Identifier Enumeration value ID Placeholder*: pass. Sent: One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes (State).
+    - *by leaving the Unique Identifier out*. Sent: One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes (State).
         - KMIP 2.0, every transport; KMIP 2.1, every transport: pass
         - KMIP 3.0, every transport: not in this version: KMIP 3.0 requires the Unique Identifier
 - <a id="check-2-batch-error-continuation-option-stop-and-the-default"></a>**Batch Error Continuation Option: Stop (and the default)**
-    - *no Batch Error Continuation Option*: pass. Sent: One message with Create, Get of an object that does not exist, and Create.
+    - *no Batch Error Continuation Option*: pass. Sent: One message with Create, Get of an object that does not exist, and Create; then Get Attributes of the first key and Locate (the Name of the second, which must find nothing).
         - noted: the request after the failure: no answer (not performed)
-    - *Stop*: pass. Sent: One message with Create, Get of an object that does not exist, and Create.
+    - *Stop*: pass. Sent: One message with Create, Get of an object that does not exist, and Create; then Get Attributes of the first key and Locate (the Name of the second, which must find nothing).
         - noted: the request after the failure: no answer (not performed)
 - <a id="check-2-batch-error-continuation-option-continue"></a>**Batch Error Continuation Option: Continue**
-    - *a failure in the middle*: pass. Sent: One message (Continue) with Create, Get of an object that does not exist, and Create.
+    - *a failure in the middle*: pass. Sent: One message (Continue) with Create, Get of an object that does not exist, and Create; then Get Attributes of both keys.
 - <a id="check-2-batch-error-continuation-option-undo"></a>**Batch Error Continuation Option: Undo**
     - *a failure after a Create*: pass. Sent: One message (Undo) with Create and Get of an object that does not exist; then Locate (the Name of the key).
         - noted: the Create that was undone: Operation Undone
 - <a id="check-2-asynchronous-indicator-prohibited"></a>**Asynchronous Indicator: Prohibited**
-    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header.
+    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, Poll, whose answer must be that of the Create, and Locate (the Name).
         - noted: the server's answer: Success
 - <a id="check-2-asynchronous-indicator-optional"></a>**Asynchronous Indicator: Optional**
-    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header.
+    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, Poll, whose answer must be that of the Create, and Locate (the Name).
         - noted: the server's answer: Operation Pending
 - <a id="check-2-asynchronous-indicator-mandatory"></a>**Asynchronous Indicator: Mandatory**
-    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header.
+    - *on a Create*: pass. Sent: Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, Poll, whose answer must be that of the Create, and Locate (the Name).
         - noted: the server's answer: Operation Pending
 ### Connection: TLS and the network
 
@@ -1392,6 +1443,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *nothing newer offered*: pass. Sent: Query (Server Information), offering TLS 1.2 at most.
 - <a id="check-3-tls-13"></a>**TLS 1.3**
     - *nothing older accepted*. Sent: Query (Server Information), accepting TLS 1.3 only.
+        - every configuration: transport error at connect as the check asks: KMIPKit: the TLS handshake failed: the other end refused it (tlsv1 alert protocol version)
+- <a id="check-3-tls-13-with-x25519mlkem768"></a>**TLS 1.3 with X25519MLKEM768**
+    - *the hybrid post-quantum group alone*. Sent: Query (Server Information), offering TLS 1.3 and the key exchange group X25519MLKEM768 only.
         - every configuration: transport error at connect as the check asks: KMIPKit: the TLS handshake failed: the other end refused it (tlsv1 alert protocol version)
 - <a id="check-3-ipv6"></a>**IPv6**: nothing tried.
 ### Managed objects
@@ -1456,7 +1510,8 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-5-attribute"></a>**Attribute**
     - *a vendor attribute, set with Create and read back*: pass. Sent: Create with an Attribute structure (Vendor Identification, Attribute Name, Attribute Value: Text String); Get Attributes (Attribute Reference: vendor, name).
 - <a id="check-5-credential"></a>**Credential**
-    - *a ticket that authenticates later requests*: pass. Sent: Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential.
+    - *a ticket that authenticates later requests*: pass. Sent: Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, Request Count 5); Create with the Ticket as the only Credential.
+        - noted: the server also does it without a Credential (it knows the client by its TLS certificate, or asks for none): that it reads the ticket is not proved
         - noted: ticket of 36 bytes
     - *Username and Password in the request header*. Sent: Query with a Credential (Username and Password).
         - every configuration: server refuses Query: Permission Denied: DENIED
@@ -1516,14 +1571,14 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-5-capability-information"></a>**Capability Information**
     - *returned by Query Capabilities*: pass. Sent: Query with Query Capabilities.
 - <a id="check-5-authenticated-encryption-additional-data"></a>**Authenticated Encryption Additional Data**
-    - *AES-GCM with additional data*. Sent: Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with other Additional Data (must fail).
+    - *AES-GCM with additional data*. Sent: Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with the same Additional Data, then with other (must fail).
         - every configuration: server refuses Encrypt: Invalid Message: missing-IV/Counter/Nonce
 - <a id="check-5-authenticated-encryption-tag"></a>**Authenticated Encryption Tag**
     - *AES-256-GCM, IV from the server*: pass. Sent: Register; Encrypt (AES, GCM, Random IV, no IV/Counter/Nonce); decrypt here with OpenSSL.
 ### Transparent key structures
 
 - <a id="check-6-symmetric-key"></a>**Symmetric Key**
-    - *Register in this structure, Get in it and in Raw*: pass. Sent: Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type Transparent Symmetric Key).
+    - *Register in this structure, Get in it and in Raw*: pass. Sent: Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key Format Type Transparent Symmetric Key).
     - *Get a key the server generated*: pass. Sent: Create (AES-256); Get; Get (Key Format Type Transparent Symmetric Key).
 - <a id="check-6-dsa-private-key"></a>**DSA Private Key**
     - *Register in this structure and Get*: pass. Sent: Register (Private Key, Transparent DSA Private Key, 2048 bits); Get.
@@ -1554,7 +1609,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *the default format of Get*: pass. Sent: Create (AES-256); Get without Key Format Type.
     - *Get and Export asking for the format*: pass. Sent: Register (AES-256, Raw); Get (Key Format Type Raw); Export (Key Format Type Raw).
 - <a id="check-7-symmetric-key-transparent-symmetric-key"></a>**Symmetric Key: Transparent Symmetric Key**
-    - *Register in this structure, Get in it and in Raw*: pass. Sent: Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type Transparent Symmetric Key).
+    - *Register in this structure, Get in it and in Raw*: pass. Sent: Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key Format Type Transparent Symmetric Key).
     - *Get a key the server generated*: pass. Sent: Create (AES-256); Get; Get (Key Format Type Transparent Symmetric Key).
 - <a id="check-7-symmetric-key-opaque"></a>**Symmetric Key: Opaque**
     - *Get asking for the format*: pass. Sent: Create (AES-256); Get (Key Format Type Opaque).
@@ -1619,14 +1674,13 @@ One line per check: what was sent and, when the check noted something, what the 
     - *Register in this structure and Get*: pass. Sent: Register (Public Key, Transparent DSA Public Key, 2048 bits); Get.
 - <a id="check-7-certificate-x509"></a>**Certificate: X.509**
     - *Register and Get*: pass. Sent: Register (Certificate, X.509 DER); Get.
-    - *Signature Verify with a registered certificate*. Sent: Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier.
+    - *Signature Verify with a registered certificate*. Sent: Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier (valid, then altered data).
         - every configuration: server refuses Signature Verify: General Failure: BAD_DATA
 - <a id="check-7-certificate-request-pkcs10"></a>**Certificate Request: PKCS#10**
     - *Register and Get*: pass. Sent: Register (Certificate Request, PKCS#10 DER); Get.
 - <a id="check-7-private-key-pkcs12"></a>**Private Key: PKCS#12**
-    - *Import an archive with a key and its certificate*. Sent: Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link to the secret); Get; Get Attributes (Link).
-        - KMIP 2.0, every transport; KMIP 2.1, every transport: server refuses Import: Feature Not Supported: NOT_SUPPORTED
-        - KMIP 3.0, every transport: not in this version: Link does not exist in KMIP 3.0
+    - *Import an archive with a key and its certificate*. Sent: Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the certificate it links to, which must be the one of the archive.
+        - every configuration: server refuses Import: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-7-ml-kem-private-key-seed-private-key"></a>**ML-KEM Private Key: Seed Private Key**
     - *generated by the server*. Sent: Create Key Pair (ML-KEM-768); Get the private key (Key Format Type: Seed Private Key).
         - KMIP 2.0, every transport: not in this version: Seed Private Key does not exist in KMIP 2.0
@@ -1813,7 +1867,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *an 8-byte nonce (the original ChaCha20)*. Sent: Register (ChaCha20 key of 256 bits); Activate; Encrypt (Cryptographic Algorithm ChaCha20, IV/Counter/Nonce of 8 bytes, 45 bytes of data) compared with OpenSSL; Decrypt of OpenSSL's ciphertext.
         - every configuration: server refuses Encrypt: Cryptographic Failure: CRYPTO
 - <a id="check-10-3des-cbc"></a>**3DES-CBC**
-    - *a 192-bit key, PKCS5*. Sent: Register (3DES key of 192 bits); Activate; Encrypt (Cryptographic Algorithm 3DES, Block Cipher Mode CBC, Padding Method PKCS5, IV/Counter/Nonce of 8 bytes, 45 bytes of data) compared with OpenSSL; Decrypt of OpenSSL's ciphertext.
+    - *a 192-bit key, PKCS5*. Sent: Register (3DES key of 168 bits); Activate; Encrypt (Cryptographic Algorithm 3DES, Block Cipher Mode CBC, Padding Method PKCS5, IV/Counter/Nonce of 8 bytes, 45 bytes of data) compared with OpenSSL; Decrypt of OpenSSL's ciphertext.
         - every configuration: server refuses Register: Invalid Attribute: NOT_FIPS_APPROVED
 - <a id="check-10-rsa-oaep"></a>**RSA-OAEP**
     - *Hashing Algorithm SHA-1*: pass. Sent: Register an RSA-2048 pair made here; Activate; Encrypt with the public key and decrypt with OpenSSL; encrypt with OpenSSL and Decrypt with the private key.
@@ -2018,22 +2072,22 @@ One line per check: what was sent and, when the check noted something, what the 
 - <a id="check-14-hmac-sha-256"></a>**HMAC, SHA-256**
     - *HMAC of the Derivation Data under the base key*: pass. Sent: Register (AES-256, Derive Key); Activate; Derive Key (HMAC, SHA-256, Derivation Data; AES-128); Get; compare with the first 16 bytes of the HMAC.
 - <a id="check-14-encrypt"></a>**ENCRYPT**
-    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128).
+    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); Get; compare with OpenSSL.
         - every configuration: server refuses Derive Key: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-14-nist-800-108-c"></a>**NIST 800-108-C**
-    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128).
+    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); Get; the same with other Derivation Data, which must give another key.
         - every configuration: server refuses Derive Key: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-14-nist-800-108-f"></a>**NIST 800-108-F**
-    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128).
+    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); Get; the same with other Derivation Data, which must give another key.
         - every configuration: server refuses Derive Key: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-14-nist-800-108-dpi"></a>**NIST 800-108-DPI**
-    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128).
+    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); Get; the same with other Derivation Data, which must give another key.
         - every configuration: server refuses Derive Key: Feature Not Supported: NOT_SUPPORTED
 - <a id="check-14-asymmetric-key"></a>**Asymmetric Key**
-    - *key agreement between two X25519 pairs, from both sides*. Sent: Create Key Pair twice (ECDH, CURVE25519, Key Agreement \| Derive Key); Activate; Derive Key (Asymmetric Key; private key of one, public key of the other; Secret Data of 256 bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare.
+    - *key agreement between two X25519 pairs, from both sides*. Sent: Create Key Pair twice (ECDH, CURVE25519, Key Agreement \| Derive Key); Activate; Derive Key (Asymmetric Key; private key of one, public key of the other; Secret Data of 256 bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare; the same from the first side with a third pair, which must give another key.
         - every configuration: server refuses Create Key Pair: Feature Not Supported: KERR4033:UnSupportedCurve
 - <a id="check-14-aws-signature-version-4"></a>**AWS Signature Version 4**
-    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128).
+    - *from an AES-256 key*. Sent: Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); Get; the same with other Derivation Data, which must give another key.
         - every configuration: server refuses Derive Key: Feature Not Supported: NOT_SUPPORTED
 ### Algorithms: key wrapping (Get, Export, Register, Import)
 
@@ -2084,7 +2138,7 @@ One line per check: what was sent and, when the check noted something, what the 
         - noted: Encoding Option in the response: None
         - noted: the unwrapped data is a TTLV-encoded Key Value
 - <a id="check-15-wrapping-method-macsign"></a>**Wrapping Method: MAC/sign**
-    - *Get with a MAC over the key*. Sent: Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping Specification: MAC/sign, MAC/Signature Key Information).
+    - *Get with a MAC over the key*. Sent: Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping Specification: MAC/sign, MAC/Signature Key Information, No Encoding); compare the key and the MAC with OpenSSL.
         - every configuration: server refuses Get: Feature Not Supported: NOT_SUPPORTED
 ### Attributes
 
@@ -2092,9 +2146,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute ActivationDate(4102444800)); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
     - *set by the server: Activation Date after Create (AES-256); Activate*: pass. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
-        - noted: the server's value: ActivationDate(1797080844)
-        - noted: the server's value: ActivationDate(1797080941)
-        - noted: the server's value: ActivationDate(1797081041)
+        - noted: the server's value: ActivationDate(1797453113)
+        - noted: the server's value: ActivationDate(1797453318)
+        - noted: the server's value: ActivationDate(1797453543)
     - *a date in the past at Create makes the key Active*: pass. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
 - <a id="check-16-alternative-name"></a>**Alternative Name**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: UninterpretedTextString })); Get Attributes (the attribute).
@@ -2141,9 +2195,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
 - <a id="check-16-compromise-date"></a>**Compromise Date**
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*: pass. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
-        - noted: the server's value: CompromiseDate(1797080849)
-        - noted: the server's value: CompromiseDate(1797080947)
-        - noted: the server's value: CompromiseDate(1797081047)
+        - noted: the server's value: CompromiseDate(1797453120)
+        - noted: the server's value: CompromiseDate(1797453327)
+        - noted: the server's value: CompromiseDate(1797453549)
 - <a id="check-16-compromise-occurrence-date"></a>**Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*: pass. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
         - noted: the server's value: CompromiseOccurrenceDate(1700000000)
@@ -2173,9 +2227,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute DeactivationDate(4102531200)); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)), or Modify Attribute if the object has it already; Get Attributes (the attribute).
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*: pass. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
-        - noted: the server's value: DeactivationDate(1797080850)
-        - noted: the server's value: DeactivationDate(1797080947)
-        - noted: the server's value: DeactivationDate(1797081048)
+        - noted: the server's value: DeactivationDate(1797453121)
+        - noted: the server's value: DeactivationDate(1797453328)
+        - noted: the server's value: DeactivationDate(1797453550)
 - <a id="check-16-deactivation-reason"></a>**Deactivation Reason**
     - *set by the server: the one Deactivate gave*. Sent: Create; Activate; Deactivate (Deactivation Reason: Usage Limit); Get Attributes (Deactivation Reason).
         - KMIP 2.0, every transport: not in this version: Deactivation Reason does not exist in KMIP 2.0
@@ -2191,14 +2245,14 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
 - <a id="check-16-destroy-date"></a>**Destroy Date**
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*: pass. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
-        - noted: the server's value: DestroyDate(1797080850)
-        - noted: the server's value: DestroyDate(1797080948)
-        - noted: the server's value: DestroyDate(1797081048)
+        - noted: the server's value: DestroyDate(1797453121)
+        - noted: the server's value: DestroyDate(1797453328)
+        - noted: the server's value: DestroyDate(1797453550)
 - <a id="check-16-digest"></a>**Digest**
     - *set by the server: Digest after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Digest).
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([114, 41, 217, 17, 253, 148, 78, 198, 89, 253, 250, 3, 244, 216, 245, 180, 90, 121, 187, 252, 211, 247, 98, 158, 45, 71, 203, 73, 171, 221, 180, 243]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([21, 232, 80, 29, 173, 84, 26, 109, 110, 9, 0, 198, 238, 126, 169, 250, 36, 113, 48, 159, 179, 199, 130, 175, 209, 152, 151, 254, 221, 169, 66, 108]), key_format_type: Some(Raw) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([32, 203, 153, 154, 41, 189, 76, 74, 159, 137, 203, 78, 189, 204, 159, 8, 178, 204, 26, 23, 115, 25, 30, 205, 95, 243, 46, 228, 91, 253, 51, 137]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([140, 139, 89, 76, 84, 107, 146, 49, 32, 15, 104, 22, 93, 137, 117, 118, 168, 90, 50, 66, 253, 60, 88, 142, 26, 243, 247, 176, 56, 153, 209, 125]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([102, 28, 234, 180, 77, 208, 216, 209, 2, 70, 180, 51, 225, 6, 54, 149, 186, 234, 37, 6, 160, 165, 232, 174, 219, 122, 247, 119, 73, 43, 252, 114]), key_format_type: Some(Raw) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Sha256, digest_value: Some([230, 133, 54, 246, 249, 133, 191, 169, 228, 246, 232, 153, 88, 62, 72, 153, 15, 104, 153, 155, 123, 168, 155, 80, 2, 45, 129, 250, 115, 159, 80, 128]), key_format_type: Some(Raw) })
 - <a id="check-16-digital-signature-algorithm"></a>**Digital Signature Algorithm**
     - *set by the server: Digital Signature Algorithm after Certify (a certificate the server issues)*: pass. Sent: Certify (a certificate the server issues); Get Attributes (Digital Signature Algorithm).
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
@@ -2207,7 +2261,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Digital Signature Algorithm after Register (Certificate, X.509, self-signed here)*: pass. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (Digital Signature Algorithm).
         - noted: the server's value: DigitalSignatureAlgorithm(Sha256WithRsaEncryption)
 - <a id="check-16-encrypt-counter"></a>**Encrypt Counter**
-    - *goes up with each Encrypt*. Sent: Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes (Encrypt Counter).
+    - *goes up with each Encrypt*. Sent: Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes (Encrypt Counter) before and after each: 0, 1, 2.
         - KMIP 2.0, every transport: not in this version: Encrypt Counter does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Encrypt Counter does not exist in KMIP 2.1
         - KMIP 3.0, every transport: wrong result: Get Attributes does not return the attribute, which a key always has
@@ -2215,7 +2269,7 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute Extractable(false)); Get Attributes (the attribute).
     - *set by the server: Extractable after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Extractable).
         - noted: the server's value: Extractable(true)
-    - *a key that is not extractable is not returned*: pass. Sent: Create (AES-256, Extractable false); Get.
+    - *a key that is not extractable is not returned*: pass. Sent: Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of the first, which must fail.
         - noted: Get is refused with Not Extractable
 - <a id="check-16-fresh"></a>**Fresh**
     - *set by the server: Fresh after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Fresh).
@@ -2228,9 +2282,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 3.0, every transport: server refuses Create Group: Permission Denied: DENIED
 - <a id="check-16-initial-date"></a>**Initial Date**
     - *set by the server: Initial Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Initial Date).
-        - noted: the server's value: InitialDate(1797080851)
-        - noted: the server's value: InitialDate(1797080948)
-        - noted: the server's value: InitialDate(1797081048)
+        - noted: the server's value: InitialDate(1797453122)
+        - noted: the server's value: InitialDate(1797453329)
+        - noted: the server's value: InitialDate(1797453551)
 - <a id="check-16-key-format-type"></a>**Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - noted: the server's value: KeyFormatType(Raw)
@@ -2242,9 +2296,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - noted: the server's value: KeyValuePresent(false)
 - <a id="check-16-last-change-date"></a>**Last Change Date**
     - *set by the server: Last Change Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Last Change Date).
-        - noted: the server's value: LastChangeDate(1797080851)
-        - noted: the server's value: LastChangeDate(1797080948)
-        - noted: the server's value: LastChangeDate(1797081049)
+        - noted: the server's value: LastChangeDate(1797453123)
+        - noted: the server's value: LastChangeDate(1797453329)
+        - noted: the server's value: LastChangeDate(1797453552)
 - <a id="check-16-lease-time"></a>**Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Lease Time).
         - noted: the server's value: LeaseTime(3600)
@@ -2256,10 +2310,12 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport; KMIP 2.1, every transport: pass
         - KMIP 3.0, every transport: not in this version: Link does not exist in KMIP 3.0
     - *set by the server: Link after Certify (of a public key the server holds)*. Sent: Certify (of a public key the server holds); Get Attributes (Link).
-        - every configuration: server refuses Certify: Permission Denied: DENIED
+        - KMIP 2.0, every transport; KMIP 2.1, every transport: server refuses Certify: Permission Denied: DENIED
+        - KMIP 3.0, every transport: not in this version: Link does not exist in KMIP 3.0
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
     - *set by the server: Link after Create Key Pair (EC, P-256)*. Sent: Create Key Pair (EC, P-256); Get Attributes (Link).
-        - every configuration: server refuses Create Key Pair: General Failure: FAILED
+        - KMIP 2.0, every transport; KMIP 2.1, every transport: server refuses Create Key Pair: General Failure: FAILED
+        - KMIP 3.0, every transport: not in this version: Link does not exist in KMIP 3.0
 - <a id="check-16-name"></a>**Name**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })), or Modify Attribute if the object has it already; Get Attributes (the attribute).
@@ -2294,9 +2350,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
 - <a id="check-16-original-creation-date"></a>**Original Creation Date**
     - *set by the server: Original Creation Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Original Creation Date).
-        - noted: the server's value: OriginalCreationDate(1797080852)
-        - noted: the server's value: OriginalCreationDate(1797080949)
-        - noted: the server's value: OriginalCreationDate(1797081050)
+        - noted: the server's value: OriginalCreationDate(1797453124)
+        - noted: the server's value: OriginalCreationDate(1797453330)
+        - noted: the server's value: OriginalCreationDate(1797453553)
 - <a id="check-16-pkcs12-friendly-name"></a>**PKCS#12 Friendly Name**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Pkcs12FriendlyName("kmipkit-interop-friendly")), or Modify Attribute if the object has it already; Get Attributes (the attribute).
@@ -2348,9 +2404,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Rotate Latest after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest).
         - KMIP 2.0, every transport: not in this version: Rotate Latest does not exist in KMIP 2.0
         - KMIP 2.1, every transport; KMIP 3.0, every transport: wrong result: Get Attributes does not return the attribute
-    - *not true on the key that was replaced*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key.
+    - *not true on the key that was replaced*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key.
         - KMIP 2.0, every transport: not in this version: Rotate Latest does not exist in KMIP 2.0
-        - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
+        - KMIP 2.1, every transport; KMIP 3.0, every transport: wrong result: Rotate Latest is not true on the replacement either
         - noted: the replaced key has no Rotate Latest
 - <a id="check-16-rotate-name"></a>**Rotate Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: UninterpretedTextString })); Get Attributes (the attribute).
@@ -2375,21 +2431,21 @@ One line per check: what was sent and, when the check noted something, what the 
         - noted: the object had the attribute: set with Modify Attribute
     - *set by the server: Sensitive after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Sensitive).
         - noted: the server's value: Sensitive(false)
-    - *a sensitive key is not returned in the clear*: pass. Sent: Create (AES-256, Sensitive true); Get.
+    - *a sensitive key is not returned in the clear*: pass. Sent: Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of the first, which must fail.
         - noted: Get is refused with Sensitive
 - <a id="check-16-short-unique-identifier"></a>**Short Unique Identifier**
     - *set by the server, as the library reads it*: pass. Sent: Create (AES-256); Get Attributes (Short Unique Identifier).
     - *set by the server, accepting a Text String where the standard has a Byte String*: pass. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
-        - noted: 32 bytes: "\\u{2}���\\u{14}[\\u{8}�=�����\\\\��\\u{18}G�XM\\u{11}�N�]x�m\\u{1d}�"
-        - noted: 32 bytes: "���=�+.�\\u{12}\\u{16}z�{�A�餁���\\tI�\\u{3}���x"
-        - noted: 32 bytes: "����8\\"�\\u{6}��sN�U�M�\\u{14}eG\\"?��(g���5"
+        - noted: 32 bytes: "��N�SAq\\u{3}[��#\\u{b}\\u{18}I�\\u{18}n��� �(\`)4\\u{1b}\>LE"
+        - noted: 32 bytes: "�;\\u{19}w�)(I����Z�\\u{5b9}���\&���ն�\\u{1b}�Q�n$"
+        - noted: 32 bytes: "o�lϏ�A@�@!�\&Ư\\u{c}x'@�Q?��ѨEߡ\\u{c}�P"
 - <a id="check-16-sign-counter"></a>**Sign Counter**
-    - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter).
+    - *goes up with each Sign*. Sent: Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and after: 0, 1.
         - KMIP 2.0, every transport: not in this version: Sign Counter does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Sign Counter does not exist in KMIP 2.1
         - KMIP 3.0, every transport: wrong result: Get Attributes does not return the attribute, which a key always has
 - <a id="check-16-signature-verify-counter"></a>**Signature Verify Counter**
-    - *goes up with each Signature Verify*. Sent: Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify Counter).
+    - *goes up with each Signature Verify*. Sent: Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes (Signature Verify Counter) before and after: 0, 1.
         - KMIP 2.0, every transport: not in this version: Signature Verify Counter does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Signature Verify Counter does not exist in KMIP 2.1
         - KMIP 3.0, every transport: wrong result: Get Attributes does not return the attribute, which a key always has
@@ -2403,8 +2459,9 @@ One line per check: what was sent and, when the check noted something, what the 
         - noted: the server's value: UniqueIdentifier(Id("\<id\>"))
 - <a id="check-16-usage-limits"></a>**Usage Limits**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })); Get Attributes (the attribute).
-    - *the count goes down with use*: pass. Sent: Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits).
-        - noted: after three uses: Some(UsageLimits(UsageLimits { total: 2, count: None, unit: Object }))
+    - *the count goes down with use*: pass. Sent: Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits).
+        - noted: after three uses: Some(UsageLimits(UsageLimits { total: 2, count: Some(0), unit: Object }))
+        - noted: the third Encrypt is refused with Permission Denied
 - <a id="check-16-vendor-attribute"></a>**Vendor Attribute**
     - *a vendor attribute, set with Create and read back*: pass. Sent: Create with an Attribute structure (Vendor Identification, Attribute Name, Attribute Value: Text String); Get Attributes (Attribute Reference: vendor, name).
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: "interop", attribute_value: Some(TextString("a vendor value")) })); Get Attributes (the attribute).
@@ -2413,9 +2470,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: X.509 Certificate Identifier after Certify (a certificate the server issues)*: pass. Sent: Certify (a certificate the server issues); Get Attributes (X.509 Certificate Identifier).
         - noted: Certify and Re-certify sign with a certificate authority of the server: a refusal can mean it has none, or this user may not use it
         - noted: the server did not certify a public key from attributes: the certificate is of a PKCS#10 request, signed by an authority of the server
-        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 240, 30, 30, 213, 179, 2, 76, 225] })
-        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 214, 35, 14, 255, 63, 152, 68, 60] })
-        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 224, 248, 228, 16, 168, 32, 98, 71] })
+        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 159, 160, 52, 7, 211, 202, 47, 99] })
+        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 248, 94, 158, 96, 193, 209, 49, 40] })
+        - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 129, 166, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 85, 83, 49, 11, 48, 9, 6, 3, 85, 4, 8, 19, 2, 67, 65, 49, 17, 48, 15, 6, 3, 85, 4, 7, 19, 8, 67, 97, 109, 112, 98, 101, 108, 108, 49, 21, 48, 19, 6, 3, 85, 4, 10, 19, 12, 79, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 49, 29, 48, 27, 6, 3, 85, 4, 11, 19, 20, 73, 110, 102, 111, 114, 109, 97, 116, 105, 111, 110, 32, 83, 101, 99, 117, 114, 105, 116, 121, 49, 24, 48, 22, 6, 3, 85, 4, 3, 19, 15, 75, 77, 73, 80, 75, 105, 116, 32, 84, 101, 115, 116, 32, 67, 65, 49, 39, 48, 37, 6, 9, 42, 134, 72, 134, 247, 13, 1, 9, 1, 22, 24, 105, 110, 102, 111, 115, 101, 99, 64, 111, 114, 103, 97, 110, 105, 122, 97, 116, 105, 111, 110, 46, 99, 111, 109], certificate_serial_number: [2, 9, 0, 185, 150, 201, 117, 16, 253, 244, 39] })
     - *set by the server: X.509 Certificate Identifier after Register (Certificate, X.509, self-signed here)*: pass. Sent: Register (Certificate, X.509, self-signed here); Get Attributes (X.509 Certificate Identifier).
         - noted: the server's value: X509CertificateIdentifier(X509CertificateIdentifier { issuer_distinguished_name: [48, 85, 49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 69, 83, 49, 33, 48, 31, 6, 3, 85, 4, 10, 12, 24, 75, 77, 73, 80, 75, 105, 116, 32, 105, 110, 116, 101, 114, 111, 112, 101, 114, 97, 98, 105, 108, 105, 116, 121, 49, 35, 48, 33, 6, 3, 85, 4, 3, 12, 26, 107, 109, 105, 112, 107, 105, 116, 45, 105, 110, 116, 101, 114, 111, 112, 45, 97, 116, 116, 114, 105, 98, 117, 116, 101, 115], certificate_serial_number: [2, 4, 18, 52, 86, 120] })
 - <a id="check-16-x509-certificate-issuer"></a>**X.509 Certificate Issuer**
@@ -2458,5 +2515,101 @@ One line per check: what was sent and, when the check noted something, what the 
         - KMIP 2.0, every transport: not in this version: Name Reference does not exist in KMIP 2.0
         - KMIP 2.1, every transport: not in this version: Name Reference does not exist in KMIP 2.1
         - KMIP 3.0, every transport: server refuses Get: Object Not Found: OBJECT_NOT_FOUND
+### Crypto-agility: changing keys and algorithms
+
+- <a id="check-18-re-key-the-name-moves-to-the-new-key"></a>**Re-key: the Name moves to the new key**
+    - *an Active AES key with a Name*: pass. Sent: Create (with a Name); Activate; Re-key; Get Attributes (Name) of both.
+        - noted: Names of the new key: ["\<name\>"]; of the old key: []
+- <a id="check-18-re-key-the-old-key-still-decrypts"></a>**Re-key: the old key still decrypts**
+    - *what it encrypted before*: pass. Sent: Create; Activate; Encrypt; Re-key; Get Attributes (State) of the old key; Decrypt with it.
+        - noted: State of the old key after Re-key: Active
+- <a id="check-18-re-key-a-new-cryptographic-length"></a>**Re-key: a new Cryptographic Length**
+    - *AES-128 to AES-256*. Sent: Create (AES-128); Activate; Re-key (Attributes: Cryptographic Length 256); Get the new key.
+        - every configuration: server refuses Re-key: General Failure: SINGLE_INSTANCE
+- <a id="check-18-locate-by-name-and-state-the-key-in-use-after-re-key"></a>**Locate by Name and State: the key in use after Re-key**
+    - *Name and State Active*: pass. Sent: Create (with a Name); Activate; Re-key; Locate (Name, State Active).
+- <a id="check-18-locate-by-rotate-name-and-rotate-latest"></a>**Locate by Rotate Name and Rotate Latest**
+    - *after Re-key*. Sent: Create (Rotate Name, Rotate Automatic true, no Rotate Interval); Activate; Re-key; Locate (Rotate Name, Rotate Latest true).
+        - KMIP 2.0, every transport: not in this version: Rotate Name does not exist in KMIP 2.0
+        - KMIP 2.1, every transport; KMIP 3.0, every transport: pass
+- <a id="check-18-batch-decrypt-with-ephemeral-then-encrypt-of-its-output"></a>**Batch: Decrypt with Ephemeral, then Encrypt of its output**
+    - *from one AES key to another*. Sent: Encrypt with a key; one message with Decrypt (Ephemeral) and Encrypt (Data: the output of the Decrypt) with another; Decrypt with that one.
+        - KMIP 2.0, every transport; KMIP 2.1, every transport: pass
+        - KMIP 3.0, every transport: wrong result: the server returned the plaintext of the ephemeral Decrypt
+- <a id="check-18-replacement-links-written-by-the-client"></a>**Replacement links written by the client**
+    - *Replacement Object and Replaced Object*: pass. Sent: Create two AES keys; Add Attribute (Link: Replacement Object) to the first and (Link: Replaced Object) to the second; Get Attributes (Link).
+- <a id="check-18-rotate-automatic-a-short-interval-rotates-the-key"></a>**Rotate Automatic: a short interval rotates the key**
+    - *Rotate Interval of 3 seconds, 4 seconds later*. Sent: Create (Rotate Automatic true, Rotate Interval 3); Activate; wait 4 seconds; Get Attributes (Link: Replacement Object, Rotate Generation) of it and of each replacement.
+        - KMIP 2.0, every transport: not in this version: Rotate Automatic does not exist in KMIP 2.0
+        - KMIP 2.1, every transport; KMIP 3.0, every transport: wrong result: the key has no replacement 4 seconds later
+        - noted: Rotate Generation of the key: Some(RotateGeneration(0)); its replacements: []
+- <a id="check-18-quantum-safe-aes-128-for-13-years-is-refused-qs-m-2"></a>**Quantum Safe: AES-128 for 13 years is refused (QS-M-2)**
+    - *Protection Level High, Protection Period 409968000 seconds, Quantum Safe true*: pass. Sent: Create (AES-128, Protection Level High, Protection Period 13 years), which must work; the same with Quantum Safe true: the test case QS-M-2 expects Operation Failed.
+        - noted: refused: Some(GeneralFailure) Some("KERR4049:QuantumSafe:Unavailable")
+- <a id="check-18-opaque-object-last-change-date-follows-a-change"></a>**Opaque Object: Last Change Date follows a change**
+    - *a Name added*: pass. Sent: Register (Opaque Object); Get; Get Attributes (Digest, Last Change Date); Add Attribute (Name); Get Attributes (Last Change Date).
+        - noted: Digest: present
+        - noted: Last Change Date before: 1797453132; after: Some(1797453133)
+        - noted: Last Change Date before: 1797453351; after: Some(1797453352)
+        - noted: Last Change Date before: 1797453583; after: Some(1797453584)
+- <a id="check-18-protect-stop-date-past-it-encrypt-is-refused"></a>**Protect Stop Date: past it, Encrypt is refused**
+    - *5 seconds after Create, 7 seconds later*: pass. Sent: Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt.
+        - noted: refused: Some(WrongKeyLifecycleState) Some("DENIED:AFTER-PROTECT_STOP_DATE")
+- <a id="check-18-set-constraints-a-create-outside-them-is-refused"></a>**Set Constraints: a Create outside them is refused**
+    - *symmetric keys of 256 bits only*. Sent: Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none, or else empty).
+        - KMIP 2.0, every transport: not in this version: Constraints does not exist in KMIP 2.0
+        - KMIP 2.1, every transport; KMIP 3.0, every transport: wrong result: the server created an AES-128 key under a constraint of 256 bits
+- <a id="check-18-application-specific-information-two-instances-in-one-create"></a>**Application Specific Information: two instances in one Create**
+    - *two namespaces*: pass. Sent: Create (AES-256, two Application Specific Information); Get Attributes.
+        - noted: ["kmipkit-agility: one", "kmipkit-verify: the program's"]
+- <a id="check-18-application-specific-information-1024-characters-of-application-data"></a>**Application Specific Information: 1024 characters of Application Data**
+    - *a JSON text of 1024 characters*: pass. Sent: Create (AES-256, Application Specific Information); Get Attributes.
+- <a id="check-18-application-specific-information-in-the-common-attributes-of-create-key-pair"></a>**Application Specific Information: in the common attributes of Create Key Pair**
+    - *RSA-2048*: pass. Sent: Create Key Pair (Application Specific Information in the common attributes); Get Attributes of both keys.
+        - noted: the private key: ["kmipkit-agility: pair"]
+        - noted: the public key: ["kmipkit-agility: pair"]
+- <a id="check-18-application-specific-information-kept-by-register"></a>**Application Specific Information: kept by Register**
+    - *an AES-256 key*: pass. Sent: Register (Symmetric Key, Application Specific Information); Get Attributes.
+        - noted: the key: ["kmipkit-agility: registered"]
+- <a id="check-18-application-specific-information-re-key-gives-it-to-the-new-key"></a>**Application Specific Information: Re-key gives it to the new key**
+    - *an Active AES key with one*: pass. Sent: Create (Application Specific Information); Activate; Re-key; Get Attributes of the new key.
+        - noted: the new key: ["kmipkit-agility: rotated"]
+- <a id="check-18-policy-a-key-by-recipe"></a>**Policy: a key by recipe**
+    - *AES-256, named by the program*: pass. Sent: Create (as the recipe says); Get Attributes (Cryptographic Algorithm, Cryptographic Length); Locate (Name).
+- <a id="check-18-policy-a-key-pair-by-recipe"></a>**Policy: a key pair by recipe**
+    - *RSA-2048, each key with its Name*: pass. Sent: Create Key Pair (as the recipe says); Activate both; the key by its name, of each.
+- <a id="check-18-policy-whether-the-server-can-make-its-keys"></a>**Policy: whether the server can make its keys**
+    - *what the check says, and what the server does*: pass. Sent: Query; Create and Create Key Pair (as each recipe says).
+        - noted: dek: unknown (the server does not say it is a product that was verified)
+        - noted: signing: unknown (the server does not say it is a product that was verified)
+        - noted: signing-long: unknown (the server does not say it is a product that was verified)
+- <a id="check-18-policy-what-a-rule-refuses-is-not-sent"></a>**Policy: what a rule refuses is not sent**
+    - *an AES-128 key, where the policy asks for 256 bits*: pass. Sent: Create (AES-128, refused before it is sent); Locate (Name).
+- <a id="check-18-policy-a-field-a-rule-fills-in"></a>**Policy: a field a rule fills in**
+    - *Contact Information*: pass. Sent: Create (AES-256, the rule adds the attribute); Get Attributes (Contact Information).
+- <a id="check-18-policy-warn-mode-sends-and-reports"></a>**Policy: warn mode sends and reports**
+    - *a field it would fill in*: pass. Sent: Create (AES-256, sent as it is); Get Attributes (Contact Information).
+- <a id="check-18-policy-the-mark-of-the-policies-in-a-key"></a>**Policy: the mark of the policies in a key**
+    - *Application Specific Information*: pass. Sent: Create (as the recipe says, marked); Get Attributes (Application Specific Information); Locate (by it).
+- <a id="check-18-policy-the-inventory"></a>**Policy: the inventory**
+    - *a key made under the policy, and one the policy would refuse today*: pass. Sent: Create (as the recipe says); Create (AES-128, without the policy); Locate and Get Attributes of every key.
+- <a id="check-18-policy-a-new-version-while-the-program-runs"></a>**Policy: a new version while the program runs**
+    - *from a folder*: pass. Sent: Create (as the recipe says: AES-128); the policy changes; Create (as the recipe says: AES-256); Get Attributes (Cryptographic Length).
+- <a id="check-18-policy-a-key-rotated-by-its-name"></a>**Policy: a key rotated by its name**
+    - *AES-256, with what the old key encrypted*: pass. Sent: Create (as the recipe says); Activate; Encrypt; Re-key; the key by its name; Decrypt with the old key; Encrypt and Decrypt with the new one.
+- <a id="check-18-policy-a-key-pair-rotated-by-its-name"></a>**Policy: a key pair rotated by its name**
+    - *RSA-2048*: pass. Sent: Create Key Pair (as the recipe says); Activate both; Re-key Key Pair; the key by its name.
+- <a id="check-18-policy-a-key-that-is-not-due-is-not-rotated"></a>**Policy: a key that is not due is not rotated**
+    - *just made, with rotate_every 90 days*: pass. Sent: Create (as the recipe says); Activate; Get Attributes (its dates).
+- <a id="check-18-policy-a-key-migrated-to-what-the-recipe-says-now"></a>**Policy: a key migrated to what the recipe says now**
+    - *AES-128 to AES-256, with what the old key encrypted*: pass. Sent: Create (as the recipe says: AES-128); Activate; Encrypt; the policy changes; Create (AES-256); the links, the Name and Activate; the key by its name; Decrypt with the old key.
+- <a id="check-18-policy-data-encrypted-again-inside-the-server"></a>**Policy: data encrypted again inside the server**
+    - *in one batch, without giving the plaintext*. Sent: Create (as the recipe says); Activate; Encrypt; Re-key; Decrypt with the old key and Encrypt with the new one; Decrypt.
+        - KMIP 2.0, every transport; KMIP 2.1, every transport: pass
+        - KMIP 3.0, every transport: wrong result: encrypting again: the server does not re-encrypt without giving the plaintext to the program, which did not allow it: it gives it although it is asked not to (Ephemeral)
+- <a id="check-18-policy-data-encrypted-again-through-the-program"></a>**Policy: data encrypted again through the program**
+    - *the plaintext comes and goes back*: pass. Sent: Create (as the recipe says); Activate; Encrypt; Re-key; Decrypt with the old key and Encrypt with the new one; Decrypt.
+- <a id="check-18-policy-two-signatures-of-a-document"></a>**Policy: two signatures of a document**
+    - *RSA-2048 and RSA-3072, PSS with SHA-256*: pass. Sent: Create Key Pair (as two recipes say); Activate; Sign with both; Signature Verify of both; the same with one altered.
 
 <!-- End of the list of the report. -->
