@@ -33,7 +33,8 @@ func WithState(state State) RetireOption {
 	return retireOption(func(r *retirement) { r.state = state })
 }
 
-// Retire revokes the object id if it is Active, then destroys it: what a
+// Retire revokes (in KMIP 3.0, deactivates, unless reason is a compromise)
+// the object id if it is Active, then destroys it: what a
 // program does to take an object out of use whatever state it is in. It is
 // a convenience of this library over standard operations, not an operation
 // of KMIP, and a method rather than a constructor of a request because it

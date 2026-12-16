@@ -11,9 +11,9 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"runtime/cgo"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -35,24 +35,29 @@ var logLevels = []struct {
 	{C.KMIP_LOG_ERROR, slog.LevelError},
 }
 
-// A destination is where the lines go since a call of EnableLogging.
+// A destination is where the lines go since a call of EnableLogging: each
+// line comes with the handle of its own, so that a level and a logger given
+// together stay together whoever else gives others.
 type destination struct {
 	// logger is the program's, or nil for the default one.
 	logger *slog.Logger
-	// level is what was asked for: a line in flight from before, more
-	// detailed, is not for this logger.
-	level slog.Level
 }
 
-var (
-	// logging is held while the logs are turned on or off, but by a handler
-	// that does it while it is given a line: whoever holds it may be waiting
-	// for that line.
-	logging sync.Mutex
-	// lines is the last destination. Turning the logs off leaves it: the
-	// lines in flight are still for it, and for no other logger.
-	lines atomic.Pointer[destination]
-)
+// logging is held while the logs are turned on or off, but by a handler
+// that does it while it is given a line: whoever holds it may be waiting
+// for that line.
+var logging sync.Mutex
+
+// destinations has the handles given to the library. Two changes at once
+// (one of them of a handler) leave it unknown which one was last: the old
+// handles then stay until the next change that is alone and waits for the
+// lines in flight, as one of a handler does not.
+var destinations struct {
+	mu      sync.Mutex
+	handles []cgo.Handle
+	// The changes begun, and those in progress.
+	begun, changing int
+}
 
 // EnableLogging turns the library's logs on: each line, from level up, goes
 // to logger, or to slog.Default() (the one at the time of the line) if
@@ -89,14 +94,36 @@ func EnableLogging(level slog.Level, to *slog.Logger) {
 			break
 		}
 	}
-	if C.kmipkit_go_in_a_line() == 0 {
+	waits := C.kmipkit_go_in_a_line() == 0
+	if waits {
 		logging.Lock()
 		defer logging.Unlock()
 	}
+	var handle cgo.Handle
 	if number != C.KMIP_LOG_OFF {
-		lines.Store(&destination{logger: to, level: levelInGo(number)})
+		handle = cgo.NewHandle(&destination{logger: to})
 	}
-	C.kmipkit_go_log_set(C.uint32_t(number))
+	d := &destinations
+	d.mu.Lock()
+	d.begun++
+	begun, alone := d.begun, d.changing == 0
+	d.changing++
+	d.mu.Unlock()
+
+	C.kmipkit_go_log_set(C.uint32_t(number), C.uintptr_t(handle))
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.changing--
+	if waits && alone && d.begun == begun {
+		for _, old := range d.handles {
+			old.Delete()
+		}
+		d.handles = nil
+	}
+	if handle != 0 {
+		d.handles = append(d.handles, handle)
+	}
 }
 
 // DisableLogging turns the library's logs off, whoever turned them on. When
@@ -140,19 +167,15 @@ func lineInGo(level slog.Level, line string) string {
 }
 
 //export goLog
-func goLog(number C.uint32_t, target, text *C.char) {
+func goLog(user C.uintptr_t, number C.uint32_t, target, text *C.char) {
 	// A handler that panics does not cross into the library.
 	defer func() { _ = recover() }()
-	writeLine(levelInGo(uint32(number)), goText(target), goText(text))
+	to := cgo.Handle(user).Value().(*destination).logger
+	writeLine(to, levelInGo(uint32(number)), goText(target), goText(text))
 }
 
-// writeLine gives a line to the logger the lines are for.
-func writeLine(level slog.Level, target, text string) {
-	where := lines.Load()
-	if where == nil || level < where.level {
-		return
-	}
-	to := where.logger
+// writeLine gives a line to a logger, or to the default one for nil.
+func writeLine(to *slog.Logger, level slog.Level, target, text string) {
 	if to == nil {
 		to = slog.Default()
 	}

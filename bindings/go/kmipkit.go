@@ -68,7 +68,8 @@
 //
 // # Errors and logs
 //
-// Every failure is an [*Error]: one of the server ([ErrServer] with
+// Every failure but the end of a context, whose own error is returned, is an
+// [*Error]: one of the server ([ErrServer] with
 // errors.Is), which answered and refused, or one of the library
 // ([ErrLibrary]), with no answer to act on. The library's own logs are off
 // until [EnableLogging] gives them to log/slog, or KMIPKIT_LOG=debug writes
@@ -94,13 +95,14 @@
 // returns. A [Client], a [Pool], an [AsyncPool], a [Listener] and a
 // [Connection] hold a connection or a thread and are closed with Close; if
 // one is forgotten, the garbage collector closes it (a safety net, not a
-// plan). Values that may be secret are of type [Secret], which does not
+// plan), unless a function given to it uses it: its trace, its request hook
+// or its transport then keeps it reachable. Values that may be secret are of type [Secret], which does not
 // print, and every request and response has a Wipe method, because Go does
 // not erase memory it collects.
 //
 // # Errors
 //
-// Every failure is an [*Error] with its [Status] (the numbered kind of the
+// Every failure, but the end of a context, is an [*Error] with its [Status] (the numbered kind of the
 // library), the server's Result Reason when the server refused, and a hint
 // when the library has one. errors.Is(err, kmipkit.StatusTimeout) asks for
 // a kind; errors.As gives the details. An answer that arrived whole and

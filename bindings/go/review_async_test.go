@@ -99,3 +99,54 @@ func TestAsyncCloseRacesInFlightCalls(t *testing.T) {
 	}
 	t.Logf("%d given before Close, %d senders refused after", len(given), refused)
 }
+
+// The answer is written in the response that was checked when the request
+// was sent, whatever Response is by then.
+func TestChangingTheResponseOfAPendingChangesNothing(t *testing.T) {
+	transport := newHeld()
+	pool := overAsync(t, transport, kmipkit.Version21)
+	response := &kmipkit.QueryResponse{}
+	pending, err := pool.Go(&kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations}},
+		response, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-transport.asked
+	other := &kmipkit.DiscoverVersionsResponse{}
+	pending.Response = other
+	close(transport.answer)
+	expect(t, (<-pending.Done).Err == nil, "answered")
+	expect(t, len(response.Operations) > 0 && other.ProtocolVersions == nil, "written where it was said")
+}
+
+// Printing a Pending while it is answered (the race detector looks).
+func TestAPendingIsPrintedWhileItIsAnswered(t *testing.T) {
+	pool := overAsync(t, &slowTransport{loopBack: loopBack{handler: &kmipkit.Handler{}}}, kmipkit.Version21)
+	batch := kmipkit.NewBatch()
+	batch.Add(serverQuery, nil)
+	for range 50 {
+		pending, err := pool.GoBatch(batch, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for answered := false; !answered; {
+			_ = pending.String()
+			select {
+			case <-pending.Done:
+				answered = true
+			default:
+			}
+		}
+	}
+}
+
+func TestACopyOfAnAsyncPoolIsTheOriginal(t *testing.T) {
+	transport := &loopBack{handler: &kmipkit.Handler{}}
+	pool := overAsync(t, transport, kmipkit.Version21)
+	duplicate := copied(pool)
+	pool.Close()
+	err := duplicate.Send(ctx, serverQuery, nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && duplicate.Size() == 0, fmt.Sprint("a copy of a closed pool: ", err))
+	duplicate.Close()
+	expect(t, transport.closed == 1, "closed once")
+}
