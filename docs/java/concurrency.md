@@ -228,9 +228,11 @@ static void createMany(ClientOptions options, CreateRequest request) {
 - **Closing waits** for every answer, then stops the library's thread. From
   the moment closing starts, a request sent through the pool (also from
   what is chained to its futures) fails with `IllegalStateException` instead
-  of waiting. Closing the pool from its own thread (in a function chained
-  with `Runnable::run`) throws `IllegalStateException`, since it would wait
-  for itself.
+  of waiting. Closing it on the library's thread (in a function chained with
+  `Runnable::run`, a trace, a request hook or a transport of this or of
+  another `AsyncPool`), or in the request hook its own `validateRequest` or
+  `previewRequest` asks, throws `IllegalStateException`, since it would wait
+  for itself. Any other function, such as a trace of a `Client`, may close it.
 
 ### Changing the asynchronous pool
 

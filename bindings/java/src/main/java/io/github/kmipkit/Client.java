@@ -680,6 +680,10 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
         if (handle.isClosed()) {
             return "Client[closed]";
         }
-        return inCall() ? "Client[in a call]" : "Client[" + version() + "]";
+        try {
+            return inCall() ? "Client[in a call]" : "Client[" + version() + "]";
+        } catch (IllegalStateException closedMeanwhile) {
+            return "Client[closed]";
+        }
     }
 }

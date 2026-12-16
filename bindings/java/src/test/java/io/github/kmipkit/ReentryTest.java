@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.kmipkit.spec.QueryFunction;
@@ -228,6 +229,65 @@ class ReentryTest {
         Throwable after = assertThrows(CompletionException.class, () -> pool.get(missing).join()).getCause();
         assertInstanceOf(IllegalStateException.class, after);
         assertEquals("AsyncPool[closed]", pool.toString());
+    }
+
+    /** An asynchronous pool is closed by any function but those on the thread of one, and its own hook. */
+    @Test
+    void onlyWhatWouldWaitForItselfCannotCloseAnAsyncPool() {
+        List<Throwable> thrown = new CopyOnWriteArrayList<>();
+        AsyncPool unrelated = AsyncPool.open(TestServer.get().options(), 1);
+        try (Client client = loopBack(new Handler())) {
+            client.setTrace(event -> attempt(thrown, unrelated::close));
+            client.query(QUERY);
+        }
+        assertEquals(List.of(), thrown);
+        assertEquals("AsyncPool[closed]", unrelated.toString());
+
+        AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1);
+        pool.setRequestHook(message -> {
+            attempt(thrown, pool::close);
+            return Verdict.send();
+        });
+        // On this thread, then on the library's.
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> pool.validateRequest(QUERY));
+        assertEquals(1, thrown.size());
+        pool.query(QUERY).join();
+        assertEquals(2, thrown.size());
+        allRefused(thrown);
+        pool.close();
+    }
+
+    /** What is closed between the two things its text asks of it says so. */
+    @Test
+    void theTextOfAClientClosedMeanwhile() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch answer = new CountDownLatch(1);
+        Client client = Client.over(request -> {
+            asked.countDown();
+            answer.await();
+            return Kmip.respond(new Handler(), request).reply();
+        }, KmipVersion.V3_0);
+        Thread.ofPlatform().daemon().start(() -> client.query(QUERY));
+        assertTrue(asked.await(10, TimeUnit.SECONDS));
+        // Both wait for the call to end, the close first.
+        waiting(Thread.ofPlatform().daemon().start(client::close));
+        CompletableFuture<String> text = new CompletableFuture<>();
+        waiting(Thread.ofPlatform().daemon().start(() -> {
+            try {
+                text.complete(client.toString());
+            } catch (RuntimeException failure) {
+                text.completeExceptionally(failure);
+            }
+        }));
+        answer.countDown();
+        assertEquals("Client[closed]", text.get(10, TimeUnit.SECONDS));
+    }
+
+    private static void waiting(Thread thread) throws InterruptedException {
+        for (int i = 0; i < 1000 && thread.getState() != Thread.State.WAITING; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(Thread.State.WAITING, thread.getState());
     }
 
     /** Each get that waits for the only connection ends, though what the first was given is never closed. */

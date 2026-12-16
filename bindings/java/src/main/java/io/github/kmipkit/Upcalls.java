@@ -23,9 +23,6 @@ final class Upcalls {
     private static final AtomicLong NEXT = new AtomicLong(1);
     private static final Map<Long, Object> TARGETS = new ConcurrentHashMap<>();
 
-    /** Whether the running thread is in a function the library called. */
-    private static final ThreadLocal<Boolean> INSIDE = ThreadLocal.withInitial(() -> false);
-
     private Upcalls() {}
 
     /** Gives {@code target} a number to pass to the library as {@code user}. */
@@ -48,22 +45,25 @@ final class Upcalls {
         return TARGETS.size();
     }
 
-    static boolean inside() {
-        return INSIDE.get();
+    /**
+     * Whether the running thread is one the library started (that of an
+     * asynchronous pool): the first function of Java on it is one the library
+     * called, not the program's.
+     */
+    static boolean onLibraryThread() {
+        String first = StackWalker.getInstance().walk(frames -> frames.reduce((inner, outer) -> outer))
+            .orElseThrow().getClassName();
+        return first.startsWith(Upcalls.class.getName() + "$") || first.equals(Logs.class.getName());
     }
 
     /** Runs a function the library called, with nothing escaping it. */
     static void guarded(Runnable body) {
-        boolean was = INSIDE.get();
-        INSIDE.set(true);
         try {
             body.run();
         } catch (Throwable ignored) {
             // Nowhere to report it: C cannot receive a Java exception. The
             // functions that need to say something (a handler) catch theirs
             // before this.
-        } finally {
-            INSIDE.set(was);
         }
     }
 
@@ -72,14 +72,10 @@ final class Upcalls {
      * catches what its caller's code throws; what is left is a failure.
      */
     static int reason(java.util.function.IntSupplier body) {
-        boolean was = INSIDE.get();
-        INSIDE.set(true);
         try {
             return body.getAsInt();
         } catch (Throwable failure) {
             return io.github.kmipkit.spec.ResultReason.GENERAL_FAILURE;
-        } finally {
-            INSIDE.set(was);
         }
     }
 
