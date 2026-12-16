@@ -32,7 +32,7 @@ whole, with what they print, and its tests run them and compare:
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is and which profile there is for it, which the program only prints. |
 | [`probe.py`](probe.py) | Measure what a server needs beyond the standard from the program's own code ([the probe](../../../docs/python/probe.md)); Ctrl-C stops it and nothing is left on the server. `KMIP_HTTPS_PORT`, `KMIP_PROBE_VENDOR` and `KMIP_PROBE_READ_ONLY` are its own variables. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_PYTHON` set for `kmipkit.enable_logging`). Written with the request form (`operations.CreateRequest`), the one example that is. |
-| [`request_hook.py`](request_hook.py) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`Options.request_hook`, [the guide](../../../docs/python/request-hook.md)). |
+| [`request_hook.py`](request_hook.py) | One rule for every key the program has the server create, in one place: a function that sees each request before it leaves refuses a *Create* that is not of AES and every *Create Key Pair*, and puts every new key in a group (`Options.request_hook`, [the guide](../../../docs/python/request-hook.md)). |
 
 ## Running them
 
@@ -50,9 +50,10 @@ export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
 its own and then asks the system loader
 ([how the library is found](../../../docs/python/install.md#how-the-library-is-found)).
 With the package from PyPI instead (`pip install kmipkit`, a wheel with the
-library inside), no cargo and no `KMIPKIT_LIBRARY` are needed: the files of
-this directory run as they are, the examples of the release from the tag
-`python-v0.4.0`.
+library inside), no cargo and no `KMIPKIT_LIBRARY` are needed, but take the
+examples from the tag of that release (`python-v0.4.0`): those of this
+directory may use what is not released yet, as `request_hook.py` and
+`reencrypt.py` do.
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:

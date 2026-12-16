@@ -22,8 +22,9 @@ the list does not change it.
 
 from __future__ import annotations
 
+import threading
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from ctypes import c_int32, c_int64, c_uint32
 from typing import Any, NoReturn
 
@@ -40,7 +41,7 @@ def _lib() -> Any:
 class Attributes:
     """A list of attributes; each method that adds one returns the list."""
 
-    __slots__ = ("__weakref__", "_as_they_are", "_finalizer", "_handle")
+    __slots__ = ("__weakref__", "_as_they_are", "_finalizer", "_handle", "_lock")
 
     def __init__(self, *items: Item) -> None:
         """An empty list, or one with copies of `items` (added with
@@ -49,7 +50,10 @@ class Attributes:
         if not handle:
             raise MemoryError("no memory for a list of attributes")
         self._handle: int = handle
+        # As in `Item`: adding one moves those there are.
+        self._lock = threading.RLock()
         self._finalizer = weakref.finalize(self, _lib().kmip_attributes_free, handle)
+        self._finalizer.atexit = False
         # The indexes of what `add_raw` added: a copy of the list keeps them so.
         self._as_they_are: list[int] = []
         for item in items:
@@ -74,7 +78,10 @@ class Attributes:
                 raise ValueError("an attribute of the response could not be copied")
         return attributes
 
-    def _added(self, added: bool, tag: int) -> Attributes:
+    def _add(self, tag: int, add: Callable[[int], bool]) -> Attributes:
+        """Calls `add`, a function of the library, with the handle."""
+        with self._lock:
+            added = add(self._handle)
         if not added:
             raise ValueError(f"{tag:#08x} is not a tag")
         return self
@@ -83,13 +90,17 @@ class Attributes:
         """An attribute whose value is an Integer (*Cryptographic Length*...;
         for a bit mask, `add_mask`)."""
         value = number(value, c_int32, "an Integer")
-        return self._added(_lib().kmip_attributes_add_integer(self._handle, _tag(tag), value), tag)
+        return self._add(
+            tag, lambda attributes: _lib().kmip_attributes_add_integer(attributes, _tag(tag), value)
+        )
 
     def add_mask(self, tag: int, bits: int) -> Attributes:
         """An attribute whose value is a bit mask (*Cryptographic Usage Mask*
         with `CryptographicUsageMask`...)."""
         bits = number(bits, c_uint32, "a mask")
-        return self._added(_lib().kmip_attributes_add_mask(self._handle, _tag(tag), bits), tag)
+        return self._add(
+            tag, lambda attributes: _lib().kmip_attributes_add_mask(attributes, _tag(tag), bits)
+        )
 
     def add_usage(self, bits: int) -> Attributes:
         """The attribute *Cryptographic Usage Mask*: what the object may be
@@ -97,63 +108,85 @@ class Attributes:
         for example. Rust's `.usage(mask)` of a call; the same as
         `add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, bits)`."""
         bits = number(bits, c_uint32, "a usage mask")
-        added = _lib().kmip_attributes_add_usage(self._handle, bits)
-        return self._added(added, Tag.CRYPTOGRAPHIC_USAGE_MASK)
+        return self._add(
+            Tag.CRYPTOGRAPHIC_USAGE_MASK,
+            lambda attributes: _lib().kmip_attributes_add_usage(attributes, bits),
+        )
 
     def add_long_integer(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is a Long Integer."""
         value = number(value, c_int64, "a Long Integer")
-        added = _lib().kmip_attributes_add_long_integer(self._handle, _tag(tag), value)
-        return self._added(added, tag)
+        return self._add(
+            tag,
+            lambda attributes: _lib().kmip_attributes_add_long_integer(
+                attributes, _tag(tag), value
+            ),
+        )
 
     def add_enumeration(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is an Enumeration (*Cryptographic
         Algorithm*, *Object Type*, *State*...)."""
         value = number(value, c_uint32, "an Enumeration")
-        added = _lib().kmip_attributes_add_enumeration(self._handle, _tag(tag), value)
-        return self._added(added, tag)
+        return self._add(
+            tag,
+            lambda attributes: _lib().kmip_attributes_add_enumeration(attributes, _tag(tag), value),
+        )
 
     def add_boolean(self, tag: int, value: bool) -> Attributes:
         """An attribute whose value is a Boolean (*Sensitive*, *Extractable*...)."""
         value = flag(value, "a Boolean")
-        return self._added(_lib().kmip_attributes_add_boolean(self._handle, _tag(tag), value), tag)
+        return self._add(
+            tag, lambda attributes: _lib().kmip_attributes_add_boolean(attributes, _tag(tag), value)
+        )
 
     def add_text(self, tag: int, value: str) -> Attributes:
         """An attribute whose value is a Text String (*Object Group*...)."""
-        added = _lib().kmip_attributes_add_text(
-            self._handle, _tag(tag), _text(value, "a Text String")
+        return self._add(
+            tag,
+            lambda attributes: _lib().kmip_attributes_add_text(
+                attributes, _tag(tag), _text(value, "a Text String")
+            ),
         )
-        return self._added(added, tag)
 
     def add_bytes(self, tag: int, value: bytes | bytearray | memoryview) -> Attributes:
         """An attribute whose value is a Byte String."""
         tag = _tag(tag)
-        added = _call_with_bytes(
+        added: Attributes = _call_with_bytes(
             value,
             "a Byte String",
-            lambda data, n: _lib().kmip_attributes_add_bytes(self._handle, tag, data, n),
+            lambda data, n: self._add(
+                tag, lambda attributes: _lib().kmip_attributes_add_bytes(attributes, tag, data, n)
+            ),
         )
-        return self._added(added, tag)
+        return added
 
     def add_date_time(self, tag: int, seconds: int) -> Attributes:
         """An attribute whose value is a Date Time, in seconds since
         1970-01-01 UTC (*Activation Date*...)."""
         seconds = number(seconds, c_int64, "a Date Time")
-        added = _lib().kmip_attributes_add_date_time(self._handle, _tag(tag), seconds)
-        return self._added(added, tag)
+        return self._add(
+            tag,
+            lambda attributes: _lib().kmip_attributes_add_date_time(attributes, _tag(tag), seconds),
+        )
 
     def add_interval(self, tag: int, seconds: int) -> Attributes:
         """An attribute whose value is an Interval, in seconds."""
         seconds = number(seconds, c_uint32, "an Interval")
-        added = _lib().kmip_attributes_add_interval(self._handle, _tag(tag), seconds)
-        return self._added(added, tag)
+        return self._add(
+            tag,
+            lambda attributes: _lib().kmip_attributes_add_interval(attributes, _tag(tag), seconds),
+        )
 
     def add_name(self, name: str, name_type: int = 0) -> Attributes:
         """The attribute *Name*: the text and its type (*Uninterpreted Text
         String* if 0)."""
         name_type = number(name_type, c_uint32, "the name type")
-        added = _lib().kmip_attributes_add_name(self._handle, _text(name, "a Name"), name_type)
-        return self._added(added, Tag.NAME)
+        return self._add(
+            Tag.NAME,
+            lambda attributes: _lib().kmip_attributes_add_name(
+                attributes, _text(name, "a Name"), name_type
+            ),
+        )
 
     def add_item(self, item: Item) -> Attributes:
         """An attribute that is any item (a copy of it): a structure
@@ -161,8 +194,9 @@ class Attributes:
         value built with `Item`."""
         if not isinstance(item, Item):
             raise TypeError(f"an attribute is an Item, not {type(item).__name__}")
-        clone = _lib().kmip_item_clone(item._handle)
-        return self._added(_lib().kmip_attributes_add_item(self._handle, clone), item.tag)
+        return self._add(
+            item.tag, lambda attributes: _lib().kmip_attributes_add_item(attributes, item._copied())
+        )
 
     def add_raw(self, item: Item) -> Attributes:
         """An attribute sent as it is (a copy of it): the library does not check
@@ -170,27 +204,33 @@ class Attributes:
         server accepts and KMIP does not say, and for testing servers."""
         if not isinstance(item, Item):
             raise TypeError(f"an attribute is an Item, not {type(item).__name__}")
-        clone = _lib().kmip_item_clone(item._handle)
-        added = self._added(_lib().kmip_attributes_add_raw(self._handle, clone), item.tag)
-        self._as_they_are.append(len(self) - 1)
-        return added
+        with self._lock:
+            self._add(
+                item.tag,
+                lambda attributes: _lib().kmip_attributes_add_raw(attributes, item._copied()),
+            )
+            self._as_they_are.append(len(self) - 1)
+        return self
 
     def _add_copies(self, other: Attributes) -> None:
         """Adds a copy of every attribute of `other`, in its order; what it
         has as it is (`add_raw`) stays so."""
-        c = _lib()
-        for index in range(len(other)):
-            clone = c.kmip_item_clone(c.kmip_attributes_at(other._handle, index))
-            if index in other._as_they_are:
-                self._as_they_are.append(len(self))
-                added = c.kmip_attributes_add_raw(self._handle, clone)
+        with other._lock:
+            copies = [(item, index in other._as_they_are) for index, item in enumerate(other)]
+        for item, as_it_is in copies:
+            if as_it_is:
+                self.add_raw(item)
             else:
-                added = c.kmip_attributes_add_item(self._handle, clone)
-            if not added:
-                raise ValueError("an attribute could not be copied")
+                self.add_item(item)
+
+    def _clone(self) -> Attributes:
+        made = Attributes()
+        made._add_copies(self)
+        return made
 
     def __len__(self) -> int:
-        count: int = _lib().kmip_attributes_count(self._handle)
+        with self._lock:
+            count: int = _lib().kmip_attributes_count(self._handle)
         return count
 
     def __getitem__(self, index: int) -> Item:
@@ -202,7 +242,8 @@ class Attributes:
             index += count
         if not 0 <= index < count:
             raise IndexError("no attribute at that index")
-        item = Item._copy_of(_lib().kmip_attributes_at(self._handle, index))
+        with self._lock:
+            item = Item._copy_of(_lib().kmip_attributes_at(self._handle, index))
         assert item is not None
         return item
 
@@ -212,7 +253,8 @@ class Attributes:
 
     def get(self, tag: int) -> Item | None:
         """A copy of the first attribute with tag `tag`, or None."""
-        return Item._copy_of(_lib().kmip_attributes_get(self._handle, _tag(tag)))
+        with self._lock:
+            return Item._copy_of(_lib().kmip_attributes_get(self._handle, _tag(tag)))
 
     def get_all(self, tag: int) -> list[Item]:
         """Every attribute with tag `tag`."""
@@ -221,12 +263,14 @@ class Attributes:
     def __contains__(self, tag: object) -> bool:
         if isinstance(tag, bool) or not isinstance(tag, int) or not 0 <= tag < 2**32:
             return False
-        return _lib().kmip_attributes_get(self._handle, tag) is not None
+        with self._lock:
+            return _lib().kmip_attributes_get(self._handle, tag) is not None
 
     @property
     def name(self) -> str | None:
         """The text of the first attribute *Name*, or None."""
-        return _take_string(_lib().kmip_attributes_copy_name(self._handle))
+        with self._lock:
+            return _take_string(_lib().kmip_attributes_copy_name(self._handle))
 
     def __repr__(self) -> str:
         """The attributes with their values, as people read them:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import threading
+from collections.abc import Callable
 from ctypes import addressof, byref, c_void_p, sizeof, string_at
 from dataclasses import dataclass
 from enum import IntEnum
@@ -14,7 +14,21 @@ from kmipkit.operations import CreateKeyPairRequest, CreateRequest
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Inside, Owned, c_bytes, c_text, known, made, wipe
+from ._owned import (
+    Listening,
+    Owned,
+    c_bytes,
+    c_text,
+    expect,
+    flag,
+    identifier_text,
+    known,
+    made,
+    read_item,
+    tell,
+    whole,
+    wipe,
+)
 from .errors import INTERNAL, AgilityError, SignatureCheck, check
 from .migration import (
     ACCEPT_DENIED,
@@ -25,6 +39,7 @@ from .migration import (
     KeySignature,
     SignWith,
     encrypted_to_c,
+    keeping,
     parameters,
     sign_with_to_c,
     signature_to_c,
@@ -128,26 +143,47 @@ def _text(value: bytes | None) -> str:
     return "" if value is None else value.decode("utf-8", "replace")
 
 
+def _finding(finding: Any) -> Finding:
+    # Only the fields that fit in the library's structure are there.
+    return Finding(
+        _text(finding.policy if fits(finding, "policy") else None),
+        _text(finding.rule if fits(finding, "rule") else None),
+        known(FindingKind, finding.kind if fits(finding, "kind") else 0),
+        int(finding.operation) if fits(finding, "operation") else 0,
+        _text(finding.message if fits(finding, "message") else None),
+        bool(finding.enforced) if fits(finding, "enforced") else False,
+    )
+
+
+def _found(number: int | None, pointer: Any) -> None:
+    tell(number, lambda: _finding(pointer.contents))
+
+
+#: The function every guard gives the library, alive as long as the module.
+_FOUND = _ffi.FindingListener(_found)
+
+
 class Guard(Owned):
     """Policies applied to every request of the clients it is the request
     hook of (`hook`), and keys made by recipe (`create_key`). Its methods may
     be called from any thread; closed, it refuses every request.
 
         with Policy.from_file("payments.yaml") as policy, Guard(policy) as guard:
-            with Client.connect(options, request_hook=guard.hook) as client:
+            options.request_hook = guard.hook
+            with Client(options) as client:
                 key = guard.create_key(client, "payments-dek", "orders-2026")
     """
 
     def __init__(self, policy: Policy, mode: Mode = Mode.ENFORCE) -> None:
         """A guard with `policy` (copied: close yours when you like) in `mode`."""
+        expect(Policy, policy, "policy")
+        number = whole(mode, "mode")
         with policy._use() as held:
-            self._init(made(lib().kmip_agility_guard_new, held, int(mode)))
+            self._init(made(lib().kmip_agility_guard_new, held, number))
 
     def _init(self, handle: int, store: object = None) -> None:
         super().__init__(handle, "kmip_agility_guard_free")
-        self._listener: Any = None
-        self._lock = threading.Lock()
-        self._inside = Inside()
+        self._listening = Listening()
         # A guard of a store follows it only while the store lives.
         self._store = store
 
@@ -159,6 +195,7 @@ class Guard(Owned):
 
     def set_policy(self, policy: Policy) -> None:
         """Puts `policy` (copied) in force, alone, for the requests from now on."""
+        expect(Policy, policy, "policy")
         with self._use() as handle, policy._use() as held:
             check(lambda error: lib().kmip_agility_guard_set_policy(handle, held, error))
 
@@ -171,8 +208,9 @@ class Guard(Owned):
 
     @mode.setter
     def mode(self, mode: Mode) -> None:
+        number = whole(mode, "mode")
         with self._use() as handle:
-            check(lambda error: lib().kmip_agility_guard_set_mode(handle, int(mode), error))
+            check(lambda error: lib().kmip_agility_guard_set_mode(handle, number, error))
 
     @property
     def tag(self) -> PolicyTag | int:
@@ -183,8 +221,9 @@ class Guard(Owned):
 
     @tag.setter
     def tag(self, tag: PolicyTag) -> None:
+        number = whole(tag, "tag")
         with self._use() as handle:
-            check(lambda error: lib().kmip_agility_guard_set_tag(handle, int(tag), error))
+            check(lambda error: lib().kmip_agility_guard_set_tag(handle, number, error))
 
     def policies(self) -> list[Policy]:
         """The policies in force, by name: copies, for the caller to close."""
@@ -207,38 +246,19 @@ class Guard(Owned):
         its own is decided, and its findings told, on the same thread), but
         not change its own listener nor close it (`AgilityError` with
         `INVALID_ARGUMENT`)."""
-        self._inside.refuse()
-        if listener is None:
-            function = _ffi.FindingListener()
-        else:
-            inside = self._inside
 
-            def tell(user: Any, pointer: Any) -> None:
-                del user
-                try:
-                    finding = pointer.contents
-                    # Only the fields that fit in the library's structure are there.
-                    told = Finding(
-                        _text(finding.policy if fits(finding, "policy") else None),
-                        _text(finding.rule if fits(finding, "rule") else None),
-                        known(FindingKind, finding.kind if fits(finding, "kind") else 0),
-                        int(finding.operation) if fits(finding, "operation") else 0,
-                        _text(finding.message if fits(finding, "message") else None),
-                        bool(finding.enforced) if fits(finding, "enforced") else False,
-                    )
-                    with inside:
-                        listener(told)
-                except Exception:  # noqa: BLE001 - nothing may cross into the library
-                    pass
+        def give(number: int) -> None:
+            with self._use() as handle:
+                check(
+                    lambda error: lib().kmip_agility_guard_on_finding(handle, _FOUND, number, error)
+                )
 
-            function = _ffi.FindingListener(tell)
-        with self._use() as handle, self._lock:
-            check(lambda error: lib().kmip_agility_guard_on_finding(handle, function, None, error))
-            # The old one is called no more: it may go.
-            self._listener = function
+        self._listening.set(listener, give)
 
     def decide(self, message: Item) -> Verdict:
         """What the policies say of `message`: the request hook's answer."""
+        # shortcut: an immutable copy of the message, which nobody can wipe;
+        # when the core gives an item to C without one, use that.
         data = message.encode()
         decision = _ffi.Decision(size=sizeof(_ffi.Decision))
         with self._use() as handle:
@@ -251,7 +271,7 @@ class Guard(Owned):
             return _verdict(
                 decision.verdict,
                 None if not decision.reason else string_at(decision.reason),
-                lambda: string_at(decision.message, decision.message_len),
+                lambda: read_item(decision.message, decision.message_len),
             )
         finally:
             lib().kmip_agility_decision_free(byref(decision))
@@ -271,15 +291,11 @@ class Guard(Owned):
         policies; to send another way (in a batch, through a pool).
         `AgilityError` with `REFUSED` if no policy in force has the recipe."""
         made_request = _ffi.KeyRequest(size=sizeof(_ffi.KeyRequest))
+        given = c_text(recipe), c_text(name), whole(version, "version")
         with self._use() as handle:
             check(
                 lambda error: lib().kmip_agility_guard_key_request(
-                    handle,
-                    c_text(recipe),
-                    c_text(name),
-                    int(version),
-                    byref(made_request),
-                    error,
+                    handle, *given, byref(made_request), error
                 )
             )
         try:
@@ -400,17 +416,18 @@ class Guard(Owned):
         `bytes` it was in, which stay until that memory is used again.
 
         `WRONG_DATA` if what the server encrypted is not the same data."""
-        keep: list[Any] = []
-        return run(
-            self,
-            client,
-            REENCRYPT,
-            recipe=recipe,
-            name=name,
-            encrypted=encrypted_to_c(data, keep),
-            cryptographic_parameters=parameters(cryptographic_parameters, keep),
-            options=THROUGH_THE_CLIENT if through_the_client else 0,
-        ).encrypted
+        through = flag(through_the_client, "through_the_client")
+        with keeping() as keep:
+            return run(
+                self,
+                client,
+                REENCRYPT,
+                recipe=recipe,
+                name=name,
+                encrypted=encrypted_to_c(data, keep),
+                cryptographic_parameters=parameters(cryptographic_parameters, keep),
+                options=THROUGH_THE_CLIENT if through else 0,
+            ).encrypted
 
     def sign_dual(
         self, client: Client, keys: tuple[SignWith, SignWith], data: bytes
@@ -419,9 +436,9 @@ class Guard(Owned):
         kinds (algorithm or length): two signatures, in the order of `keys`,
         for the program to keep both. If either fails it fails, and gives
         none."""
-        keep: list[Any] = []
-        one, other = (sign_with_to_c(key, keep) for key in keys)
-        done = self._of_data(client, SIGN_DUAL, data, keys=(one, other))
+        with keeping() as keep:
+            one, other = (sign_with_to_c(key, keep) for key in keys)
+            done = self._of_data(client, SIGN_DUAL, data, keys=(one, other))
         assert done.signatures is not None
         return done.signatures
 
@@ -449,15 +466,16 @@ class Guard(Owned):
 
         Whose the keys are is the program's to know: identifiers that came
         with the data from somebody else prove nothing."""
-        keep: list[Any] = []
-        one, other = (signature_to_c(signature, keep) for signature in signatures)
         options = (
-            (ONE_IS_ENOUGH if one_is_enough else 0)
-            | (ACCEPT_DENIED if accept_denied else 0)
-            | (WITHOUT_PRIVATE_KEY if without_private_key else 0)
+            (ONE_IS_ENOUGH if flag(one_is_enough, "one_is_enough") else 0)
+            | (ACCEPT_DENIED if flag(accept_denied, "accept_denied") else 0)
+            | (WITHOUT_PRIVATE_KEY if flag(without_private_key, "without_private_key") else 0)
         )
-        signed = (one, other)
-        return self._of_data(client, VERIFY_DUAL, data, signatures=signed, options=options).checks
+        with keeping() as keep:
+            one, other = (signature_to_c(signature, keep) for signature in signatures)
+            return self._of_data(
+                client, VERIFY_DUAL, data, signatures=(one, other), options=options
+            ).checks
 
     def _of_data(self, client: Client, kind: int, data: bytes, **fields: Any) -> Done:
         """A task with `data`, whose copy for C is wiped."""
@@ -479,9 +497,10 @@ class Guard(Owned):
         """Frees it, once the calls in progress on it end; its listener is
         called no more. From inside its listener, `AgilityError` with
         `INVALID_ARGUMENT`."""
-        self._inside.refuse()
-        super().close()
-        self._listener = None
+        self._listening.refuse_inside()
+        if self._held.free("Guard"):
+            self._listening.forget()
+            self._store = None
 
 
 def _is_key(kind: int) -> bool:
@@ -494,23 +513,23 @@ def _is_key(kind: int) -> bool:
     return kind == 1
 
 
-def _verdict(verdict: int, reason: bytes | None, message: Any) -> Verdict:
+def _verdict(verdict: int, reason: bytes | None, message: Callable[[], Item]) -> Verdict:
     """The verdict of the guard's: sent as written only when it says so (0),
     filled (2) with `message()`; any other is refused, one this package does
     not know too."""
     if verdict == 0:
         return Send()
     if verdict == 2:
-        return Fill(Item.decode(message()))
+        return Fill(message())
     if reason is not None:
         return Refuse(reason.decode("utf-8", "replace"))
     return Refuse(f"kmipkit-agility: a verdict this package does not know ({verdict})")
 
 
 def _id_text(identifier: str | Id | None) -> str:
-    """The text of the *Unique Identifier* of a key made; a placeholder or an
-    index, which only a request has, is refused."""
-    text = identifier.text if isinstance(identifier, Id) else identifier
+    """The text of the *Unique Identifier* of a key made; anything else is
+    refused."""
+    text = identifier_text(identifier)
     if text is None:
         raise AgilityError(
             INTERNAL,
@@ -523,5 +542,4 @@ def _id_text(identifier: str | Id | None) -> str:
 def _attributes(data: int | None, length: int) -> Attributes | None:
     if not data or not length:
         return None
-    structure = Item.decode(string_at(data, length))
-    return Attributes(*structure)
+    return Attributes(*read_item(data, length))

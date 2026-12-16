@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from kmipkit import Client, CryptographicParameters, Item, KmipError, Request, RevocationReason
+from kmipkit import Client, CryptographicParameters, Id, Item, KmipError, Request, RevocationReason
 from kmipkit.constants import (
     BlockCipherMode,
     HashingAlgorithm,
@@ -19,6 +19,7 @@ from kmipkit.constants import (
     State,
     Tag,
 )
+from kmipkit.operations import EncryptResponse
 
 import kmipkit_agility as agility
 from kmipkit_agility import (
@@ -34,6 +35,7 @@ from kmipkit_agility import (
     SignWith,
 )
 from kmipkit_agility.errors import checks_of
+from kmipkit_agility.migration import keeping, parameters
 
 from .conftest import Server
 from .test_rotation import Between, Stopped, connected, make
@@ -378,3 +380,25 @@ def test_a_guard_closed_under_way_does_not_lose_the_new_key(server: Server) -> N
         assert any("closed" in problem.message for problem in migrated.problems)
         with pytest.raises(ValueError, match="closed"):
             guard.reencrypt(client, "dek", "python-closed", kept)
+
+
+def test_what_names_no_key_is_refused() -> None:
+    """A placeholder, an index or a reference is not the identifier of a key."""
+    for identifier in (Id.placeholder(), Id.index(1), Id.reference("k"), "", None):
+        answer = EncryptResponse(
+            unique_identifier=identifier,
+            data=b"data",
+            iv_counter_nonce=None,
+            correlation_value=None,
+            authenticated_encryption_tag=None,
+        )
+        with pytest.raises(ValueError, match="does not name the key"):
+            Encrypted.of(answer)
+
+
+def test_the_copies_for_a_call_are_wiped_also_if_it_fails() -> None:
+    with pytest.raises(LookupError), keeping() as keep:
+        parameters(gcm(), keep)
+        assert any(keep[0])
+        raise LookupError
+    assert not any(keep[0])

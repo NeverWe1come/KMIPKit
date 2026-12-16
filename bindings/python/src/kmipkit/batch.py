@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from ctypes import byref, c_size_t, c_uint32, c_void_p, sizeof, string_at
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import Any, TypeAlias, TypeVar
 
 from . import _convert, _ffi, _library
 from ._core import CALL_SETTINGS, Receipt, Request, Response, Settings, _given
@@ -32,6 +32,10 @@ from .errors import KmipError, check, error_from
 from .operations import BatchOperations
 
 _R = TypeVar("_R", bound=Response)
+
+#: What was sent: the number in C and the request of each, and the token of the
+#: batch.
+_Sent: TypeAlias = "tuple[list[tuple[int, Request[Any]]], object]"
 
 
 def _lib() -> Any:
@@ -86,8 +90,10 @@ class Batch(BatchOperations):
         identifier_check: int = 0,
         exchange_timeout_ms: int = 0,
     ) -> None:
-        self.requests: list[Request[Any]] = []
-        self.ephemeral_requests: set[int] = set()
+        self._requests: list[Request[Any]] = []
+        self._ephemeral: set[int] = set()
+        # Which batch it is, in its receipts and its results.
+        self._token = object()
         self.error_continuation = error_continuation
         self.asynchronous = asynchronous
         self.tag_names = tag_names
@@ -104,6 +110,16 @@ class Batch(BatchOperations):
         self.identifier_check = identifier_check
         self.exchange_timeout_ms = exchange_timeout_ms
 
+    @property
+    def requests(self) -> tuple[Request[Any], ...]:
+        """The requests added, in their order, which `add` alone changes."""
+        return tuple(self._requests)
+
+    @property
+    def ephemeral_requests(self) -> frozenset[int]:
+        """The indexes of those `ephemeral` marked."""
+        return frozenset(self._ephemeral)
+
     def set_settings(self, settings: Settings) -> None:
         """Sets what `settings` says over the batch's own settings, in
         place; what `settings` leaves at 0 stays as it was."""
@@ -114,8 +130,8 @@ class Batch(BatchOperations):
         """Adds a request; returns what its result is asked for with."""
         if not isinstance(request, Request):
             raise TypeError(f"expected a request, not {type(request).__name__}")
-        self.requests.append(request)
-        return Receipt(len(self.requests) - 1, request)
+        self._requests.append(request)
+        return Receipt(len(self._requests) - 1, request, self._token)
 
     def ephemeral(self, receipt: Receipt[Any]) -> None:
         """Asks the server not to return the *Data* output of the request
@@ -129,14 +145,16 @@ class Batch(BatchOperations):
         KMIP 2.0 and 2.1 write it as the Boolean true, KMIP 3.0 as the
         *Ephemeral* enumeration *Data*. Raises `ValueError` if `receipt` is
         not of a request of this batch."""
-        if not 0 <= receipt.index < len(self.requests) or (
-            self.requests[receipt.index] is not receipt.request
-        ):
-            raise ValueError("the receipt is not of a request of this batch")
-        self.ephemeral_requests.add(receipt.index)
+        _of_this_batch(receipt, self._token)
+        self._ephemeral.add(receipt.index)
 
     def __len__(self) -> int:
-        return len(self.requests)
+        return len(self._requests)
+
+
+def _of_this_batch(receipt: Receipt[Any], token: object) -> None:
+    if receipt._batch is not token:
+        raise ValueError("the receipt is not of a request of this batch")
 
 
 @dataclass(frozen=True)
@@ -153,10 +171,13 @@ class BatchResults:
     raw_ttlv: bytes | None = field(default=None, repr=False)
     raw_json: bytes | None = field(default=None, repr=False)
     raw_xml: bytes | None = field(default=None, repr=False)
+    _batch: object = field(default=None, repr=False, compare=False)
 
     def get(self, receipt: Receipt[_R]) -> _R:
         """The response of the request with this receipt, or the `KmipError`
-        it failed with, raised."""
+        it failed with, raised. A receipt of another batch is a `ValueError`,
+        also for `error`."""
+        _of_this_batch(receipt, self._batch)
         result = self._results[receipt.index]
         if isinstance(result, KmipError):
             raise result
@@ -164,6 +185,7 @@ class BatchResults:
 
     def error(self, receipt: Receipt[Any]) -> KmipError | None:
         """The error of the request with this receipt, or None if it worked."""
+        _of_this_batch(receipt, self._batch)
         result = self._results[receipt.index]
         return result if isinstance(result, KmipError) else None
 
@@ -171,8 +193,8 @@ class BatchResults:
         return len(self._results)
 
 
-def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
-    """Adds the requests of `batch` to the C batch `handle`; their receipts."""
+def _fill(batch: Batch, handle: int) -> _Sent:
+    """Adds the requests of `batch` to the C batch `handle`."""
     c = _lib()
     receipts = []
     error_continuation = number(batch.error_continuation, c_uint32, "Batch.error_continuation")
@@ -187,14 +209,12 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         error = c_void_p()
         check(c.kmip_batch_set_asynchronous(handle, asynchronous, byref(error)), error)
     settings = {name: getattr(batch, name) for name in CALL_SETTINGS}
-    if any(settings.values()) or batch.exchange_timeout_ms:
-        call = _ffi.kmip_call()
-        call.size = sizeof(_ffi.kmip_call)
-        for name, value in settings.items():
-            set_field(call, name, value, f"Batch.{name}")
-        set_field(
-            call, "exchange_timeout_ms", batch.exchange_timeout_ms, "Batch.exchange_timeout_ms"
-        )
+    settings["exchange_timeout_ms"] = batch.exchange_timeout_ms
+    call = _ffi.kmip_call()
+    call.size = sizeof(_ffi.kmip_call)
+    for name, value in settings.items():
+        set_field(call, name, value, f"Batch.{name}")
+    if any(settings.values()):
         error = c_void_p()
         check(c.kmip_batch_set_call(handle, byref(call), byref(error)), error)
     for index, request in enumerate(batch.requests):
@@ -209,16 +229,24 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         finally:
             keep.wipe()
         check(status, error)
-        if index in batch.ephemeral_requests:
+        if index in batch._ephemeral:
             error = c_void_p()
             check(c.kmip_batch_set_ephemeral(handle, receipt.value, byref(error)), error)
         receipts.append((receipt.value, request))
-    return receipts
+    return receipts, batch._token
 
 
-def _results(results: int, receipts: list[tuple[int, Request[Any]]]) -> BatchResults:
+def _results(results: int, sent: _Sent) -> BatchResults:
     """Everything a C `kmip_batch_results` holds, copied."""
     c = _lib()
+    receipts, token = sent
+
+    def message(encoding: int) -> bytes | None:
+        data = c.kmip_batch_results_raw(results, encoding)
+        return string_at(data.data, data.len) if data.data else None
+
+    # One copy of the message, which every response of it shares.
+    raw = message(Encoding.TTLV), message(Encoding.JSON), message(Encoding.XML)
     assert c.kmip_batch_results_count(results) == len(receipts)
     found: list[Response | KmipError] = []
     for receipt, request in receipts:
@@ -235,15 +263,11 @@ def _results(results: int, receipts: list[tuple[int, Request[Any]]]) -> BatchRes
             continue
         c.kmip_error_free(error.value)
         try:
-            found.append(_convert.payload_from_c(response_class, c_response))
+            found.append(_convert.payload_from_c(response_class, c_response, raw))
         finally:
             c.kmip_response_free(byref(c_response))
 
-    def raw(encoding: int) -> bytes | None:
-        data = c.kmip_batch_results_raw(results, encoding)
-        return string_at(data.data, data.len) if data.data else None
-
-    return BatchResults(tuple(found), raw(Encoding.TTLV), raw(Encoding.JSON), raw(Encoding.XML))
+    return BatchResults(tuple(found), *raw, token)
 
 
 def _send(batch: Batch, handle: int | None) -> BatchResults:
@@ -252,13 +276,13 @@ def _send(batch: Batch, handle: int | None) -> BatchResults:
         raise ValueError("no batch could be made for the client")
     c = _lib()
     try:
-        receipts = _fill(batch, handle)
+        sent = _fill(batch, handle)
         results = c_void_p()
         error = c_void_p()
-        check(c.kmip_batch_send(handle, byref(results), byref(error)), error)
-        assert results.value is not None
         try:
-            return _results(results.value, receipts)
+            check(c.kmip_batch_send(handle, byref(results), byref(error)), error)
+            assert results.value is not None
+            return _results(results.value, sent)
         finally:
             c.kmip_batch_results_free(results.value)
     finally:

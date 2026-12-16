@@ -32,6 +32,7 @@ from enum import IntEnum
 from typing import Any, TypeVar
 
 from . import _convert, _ffi, _library
+from ._life import Uncopied
 from ._values import number, set_field
 from .client import Options, _path, options_to_c
 from .constants import (
@@ -58,7 +59,7 @@ def _lib() -> Any:
     return _library.lib()
 
 
-class ProbeStop:
+class ProbeStop(Uncopied):
     """What stops a run of the probe from another thread (`kmip_probe_stop`
     in C): given in `ProbeOptions.stop`. Once told to stop, it stays so: a
     run needs a new one."""
@@ -338,6 +339,8 @@ def command(arguments: Sequence[str], stop: ProbeStop | None = None) -> int:
     """
     if isinstance(arguments, str):
         raise TypeError("arguments is a list of texts, not one text")
+    if stop is not None and not isinstance(stop, ProbeStop):
+        raise TypeError(f"stop is a ProbeStop, not {type(stop).__name__}")
     stop = stop or ProbeStop()
     given = stop
 

@@ -25,6 +25,7 @@ and *Notify*) or answered by the library (*Query*).
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import weakref
@@ -34,7 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import _convert, _ffi, _library
-from ._life import Life
+from ._life import Life, Uncopied, received, taken
 from ._values import set_field
 from .constants import EndpointRole, ResultReason, ServeEnd, Version
 from .errors import LIBRARY_PREFIX, ListenerClosed, check
@@ -120,6 +121,9 @@ class _Functions:
         # the library reads it after the function returns. Kept until the
         # next answer, or the end of serving.
         self.answer = _convert.Keep()
+        for name in ("on_put", "on_notify", "on_query", "on_message"):
+            if inspect.iscoroutinefunction(getattr(handler, name)):
+                raise TypeError(f"{name} of a Handler is a function, not a coroutine function")
         fields: dict[str, Any] = {name: kind for name, kind, *_ in _ffi.kmip_handler._fields_}
         self.c = _ffi.kmip_handler()
         self.c.size = sizeof(_ffi.kmip_handler)
@@ -147,11 +151,16 @@ class _Functions:
             _lib().kmip_refusal_set_message(refusal, _refusal_message(message))
         return reason
 
-    def _answer(self, refusal: int | None, handle: Callable[[], None]) -> int:
+    def _answer(self, refusal: int | None, handle: Callable[[], Any]) -> int:
         """Runs a method of the handler: 0 if it accepted, the reason if not."""
         try:
             try:
-                handle()
+                returned = handle()
+                if inspect.isawaitable(returned):
+                    # Nobody awaits it: what it says was not done.
+                    if inspect.iscoroutine(returned):
+                        returned.close()
+                    raise TypeError("a method of a Handler returned an awaitable")
             except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
                 return self._refuse(refusal, error)
             return 0
@@ -359,15 +368,27 @@ def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
     return c
 
 
-class Connection:
+class Connection(Uncopied):
     """A server that connected to a `Listener`. Several threads may use it,
     one call at a time; a handler cannot use it or close it while it serves
     (`RuntimeError`)."""
 
-    def __init__(self, handle: int, listener: Listener) -> None:
-        self._life = Life(handle, _lib().kmip_connection_free, "connection", one_at_a_time=True)
-        self._finalizer = weakref.finalize(self, self._life.finalize)
-        self._listener = listener
+    _life: Life
+    _finalizer: weakref.finalize[..., Any]
+    _listener: Listener
+
+    def __init__(self) -> None:
+        raise TypeError("a Connection is made with Listener.accept()")
+
+    @classmethod
+    def _own(cls, handle: int, listener: Listener) -> Connection:
+        connection = cls.__new__(cls)
+        connection._life = Life(
+            handle, _lib().kmip_connection_free, "connection", one_at_a_time=True
+        )
+        connection._finalizer = weakref.finalize(connection, connection._life.finalize)
+        connection._listener = listener
+        return connection
 
     @property
     def peer(self) -> str | None:
@@ -404,7 +425,7 @@ class Connection:
         self.close()
 
 
-class Listener:
+class Listener(Uncopied):
     """A port servers connect to. Several threads may use it at once.
 
     `accept` waits for `ListenerOptions.accept_timeout_ms` (5 minutes unless
@@ -427,16 +448,15 @@ class Listener:
 
     def __init__(self, options: ListenerOptions) -> None:
         keep = _convert.Keep()
-        handle = c_void_p()
         error = c_void_p()
-        try:
-            c = _listener_options(options, keep)
-            status = _lib().kmip_listener_bind(byref(c), byref(handle), byref(error))
-        finally:
-            keep.wipe()
-        check(status, error)
-        assert handle.value is not None
-        self._life = Life(handle.value, _lib().kmip_listener_free, "listener")
+        with received(_lib().kmip_listener_free) as handle:
+            try:
+                c = _listener_options(options, keep)
+                status = _lib().kmip_listener_bind(byref(c), byref(handle), byref(error))
+            finally:
+                keep.wipe()
+            check(status, error)
+            self._life = Life(taken(handle), _lib().kmip_listener_free, "listener")
         self._finalizer = weakref.finalize(self, self._life.finalize)
 
     @property
@@ -454,17 +474,16 @@ class Listener:
         listener is still usable: accept again. Raises `ListenerClosed` once
         the listener is closed, before or while this waits: the end of
         accepting."""
-        connection = c_void_p()
         error = c_void_p()
-        try:
-            with self._life.call() as handle:
-                status = _lib().kmip_listener_accept(handle, byref(connection), byref(error))
-        except ValueError:
-            # The only ValueError here is the one of a closed listener.
-            raise _closed() from None
-        check(status, error)
-        assert connection.value is not None
-        return Connection(connection.value, self)
+        with received(_lib().kmip_connection_free) as connection:
+            try:
+                with self._life.call() as handle:
+                    status = _lib().kmip_listener_accept(handle, byref(connection), byref(error))
+            except ValueError:
+                # The only ValueError here is the one of a closed listener.
+                raise _closed() from None
+            check(status, error)
+            return Connection._own(taken(connection), self)
 
     def close(self) -> None:
         """Stops listening: an `accept` that waits, in any thread, is

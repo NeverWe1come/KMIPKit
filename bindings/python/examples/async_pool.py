@@ -12,7 +12,6 @@ come back to the event loop.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import sys
 import time
 
@@ -58,16 +57,19 @@ async def example() -> None:
             # The tasks: all of them are in flight at once, over the
             # connections of the pool, and the event loop is free meanwhile.
             started = time.monotonic()
-            await asyncio.gather(*(task(pool, key, parameters, i) for i in range(TASKS)))
+            outcomes = await asyncio.gather(
+                *(task(pool, key, parameters, i) for i in range(TASKS)), return_exceptions=True
+            )
+            # Looked at once all have ended: none uses the key when it goes.
+            for failure in filter(None, outcomes):
+                raise failure
             print(
                 f"{TASKS * MESSAGES} messages encrypted by {TASKS} tasks over "
                 f"{pool.idle} connections in {(time.monotonic() - started) * 1000:.3f} ms"
             )
         finally:
-            # Remove the key, whatever happened.
-            with contextlib.suppress(KmipError):
-                await pool.revoke(key, revocation_reason())
-            await pool.destroy(key)
+            # Remove the key, whatever happened and whatever state it is in.
+            await pool.retire(key, revocation_reason())
     # Closing the pool waits for everything in flight, then stops its thread.
 
 

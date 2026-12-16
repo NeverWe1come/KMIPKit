@@ -6,14 +6,14 @@ import contextlib
 import json
 import os
 from collections.abc import Sequence
-from ctypes import byref, c_void_p, sizeof
+from ctypes import byref, c_size_t, c_void_p, sizeof
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, made, owned_text, strings
+from ._owned import Owned, expect, made, owned_text, strings, whole
 from ._owned import c_text as _c
 from .checks import CheckAnswer, answers_of, asked, wait_ms
 from .errors import check
@@ -56,35 +56,24 @@ class CentralServer(Owned):
         8); `handshake_timeout` (None: 5 seconds); `max_connections`, open
         at once (0: 2048)."""
         total, per_address = handshakes if handshakes is not None else (0, 0)
-        # A negative cap would become a huge one.
-        for what, value in (
-            ("handshakes", total),
-            ("handshakes per address", per_address),
-            ("max_connections", max_connections),
-        ):
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
-            if value < 0:
-                raise ValueError(f"{what} is negative: {value}")
-        with keys_array(signed_by) as keys:
-            options = _ffi.CentralOptions(
-                size=sizeof(_ffi.CentralOptions),
-                folder=_c(folder),
-                certificate_file=_c(certificate_file),
-                key_file=_c(key_file),
-                ca_file=_c(ca_file),
-                address=_c(address),
-                every_ms=_ms(every),
-                ping_ms=_ms(ping_every),
-                signed_by=keys,
-                signed_by_count=len(signed_by),
-                clients_file=_c(clients),
-                state_folder=_c(state),
-                handshakes=total,
-                handshakes_per_address=per_address,
-                handshake_timeout_ms=_ms(handshake_timeout),
-                max_connections=max_connections,
-            )
+        size_t = 8 * sizeof(c_size_t)
+        options = _ffi.CentralOptions(
+            size=sizeof(_ffi.CentralOptions),
+            folder=_c(folder),
+            certificate_file=_c(certificate_file),
+            key_file=_c(key_file),
+            ca_file=_c(ca_file),
+            address=_c(address),
+            every_ms=_ms(every),
+            ping_ms=_ms(ping_every),
+            clients_file=_c(clients),
+            state_folder=_c(state),
+            handshakes=whole(total, "handshakes", size_t),
+            handshakes_per_address=whole(per_address, "handshakes per address", size_t),
+            handshake_timeout_ms=_ms(handshake_timeout),
+            max_connections=whole(max_connections, "max_connections", size_t),
+        )
+        with keys_array(signed_by) as (options.signed_by, options.signed_by_count):
             super().__init__(
                 made(lib().kmip_agility_central_start, byref(options)), "kmip_agility_central_free"
             )
@@ -125,16 +114,9 @@ class CentralServer(Owned):
         zero does not wait. One answer for each program, in the order of the
         names. `AgilityError` with `INVALID_POLICY` if the policy is not
         valid."""
+        given = _c(policy), _c(cn), wait_ms(wait)
         with self._use() as handle:
-            return answers_of(
-                asked(
-                    lib().kmip_agility_central_check,
-                    handle,
-                    _c(policy),
-                    _c(cn),
-                    wait_ms(wait),
-                )
-            )
+            return answers_of(asked(lib().kmip_agility_central_check, handle, *given))
 
     def close(self) -> None:
         """Stops it: it closes its connections and stops reading."""
@@ -153,27 +135,21 @@ def validate(
     folder), and with the server's `state` folder, that no serial goes down.
     One line per mistake, as a compiler writes them; none if it can be
     published."""
+    paths = _c(folder), _c(clients)
+    where = _c(state)
     with keys_array(keys) as array:
-        return strings(
-            c_void_p(
-                made(
-                    lib().kmip_agility_validate,
-                    _c(folder),
-                    _c(clients),
-                    array,
-                    len(keys),
-                    _c(state),
-                )
-            )
-        )
+        return strings(c_void_p(made(lib().kmip_agility_validate, *paths, *array, where)))
 
 
 def _mark(
     function: str, folder: str | os.PathLike[str], name: str, signing: SigningKey | None
 ) -> Path:
     out = c_void_p()
+    if signing is not None:
+        expect(SigningKey, signing, "signing")
+    given = _c(folder), _c(name)
     with contextlib.nullcontext() if signing is None else signing._use() as key:
-        check(lambda error: getattr(lib(), function)(_c(folder), _c(name), key, byref(out), error))
+        check(lambda error: getattr(lib(), function)(*given, key, byref(out), error))
     return Path(owned_text(out))
 
 
