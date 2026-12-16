@@ -226,7 +226,7 @@ public sealed class SignatureVerifyRequest : Request<SignatureVerifyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(SignatureVerifyResponse.NativeStruct);
 
-    internal override SignatureVerifyResponse ReadResponse(nint pointer) => SignatureVerifyResponse.Read(pointer);
+    internal override Func<nint, SignatureVerifyResponse> ReadResponse => SignatureVerifyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SignatureVerifyRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "DigestedData", DigestedData, "SignatureData", SignatureData, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator);

@@ -108,8 +108,18 @@ func goExchange(user C.uintptr_t, request *C.uint8_t, length C.size_t, reply *C.
 func goClose(user C.uintptr_t) {
 	handle := cgo.Handle(user)
 	defer handle.Delete()
+	transport := handle.Value().(Transport)
+	if ofClient, ok := transport.(*callerTransport); ok {
+		ofClient.letGo = true
+		return
+	}
+	closeTransport(transport)
+}
+
+// closeTransport calls the Close of a transport, if it has one.
+func closeTransport(transport Transport) {
 	defer func() { _ = recover() }()
-	if closer, ok := handle.Value().(interface{ Close() error }); ok {
+	if closer, ok := transport.(interface{ Close() error }); ok {
 		_ = closer.Close()
 	}
 }

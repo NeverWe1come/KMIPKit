@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 // One test at a time: they share the server, and some look at every key it has.
@@ -65,6 +66,24 @@ internal sealed class TestServer
     internal static TestServer Get() => Started.Value;
 
     internal static string Repository { get; } = Root();
+
+    /// <summary>The libraries of the repository, for the tests and for the programs they start.</summary>
+    [ModuleInitializer]
+    internal static void Libraries()
+    {
+        foreach ((string variable, string name) in new[]
+        {
+            (Library.EnvironmentVariable, Native.LibraryName),
+            (AgilityNative.EnvironmentVariable, AgilityNative.LibraryName),
+        })
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable)))
+            {
+                Environment.SetEnvironmentVariable(
+                    variable, Path.Combine(Repository, "target", "debug", Library.NativeFileName(name)));
+            }
+        }
+    }
 
     private static string Root()
     {

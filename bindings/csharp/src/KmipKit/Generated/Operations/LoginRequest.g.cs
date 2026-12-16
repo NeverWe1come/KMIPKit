@@ -102,7 +102,7 @@ public sealed class LoginRequest : Request<LoginResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(LoginResponse.NativeStruct);
 
-    internal override LoginResponse ReadResponse(nint pointer) => LoginResponse.Read(pointer);
+    internal override Func<nint, LoginResponse> ReadResponse => LoginResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("LoginRequest", "LeaseTime", LeaseTime, "RequestCount", RequestCount, "UsageLimits", UsageLimits);

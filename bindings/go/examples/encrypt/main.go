@@ -65,11 +65,15 @@ func example(ctx context.Context, client *kmipkit.Client, key string) error {
 	// What a shortcut built is a request as any other: a field can be
 	// changed before it is sent again.
 	decrypt.AuthenticatedEncryptionAdditionalData = []byte("customer 43")
-	if _, err := client.Decrypt(ctx, decrypt); err == nil {
+	tampered, err := client.Decrypt(ctx, decrypt)
+	if err == nil {
+		tampered.Wipe()
 		return errors.New("with another context: accepted")
-	} else {
-		fmt.Printf("with another context: refused (%v)\n", err)
 	}
+	if !errors.Is(err, kmipkit.ErrServer) {
+		return err // The server did not say it: the connection failed, say.
+	}
+	fmt.Printf("with another context: refused (%v)\n", err)
 	return nil
 }
 

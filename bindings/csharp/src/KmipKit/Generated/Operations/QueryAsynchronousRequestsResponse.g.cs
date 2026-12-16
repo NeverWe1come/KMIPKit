@@ -31,7 +31,7 @@ public sealed class QueryAsynchronousRequestsResponse : Response, IEquatable<Que
     /// <summary>
     /// *Asynchronous Request*, once for each request that matches.
     /// Items with tag <c>AsynchronousRequest</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? AsynchronousRequests { get; }
 
@@ -67,14 +67,14 @@ public sealed class QueryAsynchronousRequestsResponse : Response, IEquatable<Que
     }
 
     /// <summary>Returns a copy of this response with <see cref="AsynchronousRequests"/> replaced.</summary>
-    public QueryAsynchronousRequestsResponse WithAsynchronousRequests(IReadOnlyList<Item>? value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryAsynchronousRequestsResponse WithAsynchronousRequests(IReadOnlyList<Item>? value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(QueryAsynchronousRequestsResponse? other) => other is not null
         && Show.Same(AsynchronousRequests, other.AsynchronousRequests)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -82,7 +82,7 @@ public sealed class QueryAsynchronousRequestsResponse : Response, IEquatable<Que
     public override bool Equals(object? obj) => obj is QueryAsynchronousRequestsResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(AsynchronousRequests, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(AsynchronousRequests, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("QueryAsynchronousRequestsResponse", "AsynchronousRequests", AsynchronousRequests);

@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using KmipKit.Spec;
@@ -190,5 +191,72 @@ public sealed class ItemsStructuresSafetyTest
         closed.Dispose(); // idempotent
         Assert.True(closed.IsClosed);
         Assert.Throws<ObjectDisposedException>(() => closed.DiscoverVersions(new DiscoverVersionsRequest()));
+    }
+
+    /// <summary>A list another thread adds to: it has one more each time its length is asked.</summary>
+    private sealed class Growing : IReadOnlyList<uint>
+    {
+        private int _count;
+
+        public int Count => ++_count;
+
+        public uint this[int index] => 7;
+
+        public IEnumerator<uint> GetEnumerator() => throw new NotSupportedException();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public unsafe void AListThatGrowsIsWrittenInItsRoom()
+    {
+        using var arena = new MarshalArena();
+        KmipU32List written = arena.WriteUIntList(new Growing());
+        Assert.Equal((nuint)1, written.Count);
+    }
+
+    /// <summary>Another text would be sent, which may name another object.</summary>
+    [Fact]
+    public void ATextThatIsNotUnicodeIsRefused()
+    {
+        TestServer.EnsureLibraryLoaded();
+        var refused = Assert.Throws<KmipLibraryException>(
+            () => Item.Text(Tag.UniqueIdentifier, "key-\ud800").Encode(Encoding.Ttlv));
+        Assert.Equal(ErrorKind.InvalidArgument, refused.Kind);
+        Assert.Contains("Item.Text: ", refused.Message);
+    }
+
+    [Fact]
+    public void TheListsOfAnItemAndAResponseCannotBeChanged()
+    {
+        Assert.IsNotType<Item[]>(Item.Structure(Tag.Name, Item.Text(Tag.NameValue, "x")).Children);
+        Item[] given = [Item.Text(Tag.NameValue, "x")];
+        Assert.IsNotType<Item[]>(new PingResponse(extensions: given).Extensions);
+    }
+
+    /// <summary>The copies made only to compare a response would stay in memory, with the keys it has.</summary>
+    [Fact]
+    public void AResponseIsComparedWithoutCopies()
+    {
+        var one = new PingResponse(rawTtlv: new byte[1 << 22]);
+        var two = new PingResponse(rawTtlv: new byte[1 << 22]);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(one.Equals(two));
+        Assert.Equal(one.GetHashCode(), two.GetHashCode());
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
+    }
+
+    [Fact]
+    public void AKeyThatIsReplacedIsErased()
+    {
+        byte[] given = [1, 2, 3];
+        byte[]? kept = null;
+        Show.Keep(ref kept, given);
+        byte[] first = kept!;
+        Assert.Equal(given, first);
+        Show.Keep(ref kept, null);
+        Assert.Null(kept);
+        Assert.Equal(new byte[3], first);
+        Assert.Equal(1, given[0]);
     }
 }

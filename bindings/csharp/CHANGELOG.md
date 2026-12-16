@@ -91,3 +91,39 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 - **Security**: `Item.ToString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- **Security**: a `Client`, a pool or another handle disposed by two threads at
+  once while a call ran could be freed twice.
+- **Security**: a list of a request another thread adds to while it is sent could
+  be written past its room in memory. Its length is read once.
+- A transport whose `Dispose()` disposes its own `Client` waited for itself for
+  ever, and so did `Pool.Dispose()` in a callback of a lent client that another
+  thread was disposing.
+- A `Client` or a pool nobody disposed was never freed if its trace, its request
+  hook or its transport referred to it. The `Dispose()` of the transport of a lost
+  `Client` ran on the thread of the finalizers; now, as all that frees what is
+  lost, on the thread pool.
+- The request hook of an `AsyncPool` can change the pool when `ValidateRequest` or
+  `PreviewRequest` asks it, as when a request does.
+- An `IAsyncTransport` that disposed its pool after an `await`, in an exchange,
+  waited for itself: it throws `InvalidOperationException`, as before the `await`.
+- Logs turned on by a log sink while another thread turned them off could stay on
+  with nobody told.
+- **Security**: a library named by `KMIPKIT_LIBRARY` or `Kmip.LoadLibrary` that
+  cannot be loaded is an error: the system's was loaded in its place. The
+  `target` folders above the program, where anyone who can write there could
+  leave one, are no longer searched: name the library of a clone with
+  `KMIPKIT_LIBRARY`.
+- A text with half of a surrogate pair is refused (`InvalidArgument`): it was
+  sent with another character in its place, which could name another object.
+- The lists of an `Item` and of a response cannot be changed by a cast.
+- What is made only to compare, copy or read a response is not copied, nor are
+  the bytes of an `OperationData` to write them: those copies of keys and data
+  were left in memory. The results of a batch no longer keep its requests.
+- `KeyPem` and `Pkcs12` of `ClientOptions` and `ListenerOptions` erase the copy
+  they had when another, or null, is set.
+- A probe that could not be prepared left a handler that made the end of the
+  process wait for ever.
+- A long reason to refuse a request took time and memory with the square of its
+  length.
+- The comments of the generated classes said of every list that null is not the
+  same as empty: it is so only of the *Protection Storage Masks*.

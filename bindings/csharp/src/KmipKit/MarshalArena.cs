@@ -10,10 +10,13 @@ namespace KmipKit;
 /// <summary>
 /// Owns all temporary native memory allocated for a single C ABI call.
 /// Every allocation is overwritten with zeros via <see cref="CryptographicOperations.ZeroMemory"/>
-/// before being freed in <see cref="Dispose"/>.
+/// before being freed in <see cref="Dispose"/>. The length of a list is read once: another thread may change it.
 /// </summary>
 internal sealed unsafe class MarshalArena : IDisposable
 {
+    /// <summary>UTF-8 that replaces nothing: another text could name another object.</summary>
+    private static readonly System.Text.UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
+
     private readonly List<(nint Ptr, nuint Size)> _blocks = new();
     private readonly List<nint> _items = new();
     private readonly List<nint> _attributes = new();
@@ -46,22 +49,33 @@ internal sealed unsafe class MarshalArena : IDisposable
                 ErrorKind.InvalidArgument,
                 $"{field}: contains a NUL byte, which C strings cannot carry");
         }
-        return WriteTextUnchecked(text);
+        try
+        {
+            return WriteTextUnchecked(text, Strict);
+        }
+        catch (System.Text.EncoderFallbackException)
+        {
+            // Not as the inner one, which says which characters they are.
+            throw KmipException.OfBinding(
+                ErrorKind.InvalidArgument,
+                $"{field}: contains half of a surrogate pair, which is no character");
+        }
     }
 
+    /// <summary>A text only to be read by people: what cannot be written in it is replaced.</summary>
     internal nint WriteMessage(string text)
     {
         string safe = text.IndexOf('\0') >= 0 ? text.Replace('\0', (char)0xFFFD) : text;
-        return WriteTextUnchecked(safe);
+        return WriteTextUnchecked(safe, System.Text.Encoding.UTF8);
     }
 
-    private nint WriteTextUnchecked(string text)
+    private nint WriteTextUnchecked(string text, System.Text.Encoding utf8)
     {
-        int byteCount = System.Text.Encoding.UTF8.GetByteCount(text);
+        int byteCount = utf8.GetByteCount(text);
         nint ptr = Alloc((nuint)(byteCount + 1));
         if (byteCount > 0)
         {
-            System.Text.Encoding.UTF8.GetBytes(text, new Span<byte>((void*)ptr, byteCount));
+            utf8.GetBytes(text, new Span<byte>((void*)ptr, byteCount));
         }
         ((byte*)ptr)[byteCount] = 0;
         return ptr;
@@ -87,16 +101,17 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        if (list.Count == 0)
+        int count = list.Count;
+        if (count == 0)
         {
             return new KmipBytesList { Items = Alloc(1), Count = 0 };
         }
-        var arr = AllocArray<KmipBytes>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<KmipBytes>(count);
+        for (int i = 0; i < count; i++)
         {
             arr[i] = WriteBytes(list[i] ?? Array.Empty<byte>());
         }
-        return new KmipBytesList { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipBytesList { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal KmipTextList WriteTexts(IReadOnlyList<string>? list, string field)
@@ -105,16 +120,17 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        if (list.Count == 0)
+        int count = list.Count;
+        if (count == 0)
         {
             return new KmipTextList { Items = Alloc(1), Count = 0 };
         }
-        var arr = AllocArray<nint>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<nint>(count);
+        for (int i = 0; i < count; i++)
         {
             arr[i] = WriteText(list[i] ?? string.Empty, field);
         }
-        return new KmipTextList { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipTextList { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal KmipU32List WriteUIntList(IReadOnlyList<uint>? list)
@@ -123,16 +139,17 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        if (list.Count == 0)
+        int count = list.Count;
+        if (count == 0)
         {
             return new KmipU32List { Items = Alloc(1), Count = 0 };
         }
-        var arr = AllocArray<uint>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<uint>(count);
+        for (int i = 0; i < count; i++)
         {
             arr[i] = list[i];
         }
-        return new KmipU32List { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipU32List { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal KmipId WriteId(Id? id, string field)
@@ -155,17 +172,18 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        if (list.Count == 0)
+        int count = list.Count;
+        if (count == 0)
         {
             return new KmipIdList { Items = Alloc(1), Count = 0 };
         }
-        var arr = AllocArray<KmipId>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<KmipId>(count);
+        for (int i = 0; i < count; i++)
         {
             var entry = list[i] ?? throw KmipException.OfBinding(ErrorKind.InvalidArgument, $"{field}: null id in list");
             arr[i] = WriteId(entry, field);
         }
-        return new KmipIdList { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipIdList { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal KmipData WriteData(OperationData? data)
@@ -174,7 +192,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        var bytes = WriteBytes(data.Bytes);
+        var bytes = WriteBytes(data.Own);
         return new KmipData
         {
             Kind = (uint)data.Kind,
@@ -201,17 +219,18 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        if (list.Count == 0)
+        int count = list.Count;
+        if (count == 0)
         {
             return new KmipItemList { Items = Alloc(1), Count = 0 };
         }
-        var arr = AllocArray<nint>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<nint>(count);
+        for (int i = 0; i < count; i++)
         {
             var entry = list[i] ?? throw KmipException.OfBinding(ErrorKind.InvalidArgument, "null item in list");
             arr[i] = WriteItem(entry);
         }
-        return new KmipItemList { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipItemList { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal nint WriteAttributes(Attributes? attributes)
@@ -284,16 +303,17 @@ internal sealed unsafe class MarshalArena : IDisposable
 
     internal KmipVendorList WriteVendors(IReadOnlyList<Vendor>? list, string field)
     {
-        if (list is null || list.Count == 0)
+        int count = list?.Count ?? 0;
+        if (list is null || count == 0)
         {
             return default;
         }
-        var arr = AllocArray<KmipVendor>(list.Count);
-        for (int i = 0; i < list.Count; i++)
+        var arr = AllocArray<KmipVendor>(count);
+        for (int i = 0; i < count; i++)
         {
             arr[i] = WriteVendor(list[i], field);
         }
-        return new KmipVendorList { Items = (nint)arr, Count = (nuint)list.Count };
+        return new KmipVendorList { Items = (nint)arr, Count = (nuint)count };
     }
 
     internal nint WriteRetry(Retry? retry)

@@ -54,6 +54,8 @@ func example(ctx context.Context, client *kmipkit.Client, wrappingKey, dataKey s
 	if err != nil {
 		return err
 	}
+	// Wrapped, it is no secret; a server may have returned it unwrapped.
+	defer wrapped.Wipe()
 	// The object is an item: a Symmetric Key, with a Key Block inside. The
 	// Key Value of a wrapped key is a Byte String; of one in the clear, a
 	// structure with the Key Material in it.

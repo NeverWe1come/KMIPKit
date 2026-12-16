@@ -73,7 +73,7 @@ public sealed class ObtainLeaseRequest : Request<ObtainLeaseResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ObtainLeaseResponse.NativeStruct);
 
-    internal override ObtainLeaseResponse ReadResponse(nint pointer) => ObtainLeaseResponse.Read(pointer);
+    internal override Func<nint, ObtainLeaseResponse> ReadResponse => ObtainLeaseResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ObtainLeaseRequest", "UniqueIdentifier", UniqueIdentifier);

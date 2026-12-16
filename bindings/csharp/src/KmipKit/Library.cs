@@ -154,7 +154,7 @@ internal static class Library
             }
             problems.Add(candidate);
         }
-        if (_explicitPath is null && NativeLibrary.TryLoad(Native.LibraryName, typeof(Native).Assembly, null, out var sys))
+        if (!IsNamed(_explicitPath) && NativeLibrary.TryLoad(Native.LibraryName, typeof(Native).Assembly, null, out var sys))
         {
             VerifyAndAccept(sys, Native.LibraryName);
             return sys;
@@ -192,6 +192,12 @@ internal static class Library
         Logs.ApplyEnvironmentDefault(loaded);
     }
 
+    /// <summary>
+    /// Whether the program or the environment says which file it is: then no other is tried, nor the system's.
+    /// </summary>
+    internal static bool IsNamed(string? explicitPath, string variable = EnvironmentVariable) =>
+        !string.IsNullOrEmpty(explicitPath) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable));
+
     /// <summary>Where the library <paramref name="name"/> may be, whose file <paramref name="variable"/> may name.</summary>
     internal static IEnumerable<string> Candidates(
         string? explicitPath,
@@ -214,22 +220,6 @@ internal static class Library
         yield return Path.Combine(baseDir, file);
         string rid = RuntimeRid();
         yield return Path.Combine(baseDir, "runtimes", rid, "native", file);
-
-        // Search upward for a Cargo workspace target/ directory during development.
-        var dir = new DirectoryInfo(baseDir);
-        for (int i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
-        {
-            string rel = Path.Combine(dir.FullName, "target", "release", file);
-            if (File.Exists(rel))
-            {
-                yield return rel;
-            }
-            string dbg = Path.Combine(dir.FullName, "target", "debug", file);
-            if (File.Exists(dbg))
-            {
-                yield return dbg;
-            }
-        }
     }
 
     internal static string NativeFileName(string name = Native.LibraryName)

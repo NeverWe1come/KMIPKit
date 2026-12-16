@@ -70,7 +70,7 @@ public sealed class ObliterateRequest : Request<ObliterateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ObliterateResponse.NativeStruct);
 
-    internal override ObliterateResponse ReadResponse(nint pointer) => ObliterateResponse.Read(pointer);
+    internal override Func<nint, ObliterateResponse> ReadResponse => ObliterateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ObliterateRequest", "UniqueIdentifier", UniqueIdentifier);

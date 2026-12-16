@@ -56,9 +56,9 @@ public sealed class SetDefaultsResponse : Response, IEquatable<SetDefaultsRespon
 
     /// <inheritdoc />
     public bool Equals(SetDefaultsResponse? other) => other is not null
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -66,7 +66,7 @@ public sealed class SetDefaultsResponse : Response, IEquatable<SetDefaultsRespon
     public override bool Equals(object? obj) => obj is SetDefaultsResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(_rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SetDefaultsResponse");

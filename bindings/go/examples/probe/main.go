@@ -83,11 +83,11 @@ func probe() (kmipkit.ProbeExit, error) {
 		}
 	}
 	for _, object := range result.Objects {
-		usable := ""
 		if object.Remains == kmipkit.ProbeRemainsLeft {
-			usable = ": IT MAY STILL BE USABLE"
+			fmt.Printf("  made %s: IT MAY STILL BE USABLE: %s\n", object.Name, object.RemainsText)
+			continue
 		}
-		fmt.Printf("  made %s and destroyed it%s\n", object.Name, usable)
+		fmt.Printf("  made %s and destroyed it\n", object.Name)
 	}
 	for _, problem := range result.Problems {
 		fmt.Fprintln(os.Stderr, "problem:", problem)
@@ -105,8 +105,12 @@ func probe() (kmipkit.ProbeExit, error) {
 		}
 		fmt.Println("wrote", name)
 	}
-	if result.Exit != kmipkit.ProbeExitFailed {
-		os.Remove(ledger)
+	// A run that only reads writes no ledger: one that is there is of an
+	// earlier run, and says what that one left on the server.
+	if result.Exit != kmipkit.ProbeExitFailed && !options.ReadOnly {
+		if err := os.Remove(ledger); err != nil {
+			fmt.Fprintln(os.Stderr, "problem:", err)
+		}
 	}
 	return result.Exit, nil
 }

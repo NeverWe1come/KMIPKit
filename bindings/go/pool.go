@@ -98,6 +98,8 @@ func (p *Pool) Acquire(ctx context.Context) (*Client, error) {
 func (p *Pool) TryAcquire() (*Client, error) { return p.take(false) }
 
 func (p *Pool) take(wait bool) (*Client, error) {
+	// To the end: collected, the pool is closed, and what it lent refused.
+	defer runtime.KeepAlive(p)
 	h := p.held
 	h.mu.Lock()
 	if h.closed || h.pool == nil {
@@ -116,7 +118,6 @@ func (p *Pool) take(wait bool) (*Client, error) {
 	} else {
 		status = C.kmip_pool_try_get(pool, &client, &failure)
 	}
-	runtime.KeepAlive(p)
 	if status != C.KMIP_STATUS_OK || client == nil {
 		h.returned()
 		if status != C.KMIP_STATUS_OK {
@@ -148,6 +149,7 @@ func (p *Pool) Idle() int {
 }
 
 func (p *Pool) count(f func(*C.kmip_pool) C.size_t) int {
+	defer runtime.KeepAlive(p)
 	h := p.held
 	h.mu.Lock()
 	defer h.mu.Unlock()

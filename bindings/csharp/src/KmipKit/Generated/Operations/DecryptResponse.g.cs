@@ -90,22 +90,22 @@ public sealed class DecryptResponse : Response, IEquatable<DecryptResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public DecryptResponse WithUniqueIdentifier(Id? value) => new(value, Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public DecryptResponse WithUniqueIdentifier(Id? value) => new(value, Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>
-    public DecryptResponse WithData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public DecryptResponse WithData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public DecryptResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, Data, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public DecryptResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, Data, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(DecryptResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(Data, other.Data)
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -113,7 +113,7 @@ public sealed class DecryptResponse : Response, IEquatable<DecryptResponse>
     public override bool Equals(object? obj) => obj is DecryptResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DecryptResponse", "UniqueIdentifier", UniqueIdentifier, "Data", Data, "CorrelationValue", CorrelationValue);

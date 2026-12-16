@@ -64,10 +64,13 @@ replace github.com/garaguv/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
-the value is no longer reachable, its listener too. `Close` may be called
+the value is no longer reachable, its listener too. A guard or a store whose
+listener uses it (captures it) stays reachable through it: close that one,
+since nothing else will. `Close` may be called
 from any goroutine, and waits for the calls in progress on the same value;
 from inside its own listener it is an `*Error` of `StatusInvalidArgument`,
-and closes nothing. A closed guard refuses every request. A guard of a
+and closes nothing. A copy of one of these structs, which `go vet` reports, is
+the same object. A closed guard refuses every request. A guard of a
 store keeps the store alive, so that it keeps following it.
 
 What C cannot be given is an `*Error` of `StatusInvalidArgument`, before
@@ -249,6 +252,7 @@ read, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(kmipkit.TextID(key), 
 if err != nil {
 	return err
 }
+defer read.Wipe()
 fmt.Println("the old order is read:", bytes.Equal(read.Data, order))
 ```
 
@@ -394,6 +398,7 @@ if moved != nil {
 	if err != nil {
 		return err
 	}
+	defer read.Wipe()
 	fmt.Println("the letter is read with the new key:", bytes.Equal(read.Data, letter))
 }
 ```

@@ -198,7 +198,10 @@ public sealed class ProbeOptions
     /// <summary>Transcript text to replay instead of talking to a live server.</summary>
     public string? Replay { get; set; }
 
-    /// <summary>Optional progress callback invoked before each probe request.</summary>
+    /// <summary>
+    /// Optional progress callback invoked before each probe request. It must not call <see cref="Environment.Exit"/>, which
+    /// would wait for the run, and the run for it: cancel the token.
+    /// </summary>
     public Action<ulong, string>? Progress { get; set; }
 
     public ProbeOptions WithConnection(ClientOptions? connection) { Connection = connection; return this; }
@@ -383,10 +386,20 @@ public static class Probe
             {
                 Native.kmip_probe_stop_now(_stop);
             }
-            _cancelReg = ct.Register(Stop);
+            try
+            {
+                _cancelReg = ct.Register(Stop);
+                // Ctrl-C ends a .NET process with no ProcessExit; SIGTERM, with it.
+                _interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
+            }
+            catch
+            {
+                _cancelReg.Dispose();
+                Native.kmip_probe_stop_free(_stop);
+                throw;
+            }
+            // Last: it waits for Dispose, which nobody would call if this failed.
             AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
-            // Ctrl-C ends a .NET process with no ProcessExit; SIGTERM, with it.
-            _interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
         }
 
         internal nint StopHandle => _stop;

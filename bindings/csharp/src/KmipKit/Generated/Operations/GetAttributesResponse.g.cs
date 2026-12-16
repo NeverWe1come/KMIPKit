@@ -78,18 +78,18 @@ public sealed class GetAttributesResponse : Response, IEquatable<GetAttributesRe
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public GetAttributesResponse WithUniqueIdentifier(Id? value) => new(value, Attributes, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public GetAttributesResponse WithUniqueIdentifier(Id? value) => new(value, Attributes, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Attributes"/> replaced.</summary>
-    public GetAttributesResponse WithAttributes(Attributes? value) => new(UniqueIdentifier, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public GetAttributesResponse WithAttributes(Attributes? value) => new(UniqueIdentifier, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(GetAttributesResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(Attributes, other.Attributes)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -97,7 +97,7 @@ public sealed class GetAttributesResponse : Response, IEquatable<GetAttributesRe
     public override bool Equals(object? obj) => obj is GetAttributesResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Attributes, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Attributes, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetAttributesResponse", "UniqueIdentifier", UniqueIdentifier, "Attributes", Attributes);

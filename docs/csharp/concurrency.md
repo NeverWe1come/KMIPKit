@@ -26,8 +26,8 @@ Thread-safety of every type in the binding:
 | `Client` | Safe; serialized one call at a time. `SetSettings`, `AddCredential`, `SetTrace`, etc. wait their turn and apply to subsequent calls. |
 | `Pool`, `AsyncPool` | Thread-safe by design. |
 | `Batch` | Synchronized internally, but intended to be built and sent by one caller at a time. |
-| `ClientOptions`, `ListenerOptions`, `Call`, `Handler`, `*Request`, `Attributes` | Plain mutable objects with no lock. Configure on one thread; once no longer mutated, safe to pass across calls. |
-| `*Response`, `Item`, `Id`, `OperationData`, `Retry`, `Vendor`, `Event`, `Settings`, `Profile`, `DetectedProfile` | Immutable (byte-array properties return defensive clones). |
+| `ClientOptions`, `ListenerOptions`, `Call`, `Handler`, `*Request`, `Attributes`, `Retry`, `Settings` | Plain mutable objects with no lock. Configure on one thread; once no longer mutated, safe to pass across calls. |
+| `*Response`, `Item`, `Id`, `OperationData`, `Vendor`, `Event`, `Profile`, `DetectedProfile` | Safe to read: nothing in the library changes them. The arrays of a `*Response` (`DecryptResponse.Data`) and its `Attributes` are its own, not copies: what you write in them, every thread that has the response sees. Its `RawTtlv`, `RawJson` and `RawXml`, and the bytes of an `Item` or an `OperationData`, are copies. |
 | `Listener`, `Connection` | One thread calls `Accept()`; each accepted `Connection` is served on its own thread ([answering the server](server-requests.md#more-than-one-server-at-a-time)). |
 
 ## A request cannot be interrupted
@@ -147,7 +147,9 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   `DisposeAsync()` throw `InvalidOperationException` if called from a function
   that an `AsyncPool` calls, this or another: its trace, its request hook (also
   when `ValidateRequest` or `PreviewRequest` asks it) or its transport; or from a
-  `LogSink`, which may run on the pool's native thread. It could wait for itself.
+  `LogSink`, which may run on the pool's native thread. So they do in what the
+  transport of the pool does after an `await`, or in a task it started, while its
+  exchange is not answered. It could wait for itself.
   Any other function, such as a trace of a `Client`, may close it.
 
 ### Changing the asynchronous pool
@@ -168,7 +170,9 @@ static void RenewTicket(AsyncPool pool, Item old, Item renewed)
 ```
 
 - They send nothing and do not wait, whatever is in flight. Any thread may call
-  them, the library's own (a trace, for one) included.
+  them, the library's own (a trace, for one) included, and so may the request
+  hook when `ValidateRequest` or `PreviewRequest` asks it. The hook cannot call
+  those two itself: it throws `InvalidOperationException`.
 - A change holds for the requests that take a connection after it, whoever sends
   them. A request already on a connection keeps what it had.
 - The old trace may still be called by the requests sent before `SetTrace`
@@ -220,11 +224,11 @@ await using var pool = AsyncPool.Over(
 | `ClientOptions.Trace` / `AsyncPool.SetTrace` on an `AsyncPool` | The native pool worker thread: must be fast, must not block, and must not dispose the pool. |
 | A request hook (`ClientOptions.RequestHook`, `Client.SetRequestHook`) of a `Client` or `Pool` | The thread calling the client, before the request is sent. |
 | A request hook of an `AsyncPool` | The native pool worker thread, with the same rules as its trace. In `ValidateRequest` and `PreviewRequest`, the thread that calls them. |
-| `ITransport.Exchange` / `Dispose` | The thread calling the client. |
+| `ITransport.Exchange` / `Dispose` | The thread calling the client; `Dispose`, of a `Client` nobody disposed, the .NET thread pool. |
 | `IAsyncTransport.ExchangeAsync` / `Dispose` | The native pool worker thread; `Dispose` also on the thread that closes the pool. Neither may block. |
 | `Handler` callbacks (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | The thread calling `Serve` or `Kmip.Respond`. |
-| `await` continuations on `AsyncPool` tasks | The .NET thread pool (`RunContinuationsAsynchronously`). |
-| `ProbeOptions.Progress` | The thread calling `Probe.Run` or `Probe.Cleanup`. |
+| `await` continuations on `AsyncPool` tasks | Where `await` resumes: the context of the caller, if it has one (a user interface's thread), or the .NET thread pool. Never the library's thread (`RunContinuationsAsynchronously`). |
+| `ProbeOptions.Progress` | The thread calling `Probe.Run` or `Probe.Cleanup`. It must not call `Environment.Exit` ([the probe](probe.md#probeoptions)). |
 
 Rules for all callbacks invoked from native code are in
 [safety](safety.md#functions-the-library-calls).

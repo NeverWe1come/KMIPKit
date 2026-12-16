@@ -95,14 +95,15 @@ public sealed unsafe class Source : NativeObject
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(names);
         using var arena = new MarshalArena();
-        var array = arena.AllocArray<nint>(names.Count);
-        for (int index = 0; index < names.Count; index++)
+        int count = names.Count;
+        var array = arena.AllocArray<nint>(count);
+        for (int index = 0; index < count; index++)
         {
             array[index] = arena.Required(names[index]);
         }
         AgilityException.Check(
             AgilityNative.kmip_agility_source_kmip(
-                connection.Write(arena), (nint)array, (nuint)names.Count, out nint made, out nint error),
+                connection.Write(arena), (nint)array, (nuint)count, out nint made, out nint error),
             error);
         return new Source(made);
     }
@@ -280,8 +281,7 @@ public sealed unsafe class Store : NativeObject
             taken = source.GiveAway();
             made.EveryMs = Given.Millis(options.Every);
             made.Floor = holds.Pointer(options.Floor);
-            made.SignedBy = holds.Pointers(arena, options.SignedBy);
-            made.SignedByCount = (nuint)(options.SignedBy?.Count ?? 0);
+            (made.SignedBy, made.SignedByCount) = holds.Pointers(arena, options.SignedBy);
             made.ReconnectShortestMs = Given.Millis(options.ReconnectShortest);
             made.ReconnectLongestMs = Given.Millis(options.ReconnectLongest);
             made.RememberSerials = arena.WriteText(options.RememberSerials, nameof(options.RememberSerials));

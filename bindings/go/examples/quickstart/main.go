@@ -35,7 +35,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (err error) {
 	// Where the server is, from the environment. What is left at zero in
 	// Options is the library's default: port 5696, TTLV over TLS.
 	options := &kmipkit.Options{Host: os.Getenv("KMIP_HOST")}
@@ -89,6 +89,14 @@ func run(ctx context.Context) error {
 	}
 	id := created.UniqueIdentifier
 	fmt.Println("created", id)
+	// Destroyed at the end, also if what follows fails.
+	defer func() {
+		_, failed := client.Destroy(ctx, kmipkit.NewDestroyRequest(id))
+		if failed == nil {
+			fmt.Println("destroyed", id)
+		}
+		err = errors.Join(err, failed)
+	}()
 
 	// Get returns the object. The key is a kmipkit.Secret, which prints as
 	// <redacted>; Wipe overwrites it with zeros once it is not needed, as
@@ -104,10 +112,5 @@ func run(ctx context.Context) error {
 	}
 	defer key.Wipe()
 	fmt.Println("read it back:", len(key), "bytes of key")
-
-	if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(id)); err != nil {
-		return err
-	}
-	fmt.Println("destroyed", id)
 	return nil
 }
