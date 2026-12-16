@@ -100,6 +100,10 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Fixed
 
+- In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
+  Link*, *Group Link*...) is sent as a Reference, as the specification says, and
+  no longer as an Identifier, which a server may refuse. `Attribute::as_link` gives the
+  identifier as an `Id` in every version.
 - `Client::serve` is refused before asking the server to change roles on a
   client that opens a connection per request or uses HTTPS; a connection that
   closes or fails while it serves is not used for the next request; and the

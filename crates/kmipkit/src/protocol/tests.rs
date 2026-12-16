@@ -1822,7 +1822,11 @@ mod operations {
                 Tag::ReplacementObjectLink
             };
             assert_eq!(attribute.tag(), expected);
-            let read = Attribute::decode(&attribute.encode(version).unwrap(), version).unwrap();
+            let item = attribute.encode(version).unwrap();
+            if expected == Tag::ReplacementObjectLink {
+                assert_eq!(item.value, Value::Reference("new".into()));
+            }
+            let read = Attribute::decode(&item, version).unwrap();
             assert_eq!(read.as_link(), Some(link.clone()));
             assert_eq!(
                 Link::reference(LinkType::ReplacementObjectLink, version),
