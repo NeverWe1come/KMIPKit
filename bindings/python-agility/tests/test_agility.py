@@ -3,10 +3,10 @@ kmipkit-agility-ffi and the Java ones do."""
 
 from __future__ import annotations
 
-import os
 import contextlib
 import dataclasses
 import gc
+import os
 import queue
 import subprocess
 import threading
