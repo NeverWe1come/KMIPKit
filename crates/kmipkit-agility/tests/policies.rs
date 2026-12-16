@@ -451,6 +451,18 @@ fn every_mistake_is_refused_with_where_it_is() {
             "private_key_attributes and public_key_attributes are for a Key Pair",
         ),
         (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Initial Date\n    fill: 1\n",
+            "the Initial Date cannot be filled in",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: a\n    field: Object Group\n    fill: []\n",
+            "rules[0].fill: at least one value",
+        ),
+        (
+            "format: 1\nname: x\nrules:\n  - rule: \"\"\n    field: Object Group\n    require: true\n",
+            "rules[0].rule: a rule has a name",
+        ),
+        (
             "format: 1\nname: &a x\n",
             "anchors (`&name`) are not allowed",
         ),
@@ -993,4 +1005,46 @@ fn a_deprecated_policy_given_to_a_guard_is_not_applied() {
     let other = rules("  - rule: none\n    field: Object Group\n    deny: [x]\n");
     other.set_policy(deprecated);
     check(&other);
+}
+
+#[test]
+fn a_rule_on_one_key_of_a_pair_does_not_take_the_name_of_the_other() {
+    let text = "format: 1
+name: x
+rules:
+  - rule: private
+    object_types: [Private Key]
+    names: [secret-*]
+    field: Cryptographic Length
+    allow: {at_least: 3072}
+";
+    let guard = guard(Policy::from_yaml(text).unwrap(), Mode::Enforce);
+    let pair = |private: &str, public: &str| {
+        let length = Ttlv::new(Tag::CryptographicLength, Value::Integer(2048));
+        RequestBatchItem::new(
+            Operation::CreateKeyPair,
+            vec![
+                Ttlv::structure(Tag::CommonAttributes, vec![length]),
+                Ttlv::structure(Tag::PrivateKeyAttributes, vec![name(private)]),
+                Ttlv::structure(Tag::PublicKeyAttributes, vec![name(public)]),
+            ],
+        )
+    };
+    let decide = |private, public| guard.decide(&message(vec![pair(private, public)]));
+    assert_eq!(decide("plain", "secret-public"), Verdict::Send);
+    assert!(refusal(decide("secret-a", "plain")).contains("private"));
+}
+
+#[test]
+fn a_file_over_the_limit_is_too_long_even_if_it_cuts_a_character() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("over-the-limit.yaml");
+    for start in ["", "a"] {
+        std::fs::write(&path, format!("#{start}{}", "\u{f1}".repeat(1024 * 1024))).unwrap();
+        match Policy::from_file(&path) {
+            Err(PolicyError::Invalid(problem)) => {
+                assert!(problem.message.contains("at most"), "{problem}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 }

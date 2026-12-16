@@ -5,7 +5,7 @@
 //! [`Secret`]s that are erased.
 
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::protocol::operations::{Data, DecryptRequest, EncryptRequest, EncryptResponse};
 use kmipkit::spec::{self, BlockCipherMode, Enumeration, Operation, Tag};
 use kmipkit::{Client, Error, Secret};
@@ -185,6 +185,8 @@ impl ReencryptOptions {
 struct Target<'a> {
     key: Identifier,
     parameters: Option<&'a CryptographicParameters>,
+    /// The mode of those, or of the key's own.
+    mode: Option<BlockCipherMode>,
     additional_data: Option<&'a Vec<u8>>,
 }
 
@@ -205,7 +207,7 @@ impl Target<'_> {
         let key = &self.key;
         let wrong = |why: &str| KeyError::WrongData(format!("what {key} encrypted {why}"));
         let data = answer.data.ok_or_else(|| wrong("did not come"))?;
-        let mode = mode(self.parameters);
+        let mode = self.mode;
         let authenticates = matches!(
             mode,
             Some(BlockCipherMode::Gcm | BlockCipherMode::Ccm | BlockCipherMode::Aead)
@@ -436,9 +438,14 @@ impl Guard {
             ))));
         }
         let data = &data.without_empty();
+        let own = read.attributes.iter().find_map(|item| match item {
+            Attribute::CryptographicParameters(own) => Some(own),
+            _ => None,
+        });
         let target = Target {
             key,
             parameters,
+            mode: mode(parameters.or(own)),
             additional_data: data.authenticated_encryption_additional_data.as_ref(),
         };
         let cannot = |why: Failed| match why.lost() {

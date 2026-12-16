@@ -146,7 +146,7 @@ impl Step {
             match (field.tag.known(), &field.value) {
                 (
                     Some(Tag::UniqueIdentifier | Tag::PrivateKeyUniqueIdentifier),
-                    Value::TextString(id) | Value::Identifier(id),
+                    Value::TextString(id) | Value::Identifier(id) | Value::Reference(id),
                     // A zero byte would be lost in C, and name another object.
                 ) if !id.contains('\0') => step.unique_identifier = Some(id.clone()),
                 (Some(Tag::UniqueIdentifier | Tag::PrivateKeyUniqueIdentifier), _) => {

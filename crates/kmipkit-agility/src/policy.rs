@@ -241,6 +241,7 @@ impl Policy {
     ///
     /// [`SigningKey::sign`]: crate::SigningKey::sign
     pub fn from_signed_yaml(text: &str, keys: &[TrustedKey]) -> Result<Policy, PolicyError> {
+        yaml::check_size(text.len())?;
         let signed = signature::verified(text, keys).map_err(|message| {
             PolicyError::Invalid(Problem {
                 line: 0,
@@ -260,14 +261,19 @@ impl Policy {
         use std::io::Read;
         // No more than one byte past the limit is read: a path to a device
         // or a huge file costs nothing.
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         std::fs::File::open(path)
             .and_then(|file| {
                 file.take(yaml::MAX_BYTES as u64 + 1)
-                    .read_to_string(&mut text)
+                    .read_to_end(&mut bytes)
             })
             .map_err(PolicyError::Io)?;
-        Policy::from_yaml(&text)
+        // Before the text: the limit may have cut a character in two.
+        yaml::check_size(bytes.len())?;
+        let text = std::str::from_utf8(&bytes).map_err(|error| {
+            PolicyError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        })?;
+        Policy::from_yaml(text)
     }
 
     /// Its `name`.
@@ -765,7 +771,10 @@ const EFFECTS: [&str; 5] = ["allow", "deny", "warn", "require", "fill"];
 
 fn read_rule(node: Node, key: &str) -> Result<Rule, Problem> {
     let mut fields = Fields::new(node, key, "a rule")?;
-    let (id, _) = fields.required_text("rule")?;
+    let (id, id_at) = fields.required_text("rule")?;
+    if id.is_empty() {
+        return Err(problem(id_at, &fields.key("rule"), "a rule has a name"));
+    }
     let mut operations = Vec::new();
     for (name, at) in fields.texts("operations")? {
         operations.push(Operation::from_name(&name).ok_or_else(|| {
@@ -843,6 +852,19 @@ fn read_rule(node: Node, key: &str) -> Result<Rule, Problem> {
                     &effect_key,
                     "a Name is unique: it cannot be filled in",
                 ));
+            }
+            if SET_BY_THE_SERVER.iter().any(|(set, _)| *set == field) {
+                return Err(problem(
+                    effect_at,
+                    &effect_key,
+                    format!(
+                        "the {} cannot be filled in: the server sets it, or the operation",
+                        field.name()
+                    ),
+                ));
+            }
+            if values.is_empty() {
+                return Err(problem(effect_at, &effect_key, "at least one value"));
             }
             Effect::Fill(
                 names::attribute_item(field, &values)

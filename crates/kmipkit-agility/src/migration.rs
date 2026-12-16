@@ -660,43 +660,50 @@ impl Guard {
         let compared = |read: &GetAttributesResponse, who: &str| {
             as_recipe(read, recipe, kind, place, version, who)
         };
+        // What a new recipe cannot make of the key.
+        let another = |read: &GetAttributesResponse, kind: ObjectType, why: String| {
+            let other_kind = read.attributes.iter().any(
+                |attribute| matches!(attribute, Attribute::ObjectType(found) if *found != kind),
+            );
+            let of_another = marked(read, place)
+                .is_some_and(|other| other != recipe.name() && self.recipe(&other).is_ok());
+            match other_kind || of_another {
+                true => Err(KeyError::NotAsRecipe(format!(
+                    "{why}: it is another key, not an older one of this recipe"
+                ))),
+                false => Ok(()),
+            }
+        };
         let wanted = to_compare();
         let mut as_it_is = false;
         let (old, none) = match find(client, name, &wanted).await {
             Ok((id, read)) => {
                 let who = format!("{id}, named {name:?},");
-                match compared(&read, &who) {
-                    Ok(()) if pair => {
-                        let public = whole(id.clone(), &read, pair)?.public_key;
-                        let public = public.expect("the one of a pair");
-                        let read = client.attributes(&public, wanted.clone()).await?;
-                        let who = format!("{public}, the public key of {who}");
-                        let kind = ObjectType::PublicKey;
-                        match as_recipe(&read, recipe, kind, place, version, &who) {
-                            Ok(()) => as_it_is = true,
-                            Err(KeyError::NotAsRecipe(_)) => {}
-                            Err(other) => return Err(other),
-                        }
-                        if as_it_is {
-                            self.whole_pair(client, name, &id, &public).await?;
-                        }
-                    }
-                    Ok(()) => as_it_is = true,
-                    Err(KeyError::NotAsRecipe(why)) => {
-                        // What a new recipe cannot make of the key.
-                        let other_kind = read.attributes.iter().any(|attribute| {
-                            matches!(attribute, Attribute::ObjectType(found) if *found != kind)
-                        });
-                        let of_another = marked(&read, place).is_some_and(|other| {
-                            other != recipe.name() && self.recipe(&other).is_ok()
-                        });
-                        if other_kind || of_another {
-                            return Err(KeyError::NotAsRecipe(format!(
-                                "{why}: it is another key, not an older one of this recipe"
-                            )));
-                        }
-                    }
+                as_it_is = match compared(&read, &who) {
+                    Ok(()) => true,
+                    Err(KeyError::NotAsRecipe(why)) => another(&read, kind, why).map(|()| false)?,
                     Err(other) => return Err(other),
+                };
+                // Both keys are replaced, so both are looked at. A pair that
+                // has to be replaced and whose public key is not known is told
+                // of below, with what waits for its name.
+                let public = match as_it_is {
+                    true => whole(id.clone(), &read, pair)?.public_key,
+                    false => public_key(&read.attributes).filter(|_| pair),
+                };
+                if let Some(public) = public {
+                    let read = client.attributes(&public, wanted.clone()).await?;
+                    let who = format!("{public}, the public key of {who}");
+                    let kind = ObjectType::PublicKey;
+                    match as_recipe(&read, recipe, kind, place, version, &who) {
+                        Ok(()) if as_it_is => self.whole_pair(client, name, &id, &public).await?,
+                        Ok(()) => {}
+                        Err(KeyError::NotAsRecipe(why)) => {
+                            another(&read, kind, why)?;
+                            as_it_is = false;
+                        }
+                        Err(other) => return Err(other),
+                    }
                 }
                 (Some((id, read)), None)
             }
@@ -916,7 +923,7 @@ impl Guard {
             let new = self
                 .finish(client, &half.new, &names, wanted, problems)
                 .await;
-            let old = left(client, &half.old, false, Some(&half.name), problems).await;
+            let old = left(client, &half.old, false, &names, problems).await;
             rotated.says(half.kind, new, old);
             let mut others = read.others.clone();
             others.retain(|name| *name != half.aside());

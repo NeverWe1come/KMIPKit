@@ -185,6 +185,29 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 Found in review before the first release:
 
+- A guard that refuses because its policies cannot be had
+  (`WhenUnavailable::Refuse`) went on sending once another version was put in force
+  in its store. It refuses until the store can read them all again.
+- What a policy says of a key is read whole: a rule on one key of a pair
+  does not take the name of the other; a rotation and a migration look at
+  the public key too, and a rotation says if an old key kept its name; the
+  name of how it is signed is known from the hash and the padding; and what
+  the server does not say of a key matters only to the rules that may be
+  about it.
+- A policy with a rule without a name, or with a `fill` of nothing or of what
+  the server sets, is refused, and so is `clients.yaml` with a policy twice in
+  a line. A signed text is not looked at if it is over the limit of size.
+- Over KMIP 3.0, the other key of a pair is found when the server gives its
+  link as a *Reference*.
+- Re-encryption fails if the IV is missing and the mode was in the key's own
+  parameters, as it did if the program gave the mode.
+- `fill` of *Description* adds none beside the mark of the policies, with
+  `PolicyTag::Description`; and each request of a batch that could not be
+  marked has its `FindingKind::NotMarked`, not only the last.
+- `StoreBuilder::remember_serials` keeps nothing of a first read that failed,
+  and writes its file whole, as the central server does its own.
+- `Policy::check` finds the algorithm and the length written for one key of a
+  pair only.
 - A version of a policy refused for another policy of the set (both have a
   recipe of one name, or a rule of one refuses a recipe of the other) is
   tried again when the set changes. It stayed out until a restart, or a

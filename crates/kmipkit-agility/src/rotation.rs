@@ -620,13 +620,22 @@ pub(crate) const TO_ROTATE: [Tag; 10] = [
     Tag::DeactivationDate,
 ];
 
+/// The object a link leads to, as a request names it: KMIP 3.0 writes a
+/// link as a *Reference*, and a *Unique Identifier* as an *Identifier*.
+fn linked(to: &Identifier) -> Identifier {
+    match to {
+        Identifier::Reference(id) => Identifier::Id(id.clone()),
+        other => other.clone(),
+    }
+}
+
 /// The identifier of the public key of the private key with `attributes`.
 pub(crate) fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
     attributes.iter().find_map(|attribute| match attribute {
         Attribute::Link(link) if link.link_type == LinkType::PublicKeyLink => {
-            Some(link.linked_object.clone())
+            Some(linked(&link.linked_object))
         }
-        Attribute::PublicKeyLink(id) => Some(id.clone()),
+        Attribute::PublicKeyLink(id) => Some(linked(id)),
         _ => None,
     })
 }
@@ -635,9 +644,9 @@ pub(crate) fn public_key(attributes: &[Attribute]) -> Option<Identifier> {
 pub(crate) fn private_key(attributes: &[Attribute]) -> Option<Identifier> {
     attributes.iter().find_map(|attribute| match attribute {
         Attribute::Link(link) if link.link_type == LinkType::PrivateKeyLink => {
-            Some(link.linked_object.clone())
+            Some(linked(&link.linked_object))
         }
-        Attribute::PrivateKeyLink(id) => Some(id.clone()),
+        Attribute::PrivateKeyLink(id) => Some(linked(id)),
         _ => None,
     })
 }
@@ -795,9 +804,10 @@ async fn in_use(
     };
     let mut public_names = Vec::new();
     if let Some(public) = &key.public_key {
-        let wanted = TO_ROTATE.map(Into::into);
-        let read = client.attributes(public, wanted).await?;
+        let read = client.attributes(public, to_compare()).await?;
         let who = format!("{public}, the public key of {name:?},");
+        let kind = ObjectType::PublicKey;
+        as_recipe(&read, recipe, kind, place, client.version(), &who)?;
         lasts(&read, pair, offset, &who)?;
         public_names = names_in(&read.attributes);
     }
@@ -1035,10 +1045,12 @@ impl Guard {
             rotated.public_state = self.finish(client, id, names, &wanted, problems).await;
         }
         let id = &rotated.replaced.unique_identifier;
-        rotated.replaced_state = left(client, id, wanted.waits, None, problems).await;
+        rotated.replaced_state = left(client, id, wanted.waits, &names, problems).await;
         match &rotated.replaced.public_key {
             Some(id) => {
-                rotated.replaced_public_state = left(client, id, wanted.waits, None, problems).await;
+                let names = &old.public_names;
+                rotated.replaced_public_state =
+                    left(client, id, wanted.waits, names, problems).await;
             }
             None if pair => problems.push(RotationProblem {
                 kind: RotationProblemKind::Unread,
@@ -1195,31 +1207,32 @@ impl Guard {
 }
 
 /// The state the server left the replaced key `id` in. With an *Offset*
-/// (`waits`) it has to be *Active*. It must not have the name `taken` from
+/// (`waits`) it has to be *Active*. It must not have the names `taken` from
 /// it.
 pub(crate) async fn left(
     client: &mut AnyClient<'_>,
     id: &Identifier,
     waits: bool,
-    taken: Option<&str>,
+    taken: &[String],
     problems: &mut Vec<RotationProblem>,
 ) -> Option<State> {
-    let asked = [Tag::State.into()].into_iter();
-    let asked = asked.chain(taken.map(|_| Tag::Name.into()));
+    let asked = [Tag::State.into(), Tag::Name.into()];
     let read = client.attributes(id, asked).await;
-    if let (Ok(read), Some(name)) = (&read, taken) {
-        if names_in(&read.attributes).iter().any(|has| has == name) {
+    if let Ok(read) = &read {
+        let mut has = names_in(&read.attributes);
+        has.retain(|name| taken.contains(name));
+        if !has.is_empty() {
             problems.push(RotationProblem {
                 kind: RotationProblemKind::NameNotMoved,
                 message: format!(
-                    "the replaced key {id} is still named {name:?}: the server did not take the name from it"
+                    "the replaced key {id} is still named {has:?}: the server did not take the name from it"
                 ),
             });
-        } else if unread(read, &[Tag::Name]).is_some() {
+        } else if !taken.is_empty() && unread(read, &[Tag::Name]).is_some() {
             problems.push(RotationProblem {
                 kind: RotationProblemKind::Unread,
                 message: format!(
-                    "the names of the replaced key {id} cannot be read: it may still be named {name:?}"
+                    "the names of the replaced key {id} cannot be read: it may still be named {taken:?}"
                 ),
             });
         }
@@ -1294,4 +1307,18 @@ async fn write_mark(
             .map(drop),
     };
     result.map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_that_is_a_reference_names_the_object_in_a_request() {
+        // As KMIP 3.0 writes it.
+        let link = || Identifier::Reference("7".into());
+        let id = Some(Identifier::Id("7".into()));
+        assert_eq!(public_key(&[Attribute::PublicKeyLink(link())]), id);
+        assert_eq!(private_key(&[Attribute::PrivateKeyLink(link())]), id);
+    }
 }

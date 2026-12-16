@@ -620,9 +620,12 @@ fn a_new_key_without_the_name_is_a_problem() {
     active(&mut client, &shared, &guard, "signing", "k");
     shared.0.lock().unwrap().keeps_names = true;
     let rotated = rotate(&guard, &mut client, "signing").unwrap();
-    assert_eq!(kinds(&rotated), [RotationProblemKind::NameNotMoved; 2]);
-    assert!(rotated.problems[0].message.contains("[\"k\"]"));
-    assert!(rotated.problems[1].message.contains("[\"k-public\"]"));
+    // And of each old key, which still has it.
+    assert_eq!(kinds(&rotated), [RotationProblemKind::NameNotMoved; 4]);
+    for name in ["[\"k\"]", "[\"k-public\"]"] {
+        let told = |problem: &&kmipkit_agility::RotationProblem| problem.message.contains(name);
+        assert_eq!(rotated.problems.iter().filter(told).count(), 2);
+    }
 
     // Names that come unreadable are not known to have moved.
     let (mut client, shared, guard) = connected(Version::V2_1);
@@ -902,4 +905,22 @@ fn a_rule_that_requires_an_attribute_is_about_making_not_copying() {
         ));
         assert!(matches!(client.send(&asked), Err(Error::Refused(_))));
     }
+}
+
+#[test]
+fn the_public_key_has_to_be_what_the_recipe_says_too() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    active(&mut client, &shared, &guard, "signing", "k");
+    let text = "format: 1
+name: payments
+recipes:
+  signing:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: ECDSA, Cryptographic Length: 256}
+    public_key_attributes: {Cryptographic Usage Mask: [Verify, Encrypt]}
+";
+    guard.set_policy(Policy::from_yaml(text).unwrap());
+    let why = refusal(rotate(&guard, &mut client, "signing"));
+    assert!(why.contains("public key"), "{why}");
+    assert!(!sent(&shared).contains(&Operation::ReKeyKeyPair));
 }

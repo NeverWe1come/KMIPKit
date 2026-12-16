@@ -149,7 +149,7 @@ rules:
 
 | Key | Required | What it is |
 |---|---|---|
-| `rule` | yes | Its name: what refusals, warnings and logs say. Two rules may not share one. |
+| `rule` | yes | Its name, not empty: what refusals, warnings and logs say. Two rules may not share one. |
 | `field` | yes | The field it looks at, by the specification's name. |
 | one effect | yes | `allow`, `deny`, `warn`, `require` or `fill`: exactly one. |
 | `operations` | no | The operations it applies to: one, or a list. Without it, every operation. An empty list is a mistake: leave the key out to mean every one. The same for `object_types` and `names`. |
@@ -189,7 +189,9 @@ all of these hold:
 - its operation is one of `operations`, if given;
 - an *Object Type* in the request is one of `object_types`, if given. *Create
   Key Pair* and *Re-key Key Pair* make a `Private Key` and a `Public Key`;
-- a *Name* in the request matches one of `names`, if given;
+- a *Name* in the part of the request the rule looks at matches one of
+  `names`, if given: of a key pair, a rule on one key does not take the
+  name of the other;
 - for each field of `when`, a value of that field in the request is one of
   those listed;
 - the field exists in the request's KMIP version. *Object Group* is not in
@@ -299,7 +301,9 @@ is not added to a request of another version. A rule never changes a value
 the program wrote: it only adds what the program left out, and the program
 is told (in the log, and to the function it gives,
 [`on_finding`](../rust/agility.md)). A *Name* cannot be filled in: names are
-unique.
+unique. Nor can what the server sets (*State*, *Initial Date*, *Digest*...),
+nor an empty list. If the mark of the policies goes in the *Description*, a
+key made by recipe has one already, and a `fill` of it adds nothing.
 
 ```yaml
   - rule: group

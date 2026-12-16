@@ -16,7 +16,7 @@ use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 
 use crate::engine;
-use crate::policy::{Effect, Rule, SET_BY_THE_SERVER};
+use crate::policy::{Effect, Rule, SET_BY_THE_SERVER, Values};
 use crate::rotation::{AnyClient, Failed, TO_ROTATE, now, state, to_compare, would_rotate};
 use crate::{Guard, Makes, MarkedPolicy, Policy, PolicyTag, names, tag};
 
@@ -147,7 +147,8 @@ pub struct InventoryKey {
     /// cannot be known: its mark names no recipe in force, or its state or
     /// its dates could not be read. `false` also for a key it would refuse,
     /// however old: one that is not what its recipe says now, or whose
-    /// dates would leave the new key unable to protect data. Only an
+    /// dates would leave the new key unable to protect data; of a pair only
+    /// the private key is looked at, and a rotation looks at both. Only an
     /// *Active* key with a name is due, and a public key never is: it
     /// rotates with its private key.
     pub due: Option<bool>,
@@ -266,8 +267,41 @@ fn of_a_use(rule: &Rule) -> bool {
     of_the_kind(rule) || (parameter && matches!(rule.effect, Effect::Allow(_) | Effect::Deny(_)))
 }
 
+/// The hash and the algorithm each *Digital Signature Algorithm* has in its
+/// name; RSA is with PKCS #1 v1.5. *RSASSA-PSS* names no hash.
+const SIGNATURES: [(
+    DigitalSignatureAlgorithm,
+    HashingAlgorithm,
+    CryptographicAlgorithm,
+); 18] = {
+    use CryptographicAlgorithm::{Dsa, Ecdsa, Rsa};
+    use DigitalSignatureAlgorithm as D;
+    use HashingAlgorithm as H;
+    [
+        (D::Md2WithRsaEncryption, H::Md2, Rsa),
+        (D::Md5WithRsaEncryption, H::Md5, Rsa),
+        (D::Sha1WithRsaEncryption, H::Sha1, Rsa),
+        (D::Sha224WithRsaEncryption, H::Sha224, Rsa),
+        (D::Sha256WithRsaEncryption, H::Sha256, Rsa),
+        (D::Sha384WithRsaEncryption, H::Sha384, Rsa),
+        (D::Sha512WithRsaEncryption, H::Sha512, Rsa),
+        (D::Sha3_256WithRsaEncryption, H::Sha3_256, Rsa),
+        (D::Sha3_384WithRsaEncryption, H::Sha3_384, Rsa),
+        (D::Sha3_512WithRsaEncryption, H::Sha3_512, Rsa),
+        (D::DsaWithSha1, H::Sha1, Dsa),
+        (D::DsaWithSha224, H::Sha224, Dsa),
+        (D::DsaWithSha256, H::Sha256, Dsa),
+        (D::EcdsaWithSha1, H::Sha1, Ecdsa),
+        (D::EcdsaWithSha224, H::Sha224, Ecdsa),
+        (D::EcdsaWithSha256, H::Sha256, Ecdsa),
+        (D::EcdsaWithSha384, H::Sha384, Ecdsa),
+        (D::EcdsaWithSha512, H::Sha512, Ecdsa),
+    ]
+};
+
 /// What `parameters` say without a field of its own: the hash and the
-/// padding a *Digital Signature Algorithm* has in its name, the hash of the
+/// padding a *Digital Signature Algorithm* has in its name, that name if the
+/// hash and the padding are said and it is not, the hash of the
 /// `algorithm` of the key if it is one that hashes first, and what KMIP says
 /// that is done if they do not say it (2.1 §4.16, 3.0 §4.16). They go beside
 /// what is written, not over it: if the two contradict each other, the rules
@@ -277,28 +311,27 @@ fn meant(
     algorithm: Option<CryptographicAlgorithm>,
     version: Version,
 ) -> CryptographicParameters {
+    use CryptographicAlgorithm as A;
     use DigitalSignatureAlgorithm as D;
     use HashingAlgorithm as H;
-    let rsa = Some(PaddingMethod::Pkcs1V1_5);
+    let rsa = |of: A| (of == A::Rsa).then_some(PaddingMethod::Pkcs1V1_5);
     let named = parameters.digital_signature_algorithm;
-    let (hash, padding) = match named.and_then(|named| named.known()) {
-        Some(D::Md2WithRsaEncryption) => (Some(H::Md2), rsa),
-        Some(D::Md5WithRsaEncryption) => (Some(H::Md5), rsa),
-        Some(D::Sha1WithRsaEncryption) => (Some(H::Sha1), rsa),
-        Some(D::Sha224WithRsaEncryption) => (Some(H::Sha224), rsa),
-        Some(D::Sha256WithRsaEncryption) => (Some(H::Sha256), rsa),
-        Some(D::Sha384WithRsaEncryption) => (Some(H::Sha384), rsa),
-        Some(D::Sha512WithRsaEncryption) => (Some(H::Sha512), rsa),
-        Some(D::Sha3_256WithRsaEncryption) => (Some(H::Sha3_256), rsa),
-        Some(D::Sha3_384WithRsaEncryption) => (Some(H::Sha3_384), rsa),
-        Some(D::Sha3_512WithRsaEncryption) => (Some(H::Sha3_512), rsa),
-        Some(D::RsassaPss) => (None, Some(PaddingMethod::Pss)),
-        Some(D::DsaWithSha1 | D::EcdsaWithSha1) => (Some(H::Sha1), None),
-        Some(D::DsaWithSha224 | D::EcdsaWithSha224) => (Some(H::Sha224), None),
-        Some(D::DsaWithSha256 | D::EcdsaWithSha256) => (Some(H::Sha256), None),
-        Some(D::EcdsaWithSha384) => (Some(H::Sha384), None),
-        Some(D::EcdsaWithSha512) => (Some(H::Sha512), None),
-        _ => {
+    let written = parameters.padding_method.and_then(|found| found.known());
+    let hashed = parameters.hashing_algorithm.and_then(|found| found.known());
+    // The other way round: the name of what the fields say, all of them.
+    let name = match (named, algorithm, written) {
+        (None, Some(A::Rsa), Some(PaddingMethod::Pss)) => Some(D::RsassaPss),
+        (None, Some(of), padding) => SIGNATURES
+            .iter()
+            .find(|(_, hash, by)| *by == of && Some(*hash) == hashed && rsa(of) == padding)
+            .map(|(name, ..)| *name),
+        _ => None,
+    };
+    let says = named.and_then(|named| named.known());
+    let (hash, padding) = match SIGNATURES.iter().find(|(name, ..)| Some(*name) == says) {
+        Some((_, hash, of)) => (Some(*hash), rsa(*of)),
+        None if says == Some(D::RsassaPss) => (None, Some(PaddingMethod::Pss)),
+        None => {
             let name = algorithm.map_or("", |algorithm| algorithm.name());
             let hash = match name.rsplit_once("-with-") {
                 Some((_, "SHA256")) => Some(H::Sha256),
@@ -309,7 +342,6 @@ fn meant(
         }
     };
     let pss = |padding: PaddingMethod| padding == PaddingMethod::Pss;
-    let written = parameters.padding_method.and_then(|found| found.known());
     let masks = written.is_some_and(pss) || padding.is_some_and(pss);
     let generator = masks && parameters.mask_generator.is_none();
     let its_hash = masks && parameters.mask_generator_hashing_algorithm.is_none();
@@ -317,6 +349,7 @@ fn meant(
         && Tag::Deterministic.is_defined_in(version)
         && algorithm.is_some_and(|algorithm| algorithm.name().contains("-DSA-"));
     CryptographicParameters {
+        digital_signature_algorithm: name.map(Into::into),
         hashing_algorithm: hash.map(Into::into),
         padding_method: padding.map(Into::into),
         mask_generator: generator.then(|| MaskGenerator::Mgf1.into()),
@@ -407,7 +440,13 @@ impl Against {
 
     /// The names the rules are limited to: each matches itself.
     pub(crate) fn names(&self) -> impl Iterator<Item = &String> {
-        self.policy.rules.iter().flat_map(|rule| &rule.names)
+        self.policy.rules.iter().flat_map(|rule| {
+            let when = rule.when.iter().filter_map(|(field, values)| match values {
+                Values::Texts(names) if *field == Tag::Name => Some(names),
+                _ => None,
+            });
+            when.flatten().chain(&rule.names)
+        })
     }
 
     /// The attributes of a key [`rules_to_use`](Against::rules_to_use) looks
@@ -636,40 +675,53 @@ impl Against {
             matches!(attribute, Attribute::CryptographicAlgorithm(found)
                 if !found.known().is_some_and(|found| WITH_DOMAIN.contains(&found)))
         });
-        // The field `rule` looks at that the server did not say, if any.
-        let missing = |rule: &Rule| {
-            engine::fields(rule, operation(kind), kind, self.version)
-                .into_iter()
-                .find(|field| {
-                    if unread.contains(field) || NOT_READ.contains(field) {
-                        true
-                    } else if names::is_attribute(*field) {
-                        let exempt =
-                            kind == ObjectType::SecretData && *field == Tag::CryptographicAlgorithm;
-                        ALWAYS.contains(field) && !exempt && !engine::has(&items, *field)
-                    } else if [Tag::RecommendedCurve, Tag::Qlength].contains(field)
-                        && !engine::has(&items, *field)
-                        && with_domain
-                    {
-                        true
-                    } else {
-                        // In a structure that could not be read; or a field
-                        // of the request only, which a key does not show.
-                        STRUCTURES.iter().any(|tag| unread.contains(tag))
-                            || (matches!(rule.effect, Effect::Require)
-                                && *field == rule.field
-                                && !engine::has(&items, *field))
-                    }
-                })
-        };
-        // A rule on the other key of a pair says nothing of this one.
-        let own = |rule: &Rule| rule.object_types.is_empty() || rule.object_types.contains(&kind);
         let (makes, attributes, private, public) = match kind {
             ObjectType::PrivateKey => (Makes::KeyPair, Vec::new(), items.clone(), Vec::new()),
             ObjectType::PublicKey => (Makes::KeyPair, Vec::new(), Vec::new(), items.clone()),
             other => (Makes::Object(other), items.clone(), Vec::new(), Vec::new()),
         };
         let message = engine::creation(self.version, makes, attributes, private, public);
+        let made = engine::Item::of(&message.batch_items[0], Some(self.version));
+        // The field `rule` looks at that the server did not say, if any.
+        let missing = |rule: &Rule| {
+            let fields = engine::fields(rule, operation(kind), kind, self.version);
+            let gone = |field: &Tag| {
+                if unread.contains(field) || NOT_READ.contains(field) {
+                    true
+                } else if names::is_attribute(*field) {
+                    let exempt =
+                        kind == ObjectType::SecretData && *field == Tag::CryptographicAlgorithm;
+                    ALWAYS.contains(field) && !exempt && !engine::has(&items, *field)
+                } else if [Tag::RecommendedCurve, Tag::Qlength].contains(field)
+                    && !engine::has(&items, *field)
+                    && with_domain
+                {
+                    true
+                } else {
+                    // In a structure that could not be read; or a field
+                    // of the request only, which a key does not show.
+                    STRUCTURES.iter().any(|tag| unread.contains(tag))
+                        || (matches!(rule.effect, Effect::Require)
+                            && *field == rule.field
+                            && !engine::has(&items, *field))
+                }
+            };
+            // What the key does say may be enough to leave the rule out. Not
+            // what it does not have, which another rule may fill in.
+            let mut known = rule.clone();
+            known
+                .when
+                .retain(|(field, _)| !gone(field) && engine::has(&items, *field));
+            if gone(&Tag::Name) {
+                known.names.clear();
+            }
+            if !engine::in_scope(&known, &made) {
+                return None;
+            }
+            fields.into_iter().find(gone)
+        };
+        // A rule on the other key of a pair says nothing of this one.
+        let own = |rule: &Rule| rule.object_types.is_empty() || rule.object_types.contains(&kind);
         let outcome = engine::evaluate(&self.policy, &message, false, |rule| {
             looked_at(rule) && own(rule) && missing(rule).is_none()
         });

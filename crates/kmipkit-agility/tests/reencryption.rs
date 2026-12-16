@@ -4,7 +4,7 @@
 
 mod keys;
 
-use keys::{Answers, At, Lost, active, after, connected, over, sent, turns};
+use keys::{Answers, At, Lost, active, after, connected, over, sent, set, turns};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::protocol::operations::{DecryptRequest, EncryptRequest, EncryptResponse};
 use kmipkit::spec::{BlockCipherMode, Operation, Tag};
@@ -374,6 +374,26 @@ fn an_iv_that_is_not_said_is_an_error() {
             }
         }
     }
+}
+
+/// The mode may be in the key's own parameters and in no request.
+#[test]
+fn the_mode_of_the_key_itself_needs_its_iv_too() {
+    let (mut client, shared, guard, data) = encrypted(Version::V2_1);
+    let key = guard.key(&mut client, "k").unwrap();
+    let mut ctr = gcm();
+    ctr.block_cipher_mode = Some(BlockCipherMode::Ctr.into());
+    set(&mut client, &key, Attribute::CryptographicParameters(ctr));
+    let data = Encrypted::new(data.unique_identifier, data.data);
+    shared.0.lock().unwrap().authenticates = false;
+    let silent =
+        |_, _, payload: &mut Vec<Ttlv>| payload.retain(|field| field.tag != Tag::IvCounterNonce);
+    let mut client = over(&guard, Answers(shared, silent), Version::V2_1);
+    let new = guard.reencrypt(&mut client, "dek", "k", &data, &through());
+    assert!(
+        matches!(&new, Err(KeyError::WrongData(why)) if why.contains("Random IV")),
+        "{new:?}"
+    );
 }
 
 /// A server that gives a tag, and leaves the additional data out of it.

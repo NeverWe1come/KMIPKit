@@ -230,6 +230,19 @@ struct State {
     unavailable: Option<String>,
 }
 
+impl State {
+    fn put(
+        &mut self,
+        members: Vec<Arc<Policy>>,
+        combined: Arc<Policy>,
+        deprecated: Vec<Arc<Policy>>,
+    ) {
+        self.policy = combined;
+        self.members = members;
+        self.deprecated = deprecated;
+    }
+}
+
 /// Policies applied to the requests of the clients it is given to: one,
 /// or the set a [`Store`] has in force, every one of them at once.
 ///
@@ -323,21 +336,20 @@ impl Guard {
     /// its next change.
     pub fn set_policy(&self, policy: Policy) {
         let (members, combined, deprecated) = alone(policy);
-        self.set_set(members, combined, deprecated);
+        let mut state = self.write();
+        state.put(members, combined, deprecated);
+        state.unavailable = None;
     }
 
-    /// Puts a set shared with other guards in force.
+    /// Puts a set shared with other guards in force. A guard that refuses
+    /// for want of a policy goes on refusing: the store says when it ends.
     pub(crate) fn set_set(
         &self,
         members: Vec<Arc<Policy>>,
         combined: Arc<Policy>,
         deprecated: Vec<Arc<Policy>>,
     ) {
-        let mut state = self.write();
-        state.policy = combined;
-        state.members = members;
-        state.deprecated = deprecated;
-        state.unavailable = None;
+        self.write().put(members, combined, deprecated);
     }
 
     /// Whether anything but the store holds this guard: a clone, or the
@@ -408,11 +420,7 @@ impl Guard {
         }
         let enforce = mode == Mode::Enforce;
         // A finding of the guard's own, not of a rule.
-        let operation = message
-            .batch_items
-            .first()
-            .and_then(|item| item.operation.known());
-        let own = |kind, text: String| {
+        let own = |kind, operation, text: String| {
             let finding = Finding {
                 policy: policy.name().to_string(),
                 rule: String::new(),
@@ -427,6 +435,10 @@ impl Guard {
         if let Some(why) = unavailable {
             let finding = own(
                 FindingKind::Unavailable,
+                message
+                    .batch_items
+                    .first()
+                    .and_then(|item| item.operation.known()),
                 format!("the policies cannot be had: {why}"),
             );
             return if enforce {
@@ -480,14 +492,15 @@ impl Guard {
             && let Some(text) = tag::text(&members, None)
         {
             let mut marked = sent.clone().unwrap_or_else(|| message.clone());
-            let (added, own_attribute) = tag::mark(&mut marked, tag, &text);
+            let (added, not_marked) = tag::mark(&mut marked, tag, &text);
             if added {
                 log::debug!(target: LOG_TARGET, "marked {tag:?}: {text}");
                 sent = Some(marked);
             }
-            if let Some(attribute) = own_attribute {
+            for (operation, attribute) in not_marked {
                 own(
                     FindingKind::NotMarked,
+                    operation,
                     format!(
                         "not marked with its policies: the program wrote its own {attribute}, which the hook may not add another of"
                     ),

@@ -291,6 +291,7 @@ fn a_rule_limited_to_some_keys_is_not_forgotten() {
         ("when: {Cryptographic Usage Mask: [Sign]}", true),
         ("names: [one]", true),
         ("names: [\"on*\"]", false),
+        ("when: {Name: [\"on*\"]}", false),
     ] {
         let (mut client, _, guard, signatures) = signed(Version::V2_1);
         if !named {
@@ -470,6 +471,10 @@ fn a_rule_on_how_it_is_signed_is_never_passed_over() {
         padding_method: Some(Pss.into()),
         ..hash(Sha256)
     };
+    let sha1_pkcs1 = Parameters {
+        padding_method: Some(Pkcs1V1_5.into()),
+        ..hash(Sha1)
+    };
     let whole = Parameters {
         mask_generator: Some(MaskGenerator::Mgf1.into()),
         mask_generator_hashing_algorithm: Some(Sha256.into()),
@@ -520,6 +525,9 @@ fn a_rule_on_how_it_is_signed_is_never_passed_over() {
         (no_pkcs1.clone(), Some(hash(Sha256)), NotSaid),
         (no_pkcs1, None, NotSaid),
         (rule("Digital Signature Algorithm", "deny: SHA-1 with RSA Encryption"), Some(hash(Sha1)), NotSaid),
+        (rule("Digital Signature Algorithm", "deny: SHA-1 with RSA Encryption"), Some(sha1_pkcs1.clone()), Refused),
+        (rule("Digital Signature Algorithm", "deny: SHA-256 with RSA Encryption"), Some(sha1_pkcs1), Good),
+        (rule("Digital Signature Algorithm", "deny: RSASSA-PSS"), Some(padded(Pss)), Refused),
         (salt.clone(), Some(pss.clone()), NotSaid),
         (salt.clone(), Some(hash(Sha256)), NotSaid),
         (salt.clone(), Some(padded(Pkcs1V1_5)), Good),

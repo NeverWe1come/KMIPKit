@@ -594,9 +594,12 @@ fn sha256(text: &str) -> String {
     hex(&openssl::sha::sha256(text.as_bytes()))
 }
 
+/// The most bytes read of a file of serials.
+const MAX_SERIALS: usize = 16 * 1024 * 1024;
+
 /// The serials remembered in `path`: none if there is no such file.
 fn load_serials(path: &Path) -> Result<HashMap<String, Remembered>, String> {
-    let text = match std::fs::read_to_string(path) {
+    let text = match crate::folder::read_text(path, MAX_SERIALS) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
         Err(error) => return Err(format!("{}: {error}", path.display())),
@@ -634,10 +637,7 @@ fn save_serials(path: &Path, serials: &HashMap<String, Remembered>) -> std::io::
         })
         .collect();
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(entries))?;
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".new");
-    std::fs::write(&temporary, text + "\n")?;
-    std::fs::rename(&temporary, path)
+    crate::admin::write_whole(path, (text + "\n").as_bytes())
 }
 
 fn invalid(message: String) -> PolicyError {
@@ -752,15 +752,13 @@ impl Shared {
             .map_err(PolicyError::Invalid)
     }
 
-    /// Keeps `serial` as the highest taken of `name`, in the file, if the
-    /// store remembers serials. A file that cannot be written is logged:
-    /// the policy is in force all the same.
+    /// Keeps `serial` as the highest taken of `name`, if the store remembers
+    /// serials. The file is written once the first read is whole: if it
+    /// fails, nothing of it was taken.
     fn remember(&self, set: &mut Set, name: &str, policy: &Policy, content: &str) {
         let serial = policy.serial();
-        let Some(path) = &self.serials else {
-            return;
-        };
-        if self.trusted.is_empty()
+        if self.serials.is_none()
+            || self.trusted.is_empty()
             || set
                 .remembered
                 .get(name)
@@ -772,7 +770,19 @@ impl Shared {
             name.to_string(),
             (serial, content.to_string(), policy.deprecated()),
         );
-        if let Err(error) = save_serials(path, &set.remembered) {
+        if set.read {
+            self.save(set);
+        }
+    }
+
+    /// Writes the serials remembered in their file, if there are any. A file
+    /// that cannot be written is logged: the policies are in force all the
+    /// same.
+    fn save(&self, set: &Set) {
+        if let Some(path) = &self.serials
+            && !set.remembered.is_empty()
+            && let Err(error) = save_serials(path, &set.remembered)
+        {
             log::error!(target: LOG_TARGET, "the serials cannot be kept in {}: {error}; a restart may take an older signed version", path.display());
         }
     }
@@ -1140,8 +1150,8 @@ impl Shared {
 
     /// The policies cannot be had, for `why`: reported once for each
     /// reason; with [`WhenUnavailable::Refuse`], the guards refuse every
-    /// request until they can (again here, since a version put in force
-    /// meanwhile lifts it).
+    /// request until they can (again here, since a policy the program put in
+    /// force by hand lifts it).
     fn unavailable(&self, set: &mut Set, why: String) -> Vec<Change> {
         let refuse = self.when_unavailable == WhenUnavailable::Refuse;
         if refuse {
@@ -1483,6 +1493,7 @@ impl Store {
                 }
             };
             set.read = true;
+            self.shared.save(&set);
             self.shared.recombine(&mut set);
         }
         let guard = {
@@ -1602,5 +1613,39 @@ mod tests {
             Some("id digest ab")
         );
         assert_eq!(kept_fingerprint("id", &[digest(None)]), None);
+    }
+
+    #[test]
+    fn a_version_pushed_while_another_policy_is_lost_lifts_no_refusal() {
+        use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
+        use kmipkit::spec::Operation;
+        let folder = std::env::temp_dir().join(format!("kmipkit-refuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = |serial| format!("format: 1\nname: payments\nserial: {serial}\n");
+        std::fs::write(folder.join("pay.yaml"), text(1)).unwrap();
+        let store = Store::builder(Source::folder(&folder))
+            .when_unavailable(WhenUnavailable::Refuse)
+            .build();
+        let guard = store.guard(Mode::Enforce).unwrap();
+        let query = RequestBatchItem::new(Operation::Query, Vec::new());
+        let message = RequestMessage::new(kmipkit::Version::V2_1, vec![query]);
+        let refuses =
+            |guard: &Guard| matches!(guard.decide(&message), kmipkit::client::Verdict::Refuse(_));
+        assert!(!refuses(&guard));
+
+        let away = folder.with_extension("away");
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&folder, &away).unwrap();
+        store.refresh();
+        assert!(refuses(&guard));
+        assert!(store.shared.pushed("payments", "2".into(), text(2)).is_ok());
+        assert_eq!(guard.policies()[0].serial(), 2);
+        assert!(refuses(&guard), "the source is still lost");
+
+        std::fs::rename(&away, &folder).unwrap();
+        store.refresh();
+        assert!(!refuses(&guard));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

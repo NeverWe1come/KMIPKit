@@ -20,7 +20,6 @@ pub(crate) struct Item<'a> {
     operation: Option<Operation>,
     payload: &'a [Ttlv],
     object_types: Vec<ObjectType>,
-    names: Vec<String>,
 }
 
 impl<'a> Item<'a> {
@@ -40,16 +39,11 @@ impl<'a> Item<'a> {
                 })
                 .collect()
         };
-        let names = values(payload, Tag::Name)
-            .into_iter()
-            .filter_map(|value| names::text(value).map(str::to_string))
-            .collect();
         Item {
             version,
             operation,
             payload,
             object_types,
-            names,
         }
     }
 }
@@ -116,6 +110,14 @@ fn values<'a>(items: impl IntoIterator<Item = &'a Ttlv>, tag: Tag) -> Vec<&'a Va
     found
 }
 
+/// Whether `item` is or holds a field `tag`, a guard's mark too: an object has
+/// one *Description*, so a rule does not fill in another.
+fn holds(item: &Ttlv, tag: Tag) -> bool {
+    item.tag.known() == Some(tag)
+        || matches!(&item.value, Value::Structure(children)
+            if children.iter().any(|child| holds(child, tag)))
+}
+
 /// The part of `item` a rule looks at: all of it, except in a request that
 /// makes a key pair, where a rule whose `object_types` names one key only
 /// does not look at the other key's own attributes.
@@ -161,9 +163,9 @@ pub(crate) fn in_scope(rule: &Rule, item: &Item<'_>) -> bool {
             .iter()
             .any(|object_type| rule.object_types.contains(object_type));
     let name = rule.names.is_empty()
-        || item
-            .names
-            .iter()
+        || values(searched(rule, item), Tag::Name)
+            .into_iter()
+            .filter_map(names::text)
             .any(|name| rule.names.iter().any(|pattern| names::glob(pattern, name)));
     let when = rule.when.iter().all(|(field, listed)| {
         values(searched(rule, item), *field)
@@ -373,7 +375,9 @@ pub(crate) fn evaluate(
             if !making
                 || !readable
                 || !in_scope(rule, &view)
-                || !values(searched(rule, &view), rule.field).is_empty()
+                || searched(rule, &view)
+                    .into_iter()
+                    .any(|field| holds(field, rule.field))
             {
                 continue;
             }
