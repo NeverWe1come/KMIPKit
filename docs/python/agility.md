@@ -15,6 +15,18 @@ It has what the C library has: policies, signatures, the guard, keys by
 recipe, keys by name with their rotation and the inventory, the store, and
 the central server with its commands.
 
+## Installing
+
+```sh
+pip install kmipkit-agility
+```
+
+It is on PyPI from 1.0.0 on, and brings `kmipkit`. There is a wheel for each
+platform of the core's ([which](install.md#wheels)), with `kmipkit_agility_c`
+inside it, in `kmipkit_agility/_lib/`, and OpenSSL built into that: nothing
+else to install. Elsewhere pip takes the sdist, and the library is built as
+below.
+
 ## Building and running
 
 From the root of the repository (Rust, Python 3.10 or later):
@@ -26,14 +38,14 @@ export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
 ```
 
-Install both packages from the same checkout: this one uses what no release
-of `kmipkit` has yet (0.4.0 does not have it).
+Install both packages from the same checkout: what is not released yet of
+this one may use what is not released yet of `kmipkit`.
 
 `KMIPKIT_AGILITY_LIBRARY` names the file of `kmipkit_agility_c`, as
 `KMIPKIT_LIBRARY` names the core's ([installation](install.md));
 `kmipkit_agility.load_library(path)`, called first, does the same. Without
-either, the library is looked for by its name where the system's loader
-looks.
+either, it is the one inside the package, if the package came as a wheel;
+then the library is looked for by its name where the system's loader looks.
 
 ## The pieces
 

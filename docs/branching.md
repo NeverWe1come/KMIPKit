@@ -21,7 +21,9 @@ it; what a release is and how it is made, in [releases](releases.md).
 | `release/<name>` (any other name) | Stabilising a release of several packages: every package whose version is bumped on it | `main` | After the release, back into `main` | The maintainer; others by pull request |
 | `hotfix/<package>-X.Y.Z` | An urgent fix of a published version (a PATCH) | The tag of that version | After the release, back into `main`, or the fix goes to `main` apart | The maintainer; others by pull request |
 
-`<package>` is one of `rust`, `c`, `java`, `csharp`, `cpp`, `python`, `go`, `probe`, and X.Y.Z the
+`<package>` is one of `rust`, `c`, `java`, `csharp`, `cpp`, `python`, `go`, `probe`,
+or one of these with `-agility` after it but `probe` (`python-agility`:
+crypto-agility in that language), and X.Y.Z the
 version that package will have: `release/rust-0.2.0`, `hotfix/c-0.1.1`.
 The tags these lead to are the packages' own
 ([releases](releases.md#each-package-has-its-own-version)): `rust-v0.2.0`,
@@ -343,7 +345,7 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
-| Tags `rust-v*`, `c-v*`, `java-v*`, `csharp-v*`, `cpp-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. The ruleset does not name `csharp-v*` and `cpp-v*` yet: to be added before their first release. | No one |
+| Tags `rust-v*`, `c-v*`, `java-v*`, `csharp-v*`, `cpp-v*`, `python-v*`, `bindings/go/v*`, `probe-v*`, `rust-agility-v*`, `c-agility-v*`, `java-agility-v*`, `csharp-agility-v*`, `cpp-agility-v*`, `python-agility-v*`, `bindings/go-agility/v*` | Never moved, never deleted. The ruleset does not name `csharp-v*`, `cpp-v*` and the seven of crypto-agility yet: to be added before their first release. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 

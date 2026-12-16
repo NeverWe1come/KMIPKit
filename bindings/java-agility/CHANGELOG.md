@@ -13,6 +13,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- What Maven Central asks for: the sources and the Javadoc jars, the licence
+  in each jar, and a pom without this repository's build settings.
 - Migration, re-encryption and two signatures (decision 0040):
   `Guard.migrate`, `Guard.reencrypt`, `Guard.signDual` and
   `Guard.verifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`,

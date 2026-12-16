@@ -3,7 +3,8 @@ its functions and structures with the types of `kmipkit_agility.h`.
 
 Where it is looked for, in this order: the path given to `load_library`
 before anything else is used; the path in the environment variable
-`KMIPKIT_AGILITY_LIBRARY`; the system's loader
+`KMIPKIT_AGILITY_LIBRARY`; a copy inside the package, in
+`kmipkit_agility/_lib/` (what a wheel carries); the system's loader
 (`ctypes.util.find_library("kmipkit_agility_c")`, then the bare file name).
 """
 
@@ -27,6 +28,7 @@ from ctypes import (
     c_uint64,
     c_void_p,
 )
+from pathlib import Path
 from typing import Any
 
 ENVIRONMENT = "KMIPKIT_AGILITY_LIBRARY"
@@ -328,7 +330,8 @@ def load_library(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
         elif os.environ.get(ENVIRONMENT):
             candidates = [os.environ[ENVIRONMENT]]
         else:
-            candidates = []
+            bundled = Path(__file__).parent / "_lib"
+            candidates = [str(bundled / n) for n in _file_names() if (bundled / n).is_file()]
             found = ctypes.util.find_library("kmipkit_agility_c")
             if found is not None:
                 candidates.append(found)

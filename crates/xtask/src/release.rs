@@ -48,18 +48,18 @@ pub struct Package {
 enum Source {
     /// `version = "x"` in the `[package]` or `[project]` table of a TOML file.
     Toml(&'static str, &'static str),
-    /// The `<version>` of `kmipkit` in a pom (`pom_version`).
-    Pom(&'static str),
+    /// The `<version>` of an artifact in a pom (`pom_version`).
+    Pom(&'static str, &'static str),
     /// The `<Version>` element of a `.csproj` file.
     Csproj(&'static str),
     /// `project(<name> VERSION x ...)` in a CMakeLists.txt file.
     Cmake(&'static str),
-    /// `<prefix>"x"` on a line of a source file.
+    /// `<prefix>"x"` on a line of a source file (`from_line`).
     Line(&'static str, &'static str),
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 8] = [
+pub const PACKAGES: [Package; 15] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -76,7 +76,7 @@ pub const PACKAGES: [Package; 8] = [
         name: "java",
         tag_prefix: "java-v",
         changelog: "bindings/java/CHANGELOG.md",
-        source: Source::Pom("bindings/java/pom.xml"),
+        source: Source::Pom("bindings/java/pom.xml", "kmipkit"),
     },
     Package {
         name: "csharp",
@@ -110,14 +110,80 @@ pub const PACKAGES: [Package; 8] = [
         changelog: "crates/kmipkit-probe/CHANGELOG.md",
         source: Source::Toml("crates/kmipkit-probe/Cargo.toml", "[package]"),
     },
+    // Crypto-agility: `<package>-agility`, after the package of the core it
+    // runs on, without whose release the workflow does not release it.
+    Package {
+        name: "rust-agility",
+        tag_prefix: "rust-agility-v",
+        changelog: "crates/kmipkit-agility/CHANGELOG.md",
+        source: Source::Toml("crates/kmipkit-agility/Cargo.toml", "[package]"),
+    },
+    Package {
+        name: "c-agility",
+        tag_prefix: "c-agility-v",
+        changelog: "crates/kmipkit-agility-ffi/CHANGELOG.md",
+        source: Source::Toml("crates/kmipkit-agility-ffi/Cargo.toml", "[package]"),
+    },
+    Package {
+        name: "java-agility",
+        tag_prefix: "java-agility-v",
+        changelog: "bindings/java-agility/CHANGELOG.md",
+        source: Source::Pom("bindings/java-agility/pom.xml", "kmipkit-agility"),
+    },
+    Package {
+        name: "csharp-agility",
+        tag_prefix: "csharp-agility-v",
+        changelog: "bindings/csharp-agility/CHANGELOG.md",
+        source: Source::Csproj(
+            "bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj",
+        ),
+    },
+    Package {
+        name: "cpp-agility",
+        tag_prefix: "cpp-agility-v",
+        changelog: "bindings/cpp-agility/CHANGELOG.md",
+        source: Source::Cmake("bindings/cpp-agility/CMakeLists.txt"),
+    },
+    Package {
+        name: "python-agility",
+        tag_prefix: "python-agility-v",
+        changelog: "bindings/python-agility/CHANGELOG.md",
+        source: Source::Toml("bindings/python-agility/pyproject.toml", "[project]"),
+    },
+    Package {
+        name: "go-agility",
+        tag_prefix: "bindings/go-agility/v",
+        changelog: "bindings/go-agility/CHANGELOG.md",
+        source: Source::Line("bindings/go-agility/version.go", "const ModuleVersion = "),
+    },
 ];
 
-/// What the manifest of the probe's crate says before the version of
-/// `kmipkit` it needs.
-const PROBE_NEEDS: &str = "kmipkit = { path = \"../kmipkit\", version = ";
+/// What the manifest of a crate says before the version of `kmipkit` it
+/// needs.
+const CRATE_NEEDS: &str = "kmipkit = { path = \"../kmipkit\", version = ";
 
-/// Other places that state the version of a package, which must agree.
-const ALSO: [(&str, &str, &str); 2] = [
+/// What a `go.mod` says before the version of the core's module it needs.
+const GO_NEEDS: &str = "github.com/garaguv/KMIPKit/bindings/go v";
+
+/// Other places that state the version of a package, which must agree: its
+/// own, and what the packages written against it ask for. With an older
+/// number, what is published would accept a core that lacks what the
+/// package uses. (C# and the C library take it from the core's own file.)
+const ALSO: [(&str, &str, &str); 8] = [
+    ("rust", "crates/kmipkit-probe/Cargo.toml", CRATE_NEEDS),
+    ("rust", "crates/kmipkit-agility/Cargo.toml", CRATE_NEEDS),
+    (
+        "python",
+        "bindings/python-agility/pyproject.toml",
+        "dependencies = [\"kmipkit>=",
+    ),
+    (
+        "cpp",
+        "bindings/cpp-agility/CMakeLists.txt",
+        "set(KMIPKIT_CPP_NEEDED ",
+    ),
+    ("go", "bindings/go-agility/go.mod", GO_NEEDS),
+    ("go", "verifications/go/go.mod", GO_NEEDS),
     (
         "python",
         "bindings/python/src/kmipkit/__init__.py",
@@ -147,15 +213,23 @@ fn quoted(text: &str) -> Option<String> {
     Some(text[..text.find('"')?].to_string())
 }
 
+/// What follows `prefix` at the start of a line, with or without quotes.
 fn from_line(text: &str, prefix: &str) -> Option<String> {
-    text.lines()
-        .find_map(|line| line.trim().strip_prefix(prefix).and_then(quoted))
+    let rest = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(prefix))?;
+    rest.trim_start_matches('"')
+        .split(|c: char| c == '"' || c == ')' || c.is_whitespace())
+        .next()
+        .map(String::from)
 }
 
-/// The `<version>` after `<artifactId>kmipkit</artifactId>` in a pom: its
-/// own in that of the binding, the one needed in those that depend on it.
-fn pom_version(text: &str) -> Option<String> {
-    let rest = text.split_once("<artifactId>kmipkit</artifactId>")?.1;
+/// The `<version>` after the `<artifactId>` of `artifact` in a pom: its own
+/// in that of the package, the one needed in those that depend on it.
+fn pom_version(text: &str, artifact: &str) -> Option<String> {
+    let rest = text
+        .split_once(&format!("<artifactId>{artifact}</artifactId>"))?
+        .1;
     let rest = rest.split_once("<version>")?.1;
     Some(rest.split_once("</version>")?.0.trim().to_string())
 }
@@ -178,9 +252,9 @@ impl Package {
                 }
                 (file, found)
             }
-            Source::Pom(file) => {
+            Source::Pom(file, artifact) => {
                 let text = read(root, file)?;
-                (file, pom_version(&text))
+                (file, pom_version(&text, artifact))
             }
             Source::Csproj(file) => {
                 let text = read(root, file)?;
@@ -221,7 +295,7 @@ impl Package {
     fn file(&self) -> &'static str {
         match self.source {
             Source::Toml(file, _)
-            | Source::Pom(file)
+            | Source::Pom(file, _)
             | Source::Csproj(file)
             | Source::Cmake(file)
             | Source::Line(file, _) => file,
@@ -465,6 +539,58 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/probe.md#installing-it",
         },
+        "rust-agility" => Install {
+            language: "Rust, crypto-agility",
+            registry: Some((
+                "crates.io",
+                format!("https://crates.io/crates/kmipkit-agility/{version}"),
+            )),
+            guide: "docs/rust/agility.md",
+        },
+        "c-agility" => Install {
+            language: "C, crypto-agility",
+            registry: None,
+            guide: "docs/c/agility.md",
+        },
+        "java-agility" => Install {
+            language: "Java, crypto-agility",
+            registry: Some((
+                "Maven Central",
+                format!(
+                    "https://central.sonatype.com/artifact/io.github.kmipkit/kmipkit-agility/{version}"
+                ),
+            )),
+            guide: "docs/java/agility.md",
+        },
+        "csharp-agility" => Install {
+            language: "C#, crypto-agility",
+            registry: Some((
+                "NuGet",
+                format!("https://www.nuget.org/packages/KmipKit.Agility/{version}"),
+            )),
+            guide: "docs/csharp/agility.md",
+        },
+        "cpp-agility" => Install {
+            language: "C++, crypto-agility",
+            registry: None,
+            guide: "docs/cpp/agility.md",
+        },
+        "python-agility" => Install {
+            language: "Python, crypto-agility",
+            registry: Some((
+                "PyPI",
+                format!("https://pypi.org/project/kmipkit-agility/{version}/"),
+            )),
+            guide: "docs/python/agility.md",
+        },
+        "go-agility" => Install {
+            language: "Go, crypto-agility",
+            registry: Some((
+                "pkg.go.dev",
+                format!("https://pkg.go.dev/github.com/{repo}/bindings/go-agility@v{version}"),
+            )),
+            guide: "docs/go/agility.md",
+        },
         _ => Install {
             language: "Go",
             registry: Some((
@@ -506,17 +632,16 @@ fn linked_releases(
     (others, c)
 }
 
-/// Whether the C library released as `version` has the interface of this
-/// tree: an older one of another ABI does not load, and one of the same ABI
-/// may lack a function the binding calls.
-fn same_interface(root: &Path, version: &str) -> bool {
-    const ABI: &str = "crates/kmipkit-ffi/abi.txt";
+/// Whether the C library released under `tag` has the interface of this
+/// tree, which `file` says: an older one of another ABI does not load, and
+/// one of the same ABI may lack a function the binding calls.
+fn same_interface(root: &Path, tag: &str, file: &str) -> bool {
     let output = std::process::Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["show", &format!("{}:{ABI}", PACKAGES[1].tag(version))])
+        .args(["show", &format!("{tag}:{file}")])
         .output();
-    match (output, fs::read(root.join(ABI))) {
+    match (output, fs::read(root.join(file))) {
         (Ok(output), Ok(here)) => output.status.success() && output.stdout == here,
         _ => false,
     }
@@ -527,12 +652,14 @@ fn same_interface(root: &Path, version: &str) -> bool {
 /// each other package with the version of its release to link (the one
 /// made with this one, or the last), or none if it has none; `c` is the C
 /// library's release that Java and Go load (and the sdist of Python
-/// builds against), and `abi` its binary interface.
+/// builds against), and `abi` its binary interface; `c_agility` is the
+/// release of the C library of crypto-agility, which its bindings load too.
 fn head(
     package: &str,
     version: &str,
     others: &[(&str, Option<String>)],
     c: Option<&str>,
+    c_agility: Option<&str>,
     abi: &str,
     repo: &str,
 ) -> String {
@@ -544,23 +671,35 @@ fn head(
         .tag(version);
     let blob = |path: &str| format!("https://github.com/{repo}/blob/{tag}/{path}");
     let this = install(package, version, repo);
-    let c_archives = match c {
-        Some(c) => {
-            let link = |label: &str, platform: &str, ext: &str| {
-                format!("[{label}]({releases}/download/c-v{c}/kmipkit_c-{c}-{platform}.{ext})")
-            };
-            format!(
-                "the archive of your platform from the release [c-v{c}]({releases}/tag/c-v{c}): \
-                 {}, {}, {}, {}, {}",
-                link("Linux x86_64", "linux-x86_64", "tar.gz"),
-                link("Linux aarch64", "linux-aarch64", "tar.gz"),
-                link("macOS arm64", "macos-arm64", "tar.gz"),
-                link("macOS x86_64", "macos-x86_64", "tar.gz"),
-                link("Windows x86_64", "windows-x86_64", "zip"),
-            )
-        }
-        None => "a build of it from the source (docs/c/building.md)".to_string(),
+    let archives = |prefix: &str, library: &str, version: Option<&str>, guide: &str| {
+        let Some(version) = version else {
+            return format!("a build of it from the source ({guide})");
+        };
+        let tag = format!("{prefix}{version}");
+        let link = |label: &str, platform: &str, ext: &str| {
+            format!("[{label}]({releases}/download/{tag}/{library}-{version}-{platform}.{ext})")
+        };
+        format!(
+            "the archive of your platform from the release [{tag}]({releases}/tag/{tag}): \
+             {}, {}, {}, {}, {}",
+            link("Linux x86_64", "linux-x86_64", "tar.gz"),
+            link("Linux aarch64", "linux-aarch64", "tar.gz"),
+            link("macOS arm64", "macos-arm64", "tar.gz"),
+            link("macOS x86_64", "macos-x86_64", "tar.gz"),
+            link("Windows x86_64", "windows-x86_64", "zip"),
+        )
     };
+    let c_archives = archives("c-v", "kmipkit_c", c, "docs/c/building.md");
+    // What the bindings of crypto-agility load: the two libraries.
+    let both_libraries = format!(
+        "`kmipkit_c` of ABI {abi}, {c_archives}; and `kmipkit_agility_c`, {}",
+        archives(
+            "c-agility-v",
+            "kmipkit_agility_c",
+            c_agility,
+            "docs/c/agility.md"
+        )
+    );
     let mut out = String::from("### Install\n\n");
     match package {
         "rust" => out.push_str(&format!(
@@ -600,6 +739,45 @@ fn head(
              and run it from anywhere. Or, with Rust 1.94 or later and OpenSSL 3 with its \
              headers:\n\n```bash\ncargo install --locked kmipkit-probe@{version}\n```\n\n\
              The same command comes with KMIPKit in Python, Java and Go.\n"
+        )),
+        "rust-agility" => out.push_str(&format!(
+            "```bash\ncargo add kmipkit-agility@{version}\n```\n\nIt brings `kmipkit`. Needs \
+             Rust 1.94 or later and OpenSSL 3 with its headers. The central server of policies \
+             is a program of the same crate:\n\n```bash\ncargo install --locked \
+             kmipkit-agility@{version}\n```\n"
+        )),
+        "c-agility" => out.push_str(&format!(
+            "Download the archive of your platform below, \
+             `kmipkit_agility_c-{version}-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`, \
+             `macos-arm64`, `macos-x86_64`) or `kmipkit_agility_c-{version}-windows-x86_64.zip`, \
+             and unpack it anywhere: it holds the header, the shared and static library and a \
+             pkg-config file. A program links `kmipkit_c` of ABI {abi} too, {c_archives}.\n"
+        )),
+        "java-agility" => out.push_str(&format!(
+            "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
+             <artifactId>kmipkit-agility</artifactId>\n  <version>{version}</version>\n\
+             </dependency>\n```\n\nIt brings the jar `kmipkit`. Neither holds a native \
+             library: they also need {both_libraries}.\n"
+        )),
+        "csharp-agility" => out.push_str(&format!(
+            "```bash\ndotnet add package KmipKit.Agility --version {version}\n```\n\n\
+             It brings `KmipKit`, at exactly the version it was built with. Neither holds a \
+             native library: they also need {both_libraries}.\n"
+        )),
+        "cpp-agility" => out.push_str(&format!(
+            "Download `kmipkit-agility-cpp-{version}.tar.gz` below (CMake 3.21+ source package \
+             with `find_package(kmipkit-agility-cpp)` and `pkg-config` support), build and \
+             install it with CMake after `kmipkit-cpp`, against {both_libraries}.\n"
+        )),
+        "python-agility" => out.push_str(&format!(
+            "```bash\npip install kmipkit-agility=={version}\n```\n\nIt brings `kmipkit`. The \
+             wheels of both (Linux, macOS, Windows) carry their C library: nothing else to \
+             install.\n"
+        )),
+        "go-agility" => out.push_str(&format!(
+            "```bash\ngo get github.com/{repo}/bindings/go-agility@v{version}\n```\n\n`go get` \
+             fetches the Go code only, with the core's module: they also need {both_libraries}, \
+             found through pkg-config.\n"
         )),
         _ => out.push_str(&format!(
             "```bash\ngo get github.com/{repo}/bindings/go@v{version}\n```\n\n`go get` fetches \
@@ -667,31 +845,19 @@ fn tagged(root: &Path, package: &Package) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-/// Whether the probe's crate asks for the version of `kmipkit` next to it.
-/// It is written against that one: with an older number, what is published
-/// would accept a `kmipkit` that lacks what the probe uses.
-fn probe_needs(root: &Path) -> Result<(), String> {
-    let file = "crates/kmipkit-probe/Cargo.toml";
-    let version = PACKAGES[0].version(root)?;
-    match from_line(&read(root, file)?, PROBE_NEEDS) {
-        Some(needed) if needed == version => Ok(()),
-        needed => Err(format!(
-            "{file}: it needs kmipkit {}, and the one it is written against is {version}: \
-             write `{PROBE_NEEDS}\"{version}\"`",
-            needed.unwrap_or_else(|| "of no version".into())
-        )),
-    }
-}
-
 /// The copies of the repository's LICENSE that go in what is published: a
 /// package is only what is under its own directory. (The jar takes the
 /// repository's, and the archive of the C library too.)
-const LICENSES: [&str; 5] = [
+const LICENSES: [&str; 9] = [
     "crates/kmipkit/LICENSE",
     "crates/kmipkit-probe/LICENSE",
     "bindings/cpp/LICENSE",
     "bindings/python/LICENSE",
     "bindings/go/LICENSE",
+    "crates/kmipkit-agility/LICENSE",
+    "bindings/cpp-agility/LICENSE",
+    "bindings/python-agility/LICENSE",
+    "bindings/go-agility/LICENSE",
 ];
 
 /// What is wrong with the copies of the licence, one line each.
@@ -711,8 +877,7 @@ fn licenses(root: &Path) -> Vec<String> {
 /// What is wrong with the versions, the changelogs and the licences, one
 /// line each.
 pub fn problems(root: &Path) -> Vec<String> {
-    let mut found: Vec<String> = probe_needs(root).err().into_iter().collect();
-    found.extend(licenses(root));
+    let mut found = licenses(root);
     for package in &PACKAGES {
         let version = match package.version(root) {
             Ok(version) => version,
@@ -727,11 +892,12 @@ pub fn problems(root: &Path) -> Vec<String> {
             .map(|(_, file, prefix)| (file, read(root, file).map(|text| from_line(&text, prefix))))
             .collect();
         if package.name == "java" {
-            stated.extend(
-                NEED_JAVA
-                    .iter()
-                    .map(|file| (file, read(root, file).map(|text| pom_version(&text)))),
-            );
+            stated.extend(NEED_JAVA.iter().map(|file| {
+                (
+                    file,
+                    read(root, file).map(|text| pom_version(&text, "kmipkit")),
+                )
+            }));
         }
         for (file, also) in stated {
             match also {
@@ -831,11 +997,32 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 known.push((other.name, other.version(root)?, tagged(root, other)?));
             }
             let (others, c) = linked_releases(package.name, &known, &releasing);
-            let c = c.filter(|c| releasing.iter().any(|r| r == "c") || same_interface(root, c));
+            let usable = |name: &str, version: Option<String>, file: &str| {
+                let package = PACKAGES.iter().find(|p| p.name == name)?;
+                version.filter(|version| {
+                    releasing.iter().any(|r| r == name)
+                        || same_interface(root, &package.tag(version), file)
+                })
+            };
+            let c = usable("c", c, "crates/kmipkit-ffi/abi.txt");
+            let c_agility = others.iter().find(|(name, _)| *name == "c-agility");
+            let c_agility = usable(
+                "c-agility",
+                c_agility.and_then(|(_, version)| version.clone()),
+                "crates/kmipkit-agility-ffi/include/kmipkit_agility.h",
+            );
             let version = package.version(root)?;
             print!(
                 "{}",
-                head(package.name, &version, &others, c.as_deref(), &abi, &repo)
+                head(
+                    package.name,
+                    &version,
+                    &others,
+                    c.as_deref(),
+                    c_agility.as_deref(),
+                    &abi,
+                    &repo
+                )
             );
             Ok(())
         }
@@ -899,7 +1086,7 @@ mod tests {
             ("java", Some("0.1.0".to_string())),
             ("python", None),
         ];
-        let go = head("go", "0.1.2", &others, Some("0.1.1"), "1", "o/r");
+        let go = head("go", "0.1.2", &others, Some("0.1.1"), None, "1", "o/r");
         assert!(go.starts_with("### Install\n"));
         assert!(go.contains("go get github.com/o/r/bindings/go@v0.1.2"));
         assert!(go.contains("[c-v0.1.1](https://github.com/o/r/releases/tag/c-v0.1.1)"));
@@ -917,21 +1104,46 @@ mod tests {
         );
         assert!(go.contains("| Python | not released yet | |"));
         assert!(go.ends_with("\n---\n\n"));
-        let java = head("java", "0.1.0", &others, None, "1", "o/r");
+        let java = head("java", "0.1.0", &others, None, None, "1", "o/r");
         assert!(java.contains("<version>0.1.0</version>"));
         assert!(java.contains("a build of it from the source"));
-        let csharp = head("csharp", "0.1.0", &others, None, "1", "o/r");
+        let csharp = head("csharp", "0.1.0", &others, None, None, "1", "o/r");
         assert!(csharp.contains("dotnet add package KmipKit --version 0.1.0"));
-        let python = head("python", "0.1.0", &others, None, "1", "o/r");
+        let python = head("python", "0.1.0", &others, None, None, "1", "o/r");
         assert!(python.contains("pip install kmipkit==0.1.0"));
-        let c = head("c", "0.1.1", &others, Some("0.1.1"), "1", "o/r");
+        let c = head("c", "0.1.1", &others, Some("0.1.1"), None, "1", "o/r");
         assert!(c.contains("kmipkit_c-0.1.1-windows-x86_64.zip"));
         assert!(c.contains("ABI 1"));
-        let rust = head("rust", "0.2.0", &others, None, "1", "o/r");
+        let rust = head("rust", "0.2.0", &others, None, None, "1", "o/r");
         assert!(rust.contains("cargo add kmipkit@0.2.0"));
-        let cpp = head("cpp", "0.1.0", &others, Some("0.1.1"), "1", "o/r");
+        let cpp = head("cpp", "0.1.0", &others, Some("0.1.1"), None, "1", "o/r");
         assert!(cpp.contains("kmipkit-cpp-0.1.0.tar.gz"));
         assert!(cpp.contains("ABI 1"));
+        let java = |c_agility| {
+            head(
+                "java-agility",
+                "1.0.0",
+                &others,
+                Some("0.1.1"),
+                c_agility,
+                "1",
+                "o/r",
+            )
+        };
+        let released = java(Some("1.0.1"));
+        assert!(released.contains("<artifactId>kmipkit-agility</artifactId>"));
+        assert!(released.contains("/download/c-v0.1.1/kmipkit_c-0.1.1-linux-x86_64.tar.gz"));
+        assert!(
+            released
+                .contains("/download/c-agility-v1.0.1/kmipkit_agility_c-1.0.1-linux-x86_64.tar.gz")
+        );
+        assert!(java(None).contains("a build of it from the source (docs/c/agility.md)"));
+        // Each package says how to install itself, and not how Go is.
+        for package in &PACKAGES {
+            let own = head(package.name, "1.0.0", &others, None, None, "1", "o/r");
+            let go = own.contains("/bindings/go@v1.0.0\n```");
+            assert_eq!(go, package.name == "go", "{}", package.name);
+        }
     }
 
     /// The C library linked from a release of Java or Go alone is its last
@@ -1182,6 +1394,40 @@ mod tests {
         assert!(found.contains("\nrelease=[\"probe\"]\n"), "{found}");
     }
 
+    /// A package of crypto-agility is not released before the version of the
+    /// core it asks for, and its wheels are built with all they need.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_workflow_releases_crypto_agility_after_the_core() {
+        let lines = "c 1.0.0 c-v1.0.0 ready\npython 1.0.0 python-v1.0.0 ready\n\
+                     python-agility 1.0.0 python-agility-v1.0.0 ready\n";
+        let alone = [
+            ("EVENT", "workflow_dispatch"),
+            ("PUBLISH", "true"),
+            ("CHOSEN", "python-agility"),
+        ];
+        let error = decide(lines, &["python-v0.4.0"], &alone).unwrap_err();
+        assert!(
+            error.contains("it needs python-v1.0.0, which is not released"),
+            "{error}"
+        );
+        let found = decide(lines, &["python-v1.0.0"], &alone).unwrap();
+        assert!(
+            found.starts_with(
+                "build=[\"python-agility\",\"python\",\"c-agility\",\"c\"]\n\
+                 release=[\"python-agility\"]\npublish=true\n"
+            ),
+            "{found}"
+        );
+        // In the same run, the core's first.
+        let all = [&alone[..2], &[("CHOSEN", "all")]].concat();
+        let found = decide(lines, &[], &all).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"c\",\"python\",\"python-agility\"]\n"),
+            "{found}"
+        );
+    }
+
     /// A version that does not follow the ones released is not released,
     /// neither by itself nor by hand.
     #[cfg(target_os = "linux")]
@@ -1224,7 +1470,9 @@ mod tests {
     fn the_version_of_the_java_binding_is_read_where_it_is_needed() {
         let pom = "<artifactId>kmipkit-agility</artifactId><version>0.1.0</version>\
                    <artifactId>kmipkit</artifactId>\n<version>0.4.0</version>";
-        assert_eq!(pom_version(pom).as_deref(), Some("0.4.0"));
+        assert_eq!(pom_version(pom, "kmipkit").as_deref(), Some("0.4.0"));
+        let own = pom_version(pom, "kmipkit-agility");
+        assert_eq!(own.as_deref(), Some("0.1.0"));
     }
 
     /// Every package of `PACKAGES` is in each list of the release workflow.
@@ -1232,7 +1480,7 @@ mod tests {
     fn the_workflow_knows_every_package() {
         let workflow = fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
         let names = PACKAGES.map(|package| package.name);
-        // `crates` after the packages: the two crates to crates.io again.
+        // `crates` after the packages: the crates to crates.io again.
         assert!(workflow.contains(&format!("options: [all, {}, crates]", names.join(", "))));
         let loops = workflow
             .lines()
@@ -1249,18 +1497,30 @@ mod tests {
         }
     }
 
+    /// What depends on a package asks for the version next to it: an older
+    /// one is a problem, for each way a manifest says it.
     #[test]
-    fn the_probe_asks_for_the_library_next_to_it() {
-        assert_eq!(probe_needs(&root()), Ok(()));
-        let dir = tree("0.3.0", "");
-        fs::create_dir_all(dir.join("crates/kmipkit-probe")).unwrap();
-        let manifest = dir.join("crates/kmipkit-probe/Cargo.toml");
-        fs::write(&manifest, format!("{PROBE_NEEDS}\"0.2.0\" }}\n")).unwrap();
-        let error = probe_needs(&dir).unwrap_err();
-        assert!(error.contains("needs kmipkit 0.2.0"), "{error}");
-        fs::write(&manifest, format!("{PROBE_NEEDS}\"0.3.0\" }}\n")).unwrap();
-        assert_eq!(probe_needs(&dir), Ok(()));
+    fn what_needs_a_package_asks_for_the_one_next_to_it() {
+        let dir = tree("0.3.0", "# Changelog\n\n## [Unreleased]\n");
+        for needed in ["0.2.0", "0.3.0"] {
+            for (name, file, prefix) in &ALSO[..2] {
+                assert_eq!((*name, *prefix), ("rust", CRATE_NEEDS));
+                let manifest = dir.join(file);
+                fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+                fs::write(manifest, format!("{CRATE_NEEDS}\"{needed}\" }}\n")).unwrap();
+                let said = format!("{file}: the version of rust is 0.2.0, and the package's is");
+                let wrong = problems(&dir).iter().any(|p| p.starts_with(&said));
+                assert_eq!(wrong, needed == "0.2.0", "{file}");
+            }
+        }
         fs::remove_dir_all(dir).unwrap();
+        for (line, prefix) in [
+            ("dependencies = [\"kmipkit>=1.2.3\"]", ALSO[2].2),
+            ("set(KMIPKIT_CPP_NEEDED 1.2.3)", ALSO[3].2),
+            ("\tgithub.com/garaguv/KMIPKit/bindings/go v1.2.3", GO_NEEDS),
+        ] {
+            assert_eq!(from_line(line, prefix).as_deref(), Some("1.2.3"), "{line}");
+        }
     }
 
     /// A tree with the crate's manifest and changelog, as `check_branch`

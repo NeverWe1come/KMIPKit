@@ -21,6 +21,28 @@ the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
 
+## From a release archive
+
+Every release from 1.0.0 on, tagged `c-agility-vX.Y.Z`, has an archive for
+each platform of the core's ([the list](../releases.md#what-a-release-contains)):
+the header, the shared and the static library and, on Linux and macOS, a
+`kmipkit_agility.pc`. It needs the core's archive, of the version its
+`README.txt` names or a newer one of the same ABI. Both can be unpacked
+anywhere (below, `X.Y.Z` is the version of one and `A.B.C` of the other):
+
+```sh
+agility=$PWD/kmipkit_agility_c-X.Y.Z-linux-x86_64
+core=$PWD/kmipkit_c-A.B.C-linux-x86_64
+export PKG_CONFIG_PATH=$agility/lib/pkgconfig:$core/lib/pkgconfig
+cc program.c $(pkg-config --cflags --libs kmipkit_agility) \
+   -Wl,-rpath,$agility/lib -Wl,-rpath,$core/lib
+```
+
+The library has no number for its binary interface, as the core's has
+(`KMIP_ABI_VERSION`): run a program with the release it was built with, or a
+newer one of the same MAJOR. On Linux and macOS the shared library has one
+name, `libkmipkit_agility_c.so` (`.dylib`), with no number in it.
+
 ## Building and linking
 
 From the root of the repository:
@@ -35,9 +57,10 @@ The shared libraries and the static ones (`libkmipkit_agility_c.a` with
 `libkmipkit_c.a`, `-lssl -lcrypto -lpthread -ldl -lm`) both link into one
 program; each static one carries its own copy of Rust's standard library,
 and the linker takes one. Both ways are tested on Linux with GCC
-(`crates/kmipkit-agility-ffi/tests/c.rs`); macOS and Windows are not tried
-yet. There is no release of this library yet: it comes from the
-repository.
+(`crates/kmipkit-agility-ffi/tests/c.rs`). On macOS and Windows the release
+tries the shared library of each archive, and not the static one.
+`make -C crates/kmipkit-agility-ffi dist DISTDIR=<directory>` makes the tree
+of a release archive, on Linux and macOS.
 
 ## The pieces
 

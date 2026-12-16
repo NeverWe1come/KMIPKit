@@ -8,7 +8,7 @@ module github.com/garaguv/KMIPKit/verifications/go
 go 1.24
 
 require (
-	github.com/garaguv/KMIPKit/bindings/go v0.0.0
+	github.com/garaguv/KMIPKit/bindings/go v0.4.0
 	github.com/garaguv/KMIPKit/bindings/go-agility v0.0.0
 )
 

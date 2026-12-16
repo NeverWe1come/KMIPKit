@@ -45,7 +45,10 @@ package and the examples against the fake server of the core's tests, and
 check that the guide shows what the package has. Changes:
 [CHANGELOG.md](CHANGELOG.md).
 
-Not released yet: it comes from the repository.
+Released as the source archive `kmipkit-agility-cpp-X.Y.Z.tar.gz`, tagged
+`cpp-agility-vX.Y.Z`
+([how to build it](../../docs/cpp/agility.md#from-a-release-archive)); the
+commands above are for a clone of the repository.
 
 ## Licence
 

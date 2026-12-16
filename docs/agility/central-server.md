@@ -55,8 +55,11 @@ HTTPS transport has no connection to hand over.
 The program `kmipkit-agility-server`, from the crate `kmipkit-agility`:
 
 ```bash
-cargo install --path crates/kmipkit-agility --bin kmipkit-agility-server
+cargo install --locked kmipkit-agility
 ```
+
+(From 1.0.0 on. From a clone of the repository:
+`cargo install --locked --path crates/kmipkit-agility`.)
 
 ```bash
 kmipkit-agility-server --folder /etc/kmipkit/policies --certificate server.pem --key server.key --ca clients-ca.pem

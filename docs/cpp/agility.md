@@ -16,6 +16,28 @@ library has: policies, signatures, the guard, keys by recipe, keys by name
 with their rotation and the inventory, the store, and the central server with
 its commands.
 
+## From a release archive
+
+Every release from 1.0.0 on, tagged `cpp-agility-vX.Y.Z`, has the source
+archive `kmipkit-agility-cpp-X.Y.Z.tar.gz`. Install the core's binding first
+([how](install.md#from-a-release-archive)), then this one, against the
+archives of the two C libraries (`c-vA.B.C` and `c-agility-vD.E.F`, which the
+notes of the release name):
+
+```bash
+core=$PWD/kmipkit_c-A.B.C-linux-x86_64
+agility=$PWD/kmipkit_agility_c-D.E.F-linux-x86_64
+cmake -S kmipkit-agility-cpp-X.Y.Z -B build-agility \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH=/usr/local \
+    -DKMIPKIT_C_INCLUDE_DIR=$core/include \
+    -DKMIPKIT_C_LIBRARY=$core/lib/libkmipkit_c.so \
+    -DKMIPKIT_AGILITY_C_INCLUDE_DIR=$agility/include \
+    -DKMIPKIT_AGILITY_C_LIBRARY=$agility/lib/libkmipkit_agility_c.so
+cmake --build build-agility --parallel
+cmake --install build-agility --prefix /usr/local
+```
+
 ## Building and running
 
 From the root of the repository (Rust, a C++20 compiler, CMake 3.21 or

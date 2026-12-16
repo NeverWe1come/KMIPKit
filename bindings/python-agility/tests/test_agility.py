@@ -9,6 +9,7 @@ import gc
 import os
 import pickle
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -143,6 +144,19 @@ def keys(folder: Path, name: str) -> tuple[bytes, bytes]:
         ["openssl", "pkey", "-in", str(private), "-pubout"], check=True, capture_output=True
     ).stdout
     return private.read_bytes(), public
+
+
+def test_the_library_a_wheel_carries_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In `_lib/`, when the program names none, before the system's loader."""
+    bundled = tmp_path / "_lib" / _ffi._file_names()[0]
+    bundled.parent.mkdir()
+    shutil.copy(os.environ[_ffi.ENVIRONMENT], bundled)
+    monkeypatch.delenv(_ffi.ENVIRONMENT)
+    monkeypatch.setattr(_ffi, "__file__", str(tmp_path / "_ffi.py"))
+    monkeypatch.setattr(_ffi, "_library", None)
+    assert _ffi.load_library()._name == str(bundled)
 
 
 def test_signatures(tmp_path: Path) -> None:

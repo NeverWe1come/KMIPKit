@@ -55,7 +55,8 @@ registry:
 
 Each has its own version line, changelog and tag, as in
 [0021](0021-versions-and-releases.md); their tags and the release workflow
-are settled in the pull request that first releases them. A program that
+are settled in the pull request that first releases them (settled on
+2026-12-16: [releases](../releases.md#each-package-has-its-own-version)). A program that
 does not install the package gets no new dependency and no change in what
 the library sends.
 

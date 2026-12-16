@@ -15,12 +15,16 @@ keywords = ["kmip", "key-management", "crypto-agility", "policy", "cryptography"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Topic :: Security :: Cryptography",
     "Typing :: Typed",
 ]
-# The core package; the rest is the standard library's ctypes and the C library.
+# The core package, at least of the version next to this one (`cargo xtask
+# check` holds it); the rest is the standard library's ctypes and the C library.
 dependencies = ["kmipkit>=0.4.0"]
 
 [project.urls]
@@ -34,9 +38,12 @@ dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kmipkit_agility"]
+# A wheel for one platform also carries the library, in _lib/, as the core's.
+artifacts = ["src/kmipkit_agility/_lib/*"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/kmipkit_agility", "tests", "examples", "README.md", "LICENSE"]
+exclude = ["src/kmipkit_agility/_lib"]
 
 [tool.ruff]
 line-length = 100

@@ -5,3 +5,5 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+# The library a platform wheel carries (docs/releases.md).
+/src/kmipkit_agility/_lib/

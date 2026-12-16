@@ -15,6 +15,23 @@ policies, signatures, the guard, keys by recipe, keys by name with their
 rotation and the inventory, the store, and the central server with its
 commands.
 
+## Installing
+
+The package is on Maven Central from 1.0.0 on, and brings the core's jar:
+
+```xml
+<dependency>
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit-agility</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+Neither jar holds a native library. Both come as archives, one per platform:
+`kmipkit_c` from the release `c-vX.Y.Z` ([installation](install.md)) and
+`kmipkit_agility_c` from the release `c-agility-vX.Y.Z`, whose notes name the
+versions that go together. The program names the two files as below.
+
 ## Building and running
 
 From the root of the repository (Rust, Java 22 or later, Maven 3.9 or

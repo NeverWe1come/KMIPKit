@@ -12,6 +12,10 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Wheels for Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows
+  (x86-64) that carry the C library `kmipkit_agility_c` in
+  `kmipkit_agility/_lib/`, where it is looked for after
+  `KMIPKIT_AGILITY_LIBRARY` and before the system's loader.
 - Migration, re-encryption and two signatures (decision 0040):
   `Guard.migrate`, `Guard.reencrypt`, `Guard.sign_dual` and
   `Guard.verify_dual`, with `Encrypted`, `SignWith`, `KeySignature`,

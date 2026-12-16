@@ -1,7 +1,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(kmipkit-cpp)
+find_dependency(kmipkit-cpp @KMIPKIT_CPP_NEEDED@)
 
 # The C library, where it is here: next to this package, or where KMIPKIT_AGILITY_C_LIBRARY says.
 if(NOT TARGET kmipkit::agility_c)

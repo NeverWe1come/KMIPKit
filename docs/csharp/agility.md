@@ -15,6 +15,18 @@ policies, signatures, the guard, keys by recipe, keys by name with their
 rotation and the inventory, the store, and the central server with its
 commands.
 
+## Installing
+
+The package is on NuGet from 1.0.0 on, and brings `KmipKit`:
+
+```sh
+dotnet add package KmipKit.Agility
+```
+
+Neither holds a native library. Both come as archives, one per platform:
+`kmipkit_c` from the release `c-vX.Y.Z` ([installation](install.md)) and
+`kmipkit_agility_c` from the release `c-agility-vX.Y.Z`.
+
 ## Building and running
 
 From the root of the repository (Rust, .NET SDK 8 or later):
@@ -24,7 +36,7 @@ cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
 dotnet build bindings/csharp-agility/KmipKit.Agility.sln
 ```
 
-It is not on NuGet yet: a program refers to the project,
+To use a commit that is not released, a program refers to the project,
 `bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj`, which
 brings the core's. The two native libraries are named by two variables:
 
@@ -41,7 +53,8 @@ the file itself sets the variable, with `Environment.SetEnvironmentVariable`,
 before the first use of the package.
 
 `KmipKit.Agility` uses internals of `KmipKit`, so the NuGet package asks for
-exactly the version of it that it was built with.
+exactly the version of it that it was built with: to take a newer `KmipKit`,
+take the `KmipKit.Agility` released with it.
 
 ## The pieces
 

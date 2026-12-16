@@ -12,6 +12,8 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- `ModuleVersion`, the version of the module; its `go.mod` asks for the
+  core's module at the version it was released with.
 - Migration, re-encryption and two signatures (decision 0040):
   `Guard.Migrate`, `Guard.Reencrypt`, `Guard.SignDual` and
   `Guard.VerifyDual`, with `ReencryptOptions`, `VerifyOptions`, `Encrypted`
