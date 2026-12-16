@@ -4,9 +4,13 @@
 #   make dist DISTDIR=d  in the directory d, a tree that can be moved
 #                        anywhere:
 #                          include/kmipkit_agility.h
-#                          lib/libkmipkit_agility_c.so (macOS: .dylib, named
-#                          @rpath/...), libkmipkit_agility_c.a
+#                          lib/libkmipkit_agility_c.so.<abi> (macOS:
+#                          .<abi>.dylib, named @rpath/...), the link to it
+#                          libkmipkit_agility_c.so, libkmipkit_agility_c.a
 #                          lib/pkgconfig/kmipkit_agility.pc
+#
+# <abi> is KMIP_AGILITY_ABI_VERSION in src/lib.rs, as the core's
+# (../kmipkit-ffi/Makefile).
 #
 # FEATURES="vendored-openssl" builds OpenSSL from source into the library
 # instead of linking the system's. RUST_TARGET=<triple> builds for another
@@ -30,6 +34,7 @@ BUILT       := $(TARGET)/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
 version_of   = $(shell sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' $(1))
 VERSION     := $(call version_of,Cargo.toml)
 CORE        := $(call version_of,../kmipkit-ffi/Cargo.toml)
+ABI         := $(shell sed -n 's/^pub const KMIP_AGILITY_ABI_VERSION: u32 = \([0-9]*\);/\1/p' src/lib.rs)
 D            = $(abspath $(DISTDIR))
 
 # With OpenSSL inside the library, a program that links the static one needs
@@ -37,11 +42,13 @@ D            = $(abspath $(DISTDIR))
 OPENSSL_LIBS := $(if $(filter vendored-openssl,$(FEATURES)),,-lssl -lcrypto)
 ifeq ($(shell uname -s),Darwin)
 SHARED       := libkmipkit_agility_c.dylib
-INSTALL_NAME := @rpath/$(SHARED)
+COMPAT       := libkmipkit_agility_c.$(ABI).dylib
+INSTALL_NAME := @rpath/$(COMPAT)
 PRIVATE_LIBS := $(OPENSSL_LIBS) -framework Security -framework CoreFoundation
 else
 SHARED       := libkmipkit_agility_c.so
-INSTALL_NAME := $(SHARED)
+COMPAT       := $(SHARED).$(ABI)
+INSTALL_NAME := $(COMPAT)
 PRIVATE_LIBS := $(OPENSSL_LIBS) -lpthread -ldl -lm
 endif
 
@@ -54,7 +61,8 @@ dist:
 	    --features "$(FEATURES)" --target-dir $(TARGET) $(if $(RUST_TARGET),--target $(RUST_TARGET))
 	$(INSTALL) -d "$(D)/include" "$(D)/lib/pkgconfig"
 	$(INSTALL) -m 644 include/kmipkit_agility.h "$(D)/include"
-	$(INSTALL) -m 755 $(BUILT)/$(SHARED) "$(D)/lib"
+	$(INSTALL) -m 755 $(BUILT)/$(SHARED) "$(D)/lib/$(COMPAT)"
+	ln -sf $(COMPAT) "$(D)/lib/$(SHARED)"
 	$(INSTALL) -m 644 $(BUILT)/libkmipkit_agility_c.a "$(D)/lib"
 	printf '%s\n' \
 	    'prefix=$${pcfiledir}/../..' \

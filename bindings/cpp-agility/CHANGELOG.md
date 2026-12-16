@@ -12,6 +12,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Whatever calls the library `kmipkit_agility_c` first checks its
+  binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
+  the error has both numbers.
 - The installed package, its `find_package` and its `pkg-config`, ask for
   `kmipkit-cpp` of the version it was released with, or a newer compatible
   one.

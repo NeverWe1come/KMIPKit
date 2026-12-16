@@ -286,6 +286,8 @@ GitHub release, then publishes to the registries
 3. For the C library, if its binary interface broke since its last
    release, give `KMIP_ABI_VERSION` (in `crates/kmipkit-ffi/src/item.rs`)
    the next number and run `cargo xtask ffi`, `java`, `csharp`, `cpp`, `python` and `go`.
+   For that of crypto-agility, `KMIP_AGILITY_ABI_VERSION`
+   ([where](docs/releases.md#the-abi-of-the-c-library-of-crypto-agility)).
    A fix of the core that Python users need is also a PATCH of the Python
    package, whose wheels carry the library.
 4. `cargo xtask check` (it checks the versions against the changelogs),

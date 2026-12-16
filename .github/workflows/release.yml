@@ -334,34 +334,42 @@ jobs:
             echo "versions={$(IFS=,; echo "${versions[*]}")}"
           } >> "$GITHUB_OUTPUT"
       # A C library whose binary interface breaks the last release's must
-      # have another KMIP_ABI_VERSION (decision 0021). The last one not above
-      # its version: a hotfix of an older line follows that line.
+      # have another KMIP_ABI_VERSION (decision 0021), and that of
+      # crypto-agility another KMIP_AGILITY_ABI_VERSION. The last one not
+      # above its version: a hotfix of an older line follows that line.
       - name: The ABI number follows the last C release
         if: contains(fromJSON(steps.plan.outputs.build), 'c')
+        env:
+          BUILD: ${{ steps.plan.outputs.build }}
         run: |
-          version="$(awk '$1 == "c" { print $2 }' versions.txt)"
-          last=""
-          for tag in $(git tag --list 'c-v*' | sort -V); do
-            if printf '%s\n' "$tag" "c-v$version" | sort -V -C; then last="$tag"; fi
-          done
-          if [ -z "$last" ]; then
-            echo "No C release yet: nothing to compare the ABI with."
-            exit 0
-          fi
-          git show "$last:crates/kmipkit-ffi/abi.txt" > "$RUNNER_TEMP/abi-$last.txt"
-          cargo xtask ffi --since "$RUNNER_TEMP/abi-$last.txt"
-          # A new number is one no release has: 0.3.1 cannot take the 2 that
-          # 0.4.0 already gave to another interface.
+          set -euo pipefail
           number() { sed -n 's/^abi //p'; }
-          abi="$(number < crates/kmipkit-ffi/abi.txt)"
-          if [ "$abi" != "$(number < "$RUNNER_TEMP/abi-$last.txt")" ]; then
-            for tag in $(git tag --list 'c-v*'); do
-              if [ "$(git show "$tag:crates/kmipkit-ffi/abi.txt" | number)" = "$abi" ]; then
-                echo "::error::KMIP_ABI_VERSION $abi is new since $last, and $tag has it already: give it a number no release has"
-                exit 1
-              fi
+          for each in "c crates/kmipkit-ffi/abi.txt" "c-agility crates/kmipkit-agility-ffi/abi.txt c-agility"; do
+            read -r name file library <<< "$each"
+            printf '%s' "$BUILD" | grep -q "\"$name\"" || continue
+            version="$(awk -v package="$name" '$1 == package { print $2 }' versions.txt)"
+            last=""
+            for tag in $(git tag --list "$name-v*" | sort -V); do
+              if printf '%s\n' "$tag" "$name-v$version" | sort -V -C; then last="$tag"; fi
             done
-          fi
+            if [ -z "$last" ]; then
+              echo "No release of $name yet: nothing to compare the ABI with."
+              continue
+            fi
+            git show "$last:$file" > "$RUNNER_TEMP/abi-$last.txt"
+            cargo xtask ffi --since "$RUNNER_TEMP/abi-$last.txt" ${library:+"$library"}
+            # A new number is one no release has: 0.3.1 cannot take the 2 that
+            # 0.4.0 already gave to another interface.
+            abi="$(number < "$file")"
+            if [ "$abi" != "$(number < "$RUNNER_TEMP/abi-$last.txt")" ]; then
+              for tag in $(git tag --list "$name-v*"); do
+                if [ "$(git show "$tag:$file" | number)" = "$abi" ]; then
+                  echo "::error::the ABI number $abi of $name is new since $last, and $tag has it already: give it a number no release has"
+                  exit 1
+                fi
+              done
+            fi
+          done
       # The notes of each release: how to install it and where the other
       # languages' releases are, the section of its changelog, and what it
       # needs of the others.
@@ -389,6 +397,8 @@ jobs:
           c_version="$(version_of c)"
           c_release="$(release_of c docs/c/building.md)"
           agility_version="$(version_of c-agility)"
+          # A hotfix of a line from before crypto-agility has no such file.
+          agility_abi="$(sed -n 's/^abi //p' crates/kmipkit-agility-ffi/abi.txt 2> /dev/null || true)"
           agility_release="$(release_of c-agility docs/c/agility.md)"
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
@@ -412,9 +422,9 @@ jobs:
                 java|csharp|cpp|go) echo "Needs \`kmipkit_c\` of ABI $abi, this release or a newer one of that ABI; at this commit the C library is $c_version: $c_release." ;;
                 python) echo "The wheels carry \`kmipkit_c\` $c_version (ABI $abi), built from this commit; the sdist needs a \`kmipkit_c\` of ABI $abi: $c_release." ;;
                 rust|rust-agility) echo "The C library and the bindings are released apart (docs/releases.md)." ;;
-                c-agility) echo "Needs \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer. OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
-                java-agility|csharp-agility|cpp-agility|go-agility) echo "Needs \`kmipkit_agility_c\` $agility_version ($agility_release), or a newer one of the same MAJOR, and \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer." ;;
-                python-agility) echo "The wheels carry \`kmipkit_agility_c\` $agility_version, built from this commit; the sdist needs one: $agility_release." ;;
+                c-agility) echo "Binary interface: ABI $agility_abi (\`KMIP_AGILITY_ABI_VERSION\`). Needs \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer. OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
+                java-agility|csharp-agility|cpp-agility|go-agility) echo "Needs \`kmipkit_agility_c\` of ABI $agility_abi, $agility_version ($agility_release) or newer, and \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer." ;;
+                python-agility) echo "The wheels carry \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit; the sdist needs one of that ABI: $agility_release." ;;
                 probe) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
               esac
             } >> "notes/$package.md"
@@ -706,6 +716,7 @@ jobs:
                   "format: 1\nname: smoke\nrules:\n  - rule: no-des\n    operations: [Create]\n"
                   "    field: Cryptographic Algorithm\n    deny: [DES]\n", &policy, NULL);
               if (status != KMIP_STATUS_OK) return 1;
+              if (kmip_agility_abi_version() != KMIP_AGILITY_ABI_VERSION) return 1;
               printf("kmipkit_agility_c read the policy %s, with kmipkit_c %s\n",
                   kmip_agility_policy_name(policy), kmip_library_version());
               kmip_agility_policy_free(policy);
@@ -728,8 +739,8 @@ jobs:
         if: runner.os == 'Windows' && contains(fromJSON(needs.plan.outputs.build), 'c-agility')
         shell: bash
         run: |
-          python -c "import ctypes, sys; l = ctypes.CDLL(sys.argv[1]); p = ctypes.c_void_p(); sys.exit(l.kmip_agility_policy_from_yaml(b'format: 1\nname: smoke\nrules: []\n', ctypes.byref(p), None))" \
-            "$PWD/dist/kmipkit_agility_c/bin/kmipkit_agility_c.dll"
+          python -c "import ctypes, sys; l = ctypes.CDLL(sys.argv[1]); p = ctypes.c_void_p(); sys.exit(l.kmip_agility_abi_version() != int(sys.argv[2]) or l.kmip_agility_policy_from_yaml(b'format: 1\nname: smoke\nrules: []\n', ctypes.byref(p), None))" \
+            "$PWD/dist/kmipkit_agility_c/bin/kmipkit_agility_c.dll" "$(sed -n 's/^abi //p' crates/kmipkit-agility-ffi/abi.txt)"
       - name: The archive of crypto-agility
         if: contains(fromJSON(needs.plan.outputs.build), 'c-agility')
         shell: bash
@@ -738,10 +749,11 @@ jobs:
         run: |
           set -euo pipefail
           name="kmipkit_agility_c-$AGILITY_VERSION-$PLATFORM"
+          abi="$(sed -n 's/^abi //p' crates/kmipkit-agility-ffi/abi.txt)"
           mv dist/kmipkit_agility_c "dist/$name"
           cp LICENSE crates/kmipkit-agility-ffi/CHANGELOG.md "dist/$name/"
           {
-            echo "kmipkit_agility_c $AGILITY_VERSION for $PLATFORM"
+            echo "kmipkit_agility_c $AGILITY_VERSION for $PLATFORM (ABI $abi)"
             echo
             echo "The C library of crypto-agility for KMIPKit: policies kept outside the program."
             echo "Source: https://github.com/$GITHUB_REPOSITORY, tag c-agility-v$AGILITY_VERSION."
@@ -757,7 +769,8 @@ jobs:
                 echo "bin/      kmipkit_agility_c.dll"
                 echo "lib/      kmipkit_agility_c.dll.lib (to link the DLL), kmipkit_agility_c.lib (static)" ;;
               *)
-                echo "lib/      libkmipkit_agility_c.so (macOS: .dylib), libkmipkit_agility_c.a (static),"
+                echo "lib/      libkmipkit_agility_c.so.$abi (its soname; macOS: libkmipkit_agility_c.$abi.dylib)"
+                echo "          and the link without the number, libkmipkit_agility_c.a (static),"
                 echo "          pkgconfig/kmipkit_agility.pc" ;;
             esac
             echo

@@ -165,6 +165,9 @@ Each language has a class that starts it, and there is an executable for
 Linux, macOS and Windows. It reads its policies from a local folder and
 accepts no writes over the network: whoever administers it edits files.
 It is a small server: one open TLS connection per client process.
+(2026-12-17: for 1.0.0 the executable, `kmipkit-agility-server`, is installed
+with `cargo install --locked kmipkit-agility`, on the three systems; no
+prebuilt one is released.)
 
 **6. The phases.** Each is a series of small pull requests.
 

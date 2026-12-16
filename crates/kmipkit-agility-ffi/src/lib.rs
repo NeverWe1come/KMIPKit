@@ -61,6 +61,18 @@ const INVALID_POLICY: kmip_status = 120;
 const IO: kmip_status = 121;
 const SIGNATURE: kmip_status = 122;
 
+// ---- the version of the binary interface ----
+
+/// The header's, which says when it changes (`cargo xtask ffi` writes the
+/// interface in `abi.txt`; `tests/c/agility.c` holds the two numbers equal).
+pub const KMIP_AGILITY_ABI_VERSION: u32 = 1;
+
+/// What [`KMIP_AGILITY_ABI_VERSION`] was when the library was built.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmip_agility_abi_version() -> u32 {
+    KMIP_AGILITY_ABI_VERSION
+}
+
 // ---- errors ----
 
 /// What went wrong in a call (`kmip_agility_error`).

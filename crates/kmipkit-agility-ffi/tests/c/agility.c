@@ -267,6 +267,7 @@ static void guard(void)
 
 int main(void)
 {
+    CHECK(kmip_agility_abi_version() == KMIP_AGILITY_ABI_VERSION);
     policies();
     signatures();
     guard();

@@ -12,6 +12,9 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- When the program starts, the module checks that `kmipkit_agility_c` has its
+  binary interface (`KMIP_AGILITY_ABI_VERSION`): with another, the program
+  stops and says both numbers.
 - `ModuleVersion`, the version of the module; its `go.mod` asks for the
   core's module at the version it was released with.
 - Migration, re-encryption and two signatures (decision 0040):

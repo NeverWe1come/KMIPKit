@@ -155,6 +155,32 @@ To change the ABI: give `KMIP_ABI_VERSION` the next number in
 generators, and say so in the C changelog. Once per release is enough:
 several breaking commits between two releases share one new number.
 
+### The ABI of the C library of crypto-agility
+
+`kmipkit_agility_c` has a number of its own, by the same rule and held the same
+way: `KMIP_AGILITY_ABI_VERSION` in `kmipkit_agility.h`, and
+`kmip_agility_abi_version()` in the library. `cargo xtask ffi` writes its
+interface in `crates/kmipkit-agility-ffi/abi.txt`, with the two types of the
+core it is made of (`kmip_bytes`, `kmip_status`), and
+`cargo xtask ffi --since <old abi.txt> c-agility` compares it; the release
+workflow does it against the last release of `c-agility`. The library of an
+archive is `libkmipkit_agility_c.so.<abi>` (macOS
+`libkmipkit_agility_c.<abi>.dylib`). Each package of crypto-agility checks it,
+and none has a way to turn the check off:
+
+| Package | A library of another ABI |
+|---|---|
+| `java-agility` | `UnsatisfiedLinkError` on every use |
+| `csharp-agility` | `InvalidOperationException` on every use |
+| `cpp-agility` | `AgilityError`, with `Status::Internal`, from the first call |
+| `python-agility` | `OSError` from `load_library()`, or the first use |
+| `go-agility` | The program stops when it starts (a panic in the package's `init`) |
+
+To change it: give the next number to `KMIP_AGILITY_ABI_VERSION`, in
+`crates/kmipkit-agility-ffi/src/lib.rs` and in the header, and to the constant
+of the Java, C# and Python packages (their tests fail until then), run
+`cargo xtask ffi`, and say so in the changelog.
+
 ## Which packages a change releases
 
 A change releases the package it changes, and no other: a fix in the Java
@@ -211,7 +237,7 @@ SHA-256, as are `wheel` and `auditwheel`
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 | `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 | `rust-agility` | `kmipkit-agility-X.Y.Z.crate` and its SBOM, as `rust`. The program of the central server, `kmipkit-agility-server`, comes with the crate (`cargo install`): there is no archive of it. |
-| `c-agility` | One archive per platform, `kmipkit_agility_c-X.Y.Z-<platform>`, and two SBOMs, as `c`: the header `kmipkit_agility.h`, the libraries, `kmipkit_agility.pc`. It needs the archive of `c`. |
+| `c-agility` | One archive per platform, `kmipkit_agility_c-X.Y.Z-<platform>`, and two SBOMs, as `c`: the header `kmipkit_agility.h`, the libraries (the shared one named for its [ABI](#the-abi-of-the-c-library-of-crypto-agility)), `kmipkit_agility.pc`. It needs the archive of `c`. |
 | `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. They need both C libraries. |
 | `python-agility` | The sdist and the five wheels, `kmipkit_agility-X.Y.Z...`, each with `kmipkit_agility_c` in `kmipkit_agility/_lib/`; the SBOM of that library. The `kmipkit` it brings has the other. |
 | `go-agility` | The tag and the notes, as `go`. |

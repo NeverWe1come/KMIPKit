@@ -13,6 +13,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- When the library `kmipkit_agility_c` is loaded, the jar checks its
+  binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
+  the error has both numbers.
 - What Maven Central asks for: the sources and the Javadoc jars, the licence
   in each jar, and a pom without this repository's build settings.
 - Migration, re-encryption and two signatures (decision 0040):

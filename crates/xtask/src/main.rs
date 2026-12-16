@@ -33,7 +33,7 @@
 //!   (see `docs/csharp.md`).
 //! - `cpp [--check]`: generates the typed layer of the C++20 binding (see
 //!   `docs/cpp.md`).
-//! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
+//! - `ffi [--check | --since <abi.txt> [c-agility]]`: generates the C ABI; with
 //!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
 //! - `release versions | notes <package> [--or-unreleased] | head <package>
@@ -137,10 +137,15 @@ fn main() -> ExitCode {
         Some("ffi") => match &args[1..] {
             [] => report(ffi::run(&repo_root(), false)),
             [flag] if flag == "--check" => report(ffi::run(&repo_root(), true)),
-            [flag, old] if flag == "--since" => report(abi::since(&repo_root(), Path::new(old))),
+            [flag, old] if flag == "--since" => {
+                report(abi::since(&repo_root(), &abi::CORE, Path::new(old)))
+            }
+            [flag, old, library] if flag == "--since" && library == "c-agility" => {
+                report(abi::since(&repo_root(), &abi::AGILITY, Path::new(old)))
+            }
             _ => {
                 eprintln!(
-                    "usage: cargo xtask ffi [--check | --since <abi.txt of an earlier library>]"
+                    "usage: cargo xtask ffi [--check | --since <abi.txt of an earlier library> [c-agility]]"
                 );
                 ExitCode::FAILURE
             }

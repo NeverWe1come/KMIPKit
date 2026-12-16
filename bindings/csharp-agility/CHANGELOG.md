@@ -12,6 +12,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- When the library `kmipkit_agility_c` is loaded, the package checks its
+  binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
+  the error has both numbers.
 - The package, on the C library `kmipkit_agility_c`, with what those of the
   other languages have: policies, signed or not (`Policy`, `SigningKey`,
   `TrustedKey`); the guard (`Guard`: the request hook of a client or a pool,

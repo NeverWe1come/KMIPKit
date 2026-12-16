@@ -26,6 +26,30 @@ import (
 	"unsafe"
 )
 
+// abi is the binary interface this package was compiled for, that of the
+// kmipkit_agility.h it was built with.
+const abi = uint32(C.KMIP_AGILITY_ABI_VERSION)
+
+// As the core's: the library found when the program starts can be another
+// than the one it was built with, and one of another ABI would misread what
+// this package gives it.
+func init() {
+	if problem := abiProblem(uint32(C.kmip_agility_abi_version())); problem != "" {
+		panic(problem)
+	}
+}
+
+// abiProblem is why a library of ABI found cannot be used, or "" if it can.
+func abiProblem(found uint32) string {
+	if found == abi {
+		return ""
+	}
+	return fmt.Sprintf("kmipkit-agility: the C library kmipkit_agility_c has ABI %d, and this "+
+		"program was built for ABI %d: run it with a release of kmipkit_agility_c with ABI %d, "+
+		"or build it again against the headers of the library it runs with (docs/releases.md)",
+		found, abi, abi)
+}
+
 // Status is the kind of a failure of the library.
 type Status uint32
 

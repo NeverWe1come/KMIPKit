@@ -12,6 +12,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- When the library `kmipkit_agility_c` is loaded, the package checks its
+  binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
+  the error has both numbers.
 - Wheels for Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows
   (x86-64) that carry the C library `kmipkit_agility_c` in
   `kmipkit_agility/_lib/`, where it is looked for after

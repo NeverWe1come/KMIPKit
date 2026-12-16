@@ -53,8 +53,9 @@ the file itself sets the variable, with `Environment.SetEnvironmentVariable`,
 before the first use of the package.
 
 `KmipKit.Agility` uses internals of `KmipKit`, so the NuGet package asks for
-exactly the version of it that it was built with: to take a newer `KmipKit`,
-take the `KmipKit.Agility` released with it.
+exactly the version of it that it was built with. **Upgrade both together**:
+to take a newer `KmipKit`, take the `KmipKit.Agility` released with it. NuGet
+refuses, or warns of, a program that asks for another `KmipKit`.
 
 ## The pieces
 

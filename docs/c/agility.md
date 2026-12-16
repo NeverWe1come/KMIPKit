@@ -38,10 +38,26 @@ cc program.c $(pkg-config --cflags --libs kmipkit_agility) \
    -Wl,-rpath,$agility/lib -Wl,-rpath,$core/lib
 ```
 
-The library has no number for its binary interface, as the core's has
-(`KMIP_ABI_VERSION`): run a program with the release it was built with, or a
-newer one of the same MAJOR. On Linux and macOS the shared library has one
-name, `libkmipkit_agility_c.so` (`.dylib`), with no number in it.
+### The ABI
+
+The library has the version of its binary interface, apart from the core's and
+by the same rule ([releases](../releases.md#the-abi-of-the-c-library)):
+`KMIP_AGILITY_ABI_VERSION` in the header, `1`, and
+`kmip_agility_abi_version()` in the library that runs. A program built for one
+number runs with the release its header came from, or a newer one of the same
+number, and can check it before anything else:
+
+```c
+if (kmip_agility_abi_version() != KMIP_AGILITY_ABI_VERSION) {
+    fprintf(stderr, "kmipkit_agility_c has ABI %u, this program was built for %u\n",
+            (unsigned)kmip_agility_abi_version(), (unsigned)KMIP_AGILITY_ABI_VERSION);
+    exit(1);
+}
+```
+
+In an archive the shared library is named for it, which is also its soname:
+`libkmipkit_agility_c.so.1` (macOS: `libkmipkit_agility_c.1.dylib`), with the
+link `libkmipkit_agility_c.so` (`.dylib`) to build with.
 
 ## Building and linking
 

@@ -157,6 +157,11 @@ def test_the_library_a_wheel_carries_is_found(
     monkeypatch.setattr(_ffi, "__file__", str(tmp_path / "_ffi.py"))
     monkeypatch.setattr(_ffi, "_library", None)
     assert _ffi.load_library()._name == str(bundled)
+    # One of another ABI is refused, with its file and both numbers.
+    monkeypatch.setattr(_ffi, "_library", None)
+    monkeypatch.setattr(_ffi, "ABI", 99)
+    with pytest.raises(OSError, match=r"_agility_c\S* has ABI 1 .* needs ABI 99"):
+        _ffi.load_library(bundled)
 
 
 def test_signatures(tmp_path: Path) -> None:

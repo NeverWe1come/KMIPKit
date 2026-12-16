@@ -113,7 +113,8 @@ fn read_into(path: &Path, out: &mut Vec<Declaration>) -> Result<(), String> {
             } else if skipping {
             } else if let Some(included) = directive.strip_prefix("include \"") {
                 let included = included.trim_end_matches('"');
-                if included != "kmipkit_constants.h" {
+                // Nor the core's, which that of crypto-agility includes.
+                if included != "kmipkit_constants.h" && included != "kmipkit.h" {
                     let directory = path.parent().unwrap_or(Path::new("."));
                     read_into(&directory.join(included), out)?;
                 }
@@ -356,10 +357,13 @@ fn structure(
     Err(format!("{file}: `{name}` has no end"))
 }
 
-/// `const char *text` → (`const char *`, `text`).
+/// `const char *text` → (`const char *`, `text`); an array keeps its length
+/// with its name (`checks[2]`).
 fn split_name(declaration: &str) -> Option<(String, String)> {
     let declaration = declaration.trim();
     let start = declaration
+        .split('[')
+        .next()?
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .map_or(0, |i| i + 1);
     let name = &declaration[start..];
@@ -405,6 +409,10 @@ mod tests {
         assert_eq!(
             split_parameters("void *, const uint8_t *, size_t, kmip_reply *"),
             ["void *", "const uint8_t *", "size_t", "kmip_reply *"]
+        );
+        assert_eq!(
+            split_name("uint32_t checks[2]"),
+            Some(("uint32_t".into(), "checks[2]".into()))
         );
         assert_eq!(number("0x0200u"), Some(0x200));
         assert_eq!(number("12u"), Some(12));

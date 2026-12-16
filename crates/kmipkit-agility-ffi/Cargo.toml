@@ -1,4 +1,5 @@
 [package]
+# Its ABI has a number of its own: KMIP_AGILITY_ABI_VERSION in src/lib.rs.
 name = "kmipkit-agility-ffi"
 description = "The C ABI of kmipkit-agility: policies kept outside the program, behind a C header."
 # The version of the C library of agility, released as `c-agility-vX.Y.Z`.

@@ -652,15 +652,15 @@ fn same_interface(root: &Path, tag: &str, file: &str) -> bool {
 /// each other package with the version of its release to link (the one
 /// made with this one, or the last), or none if it has none; `c` is the C
 /// library's release that Java and Go load (and the sdist of Python
-/// builds against), and `abi` its binary interface; `c_agility` is the
-/// release of the C library of crypto-agility, which its bindings load too.
+/// builds against); `c_agility` is that of the C library of crypto-agility,
+/// which its bindings load too; and then the binary interface of each.
 fn head(
     package: &str,
     version: &str,
     others: &[(&str, Option<String>)],
     c: Option<&str>,
     c_agility: Option<&str>,
-    abi: &str,
+    [abi, agility_abi]: [&str; 2],
     repo: &str,
 ) -> String {
     let releases = format!("https://github.com/{repo}/releases");
@@ -692,7 +692,7 @@ fn head(
     let c_archives = archives("c-v", "kmipkit_c", c, "docs/c/building.md");
     // What the bindings of crypto-agility load: the two libraries.
     let both_libraries = format!(
-        "`kmipkit_c` of ABI {abi}, {c_archives}; and `kmipkit_agility_c`, {}",
+        "`kmipkit_c` of ABI {abi}, {c_archives}; and `kmipkit_agility_c` of ABI {agility_abi}, {}",
         archives(
             "c-agility-v",
             "kmipkit_agility_c",
@@ -751,7 +751,7 @@ fn head(
              `kmipkit_agility_c-{version}-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`, \
              `macos-arm64`, `macos-x86_64`) or `kmipkit_agility_c-{version}-windows-x86_64.zip`, \
              and unpack it anywhere: it holds the header, the shared and static library and a \
-             pkg-config file. A program links `kmipkit_c` of ABI {abi} too, {c_archives}.\n"
+             pkg-config file. ABI {agility_abi}. A program links `kmipkit_c` of ABI {abi} too, {c_archives}.\n"
         )),
         "java-agility" => out.push_str(&format!(
             "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
@@ -988,10 +988,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 }
             }
             let repo = repo.ok_or_else(|| format!("--repo owner/name is needed; {usage}"))?;
-            let abi = read(root, "crates/kmipkit-ffi/abi.txt")?
-                .lines()
-                .find_map(|line| line.strip_prefix("abi ").map(|n| n.trim().to_string()))
-                .ok_or("crates/kmipkit-ffi/abi.txt: no line `abi N`")?;
+            let number = |file: &str| {
+                read(root, file)?
+                    .lines()
+                    .find_map(|line| line.strip_prefix("abi ").map(|n| n.trim().to_string()))
+                    .ok_or_else(|| format!("{file}: no line `abi N`"))
+            };
+            let abi = number("crates/kmipkit-ffi/abi.txt")?;
+            let agility_abi = number("crates/kmipkit-agility-ffi/abi.txt")?;
             let mut known = Vec::new();
             for other in &PACKAGES {
                 known.push((other.name, other.version(root)?, tagged(root, other)?));
@@ -1009,7 +1013,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
             let c_agility = usable(
                 "c-agility",
                 c_agility.and_then(|(_, version)| version.clone()),
-                "crates/kmipkit-agility-ffi/include/kmipkit_agility.h",
+                "crates/kmipkit-agility-ffi/abi.txt",
             );
             let version = package.version(root)?;
             print!(
@@ -1020,7 +1024,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                     &others,
                     c.as_deref(),
                     c_agility.as_deref(),
-                    &abi,
+                    [&abi, &agility_abi],
                     &repo
                 )
             );
@@ -1086,7 +1090,15 @@ mod tests {
             ("java", Some("0.1.0".to_string())),
             ("python", None),
         ];
-        let go = head("go", "0.1.2", &others, Some("0.1.1"), None, "1", "o/r");
+        let go = head(
+            "go",
+            "0.1.2",
+            &others,
+            Some("0.1.1"),
+            None,
+            ["1", "7"],
+            "o/r",
+        );
         assert!(go.starts_with("### Install\n"));
         assert!(go.contains("go get github.com/o/r/bindings/go@v0.1.2"));
         assert!(go.contains("[c-v0.1.1](https://github.com/o/r/releases/tag/c-v0.1.1)"));
@@ -1104,19 +1116,35 @@ mod tests {
         );
         assert!(go.contains("| Python | not released yet | |"));
         assert!(go.ends_with("\n---\n\n"));
-        let java = head("java", "0.1.0", &others, None, None, "1", "o/r");
+        let java = head("java", "0.1.0", &others, None, None, ["1", "7"], "o/r");
         assert!(java.contains("<version>0.1.0</version>"));
         assert!(java.contains("a build of it from the source"));
-        let csharp = head("csharp", "0.1.0", &others, None, None, "1", "o/r");
+        let csharp = head("csharp", "0.1.0", &others, None, None, ["1", "7"], "o/r");
         assert!(csharp.contains("dotnet add package KmipKit --version 0.1.0"));
-        let python = head("python", "0.1.0", &others, None, None, "1", "o/r");
+        let python = head("python", "0.1.0", &others, None, None, ["1", "7"], "o/r");
         assert!(python.contains("pip install kmipkit==0.1.0"));
-        let c = head("c", "0.1.1", &others, Some("0.1.1"), None, "1", "o/r");
+        let c = head(
+            "c",
+            "0.1.1",
+            &others,
+            Some("0.1.1"),
+            None,
+            ["1", "7"],
+            "o/r",
+        );
         assert!(c.contains("kmipkit_c-0.1.1-windows-x86_64.zip"));
         assert!(c.contains("ABI 1"));
-        let rust = head("rust", "0.2.0", &others, None, None, "1", "o/r");
+        let rust = head("rust", "0.2.0", &others, None, None, ["1", "7"], "o/r");
         assert!(rust.contains("cargo add kmipkit@0.2.0"));
-        let cpp = head("cpp", "0.1.0", &others, Some("0.1.1"), None, "1", "o/r");
+        let cpp = head(
+            "cpp",
+            "0.1.0",
+            &others,
+            Some("0.1.1"),
+            None,
+            ["1", "7"],
+            "o/r",
+        );
         assert!(cpp.contains("kmipkit-cpp-0.1.0.tar.gz"));
         assert!(cpp.contains("ABI 1"));
         let java = |c_agility| {
@@ -1126,11 +1154,13 @@ mod tests {
                 &others,
                 Some("0.1.1"),
                 c_agility,
-                "1",
+                ["1", "7"],
                 "o/r",
             )
         };
         let released = java(Some("1.0.1"));
+        assert!(released.contains("`kmipkit_c` of ABI 1, "));
+        assert!(released.contains("`kmipkit_agility_c` of ABI 7, "));
         assert!(released.contains("<artifactId>kmipkit-agility</artifactId>"));
         assert!(released.contains("/download/c-v0.1.1/kmipkit_c-0.1.1-linux-x86_64.tar.gz"));
         assert!(
@@ -1140,7 +1170,15 @@ mod tests {
         assert!(java(None).contains("a build of it from the source (docs/c/agility.md)"));
         // Each package says how to install itself, and not how Go is.
         for package in &PACKAGES {
-            let own = head(package.name, "1.0.0", &others, None, None, "1", "o/r");
+            let own = head(
+                package.name,
+                "1.0.0",
+                &others,
+                None,
+                None,
+                ["1", "7"],
+                "o/r",
+            );
             let go = own.contains("/bindings/go@v1.0.0\n```");
             assert_eq!(go, package.name == "go", "{}", package.name);
         }
