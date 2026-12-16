@@ -57,7 +57,7 @@ from .. import kit
 from ..catalogue import Area
 from ..harness import Session, is_transport_failure
 from ..kit import CIPHER_USAGE
-from .operations import create_aes, gcm, ids_line, locate, named, only_id
+from .operations import create_aes, gcm_random_iv, ids_line, locate, named, only_id
 
 AREA = Area.AGILITY
 
@@ -213,10 +213,12 @@ def _expect_length(s: Session, key: str, length: int) -> None:
 
 
 def _encrypt(s: Session, key: str) -> Encrypted:
-    request = EncryptRequest(unique_identifier=key, data=PLAINTEXT, cryptographic_parameters=gcm())
+    request = EncryptRequest(
+        unique_identifier=key, data=PLAINTEXT, cryptographic_parameters=gcm_random_iv()
+    )
     answer = _need(s.go("Encrypt", request))
     try:
-        return Encrypted.of(answer, cryptographic_parameters=gcm())
+        return Encrypted.of(answer, cryptographic_parameters=gcm_random_iv())
     except ValueError as error:
         raise _wrong(s, f"Encrypt: {error}") from None
 
@@ -225,7 +227,7 @@ def _expect_decrypts(s: Session, encrypted: Encrypted) -> None:
     request = DecryptRequest(
         unique_identifier=encrypted.unique_identifier,
         data=encrypted.data,
-        cryptographic_parameters=gcm(),
+        cryptographic_parameters=gcm_random_iv(),
         iv_counter_nonce=encrypted.iv_counter_nonce,
         authenticated_encryption_tag=encrypted.authenticated_encryption_tag,
     )
@@ -491,7 +493,7 @@ def _encrypted_again(through_the_client: bool) -> Callable[[Session, Guard], Non
                 "dek",
                 name,
                 before,
-                cryptographic_parameters=gcm(),
+                cryptographic_parameters=gcm_random_iv(),
                 through_the_client=through_the_client,
             ),
         )

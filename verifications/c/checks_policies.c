@@ -300,7 +300,7 @@ static bool in_ttlv(session *s, const kmip_item *item, kmip_bytes *encoded)
 
 static bool encrypt_with(session *s, const char *id, kmip_agility_encrypted *encrypted)
 {
-    const kmip_item *parameters = gcm(s);
+    const kmip_item *parameters = gcm_random_iv(s);
     kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.cryptographic_parameters = parameters;
@@ -321,7 +321,7 @@ static bool expect_decrypts(session *s, const kmip_agility_encrypted *encrypted)
 {
     kmip_decrypt_request request = KMIP_DECRYPT_REQUEST_INIT;
     request.unique_identifier.text = encrypted->unique_identifier;
-    request.cryptographic_parameters = gcm(s);
+    request.cryptographic_parameters = gcm_random_iv(s);
     request.data = data_of(encrypted->data);
     request.iv_counter_nonce = encrypted->iv_counter_nonce;
     request.authenticated_encryption_tag = encrypted->authenticated_encryption_tag;
@@ -876,7 +876,7 @@ static bool encrypted_again(session *s, kmip_agility_guard *guard, const void *a
     kmip_agility_error *said = NULL;
     kmip_agility_step *moved = new_step(s);
     const kmip_status status =
-        kmip_agility_reencrypt(s->client, guard, "dek", name, &before, gcm(s),
+        kmip_agility_reencrypt(s->client, guard, "dek", name, &before, gcm_random_iv(s),
                                *(const uint32_t *)argument, moved, &said, &s->error);
     return settle(s, "encrypting again", status, said) &&
            ensure(s, moved->encrypted != NULL, "the data was taken for encrypted already") &&

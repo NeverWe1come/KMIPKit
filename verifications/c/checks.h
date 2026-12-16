@@ -17,6 +17,10 @@
 const char *maybe_enum(session *s, uint32_t tag, uint32_t value);
 /* The parameters of AES in GCM. */
 kmip_item *gcm(session *s);
+
+/* AES-GCM with an IV the server chooses: some servers refuse to choose the
+ * parameters, or the IV, without being asked. */
+kmip_item *gcm_random_iv(session *s);
 /* Create: an AES key that Encrypts and Decrypts, with `name` (NULL: none)
  * and one more attribute (NULL: none), which the request becomes the owner
  * of. The attributes go in the order the Rust verifier sends them. */

@@ -60,7 +60,14 @@ func (c sealed) decryptRequest(id string) *kmipkit.DecryptRequest {
 		Data:                       kmipkit.DataBytes(c.data),
 		IVCounterNonce:             c.iv,
 		AuthenticatedEncryptionTag: c.tag,
+		CryptographicParameters:    gcmRandomIV(),
 	}
+}
+
+func agilityEncrypt(id string) *kmipkit.EncryptRequest {
+	request := kmipkit.NewEncryptRequest(kmipkit.TextID(id), agilityPlaintext)
+	request.CryptographicParameters = gcmRandomIV()
+	return request
 }
 
 // agilityKeyWithCiphertext is an Active AES key and what it encrypted.
@@ -70,7 +77,7 @@ func (s *session) agilityKeyWithCiphertext(bits int32) (string, sealed, bool) {
 		return "", sealed{}, false
 	}
 	encrypted := &kmipkit.EncryptResponse{}
-	if !s.send("Encrypt", kmipkit.NewEncryptRequest(kmipkit.TextID(id), agilityPlaintext), encrypted) {
+	if !s.send("Encrypt", agilityEncrypt(id), encrypted) {
 		return "", sealed{}, false
 	}
 	ciphertext, ok := s.sealedOf(encrypted)
@@ -270,8 +277,9 @@ func batchEphemeralReEncrypt(s *session) bool {
 	encrypted := &kmipkit.EncryptResponse{}
 	decryptReceipt := batch.Add(ciphertext.decryptRequest(old), decrypted)
 	encryptReceipt := batch.Add(&kmipkit.EncryptRequest{
-		UniqueIdentifier: kmipkit.TextID(replacement),
-		Data:             kmipkit.DataOutputOf(kmipkit.DataDecrypt),
+		UniqueIdentifier:        kmipkit.TextID(replacement),
+		CryptographicParameters: gcmRandomIV(),
+		Data:                    kmipkit.DataOutputOf(kmipkit.DataDecrypt),
 	}, encrypted)
 	if err := batch.Ephemeral(decryptReceipt); err != nil {
 		return s.failStep("Batch", err)
@@ -564,7 +572,7 @@ func protectStopDateRefusesEncrypt(s *session) bool {
 	if !ok || !s.activate(id) {
 		return false
 	}
-	encrypt := kmipkit.NewEncryptRequest(kmipkit.TextID(id), agilityPlaintext)
+	encrypt := agilityEncrypt(id)
 	if !s.send("Encrypt before the date", encrypt, &kmipkit.EncryptResponse{}) {
 		return false
 	}

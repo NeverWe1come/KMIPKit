@@ -93,6 +93,16 @@ func gcm() *kmipkit.Item {
 	return kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0)
 }
 
+// gcmRandomIV is AES-GCM with an IV the server chooses: some servers refuse to
+// choose the parameters, or the IV, without being asked.
+func gcmRandomIV() *kmipkit.Item {
+	return makeParameters(&cryptoParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		RandomIV:               ptr(true),
+	})
+}
+
 // createAESNamed is Create: an AES key that Encrypts and Decrypts, with name
 // ("": none) and one more attribute (nil: none). The attributes go in the
 // order the Rust verifier sends them.

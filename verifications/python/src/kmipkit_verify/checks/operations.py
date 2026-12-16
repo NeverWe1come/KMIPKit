@@ -172,6 +172,18 @@ def gcm() -> Item:
     return kit.mode(CryptographicAlgorithm.AES, BlockCipherMode.GCM, 0)
 
 
+def gcm_random_iv() -> Item:
+    """AES-GCM with an IV the server chooses: some servers refuse to choose
+    the parameters, or the IV, without being asked."""
+    return kit.make_parameters(
+        kit.CryptoParameters(
+            block_cipher_mode=BlockCipherMode.GCM,
+            cryptographic_algorithm=CryptographicAlgorithm.AES,
+            random_iv=True,
+        )
+    )
+
+
 def create_aes(s: Session, bits: int, name: str | None, extra: Item | None) -> str | None:
     """Create: an AES key that Encrypts and Decrypts, with `name` (None: none)
     and one more attribute (None: none). The attributes go in the order the

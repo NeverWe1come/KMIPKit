@@ -183,10 +183,10 @@ agility::Encrypted encrypt(Session& s, const std::string& key) {
         "Encrypt",
         EncryptRequest{
             .unique_identifier = Id::of(key),
-            .cryptographic_parameters = gcm(),
+            .cryptographic_parameters = gcm_random_iv(),
             .data = OperationData::of(plaintext())});
     ensure(answer.data.has_value(), "Encrypt returned no data");
-    return agility::Encrypted::of(answer, std::nullopt, gcm());
+    return agility::Encrypted::of(answer, std::nullopt, gcm_random_iv());
 }
 
 void expect_decrypts(Session& s, const agility::Encrypted& encrypted) {
@@ -194,7 +194,7 @@ void expect_decrypts(Session& s, const agility::Encrypted& encrypted) {
         "Decrypt",
         DecryptRequest{
             .unique_identifier = Id::of(encrypted.unique_identifier),
-            .cryptographic_parameters = gcm(),
+            .cryptographic_parameters = gcm_random_iv(),
             .data = OperationData::of(encrypted.data),
             .iv_counter_nonce = encrypted.iv_counter_nonce,
             .authenticated_encryption_tag = encrypted.authenticated_encryption_tag});
@@ -570,7 +570,7 @@ void encrypted_again(Session& s, agility::Guard& guard, bool through_the_client)
                                  }).created;
     track(s, key);
     const agility::ReencryptOptions options{
-        .through_the_client = through_the_client, .cryptographic_parameters = gcm()};
+        .through_the_client = through_the_client, .cryptographic_parameters = gcm_random_iv()};
     const std::optional<agility::Encrypted> moved = step(s, "encrypting again", [&](Client& c) {
         return guard.reencrypt(c, "dek", name, before, options);
     });

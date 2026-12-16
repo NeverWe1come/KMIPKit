@@ -183,13 +183,13 @@ func (s *session) expectLength(id string, length int32) bool {
 
 func (s *session) encryptGCM(id string) (agility.Encrypted, bool) {
 	request := kmipkit.NewEncryptRequest(kmipkit.TextID(id), agilityPlaintext)
-	request.CryptographicParameters = gcm()
+	request.CryptographicParameters = gcmRandomIV()
 	answer := &kmipkit.EncryptResponse{}
 	if !s.send("Encrypt", request, answer) {
 		return agility.Encrypted{}, false
 	}
 	encrypted, err := agility.EncryptedOf(answer)
-	encrypted.CryptographicParameters = gcm()
+	encrypted.CryptographicParameters = gcmRandomIV()
 	return encrypted, s.settlePolicy("Encrypt", err)
 }
 
@@ -197,7 +197,7 @@ func (s *session) expectDecrypts(encrypted agility.Encrypted) bool {
 	answer := &kmipkit.DecryptResponse{}
 	return s.send("Decrypt", &kmipkit.DecryptRequest{
 		UniqueIdentifier:           kmipkit.TextID(encrypted.UniqueIdentifier),
-		CryptographicParameters:    gcm(),
+		CryptographicParameters:    gcmRandomIV(),
 		Data:                       kmipkit.DataBytes(encrypted.Data),
 		IVCounterNonce:             encrypted.IVCounterNonce,
 		AuthenticatedEncryptionTag: encrypted.AuthenticatedEncryptionTag,
@@ -592,7 +592,7 @@ func policyEncryptedAgain(throughTheClient bool) checkBody {
 			return false
 		}
 		moved, err := guard.Reencrypt(ctx, s.client, "dek", name, before,
-			&agility.ReencryptOptions{ThroughTheClient: throughTheClient, CryptographicParameters: gcm()})
+			&agility.ReencryptOptions{ThroughTheClient: throughTheClient, CryptographicParameters: gcmRandomIV()})
 		return s.settlePolicy("encrypting again", err) &&
 			s.ensure(moved != nil, "the data was taken for encrypted already") &&
 			s.ensure(moved.UniqueIdentifier == done.Created.UniqueIdentifier, "it is under %s, not %s",

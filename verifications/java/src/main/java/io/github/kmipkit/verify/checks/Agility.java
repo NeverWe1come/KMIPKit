@@ -85,7 +85,8 @@ public final class Agility {
 
         /** A Decrypt of it with {@code id}. */
         DecryptRequest decrypt(String id) {
-            DecryptRequest request = new DecryptRequest().uniqueIdentifier(id).data(data);
+            DecryptRequest request = new DecryptRequest().uniqueIdentifier(id).data(data)
+                .cryptographicParameters(Operations.gcmRandomIv());
             if (iv != null) {
                 request.ivCounterNonce(iv);
             }
@@ -96,12 +97,17 @@ public final class Agility {
         }
     }
 
+    private static EncryptRequest encryptRequest(String id) {
+        return new EncryptRequest().uniqueIdentifier(id).data(PLAINTEXT)
+            .cryptographicParameters(Operations.gcmRandomIv());
+    }
+
     /** An Active AES key and what it encrypted. */
     private record KeyWithCiphertext(String id, Sealed sealed) {}
 
     private static KeyWithCiphertext keyWithCiphertext(Session s, int bits) throws Fail {
         String id = Kit.activeAes(s, bits, Kit.CIPHER_USAGE);
-        EncryptResponse encrypted = s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(PLAINTEXT));
+        EncryptResponse encrypted = s.go("Encrypt", encryptRequest(id));
         return new KeyWithCiphertext(id, Sealed.of(encrypted));
     }
 
@@ -244,7 +250,7 @@ public final class Agility {
             try {
                 decrypted = batch.add(old.sealed().decrypt(old.id()));
                 encrypted = batch.add(new EncryptRequest().uniqueIdentifier(created)
-                    .data(OperationData.outputOf(Data.DECRYPT)));
+                    .cryptographicParameters(Operations.gcmRandomIv()).data(OperationData.outputOf(Data.DECRYPT)));
                 batch.ephemeral(decrypted);
             } catch (KmipException e) {
                 throw Session.fail("Batch", e);
@@ -470,7 +476,7 @@ public final class Agility {
             new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
         s.track(id);
         Kit.activate(s, id);
-        s.go("Encrypt before the date", new EncryptRequest().uniqueIdentifier(id).data(PLAINTEXT));
+        s.go("Encrypt before the date", encryptRequest(id));
         // The margins allow the clocks of the two sides to differ by a second
         // or two.
         sleep(7000);
@@ -478,7 +484,7 @@ public final class Agility {
         // 2.1 §4.41: after it the key "SHALL NOT be used for applying
         // cryptographic protection (e.g., encryption or wrapping)".
         try {
-            client.send(new EncryptRequest().uniqueIdentifier(id).data(PLAINTEXT));
+            client.send(encryptRequest(id));
         } catch (KmipException e) {
             refused(s, "Encrypt after the date", e);
             return;

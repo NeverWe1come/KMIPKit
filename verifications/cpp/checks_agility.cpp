@@ -87,13 +87,17 @@ EncryptResponse with_data(EncryptResponse encrypted) {
 DecryptRequest decrypt_request(const EncryptResponse& ciphertext, const std::string& id) {
     return {
         .unique_identifier = Id::of(id),
+        .cryptographic_parameters = gcm_random_iv(),
         .data = OperationData::of(ciphertext.data->span()),
         .iv_counter_nonce = ciphertext.iv_counter_nonce,
         .authenticated_encryption_tag = ciphertext.authenticated_encryption_tag};
 }
 
 EncryptRequest encrypt_request(const std::string& id) {
-    return {.unique_identifier = Id::of(id), .data = OperationData::of(plaintext())};
+    return {
+        .unique_identifier = Id::of(id),
+        .cryptographic_parameters = gcm_random_iv(),
+        .data = OperationData::of(plaintext())};
 }
 
 /// What an Active AES key encrypted.
@@ -244,6 +248,7 @@ void batch_re_encrypt(Session& s) {
     const auto encrypted = s.settle("Batch", [&] {
         return batch.add(EncryptRequest{
             .unique_identifier = Id::of(new_id),
+            .cryptographic_parameters = gcm_random_iv(),
             .data = OperationData::output_of(Data::Decrypt)});
     });
     const BatchResults results = s.settle("Batch", [&] {

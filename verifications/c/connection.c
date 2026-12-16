@@ -161,6 +161,25 @@ void connection_identify(void *client, server_identity *server)
     }
 }
 
+/* Destroy. The record of what is destroyed already, which some servers still
+ * answer for, counts as destroyed. */
+static kmip_status destroy_once(void *client, const char *id)
+{
+    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+    destroy.unique_identifier.text = id;
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_destroy(client, &destroy, &destroyed, &error);
+    if (status == KMIP_STATUS_OK) {
+        kmip_response_free(&destroyed);
+    } else if (status == KMIP_STATUS_SERVER &&
+               kmip_error_result_reason(error) == KMIP_RESULT_REASON_ITEM_NOT_FOUND) {
+        status = KMIP_STATUS_OK;
+    }
+    kmip_error_free(error);
+    return status;
+}
+
 kmip_status connection_destroy(void *client, const char *id)
 {
     kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
@@ -175,14 +194,19 @@ kmip_status connection_destroy(void *client, const char *id)
         kmip_response_free(&revoked);
     }
     kmip_item_free(reason);
-    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-    destroy.unique_identifier.text = id;
-    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
-    kmip_status status = kmip_destroy(client, &destroy, &destroyed, NULL);
-    if (status == KMIP_STATUS_OK) {
-        kmip_response_free(&destroyed);
+    kmip_status status = destroy_once(client, id);
+    if (status != KMIP_STATUS_SERVER) {
+        return status;
     }
-    return status;
+    /* An archived object is not destroyed until it is recovered. */
+    kmip_recover_request recover = KMIP_RECOVER_REQUEST_INIT;
+    recover.unique_identifier.text = id;
+    kmip_recover_response recovered = KMIP_RECOVER_RESPONSE_INIT;
+    if (kmip_recover(client, &recover, &recovered, NULL) != KMIP_STATUS_OK) {
+        return status;
+    }
+    kmip_response_free(&recovered);
+    return destroy_once(client, id);
 }
 
 bool connection_exists(void *client, const char *id)

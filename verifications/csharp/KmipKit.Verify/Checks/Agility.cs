@@ -56,7 +56,8 @@ public static class Agility
         /// <summary>A Decrypt of it with <paramref name="id"/>.</summary>
         public DecryptRequest Decrypt(string id)
         {
-            DecryptRequest request = new DecryptRequest().WithUniqueIdentifier(id).WithData(Data);
+            DecryptRequest request = new DecryptRequest().WithUniqueIdentifier(id).WithData(Data)
+                .WithCryptographicParameters(Operations.GcmRandomIv());
             if (Iv is not null)
             {
                 request.WithIvCounterNonce(Iv);
@@ -69,11 +70,14 @@ public static class Agility
         }
     }
 
+    private static EncryptRequest EncryptOf(string id) => new EncryptRequest().WithUniqueIdentifier(id)
+        .WithCryptographicParameters(Operations.GcmRandomIv()).WithData(Plaintext);
+
     /// <summary>An Active AES key and what it encrypted.</summary>
     private static (string Id, Sealed Sealed) KeyWithCiphertext(Session s, int bits)
     {
         string id = Kit.ActiveAes(s, bits, Kit.CipherUsage);
-        return (id, Sealed.Of(s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id).WithData(Plaintext))));
+        return (id, Sealed.Of(s.Go("Encrypt", EncryptOf(id))));
     }
 
     private static byte[] Decrypt(Session s, string step, string id, Sealed what) =>
@@ -225,6 +229,7 @@ public static class Agility
             {
                 decrypted = batch.Add(what.Decrypt(old));
                 encrypted = batch.Add(new EncryptRequest().WithUniqueIdentifier(created)
+                    .WithCryptographicParameters(Operations.GcmRandomIv())
                     .WithData(OperationData.OutputOf(Data.Decrypt)));
                 batch.Ephemeral(decrypted);
                 results = batch.Send();
@@ -435,7 +440,7 @@ public static class Agility
         string id = Create(s, AesAttributes(256)
             .AddDateTime(Tag.ProtectStopDate, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 5));
         Kit.Activate(s, id);
-        s.Go("Encrypt before the date", new EncryptRequest().WithUniqueIdentifier(id).WithData(Plaintext));
+        s.Go("Encrypt before the date", EncryptOf(id));
         // The margins allow the clocks of the two sides to differ by a second
         // or two.
         Thread.Sleep(7000);
@@ -444,7 +449,7 @@ public static class Agility
         // cryptographic protection (e.g., encryption or wrapping)".
         try
         {
-            client.Send(new EncryptRequest().WithUniqueIdentifier(id).WithData(Plaintext));
+            client.Send(EncryptOf(id));
         }
         catch (KmipException e)
         {

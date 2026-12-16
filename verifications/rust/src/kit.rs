@@ -372,6 +372,15 @@ pub fn describe(object: &ManagedObject) -> String {
     }
 }
 
+/// AES-GCM with an IV the server chooses: some servers refuse to choose the
+/// parameters, or the IV, without being asked.
+pub fn gcm() -> CryptographicParameters {
+    CryptographicParameters {
+        random_iv: Some(true),
+        ..mode(CryptographicAlgorithm::Aes, BlockCipherMode::Gcm, None)
+    }
+}
+
 /// Cryptographic parameters for a block cipher mode.
 pub fn mode(
     algorithm: CryptographicAlgorithm,

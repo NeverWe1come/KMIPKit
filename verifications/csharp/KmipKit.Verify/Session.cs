@@ -287,15 +287,16 @@ public sealed class Session : IDisposable
             }
             try
             {
-                _client.Destroy(new DestroyRequest().WithUniqueIdentifier(id));
+                Destroy(_client, id);
             }
             catch (KmipException e)
             {
                 if (e.Kind == ErrorKind.Server)
                 {
                     // Destroyed already, with its key pair or by the check, or
-                    // refused and still there.
-                    if (Exists(id))
+                    // refused and still there. Some servers still answer for
+                    // the record of what they destroyed.
+                    if (e.ResultReason != ResultReason.ItemNotFound && Exists(id))
                     {
                         _leftBehind.Add(id);
                     }
@@ -316,6 +317,27 @@ public sealed class Session : IDisposable
             {
                 _leftBehind.Add(accounts[i]);
             }
+        }
+    }
+
+    /// <summary>Destroy; an archived object is not destroyed until it is recovered.</summary>
+    private static void Destroy(Client client, string id)
+    {
+        try
+        {
+            client.Destroy(new DestroyRequest().WithUniqueIdentifier(id));
+        }
+        catch (KmipException refused) when (refused.Kind == ErrorKind.Server)
+        {
+            try
+            {
+                client.Recover(new RecoverRequest().WithUniqueIdentifier(id));
+            }
+            catch (KmipException)
+            {
+                throw refused;
+            }
+            client.Destroy(new DestroyRequest().WithUniqueIdentifier(id));
         }
     }
 

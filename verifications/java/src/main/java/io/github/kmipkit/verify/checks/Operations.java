@@ -217,6 +217,15 @@ public final class Operations {
     }
 
     /**
+     * AES-GCM with an IV the server chooses: some servers refuse to choose the
+     * parameters, or the IV, without being asked.
+     */
+    static Item gcmRandomIv() {
+        return new Kit.Parameters().mode(io.github.kmipkit.spec.BlockCipherMode.GCM)
+            .algorithm(CryptographicAlgorithm.AES).randomIv(true).item();
+    }
+
+    /**
      * Create: an AES key that Encrypts and Decrypts, with {@code name} (null:
      * none) and one more attribute (null: none). The attributes go in the
      * order the Rust verifier sends them.

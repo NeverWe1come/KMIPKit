@@ -774,8 +774,18 @@ impl Session {
             // Only an active object needs revoking; the result does not
             // matter.
             let _ = client.revoke(id, reason).send();
-            match client.destroy(id).send() {
+            let mut destroyed = client.destroy(id).send();
+            // An archived object is not destroyed until it is recovered.
+            if matches!(destroyed, Err(Error::Server { .. })) && client.recover(id).send().is_ok() {
+                destroyed = client.destroy(id).send();
+            }
+            match destroyed {
                 Ok(_) => {}
+                // Some servers still answer for the record of what they destroyed.
+                Err(Error::Server {
+                    reason: Some(reason),
+                    ..
+                }) if reason == ResultReason::ItemNotFound => {}
                 // Destroyed already, with its key pair or by the check, or
                 // refused and still there.
                 Err(Error::Server { .. }) => {
