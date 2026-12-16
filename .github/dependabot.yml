@@ -90,8 +90,9 @@ updates:
     labels: [dependencies, 'pkg: csharp']
 
   # The Go module has no dependency today; this is here so that one added
-  # later is watched. (verifications/go takes the binding from this
-  # repository by a `replace`, and nothing else.)
+  # later is watched. (verifications/go takes the binding and
+  # its package of crypto-agility from this repository by a `replace`, and
+  # nothing else.)
   - package-ecosystem: gomod
     directory: /bindings/go
     schedule:

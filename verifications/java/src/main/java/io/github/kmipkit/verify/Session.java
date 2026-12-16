@@ -349,8 +349,9 @@ public final class Session {
                 dropClient();
             }
             return Outcome.of("a call of the check", e);
-        } catch (RuntimeException e) {
-            // A mistake in the suite, not in the server: said as plainly as possible.
+        } catch (RuntimeException | LinkageError e) {
+            // A mistake in the suite, not in the server, or no library of
+            // crypto-agility: said as plainly as possible.
             return Outcome.wrong("the check stopped on " + e);
         }
     }

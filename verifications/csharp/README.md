@@ -1,7 +1,8 @@
 # kmipkit-verify-csharp
 
 The verification battery of KMIPKit, written in C# on the C# (.NET 8) binding
-(`bindings/csharp`). It is the counterpart of `verifications/rust`,
+(`bindings/csharp`) and its package of crypto-agility
+(`bindings/csharp-agility`). It is the counterpart of `verifications/rust`,
 `verifications/c`, `verifications/go`, `verifications/java`, and
 `verifications/python`: the same command line, the same claims files
 (`verifications/claims`), the same catalogue of checks and the same report, so
@@ -15,18 +16,19 @@ makes with the Rust API is made here with the binding. The binding's guide is
 ## Building
 
 ```sh
-cargo build -p kmipkit-ffi                                             # the library, in target/debug
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi                      # the libraries, in target/debug
 dotnet build verifications/csharp/KmipKit.Verify/KmipKit.Verify.csproj # KmipKit.Verify.dll
 ```
 
 .NET 8 or later, with zero external NuGet dependencies: it references only
-`bindings/csharp/src/KmipKit/KmipKit.csproj`.
+the projects of the two packages, which are built with it.
 
 ## Running
 
 ```sh
 C=/path/to/certs
-KMIPKIT_LIBRARY_PATH=target/debug/libkmipkit_c.so \
+KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so \
+KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so \
 dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll \
     --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
     --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
@@ -50,7 +52,8 @@ nothing else: a check that passes shows that the profile is enough for it.
 The report says which profile it was.
 
 ```sh
-KMIPKIT_LIBRARY_PATH=target/debug/libkmipkit_c.so \
+KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so \
+KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so \
 dotnet verifications/csharp/KmipKit.Verify/bin/Debug/net8.0/KmipKit.Verify.dll \
     --host kms.example.com --ca ca.pem --cert client-cert.pem --key client-key.pem \
     --transports json-https --profile acme-kms-1.2.0-profile.yaml
@@ -78,6 +81,7 @@ In `KmipKit.Verify/`:
 | `Checks/Attributes.cs` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `Checks/Versions.cs` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
 | `Checks/Agility.cs` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept | `checks/agility.rs` |
+| `Checks/Policies.cs` | The package of crypto-agility, `bindings/csharp-agility`, against the server: keys by recipe, what rules refuse, fill in and report, the mark, the inventory, a new version from a folder, rotation, migration, encrypting again and two signatures ([what these rows are](../README.md#the-package-of-crypto-agility)) | `checks/policies.rs` |
 
 A check is a `Session.Body` given to `session.Check(area, row, variant, sent,
 body)`; the first `Fail` it throws is its outcome. The objects it creates are

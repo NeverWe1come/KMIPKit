@@ -1,7 +1,8 @@
 # kmipkit-verify-java
 
 The verification battery of KMIPKit, written in Java on the Java binding
-(`bindings/java`). It is the counterpart of `verifications/rust` and
+(`bindings/java`) and its package of crypto-agility
+(`bindings/java-agility`). It is the counterpart of `verifications/rust` and
 `verifications/c`: the same command line, the same claims files
 (`verifications/claims`), the same catalogue of checks and the same report, so
 that the reports of one server can be compared line by line. What the battery
@@ -14,13 +15,14 @@ makes with the Rust API is made here with the binding. The binding's guide is
 ## Building
 
 ```sh
-cargo build -p kmipkit-ffi                                   # the library, in target/debug
+cargo build -p kmipkit-ffi -p kmipkit-agility-ffi            # the libraries, in target/debug
 mvn -B -f bindings/java/pom.xml install -DskipTests          # the binding, into the local Maven repository
+mvn -B -f bindings/java-agility/pom.xml install -DskipTests  # the package of crypto-agility, the same
 mvn -B -f verifications/java/pom.xml package                 # target/kmipkit-verify.jar
 ```
 
-Java 22 or later. The jar has the binding inside (maven-shade-plugin), so it
-runs from anywhere with nothing next to it but the C library. It is a file
+Java 22 or later. The jar has both inside (maven-shade-plugin), so it
+runs from anywhere with nothing next to it but the C libraries. It is a file
 of its own, next to `kmipkit-verify-classes.jar` (the battery's classes
 alone): each build puts in it the binding installed at that moment, so after
 a change of the binding, install it again and package again. Its manifest
@@ -39,6 +41,7 @@ against a real server: its reports come from runs by hand
 ```sh
 C=/path/to/certs
 java -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
+    -Dkmipkit.agility.library.path=target/debug/libkmipkit_agility_c.so \
     -jar verifications/java/target/kmipkit-verify.jar \
     --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
     --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
@@ -89,6 +92,7 @@ In `src/main/java/io/github/kmipkit/verify`:
 | `checks/Attributes.java` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
 | `checks/Versions.java` | What each KMIP version defines of its own: KMIP 3.0's operations, users, groups, credentials and attributes | `checks/versions.rs` |
 | `checks/Agility.java` | What changing keys and algorithms over time needs of a server: where the Name goes on Re-key, finding the key in use, re-encrypting in one batch without the plaintext coming back (*Ephemeral*), replacement links, automatic rotation, *Quantum Safe*, and whether *Protect Stop Date* and *Set Constraints* are applied, and where the *Application Specific Information* that `kmipkit-agility` writes in each object is kept | `checks/agility.rs` |
+| `checks/Policies.java` | The package of crypto-agility, `bindings/java-agility`, against the server: keys by recipe, what rules refuse, fill in and report, the mark, the inventory, a new version from a folder, rotation, migration, encrypting again and two signatures ([what these rows are](../README.md#the-package-of-crypto-agility)) | `checks/policies.rs` |
 
 A check is a `Session.Body` given to `session.check(area, row, variant,
 sent, body)`; the first `Fail` it throws is its outcome. The objects it

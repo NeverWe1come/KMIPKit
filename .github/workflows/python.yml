@@ -74,7 +74,7 @@ jobs:
         run: |
           uv venv --python 3.10
           uv pip install --require-hashes --only-binary :all: -r requirements-dev.txt -r requirements.txt
-          uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python # NOSONAR
+          uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python -e ../../bindings/python-agility # NOSONAR
           .venv/bin/ruff check src
           .venv/bin/ruff format --check src
           .venv/bin/mypy
@@ -159,8 +159,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the libraries
+        run: cargo build -p kmipkit-ffi -p kmipkit-agility-ffi --locked
       # There is no KMIP server here: the battery is installed (as in
       # `checks`), its command line and its claims file are read, and it
       # fails as it must when the server cannot be reached.
@@ -169,8 +169,9 @@ jobs:
         run: |
           uv venv --python 3.10
           uv pip install --require-hashes --only-binary :all: -r requirements.txt
-          uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python # NOSONAR
+          uv pip install --only-binary :all: --build-constraints ../../bindings/python/requirements-build.txt --no-deps -e . -e ../../bindings/python -e ../../bindings/python-agility # NOSONAR
           export KMIPKIT_LIBRARY="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so"
+          export KMIPKIT_AGILITY_LIBRARY="$GITHUB_WORKSPACE/target/debug/libkmipkit_agility_c.so"
           .venv/bin/kmipkit-verify-python --help
           if .venv/bin/python -m kmipkit_verify --host 127.0.0.1 --tls-port 1 \
               --claims ../claims/cosmian-kms-5.30.0.claims; then

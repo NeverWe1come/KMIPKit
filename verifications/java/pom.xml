@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   kmipkit-verify-java: the Java counterpart of verifications/rust, built on
-  the Java binding of KMIPKit (bindings/java). The binding is the only
-  dependency; the shade plugin puts it inside target/kmipkit-verify.jar so
-  that `java -jar` needs nothing next to it.
+  the Java binding of KMIPKit (bindings/java) and its package of
+  crypto-agility (bindings/java-agility). They are the only dependencies;
+  the shade plugin puts them inside target/kmipkit-verify.jar so that
+  `java -jar` needs nothing next to it.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -30,6 +31,11 @@
       <groupId>io.github.kmipkit</groupId>
       <artifactId>kmipkit</artifactId>
       <version>0.4.0</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.kmipkit</groupId>
+      <artifactId>kmipkit-agility</artifactId>
+      <version>0.1.0</version>
     </dependency>
   </dependencies>
 

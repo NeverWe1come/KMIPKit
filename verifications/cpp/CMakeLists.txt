@@ -1,11 +1,12 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(kmipkit-verify-cpp VERSION 0.1.0 LANGUAGES C CXX)
 
 option(KMIPKIT_VERIFY_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 set(KMIPKIT_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KMIPKIT_CPP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-add_subdirectory(../../bindings/cpp kmipkit-cpp)
+# It builds the binding too.
+add_subdirectory(../../bindings/cpp-agility kmipkit-agility-cpp)
 
 find_package(OpenSSL REQUIRED)
 find_package(Threads REQUIRED)
@@ -30,6 +31,7 @@ add_executable(kmipkit-verify-cpp
     checks_attributes.cpp
     checks_versions.cpp
     checks_agility.cpp
+    checks_policies.cpp
 )
 
 target_compile_definitions(kmipkit-verify-cpp PRIVATE VERIFY_LANGUAGE="cpp")
@@ -45,7 +47,7 @@ set_target_properties(kmipkit-verify-cpp PROPERTIES
 )
 
 target_link_libraries(kmipkit-verify-cpp PRIVATE
-    kmipkit::cpp
+    kmipkit::agility_cpp
     OpenSSL::Crypto
     Threads::Threads
 )

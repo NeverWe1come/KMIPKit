@@ -235,6 +235,7 @@ def _run() -> int:
             checks.attributes.run(session)
             checks.versions.run(session)
             checks.agility.run(session)
+            checks.policies.run(session)
         finally:
             session.close()
         passed = sum(1 for r in session.records if r.outcome.is_pass())

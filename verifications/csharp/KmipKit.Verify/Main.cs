@@ -288,7 +288,8 @@ public static class Program
             Algorithms.Run(s);
             Checks.Attributes.Run(s);
             Versions.Run(s);
-            Agility.Run(s);
+            Checks.Agility.Run(s);
+            Policies.Run(s);
             int passed = s.Records.Count(x => x.Outcome.IsPass);
             int flexible = s.Records.Count(x => x.Outcome.IsPass && !x.Outcome.IsStandardPass);
             Console.WriteLine($"{c.Label()}: {passed} of {s.Records.Count} checks pass, {flexible} of them only the flexible way");

@@ -3,13 +3,15 @@
 #   make                 builds ./kmipkit-verify-c against ../../target/debug
 #   make SANITIZE=1      the same with the address and undefined-behaviour
 #                        sanitizers (leaks are reported when the program ends)
-#   make KMIPKIT_LIB=dir links the library of another directory
+#   make KMIPKIT_LIB=dir links the libraries of another directory
 #   make OPENSSL_PREFIX=dir  OpenSSL 3 of another directory (Homebrew)
 #
-# The library is built first with `cargo build -p kmipkit-ffi`.
+# The libraries are built first with
+# `cargo build -p kmipkit-ffi -p kmipkit-agility-ffi`.
 
 ROOT        ?= ../..
 KMIPKIT_INC ?= $(ROOT)/crates/kmipkit-ffi/include
+AGILITY_INC ?= $(ROOT)/crates/kmipkit-agility-ffi/include
 KMIPKIT_LIB ?= $(ROOT)/target/debug
 
 CC      ?= cc
@@ -30,19 +32,20 @@ endif
 
 # OpenSSL is what local.c computes with, to compare with the server; the
 # library itself needs it too.
-LIBS = -L$(KMIPKIT_LIB) -lkmipkit_c -Wl,-rpath,$(abspath $(KMIPKIT_LIB)) -lcrypto -lpthread
+LIBS = -L$(KMIPKIT_LIB) -lkmipkit_agility_c -lkmipkit_c -Wl,-rpath,$(abspath $(KMIPKIT_LIB)) -lcrypto -lpthread
 
 SOURCES = main.c options.c claims.c catalogue.c harness.c connection.c kit.c local.c report.c \
           checks_operations.c checks_messages.c checks_connection.c checks_objects.c checks_algorithms.c \
-          checks_attributes.c checks_versions.c checks_agility.c util.c
+          checks_attributes.c checks_versions.c checks_agility.c checks_policies.c \
+          util.c
 OBJECTS = $(SOURCES:.c=.o)
-HEADERS = verify.h kit.h local.h checks.h $(wildcard $(KMIPKIT_INC)/*.h)
+HEADERS = verify.h kit.h local.h checks.h $(wildcard $(KMIPKIT_INC)/*.h $(AGILITY_INC)/*.h)
 
 kmipkit-verify-c: $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) $(LIBS)
 
 %.o: %.c $(HEADERS)
-	$(CC) $(WARN) $(CFLAGS) -I$(KMIPKIT_INC) -c $< -o $@
+	$(CC) $(WARN) $(CFLAGS) -I$(KMIPKIT_INC) -I$(AGILITY_INC) -c $< -o $@
 
 clean:
 	rm -f $(OBJECTS) kmipkit-verify-c
