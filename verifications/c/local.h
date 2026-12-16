@@ -99,6 +99,14 @@ EVP_PKEY *local_ec_private(session *s, int nid, kmip_bytes d);
 EVP_PKEY *local_dh(session *s);
 /* A public key from its SubjectPublicKeyInfo in DER, kept by the session. */
 EVP_PKEY *local_public_key_from_der(session *s, kmip_bytes der);
+/* A private key from its DER in a Key Format Type of KMIP, and in no other:
+ * PKCS#1, PKCS#8 or ECPrivateKey; any other format, whatever OpenSSL makes of
+ * it. Kept by the session. */
+EVP_PKEY *local_private_key_from_der(session *s, uint32_t key_format_type, kmip_bytes der);
+/* Whether the private part of an RSA or EC key is the one of its public part,
+ * which is all that comparing public keys looks at. The result is whether
+ * OpenSSL could tell. */
+bool local_private_key_works(session *s, EVP_PKEY *key, bool *works);
 /* The SubjectPublicKeyInfo of a key, in DER. */
 bool local_public_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out);
 /* The PKCS#8 PrivateKeyInfo of a key, in DER, not encrypted. */
@@ -153,6 +161,10 @@ bool local_certificate_request(session *s, EVP_PKEY *key, const char *common_nam
 /* A PKCS#12 archive with `key` and a self-signed certificate for it. */
 bool local_pkcs12(session *s, EVP_PKEY *key, const char *password, kmip_bytes *out);
 
+/* The certificate of a PKCS#12 archive, DER encoded. */
+bool local_pkcs12_certificate(session *s, kmip_bytes archive, const char *password,
+                              kmip_bytes *out);
+
 /* A certificate read from DER, kept by the session; NULL if it is not one. */
 X509 *local_x509_from_der(session *s, kmip_bytes der);
 /* The subject of a certificate as the Rust verifier prints it:
@@ -160,6 +172,9 @@ X509 *local_x509_from_der(session *s, kmip_bytes der);
 const char *local_subject(session *s, X509 *certificate);
 /* The issuer, written the same way. Kept by the session. */
 const char *local_issuer(session *s, X509 *certificate);
+/* Whether the subject has exactly one entry of this kind (an OpenSSL NID) and
+ * it is `expected`. */
+bool local_subject_has(X509 *certificate, int nid, const char *expected);
 /* Whether the public key of the certificate is that of `key`. */
 bool local_same_public_key(X509 *certificate, EVP_PKEY *key);
 

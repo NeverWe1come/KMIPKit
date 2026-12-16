@@ -25,7 +25,7 @@ use kmipkit_agility::{
     SignatureCheck, Source, Store, TAG_NAMESPACE, VerifyOptions,
 };
 
-use crate::harness::{Area, Checked, Fail, Session, ensure};
+use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
 use crate::kit;
 
 const AREA: Area = Area::Agility;
@@ -258,7 +258,11 @@ fn recipes(s: &mut Session) {
                         recipe.recipe, recipe.can, recipe.why
                     ));
                     let name = s.name();
-                    let made = make(s, guard, &recipe.recipe, &name).is_ok();
+                    let made = match make(s, guard, &recipe.recipe, &name) {
+                        Ok(_) => true,
+                        Err(Fail(Outcome::Refused { .. })) => false,
+                        Err(other) => return Err(other),
+                    };
                     let right = match recipe.can {
                         Capability::Yes => made,
                         Capability::No => !made,

@@ -37,7 +37,6 @@ from kmipkit.operations import (
     EncryptRequest,
     EncryptResponse,
     LocateRequest,
-    ReKeyRequest,
 )
 
 from .. import kit
@@ -125,16 +124,6 @@ def _names(s: Session, identifier: str) -> list[str] | None:
     return [name for name in map(kit.name_text, found) if name is not None]
 
 
-def _re_key(s: Session, old: str, attributes: Attributes | None = None) -> str | None:
-    """Re-key: the identifier of the new key, which is destroyed with the rest."""
-    answer = s.go("Re-key", ReKeyRequest(unique_identifier=old, attributes=attributes))
-    if answer is None:
-        return None
-    new = str(answer.unique_identifier)
-    s.track(new)
-    return new
-
-
 # ---- Re-key -------------------------------------------------------------------
 
 
@@ -148,7 +137,7 @@ def _name_moves(s: Session, argument: Any) -> bool:
     if not names:
         return s.fail_wrong("the key has no Name before Re-key")
     name = names[0]
-    new = _re_key(s, old)
+    new = kit.re_key(s, old)
     if new is None:
         return False
     on_new = _names(s, new)
@@ -168,7 +157,7 @@ def _old_key_decrypts(s: Session, argument: Any) -> bool:
     if found is None:
         return False
     old, ciphertext = found
-    if _re_key(s, old) is None:
+    if kit.re_key(s, old) is None:
         return False
     state = kit.state(s, old)
     if state is None:
@@ -184,7 +173,7 @@ def _new_length(s: Session, argument: Any) -> bool:
     old = kit.active_aes(s, 128, CIPHER_USAGE)
     if old is None:
         return False
-    new = _re_key(s, old, Attributes().add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))
+    new = kit.re_key(s, old, attributes=Attributes().add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))
     if new is None:
         return False
     key = kit.get_bytes(s, new)
@@ -248,7 +237,7 @@ def _by_name_and_state(s: Session, argument: Any) -> bool:
     old = create_aes(s, 256, name, None)
     if old is None or not kit.activate(s, old):
         return False
-    new = _re_key(s, old)
+    new = kit.re_key(s, old)
     if new is None:
         return False
     wanted = Attributes().add_name(name, 0).add_enumeration(Tag.STATE, State.ACTIVE)
@@ -281,7 +270,7 @@ def _by_rotate_name(s: Session, argument: Any) -> bool:
     s.track(old)
     if not kit.activate(s, old):
         return False
-    new = _re_key(s, old)
+    new = kit.re_key(s, old)
     if new is None:
         return False
     wanted = (
@@ -457,7 +446,8 @@ def _rotate_automatic(s: Session, argument: Any) -> bool:
         f"Rotate Generation of the key: {kit.item_line(generation)}; its replacements: "
         f"{quoted(replacements)}"
     )
-    return s.ensure(bool(replacements), "the key has no replacement 4 seconds later")
+    # More than the key itself, which it may link to.
+    return s.ensure(len(seen) > 1, "the key has no replacement 4 seconds later")
 
 
 def replacing(s: Session) -> None:
@@ -674,6 +664,9 @@ def _send_create(s: Session, bits: int) -> str | KmipError | None:
 
 
 def _create_outside_constraints(s: Session, argument: Any) -> bool:
+    # Without the constraints first: the refusal is then theirs.
+    if kit.create_aes(s, 128, CIPHER_USAGE) is None:
+        return False
     constraints = Item.structure(
         Tag.CONSTRAINTS,
         Item.structure(
@@ -717,8 +710,9 @@ def enforcing(s: Session) -> None:
         AREA,
         "Set Constraints: a Create outside them is refused",
         "symmetric keys of 256 bits only",
-        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
-        "Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
+        "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; "
+        "Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set "
+        "Constraints (none, or else empty)",
         _create_outside_constraints,
     )
 
@@ -866,7 +860,7 @@ def _re_key_marks(s: Session, argument: Any) -> bool:
     identifier = _create_marked(s, _mark("rotated"))
     if identifier is None or not kit.activate(s, identifier):
         return False
-    new = _re_key(s, identifier)
+    new = kit.re_key(s, identifier)
     if new is None:
         return False
     # 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair

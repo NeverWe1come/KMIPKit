@@ -29,6 +29,7 @@ from kmipkit.operations import (
     GetAttributesRequest,
     GetRequest,
     RegisterRequest,
+    ReKeyRequest,
     RevokeRequest,
 )
 
@@ -41,6 +42,12 @@ MAC_USAGE = CryptographicUsageMask.MAC_GENERATE | CryptographicUsageMask.MAC_VER
 # Wrap Key and Unwrap Key, and Encrypt and Decrypt (the server wraps by
 # encrypting).
 WRAP_USAGE = CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.UNWRAP_KEY | CIPHER_USAGE
+# What the private and the public key of an encapsulation are for. KMIP has no
+# usage of its own for it; these are those of agreeing on a key.
+KEM_USAGE = (
+    CryptographicUsageMask.UNWRAP_KEY | CryptographicUsageMask.DECRYPT,
+    CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.ENCRYPT,
+)
 
 # ---- Bytes --------------------------------------------------------------------
 
@@ -177,6 +184,8 @@ def link_tag(s: Session, link_type: int) -> int:
         LinkType.CERTIFICATE_LINK: Tag.CERTIFICATE_LINK,
         LinkType.PRIVATE_KEY_LINK: Tag.PRIVATE_KEY_LINK,
         LinkType.PUBLIC_KEY_LINK: Tag.PUBLIC_KEY_LINK,
+        LinkType.PKCS_12_CERTIFICATE_LINK: Tag.PKCS_12_CERTIFICATE_LINK,
+        LinkType.PKCS_12_PASSWORD_LINK: Tag.PKCS_12_PASSWORD_LINK,
         LinkType.REPLACED_OBJECT_LINK: Tag.REPLACED_OBJECT_LINK,
         LinkType.REPLACEMENT_OBJECT_LINK: Tag.REPLACEMENT_OBJECT_LINK,
     }
@@ -415,9 +424,17 @@ def register(s: Session, item: Item, attributes: Attributes | None = None) -> st
     return str(registered.unique_identifier)
 
 
+def key_bits(algorithm: int, length: int) -> int:
+    """The Cryptographic Length of a key of `length` bytes: that of a 3DES key
+    does not count the parity bit every byte has."""
+    from kmipkit.constants import CryptographicAlgorithm
+
+    return length * (7 if algorithm == CryptographicAlgorithm.TRIPLE_DES else 8)
+
+
 def register_symmetric(s: Session, algorithm: int, material: bytes, usage: int) -> str | None:
     """Register and Activate: a symmetric key the check knows the bytes of."""
-    bits = len(material) * 8
+    bits = key_bits(algorithm, len(material))
     key = symmetric_key(material, algorithm, bits)
     identifier = register(s, key, key_attributes(algorithm, bits, usage))
     if identifier is None or not activate(s, identifier):
@@ -617,14 +634,38 @@ def key_bytes(s: Session, item: Item | None) -> bytes | None:
 
 
 def get_bytes(s: Session, identifier: str) -> bytes | None:
-    """Get: the key material as bytes."""
+    """Get: the bytes of a Symmetric Key."""
+    return bytes_of(s, identifier, ObjectType.SYMMETRIC_KEY)
+
+
+def bytes_of(s: Session, identifier: str, expected: int) -> bytes | None:
+    """Get: the bytes of an object, which must be of this type."""
     item = get(s, identifier)
-    if item is None:
+    if item is None or not s.ensure(
+        object_type(item) == expected,
+        f"Get returned a {describe(s, item)}, not a {s.enum_name(Tag.OBJECT_TYPE, expected)}",
+    ):
         return None
-    found = key_bytes(s, item)
-    if found is None:
-        s.fail_wrong(f"Get returned no key bytes: {describe(s, item)}")
-    return found
+    block = key_block(item)
+    if block is None:
+        s.fail_wrong("Get returned no key block")
+        return None
+    return block_bytes(s, block)
+
+
+def re_key(
+    s: Session, old: str, offset: int | None = None, attributes: Attributes | None = None
+) -> str | None:
+    """Re-key: the new key, which must be another object."""
+    request = ReKeyRequest(unique_identifier=old, offset=offset, attributes=attributes)
+    answer = s.go("Re-key", request)
+    if answer is None:
+        return None
+    new = str(answer.unique_identifier)
+    s.track(new)
+    if not s.ensure(new != old, "Re-key returned the same Unique Identifier"):
+        return None
+    return new
 
 
 def get_block(s: Session, identifier: str, format_type: int = 0) -> Item | None:

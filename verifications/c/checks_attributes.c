@@ -303,7 +303,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .settable = ALWAYS},
     {.row = "Alternative Name",
      .printed = "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", "
-                "name_type: Known(UninterpretedTextString) })",
+                "name_type: UninterpretedTextString })",
      .tag = KMIP_TAG_ALTERNATIVE_NAME,
      .kind = VALUE_BUILT,
      .build = build_alternative_name,
@@ -329,8 +329,8 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .settable = ALWAYS},
     {.row = "Cryptographic Parameters",
      .printed =
-         "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
-         "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+         "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), "
+         "padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, "
          "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
          "iv_length: None, tag_length: None, fixed_field_length: None, "
          "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
@@ -367,7 +367,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .number = 0,
      .settable = AT_CREATION},
     {.row = "Link",
-     .printed = "Link(Link { link_type: Known(ParentLink), linked_object: "
+     .printed = "Link(Link { link_type: ParentLink, linked_object: "
                 "Id(\"kmipkit-interop-parent\") })",
      .tag = KMIP_TAG_LINK,
      .kind = VALUE_BUILT,
@@ -375,13 +375,13 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .settable = ALWAYS},
     {.row = "Name",
      .printed = "Name(Name { value: \"kmipkit-interop-named\", name_type: "
-                "Known(UninterpretedTextString) })",
+                "UninterpretedTextString })",
      .tag = KMIP_TAG_NAME,
      .kind = VALUE_BUILT,
      .build = build_name,
      .settable = ALWAYS},
     {.row = "NIST Key Type",
-     .printed = "NistKeyType(Known(SymmetricDataEncryptionKey))",
+     .printed = "NistKeyType(SymmetricDataEncryptionKey)",
      .tag = KMIP_TAG_NIST_KEY_TYPE,
      .kind = VALUE_ENUMERATION,
      .number = KMIP_NIST_KEY_TYPE_SYMMETRIC_DATA_ENCRYPTION_KEY,
@@ -411,7 +411,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .number = LATER + 7200,
      .settable = ALWAYS},
     {.row = "Protection Level",
-     .printed = "ProtectionLevel(Known(High))",
+     .printed = "ProtectionLevel(High)",
      .tag = KMIP_TAG_PROTECTION_LEVEL,
      .kind = VALUE_ENUMERATION,
      .number = KMIP_PROTECTION_LEVEL_HIGH,
@@ -448,7 +448,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .settable = ALWAYS},
     {.row = "Rotate Name",
      .printed = "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: "
-                "Known(UninterpretedTextString) })",
+                "UninterpretedTextString })",
      .tag = KMIP_TAG_ROTATE_NAME,
      .kind = VALUE_BUILT,
      .build = build_rotate_name,
@@ -466,7 +466,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .number = 1,
      .settable = ALWAYS},
     {.row = "Usage Limits",
-     .printed = "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+     .printed = "UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
      .tag = KMIP_TAG_USAGE_LIMITS,
      .kind = VALUE_BUILT,
      .build = build_usage_limits,
@@ -749,8 +749,9 @@ static bool revoke_as_compromised(session *s, const char *id)
     return GO(s, "Revoke", kmip_revoke, &request, &revoked);
 }
 
-/* Makes the object of a fixture on the server. */
-static bool fixture_make(session *s, fixture f, const char **id)
+/* Makes the object of a fixture on the server. `public_id` receives the
+ * public key it must link to, if it is made with one. */
+static bool fixture_make(session *s, fixture f, const char **id, const char **public_id)
 {
     switch (f) {
     case NEW_KEY:
@@ -771,26 +772,13 @@ static bool fixture_make(session *s, fixture f, const char **id)
     }
     case REPLACEMENT_KEY: {
         const char *old = NULL;
-        if (!kit_active_aes(s, 256, CIPHER_USAGE, &old)) {
-            return false;
-        }
-        kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
-        request.unique_identifier.text = old;
-        kmip_re_key_response replaced = KMIP_RE_KEY_RESPONSE_INIT;
-        if (!GO(s, "Re-key", kmip_re_key, &request, &replaced)) {
-            return false;
-        }
-        track(s, replaced.unique_identifier.text);
-        *id = replaced.unique_identifier.text;
-        return true;
+        return kit_active_aes(s, 256, CIPHER_USAGE, &old) && re_key(s, old, NULL, NULL, id);
     }
-    case EC_PRIVATE_KEY: {
-        const char *public_id = NULL;
+    case EC_PRIVATE_KEY:
         return kit_create_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_EC, 256,
                                    KMIP_RECOMMENDED_CURVE_P_256,
                                    KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN,
-                                   KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, id, &public_id);
-    }
+                                   KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, id, public_id);
     case CERTIFICATE: {
         kmip_bytes der;
         if (!local_ok(s, local_certificate(s, local_rsa(), CERTIFICATE_NAME, &der))) {
@@ -809,8 +797,8 @@ static bool fixture_make(session *s, fixture f, const char **id)
         /* KMIP links the certificate to the public key it certifies (2.1,
          * 6.1.7): only if the server holds that key. A PKCS#10 request has
          * its key in it, which is no object of the server. */
-        const char *private_id = NULL, *public_id = NULL;
-        return self_signed(s, CERTIFICATE_NAME, id, &private_id, &public_id);
+        const char *private_id = NULL;
+        return self_signed(s, CERTIFICATE_NAME, id, &private_id, public_id);
     }
     case OPAQUE_OBJECT: {
         kmip_bytes data = kit_bytes(s, 95, 64);
@@ -924,11 +912,6 @@ static bool is_the_location_given(const kmip_item *attribute)
     return same;
 }
 
-static bool is_a_public_key_link(const kmip_item *attribute)
-{
-    return child_enumeration(attribute, KMIP_TAG_LINK_TYPE) == KMIP_LINK_TYPE_PUBLIC_KEY_LINK;
-}
-
 static bool is_symmetric_key(const kmip_item *attribute)
 {
     return is_enumeration(attribute, KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
@@ -1009,7 +992,7 @@ static const server_attribute SERVER_ATTRIBUTES[] = {
     {"Key Value Present", KMIP_TAG_KEY_VALUE_PRESENT, KEY_WITHOUT_VALUE, is_false},
     {"Last Change Date", KMIP_TAG_LAST_CHANGE_DATE, NEW_KEY, NULL},
     {"Lease Time", KMIP_TAG_LEASE_TIME, NEW_KEY, NULL},
-    {"Link", KMIP_TAG_LINK, EC_PRIVATE_KEY, is_a_public_key_link},
+    {"Link", KMIP_TAG_LINK, EC_PRIVATE_KEY, NULL},
     {"Never Extractable", KMIP_TAG_NEVER_EXTRACTABLE, NEW_KEY, is_false},
     {"Object Type", KMIP_TAG_OBJECT_TYPE, NEW_KEY, is_symmetric_key},
     {"Opaque Data Type", KMIP_TAG_OPAQUE_DATA_TYPE, OPAQUE_OBJECT, is_the_opaque_data_type},
@@ -1031,8 +1014,14 @@ static const server_attribute SERVER_ATTRIBUTES[] = {
 static bool set_by_the_server_body(session *s, const void *argument)
 {
     const server_attribute *wanted = argument;
-    const char *id = NULL;
-    if (!fixture_make(s, wanted->fixture, &id)) {
+    /* Before making an object a server may refuse to make. */
+    if (!kmip_tag_in_version(wanted->tag, session_version(s))) {
+        return fail_not_in_version(s, keep_format(s, "%s does not exist in KMIP %s",
+                                                  kmip_tag_name(wanted->tag),
+                                                  version_label(session_version(s))));
+    }
+    const char *id = NULL, *public_id = NULL;
+    if (!fixture_make(s, wanted->fixture, &id, &public_id)) {
         return false;
     }
     item_array found;
@@ -1055,6 +1044,13 @@ static bool set_by_the_server_body(session *s, const void *argument)
         return fail_wrong(s, "Get Attributes does not return the attribute");
     }
     note(s, "the server's value: %s", item_line(s, attribute));
+    if (wanted->tag == KMIP_TAG_LINK && public_id != NULL &&
+        !ensure(s,
+                items_contain(found, keep_item(s, make_link(s, KMIP_LINK_TYPE_PUBLIC_KEY_LINK,
+                                                            public_id))),
+                "no Public Key Link to the public key: %s", items_line(s, found))) {
+        return false;
+    }
     if (wanted->tag == KMIP_TAG_UNIQUE_IDENTIFIER) {
         const char *text = item_text(s, attribute);
         if (!ensure(s, text != NULL && strcmp(text, id) == 0, "the attribute is %s",
@@ -1211,9 +1207,16 @@ static bool short_identifier_by_hand(session *s, const void *argument)
     return ensure(s, identifier.len > 0, "the Short Unique Identifier is empty");
 }
 
-/* Get must not return the key value in the clear. */
+/* Get must not return the key value in the clear, where it returns that of an
+ * ordinary key. */
 static bool refused_in_the_clear(session *s, const char *id)
 {
+    const char *ordinary = NULL;
+    kmip_bytes bytes;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &ordinary) ||
+        !kit_get_bytes(s, ordinary, &bytes)) {
+        return false;
+    }
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
     kmip_get_response got = KMIP_GET_RESPONSE_INIT;
@@ -1351,12 +1354,16 @@ static void special_cases(session *s)
     static const protected_key never_extractable = {KMIP_TAG_EXTRACTABLE, false,
                                                     KMIP_TAG_NEVER_EXTRACTABLE};
     check(s, AREA, "Sensitive", "a sensitive key is not returned in the clear",
-          "Create (AES-256, Sensitive true); Get", protected_key_body, &sensitive);
+          "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; "
+          "Get of the first, which must fail",
+          protected_key_body, &sensitive);
     check(s, AREA, "Always Sensitive", "true for a key created sensitive",
           "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
           protected_key_body, &always_sensitive);
     check(s, AREA, "Extractable", "a key that is not extractable is not returned",
-          "Create (AES-256, Extractable false); Get", protected_key_body, &not_extractable);
+          "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must "
+          "work; Get of the first, which must fail",
+          protected_key_body, &not_extractable);
     check(s, AREA, "Never Extractable", "true for a key created not extractable",
           "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
           protected_key_body, &never_extractable);

@@ -493,6 +493,9 @@ static bool whether_it_can(session *s, kmip_agility_guard *guard, const void *ar
         note(s, "%s: %s (%s)", name, can, json_text(s, json_member(recipe, "why")));
         const kmip_agility_created *key = NULL;
         const bool made = make(s, guard, name, new_name(s), &key);
+        if (!made && !was_refused(s)) {
+            return false;
+        }
         forgive(s);
         const bool right = strcmp(can, "yes") == 0 ? made : strcmp(can, "no") != 0 || !made;
         if (!ensure(s, right, "the check says %s of %s, and the server %s it", can, name,

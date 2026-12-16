@@ -203,7 +203,7 @@ static bool re_key_name_moves(session *s, const void *argument)
     }
     const char *name = before.items[0];
     names on_new, on_old;
-    if (!re_key(s, old, NULL, &new_id) || !names_of(s, new_id, &on_new) ||
+    if (!re_key(s, old, NULL, NULL, &new_id) || !names_of(s, new_id, &on_new) ||
         !names_of(s, old, &on_old)) {
         return false;
     }
@@ -223,8 +223,8 @@ static bool re_key_old_decrypts(session *s, const void *argument)
     const char *old = NULL, *new_id = NULL;
     sealed ciphertext;
     uint32_t state = 0;
-    if (!key_with_ciphertext(s, 256, &old, &ciphertext) || !re_key(s, old, NULL, &new_id) ||
-        !kit_state(s, old, &state)) {
+    if (!key_with_ciphertext(s, 256, &old, &ciphertext) ||
+        !re_key(s, old, NULL, NULL, &new_id) || !kit_state(s, old, &state)) {
         return false;
     }
     note(s, "State of the old key after Re-key: %s", enum_name(s, KMIP_TAG_STATE, state));
@@ -244,17 +244,9 @@ static bool re_key_new_length(session *s, const void *argument)
     }
     kmip_attributes *changed = keep_attributes(s);
     kmip_attributes_add_integer(changed, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
-    request.unique_identifier.text = old;
-    request.attributes = changed;
-    kmip_re_key_response answer = KMIP_RE_KEY_RESPONSE_INIT;
-    if (!GO(s, "Re-key", kmip_re_key, &request, &answer)) {
-        return false;
-    }
-    const char *new_id = answer.unique_identifier.text;
-    track(s, new_id);
+    const char *new_id = NULL;
     kmip_bytes key;
-    if (!kit_get_bytes(s, new_id, &key)) {
+    if (!re_key(s, old, NULL, changed, &new_id) || !kit_get_bytes(s, new_id, &key)) {
         return false;
     }
     return ensure(s, key.len == 32, "the new key has %zu bits", key.len * 8);
@@ -283,7 +275,7 @@ static bool locate_name_and_state(session *s, const void *argument)
     const char *name = new_name(s);
     const char *old = NULL, *new_id = NULL;
     if (!create_aes(s, 256, name, NULL, &old) || !kit_activate(s, old) ||
-        !re_key(s, old, NULL, &new_id)) {
+        !re_key(s, old, NULL, NULL, &new_id)) {
         return false;
     }
     kmip_attributes *wanted = keep_attributes(s);
@@ -335,7 +327,7 @@ static bool locate_rotate_latest(session *s, const void *argument)
     }
     const char *old = created.unique_identifier.text, *new_id = NULL;
     track(s, old);
-    if (!kit_activate(s, old) || !re_key(s, old, NULL, &new_id)) {
+    if (!kit_activate(s, old) || !re_key(s, old, NULL, NULL, &new_id)) {
         return false;
     }
     kmip_attributes *wanted = keep_attributes(s);
@@ -578,7 +570,12 @@ static bool rotate_automatic(session *s, const void *argument)
     note(s, "Rotate Generation of the key: %s; its replacements: %s",
          generation == NULL ? "None" : keep_format(s, "Some(%s)", item_line(s, generation)),
          ids_line(s, replacements.items, replacements.count));
-    return ensure(s, replacements.count > 0, "the key has no replacement 4 seconds later");
+    /* Another than the key itself, which it may link to. */
+    bool replaced = false;
+    for (size_t i = 0; i < replacements.count; i++) {
+        replaced = replaced || strcmp(replacements.items[i], id) != 0;
+    }
+    return ensure(s, replaced, "the key has no replacement 4 seconds later");
 }
 
 static void replacing(session *s)
@@ -791,6 +788,11 @@ static bool create_sized(session *s, const char *step, int32_t bits, const char 
 static bool create_outside_constraints(session *s, const void *argument)
 {
     (void)argument;
+    /* Without the constraints first: the refusal is then theirs. */
+    const char *without = NULL;
+    if (!kit_create_aes(s, 128, CIPHER_USAGE, &without)) {
+        return false;
+    }
     kmip_item *types = kmip_item_structure(KMIP_TAG_OBJECT_TYPES);
     kmip_item_add(types,
                   kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY));
@@ -843,8 +845,9 @@ static void enforcing(session *s)
           protect_stop_date, NULL);
     check(s, AREA, "Set Constraints: a Create outside them is refused",
           "symmetric keys of 256 bits only",
-          "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
-          "Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
+          "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; "
+          "Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set "
+          "Constraints (none, or else empty)",
           create_outside_constraints, NULL);
 }
 
@@ -1008,18 +1011,11 @@ static bool kept_by_register(session *s, const void *argument)
 static bool re_key_keeps_mark(session *s, const void *argument)
 {
     (void)argument;
-    const char *id = NULL;
-    if (!create_aes(s, 256, NULL, make_mark("rotated"), &id) || !kit_activate(s, id)) {
+    const char *id = NULL, *new_id = NULL;
+    if (!create_aes(s, 256, NULL, make_mark("rotated"), &id) || !kit_activate(s, id) ||
+        !re_key(s, id, NULL, NULL, &new_id)) {
         return false;
     }
-    kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
-    request.unique_identifier.text = id;
-    kmip_re_key_response answer = KMIP_RE_KEY_RESPONSE_INIT;
-    if (!GO(s, "Re-key", kmip_re_key, &request, &answer)) {
-        return false;
-    }
-    const char *new_id = answer.unique_identifier.text;
-    track(s, new_id);
     /* 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair
      * and Re-certify. */
     return has_mark(s, new_id, "rotated", "the new key");

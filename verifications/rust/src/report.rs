@@ -333,6 +333,8 @@ fn grouped(list: &[&Record], all: &[Config]) -> Vec<(String, String)> {
     for record in list {
         let text = stable(&record.outcome.to_string());
         match groups.iter_mut().find(|(t, _)| *t == text) {
+            // Two checks of a row may have the same variant.
+            Some((_, configs)) if configs.contains(&record.config) => {}
             Some((_, configs)) => configs.push(record.config),
             None => groups.push((text, vec![record.config])),
         }
@@ -600,10 +602,10 @@ pub fn render(run: &Run<'_>) -> String {
             for version in &versions {
                 let (mark, breakdown) = found.measured(*version, &transports);
                 let claim = claims.map(|claims| claims.claim(table.area, row, *version));
-                let disagrees = claim.is_some_and(|claim| agrees(claim, mark) == Some(false));
-                if disagrees || breakdown.is_some() {
-                    differs = true;
-                }
+                differs |= match claim {
+                    Some(claim) => agrees(claim, mark) == Some(false),
+                    None => breakdown.is_some(),
+                };
                 if let Some(claim) = claim {
                     cells.push(claim_symbol(claim).to_string());
                 }
@@ -915,6 +917,13 @@ mod tests {
     }
 
     #[test]
+    fn a_configuration_is_counted_once_for_the_checks_of_one_variant() {
+        let all = Config::all(&[Version::V2_1], &[Transport::TtlvTls, Transport::XmlHttps]);
+        let one = record("Locate", Version::V2_1, Transport::TtlvTls, refused());
+        assert_eq!(grouped(&[&one, &one], &all)[0].0, "KMIP 2.1 over TTLV/TLS");
+    }
+
+    #[test]
     fn claims_are_compared_with_what_was_measured() {
         let claims = Claims::parse(
             "product: Some KMS 1.2\nsource: its manual\nversions: 2.1\n\
@@ -943,6 +952,8 @@ mod tests {
         let report = rendered(&[Version::V2_1], Some(&claims));
         assert!(report.contains("| Get |  | ✅ | 2/2 |  |"));
         assert!(report.contains("| Archive |  | ❌ | 0/2 |  |"));
+        // The transports disagree, and not with a claim.
+        assert!(report.contains("| Locate |  | 🔧 (TTLV/TLS ✅, XML/HTTPS 🔧) | 2/2 (1 🔧) |  |"));
         assert!(report.contains("An empty cell: the documentation"));
     }
 }

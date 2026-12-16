@@ -1,6 +1,6 @@
 #!/bin/sh
-# check-options.sh PROGRAM [ARGUMENTS...]: the switches and the ports of a
-# battery, which are the same in every language. In the environment a switch says which: 0
+# check-options.sh PROGRAM [ARGUMENTS...]: the switches, the ports, the
+# lists and the IPv6 address of a battery, which are the same in every language. In the environment a switch says which: 0
 # is not yes, and what is neither is an error said before anything is done.
 # There is no server: nothing here connects to one but to fail.
 set -u
@@ -43,5 +43,12 @@ try 1 "--https-port 0: a port is a number from 1 to 65535" \
     env KMIPKIT_INTEROP_HTTPS_PORT=0 "$@" --host 127.0.0.1
 try 1 "--connection always: persistent or per-request" \
     "$@" --host 127.0.0.1 --tls-port 1 --connection always
+for list in transports versions; do
+    try 1 "--$list ,: the list is empty" "$@" --host 127.0.0.1 --tls-port 1 "--$list" ,
+done
+for address in 127.0.0.1 ::ffff:127.0.0.1 localhost; do
+    try 1 "--ipv6-host $address: not an IPv6 address" \
+        "$@" --host 127.0.0.1 --tls-port 1 --ipv6-host "$address"
+done
 [ "$failed" = 0 ] && echo "the options are read as they must be"
 exit "$failed"

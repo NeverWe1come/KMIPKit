@@ -297,6 +297,8 @@ public static class Operations
     private static void DestroyPreActive(Session s)
     {
         string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
+        // Without this, a server that refuses every Get would pass.
+        Kit.GetBytes(s, id);
         Destroy(s, id);
         bool got;
         try
@@ -359,6 +361,11 @@ public static class Operations
     internal static IReadOnlyList<Id> Locate(Session s, KmipAttributes attributes) =>
         Locate(s, attributes, null, null, null);
 
+    /// <summary>Whether the two lists have the same identifiers, in any order.</summary>
+    private static bool SameIds(IEnumerable<Id> found, IEnumerable<string> expected) =>
+        found.Select(id => id.Text).Order(StringComparer.Ordinal)
+            .SequenceEqual(expected.Order(StringComparer.Ordinal));
+
     private static KmipAttributes Named(string name) => new KmipAttributes().AddName(name);
 
     private static void LocateByName(Session s)
@@ -378,8 +385,16 @@ public static class Operations
             .AddInteger(Tag.CryptographicLength, 192);
         IReadOnlyList<Id> found = Locate(s, all);
         Session.Ensure(OnlyId(found, id), () => $"Locate found {IdsLine(found)}, expected [{id}]");
-        IReadOnlyList<Id> none = Locate(s, Named(name).AddInteger(Tag.CryptographicLength, 256));
-        Session.Ensure(none.Count == 0, () => $"Locate with another Cryptographic Length still found {IdsLine(none)}");
+        foreach (Item other in new[]
+        {
+            Item.Enumeration(Tag.ObjectType, ObjectType.SecretData),
+            Item.Enumeration(Tag.CryptographicAlgorithm, CryptographicAlgorithm.TripleDes),
+            Item.Integer(Tag.CryptographicLength, 256),
+        })
+        {
+            IReadOnlyList<Id> none = Locate(s, Named(name).AddItem(other));
+            Session.Ensure(none.Count == 0, () => $"Locate with {Kit.ItemLine(other)} still found {IdsLine(none)}");
+        }
     }
 
     private static Item PagingMark(string ns) =>
@@ -389,26 +404,22 @@ public static class Operations
     private static void LocatePages(Session s)
     {
         string ns = s.Name();
+        var ids = new List<string>();
         for (int i = 0; i < 3; i++)
         {
-            CreateAes(s, 128, null, PagingMark(ns));
+            ids.Add(CreateAes(s, 128, null, PagingMark(ns)));
         }
         KmipAttributes byGroup = new KmipAttributes().AddItem(PagingMark(ns));
         IReadOnlyList<Id> all = Locate(s, byGroup);
-        Session.Ensure(all.Count == 3, () => $"Locate (the attribute) found {all.Count} of 3");
+        Session.Ensure(SameIds(all, ids), () => $"Locate (the attribute) found {IdsLine(all)}, expected {Quoted(ids)}");
         int?[] located = new int?[1];
         IReadOnlyList<Id> first = Locate(s, byGroup, 2, null, located);
         Session.Ensure(first.Count == 2, () => $"Maximum Items 2 returned {first.Count}");
         s.Note(located[0] is not null ? $"Located Items: Some({located[0]})" : "Located Items: None");
         IReadOnlyList<Id> rest = Locate(s, byGroup, 2, 2, null);
         Session.Ensure(rest.Count == 1, () => $"Offset Items 2 returned {rest.Count}");
-        bool repeated = false;
-        foreach (Id one in first)
-        {
-            string? last = rest[0].Text;
-            repeated = repeated || (one.Text is not null && last is not null && one.Text == last);
-        }
-        Session.Ensure(!repeated, "Offset Items returned an identifier of the first page");
+        List<Id> pages = [.. first, .. rest];
+        Session.Ensure(SameIds(pages, ids), () => $"the two pages are {IdsLine(pages)}, expected {Quoted(ids)}");
     }
 
     private static void LocateServerLimit(Session s)
@@ -416,12 +427,12 @@ public static class Operations
         int?[] locatedItems = new int?[1];
         IReadOnlyList<Id> all = Locate(s, new KmipAttributes(), null, null, locatedItems);
         int returned = all.Count;
-        if (locatedItems[0] is not int locatedRaw)
+        if (locatedItems[0] is not int located)
         {
             s.Note($"{returned} identifiers, without Located Items: a limit of the server cannot be seen");
             return;
         }
-        int located = Math.Max(locatedRaw, 0);
+        Session.Ensure(located >= 0, () => $"Located Items is {located}");
         Session.Ensure(located >= returned,
             () => $"Located Items is {located}, and {returned} identifiers came back");
         if (located == returned)
@@ -466,6 +477,9 @@ public static class Operations
             new CheckRequest().WithUniqueIdentifier(id).WithCryptographicUsageMask(CryptographicUsageMask.Encrypt));
         string? answered = Kit.TextOf(allowed.UniqueIdentifier);
         Session.Ensure(id == answered, () => $"Check answered for {answered ?? string.Empty}");
+        // KMIP 2.1 §6.1.8: if the client may not use the object so, the
+        // server does not return the Unique Identifier, and returns the
+        // attribute that caused the denial.
         CheckResponse answer;
         try
         {
@@ -487,7 +501,8 @@ public static class Operations
         {
             s.Note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
         }
-        Session.Ensure(mask is not null, "Check (Sign) passed on a key that cannot sign, returning no mask");
+        Session.Ensure(answer.UniqueIdentifier is null && mask is not null,
+            "Check allows Sign on a key that cannot sign");
     }
 
     private static void LifeCycle(Session s)
@@ -510,14 +525,15 @@ public static class Operations
             "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (State)",
             RevokeCompromiseDate);
 
-        s.Check(Op, "Destroy", "a Pre-Active key", "Create; Destroy; Get (must fail); Get Attributes (State)",
+        s.Check(Op, "Destroy", "a Pre-Active key", "Create; Get; Destroy; Get (must fail); Get Attributes (State)",
             DestroyPreActive);
         s.Check(Op, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
             DestroyActive);
 
         s.Check(Op, "Locate", "by Name", "Create with a Name; Locate (Name)", LocateByName);
         s.Check(Op, "Locate", "by several attributes",
-            "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+            "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); Locate (Name and "
+                + "another value of each of the other three in turn, which must find nothing)",
             LocateBySeveral);
         s.Check(Op, "Locate", "Maximum Items and Offset Items",
             "Create three keys with one Application Specific Information; Locate (the attribute) with Maximum "
@@ -531,7 +547,8 @@ public static class Operations
             LocateByState);
 
         s.Check(Op, "Check", "Cryptographic Usage Mask",
-            "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask)",
+            "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or return a mask "
+                + "and no Unique Identifier)",
             CheckUsageMask);
     }
 
@@ -763,19 +780,21 @@ public static class Operations
         Session.Ensure(comment.Equals(found), () => $"Get Attributes returned {MaybeLine(found)}");
     }
 
-    private static void AddMultiValued(Session s)
+    /// <summary>Create with a Name and Add Attribute of a second one, read back: the key and its two Names.</summary>
+    private static (string Id, Item First, Item Second) WithTwoNames(Session s)
     {
-        string first = s.Name();
-        string id = CreateAes(s, 256, first, null);
-        string second = s.Name();
-        AddAttribute(s, id, Kit.MakeName(second));
+        string name = s.Name();
+        string id = CreateAes(s, 256, name, null);
+        Item first = Kit.MakeName(name);
+        Item second = Kit.MakeName(s.Name());
+        AddAttribute(s, id, second);
         IReadOnlyList<Item> names = Kit.GetAttributes(s, id, Tag.Name);
-        foreach (string name in new[] { first, second })
+        foreach (Item each in new[] { first, second })
         {
-            string n = name;
-            Session.Ensure(Kit.ItemsContain(names, Kit.MakeName(n)),
-                () => $"the Name {n} is not among {Kit.ItemsLine(names)}");
+            Session.Ensure(Kit.ItemsContain(names, each),
+                () => $"{Kit.ItemLine(each)} is not among {Kit.ItemsLine(names)}");
         }
+        return (id, first, second);
     }
 
     private static void SetAttributeTwice(Session s)
@@ -800,18 +819,22 @@ public static class Operations
 
     private static void ModifyMultiValued(Session s)
     {
-        string first = s.Name();
-        string id = CreateAes(s, 256, first, null);
-        Item second = Kit.MakeName(s.Name());
-        ModifyAttribute(s, id, Kit.MakeName(first), second);
+        var (id, first, second) = WithTwoNames(s);
+        Item third = Kit.MakeName(s.Name());
+        ModifyAttribute(s, id, first, third);
         IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Name);
-        Session.Ensure(OnlyItem(found, second), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+        Session.Ensure(found.Count == 2 && Kit.ItemsContain(found, second) && Kit.ItemsContain(found, third),
+            () => $"Get Attributes returned {Kit.ItemsLine(found)}, expected {Kit.ItemLine(second)} and "
+                + Kit.ItemLine(third));
     }
 
     private static void DeleteByReference(Session s)
     {
         string id = Kit.CreateAes(s, 256, Kit.CipherUsage);
-        AddAttribute(s, id, Item.Text(Tag.Comment, "to delete"));
+        Item comment = Item.Text(Tag.Comment, "to delete");
+        AddAttribute(s, id, comment);
+        Item? added = Kit.GetAttribute(s, id, Tag.Comment);
+        Session.Ensure(comment.Equals(added), () => $"after Add Attribute, Get Attributes returned {MaybeLine(added)}");
         DeleteAttribute(s, id, null, Kit.MakeReference(Tag.Comment));
         Item? found = Kit.GetAttribute(s, id, Tag.Comment);
         Session.Ensure(found is null, () => $"the Comment is still there: {MaybeLine(found)}");
@@ -819,13 +842,10 @@ public static class Operations
 
     private static void DeleteByCurrent(Session s)
     {
-        string first = s.Name();
-        string id = CreateAes(s, 256, first, null);
-        Item second = Kit.MakeName(s.Name());
-        AddAttribute(s, id, second);
+        var (id, first, second) = WithTwoNames(s);
         DeleteAttribute(s, id, second, null);
         IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.Name);
-        Session.Ensure(OnlyItem(found, Kit.MakeName(first)), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
+        Session.Ensure(OnlyItem(found, first), () => $"Get Attributes returned {Kit.ItemsLine(found)}");
     }
 
     private static void AdjustInterval(Session s)
@@ -856,7 +876,7 @@ public static class Operations
         s.Check(Op, "Add Attribute", "a single-valued attribute not yet set",
             "Create; Add Attribute (Comment); Get Attributes (Comment)", AddSingleValued);
         s.Check(Op, "Add Attribute", "another instance of a multi-valued attribute",
-            "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", AddMultiValued);
+            "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", x => WithTwoNames(x));
 
         s.Check(Op, "Set Attribute", "replace the value of an attribute",
             "Create; Set Attribute (Description) twice; Get Attributes (Description)", SetAttributeTwice);
@@ -865,15 +885,17 @@ public static class Operations
             "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get Attributes",
             ModifySingleValued);
         s.Check(Op, "Modify Attribute", "one instance of a multi-valued attribute",
-            "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get "
-                + "Attributes",
+            "Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute (Current Attribute: "
+                + "the first Name, New Attribute: a third Name); Get Attributes",
             ModifyMultiValued);
 
         s.Check(Op, "Delete Attribute", "by Attribute Reference",
-            "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes",
+            "Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute Reference: Comment); Get "
+                + "Attributes",
             DeleteByReference);
         s.Check(Op, "Delete Attribute", "by Current Attribute",
-            "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+            "Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute (Current Attribute: "
+                + "the second Name); Get Attributes",
             DeleteByCurrent);
 
         s.Check(Op, "Adjust Attribute", "increment an Interval",
@@ -953,7 +975,7 @@ public static class Operations
         Session.Ensure(valid, "OpenSSL does not accept the server's signature");
     }
 
-    private static void ExpectInvalid(Session s, string what, Func<uint> verify)
+    internal static void ExpectInvalid(Session s, string what, Func<uint> verify)
     {
         uint indicator;
         try
@@ -1125,27 +1147,18 @@ public static class Operations
             "the derived key is not PBKDF2-HMAC-SHA256 of the password");
     }
 
-    private static string ReKey(Session s, string old, uint? offset)
-    {
-        Id? id = s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(old).WithOffset(offset)).UniqueIdentifier;
-        s.Track(id);
-        return Kit.TextOf(id)!;
-    }
-
     private static void ReKeyActive(Session s)
     {
         string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-        string newId = ReKey(s, old, null);
-        Session.Ensure(newId != old, "Re-key returned the same Unique Identifier");
-        GetResponse got = s.Go("Get the new key", new GetRequest().WithUniqueIdentifier(newId));
-        byte[]? newKey = Kit.KeyBytes(s, got.Object);
-        Kit.Exported exported = Kit.Export(s, new ExportRequest().WithUniqueIdentifier(old));
-        byte[]? oldKey = Kit.KeyBytes(s, exported.Object);
+        // Before Re-key: after it a server may have deactivated the old key,
+        // and not let Get read it.
+        byte[] oldKey = Kit.GetBytes(s, old);
+        string newId = Kit.ReKey(s, old);
+        byte[] newKey = Kit.GetBytes(s, newId);
         uint state = Kit.GetState(s, old);
         s.Note("State of the old key: " + Kit.EnumName(Tag.State, state));
-        bool different = Length(newKey) != Length(oldKey)
-            || (Length(newKey) > 0 && !newKey!.AsSpan().SequenceEqual(oldKey!));
-        Session.Ensure(Length(newKey) == 32 && different, "the new key is not a different 256-bit key");
+        Session.Ensure(newKey.Length == 32 && !newKey.AsSpan().SequenceEqual(oldKey),
+            "the new key is not a different 256-bit key");
         ExpectLink(s, newId, LinkType.ReplacedObjectLink, old);
         ExpectLink(s, old, LinkType.ReplacementObjectLink, newId);
     }
@@ -1153,14 +1166,25 @@ public static class Operations
     private static void ReKeyWithOffset(Session s)
     {
         string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-        string newId = ReKey(s, old, 3600u);
-        Session.Ensure(newId != old, "Re-key returned the same Unique Identifier");
+        string newId = Kit.ReKey(s, old, new ReKeyRequest().WithOffset(3600u));
         uint state = Kit.GetState(s, newId);
         string stateName = Kit.EnumName(Tag.State, state);
         s.Note("State of the new key: " + stateName);
         Session.Ensure(state == State.PreActive,
             () => $"the new key is {stateName}; with an Offset in the future it must be Pre-Active");
+        IReadOnlyList<Item> dates = Kit.GetAttributes(s, newId, Tag.InitialDate, Tag.ActivationDate);
+        long? initial = DateOf(dates, Tag.InitialDate);
+        long? activation = DateOf(dates, Tag.ActivationDate);
+        // A few seconds: the server may read its clock twice.
+        Session.Ensure(initial is not null && activation is not null
+            && Math.Abs(activation.Value - initial.Value - 3600) <= 5,
+            () => $"Initial Date {Maybe(initial)} and Activation Date {Maybe(activation)} are not 3600 seconds apart");
     }
+
+    private static long? DateOf(IReadOnlyList<Item> attributes, uint tag) =>
+        Kit.ItemsGet(attributes, tag)?.DateTimeValue;
+
+    private static string Maybe(long? value) => value is null ? "None" : $"Some({value})";
 
     private static void ReKeyKeyPairRsa(Session s)
     {
@@ -1173,6 +1197,7 @@ public static class Operations
         s.Track(newPublic);
         s.Track(newPrivate);
         Session.Ensure(pair.PrivateId != newPrivate, "Re-key Key Pair returned the same private key");
+        Session.Ensure(pair.PublicId != newPublic, "Re-key Key Pair returned the same public key");
         ExpectLink(s, newPrivate, LinkType.PublicKeyLink, newPublic);
         ExpectLink(s, newPrivate, LinkType.ReplacedObjectLink, pair.PrivateId);
         ExpectLink(s, pair.PrivateId, LinkType.ReplacementObjectLink, newPrivate);
@@ -1189,10 +1214,10 @@ public static class Operations
             DeriveKeyPbkdf2);
 
         s.Check(Op, "Re-key", "an Active AES key",
-            "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both",
+            "Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both",
             ReKeyActive);
         s.Check(Op, "Re-key", "with an Offset",
-            "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+            "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, Activation Date)",
             ReKeyWithOffset);
 
         s.Check(Op, "Re-key Key Pair", "an Active RSA-2048 pair",
@@ -1344,14 +1369,15 @@ public static class Operations
         return Certify(s, "Certify a certificate request", null, CertificateRequestType.Pkcs10, request, null);
     }
 
-    private static Local.X509? GetCertificate(Session s, string id, Item?[] obj)
+    /// <summary>Get of a certificate, parsed.</summary>
+    internal static Local.X509 GetCertificate(Session s, string id)
     {
-        obj[0] = Kit.Get(s, id);
-        if (obj[0] is null || obj[0]!.Tag != Tag.Certificate)
+        Item? obj = Kit.Get(s, id);
+        if (obj is null || obj.Tag != Tag.Certificate)
         {
-            return null;
+            throw Fail.Wrong($"Get returned a {Kit.Describe(obj)}");
         }
-        byte[]? der = Kit.ChildBytes(obj[0], Tag.CertificateValue);
+        byte[]? der = Kit.ChildBytes(obj, Tag.CertificateValue);
         if (der is null)
         {
             throw Fail.Wrong("the local computation failed: no Certificate Value");
@@ -1359,19 +1385,32 @@ public static class Operations
         return Local.X509FromDer(der);
     }
 
-    private static void ExpectCertificate(Session s, string id, string commonName)
+    /// <summary>
+    /// Get of a certificate, which must have the subject the checks ask for
+    /// with this common name, and this public key.
+    /// </summary>
+    private static Local.X509 ExpectCertificate(Session s, string id, string commonName, Local.LocalPublicKey key)
     {
-        Item?[] obj = new Item?[1];
-        Local.X509? parsed = GetCertificate(s, id, obj);
-        if (parsed is null)
-        {
-            throw Fail.Wrong($"Get returned a {Kit.Describe(obj[0])}");
-        }
-        string subject = Local.Subject(parsed);
+        Local.X509 certificate = GetCertificate(s, id);
+        string subject = Local.Subject(certificate);
         s.Note("subject: " + subject);
-        Session.Ensure(subject.Contains(commonName, StringComparison.Ordinal),
-            () => $"the subject {subject} does not have the common name {commonName}");
+        foreach (var (name, label, value) in new[]
+        {
+            ("commonName", "CN", commonName),
+            ("organizationName", "O", "KMIPKit interoperability"),
+            ("countryName", "C", "ES"),
+        })
+        {
+            Session.Ensure(certificate.SubjectEntries.Where(entry => entry.Name == name).Select(entry => entry.Value)
+                .SequenceEqual([value]), () => $"the {label} of the subject {subject} is not {value}");
+        }
+        Session.Ensure(Local.PublicEquals(certificate.PublicKey, key), "the certificate has another public key");
+        return certificate;
     }
+
+    /// <summary>The same, with the key of a public key of the server.</summary>
+    private static void ExpectCertificateOf(Session s, string id, string commonName, string publicId) =>
+        ExpectCertificate(s, id, commonName, Objects.PublicOf(s, Kit.GetBlock(s, publicId, 0)));
 
     private static void CertifyKmipSubject(Session s)
     {
@@ -1380,7 +1419,7 @@ public static class Operations
         KmipAttributes attributes = new KmipAttributes().AddEnumeration(Tag.CertificateType, CertificateType.X509);
         AddSubjectAttributes(attributes, commonName);
         string certificate = Certify(s, "Certify", pair.PublicId, 0, null, attributes);
-        ExpectCertificate(s, certificate, commonName);
+        ExpectCertificateOf(s, certificate, commonName, pair.PublicId);
         ExpectLink(s, certificate, LinkType.PublicKeyLink, pair.PublicId);
         ExpectLink(s, pair.PublicId, LinkType.CertificateLink, certificate);
     }
@@ -1389,7 +1428,7 @@ public static class Operations
     {
         string commonName = s.Name();
         Certified made = SelfSigned(s, commonName);
-        ExpectCertificate(s, made.Certificate, commonName);
+        ExpectCertificateOf(s, made.Certificate, commonName, made.PublicId);
         ExpectLink(s, made.Certificate, LinkType.PublicKeyLink, made.PublicId);
         ExpectLink(s, made.PublicId, LinkType.CertificateLink, made.Certificate);
     }
@@ -1403,13 +1442,8 @@ public static class Operations
         KmipAttributes attributes = new KmipAttributes().AddItem(Kit.MakeLinkAttribute(s, LinkType.PrivateKeyLink, issuer.PrivateId));
         string certificate = Certify(s, "Certify a certificate request", null, CertificateRequestType.Pkcs10, request,
             attributes);
-        ExpectCertificate(s, certificate, commonName);
-        Local.X509? issued = GetCertificate(s, certificate, new Item?[1]);
-        Local.X509? issuerCertificate = GetCertificate(s, issuer.Certificate, new Item?[1]);
-        if (issued is null || issuerCertificate is null)
-        {
-            throw Fail.Wrong("Get did not return certificates");
-        }
+        Local.X509 issued = ExpectCertificate(s, certificate, commonName, Local.Rsa().Public);
+        Local.X509 issuerCertificate = GetCertificate(s, issuer.Certificate);
         Session.Ensure(Local.VerifyCertificateSignature(issued, issuerCertificate),
             "the certificate is not signed by the issuer");
     }
@@ -1418,23 +1452,20 @@ public static class Operations
     {
         string commonName = s.Name();
         string certificate = CertifyRequest(s, commonName);
-        ExpectCertificate(s, certificate, commonName);
-        Local.X509? issued = GetCertificate(s, certificate, new Item?[1]);
-        if (issued is null)
-        {
-            throw Fail.Wrong("Get did not return a certificate");
-        }
+        Local.X509 issued = ExpectCertificate(s, certificate, commonName, Local.Rsa().Public);
         s.Note("issuer: " + Local.Issuer(issued));
-        bool same = Local.PublicKeyToDer(issued.PublicKey).AsSpan()
-            .SequenceEqual(Local.PublicKeyToDer(Local.Rsa().Public));
-        Session.Ensure(same, "the certificate does not have the public key of the request");
     }
 
-    private static Id? ReCertify(Session s, string certificate, string commonName)
+    /// <summary>
+    /// Re-certify, and if the server refuses it, again with a PKCS#10 request:
+    /// the new certificate, and the public key it must have.
+    /// </summary>
+    private static (Id? Id, Local.LocalPublicKey Key) ReCertify(Session s, string certificate, Local.LocalPublicKey key,
+        string commonName)
     {
         try
         {
-            return s.Go("Re-certify", new ReCertifyRequest().WithUniqueIdentifier(certificate)).UniqueIdentifier;
+            return (s.Go("Re-certify", new ReCertifyRequest().WithUniqueIdentifier(certificate)).UniqueIdentifier, key);
         }
         catch (Fail refusal)
         {
@@ -1456,7 +1487,7 @@ public static class Operations
                 throw refusal;
             }
             s.Note("the server renews the certificate with its request sent again");
-            return renewed;
+            return (renewed, Local.Rsa().Public);
         }
     }
 
@@ -1464,6 +1495,7 @@ public static class Operations
     {
         string commonName = s.Name();
         string certificate = Issued(s, commonName);
+        Local.X509 original = GetCertificate(s, certificate);
         try
         {
             Kit.Activate(s, certificate);
@@ -1472,79 +1504,117 @@ public static class Operations
         {
             // Forgiven.
         }
-        Id? id = Certifying(s, () => ReCertify(s, certificate, commonName));
+        var (id, key) = Certifying(s, () => ReCertify(s, certificate, original.PublicKey, commonName));
         s.Track(id);
         string renewed = Kit.TextOf(id)!;
         Session.Ensure(certificate != renewed, "Re-certify returned the same Unique Identifier");
-        ExpectCertificate(s, renewed, commonName);
+        Local.X509 made = ExpectCertificate(s, renewed, commonName, key);
+        Session.Ensure(!made.Der.AsSpan().SequenceEqual(original.Der), "Re-certify returned the same certificate");
         ExpectLink(s, renewed, LinkType.ReplacedObjectLink, certificate);
         ExpectLink(s, certificate, LinkType.ReplacementObjectLink, renewed);
     }
 
-    private static void Validate(Session s, ValidateRequest request, string what)
+    /// <summary>Validate: what the server says.</summary>
+    private static uint Validate(Session s, string step, ValidateRequest request)
     {
-        ValidateResponse answer = s.Go("Validate", request);
-        string indicator = Kit.EnumName(Tag.ValidityIndicator, answer.ValidityIndicator);
-        s.Note("Validity Indicator: " + indicator);
-        Session.Ensure(answer.ValidityIndicator == ValidityIndicator.Valid, () => $"{what} is {indicator}");
+        uint indicator = s.Go(step, request).ValidityIndicator;
+        s.Note("Validity Indicator: " + Kit.EnumName(Tag.ValidityIndicator, indicator));
+        return indicator;
     }
 
-    private static uint ValidateValue(Session s, string step, byte[] der)
-    {
-        Item certificate = Item.Structure(Tag.Certificate,
-            Item.Enumeration(Tag.CertificateType, CertificateType.X509),
+    /// <summary>Validate of one certificate of the server: what the server says of it.</summary>
+    private static uint ValidateStored(Session s, string id) =>
+        Validate(s, "Validate", new ValidateRequest().WithUniqueIdentifiers([Id.Of(id)]));
+
+    /// <summary>A Certificate object with this X.509 certificate.</summary>
+    private static Item X509Object(byte[] der) =>
+        Item.Structure(Tag.Certificate, Item.Enumeration(Tag.CertificateType, CertificateType.X509),
             Item.Bytes(Tag.CertificateValue, der));
-        ValidateResponse answer = s.Go(step, new ValidateRequest().WithCertificates([certificate]));
-        s.Note("Validity Indicator: " + Kit.EnumName(Tag.ValidityIndicator, answer.ValidityIndicator));
-        return answer.ValidityIndicator;
+
+    /// <summary>A certificate with the last byte of its signature changed.</summary>
+    private static byte[] Altered(byte[] der)
+    {
+        byte[] output = (byte[])der.Clone();
+        output[^1] ^= 1;
+        return output;
     }
+
+    /// <summary>
+    /// Runs a validation that must not say Valid: the server may say anything
+    /// else, or refuse the certificate.
+    /// </summary>
+    private static void ExpectNotValid(Session s, Func<uint> validation)
+    {
+        try
+        {
+            Session.Ensure(validation() != ValidityIndicator.Valid, "a certificate with its signature altered is Valid");
+        }
+        catch (Fail f)
+        {
+            if (!f.WasRefused)
+            {
+                throw;
+            }
+            s.Note($"the altered certificate: {f.Outcome.Step} refused with {f.RefusalReason}");
+        }
+        finally
+        {
+            // INTEROP 2026-12-16, Cosmian KMS 5.30.0: over HTTPS it closes the
+            // connection after it answers Invalid, without saying so. HTTP
+            // allows it; what comes next is not what this looks at.
+            s.Reconnect();
+        }
+    }
+
+    private static uint ValidateValue(Session s, string step, byte[] der) =>
+        Validate(s, step, new ValidateRequest().WithCertificates([X509Object(der)]));
 
     private static void ValidateInRequest(Session s)
     {
         byte[] der = Local.Certificate(Local.EcPair(Ec.Curve.P256), "kmipkit-interop-validate");
         if (ValidateValue(s, "Validate", der) == ValidityIndicator.Valid)
         {
+            ExpectNotValid(s, () => ValidateValue(s, "Validate of an altered certificate", Altered(der)));
             return;
         }
         s.Note("the server does not hold valid a self-signed certificate it does not know, "
             + "which KMIP leaves to its policy: the certificate sent is one the server "
             + "issued, read with Get");
         string certificate = Issued(s, s.Name());
-        Item? read = Kit.Get(s, certificate);
-        byte[]? value = read is not null && read.Tag == Tag.Certificate
-            ? Kit.ChildBytes(read, Tag.CertificateValue) : null;
-        if (value is null)
-        {
-            throw Fail.Wrong("Get does not return a Certificate");
-        }
+        byte[] value = GetCertificate(s, certificate).Der;
         uint indicator = ValidateValue(s, "Validate a certificate the server issued", value);
         Session.Ensure(indicator == ValidityIndicator.Valid,
             () => $"a certificate the server issued, sent in the request, is {Kit.EnumName(Tag.ValidityIndicator, indicator)}");
+        ExpectNotValid(s, () => ValidateValue(s, "Validate of an altered certificate", Altered(value)));
     }
 
     private static void ValidateOnServer(Session s)
     {
         string certificate = Issued(s, s.Name());
-        Validate(s, new ValidateRequest().WithUniqueIdentifiers([Id.Of(certificate)]),
-            "a certificate the server issued");
+        uint indicator = ValidateStored(s, certificate);
+        Session.Ensure(indicator == ValidityIndicator.Valid,
+            () => $"a certificate the server issued is {Kit.EnumName(Tag.ValidityIndicator, indicator)}");
+        byte[] der = Altered(GetCertificate(s, certificate).Der);
+        ExpectNotValid(s, () => ValidateStored(s, Kit.Register(s, X509Object(der), null)));
     }
 
     private static void Certificates(Session s)
     {
         s.Check(Op, "Certify", "a public key, subject as KMIP attributes",
             "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); "
-                + "Get; parse the certificate",
+                + "Get of the certificate and of the public key; compare the subject and the key",
             CertifyKmipSubject);
         if (s.ServerIs("cosmian"))
         {
             s.Check(Op, "Certify", "a public key, subject in Cosmian's Certificate Attributes structure",
                 "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension "
-                    + "tag); Get; parse the certificate",
+                    + "tag); Get of the certificate and of the public key; compare the subject and the key",
                 CertifyCosmianSubject);
         }
         s.Check(Op, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
             "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link "
-                + "to the issuer's private key); Get; verify the signature with the issuer's certificate",
+                + "to the issuer's private key); Get; the subject and the public key are those of the request; verify "
+                + "the signature with the issuer's certificate",
             CertifyPkcs10);
 
         s.Check(Op, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
@@ -1553,13 +1623,17 @@ public static class Operations
             CertifyRequestAlone);
 
         s.Check(Op, "Re-certify", "a certificate the server issued",
-            "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get "
-                + "Attributes (Link)",
+            "Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get "
+                + "(another certificate with the same subject and public key, or the request's); Get Attributes (Link)",
             ReCertifyIssued);
 
-        s.Check(Op, "Validate", "a certificate in the request", "Validate (Certificate: self-signed, made here)",
+        s.Check(Op, "Validate", "a certificate in the request",
+            "Validate (Certificate: self-signed, made here, or else one the server issued); Validate of the same with "
+                + "its signature altered (must not be Valid)",
             ValidateInRequest);
-        s.Check(Op, "Validate", "a certificate on the server", "Certify; Validate (Unique Identifier)",
+        s.Check(Op, "Validate", "a certificate on the server",
+            "Certify; Validate (Unique Identifier); Get; Register the certificate with its signature altered; Validate "
+                + "(its Unique Identifier; must not be Valid)",
             ValidateOnServer);
     }
 
@@ -1589,6 +1663,8 @@ public static class Operations
         {
             s.Track(id);
         }
+        Session.Ensure(ids.Count == how.Parts && ids.Select(id => id.Text).Distinct().Count() == ids.Count,
+            () => $"the server returned {IdsLine(ids)} for {how.Parts} parts");
         return ids;
     }
 
@@ -1596,8 +1672,6 @@ public static class Operations
     {
         string? of = existing ? Kit.CreateAes(s, 256, Kit.CipherUsage) : null;
         IReadOnlyList<Id> ids = CreateSplitKey(s, how, of);
-        Session.Ensure(ids.Count == how.Parts,
-            () => $"the server returned {ids.Count} identifiers for {how.Parts} parts");
         Item splitKey = Item.Enumeration(Tag.ObjectType, ObjectType.SplitKey);
         for (int i = 0; i < ids.Count; i++)
         {
@@ -1611,6 +1685,7 @@ public static class Operations
     {
         string original = Kit.CreateAes(s, 256, Kit.CipherUsage);
         IReadOnlyList<Id> ids = CreateSplitKey(s, how, original);
+        var numbers = new List<int>();
         for (int i = 0; i < ids.Count; i++)
         {
             Item? obj = Kit.Get(s, ids[i].Text!);
@@ -1621,9 +1696,14 @@ public static class Operations
             }
             int parts = IntegerOf(obj, Tag.SplitKeyParts);
             int threshold = IntegerOf(obj, Tag.SplitKeyThreshold);
-            Session.Ensure(parts == how.Parts && threshold == how.Threshold,
-                () => $"part {part} says {parts} parts, threshold {threshold}");
+            uint method = Kit.ChildEnumeration(obj, Tag.SplitKeyMethod);
+            Session.Ensure(parts == how.Parts && threshold == how.Threshold && method == how.Method,
+                () => $"part {part} says {parts} parts, threshold {threshold}, {Kit.EnumName(Tag.SplitKeyMethod, method)}");
+            numbers.Add(IntegerOf(obj, Tag.KeyPartIdentifier));
         }
+        numbers.Sort();
+        Session.Ensure(numbers.SequenceEqual([1, 2, 3]),
+            () => $"the Key Part Identifiers are [{string.Join(", ", numbers)}]");
     }
 
     private static void JoinSplitKey(Session s, SplitMethod how)
@@ -1674,69 +1754,82 @@ public static class Operations
         Item.Structure(Tag.Credential, Item.Enumeration(Tag.CredentialType, CredentialType.Ticket),
             Item.Structure(Tag.CredentialValue, ticket));
 
-    private static void QueryWithTicket(Session s) =>
-        Query(s, "Query with the ticket", QueryFunction.QueryServerInformation);
+    /// <summary>
+    /// Create on a new connection whose requests carry <paramref name="ticket"/> (null:
+    /// none) and not the credential of the run, if it has one.
+    /// </summary>
+    private static void CreateWithTicket(Session s, Item? ticket)
+    {
+        s.SetReach(new Reach(null, null, null, true, null));
+        try
+        {
+            if (ticket is not null)
+            {
+                s.WithCredential(TicketCredential(ticket));
+            }
+            Kit.CreateAes(s, 256, Kit.CipherUsage);
+        }
+        finally
+        {
+            s.SetReach(Reach.Run);
+        }
+    }
 
     private static void Logout(Session s, Item? ticket) =>
         s.Go("Logout", new LogoutRequest().WithTicket(ticket));
 
     private static void LoginTicket(Session s)
     {
-        Item? ticket = s.Go("Login", new LoginRequest().WithLeaseTime(Item.Interval(Tag.LeaseTime, 60)).WithRequestCount(5))
-            .Ticket;
-        s.Note($"ticket of {Length(Kit.ChildBytes(ticket, Tag.TicketValue))} bytes");
-        s.WithCredential(TicketCredential(ticket!));
-        Fail? queried = null;
+        bool without;
         try
         {
-            QueryWithTicket(s);
-        }
-        catch (Fail f)
-        {
-            queried = f;
-        }
-        s.Reconnect();
-        try
-        {
-            Logout(s, ticket);
+            CreateWithTicket(s, null);
+            without = true;
         }
         catch (Fail)
         {
-            if (queried is null)
-            {
-                return;
-            }
+            without = false;
         }
-        if (queried is not null)
+        if (without)
         {
-            throw queried;
+            s.Note("the server also does it without a Credential (it knows the client by its TLS certificate, or "
+                + "asks for none): that it reads the ticket is not proved");
+        }
+        Item? ticket = s.Go("Login", new LoginRequest().WithLeaseTime(Item.Interval(Tag.LeaseTime, 60)).WithRequestCount(5))
+            .Ticket;
+        s.Note($"ticket of {Length(Kit.ChildBytes(ticket, Tag.TicketValue))} bytes");
+        try
+        {
+            CreateWithTicket(s, ticket);
+        }
+        finally
+        {
+            try
+            {
+                Logout(s, ticket);
+            }
+            catch (Fail)
+            {
+                // Whether Logout works is another check's business.
+            }
         }
     }
 
     private static void LogoutTicket(Session s)
     {
         Item? ticket = s.Go("Login", new LoginRequest()).Ticket;
+        CreateWithTicket(s, ticket);
         Logout(s, ticket);
-        s.WithCredential(TicketCredential(ticket!));
-        bool worked;
-        string? reason = null;
         try
         {
-            QueryWithTicket(s);
-            worked = true;
+            CreateWithTicket(s, ticket);
         }
         catch (Fail f)
         {
-            worked = false;
-            s.Reconnect();
-            reason = Refusal(f);
+            s.Note("after Logout the ticket is refused with " + Refusal(f));
+            return;
         }
-        s.Reconnect();
-        if (worked)
-        {
-            throw Fail.Wrong("the ticket still works after Logout");
-        }
-        s.Note("after Logout the ticket is refused with " + reason);
+        throw Fail.Wrong("the ticket still works after Logout");
     }
 
     private static void DelegatedLogin(Session s)
@@ -1834,23 +1927,20 @@ public static class Operations
             Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey),
             Item.Structure(Tag.Attributes, Item.Integer(Tag.CryptographicLength, 256))));
         s.Go("Set Defaults", new SetDefaultsRequest().WithDefaultsInformation(defaults));
-        try
-        {
-            s.Go("Set Defaults (none)", new SetDefaultsRequest());
-        }
-        catch (Fail)
-        {
-            // Forgiven.
-        }
+        // Back to the server's own.
+        s.Go("Set Defaults (none)", new SetDefaultsRequest());
     }
 
     private static void Sessions(Session s)
     {
         s.Check(Op, "Login", "a ticket that authenticates later requests",
-            "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential", LoginTicket);
+            "Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, Request Count 5); "
+                + "Create with the Ticket as the only Credential",
+            LoginTicket);
         s.Also(Area.BaseObject, "Credential");
         s.Check(Op, "Logout", "the ticket stops working",
-            "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", LogoutTicket);
+            "Login; Create with the Ticket as the only Credential; Logout (Ticket); the same Create (must fail)",
+            LogoutTicket);
         s.Check(Op, "Delegated Login", "rights over one operation", "Delegated Login (Rights: Operations [Get])",
             DelegatedLogin);
 

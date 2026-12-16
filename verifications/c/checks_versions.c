@@ -407,6 +407,8 @@ static bool pending_create(session *s, const char **name, kmip_bytes *correlatio
 bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pending)
 {
     *pending = 0;
+    uint32_t created_type = 0;
+    const char *created_id = NULL;
     bool ended = false, unfinished = false;
     for (;;) {
         kmip_client *client = session_client(s);
@@ -420,7 +422,19 @@ bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pend
         kmip_status status = kmip_poll(client, &request, &polled, &error);
         if (status == KMIP_STATUS_OK) {
             keep_response(s, &polled);
-            ended = true;
+            for (size_t i = 0; i < polled.fields.count; i++) {
+                const kmip_item *field = polled.fields.items[i];
+                if (kmip_item_tag(field) == KMIP_TAG_OBJECT_TYPE) {
+                    kmip_item_get_enumeration(field, &created_type);
+                } else if (kmip_item_tag(field) == KMIP_TAG_UNIQUE_IDENTIFIER) {
+                    created_id = item_text(s, field);
+                }
+            }
+            ended = created_type != 0 && created_id != NULL;
+            if (!ended) {
+                set_failure(s, unreadable("Poll", "the response is not that of the Create: it has "
+                                                  "no Object Type or no Unique Identifier"));
+            }
             break;
         }
         if (status != KMIP_STATUS_PENDING || *pending >= 20) {
@@ -453,7 +467,13 @@ bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pend
     return ended &&
            ensure(s, found.unique_identifiers.count == 1,
                   "Poll ended, and Locate finds %zu keys with the Name",
-                  found.unique_identifiers.count);
+                  found.unique_identifiers.count) &&
+           ensure(s,
+                  created_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY &&
+                      same_text(created_id, found.unique_identifiers.items[0].text),
+                  "Poll answers with the %s %s, and the key created is %s",
+                  enum_name(s, KMIP_TAG_OBJECT_TYPE, created_type), created_id,
+                  found.unique_identifiers.items[0].text);
 }
 
 static bool query_pending(session *s, const void *argument)
@@ -533,10 +553,19 @@ static bool defaults_read_back(session *s, const void *argument)
     }
     bool found = false;
     for (size_t i = 0; i < kmip_item_count(answer.defaults_information); i++) {
-        const kmip_item *attributes = kmip_item_child(
-            kmip_item_at(answer.defaults_information, i), KMIP_TAG_ATTRIBUTES);
+        const kmip_item *defaults = kmip_item_at(answer.defaults_information, i);
+        const kmip_item *attributes = kmip_item_child(defaults, KMIP_TAG_ATTRIBUTES);
+        const kmip_item *types = kmip_item_child(defaults, KMIP_TAG_OBJECT_TYPES);
+        bool symmetric =
+            child_enumeration(defaults, KMIP_TAG_OBJECT_TYPE) == KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+        for (size_t j = 0; j < kmip_item_count(types); j++) {
+            uint32_t type = 0;
+            symmetric = symmetric || (kmip_item_get_enumeration(kmip_item_at(types, j), &type) &&
+                                      type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+        }
         int32_t length = 0;
-        found = found || (kmip_item_get_integer(
+        found = found || (symmetric &&
+                          kmip_item_get_integer(
                               kmip_item_child(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH),
                               &length) &&
                           length == 256);
@@ -551,7 +580,8 @@ static bool replaced_is_not_latest(session *s, const void *argument)
     const char *id = NULL, *replacement = NULL;
     const kmip_item *found = NULL;
     if (!since(s, KMIP_VERSION_2_1, "Rotate Latest") ||
-        !kit_active_aes(s, 256, CIPHER_USAGE, &id) || !re_key(s, id, NULL, &replacement) ||
+        !kit_active_aes(s, 256, CIPHER_USAGE, &id) ||
+        !re_key(s, id, NULL, NULL, &replacement) ||
         !kit_attribute(s, id, KMIP_TAG_ROTATE_LATEST, &found)) {
         return false;
     }
@@ -573,11 +603,11 @@ static void since_2_1(session *s)
 {
     check(s, AREA_OPERATION, "Query Asynchronous Requests", "a pending Create is listed",
           "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its "
-          "Asynchronous Correlation Value); Poll",
+          "Asynchronous Correlation Value); Poll, whose answer must be that of the Create",
           query_pending, NULL);
     check(s, AREA_OPERATION, "Process", "a pending Create",
-          "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer "
-          "Operation Pending",
+          "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of "
+          "the Create, and not Operation Pending",
           process_pending, NULL);
     check(s, AREA_OPERATION, "Set Defaults", "Query Defaults Information returns them",
           "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query "
@@ -892,7 +922,8 @@ static bool encrypt_counter(session *s, const void *argument)
     (void)argument;
     const char *id = NULL;
     if (!since(s, KMIP_VERSION_3_0, "Encrypt Counter") ||
-        !kit_active_aes(s, 256, CIPHER_USAGE, &id)) {
+        !kit_active_aes(s, 256, CIPHER_USAGE, &id) ||
+        !expect_count(s, id, KMIP_TAG_ENCRYPT_COUNTER, 0)) {
         return false;
     }
     for (uint8_t nonce = 46; nonce <= 47; nonce++) {
@@ -902,11 +933,12 @@ static bool encrypt_counter(session *s, const void *argument)
         request.data = data_of(kit_bytes(s, 43, 16));
         request.iv_counter_nonce = kit_bytes(s, nonce, 12);
         kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
-        if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
+        if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted) ||
+            !expect_count(s, id, KMIP_TAG_ENCRYPT_COUNTER, nonce - 45)) {
             return false;
         }
     }
-    return expect_count(s, id, KMIP_TAG_ENCRYPT_COUNTER, 2);
+    return true;
 }
 
 static bool decrypt_counter(session *s, const void *argument)
@@ -972,6 +1004,7 @@ static bool sign_counter(session *s, const void *argument)
     const char *private_id = NULL, *public_id = NULL;
     kmip_bytes signature = {NULL, 0};
     return since(s, KMIP_VERSION_3_0, "Sign Counter") && rsa_pair(s, &private_id, &public_id) &&
+           expect_count(s, private_id, KMIP_TAG_SIGN_COUNTER, 0) &&
            sign(s, private_id, pkcs1(s), kit_bytes(s, 44, 32), &signature) &&
            expect_count(s, private_id, KMIP_TAG_SIGN_COUNTER, 1);
 }
@@ -986,7 +1019,10 @@ static bool signature_verify_counter(session *s, const void *argument)
            rsa_pair(s, &private_id, &public_id) &&
            sign(s, private_id, pkcs1(s), data, &signature) &&
            ensure(s, signature.data != NULL, "no Signature Data") &&
+           expect_count(s, public_id, KMIP_TAG_SIGNATURE_VERIFY_COUNTER, 0) &&
            verify(s, "Signature Verify", public_id, pkcs1(s), data, signature, &indicator) &&
+           ensure(s, indicator == KMIP_VALIDITY_INDICATOR_VALID, "the signature is %s",
+                  maybe_enum(s, KMIP_TAG_VALIDITY_INDICATOR, indicator)) &&
            expect_count(s, public_id, KMIP_TAG_SIGNATURE_VERIFY_COUNTER, 1);
 }
 
@@ -1021,16 +1057,17 @@ static void attributes(session *s)
           "Create (AES-256); Get Attributes (Object Class)", object_class, NULL);
     check(s, AREA_ATTRIBUTE, "Encrypt Counter", "goes up with each Encrypt",
           "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get "
-          "Attributes (Encrypt Counter)",
+          "Attributes (Encrypt Counter) before and after each: 0, 1, 2",
           encrypt_counter, NULL);
     check(s, AREA_ATTRIBUTE, "Decrypt Counter", "0 for a key never used",
           "Create (AES-256); Get Attributes (Decrypt Counter)", decrypt_counter, NULL);
     check(s, AREA_ATTRIBUTE, "Sign Counter", "goes up with each Sign",
-          "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)",
+          "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) "
+          "before and after: 0, 1",
           sign_counter, NULL);
     check(s, AREA_ATTRIBUTE, "Signature Verify Counter", "goes up with each Signature Verify",
-          "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes "
-          "(Signature Verify Counter)",
+          "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get "
+          "Attributes (Signature Verify Counter) before and after: 0, 1",
           signature_verify_counter, NULL);
     check(s, AREA_ATTRIBUTE, "Certify Counter", "0 for a key never used",
           "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
@@ -1049,18 +1086,17 @@ struct mechanism {
     uint32_t algorithm;
     int32_t bits;
     uint32_t kem;
+    /* The bytes sent to the peer: FIPS 203, table 3, and the RSA modulus
+     * (SP 800-56B, 7.2.1.2). */
+    size_t length;
 };
 
-/* Create Key Pair and Activate, for key encapsulation. KMIP has no usage of
- * its own for it; these are those of agreeing on a key. */
+/* Create Key Pair and Activate, for key encapsulation. */
 static bool kem_pair(session *s, uint32_t algorithm, int32_t bits, const char **private_id,
                      const char **public_id)
 {
-    return kit_key_pair(
-        s, algorithm, bits, 0,
-        KMIP_CRYPTOGRAPHIC_USAGE_MASK_UNWRAP_KEY | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT,
-        KMIP_CRYPTOGRAPHIC_USAGE_MASK_WRAP_KEY | KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT,
-        private_id, public_id);
+    return kit_key_pair(s, algorithm, bits, 0, KEM_PRIVATE_USAGE, KEM_PUBLIC_USAGE, private_id,
+                        public_id);
 }
 
 static kmip_item *kem_parameters(session *s, uint32_t kem)
@@ -1087,6 +1123,15 @@ static bool encapsulate(session *s, const char *public_id, uint32_t kem, const c
     return true;
 }
 
+/* The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what
+ * RSASVE gives, KMIP does not say how long. */
+static bool shared_secret(session *s, const char *id, uint32_t kem, kmip_bytes *secret)
+{
+    return kit_get_bytes_of(s, id, KMIP_OBJECT_TYPE_SECRET_DATA, secret) &&
+           ensure(s, kem == KMIP_KEM_ALGORITHM_MLKEM ? secret->len == 32 : secret->len > 0,
+                  "a secret of %zu bytes", secret->len);
+}
+
 /* `argument`: the struct mechanism. */
 static bool encapsulate_new_secret(session *s, const void *argument)
 {
@@ -1099,8 +1144,9 @@ static bool encapsulate_new_secret(session *s, const void *argument)
         return false;
     }
     note(s, "%zu bytes encapsulated", data.len);
-    return ensure(s, data.len > 0, "no encapsulated Data") && kit_get_bytes(s, secret, &key) &&
-           ensure(s, key.len > 0, "the new secret is empty");
+    return ensure(s, data.len == how->length, "%zu bytes of Data, expected %zu", data.len,
+                  how->length) &&
+           shared_secret(s, secret, how->kem, &key);
 }
 
 /* `argument`: the struct mechanism. */
@@ -1124,8 +1170,10 @@ static bool decapsulate_same_secret(session *s, const void *argument)
     }
     track(s, received.unique_identifier.text);
     kmip_bytes sent_key = {NULL, 0}, received_key = {NULL, 0};
-    return kit_get_bytes(s, sent, &sent_key) &&
-           kit_get_bytes(s, received.unique_identifier.text, &received_key) &&
+    return ensure(s, !same_text(sent, received.unique_identifier.text),
+                  "Decapsulate answers with the object Encapsulate made") &&
+           shared_secret(s, sent, how->kem, &sent_key) &&
+           shared_secret(s, received.unique_identifier.text, how->kem, &received_key) &&
            ensure(s, bytes_equal(sent_key, received_key),
                   "Decapsulate recovers another secret than Encapsulate made");
 }
@@ -1171,35 +1219,31 @@ static bool sign_with_context(session *s, const void *argument)
                 maybe_enum(s, KMIP_TAG_VALIDITY_INDICATOR, same))) {
         return false;
     }
-    if (verify(s, "Signature Verify (another Context String)", public_id,
-               with_context(s, "another"), data, signature, &other)) {
-        return ensure(s, other != KMIP_VALIDITY_INDICATOR_VALID,
-                      "the signature is Valid with another Context String");
-    }
-    /* Refusing it is right too. */
-    if (!was_refused(s)) {
-        return false;
-    }
-    forgive(s);
-    return true;
+    const char *what = "Signature Verify (another Context String)";
+    bool answered =
+        verify(s, what, public_id, with_context(s, "another"), data, signature, &other);
+    return expect_invalid(s, what, answered, other);
 }
 
 static void encapsulation(session *s)
 {
     static const struct mechanism mechanisms[] = {
-        {"ML-KEM-768", KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768, 0, KMIP_KEM_ALGORITHM_MLKEM},
-        {"RSA-2048, RSASVE", KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, KMIP_KEM_ALGORITHM_RSASVE},
+        {"ML-KEM-768", KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768, 0, KMIP_KEM_ALGORITHM_MLKEM,
+         1088},
+        {"RSA-2048, RSASVE", KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, KMIP_KEM_ALGORITHM_RSASVE,
+         256},
     };
     for (size_t i = 0; i < COUNT(mechanisms); i++) {
         const char *variant = mechanisms[i].variant;
         char *sent = format_text("Create Key Pair (%s); Activate; Encapsulate with the public "
-                                 "key; Get the new secret",
-                                 variant);
+                                 "key (%zu bytes of Data); Get the new Secret Data",
+                                 variant, mechanisms[i].length);
         check(s, AREA_OPERATION, "Encapsulate", variant, sent, encapsulate_new_secret,
               &mechanisms[i]);
         free(sent);
         sent = format_text("Create Key Pair (%s); Activate; Encapsulate; Decapsulate with the "
-                           "private key; Get both secrets, which must be the same",
+                           "private key; Get both Secret Data, which must be two objects with the "
+                           "same secret",
                            variant);
         check(s, AREA_OPERATION, "Decapsulate", variant, sent, decapsulate_same_secret,
               &mechanisms[i]);

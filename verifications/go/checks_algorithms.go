@@ -78,13 +78,13 @@ func validityText(indicator kmipkit.ValidityIndicator) string {
 	case 0:
 		return "None"
 	case kmipkit.ValidityIndicatorValid:
-		return "Some(Known(Valid))"
+		return "Some(Valid)"
 	case kmipkit.ValidityIndicatorInvalid:
-		return "Some(Known(Invalid))"
+		return "Some(Invalid)"
 	case kmipkit.ValidityIndicatorUnknown:
-		return "Some(Known(Unknown))"
+		return "Some(Unknown)"
 	}
-	return fmt.Sprintf("Some(Unknown(%d))", uint32(indicator))
+	return fmt.Sprintf("Some(Unknown(0x%08x))", uint32(indicator))
 }
 
 // invalidOrRefused is what a check does when the server may either answer
@@ -152,14 +152,8 @@ func createAndGet(wanted generatedKey) checkBody {
 		id := created.UniqueIdentifier.Text
 		s.track(id)
 
-		// A 3DES key has a parity bit in every byte, which its
-		// Cryptographic Length does not count.
-		bytes := int(wanted.bits) / 8
-		if wanted.algorithm == kmipkit.CryptographicAlgorithmTripleDES {
-			bytes = int(wanted.bits) / 7
-		}
 		key, ok := s.getBytes(id)
-		if !ok || !s.ensure(len(key) == bytes, "the key has %d bits", len(key)*8) {
+		if !ok || !s.ensure(keyBits(wanted.algorithm, len(key)) == wanted.bits, "the key has %d bits", len(key)*8) {
 			return false
 		}
 		found, ok := s.attributes(id, kmipkit.TagCryptographicAlgorithm, kmipkit.TagCryptographicLength)
@@ -191,9 +185,28 @@ const (
 	pairRSA   pairKind = iota // expected is the number of bits
 	pairEC                    // expected is the OpenSSL NID of the curve
 	pairOther                 // expected is the OpenSSL identifier of the key type
-	// pairUnchecked is an algorithm this suite does not look into.
-	pairUnchecked
+	pairDSA                   // expected is the number of bits
+	pairDH                    // the same
+	pairSPKI                  // an algorithm this OpenSSL may not have: see spkiStarts
 )
+
+// spkiStart is how the SubjectPublicKeyInfo of a key starts, up to the key,
+// and the bytes of the key.
+type spkiStart struct {
+	start  string
+	length int
+}
+
+// spkiStarts: FIPS 203, 204 and 205, with the object identifiers NIST gives
+// them.
+var spkiStarts = map[kmipkit.CryptographicAlgorithm]spkiStart{
+	kmipkit.CryptographicAlgorithmMLKEM768: {
+		"\x30\x82\x04\xB2\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04\x04\x02\x03\x82\x04\xA1\x00", 1184},
+	kmipkit.CryptographicAlgorithmMLDSA65: {
+		"\x30\x82\x07\xB2\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x12\x03\x82\x07\xA1\x00", 1952},
+	kmipkit.CryptographicAlgorithmSLHDSASHA2_128s: {
+		"\x30\x30\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x14\x03\x21\x00", 32},
+}
 
 type keyPairCase struct {
 	row       string
@@ -250,19 +263,19 @@ var keyPairCases = []keyPairCase{
 		pairOther, C.EVP_PKEY_ED25519},
 	{"Ed448", "Cryptographic Algorithm Ed448", kmipkit.CryptographicAlgorithmEd448, false, 456, 0,
 		pairOther, C.EVP_PKEY_ED448},
-	{"DSA-2048", "DSA", kmipkit.CryptographicAlgorithmDSA, false, 2048, 0, pairUnchecked, 0},
-	{"DH-2048", "DH", kmipkit.CryptographicAlgorithmDH, false, 2048, 0, pairUnchecked, 0},
+	{"DSA-2048", "DSA", kmipkit.CryptographicAlgorithmDSA, false, 2048, 0, pairDSA, 2048},
+	{"DH-2048", "DH", kmipkit.CryptographicAlgorithmDH, false, 2048, 0, pairDH, 2048},
 	{"ML-KEM-768", "by name", kmipkit.CryptographicAlgorithmMLKEM768, false, 0, 0,
-		pairUnchecked, 0},
-	{"ML-KEM-768", byValueVariant, kmipkit.CryptographicAlgorithmMLKEM768, true, 0, 0, pairUnchecked,
+		pairSPKI, 0},
+	{"ML-KEM-768", byValueVariant, kmipkit.CryptographicAlgorithmMLKEM768, true, 0, 0, pairSPKI,
 		0},
-	{"ML-DSA-65", "by name", kmipkit.CryptographicAlgorithmMLDSA65, false, 0, 0, pairUnchecked,
+	{"ML-DSA-65", "by name", kmipkit.CryptographicAlgorithmMLDSA65, false, 0, 0, pairSPKI,
 		0},
-	{"ML-DSA-65", byValueVariant, kmipkit.CryptographicAlgorithmMLDSA65, true, 0, 0, pairUnchecked, 0},
+	{"ML-DSA-65", byValueVariant, kmipkit.CryptographicAlgorithmMLDSA65, true, 0, 0, pairSPKI, 0},
 	{"SLH-DSA-SHA2-128s", "by name", kmipkit.CryptographicAlgorithmSLHDSASHA2_128s, false, 0, 0,
-		pairUnchecked, 0},
+		pairSPKI, 0},
 	{"SLH-DSA-SHA2-128s", byValueVariant, kmipkit.CryptographicAlgorithmSLHDSASHA2_128s, true, 0, 0,
-		pairUnchecked, 0},
+		pairSPKI, 0},
 }
 
 // keyTypeText is an OpenSSL key type as the Rust verifier prints it.
@@ -280,11 +293,15 @@ func curveText(key pkey) (string, int) {
 
 func createKeyPairCheck(pair keyPairCase) checkBody {
 	return func(s *session) bool {
-		agreement := pair.kind == pairOther &&
-			(pair.expected == C.EVP_PKEY_X25519 || pair.expected == C.EVP_PKEY_X448)
 		privateUsage, publicUsage := signUsage, verifyUsage
-		if agreement {
+		switch {
+		case pair.kind == pairOther && (pair.expected == C.EVP_PKEY_X25519 || pair.expected == C.EVP_PKEY_X448):
 			privateUsage, publicUsage = kmipkit.CryptographicUsageMaskDecrypt, kmipkit.CryptographicUsageMaskEncrypt
+		case pair.kind == pairDH:
+			privateUsage = kmipkit.CryptographicUsageMaskKeyAgreement
+			publicUsage = privateUsage
+		case pair.algorithm == kmipkit.CryptographicAlgorithmMLKEM768:
+			privateUsage, publicUsage = kemPrivateUsage, kemPublicUsage
 		}
 		var private, public string
 		var created bool
@@ -308,30 +325,36 @@ func createKeyPairCheck(pair keyPairCase) checkBody {
 		if !ok {
 			return false
 		}
+		if pair.kind == pairSPKI {
+			known := spkiStarts[pair.algorithm]
+			return s.ensure(bytes.HasPrefix(der, []byte(known.start)) && len(der) == len(known.start)+known.length,
+				"the public key is not a SubjectPublicKeyInfo of %s: %s", pair.row, kitHex(der))
+		}
 		key := s.localPublicKeyFromDER(der)
 		if key == nil {
 			var reason [256]C.char
 			C.algorithms_last_error(&reason[0], C.size_t(len(reason)))
-			if pair.kind == pairUnchecked {
-				s.note("the public key is not one this OpenSSL reads")
-				return true
-			}
 			return s.failWrong("OpenSSL cannot read the public key: %s", C.GoString(&reason[0]))
 		}
 		keyType := baseID(key)
+		sized := func(expected int) bool {
+			return s.ensure(keyType == expected && localKeyBits(key) == pair.expected,
+				"the public key is %s of %d bits", keyTypeText(keyType), localKeyBits(key))
+		}
 		switch pair.kind {
 		case pairRSA:
-			return s.ensure(keyType == C.EVP_PKEY_RSA && localKeyBits(key) == pair.expected,
-				"the public key is %s of %d bits", keyTypeText(keyType), localKeyBits(key))
+			return sized(C.EVP_PKEY_RSA)
+		case pairDSA:
+			return sized(C.EVP_PKEY_DSA)
+		case pairDH:
+			return sized(C.EVP_PKEY_DH)
 		case pairEC:
 			curve, nid := curveText(key)
 			return s.ensure(nid == pair.expected, "the public key is %s on %s",
 				keyTypeText(keyType), curve)
-		case pairOther:
-			return s.ensure(keyType == pair.expected, "the public key is %s, expected %s",
-				keyTypeText(keyType), keyTypeText(pair.expected))
 		}
-		return true
+		return s.ensure(keyType == pair.expected, "the public key is %s, expected %s",
+			keyTypeText(keyType), keyTypeText(pair.expected))
 	}
 }
 
@@ -446,6 +469,18 @@ var symmetricCiphers = []symmetric{
 		8, 45, "DES-EDE3-CBC", true, false},
 }
 
+// What AES-256-GCM-SIV (RFC 8452) gives for the key, the nonce and the data of
+// symmetricCipher: the ciphertext and the tag, computed with OpenSSL 3.5,
+// since older ones do not have it.
+var (
+	gcmSIVCiphertext = []byte{
+		0x8a, 0xe9, 0x23, 0xe8, 0xee, 0x2f, 0x12, 0x45, 0x62, 0x11, 0x55, 0x70, 0x17, 0x70, 0xe4,
+		0xa8, 0xea, 0x18, 0x1d, 0x1c, 0x92, 0x84, 0xff, 0x68, 0x1b, 0x79, 0xcc, 0x15, 0x9b, 0x6e,
+		0x10, 0x28, 0xf6, 0xc6, 0x92, 0xe9, 0x98, 0x89, 0x8c, 0x38, 0x95, 0x07, 0x70, 0x25, 0x4e}
+	gcmSIVTag = []byte{
+		0x75, 0xdb, 0x0f, 0xd5, 0xe1, 0x61, 0x9d, 0x83, 0x1e, 0x48, 0xed, 0x14, 0xc7, 0x24, 0x5d, 0x44}
+)
+
 func symmetricCipher(cipher symmetric) checkBody {
 	return func(s *session) bool {
 		material := kitBytes(50, cipher.keyBytes)
@@ -484,7 +519,6 @@ func symmetricCipher(cipher symmetric) checkBody {
 		}
 
 		// The server's ciphertext is the one OpenSSL computes.
-		compared := true
 		var expected, expectedTag []byte
 		switch {
 		case cipher.local != "" && cipher.aead:
@@ -524,28 +558,17 @@ func symmetricCipher(cipher symmetric) checkBody {
 				return false
 			}
 		default:
-			compared = false
+			expected, expectedTag = gcmSIVCiphertext, gcmSIVTag
 		}
-		if compared {
-			if !s.ensure(sameBytes(ciphertext, expected),
-				"the ciphertext (%s) is not the one OpenSSL computes (%s)",
-				kitHex(ciphertext), kitHex(expected)) {
-				return false
-			}
-			if expectedTag != nil &&
-				!s.ensure(tag != nil && sameBytes(tag, expectedTag),
-					"the tag is not the one OpenSSL computes") {
-				return false
-			}
-			// And the server decrypts it (OpenSSL's, when there is one).
-			ciphertext = expected
-			if expectedTag != nil {
-				tag = expectedTag
-			}
-		} else {
-			s.note("not compared with OpenSSL: only the round trip through the server is checked")
+		if !s.ensure(sameBytes(ciphertext, expected),
+			"the ciphertext (%s) is not the one OpenSSL computes (%s)",
+			kitHex(ciphertext), kitHex(expected)) ||
+			!s.ensure(expectedTag == nil || sameBytes(tag, expectedTag),
+				"the tag is not the one OpenSSL computes") {
+			return false
 		}
 
+		// And the server decrypts it.
 		decrypt := &kmipkit.DecryptRequest{
 			UniqueIdentifier:           kmipkit.TextID(id),
 			CryptographicParameters:    parameters,
@@ -572,7 +595,8 @@ func symmetricEncryption(s *session) {
 			continue
 		}
 		sent := fmt.Sprintf("Register (%s key of %d bits); Activate; Encrypt (",
-			enumName(kmipkit.TagCryptographicAlgorithm, uint32(cipher.keyAlgorithm)), cipher.keyBytes*8)
+			enumName(kmipkit.TagCryptographicAlgorithm, uint32(cipher.keyAlgorithm)),
+			keyBits(cipher.keyAlgorithm, cipher.keyBytes))
 		sent += fmt.Sprintf("Cryptographic Algorithm %s",
 			enumName(kmipkit.TagCryptographicAlgorithm, uint32(cipher.parameters.CryptographicAlgorithm)))
 		if cipher.parameters.BlockCipherMode != 0 {
@@ -789,7 +813,7 @@ func verifyHere(s *session, key pkey, hash kmipkit.HashingAlgorithm, scheme rsaS
 		return true, true
 	}
 	clearOpenSSLErrors()
-	if baseID(key) == C.EVP_PKEY_EC && len(signature)%2 == 0 {
+	if baseID(key) == C.EVP_PKEY_EC && len(signature) == 2*((localKeyBits(key)+7)/8) {
 		half := len(signature) / 2
 		structure, made := localECDSADER(signature[:half], signature[half:])
 		if !s.localOK(made) {
@@ -1590,7 +1614,16 @@ func deriveByAgreement(s *session) bool {
 	if !ok {
 		return false
 	}
-	return s.ensure(len(one) == 32 && sameBytes(one, other), "the two sides derive different keys")
+	if !s.ensure(len(one) == 32 && sameBytes(one, other), "the two sides derive different keys") {
+		return false
+	}
+	_, publicC, ok := s.keyPair(kmipkit.CryptographicAlgorithmECDH, 256,
+		kmipkit.RecommendedCurveCURVE25519, usage, usage)
+	if !ok {
+		return false
+	}
+	third, ok := agree(s, privateA, publicC)
+	return ok && s.ensure(!sameBytes(third, one), "the key agreed with a third pair is the same")
 }
 
 // otherDerivation is a row of the table for a derivation method this suite
@@ -1602,18 +1635,27 @@ type otherDerivation struct {
 
 func deriveOther(wanted otherDerivation) checkBody {
 	return func(s *session) bool {
-		base, ok := derivationBase(s, kitBytes(75, 32))
+		material := kitBytes(75, 32)
+		base, ok := derivationBase(s, material)
 		if !ok {
 			return false
 		}
+		iv, data := kitBytes(76, 16), kitBytes(77, 16)
 		cryptographic := cryptoParameters{BlockCipherMode: kmipkit.BlockCipherModeCBC,
 			HashingAlgorithm: kmipkit.HashingAlgorithmSHA256, CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES}
-		parameters := derivationParameters(&cryptographic, kitBytes(76, 16), kitBytes(77, 16), nil, nil)
+		parameters := derivationParameters(&cryptographic, iv, data, nil, nil)
 		key, ok := derive(s, base, wanted.method, parameters, 128)
-		if !ok {
+		if !ok || !s.ensure(len(key) == 16, "the derived key has %d bytes", len(key)) {
 			return false
 		}
-		return s.ensure(len(key) == 16, "the derived key has %d bytes", len(key))
+		if wanted.method == kmipkit.DerivationMethodENCRYPT {
+			expected, done := localCrypt(localCipher("AES-256-CBC"), true, material, iv, data, false)
+			return s.localOK(done) && s.ensure(sameBytes(key, expected),
+				"the derived key is not the Derivation Data encrypted with the base key")
+		}
+		parameters = derivationParameters(&cryptographic, iv, kitBytes(79, 16), nil, nil)
+		other, ok := derive(s, base, wanted.method, parameters, 128)
+		return ok && s.ensure(!sameBytes(key, other), "other Derivation Data gives the same key")
 	}
 }
 
@@ -1655,7 +1697,8 @@ func derivations(s *session) {
 		"Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; "+
 			"Derive Key (Asymmetric Key; private key of one, public key of the other; Secret Data "+
 			"of 256 bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; "+
-			"Get both keys; compare",
+			"Get both keys; compare; the same from the first side with a third pair, which must "+
+			"give another key",
 		deriveByAgreement)
 
 	others := []otherDerivation{
@@ -1666,9 +1709,15 @@ func derivations(s *session) {
 		{"AWS Signature Version 4", kmipkit.DerivationMethodAWSSignatureVersion4},
 	}
 	for _, wanted := range others {
+		// The standard leaves open what the others give (the counter, the
+		// label, how the date, region and service are told apart).
+		proof := "Get; the same with other Derivation Data, which must give another key"
+		if wanted.method == kmipkit.DerivationMethodENCRYPT {
+			proof = "Get; compare with OpenSSL"
+		}
 		s.check(areaDerivation, wanted.row, "from an AES-256 key",
 			"Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / "+
-				"SHA-256 parameters, Initialization Vector, Derivation Data; AES-128)",
+				"SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); "+proof,
 			deriveOther(wanted))
 	}
 }
@@ -1727,6 +1776,20 @@ func getWrapped(s *session, key string, spec *kmipkit.Item) (*kmipkit.Item, []by
 	}
 	wrapped, data, ok := wrappedBytes(s, got.Object)
 	return got.Object, wrapped, data, ok
+}
+
+// expectEncoding: Key Wrapping Data must say how the key was encoded before
+// it was wrapped: without an Encoding Option, in TTLV (2.1 §3.1, Key Wrapping
+// Data).
+func expectEncoding(s *session, data *kmipkit.Item, expected kmipkit.EncodingOption) bool {
+	said := kmipkit.EncodingOption(childEnumeration(data, kmipkit.TagEncodingOption))
+	none := ""
+	if said == 0 {
+		said, none = kmipkit.EncodingOptionTTLVEncoding, " (it has no Encoding Option)"
+	}
+	return s.ensure(said == expected, "Key Wrapping Data says %s%s, and the key is wrapped with %s",
+		enumName(kmipkit.TagEncodingOption, uint32(said)), none,
+		enumName(kmipkit.TagEncodingOption, uint32(expected)))
 }
 
 // wrapScheme is a symmetric wrapping scheme to check against OpenSSL.
@@ -1885,7 +1948,8 @@ func getWrappedAndUnwrap(wanted symmetricWrapping) checkBody {
 		}
 		method := childEnumeration(data, kmipkit.TagWrappingMethod)
 		if !s.ensure(kmipkit.WrappingMethod(method) == kmipkit.WrappingMethodEncrypt, "the Wrapping Method is %s",
-			enumName(kmipkit.TagWrappingMethod, method)) {
+			enumName(kmipkit.TagWrappingMethod, method)) ||
+			!expectEncoding(s, data, kmipkit.EncodingOptionNoEncoding) {
 			return false
 		}
 		unwrapped, ok := schemeUnwrap(s, wanted.scheme, kekMaterial, wrapped, data)
@@ -1912,7 +1976,7 @@ func exportWrappedAndUnwrap(wanted symmetricWrapping) checkBody {
 			return false
 		}
 		wrapped, data, ok := wrappedBytes(s, out.object)
-		if !ok {
+		if !ok || !expectEncoding(s, data, kmipkit.EncodingOptionNoEncoding) {
 			return false
 		}
 		unwrapped, ok := schemeUnwrap(s, wanted.scheme, kekMaterial, wrapped, data)
@@ -1987,11 +2051,11 @@ func encodingText(data *kmipkit.Item) string {
 	case 0:
 		return "None"
 	case kmipkit.EncodingOptionNoEncoding:
-		return "Some(Known(NoEncoding))"
+		return "Some(NoEncoding)"
 	case kmipkit.EncodingOptionTTLVEncoding:
-		return "Some(Known(TtlvEncoding))"
+		return "Some(TtlvEncoding)"
 	}
-	return fmt.Sprintf("Some(Unknown(%d))", encoding)
+	return fmt.Sprintf("Some(Unknown(0x%08x))", encoding)
 }
 
 // expectTTLVKeyValue: the unwrapped bytes must be the TTLV encoding of a
@@ -2014,11 +2078,7 @@ func expectTTLVKeyValue(s *session, unwrapped, keyMaterial []byte) bool {
 	if material.Type == kmipkit.ItemTypeByteString {
 		return s.ensure(sameBytes(material.Bytes, keyMaterial), "the Key Material is not the key")
 	}
-	// A transparent structure: its only field is the key.
-	var inner *kmipkit.Item
-	if len(material.Items) > 0 {
-		inner = material.Items[0]
-	}
+	inner := material.Child(kmipkit.TagKey)
 	return s.ensure(inner != nil && inner.Type == kmipkit.ItemTypeByteString && sameBytes(inner.Bytes, keyMaterial),
 		"the Key Material structure does not hold the key")
 }
@@ -2044,8 +2104,8 @@ func getEncoded(s *session, encoding kmipkit.EncodingOption, noteEncoding bool) 
 }
 
 func ttlvEncodingAsked(s *session) bool {
-	keyMaterial, _, unwrapped, ok := getEncoded(s, kmipkit.EncodingOptionTTLVEncoding, false)
-	if !ok {
+	keyMaterial, data, unwrapped, ok := getEncoded(s, kmipkit.EncodingOptionTTLVEncoding, false)
+	if !ok || !expectEncoding(s, data, kmipkit.EncodingOptionTTLVEncoding) {
 		return false
 	}
 	return expectTTLVKeyValue(s, unwrapped, keyMaterial)
@@ -2056,18 +2116,14 @@ func ttlvEncodingByDefault(s *session) bool {
 	if !ok {
 		return false
 	}
-	bare := sameBytes(unwrapped, keyMaterial)
-	if bare && kmipkit.EncodingOption(childEnumeration(data, kmipkit.TagEncodingOption)) !=
-		kmipkit.EncodingOptionNoEncoding {
-		return s.failWrong("the wrapped data is the bare key, and Key Wrapping Data does not " +
-			"say No Encoding: a client following the standard would read it as " +
-			"a TTLV-encoded Key Value")
-	}
-	if bare {
+	if sameBytes(unwrapped, keyMaterial) {
+		if !expectEncoding(s, data, kmipkit.EncodingOptionNoEncoding) {
+			return false
+		}
 		s.note("the server chose No Encoding and said so")
 		return true
 	}
-	return expectTTLVKeyValue(s, unwrapped, keyMaterial)
+	return expectEncoding(s, data, kmipkit.EncodingOptionTTLVEncoding) && expectTTLVKeyValue(s, unwrapped, keyMaterial)
 }
 
 // rsaWrapping is a way of wrapping with an RSA key.
@@ -2097,8 +2153,8 @@ func rsaGetWrapped(wanted rsaWrapping) checkBody {
 			return false
 		}
 		spec := specification(s, public, &wanted.parameters, kmipkit.EncodingOptionNoEncoding)
-		_, wrapped, _, ok := getWrapped(s, key, spec)
-		if !ok {
+		_, wrapped, data, ok := getWrapped(s, key, spec)
+		if !ok || !expectEncoding(s, data, kmipkit.EncodingOptionNoEncoding) {
 			return false
 		}
 		hash := wanted.parameters.HashingAlgorithm
@@ -2184,7 +2240,8 @@ func wrapWithPair(wanted wrappingPairRow) checkBody {
 		}
 		spec := specification(s, public, nil, kmipkit.EncodingOptionNoEncoding)
 		object, wrapped, data, ok := getWrapped(s, key, spec)
-		if !ok || !s.ensure(!sameBytes(wrapped, keyMaterial), "the key came back unwrapped") {
+		if !ok || !expectEncoding(s, data, kmipkit.EncodingOptionNoEncoding) ||
+			!s.ensure(!sameBytes(wrapped, keyMaterial), "the key came back unwrapped") {
 			return false
 		}
 		// The block as it came, with the private key named as the one that
@@ -2209,11 +2266,12 @@ func wrapWithPair(wanted wrappingPairRow) checkBody {
 }
 
 func getWithMAC(s *session) bool {
-	macKey, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmHMACSHA256, kitBytes(90, 32), macUsage)
+	macMaterial, keyMaterial := kitBytes(90, 32), kitBytes(91, 32)
+	macKey, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmHMACSHA256, macMaterial, macUsage)
 	if !ok {
 		return false
 	}
-	key, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, kitBytes(91, 32), cipherUsage)
+	key, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, keyMaterial, cipherUsage)
 	if !ok {
 		return false
 	}
@@ -2235,7 +2293,24 @@ func getWithMAC(s *session) bool {
 	if data == nil {
 		return s.failWrong("the key block has no Key Wrapping Data")
 	}
-	return s.ensure(data.Child(kmipkit.TagMACSignature) != nil, "Key Wrapping Data has no MAC/Signature")
+	method := childEnumeration(data, kmipkit.TagWrappingMethod)
+	named, _ := childText(data.Child(kmipkit.TagMACSignatureKeyInformation), kmipkit.TagUniqueIdentifier)
+	if !s.ensure(kmipkit.WrappingMethod(method) == kmipkit.WrappingMethodMACSign, "the Wrapping Method is %s",
+		enumName(kmipkit.TagWrappingMethod, method)) ||
+		!s.ensure(named == macKey, "Key Wrapping Data does not name the MAC key") {
+		return false
+	}
+	// Nothing is encrypted: the key is there, as it is.
+	var found []byte
+	if value := block.Child(kmipkit.TagKeyValue); value != nil && value.Type == kmipkit.ItemTypeByteString {
+		found = value.Bytes
+	} else if found, ok = s.blockBytes(block); !ok {
+		return false
+	}
+	expected, done := localHMAC(kmipkit.HashingAlgorithmSHA256, macMaterial, keyMaterial)
+	return s.localOK(done) && s.ensure(sameBytes(found, keyMaterial), "Get returned other key material") &&
+		s.ensure(sameBytes(childBytes(data, kmipkit.TagMACSignature), expected),
+			"the MAC/Signature is not the HMAC-SHA256 of the key")
 }
 
 func wrapping(s *session) {
@@ -2317,7 +2392,8 @@ func wrapping(s *session) {
 
 	s.check(areaWrapping, "Wrapping Method: MAC/sign", "Get with a MAC over the key",
 		"Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping "+
-			"Specification: MAC/sign, MAC/Signature Key Information)",
+			"Specification: MAC/sign, MAC/Signature Key Information, No Encoding); compare the key "+
+			"and the MAC with OpenSSL",
 		getWithMAC)
 }
 

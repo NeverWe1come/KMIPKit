@@ -97,19 +97,6 @@ public static class Agility
     private static List<string> Names(Session s, string id) =>
         Kit.GetAttributes(s, id, Tag.Name).Select(Kit.NameText).OfType<string>().ToList();
 
-    /// <summary>Re-key: the identifier of the new key, which is destroyed with the rest.</summary>
-    private static string ReKeyed(Session s, string old, KmipAttributes? attributes = null)
-    {
-        ReKeyRequest request = new ReKeyRequest().WithUniqueIdentifier(old);
-        if (attributes is not null)
-        {
-            request.WithAttributes(attributes);
-        }
-        string id = Kit.TextOf(s.Go("Re-key", request).UniqueIdentifier)!;
-        s.Track(id);
-        return id;
-    }
-
     /// <summary>Passes the check if the server refused; otherwise fails it with the error.</summary>
     private static void Refused(Session s, string step, KmipException e)
     {
@@ -139,7 +126,7 @@ public static class Agility
     {
         string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
         string name = Names(s, old).FirstOrDefault() ?? throw Fail.Wrong("the key has no Name before Re-key");
-        string created = ReKeyed(s, old);
+        string created = Kit.ReKey(s, old);
         List<string> onNew = Names(s, created);
         List<string> onOld = Names(s, old);
         s.Note("Names of the new key: " + Operations.Quoted(onNew) + "; of the old key: "
@@ -154,7 +141,7 @@ public static class Agility
     private static void OldKeyDecrypts(Session s)
     {
         (string old, Sealed what) = KeyWithCiphertext(s, 256);
-        ReKeyed(s, old);
+        Kit.ReKey(s, old);
         s.Note("State of the old key after Re-key: " + Kit.EnumName(Tag.State, Kit.GetState(s, old)));
         Session.Ensure(Decrypt(s, "Decrypt with the old key", old, what).SequenceEqual(Plaintext),
             "the old key decrypted to something else");
@@ -163,7 +150,8 @@ public static class Agility
     private static void NewLength(Session s)
     {
         string old = Kit.ActiveAes(s, 128, Kit.CipherUsage);
-        string created = ReKeyed(s, old, new KmipAttributes().AddInteger(Tag.CryptographicLength, 256));
+        string created = Kit.ReKey(s, old,
+            new ReKeyRequest().WithAttributes(new KmipAttributes().AddInteger(Tag.CryptographicLength, 256)));
         byte[] key = Kit.GetBytes(s, created);
         Session.Ensure(key.Length == 32, () => $"the new key has {key.Length * 8} bits");
     }
@@ -193,7 +181,7 @@ public static class Agility
         string name = s.Name();
         string old = Operations.CreateAes(s, 256, name, null);
         Kit.Activate(s, old);
-        string created = ReKeyed(s, old);
+        string created = Kit.ReKey(s, old);
         LocateTheOne(s, new KmipAttributes().AddName(name).AddEnumeration(Tag.State, State.Active), created,
             "the key in use");
     }
@@ -209,7 +197,7 @@ public static class Agility
         Item rotate = Attributes.RotateName(s, s.Name());
         string old = Create(s, AesAttributes(256).AddItem(rotate).AddBoolean(Tag.RotateAutomatic, true));
         Kit.Activate(s, old);
-        string created = ReKeyed(s, old);
+        string created = Kit.ReKey(s, old);
         LocateTheOne(s, new KmipAttributes().AddItem(rotate).AddBoolean(Tag.RotateLatest, true), created,
             "the latest key");
     }
@@ -352,7 +340,8 @@ public static class Agility
         Item? generation = Kit.GetAttribute(s, id, Tag.RotateGeneration);
         s.Note("Rotate Generation of the key: " + Kit.ItemLine(generation) + "; its replacements: "
             + Operations.Quoted(replacements));
-        Session.Ensure(replacements.Count > 0, "the key has no replacement 4 seconds later");
+        // More than the key itself, which it may link to.
+        Session.Ensure(seen.Count > 1, "the key has no replacement 4 seconds later");
     }
 
     // ---- Protection
@@ -435,7 +424,8 @@ public static class Agility
             "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
             ProtectStopDate);
         s.Check(TableArea, "Set Constraints: a Create outside them is refused", "symmetric keys of 256 bits only",
-            "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "
+            "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; Attributes: "
+                + "Cryptographic Length 256); Create (AES-128); "
                 + "Create (AES-256); Set Constraints (none, or else empty)",
             CreateOutsideConstraints);
     }
@@ -481,6 +471,8 @@ public static class Agility
 
     private static void CreateOutsideConstraints(Session s)
     {
+        // Without the constraints first: the refusal is then theirs.
+        Kit.CreateAes(s, 128, Kit.CipherUsage);
         Item constraints = Item.Structure(Tag.Constraints, Item.Structure(Tag.Constraint,
             Item.Structure(Tag.ObjectTypes, Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey)),
             Item.Structure(Tag.Attributes, Item.Integer(Tag.CryptographicLength, 256))));
@@ -641,6 +633,6 @@ public static class Agility
         Kit.Activate(s, id);
         // 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key
         // Pair and Re-certify.
-        HasMark(s, ReKeyed(s, id), "rotated", "the new key");
+        HasMark(s, Kit.ReKey(s, id), "rotated", "the new key");
     }
 }

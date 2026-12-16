@@ -125,17 +125,6 @@ public final class Agility {
         return names;
     }
 
-    /** Re-key: the identifier of the new key, which is destroyed with the rest. */
-    private static String reKeyed(Session s, String old, Attributes attributes) throws Fail {
-        ReKeyRequest request = new ReKeyRequest().uniqueIdentifier(old);
-        if (attributes != null) {
-            request.attributes(attributes);
-        }
-        String id = Kit.text(s.go("Re-key", request).uniqueIdentifier());
-        s.track(id);
-        return id;
-    }
-
     /** A number that may be absent, as Rust prints an Option: Some(1) or None. */
     private static String maybe(Long value) {
         return value == null ? "None" : "Some(" + value + ")";
@@ -161,7 +150,7 @@ public final class Agility {
             throw Fail.wrong("the key has no Name before Re-key");
         }
         String name = before.get(0);
-        String created = reKeyed(s, old, null);
+        String created = Kit.reKey(s, old);
         List<String> onNew = names(s, created);
         List<String> onOld = names(s, old);
         s.note("Names of the new key: " + Operations.quoted(onNew) + "; of the old key: "
@@ -175,7 +164,7 @@ public final class Agility {
 
     private static void oldKeyDecrypts(Session s) throws Fail {
         KeyWithCiphertext old = keyWithCiphertext(s, 256);
-        reKeyed(s, old.id(), null);
+        Kit.reKey(s, old.id());
         int state = Kit.state(s, old.id());
         s.note("State of the old key after Re-key: " + Kit.enumName(Tag.STATE, state));
         byte[] opened = decrypt(s, "Decrypt with the old key", old.id(), old.sealed());
@@ -184,7 +173,8 @@ public final class Agility {
 
     private static void newLength(Session s) throws Fail {
         String old = Kit.activeAes(s, 128, Kit.CIPHER_USAGE);
-        String created = reKeyed(s, old, new Attributes().addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256));
+        String created = Kit.reKey(s, old,
+            new ReKeyRequest().attributes(new Attributes().addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)));
         byte[] key = Kit.getBytes(s, created);
         Session.ensure(key.length == 32, () -> "the new key has " + key.length * 8 + " bits");
     }
@@ -211,7 +201,7 @@ public final class Agility {
         String name = s.name();
         String old = Operations.createAes(s, 256, name, null);
         Kit.activate(s, old);
-        String created = reKeyed(s, old, null);
+        String created = Kit.reKey(s, old);
         locateTheOne(s, new Attributes().addName(name).addEnumeration(Tag.STATE, State.ACTIVE), created,
             "the key in use");
     }
@@ -230,7 +220,7 @@ public final class Agility {
             new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
         s.track(old);
         Kit.activate(s, old);
-        String created = reKeyed(s, old, null);
+        String created = Kit.reKey(s, old);
         locateTheOne(s, new Attributes().addItem(rotate).addBoolean(Tag.ROTATE_LATEST, true), created,
             "the latest key");
     }
@@ -354,7 +344,8 @@ public final class Agility {
         Item generation = Kit.attribute(s, id, Tag.ROTATE_GENERATION);
         s.note("Rotate Generation of the key: " + Kit.itemLine(generation) + "; its replacements: "
             + Operations.quoted(replacements));
-        Session.ensure(!replacements.isEmpty(), "the key has no replacement 4 seconds later");
+        // More than the key itself, which it may link to.
+        Session.ensure(seen.size() > 1, "the key has no replacement 4 seconds later");
     }
 
     private static void sleep(long milliseconds) {
@@ -456,7 +447,8 @@ public final class Agility {
             "Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
             Agility::protectStopDate);
         s.check(AREA, "Set Constraints: a Create outside them is refused", "symmetric keys of 256 bits only",
-            "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "
+            "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; Attributes: "
+                + "Cryptographic Length 256); Create (AES-128); "
                 + "Create (AES-256); Set Constraints (none, or else empty)",
             Agility::createOutsideConstraints);
     }
@@ -510,6 +502,8 @@ public final class Agility {
     }
 
     private static void createOutsideConstraints(Session s) throws Fail {
+        // Without the constraints first: the refusal is then theirs.
+        Kit.createAes(s, 128, Kit.CIPHER_USAGE);
         Item constraints = Item.structure(Tag.CONSTRAINTS, Item.structure(Tag.CONSTRAINT,
             Item.structure(Tag.OBJECT_TYPES, Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)),
             Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))));
@@ -673,7 +667,7 @@ public final class Agility {
     private static void reKeyedMark(Session s) throws Fail {
         String id = createMarked(s, mark("rotated"));
         Kit.activate(s, id);
-        String created = reKeyed(s, id, null);
+        String created = Kit.reKey(s, id);
         // 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key
         // Pair and Re-certify.
         hasMark(s, created, "rotated", "the new key");

@@ -70,11 +70,11 @@ static const char *validity_text(session *s, uint32_t indicator)
     case 0:
         return "None";
     case KMIP_VALIDITY_INDICATOR_VALID:
-        return "Some(Known(Valid))";
+        return "Some(Valid)";
     case KMIP_VALIDITY_INDICATOR_INVALID:
-        return "Some(Known(Invalid))";
+        return "Some(Invalid)";
     case KMIP_VALIDITY_INDICATOR_UNKNOWN:
-        return "Some(Known(Unknown))";
+        return "Some(Unknown)";
     default:
         return keep_format(s, "Some(Unknown(%u))", (unsigned)indicator);
     }
@@ -149,13 +149,10 @@ static bool create_and_get(session *s, const void *argument)
     const char *id = created.unique_identifier.text;
     track(s, id);
 
-    /* A 3DES key has a parity bit in every byte, which its Cryptographic
-     * Length does not count. */
-    size_t bytes = (size_t)wanted->bits /
-                   (wanted->algorithm == KMIP_CRYPTOGRAPHIC_ALGORITHM_3DES ? 7 : 8);
     kmip_bytes key;
     if (!kit_get_bytes(s, id, &key) ||
-        !ensure(s, key.len == bytes, "the key has %zu bits", key.len * 8)) {
+        !ensure(s, kit_key_bits(wanted->algorithm, key.len) == wanted->bits,
+                "the key has %zu bits", key.len * 8)) {
         return false;
     }
     static const uint32_t TAGS[] = {KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
@@ -192,9 +189,35 @@ typedef enum pair_kind {
     PAIR_RSA,  /* `expected` is the number of bits */
     PAIR_EC,   /* `expected` is the OpenSSL NID of the curve */
     PAIR_OTHER, /* `expected` is the OpenSSL identifier of the key type */
-    /* An algorithm this suite does not look into. */
-    PAIR_UNCHECKED
+    PAIR_DSA,  /* `expected` is the number of bits */
+    PAIR_DH,   /* `expected` is the number of bits */
+    /* An algorithm this OpenSSL may not have: `expected` is its place in
+     * SPKIS. */
+    PAIR_SPKI
 } pair_kind;
+
+/* How a SubjectPublicKeyInfo starts, up to the key, and the bytes of the
+ * key. */
+typedef struct spki {
+    kmip_bytes start;
+    size_t key_bytes;
+} spki;
+
+#define BYTES(literal) {(const uint8_t *)(literal), sizeof(literal) - 1}
+
+/* FIPS 203, 204 and 205, with the object identifiers NIST gives them. */
+enum { SPKI_ML_KEM_768, SPKI_ML_DSA_65, SPKI_SLH_DSA_SHA2_128S };
+static const spki SPKIS[] = {
+    [SPKI_ML_KEM_768] = {BYTES("\x30\x82\x04\xB2\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04"
+                               "\x04\x02\x03\x82\x04\xA1\x00"),
+                         1184},
+    [SPKI_ML_DSA_65] = {BYTES("\x30\x82\x07\xB2\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04"
+                              "\x03\x12\x03\x82\x07\xA1\x00"),
+                        1952},
+    [SPKI_SLH_DSA_SHA2_128S] = {BYTES("\x30\x30\x30\x0B\x06\x09\x60\x86\x48\x01\x65\x03\x04"
+                                      "\x03\x14\x03\x21\x00"),
+                                32},
+};
 
 typedef struct key_pair {
     const char *row;
@@ -249,19 +272,20 @@ static const key_pair KEY_PAIRS[] = {
      PAIR_OTHER, EVP_PKEY_ED25519},
     {"Ed448", "Cryptographic Algorithm Ed448", KMIP_CRYPTOGRAPHIC_ALGORITHM_ED448, false, 456, 0,
      PAIR_OTHER, EVP_PKEY_ED448},
-    {"DSA-2048", "DSA", KMIP_CRYPTOGRAPHIC_ALGORITHM_DSA, false, 2048, 0, PAIR_UNCHECKED, 0},
-    {"DH-2048", "DH", KMIP_CRYPTOGRAPHIC_ALGORITHM_DH, false, 2048, 0, PAIR_UNCHECKED, 0},
+    {"DSA-2048", "DSA", KMIP_CRYPTOGRAPHIC_ALGORITHM_DSA, false, 2048, 0, PAIR_DSA, 2048},
+    {"DH-2048", "DH", KMIP_CRYPTOGRAPHIC_ALGORITHM_DH, false, 2048, 0, PAIR_DH, 2048},
     {"ML-KEM-768", "by name", KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768, false, 0, 0,
-     PAIR_UNCHECKED, 0},
-    {"ML-KEM-768", BY_VALUE, KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768, true, 0, 0, PAIR_UNCHECKED,
-     0},
-    {"ML-DSA-65", "by name", KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_DSA_65, false, 0, 0, PAIR_UNCHECKED,
-     0},
-    {"ML-DSA-65", BY_VALUE, KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_DSA_65, true, 0, 0, PAIR_UNCHECKED, 0},
+     PAIR_SPKI, SPKI_ML_KEM_768},
+    {"ML-KEM-768", BY_VALUE, KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768, true, 0, 0, PAIR_SPKI,
+     SPKI_ML_KEM_768},
+    {"ML-DSA-65", "by name", KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_DSA_65, false, 0, 0, PAIR_SPKI,
+     SPKI_ML_DSA_65},
+    {"ML-DSA-65", BY_VALUE, KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_DSA_65, true, 0, 0, PAIR_SPKI,
+     SPKI_ML_DSA_65},
     {"SLH-DSA-SHA2-128s", "by name", KMIP_CRYPTOGRAPHIC_ALGORITHM_SLH_DSA_SHA2_128S, false, 0, 0,
-     PAIR_UNCHECKED, 0},
+     PAIR_SPKI, SPKI_SLH_DSA_SHA2_128S},
     {"SLH-DSA-SHA2-128s", BY_VALUE, KMIP_CRYPTOGRAPHIC_ALGORITHM_SLH_DSA_SHA2_128S, true, 0, 0,
-     PAIR_UNCHECKED, 0},
+     PAIR_SPKI, SPKI_SLH_DSA_SHA2_128S},
 };
 
 /* An OpenSSL key type as the Rust verifier prints it. */
@@ -273,10 +297,17 @@ static const char *key_type_text(session *s, int type)
 static bool create_key_pair(session *s, const void *argument)
 {
     const key_pair *pair = argument;
-    bool agreement = pair->kind == PAIR_OTHER &&
-                     (pair->expected == EVP_PKEY_X25519 || pair->expected == EVP_PKEY_X448);
-    uint32_t private_usage = agreement ? KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT : SIGN;
-    uint32_t public_usage = agreement ? KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT : VERIFY;
+    uint32_t private_usage = SIGN, public_usage = VERIFY;
+    if (pair->kind == PAIR_OTHER &&
+        (pair->expected == EVP_PKEY_X25519 || pair->expected == EVP_PKEY_X448)) {
+        private_usage = KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT;
+        public_usage = KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT;
+    } else if (pair->kind == PAIR_DH) {
+        private_usage = public_usage = KMIP_CRYPTOGRAPHIC_USAGE_MASK_KEY_AGREEMENT;
+    } else if (pair->kind == PAIR_SPKI && pair->expected == SPKI_ML_KEM_768) {
+        private_usage = KEM_PRIVATE_USAGE;
+        public_usage = KEM_PUBLIC_USAGE;
+    }
     const char *private = NULL, *public = NULL;
     bool created =
         pair->by_value
@@ -295,19 +326,28 @@ static bool create_key_pair(session *s, const void *argument)
         !kit_block_bytes(s, block, &der)) {
         return false;
     }
+    if (pair->kind == PAIR_SPKI) {
+        const spki *wanted = &SPKIS[pair->expected];
+        return ensure(s,
+                      der.len == wanted->start.len + wanted->key_bytes &&
+                          memcmp(der.data, wanted->start.data, wanted->start.len) == 0,
+                      "the public key is not a SubjectPublicKeyInfo of %s: %s", pair->row,
+                      kit_hex(s, der));
+    }
     EVP_PKEY *key = local_public_key_from_der(s, der);
     if (key == NULL) {
-        const char *reason = local_reason(s);
-        if (pair->kind == PAIR_UNCHECKED) {
-            note(s, "the public key is not one this OpenSSL reads");
-            return true;
-        }
-        return fail_wrong(s, "OpenSSL cannot read the public key: %s", reason);
+        return fail_wrong(s, "OpenSSL cannot read the public key: %s", local_reason(s));
     }
     int type = EVP_PKEY_get_base_id(key);
     switch (pair->kind) {
     case PAIR_RSA:
-        return ensure(s, type == EVP_PKEY_RSA && EVP_PKEY_get_bits(key) == pair->expected,
+    case PAIR_DSA:
+    case PAIR_DH:
+        return ensure(s,
+                      (pair->kind == PAIR_RSA   ? type == EVP_PKEY_RSA
+                       : pair->kind == PAIR_DSA ? type == EVP_PKEY_DSA
+                                                : type == EVP_PKEY_DH || type == EVP_PKEY_DHX) &&
+                          EVP_PKEY_get_bits(key) == pair->expected,
                       "the public key is %s of %d bits", key_type_text(s, type),
                       EVP_PKEY_get_bits(key));
     case PAIR_EC: {
@@ -319,7 +359,7 @@ static bool create_key_pair(session *s, const void *argument)
     case PAIR_OTHER:
         return ensure(s, type == pair->expected, "the public key is %s, expected %s",
                       key_type_text(s, type), key_type_text(s, pair->expected));
-    case PAIR_UNCHECKED:
+    case PAIR_SPKI: /* compared above */
         break;
     }
     return true;
@@ -433,6 +473,16 @@ static const symmetric SYMMETRIC[] = {
      8, 45, EVP_des_ede3_cbc, true, false},
 };
 
+/* What AES-256-GCM-SIV (RFC 8452) gives for the key, the nonce and the data
+ * of symmetric_cipher(): the ciphertext and the tag, computed with OpenSSL
+ * 3.5, since older ones do not have it. */
+static const kmip_bytes GCM_SIV_CIPHERTEXT =
+    BYTES("\x8a\xe9\x23\xe8\xee\x2f\x12\x45\x62\x11\x55\x70\x17\x70\xe4"
+          "\xa8\xea\x18\x1d\x1c\x92\x84\xff\x68\x1b\x79\xcc\x15\x9b\x6e"
+          "\x10\x28\xf6\xc6\x92\xe9\x98\x89\x8c\x38\x95\x07\x70\x25\x4e");
+static const kmip_bytes GCM_SIV_TAG =
+    BYTES("\x75\xdb\x0f\xd5\xe1\x61\x9d\x83\x1e\x48\xed\x14\xc7\x24\x5d\x44");
+
 static bool symmetric_cipher(session *s, const void *argument)
 {
     const symmetric *cipher = argument;
@@ -472,7 +522,6 @@ static bool symmetric_cipher(session *s, const void *argument)
     }
 
     /* The server's ciphertext is the one OpenSSL computes. */
-    bool compared = true;
     kmip_bytes expected = NO_BYTES, expected_tag = NO_BYTES;
     if (cipher->local != NULL && cipher->aead) {
         if (!local_ok(s, local_seal(s, cipher->local(), material, iv, NO_BYTES, plaintext,
@@ -504,32 +553,25 @@ static bool symmetric_cipher(session *s, const void *argument)
             return false;
         }
     } else {
-        compared = false;
+        expected = GCM_SIV_CIPHERTEXT;
+        expected_tag = GCM_SIV_TAG;
     }
-    if (compared) {
-        if (!ensure(s, same_bytes(ciphertext, expected),
-                    "the ciphertext (%s) is not the one OpenSSL computes (%s)",
-                    kit_hex(s, ciphertext), kit_hex(s, expected))) {
-            return false;
-        }
-        if (expected_tag.data != NULL &&
-            !ensure(s, tag.data != NULL && same_bytes(tag, expected_tag),
-                    "the tag is not the one OpenSSL computes")) {
-            return false;
-        }
-        /* And the server decrypts it (OpenSSL's, when there is one). */
-        ciphertext = expected;
-        if (expected_tag.data != NULL) {
-            tag = expected_tag;
-        }
-    } else {
-        note(s, "not compared with OpenSSL: only the round trip through the server is checked");
+    if (!ensure(s, same_bytes(ciphertext, expected),
+                "the ciphertext (%s) is not the one OpenSSL computes (%s)",
+                kit_hex(s, ciphertext), kit_hex(s, expected))) {
+        return false;
+    }
+    if (expected_tag.data != NULL &&
+        !ensure(s, tag.data != NULL && same_bytes(tag, expected_tag),
+                "the tag is not the one OpenSSL computes")) {
+        return false;
     }
 
+    /* And the server decrypts it. */
     kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
     decrypt.unique_identifier.text = id;
     decrypt.cryptographic_parameters = parameters;
-    decrypt.data = data_of(ciphertext);
+    decrypt.data = data_of(expected);
     if (iv.len > 0) {
         decrypt.iv_counter_nonce = iv;
     }
@@ -554,8 +596,8 @@ static void symmetric_encryption(session *s)
         char name[80];
         text sent = {0};
         value_text(name, sizeof name, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM, cipher->key_algorithm);
-        text_addf(&sent, "Register (%s key of %zu bits); Activate; Encrypt (", name,
-                  cipher->key_bytes * 8);
+        text_addf(&sent, "Register (%s key of %d bits); Activate; Encrypt (", name,
+                  (int)kit_key_bits(cipher->key_algorithm, cipher->key_bytes));
         value_text(name, sizeof name, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
                    cipher->parameters.cryptographic_algorithm);
         text_addf(&sent, "Cryptographic Algorithm %s", name);
@@ -1586,21 +1628,27 @@ static bool derive_by_agreement(session *s, const void *argument)
     uint32_t usage =
         KMIP_CRYPTOGRAPHIC_USAGE_MASK_KEY_AGREEMENT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DERIVE_KEY;
     const char *private_a = NULL, *public_a = NULL, *private_b = NULL, *public_b = NULL;
+    const char *private_c = NULL, *public_c = NULL;
     if (!kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_ECDH, 256,
                       KMIP_RECOMMENDED_CURVE_CURVE25519, usage, usage, &private_a, &public_a) ||
         !kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_ECDH, 256,
                       KMIP_RECOMMENDED_CURVE_CURVE25519, usage, usage, &private_b, &public_b)) {
         return false;
     }
-    kmip_bytes one, other;
-    if (!agree(s, private_a, public_b, &one) || !agree(s, private_b, public_a, &other)) {
-        return false;
-    }
-    return ensure(s, one.len == 32 && same_bytes(one, other),
-                  "the two sides derive different keys");
+    kmip_bytes one, other, third;
+    return agree(s, private_a, public_b, &one) && agree(s, private_b, public_a, &other) &&
+           ensure(s, one.len == 32 && same_bytes(one, other),
+                  "the two sides derive different keys") &&
+           kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_ECDH, 256,
+                        KMIP_RECOMMENDED_CURVE_CURVE25519, usage, usage, &private_c,
+                        &public_c) &&
+           agree(s, private_a, public_c, &third) &&
+           ensure(s, !same_bytes(third, one), "the key agreed with a third pair is the same");
 }
 
-/* A row of the table for a derivation method this suite only asks for. */
+/* A row of the table for one of the other derivation methods. The standard
+ * leaves open what they give (the counter, the label, how the date, region
+ * and service are told apart), but for ENCRYPT. */
 typedef struct other_derivation {
     const char *row;
     uint32_t method;
@@ -1609,21 +1657,33 @@ typedef struct other_derivation {
 static bool derive_other(session *s, const void *argument)
 {
     const other_derivation *wanted = argument;
+    kmip_bytes material = kit_bytes(s, 75, 32);
     const char *base = NULL;
-    if (!derivation_base(s, kit_bytes(s, 75, 32), &base)) {
+    if (!derivation_base(s, material, &base)) {
         return false;
     }
     crypto_parameters cryptographic = {.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_CBC,
                                        .hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256,
                                        .cryptographic_algorithm =
                                            KMIP_CRYPTOGRAPHIC_ALGORITHM_AES};
-    const kmip_item *parameters = derivation_parameters(
-        s, &cryptographic, kit_bytes(s, 76, 16), kit_bytes(s, 77, 16), NO_BYTES, NULL);
-    kmip_bytes key;
-    if (!derive(s, base, wanted->method, parameters, 128, &key)) {
+    kmip_bytes iv = kit_bytes(s, 76, 16), data = kit_bytes(s, 77, 16);
+    kmip_bytes key, expected, other;
+    if (!derive(s, base, wanted->method,
+                derivation_parameters(s, &cryptographic, iv, data, NO_BYTES, NULL), 128, &key) ||
+        !ensure(s, key.len == 16, "the derived key has %zu bytes", key.len)) {
         return false;
     }
-    return ensure(s, key.len == 16, "the derived key has %zu bytes", key.len);
+    if (wanted->method == KMIP_DERIVATION_METHOD_ENCRYPT) {
+        return local_ok(s, local_crypt(s, EVP_aes_256_cbc(), true, material, iv, data, false,
+                                       &expected)) &&
+               ensure(s, same_bytes(key, expected),
+                      "the derived key is not the Derivation Data encrypted with the base key");
+    }
+    data = kit_bytes(s, 79, 16);
+    return derive(s, base, wanted->method,
+                  derivation_parameters(s, &cryptographic, iv, data, NO_BYTES, NULL), 128,
+                  &other) &&
+           ensure(s, !same_bytes(key, other), "other Derivation Data gives the same key");
 }
 
 static void derivations(session *s)
@@ -1665,7 +1725,8 @@ static void derivations(session *s)
           "Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; "
           "Derive Key (Asymmetric Key; private key of one, public key of the other; Secret Data "
           "of 256 bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; "
-          "Get both keys; compare",
+          "Get both keys; compare; the same from the first side with a third pair, which must "
+          "give another key",
           derive_by_agreement, NULL);
 
     static const other_derivation OTHERS[] = {
@@ -1676,10 +1737,15 @@ static void derivations(session *s)
         {"AWS Signature Version 4", KMIP_DERIVATION_METHOD_AWS_SIGNATURE_VERSION_4},
     };
     for (size_t i = 0; i < COUNT(OTHERS); i++) {
-        check(s, AREA_DERIVATION, OTHERS[i].row, "from an AES-256 key",
-              "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / "
-              "SHA-256 parameters, Initialization Vector, Derivation Data; AES-128)",
-              derive_other, &OTHERS[i]);
+        char *sent = format_text(
+            "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 "
+            "parameters, Initialization Vector, Derivation Data; AES-128); %s",
+            OTHERS[i].method == KMIP_DERIVATION_METHOD_ENCRYPT
+                ? "Get; compare with OpenSSL"
+                : "Get; the same with other Derivation Data, which must give another key");
+        check(s, AREA_DERIVATION, OTHERS[i].row, "from an AES-256 key", sent, derive_other,
+              &OTHERS[i]);
+        free(sent);
     }
 }
 
@@ -1751,6 +1817,19 @@ static bool get_wrapped(session *s, const char *key, const kmip_item *spec, cons
     }
     *object = got.object;
     return wrapped_bytes(s, got.object, wrapped, data);
+}
+
+/* Key Wrapping Data must say how the key was encoded before it was wrapped:
+ * without an Encoding Option, in TTLV (2.1 section 3.1, Key Wrapping Data). */
+static bool expect_encoding(session *s, const kmip_item *data, uint32_t expected)
+{
+    uint32_t option = child_enumeration(data, KMIP_TAG_ENCODING_OPTION);
+    uint32_t said = option != 0 ? option : KMIP_ENCODING_OPTION_TTLV_ENCODING;
+    return ensure(s, said == expected,
+                  "Key Wrapping Data says %s%s, and the key is wrapped with %s",
+                  enum_name(s, KMIP_TAG_ENCODING_OPTION, said),
+                  option == 0 ? " (it has no Encoding Option)" : "",
+                  enum_name(s, KMIP_TAG_ENCODING_OPTION, expected));
 }
 
 /* A symmetric wrapping scheme to check against OpenSSL. */
@@ -1939,6 +2018,7 @@ static bool get_wrapped_and_unwrap(session *s, const void *argument)
     uint32_t method = child_enumeration(data, KMIP_TAG_WRAPPING_METHOD);
     if (!ensure(s, method == KMIP_WRAPPING_METHOD_ENCRYPT, "the Wrapping Method is %s",
                 enum_name(s, KMIP_TAG_WRAPPING_METHOD, method)) ||
+        !expect_encoding(s, data, KMIP_ENCODING_OPTION_NO_ENCODING) ||
         !scheme_unwrap(s, wanted->scheme, kek_material, wrapped, data, &unwrapped)) {
         return false;
     }
@@ -1963,6 +2043,7 @@ static bool export_wrapped_and_unwrap(session *s, const void *argument)
     const kmip_item *data = NULL;
     kmip_bytes wrapped, unwrapped;
     if (!kit_export(s, &request, &out) || !wrapped_bytes(s, out.object, &wrapped, &data) ||
+        !expect_encoding(s, data, KMIP_ENCODING_OPTION_NO_ENCODING) ||
         !scheme_unwrap(s, wanted->scheme, kek_material, wrapped, data, &unwrapped)) {
         return false;
     }
@@ -2031,9 +2112,9 @@ static const char *encoding_text(session *s, const kmip_item *data)
     case 0:
         return "None";
     case KMIP_ENCODING_OPTION_NO_ENCODING:
-        return "Some(Known(NoEncoding))";
+        return "Some(NoEncoding)";
     case KMIP_ENCODING_OPTION_TTLV_ENCODING:
-        return "Some(Known(TtlvEncoding))";
+        return "Some(TtlvEncoding)";
     default:
         return keep_format(s, "Some(Unknown(%u))", (unsigned)encoding);
     }
@@ -2067,8 +2148,7 @@ static bool expect_ttlv_key_value(session *s, kmip_bytes unwrapped, kmip_bytes k
         return ensure(s, same_bytes(kmip_item_get_bytes(material), key_material),
                       "the Key Material is not the key");
     }
-    /* A transparent structure: its only field is the key. */
-    const kmip_item *inner = kmip_item_at(material, 0);
+    const kmip_item *inner = kmip_item_child(material, KMIP_TAG_KEY);
     return ensure(s,
                   kmip_item_type(inner) == KMIP_ITEM_TYPE_BYTE_STRING &&
                       same_bytes(kmip_item_get_bytes(inner), key_material),
@@ -2107,7 +2187,8 @@ static bool ttlv_encoding_asked(session *s, const void *argument)
                      false)) {
         return false;
     }
-    return expect_ttlv_key_value(s, unwrapped, key_material);
+    return expect_encoding(s, data, KMIP_ENCODING_OPTION_TTLV_ENCODING) &&
+           expect_ttlv_key_value(s, unwrapped, key_material);
 }
 
 static bool ttlv_encoding_by_default(session *s, const void *argument)
@@ -2118,18 +2199,15 @@ static bool ttlv_encoding_by_default(session *s, const void *argument)
     if (!get_encoded(s, 0, &key_material, &data, &unwrapped, true)) {
         return false;
     }
-    bool bare = same_bytes(unwrapped, key_material);
-    if (bare &&
-        child_enumeration(data, KMIP_TAG_ENCODING_OPTION) != KMIP_ENCODING_OPTION_NO_ENCODING) {
-        return fail_wrong(s, "the wrapped data is the bare key, and Key Wrapping Data does not "
-                             "say No Encoding: a client following the standard would read it as "
-                             "a TTLV-encoded Key Value");
-    }
-    if (bare) {
+    if (same_bytes(unwrapped, key_material)) {
+        if (!expect_encoding(s, data, KMIP_ENCODING_OPTION_NO_ENCODING)) {
+            return false;
+        }
         note(s, "the server chose No Encoding and said so");
         return true;
     }
-    return expect_ttlv_key_value(s, unwrapped, key_material);
+    return expect_encoding(s, data, KMIP_ENCODING_OPTION_TTLV_ENCODING) &&
+           expect_ttlv_key_value(s, unwrapped, key_material);
 }
 
 /* A way of wrapping with an RSA key. */
@@ -2164,7 +2242,8 @@ static bool rsa_get_wrapped(session *s, const void *argument)
         specification(s, public, &wanted->parameters, KMIP_ENCODING_OPTION_NO_ENCODING);
     const kmip_item *object = NULL, *data = NULL;
     kmip_bytes wrapped, unwrapped;
-    if (!get_wrapped(s, key, spec, &object, &wrapped, &data)) {
+    if (!get_wrapped(s, key, spec, &object, &wrapped, &data) ||
+        !expect_encoding(s, data, KMIP_ENCODING_OPTION_NO_ENCODING)) {
         return false;
     }
     uint32_t hash = wanted->parameters.hashing_algorithm;
@@ -2264,6 +2343,7 @@ static bool wrap_with_pair(session *s, const void *argument)
     const kmip_item *object = NULL, *data = NULL;
     kmip_bytes wrapped;
     if (!get_wrapped(s, key, spec, &object, &wrapped, &data) ||
+        !expect_encoding(s, data, KMIP_ENCODING_OPTION_NO_ENCODING) ||
         !ensure(s, !same_bytes(wrapped, key_material), "the key came back unwrapped")) {
         return false;
     }
@@ -2292,11 +2372,12 @@ static bool wrap_with_pair(session *s, const void *argument)
 static bool get_with_mac(session *s, const void *argument)
 {
     (void)argument;
+    kmip_bytes mac_material = kit_bytes(s, 90, 32), key_material = kit_bytes(s, 91, 32);
     const char *mac_key = NULL, *key = NULL;
-    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, kit_bytes(s, 90, 32),
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, mac_material,
                                 MAC_USAGE, &mac_key) ||
-        !kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, kit_bytes(s, 91, 32),
-                                CIPHER_USAGE, &key)) {
+        !kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, key_material, CIPHER_USAGE,
+                                &key)) {
         return false;
     }
     crypto_parameters parameters = PLAIN(KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256);
@@ -2322,8 +2403,29 @@ static bool get_with_mac(session *s, const void *argument)
     if (data == NULL) {
         return fail_wrong(s, "the key block has no Key Wrapping Data");
     }
-    return ensure(s, kmip_item_child(data, KMIP_TAG_MAC_SIGNATURE) != NULL,
-                  "Key Wrapping Data has no MAC/Signature");
+    uint32_t method = child_enumeration(data, KMIP_TAG_WRAPPING_METHOD);
+    const char *named =
+        child_text(s, kmip_item_child(data, KMIP_TAG_MAC_SIGNATURE_KEY_INFORMATION),
+                   KMIP_TAG_UNIQUE_IDENTIFIER);
+    if (!ensure(s, method == KMIP_WRAPPING_METHOD_MAC_SIGN, "the Wrapping Method is %s",
+                enum_name(s, KMIP_TAG_WRAPPING_METHOD, method)) ||
+        !ensure(s, named != NULL && strcmp(named, mac_key) == 0,
+                "Key Wrapping Data does not name the MAC key")) {
+        return false;
+    }
+    /* Nothing is encrypted: the key is there, as it is. */
+    const kmip_item *value = kmip_item_child(block, KMIP_TAG_KEY_VALUE);
+    kmip_bytes found, expected;
+    if (kmip_item_type(value) == KMIP_ITEM_TYPE_BYTE_STRING) {
+        found = kmip_item_get_bytes(value);
+    } else if (!kit_block_bytes(s, block, &found)) {
+        return false;
+    }
+    return ensure(s, same_bytes(found, key_material), "Get returned other key material") &&
+           local_ok(s, local_hmac(s, KMIP_HASHING_ALGORITHM_SHA_256, mac_material, key_material,
+                                  &expected)) &&
+           ensure(s, same_bytes(child_bytes(data, KMIP_TAG_MAC_SIGNATURE), expected),
+                  "the MAC/Signature is not the HMAC-SHA256 of the key");
 }
 
 static void wrapping(session *s)
@@ -2414,7 +2516,8 @@ static void wrapping(session *s)
 
     check(s, AREA_WRAPPING, "Wrapping Method: MAC/sign", "Get with a MAC over the key",
           "Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping "
-          "Specification: MAC/sign, MAC/Signature Key Information)",
+          "Specification: MAC/sign, MAC/Signature Key Information, No Encoding); compare the key "
+          "and the MAC with OpenSSL",
           get_with_mac, NULL);
 }
 

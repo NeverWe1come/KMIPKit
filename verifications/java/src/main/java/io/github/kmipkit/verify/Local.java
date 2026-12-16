@@ -1,6 +1,7 @@
 package io.github.kmipkit.verify;
 
 import io.github.kmipkit.spec.HashingAlgorithm;
+import io.github.kmipkit.spec.KeyFormatType;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
@@ -692,7 +693,33 @@ public final class Local {
                 y = x;
             }
         }
-        throw failed("the RSA numbers n, e and d do not belong together");
+        throw Fail.wrong("the private key does not belong to its public key");
+    }
+
+    /**
+     * Whether the private part of an RSA or EC key is the one of its public
+     * part, which is all that comparing public keys looks at: what
+     * RSA_check_key and EC_KEY_check_key of OpenSSL say.
+     */
+    public static boolean works(PrivateKey key) {
+        if (key instanceof Ec.Private k) {
+            return new Ec.Private(k.curve, k.d).publicKey.equals(k.publicKey);
+        }
+        if (key instanceof RSAPrivateCrtKey k) {
+            BigInteger p = k.getPrimeP();
+            BigInteger q = k.getPrimeQ();
+            BigInteger d = k.getPrivateExponent();
+            if (!p.isProbablePrime(64) || !q.isProbablePrime(64) || !p.multiply(q).equals(k.getModulus())) {
+                return false;
+            }
+            BigInteger p1 = p.subtract(BigInteger.ONE);
+            BigInteger q1 = q.subtract(BigInteger.ONE);
+            BigInteger product = d.multiply(k.getPublicExponent());
+            return product.mod(p1).equals(BigInteger.ONE) && product.mod(q1).equals(BigInteger.ONE)
+                && k.getPrimeExponentP().equals(d.mod(p1)) && k.getPrimeExponentQ().equals(d.mod(q1))
+                && k.getCrtCoefficient().equals(q.modInverse(p));
+        }
+        return true;
     }
 
     private static BigInteger big(byte[] unsigned) {
@@ -724,10 +751,22 @@ public final class Local {
         };
     }
 
-    /**
-     * A public key from its SubjectPublicKeyInfo in DER, or from an RSA
-     * public key of PKCS#1 (as the Rust verifier tries both).
-     */
+    /** An RSA public key from the RSAPublicKey of PKCS#1 in DER. */
+    public static PublicKey rsaPublicFromPkcs1(byte[] der) throws Fail {
+        try {
+            Der.Node top = Der.parse(der);
+            List<Der.Node> parts = top.children();
+            if (top.tag() != Der.SEQUENCE || parts.size() != 2) {
+                throw failed("not an RSAPublicKey");
+            }
+            return KeyFactory.getInstance("RSA").generatePublic(
+                new RSAPublicKeySpec(parts.get(0).integer(), parts.get(1).integer()));
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            throw failed(e);
+        }
+    }
+
+    /** A public key from its SubjectPublicKeyInfo in DER. */
     public static PublicKey publicKeyFromDer(byte[] der) throws Fail {
         try {
             Der.Node spki = Der.parse(der);
@@ -749,25 +788,25 @@ public final class Local {
                 }
                 return KeyFactory.getInstance(name).generatePublic(new X509EncodedKeySpec(der));
             }
-            if (parts.size() == 2 && parts.get(0).tag() == Der.INTEGER) {
-                return KeyFactory.getInstance("RSA").generatePublic(
-                    new RSAPublicKeySpec(parts.get(0).integer(), parts.get(1).integer()));
-            }
-            throw failed("not a SubjectPublicKeyInfo nor an RSA public key");
+            throw failed("not a SubjectPublicKeyInfo");
         } catch (GeneralSecurityException | IllegalArgumentException | IndexOutOfBoundsException e) {
             throw failed(e);
         }
     }
 
     /**
-     * A private key from DER: a PrivateKeyInfo of PKCS#8, or the traditional
-     * forms OpenSSL reads too (RSA of PKCS#1, EC of SEC 1, DSA).
+     * A private key from DER, read as its Key Format Type says: PKCS#8,
+     * PKCS#1 or ECPrivateKey (SEC 1). With any other format, whichever of
+     * those it is, or the form OpenSSL has for DSA.
      */
-    public static PrivateKey privateKeyFromDer(byte[] der) throws Fail {
+    public static PrivateKey privateKeyFromDer(byte[] der, int format) throws Fail {
+        boolean any = format != KeyFormatType.PKCS_8 && format != KeyFormatType.PKCS_1
+            && format != KeyFormatType.ECPRIVATEKEY;
         try {
             Der.Node top = Der.parse(der);
             List<Der.Node> parts = top.children();
-            if (parts.size() >= 3 && parts.get(1).tag() == Der.SEQUENCE && parts.get(2).tag() == Der.OCTET_STRING) {
+            if ((any || format == KeyFormatType.PKCS_8) && parts.size() >= 3 && parts.get(1).tag() == Der.SEQUENCE
+                    && parts.get(2).tag() == Der.OCTET_STRING) {
                 List<Der.Node> algorithm = parts.get(1).children();
                 String oid = algorithm.get(0).oid();
                 if (oid.equals(Ec.EC_PUBLIC_KEY)) {
@@ -781,7 +820,7 @@ public final class Local {
                 }
                 return KeyFactory.getInstance(name).generatePrivate(new PKCS8EncodedKeySpec(der));
             }
-            if (parts.size() == 9 && parts.get(0).tag() == Der.INTEGER) {
+            if ((any || format == KeyFormatType.PKCS_1) && parts.size() == 9 && parts.get(0).tag() == Der.INTEGER) {
                 BigInteger[] n = new BigInteger[9];
                 for (int i = 0; i < 9; i++) {
                     n[i] = parts.get(i).integer();
@@ -789,11 +828,12 @@ public final class Local {
                 return KeyFactory.getInstance("RSA").generatePrivate(
                     new RSAPrivateCrtKeySpec(n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8]));
             }
-            if (parts.size() == 6 && parts.get(0).tag() == Der.INTEGER) {
+            if (any && parts.size() == 6 && parts.get(0).tag() == Der.INTEGER) {
                 return KeyFactory.getInstance("DSA").generatePrivate(new DSAPrivateKeySpec(parts.get(5).integer(),
                     parts.get(1).integer(), parts.get(2).integer(), parts.get(3).integer()));
             }
-            if (parts.size() >= 2 && parts.get(1).tag() == Der.OCTET_STRING) {
+            if ((any || format == KeyFormatType.ECPRIVATEKEY) && parts.size() >= 2
+                    && parts.get(1).tag() == Der.OCTET_STRING) {
                 return sec1(top, null);
             }
             throw failed("not a private key DER this suite reads");
@@ -814,7 +854,13 @@ public final class Local {
         if (named == null) {
             throw failed("an EC key on a curve this suite does not know");
         }
-        return new Ec.Private(named, new BigInteger(1, parts.get(1).octets()));
+        Ec.Public given = null;
+        for (Der.Node part : parts) {
+            if (part.tag() == 0xA1) {
+                given = Ec.publicKey(named, part.inner().bits());
+            }
+        }
+        return new Ec.Private(named, new BigInteger(1, parts.get(1).octets()), given);
     }
 
     /** The SubjectPublicKeyInfo of a key, in DER. */
@@ -1012,7 +1058,8 @@ public final class Local {
         MessageDigest md = MessageDigest.getInstance(digest);
         int hLen = md.getDigestLength();
         BigInteger s = new BigInteger(1, signature);
-        if (s.compareTo(key.getModulus()) >= 0) {
+        // As many bytes as the modulus has, zeros in front included.
+        if (signature.length != (key.getModulus().bitLength() + 7) / 8 || s.compareTo(key.getModulus()) >= 0) {
             return false;
         }
         int modBits = key.getModulus().bitLength();
@@ -1183,6 +1230,17 @@ public final class Local {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             store.store(out, password.toCharArray());
             return out.toByteArray();
+        } catch (GeneralSecurityException | java.io.IOException e) {
+            throw failed(e);
+        }
+    }
+
+    /** The certificate of an archive {@link #pkcs12} made, in DER. */
+    public static byte[] pkcs12Certificate(byte[] archive, String password) throws Fail {
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            store.load(new ByteArrayInputStream(archive), password.toCharArray());
+            return store.getCertificate("kmipkit-interop").getEncoded();
         } catch (GeneralSecurityException | java.io.IOException e) {
             throw failed(e);
         }

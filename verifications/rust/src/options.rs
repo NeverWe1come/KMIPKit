@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::net::Ipv6Addr;
 use std::sync::OnceLock;
 
 use kmipkit::profiles::{self, Profile};
@@ -185,6 +186,23 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(), String> 
                 "--{} {port}: a port is a number from 1 to 65535",
                 flag.name
             ));
+        }
+    }
+    for name in ["transports", "versions"] {
+        if let Some(value) = value_of(name)
+            && list(name).is_none_or(|items| items.is_empty())
+        {
+            return Err(format!("--{name} {value}: the list is empty"));
+        }
+    }
+    if let Some(address) = value_of("ipv6-host") {
+        // Without the zone of a link-local address, which is the system's.
+        let (bare, _) = address.split_once('%').unwrap_or((&address, ""));
+        if !bare
+            .parse::<Ipv6Addr>()
+            .is_ok_and(|bare| bare.to_ipv4_mapped().is_none())
+        {
+            return Err(format!("--ipv6-host {address}: not an IPv6 address"));
         }
     }
     if let Some(mode) = value_of("connection")

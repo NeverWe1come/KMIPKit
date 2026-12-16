@@ -26,7 +26,7 @@ use kmipkit::protocol::objects::{
     PasswordCredential,
 };
 use kmipkit::protocol::operations::{
-    AsynchronousCorrelationValues, DefaultsInformation, ObjectDefaults,
+    AsynchronousCorrelationValues, CreateResponse, DefaultsInformation, ObjectDefaults,
 };
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::spec::{
@@ -37,7 +37,7 @@ use kmipkit::spec::{
 };
 use kmipkit::{Error, Secret};
 
-use super::operations::expect_link;
+use super::operations::{expect_invalid, expect_link};
 use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 use crate::local;
@@ -290,9 +290,11 @@ fn pending_create(s: &mut Session) -> Checked<(String, Vec<u8>)> {
 }
 
 /// Waits for a pending *Create* with *Poll* and tracks its key, found by its
-/// name, whatever *Poll* says. Returns how many times *Poll* said it was
+/// name, whatever *Poll* says. The last answer must be that of the *Create*
+/// (KMIP 2.1 §6.1.38), with the same key. Returns how many times *Poll* said it was
 /// still pending.
 pub(super) fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked<u32> {
+    let version = s.version();
     let mut pending = 0;
     let mut unfinished = false;
     let polled = loop {
@@ -301,7 +303,14 @@ pub(super) fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked
             Err(fail) => break Err(fail),
         };
         match s.keep(answer) {
-            Ok(_) => break Ok(()),
+            Ok(answer) => {
+                break answer.payload::<CreateResponse>(version).map_err(|error| {
+                    Fail(Outcome::Library {
+                        step: "Poll".into(),
+                        error: format!("the response is not that of the Create: {error}"),
+                    })
+                });
+            }
             Err(Error::Pending(_)) if pending < 20 => {
                 pending += 1;
                 std::thread::sleep(Duration::from_millis(250));
@@ -321,7 +330,7 @@ pub(super) fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked
     for id in found.iter().flat_map(|found| &found.unique_identifiers) {
         s.track(id);
     }
-    polled?;
+    let created = polled?;
     let found = found?;
     ensure(found.unique_identifiers.len() == 1, || {
         format!(
@@ -329,6 +338,16 @@ pub(super) fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked
             found.unique_identifiers.len()
         )
     })?;
+    ensure(
+        created.object_type == ObjectType::SymmetricKey
+            && created.unique_identifier == found.unique_identifiers[0],
+        || {
+            format!(
+                "Poll answers with the {} {}, and the key created is {}",
+                created.object_type, created.unique_identifier, found.unique_identifiers[0]
+            )
+        },
+    )?;
     Ok(pending)
 }
 
@@ -337,7 +356,7 @@ fn since_2_1(s: &mut Session) {
         Area::Operation,
         "Query Asynchronous Requests",
         "a pending Create is listed",
-        "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation Value); Poll",
+        "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation Value); Poll, whose answer must be that of the Create",
         |s| {
             since(s, Version::V2_1, "Query Asynchronous Requests")?;
             let (name, correlation) = pending_create(s)?;
@@ -368,7 +387,7 @@ fn since_2_1(s: &mut Session) {
         Area::Operation,
         "Process",
         "a pending Create",
-        "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+        "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of the Create, and not Operation Pending",
         |s| {
             since(s, Version::V2_1, "Process")?;
             let (name, correlation) = pending_create(s)?;
@@ -405,9 +424,15 @@ fn since_2_1(s: &mut Session) {
             cleared?;
             let found = answer.defaults_information.is_some_and(|information| {
                 information.object_defaults.iter().any(|defaults| {
+                    let of = defaults.object_types.iter().flat_map(|of| &of.object_types);
                     defaults
-                        .attributes
-                        .contains(&Attribute::CryptographicLength(256))
+                        .object_type
+                        .iter()
+                        .chain(of)
+                        .any(|of| *of == ObjectType::SymmetricKey)
+                        && defaults
+                            .attributes
+                            .contains(&Attribute::CryptographicLength(256))
                 })
             });
             ensure(found, || {
@@ -424,8 +449,7 @@ fn since_2_1(s: &mut Session) {
         |s| {
             since(s, Version::V2_1, "Rotate Latest")?;
             let id = kit::active_aes(s, 256, cipher_usage())?;
-            let replacement = s.go("Re-key", |c| c.re_key(&id))?.unique_identifier;
-            s.track(&replacement);
+            let replacement = kit::re_key(s, &id, |_| ())?;
             let found = kit::attribute(s, &id, Tag::RotateLatest)?;
             s.note(match &found {
                 Some(_) => "the replaced key has the attribute",
@@ -781,18 +805,20 @@ fn attributes(s: &mut Session) {
         Area::Attribute,
         "Encrypt Counter",
         "goes up with each Encrypt",
-        "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes (Encrypt Counter)",
+        "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes (Encrypt Counter) before and after each: 0, 1, 2",
         |s| {
             since(s, Version::V3_0, "Encrypt Counter")?;
             let id = kit::active_aes(s, 256, cipher_usage())?;
-            for nonce in [46, 47] {
+            expect_count(s, &id, Tag::EncryptCounter, 0)?;
+            for (nonce, count) in [(46, 1), (47, 2)] {
                 s.go("Encrypt", |c| {
                     c.encrypt(&id, kit::bytes(43, 16))
                         .parameters(gcm())
                         .iv(kit::bytes(nonce, 12))
                 })?;
+                expect_count(s, &id, Tag::EncryptCounter, count)?;
             }
-            expect_count(s, &id, Tag::EncryptCounter, 2)
+            Ok(())
         },
     );
     s.check(
@@ -810,10 +836,11 @@ fn attributes(s: &mut Session) {
         Area::Attribute,
         "Sign Counter",
         "goes up with each Sign",
-        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and after: 0, 1",
         |s| {
             since(s, Version::V3_0, "Sign Counter")?;
             let (private, _) = rsa_pair(s)?;
+            expect_count(s, &private, Tag::SignCounter, 0)?;
             s.go("Sign", |c| {
                 c.sign(&private, kit::bytes(44, 32)).parameters(pkcs1())
             })?;
@@ -824,7 +851,7 @@ fn attributes(s: &mut Session) {
         Area::Attribute,
         "Signature Verify Counter",
         "goes up with each Signature Verify",
-        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes (Signature Verify Counter) before and after: 0, 1",
         |s| {
             since(s, Version::V3_0, "Signature Verify Counter")?;
             let (private, public) = rsa_pair(s)?;
@@ -833,10 +860,15 @@ fn attributes(s: &mut Session) {
                 .go("Sign", |c| c.sign(&private, data.clone()).parameters(pkcs1()))?
                 .signature_data
                 .ok_or_else(|| Fail::wrong("no Signature Data"))?;
-            s.go("Signature Verify", |c| {
+            expect_count(s, &public, Tag::SignatureVerifyCounter, 0)?;
+            let verified = s.go("Signature Verify", |c| {
                 c.signature_verify(&public, data, signature)
                     .parameters(pkcs1())
             })?;
+            ensure(
+                verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+                || format!("the signature is {:?}", verified.validity_indicator),
+            )?;
             expect_count(s, &public, Tag::SignatureVerifyCounter, 1)
         },
     );
@@ -906,41 +938,46 @@ fn rsa_pair(s: &mut Session) -> Checked<(Identifier, Identifier)> {
 // --- KMIP 3.0: key encapsulation and post-quantum keys ---------------------------------------
 
 fn encapsulation(s: &mut Session) {
+    // With the bytes sent to the peer, which each mechanism fixes: FIPS 203,
+    // table 3, and the RSA modulus (SP 800-56B, 7.2.1.2).
     let mechanisms = [
         (
             "ML-KEM-768",
             CryptographicAlgorithm::MlKem768,
             None,
             KemAlgorithm::Mlkem,
+            1088,
         ),
         (
             "RSA-2048, RSASVE",
             CryptographicAlgorithm::Rsa,
             Some(2048),
             KemAlgorithm::Rsasve,
+            256,
         ),
     ];
-    for (variant, algorithm, bits, kem) in mechanisms {
+    for (variant, algorithm, bits, kem, length) in mechanisms {
         s.check(
             Area::Operation,
             "Encapsulate",
             variant,
-            &format!("Create Key Pair ({variant}); Activate; Encapsulate with the public key; Get the new secret"),
+            &format!("Create Key Pair ({variant}); Activate; Encapsulate with the public key ({length} bytes of Data); Get the new Secret Data"),
             |s| {
                 since(s, Version::V3_0, "Encapsulate")?;
                 let (_, public) = kem_pair(s, algorithm, bits)?;
                 let (secret, data) = encapsulate(s, &public, kem)?;
                 s.note(format!("{} bytes encapsulated", data.len()));
-                ensure(!data.is_empty(), || "no encapsulated Data".into())?;
-                let secret = kit::get_bytes(s, &secret)?;
-                ensure(!secret.is_empty(), || "the new secret is empty".into())
+                ensure(data.len() == length, || {
+                    format!("{} bytes of Data, expected {length}", data.len())
+                })?;
+                shared_secret(s, &secret, kem).map(|_| ())
             },
         );
         s.check(
             Area::Operation,
             "Decapsulate",
             variant,
-            &format!("Create Key Pair ({variant}); Activate; Encapsulate; Decapsulate with the private key; Get both secrets, which must be the same"),
+            &format!("Create Key Pair ({variant}); Activate; Encapsulate; Decapsulate with the private key; Get both Secret Data, which must be two objects with the same secret"),
             |s| {
                 since(s, Version::V3_0, "Decapsulate")?;
                 let (private, public) = kem_pair(s, algorithm, bits)?;
@@ -951,8 +988,11 @@ fn encapsulation(s: &mut Session) {
                     })?
                     .unique_identifier;
                 s.track(&received);
-                let sent = kit::get_bytes(s, &sent)?;
-                let received = kit::get_bytes(s, &received)?;
+                ensure(sent != received, || {
+                    "Decapsulate answers with the object Encapsulate made".into()
+                })?;
+                let sent = shared_secret(s, &sent, kem)?;
+                let received = shared_secret(s, &received, kem)?;
                 ensure(sent == received, || {
                     "Decapsulate recovers another secret than Encapsulate made".into()
                 })
@@ -1004,36 +1044,47 @@ fn encapsulation(s: &mut Session) {
                 same.validity_indicator == Some(ValidityIndicator::Valid.into()),
                 || format!("the signature is {:?}", same.validity_indicator),
             )?;
-            match s.go("Signature Verify (another Context String)", |c| {
-                c.signature_verify(&public, data.clone(), signature.clone())
-                    .parameters(with("another"))
-            }) {
-                Ok(other) => ensure(
-                    other.validity_indicator != Some(ValidityIndicator::Valid.into()),
-                    || "the signature is Valid with another Context String".into(),
-                ),
-                Err(Fail(Outcome::Refused { .. })) => Ok(()),
-                Err(other) => Err(other),
-            }
+            let what = "Signature Verify (another Context String)";
+            expect_invalid(s, what, |s| {
+                Ok(s.go(what, |c| {
+                    c.signature_verify(&public, data.clone(), signature.clone())
+                        .parameters(with("another"))
+                })?
+                .validity_indicator)
+            })
         },
     );
 }
 
-/// *Create Key Pair* and *Activate*, for key encapsulation. KMIP has no
-/// usage of its own for it; these are those of agreeing on a key.
+/// The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what
+/// RSASVE gives, KMIP does not say how long.
+fn shared_secret(s: &mut Session, id: &Identifier, kem: KemAlgorithm) -> Checked<Vec<u8>> {
+    let secret = kit::bytes_of(s, id, ObjectType::SecretData)?;
+    let right = match kem {
+        KemAlgorithm::Mlkem => secret.len() == 32,
+        _ => !secret.is_empty(),
+    };
+    ensure(right, || format!("a secret of {} bytes", secret.len()))?;
+    Ok(secret)
+}
+
+/// What the private and the public key of an encapsulation are for. KMIP has
+/// no usage of its own for it; these are those of agreeing on a key.
+pub(super) fn kem_usage() -> (CryptographicUsageMask, CryptographicUsageMask) {
+    (
+        CryptographicUsageMask::UNWRAP_KEY | CryptographicUsageMask::DECRYPT,
+        CryptographicUsageMask::WRAP_KEY | CryptographicUsageMask::ENCRYPT,
+    )
+}
+
+/// *Create Key Pair* and *Activate*, for key encapsulation.
 fn kem_pair(
     s: &mut Session,
     algorithm: CryptographicAlgorithm,
     bits: Option<i32>,
 ) -> Checked<(Identifier, Identifier)> {
-    kit::key_pair(
-        s,
-        algorithm,
-        bits,
-        None,
-        CryptographicUsageMask::UNWRAP_KEY | CryptographicUsageMask::DECRYPT,
-        CryptographicUsageMask::WRAP_KEY | CryptographicUsageMask::ENCRYPT,
-    )
+    let (private, public) = kem_usage();
+    kit::key_pair(s, algorithm, bits, None, private, public)
 }
 
 fn kem_parameters(kem: KemAlgorithm) -> CryptographicParameters {

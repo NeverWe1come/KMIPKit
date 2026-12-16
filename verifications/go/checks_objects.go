@@ -39,23 +39,30 @@ static EVP_PKEY *ob_private_from_der(const unsigned char *der, size_t len, char 
     return key;
 }
 
-// A public key in SubjectPublicKeyInfo or, if it is not, a PKCS#1
-// RSAPublicKey. NULL, with the reason, if OpenSSL cannot read it.
-static EVP_PKEY *ob_public_from_der(const unsigned char *der, size_t len, char *reason,
+// A public key in a PKCS#1 RSAPublicKey (pkcs1) or a SubjectPublicKeyInfo.
+// NULL, with the reason, if OpenSSL cannot read it.
+static EVP_PKEY *ob_public_from_der(int pkcs1, const unsigned char *der, size_t len, char *reason,
                                     size_t size)
 {
     const unsigned char *cursor = der;
-    EVP_PKEY *key = d2i_PUBKEY(NULL, &cursor, (long)len);
-    if (key == NULL) {
-        cursor = der;
-        key = d2i_PublicKey(EVP_PKEY_RSA, NULL, &cursor, (long)len);
-    }
+    EVP_PKEY *key = pkcs1 ? d2i_PublicKey(EVP_PKEY_RSA, NULL, &cursor, (long)len)
+                          : d2i_PUBKEY(NULL, &cursor, (long)len);
     if (key == NULL) {
         ob_reason(reason, size);
         return NULL;
     }
     ERR_clear_error();
     return key;
+}
+
+// Whether the numbers of a private key fit together.
+static int ob_check(EVP_PKEY *key)
+{
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new(key, NULL);
+    int right = ctx != NULL && EVP_PKEY_check(ctx) == 1;
+    EVP_PKEY_CTX_free(ctx);
+    ERR_clear_error();
+    return right;
 }
 
 // A new Diffie-Hellman key of the 2048-bit group with a 256-bit subgroup of
@@ -88,6 +95,7 @@ import "C"
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"unsafe"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
@@ -249,14 +257,55 @@ func (s *session) objECPrivate(curve string, d []byte) pkey {
 	})
 }
 
-// privateOf is the private key in a key block, kept by the session; nil,
-// with the failure recorded, if this suite cannot read it.
+// privateOf is the private key in a key block, read as its format says, whose
+// numbers must fit together, kept by the session; nil, with the failure
+// recorded, if this suite cannot read it.
 func (s *session) privateOf(block *kmipkit.Item) pkey {
+	key := s.objReadPrivate(block)
+	if key == nil || !s.ensure(objWorks(key), "the private key does not belong to its public key") {
+		return nil
+	}
+	return key
+}
+
+// objWorks reports whether the private part of an RSA or EC key is the one of
+// its public part, which is all that comparing public keys looks at.
+func objWorks(key pkey) bool {
+	if _, factors := localKeyNumber(key, C.OSSL_PKEY_PARAM_RSA_FACTOR1); factors || localKeyType(key) == "EC" {
+		return C.ob_check(key) == 1
+	}
+	C.ob_clear_error()
+	// OpenSSL does not check an RSA key without its factors.
+	data := []byte("signed with the key returned")
+	signature, signed := localSign(key, kmipkit.HashingAlgorithmSHA256, rsaPKCS1, data)
+	valid, could := localVerify(key, kmipkit.HashingAlgorithmSHA256, rsaPKCS1, data, signature)
+	C.ob_clear_error()
+	return signed && could && valid
+}
+
+// objIsPrivateFormat reports whether a private key in DER is the structure
+// format says: after the version number, a PrivateKeyInfo has a SEQUENCE (the
+// algorithm), an RSAPrivateKey an INTEGER (the modulus) and an ECPrivateKey an
+// OCTET STRING (the key). OpenSSL reads any of them as any other.
+func objIsPrivateFormat(der []byte, format kmipkit.KeyFormatType) bool {
+	expected := map[kmipkit.KeyFormatType]byte{kmipkit.KeyFormatTypePKCS8: 0x30,
+		kmipkit.KeyFormatTypePKCS1: 0x02, kmipkit.KeyFormatTypeECPrivateKey: 0x04}[format]
+	at := 2 + 3
+	if len(der) > 1 && der[1]&0x80 != 0 {
+		at += int(der[1] & 0x7F)
+	}
+	return expected == 0 || (len(der) > at && der[at] == expected)
+}
+
+func (s *session) objReadPrivate(block *kmipkit.Item) pkey {
 	format := objFormatOf(block)
 	material := kitKeyMaterial(block)
 	if material != nil && material.Type == kmipkit.ItemTypeByteString {
-		// PKCS#8, PKCS#1 or ECPrivateKey: OpenSSL tells which.
 		der, _ := material.AsBytes()
+		if !objIsPrivateFormat(der, format) {
+			s.failWrong("OpenSSL cannot read the %s private key: it is another structure", objFormatName(format))
+			return nil
+		}
 		var reason [256]C.char
 		key := C.ob_private_from_der((*C.uchar)(unsafe.Pointer(cptr(der))), clen(der), &reason[0],
 			C.size_t(len(reason)))
@@ -293,16 +342,15 @@ func (s *session) privateOf(block *kmipkit.Item) pkey {
 	return nil
 }
 
-// publicOf is the public key in a key block, kept by the session; nil,
-// with the failure recorded, if this suite cannot read it.
+// publicOf is the public key in a key block, read as its format says, kept by
+// the session; nil, with the failure recorded, if this suite cannot read it.
 func (s *session) publicOf(block *kmipkit.Item) pkey {
 	format := objFormatOf(block)
 	material := kitKeyMaterial(block)
 	if material != nil && material.Type == kmipkit.ItemTypeByteString {
-		// SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey.
 		der, _ := material.AsBytes()
 		var reason [256]C.char
-		key := C.ob_public_from_der((*C.uchar)(unsafe.Pointer(cptr(der))), clen(der), &reason[0],
+		key := C.ob_public_from_der(cbool(format == kmipkit.KeyFormatTypePKCS1), (*C.uchar)(unsafe.Pointer(cptr(der))), clen(der), &reason[0],
 			C.size_t(len(reason)))
 		if key == nil {
 			s.failWrong("OpenSSL cannot read the %s public key: %s", objFormatName(format),
@@ -697,7 +745,9 @@ func objPGPCreateGetRegister(s *session) bool {
 		return false
 	}
 	copiedVersion := objChildInteger(again, kmipkit.TagPGPKeyVersion)
-	return s.ensure(copiedVersion == version, "the registered copy has PGP Key Version %d", copiedVersion)
+	return s.ensure(copiedVersion == version, "the registered copy has PGP Key Version %d", copiedVersion) &&
+		s.ensure(itemEqual(kitKeyMaterial(kitKeyBlock(again)), kitKeyMaterial(kitKeyBlock(key))),
+			"the registered copy has other key material")
 }
 
 func objPGPRegisterMadeHere(s *session) bool {
@@ -911,14 +961,22 @@ func objAdditionalData(s *session) bool {
 		"OpenSSL cannot open the ciphertext with the same additional data") {
 		return false
 	}
-	if s.send("Decrypt with other additional data", &kmipkit.DecryptRequest{
-		UniqueIdentifier:                      kmipkit.TextID(id),
-		Data:                                  kmipkit.DataBytes(ciphertext),
-		CryptographicParameters:               kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
-		IVCounterNonce:                        iv,
-		AuthenticatedEncryptionTag:            tag,
-		AuthenticatedEncryptionAdditionalData: []byte("another header"),
-	}, &kmipkit.DecryptResponse{}) {
+	decrypted := &kmipkit.DecryptResponse{}
+	decrypt := func(step string, additional []byte) bool {
+		return s.send(step, &kmipkit.DecryptRequest{
+			UniqueIdentifier:                      kmipkit.TextID(id),
+			Data:                                  kmipkit.DataBytes(ciphertext),
+			CryptographicParameters:               gcm(),
+			IVCounterNonce:                        iv,
+			AuthenticatedEncryptionTag:            tag,
+			AuthenticatedEncryptionAdditionalData: additional,
+		}, decrypted)
+	}
+	if !decrypt("Decrypt with the same additional data", aad) ||
+		!s.ensure(bytesEqual(decrypted.Data, plaintext), "Decrypt returned other data") {
+		return false
+	}
+	if decrypt("Decrypt with other additional data", []byte("another header")) {
 		return s.failWrong("Decrypt accepted other additional data")
 	}
 	if !s.wasRefused() {
@@ -944,12 +1002,16 @@ func objHashInParts(s *session) bool {
 	if !s.ensure(correlation != nil, "no Correlation Value after Init Indicator") {
 		return false
 	}
+	middle := &kmipkit.HashResponse{}
 	if !s.send("Hash (middle)", &kmipkit.HashRequest{
 		CryptographicParameters: parameters,
 		Data:                    kmipkit.DataBytes([]byte("b")),
 		CorrelationValue:        correlation,
-	}, &kmipkit.HashResponse{}) {
+	}, middle) {
 		return false
+	}
+	if middle.CorrelationValue != nil {
+		correlation = middle.CorrelationValue
 	}
 	last := &kmipkit.HashResponse{}
 	if !s.send("Hash (Final)", &kmipkit.HashRequest{
@@ -988,13 +1050,17 @@ func objMACInParts(s *session) bool {
 	if !s.ensure(correlation != nil, "no Correlation Value after Init Indicator") {
 		return false
 	}
+	middle := &kmipkit.MACResponse{}
 	if !s.send("MAC (middle)", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes([]byte("two ")),
 		CryptographicParameters: parameters,
 		CorrelationValue:        correlation,
-	}, &kmipkit.MACResponse{}) {
+	}, middle) {
 		return false
+	}
+	if middle.CorrelationValue != nil {
+		correlation = middle.CorrelationValue
 	}
 	last := &kmipkit.MACResponse{}
 	if !s.send("MAC (Final)", &kmipkit.MACRequest{
@@ -1122,7 +1188,7 @@ func objBaseObjects(s *session) {
 
 	s.check(a, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
 		"Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt "+
-			"with other Additional Data (must fail)",
+			"with the same Additional Data, then with other (must fail)",
 		objAdditionalData)
 
 	s.check(a, "Correlation Value", "Hash in three parts",
@@ -1193,8 +1259,8 @@ func objTransparentSymmetric(s *session) bool {
 	if !ok {
 		return false
 	}
-	block, ok := s.getBlock(id, 0)
-	if !ok {
+	block, ok := s.getBlock(id, kmipkit.KeyFormatTypeRaw)
+	if !ok || !s.objExpectFormat(block, kmipkit.KeyFormatTypeRaw) {
 		return false
 	}
 	bytes, ok := s.blockBytes(block)
@@ -1330,26 +1396,23 @@ type objNumbersCase struct {
 	format    kmipkit.KeyFormatType
 	algorithm kmipkit.CryptographicAlgorithm
 	usage     kmipkit.CryptographicUsageMask
-	compare   bool // whether the numbers Get returns are compared
 	fields    []objNumberField
 }
 
 // objSameNumbers reports whether two structures hold the same numbers in
-// these fields, whatever their leading zeros.
+// these fields, whatever their leading zeros. The optional ones are not
+// compared.
 func objSameNumbers(found, expected *kmipkit.Item, fields []objNumberField) bool {
 	if !objIsStructure(found) {
 		return false
 	}
-	same := true
 	for _, field := range fields {
 		a := objNumberOf(found, field.tag)
-		b := objNumberOf(expected, field.tag)
-		// A field neither has (the optional ones) is the same in both.
-		if (a == nil) != (b == nil) || (a != nil && a.Cmp(b) != 0) {
-			same = false
+		if !field.optional && (a == nil || a.Cmp(objNumberOf(expected, field.tag)) != 0) {
+			return false
 		}
 	}
-	return same
+	return true
 }
 
 // objDHKey is a new Diffie-Hellman key of the 2048-bit group with a 256-bit
@@ -1382,18 +1445,16 @@ func objTransparentNumbers(s *session, c objNumbersCase) bool {
 	if !ok || !s.objExpectFormat(got, c.format) {
 		return false
 	}
-	if !c.compare {
-		return true
-	}
-	return s.ensure(objSameNumbers(kitKeyMaterial(got), expected, c.fields), "Get returned another DSA key")
+	return s.ensure(objSameNumbers(kitKeyMaterial(got), expected, c.fields), "Get returned another %s key",
+		enumName(kmipkit.TagCryptographicAlgorithm, uint32(c.algorithm)))
 }
 
 func objTransparentKeys(s *session) {
 	const a = areaTransparentKey
 
 	s.check(a, "Symmetric Key", "Register in this structure, Get in it and in Raw",
-		"Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type "+
-			"Transparent Symmetric Key)",
+		"Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key "+
+			"Format Type Transparent Symmetric Key)",
 		objTransparentSymmetric)
 	s.also(areaKeyFormat, "Symmetric Key: Transparent Symmetric Key")
 
@@ -1437,7 +1498,7 @@ func objTransparentKeys(s *session) {
 
 	dsaPrivate := objNumbersCase{
 		dh: false, tag: kmipkit.TagPrivateKey, format: kmipkit.KeyFormatTypeTransparentDSAPrivateKey,
-		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objSign, compare: true,
+		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objSign,
 		fields: []objNumberField{
 			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
 			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, false},
@@ -1452,7 +1513,7 @@ func objTransparentKeys(s *session) {
 
 	dsaPublic := objNumbersCase{
 		dh: false, tag: kmipkit.TagPublicKey, format: kmipkit.KeyFormatTypeTransparentDSAPublicKey,
-		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objVerify, compare: true,
+		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objVerify,
 		fields: []objNumberField{
 			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
 			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, false},
@@ -1470,7 +1531,6 @@ func objTransparentKeys(s *session) {
 	dhPrivate := objNumbersCase{
 		dh: true, tag: kmipkit.TagPrivateKey, format: kmipkit.KeyFormatTypeTransparentDHPrivateKey,
 		algorithm: kmipkit.CryptographicAlgorithmDH, usage: kmipkit.CryptographicUsageMaskKeyAgreement,
-		compare: false,
 		fields: []objNumberField{
 			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
 			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, true},
@@ -1484,7 +1544,6 @@ func objTransparentKeys(s *session) {
 	dhPublic := objNumbersCase{
 		dh: true, tag: kmipkit.TagPublicKey, format: kmipkit.KeyFormatTypeTransparentDHPublicKey,
 		algorithm: kmipkit.CryptographicAlgorithmDH, usage: kmipkit.CryptographicUsageMaskKeyAgreement,
-		compare: false,
 		fields: []objNumberField{
 			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
 			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, true},
@@ -1740,7 +1799,7 @@ func objRegisterInFormat(s *session, c objRegisterCase) bool {
 	if !c.key.private && c.key.ec && c.key.format != kmipkit.KeyFormatTypePKCS8 {
 		returned = kmipkit.KeyFormatTypeTransparentECPublicKey
 	}
-	return s.objGetIsKey(id, returned, 0, c.key.private, key)
+	return s.objGetIsKey(id, returned, returned, c.key.private, key)
 }
 
 // objFetchChecks runs the checks "Get and Export asking for the format" of a
@@ -1843,7 +1902,8 @@ func objCompressedPoint(s *session, c objCompressionCase) bool {
 	}
 	return s.ensure(point != nil && len(point) == c.pointLength &&
 		(point[0] == c.firstBytes[0] || point[0] == c.firstBytes[1]),
-		"%s", c.wrong)
+		"%s", c.wrong) &&
+		s.objSameKey(s.publicOf(block), localEC(objCurve))
 }
 
 func objECFormats(s *session) {
@@ -1915,7 +1975,7 @@ const objPKCS12Password = "kmipkit-interop-password"
 func (s *session) objImportPKCS12(archive []byte, linked string) (asked, imported string, ok bool) {
 	object := makeKey(kmipkit.TagPrivateKey, makeKeyBlock(kmipkit.KeyFormatTypePKCS12, archive,
 		kmipkit.CryptographicAlgorithmEC, 256))
-	attributes := kmipkit.NewAttributes().Add(s.makeLink(kmipkit.LinkTypePKCS12PasswordLink, linked))
+	attributes := kmipkit.NewAttributes().Add(s.makeLinkAttribute(kmipkit.LinkTypePKCS12PasswordLink, linked))
 	asked = s.newName()
 	answer := &kmipkit.ImportResponse{}
 	if !s.send("Import", &kmipkit.ImportRequest{
@@ -1961,26 +2021,39 @@ func objPKCS12Import(s *session) bool {
 	if !s.objGetIsKey(imported, kmipkit.KeyFormatTypePKCS8, 0, true, localEC(objCurve)) {
 		return false
 	}
-	links, ok := s.attributes(imported, kmipkit.TagLink)
+	// In 2.x both are in Link.
+	links, ok := s.attributes(imported, slices.Compact([]kmipkit.Tag{
+		s.linkTag(kmipkit.LinkTypePKCS12CertificateLink), s.linkTag(kmipkit.LinkTypeCertificateLink)})...)
 	if !ok {
 		return false
 	}
 	s.note("links of the private key: %s", itemsLine(links))
-	toCertificate := false
+	certificate := ""
 	for _, link := range links {
-		linked, ok := objLinkedObject(link)
-		if !ok {
+		kind, linked, ok := link.Link()
+		if !ok || linked == secret {
 			continue
 		}
-		if linked != secret {
-			s.track(linked)
-		}
-		kind := kmipkit.LinkType(childEnumeration(link, kmipkit.TagLinkType))
+		s.track(linked)
 		if kind == kmipkit.LinkTypePKCS12CertificateLink || kind == kmipkit.LinkTypeCertificateLink {
-			toCertificate = true
+			certificate = linked
 		}
 	}
-	return s.ensure(toCertificate, "the private key has no link to its certificate: %s", itemsLine(links))
+	if !s.ensure(certificate != "", "the private key has no link to its certificate: %s", itemsLine(links)) {
+		return false
+	}
+	ofArchive := s.localPKCS12Certificate(archive, objPKCS12Password)
+	if !s.localOK(ofArchive != nil) {
+		return false
+	}
+	found, ok := s.getCertificate(certificate)
+	if !ok {
+		return false
+	}
+	got, okGot := localX509ToDER(found)
+	expected, okExpected := localX509ToDER(ofArchive)
+	return s.localOK(okGot && okExpected) &&
+		s.ensure(bytesEqual(got, expected), "the certificate it links to is not the one of the archive")
 }
 
 func objPKCS12ImportCosmian(s *session) bool {
@@ -2025,23 +2098,14 @@ func objVerifyWithCertificate(s *session) bool {
 	if !s.localOK(ok) {
 		return false
 	}
-	verified := &kmipkit.SignatureVerifyResponse{}
-	if !s.send("Signature Verify", &kmipkit.SignatureVerifyRequest{
-		UniqueIdentifier: kmipkit.TextID(id),
-		Data:             kmipkit.DataBytes(data),
-		SignatureData:    signature,
-		CryptographicParameters: kitPadded(kmipkit.CryptographicAlgorithmRSA, kmipkit.PaddingMethodPKCS1V1_5,
-			kmipkit.HashingAlgorithmSHA256),
-	}, verified) {
+	validity, ok := s.verifyWith("Signature Verify", id, data, signature, pkcs1WithSHA256())
+	if !ok || !s.ensure(validity == kmipkit.ValidityIndicatorValid, "a valid signature gives %s",
+		maybeEnum(kmipkit.TagValidityIndicator, uint32(validity))) {
 		return false
 	}
-	validity := verified.ValidityIndicator
-	// As the Rust verifier prints an optional enumeration.
-	found := "None"
-	if validity != 0 {
-		found = fmt.Sprintf("Some(Known(%s))", enumName(kmipkit.TagValidityIndicator, uint32(validity)))
-	}
-	return s.ensure(validity == kmipkit.ValidityIndicatorValid, "a valid signature gives %s", found)
+	const what = "Signature Verify of altered data"
+	validity, ok = s.verifyWith(what, id, []byte("something else"), signature, pkcs1WithSHA256())
+	return s.expectInvalid(what, ok, validity)
 }
 
 func objOtherFormats(s *session) {
@@ -2049,7 +2113,8 @@ func objOtherFormats(s *session) {
 
 	s.check(a, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
 		"Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link "+
-			"PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+			"PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the certificate "+
+			"it links to, which must be the one of the archive",
 		objPKCS12Import)
 	// The way Cosmian KMS documents: only against it (`--vendor cosmian`).
 	if s.serverIs("cosmian") {
@@ -2065,7 +2130,7 @@ func objOtherFormats(s *session) {
 	s.check(a, "Certificate: X.509", "Signature Verify with a registered certificate",
 		"Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "+
 			"Signature Verify (PKCS#1 v1.5, SHA-256) "+
-			"with the certificate's identifier",
+			"with the certificate's identifier (valid, then altered data)",
 		objVerifyWithCertificate)
 }
 

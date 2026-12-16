@@ -77,7 +77,7 @@ from ..catalogue import Area
 from ..harness import Session, version_label
 from ..kit import CIPHER_USAGE
 from .algorithms import validity_text
-from .operations import create_aes, expect_link, gcm, query, re_key, set_defaults
+from .operations import create_aes, expect_invalid, expect_link, gcm, query, set_defaults
 
 AREA = Area.VERSION
 OP = Area.OPERATION
@@ -309,14 +309,28 @@ def pending_create(s: Session) -> tuple[str, bytes] | None:
 
 def finish(s: Session, name: str, correlation: bytes) -> int | None:
     """Waits for a pending Create with Poll and tracks its key, found by its
-    name, whatever Poll says. Gives how many times Poll said it was still
-    pending."""
+    name, whatever Poll says. The last answer must be that of the Create
+    (KMIP 2.1 §6.1.38), with the same key. Gives how many times Poll said it
+    was still pending."""
     pending = 0
-    ended = unfinished = False
+    unfinished = False
+    created: tuple[int, str] | None = None
     while (client := s.client()) is not None:
         try:
-            client.send(PollRequest(asynchronous_correlation_value=correlation))
-            ended = True
+            fields = (
+                client.send(PollRequest(asynchronous_correlation_value=correlation)).fields or ()
+            )
+            made = kit.items_get(fields, Tag.OBJECT_TYPE)
+            object_type = made.get_enumeration() if made is not None else None
+            identifier = kit.item_text(kit.items_get(fields, Tag.UNIQUE_IDENTIFIER))
+            if object_type is not None and identifier is not None:
+                created = object_type, identifier
+            else:
+                s.fail_library(
+                    "Poll",
+                    "the response is not that of the Create: it has no Object Type or no "
+                    "Unique Identifier",
+                )
             break
         except KmipError as error:
             if error.kind != Status.PENDING or pending >= 20:
@@ -335,11 +349,18 @@ def finish(s: Session, name: str, correlation: bytes) -> int | None:
     if found is None:
         return None
     identifiers = found.unique_identifiers or ()
-    for identifier in identifiers:
-        s.track(identifier)
-    if not ended or not s.ensure(
+    for one in identifiers:
+        s.track(one)
+    if created is None or not s.ensure(
         len(identifiers) == 1,
         f"Poll ended, and Locate finds {len(identifiers)} keys with the Name",
+    ):
+        return None
+    object_type, identifier = created
+    if not s.ensure(
+        object_type == ObjectType.SYMMETRIC_KEY and identifier == identifiers[0],
+        f"Poll answers with the {s.enum_name(Tag.OBJECT_TYPE, object_type)} {identifier}, and "
+        f"the key created is {identifiers[0]}",
     ):
         return None
     return pending
@@ -419,7 +440,14 @@ def defaults_are_returned(s: Session, argument: Any) -> bool:
     found = False
     for one in information.children(Tag.OBJECT_DEFAULTS) if information is not None else ():
         attributes = one.child(Tag.ATTRIBUTES)
-        found = found or (attributes is not None and kit.items_contain(list(attributes), length))
+        several = one.child(Tag.OBJECT_TYPES)
+        types = one.children(Tag.OBJECT_TYPE)
+        types += several.children(Tag.OBJECT_TYPE) if several is not None else []
+        found = found or (
+            any(of.get_enumeration() == ObjectType.SYMMETRIC_KEY for of in types)
+            and attributes is not None
+            and kit.items_contain(list(attributes), length)
+        )
     return s.ensure(found, "Query Defaults Information does not return the default that was set")
 
 
@@ -429,7 +457,7 @@ def replaced_key_is_not_the_latest(s: Session, argument: Any) -> bool:
     identifier = kit.active_aes(s, 256, CIPHER_USAGE)
     if identifier is None:
         return False
-    replacement = re_key(s, identifier, None)
+    replacement = kit.re_key(s, identifier)
     if replacement is None:
         return False
     found = kit.attribute(s, identifier, Tag.ROTATE_LATEST)
@@ -460,15 +488,15 @@ def since_2_1(s: Session) -> None:
         "Query Asynchronous Requests",
         "a pending Create is listed",
         "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its "
-        "Asynchronous Correlation Value); Poll",
+        "Asynchronous Correlation Value); Poll, whose answer must be that of the Create",
         pending_create_is_listed,
     )
     s.check(
         OP,
         "Process",
         "a pending Create",
-        "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer "
-        "Operation Pending",
+        "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be "
+        "that of the Create, and not Operation Pending",
         process_pending_create,
     )
     s.check(
@@ -925,18 +953,20 @@ def encrypt_is_counted(s: Session, argument: Any) -> bool:
     if not since(s, Version.V3_0, "Encrypt Counter"):
         return False
     identifier = kit.active_aes(s, 256, CIPHER_USAGE)
-    if identifier is None:
+    if identifier is None or not expect_count(s, identifier, Tag.ENCRYPT_COUNTER, 0):
         return False
-    for nonce in (46, 47):
+    for nonce, count in ((46, 1), (47, 2)):
         request = EncryptRequest(
             unique_identifier=identifier,
             cryptographic_parameters=gcm(),
             data=kit.kit_bytes(43, 16),
             iv_counter_nonce=kit.kit_bytes(nonce, 12),
         )
-        if s.go("Encrypt", request) is None:
+        if s.go("Encrypt", request) is None or not expect_count(
+            s, identifier, Tag.ENCRYPT_COUNTER, count
+        ):
             return False
-    return expect_count(s, identifier, Tag.ENCRYPT_COUNTER, 2)
+    return True
 
 
 def decrypt_counter_starts_at_0(s: Session, argument: Any) -> bool:
@@ -950,7 +980,9 @@ def sign_is_counted(s: Session, argument: Any) -> bool:
     if not since(s, Version.V3_0, "Sign Counter"):
         return False
     pair = rsa_pair(s)
-    if pair is None or sign(s, pair[0], kit.kit_bytes(44, 32), pkcs1()) is None:
+    if pair is None or not expect_count(s, pair[0], Tag.SIGN_COUNTER, 0):
+        return False
+    if sign(s, pair[0], kit.kit_bytes(44, 32), pkcs1()) is None:
         return False
     return expect_count(s, pair[0], Tag.SIGN_COUNTER, 1)
 
@@ -964,9 +996,12 @@ def signature_verify_is_counted(s: Session, argument: Any) -> bool:
     private, public = pair
     data = kit.kit_bytes(44, 32)
     signature = sign(s, private, data, pkcs1())
-    if signature is None:
+    if signature is None or not expect_count(s, public, Tag.SIGNATURE_VERIFY_COUNTER, 0):
         return False
-    if signature_verify(s, "Signature Verify", public, data, signature, pkcs1()) is None:
+    validity = signature_verify(s, "Signature Verify", public, data, signature, pkcs1())
+    if validity is None or not s.ensure(
+        validity == ValidityIndicator.VALID, f"the signature is {validity_text(validity)}"
+    ):
         return False
     return expect_count(s, public, Tag.SIGNATURE_VERIFY_COUNTER, 1)
 
@@ -1007,7 +1042,7 @@ def attributes(s: Session) -> None:
         "Encrypt Counter",
         "goes up with each Encrypt",
         "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get "
-        "Attributes (Encrypt Counter)",
+        "Attributes (Encrypt Counter) before and after each: 0, 1, 2",
         encrypt_is_counted,
     )
     s.check(
@@ -1021,15 +1056,16 @@ def attributes(s: Session) -> None:
         Area.ATTRIBUTE,
         "Sign Counter",
         "goes up with each Sign",
-        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before "
+        "and after: 0, 1",
         sign_is_counted,
     )
     s.check(
         Area.ATTRIBUTE,
         "Signature Verify Counter",
         "goes up with each Signature Verify",
-        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes "
-        "(Signature Verify Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get "
+        "Attributes (Signature Verify Counter) before and after: 0, 1",
         signature_verify_is_counted,
     )
     s.check(
@@ -1053,31 +1089,37 @@ def attributes(s: Session) -> None:
 
 @dataclass(frozen=True)
 class Mechanism:
-    """One way of encapsulating a key: the key pair and the KEM Algorithm."""
+    """One way of encapsulating a key: the key pair, the KEM Algorithm and the
+    bytes sent to the peer."""
 
     variant: str
     algorithm: int
     bits: int
     kem: int
+    length: int
 
 
+# The bytes each mechanism sends are fixed: FIPS 203, table 3, and the RSA
+# modulus (SP 800-56B, 7.2.1.2).
 MECHANISMS = (
-    Mechanism("ML-KEM-768", CryptographicAlgorithm.ML_KEM_768, 0, KemAlgorithm.MLKEM),
-    Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.RSA, 2048, KemAlgorithm.RSASVE),
+    Mechanism("ML-KEM-768", CryptographicAlgorithm.ML_KEM_768, 0, KemAlgorithm.MLKEM, 1088),
+    Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.RSA, 2048, KemAlgorithm.RSASVE, 256),
 )
 
 
+def shared_secret(s: Session, identifier: str, kem: int) -> bytes | None:
+    """The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what
+    RSASVE gives, KMIP does not say how long."""
+    secret = kit.bytes_of(s, identifier, ObjectType.SECRET_DATA)
+    if secret is None:
+        return None
+    right = len(secret) == 32 if kem == KemAlgorithm.MLKEM else len(secret) > 0
+    return secret if s.ensure(right, f"a secret of {len(secret)} bytes") else None
+
+
 def kem_pair(s: Session, algorithm: int, bits: int) -> tuple[str, str] | None:
-    """Create Key Pair and Activate, for key encapsulation. KMIP has no usage
-    of its own for it; these are those of agreeing on a key."""
-    return kit.key_pair(
-        s,
-        algorithm,
-        bits,
-        0,
-        CryptographicUsageMask.UNWRAP_KEY | CryptographicUsageMask.DECRYPT,
-        CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.ENCRYPT,
-    )
+    """Create Key Pair and Activate, for key encapsulation."""
+    return kit.key_pair(s, algorithm, bits, 0, *kit.KEM_USAGE)
 
 
 def kem_parameters(kem: int) -> Item:
@@ -1107,10 +1149,12 @@ def encapsulate_new_secret(s: Session, mechanism: Mechanism) -> bool:
         return False
     identifier, data = made
     s.note(f"{len(data)} bytes encapsulated")
-    if not s.ensure(len(data) > 0, "no encapsulated Data"):
+    if not s.ensure(
+        len(data) == mechanism.length,
+        f"{len(data)} bytes of Data, expected {mechanism.length}",
+    ):
         return False
-    secret = kit.get_bytes(s, identifier)
-    return secret is not None and s.ensure(len(secret) > 0, "the new secret is empty")
+    return shared_secret(s, identifier, mechanism.kem) is not None
 
 
 def decapsulate_the_same_secret(s: Session, mechanism: Mechanism) -> bool:
@@ -1135,10 +1179,15 @@ def decapsulate_the_same_secret(s: Session, mechanism: Mechanism) -> bool:
     if answer is None:
         return False
     s.track(answer.unique_identifier)
-    sent = kit.get_bytes(s, identifier)
+    recovered = str(answer.unique_identifier)
+    if not s.ensure(
+        identifier != recovered, "Decapsulate answers with the object Encapsulate made"
+    ):
+        return False
+    sent = shared_secret(s, identifier, mechanism.kem)
     if sent is None:
         return False
-    received = kit.get_bytes(s, str(answer.unique_identifier))
+    received = shared_secret(s, recovered, mechanism.kem)
     return received is not None and s.ensure(
         sent == received, "Decapsulate recovers another secret than Encapsulate made"
     )
@@ -1184,23 +1233,9 @@ def sign_with_context(s: Session, argument: Any) -> bool:
         return False
     if not s.ensure(same == ValidityIndicator.VALID, f"the signature is {validity_text(same)}"):
         return False
-    other = signature_verify(
-        s,
-        "Signature Verify (another Context String)",
-        public,
-        data,
-        signature,
-        parameters(b"another"),
-    )
-    if other is None:
-        # To refuse it is to say that it is not valid.
-        if not s.was_refused():
-            return False
-        s.forgive()
-        return True
-    return s.ensure(
-        other != ValidityIndicator.VALID, "the signature is Valid with another Context String"
-    )
+    what = "Signature Verify (another Context String)"
+    other = signature_verify(s, what, public, data, signature, parameters(b"another"))
+    return expect_invalid(s, what, other is not None, other or 0)
 
 
 def encapsulation(s: Session) -> None:
@@ -1209,8 +1244,8 @@ def encapsulation(s: Session) -> None:
             OP,
             "Encapsulate",
             mechanism.variant,
-            f"Create Key Pair ({mechanism.variant}); Activate; Encapsulate with the public key; "
-            "Get the new secret",
+            f"Create Key Pair ({mechanism.variant}); Activate; Encapsulate with the public key "
+            f"({mechanism.length} bytes of Data); Get the new Secret Data",
             encapsulate_new_secret,
             mechanism,
         )
@@ -1219,7 +1254,7 @@ def encapsulation(s: Session) -> None:
             "Decapsulate",
             mechanism.variant,
             f"Create Key Pair ({mechanism.variant}); Activate; Encapsulate; Decapsulate with the "
-            "private key; Get both secrets, which must be the same",
+            "private key; Get both Secret Data, which must be two objects with the same secret",
             decapsulate_the_same_secret,
             mechanism,
         )

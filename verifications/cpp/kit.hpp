@@ -119,6 +119,9 @@ void activate(Session& s, const std::string& id);
 std::string active_aes(Session& s, std::int32_t bits, CryptographicUsageMask usage);
 /// Register: stores `object` with `attributes` and a name.
 std::string register_object(Session& s, const Item& object, Attributes attributes = {});
+/// The Cryptographic Length of a key of this many bytes: that of a 3DES key does not count the
+/// parity bit every byte has.
+[[nodiscard]] std::int32_t key_bits(CryptographicAlgorithm algorithm, std::size_t bytes);
 /// Register and Activate: a symmetric key the check knows the bytes of.
 std::string register_symmetric(
     Session& s,
@@ -161,8 +164,10 @@ void expect_state(Session& s, const std::string& id, State expected);
 void revoke(Session& s, const std::string& id, RevocationReasonCode reason);
 /// Get: the object.
 Item get(Session& s, const std::string& id);
-/// Get: the key material as bytes.
+/// Get: the bytes of a Symmetric Key.
 Bytes get_bytes(Session& s, const std::string& id);
+/// Get: the bytes of an object, which must be of this type.
+Bytes get_bytes_of(Session& s, const std::string& id, ObjectType type);
 /// Get in a format (zero: the server's choice): the key block.
 Item get_block(Session& s, const std::string& id, KeyFormatType format = {});
 

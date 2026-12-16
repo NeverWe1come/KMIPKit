@@ -23,6 +23,7 @@ from kmipkit.constants import (
     ObjectType,
     QueryFunction,
     ResultStatus,
+    State,
     Status,
     Tag,
     Version,
@@ -155,16 +156,17 @@ def several_operations(s: Session, argument: object) -> bool:
     if not s.ensure(count == 3, f"{count} answers for 3 requests"):
         return False
     first = _answer(results, first_receipt)
+    second = _answer(results, second_receipt)
+    for created in (first, second):
+        if answered(created):
+            s.track(created.unique_identifier)
     if not answered(first):
         return fail_answer(s, "Create (1st)", first)
-    second = _answer(results, second_receipt)
     if not answered(second):
         return fail_answer(s, "Create (2nd)", second)
     queried = _answer(results, query_receipt)
     if not answered(queried):
         return s.fail_step("Query", queried)
-    s.track(first.unique_identifier)
-    s.track(second.unique_identifier)
     if not s.ensure(len(queried.operations or ()) > 0, "Query returned no operations"):
         return False
     key = kit.get_bytes(s, str(first.unique_identifier))
@@ -228,14 +230,16 @@ def id_placeholder(s: Session, argument: object) -> bool:
     found = kit.key_bytes(s, key.object)
     return s.ensure(
         found is not None and len(found) == 32, f"Get returned {kit.describe(s, key.object)}"
-    )
+    ) and kit.expect_state(s, identifier, State.ACTIVE)
 
 
 class WithAFailure:
     """The three answers of the checks of the Batch Error Continuation
-    Option: Create, Get of an object that does not exist, and Create."""
+    Option: Create, Get of an object that does not exist, and Create; and the
+    Name of the last key."""
 
-    def __init__(self, first: Answer, failed: Answer, last: Answer) -> None:
+    def __init__(self, first: Answer, failed: Answer, last: Answer, last_name: str) -> None:
+        self.last_name = last_name
         self.first = first
         self.failed = failed
         self.last = last
@@ -258,6 +262,7 @@ def send_with_a_failure(s: Session, option: int) -> WithAFailure | None:
         _answer(results, first_receipt),
         _answer(results, missing_receipt),
         _answer(results, last_receipt),
+        second_name,
     )
 
 
@@ -280,7 +285,19 @@ def stop(s: Session, argument: object) -> bool:
         return False
     s.note(f"the request after the failure: {describe(s, sent.last)}")
     if not s.ensure(
-        not answered(sent.last), "the server performed the request after the one that failed"
+        refused(sent.last)
+        or (isinstance(sent.last, KmipError) and sent.last.kind == Status.NOT_PERFORMED),
+        "the server did not stop at the request that failed",
+    ):
+        return False
+    found = s.go("Locate", LocateRequest(attributes=Attributes().add_name(sent.last_name, 0)))
+    if found is None:
+        return False
+    for identifier in found.unique_identifiers or ():
+        s.track(identifier)
+    if not s.ensure(
+        not found.unique_identifiers,
+        "the server performed the request after the one that failed",
     ):
         return False
     return s.ensure(
@@ -306,9 +323,10 @@ def continue_after_a_failure(s: Session, argument: object) -> bool:
         return fail_answer(s, "Create (1st)", sent.first)
     if not answered(sent.last):
         return fail_answer(s, "Create (after the failure)", sent.last)
-    return s.ensure(
-        exists(s, str(sent.last.unique_identifier)),
-        "the object created after the failure does not exist",
+    first, last = str(sent.first.unique_identifier), str(sent.last.unique_identifier)
+    return s.ensure(first != last, "both Create answer with the same Unique Identifier") and all(
+        s.ensure(exists(s, created), f"{created} was created and does not exist")
+        for created in (first, last)
     )
 
 
@@ -358,7 +376,8 @@ def batches(s: Session) -> None:
         AREA,
         "Batch: ID Placeholder",
         "written as the Unique Identifier Enumeration value ID Placeholder",
-        "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+        "One message with Create (AES-256), Activate and Get, the last two on the ID "
+        "Placeholder; then Get Attributes (State)",
         id_placeholder,
         False,
     )
@@ -366,7 +385,8 @@ def batches(s: Session) -> None:
         AREA,
         "Batch: ID Placeholder",
         "by leaving the Unique Identifier out",
-        "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+        "One message with Create (AES-256), Activate and Get, the last two on the ID "
+        "Placeholder; then Get Attributes (State)",
         id_placeholder,
         True,
     )
@@ -375,7 +395,8 @@ def batches(s: Session) -> None:
         AREA,
         "Batch Error Continuation Option: Stop (and the default)",
         "no Batch Error Continuation Option",
-        "One message with Create, Get of an object that does not exist, and Create",
+        "One message with Create, Get of an object that does not exist, and Create; then Get "
+        "Attributes of the first key and Locate (the Name of the second, which must find nothing)",
         stop,
         0,
     )
@@ -383,7 +404,8 @@ def batches(s: Session) -> None:
         AREA,
         "Batch Error Continuation Option: Stop (and the default)",
         "Stop",
-        "One message with Create, Get of an object that does not exist, and Create",
+        "One message with Create, Get of an object that does not exist, and Create; then Get "
+        "Attributes of the first key and Locate (the Name of the second, which must find nothing)",
         stop,
         int(BatchErrorContinuationOption.STOP),
     )
@@ -392,7 +414,8 @@ def batches(s: Session) -> None:
         AREA,
         "Batch Error Continuation Option: Continue",
         "a failure in the middle",
-        "One message (Continue) with Create, Get of an object that does not exist, and Create",
+        "One message (Continue) with Create, Get of an object that does not exist, and Create; "
+        "then Get Attributes of both keys",
         continue_after_a_failure,
     )
 
@@ -465,8 +488,9 @@ def asynchronous(s: Session) -> None:
             AREA,
             row,
             "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "
-            "is Operation Pending",
+            "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is "
+            "Operation Pending, Poll, whose answer must be that of the Create, and Locate (the "
+            "Name)",
             asynchronous_create,
             int(indicator),
         )

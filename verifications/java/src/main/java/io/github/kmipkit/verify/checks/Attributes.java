@@ -17,7 +17,6 @@ import io.github.kmipkit.LocateRequest;
 import io.github.kmipkit.LocateResponse;
 import io.github.kmipkit.ModifyAttributeRequest;
 import io.github.kmipkit.ObtainLeaseRequest;
-import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.spec.AlternativeNameType;
 import io.github.kmipkit.spec.BlockCipherMode;
@@ -271,7 +270,7 @@ public final class Attributes {
             Item.dateTime(Tag.ACTIVATION_DATE, LATER), always));
         all.add(fixed("Alternative Name",
             "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", "
-                + "name_type: Known(UninterpretedTextString) })",
+                + "name_type: UninterpretedTextString })",
             Item.structure(Tag.ALTERNATIVE_NAME, Item.text(Tag.ALTERNATIVE_NAME_VALUE, "kmipkit-interop-alternative"),
                 Item.enumeration(Tag.ALTERNATIVE_NAME_TYPE, AlternativeNameType.UNINTERPRETED_TEXT_STRING)),
             always));
@@ -286,8 +285,8 @@ public final class Attributes {
         all.add(fixed("Contact Information", "ContactInformation(\"kmipkit-interop@example.com\")",
             Item.text(Tag.CONTACT_INFORMATION, "kmipkit-interop@example.com"), always));
         all.add(fixed("Cryptographic Parameters",
-            "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
-                + "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+            "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), "
+                + "padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, "
                 + "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
                 + "iv_length: None, tag_length: None, fixed_field_length: None, "
                 + "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
@@ -305,12 +304,12 @@ public final class Attributes {
             Item.text(Tag.DESCRIPTION, "a description by kmipkit-interop"), always));
         all.add(fixed("Extractable", "Extractable(false)", Item.bool(Tag.EXTRACTABLE, false), atCreation));
         all.add(new ClientAttribute("Link",
-            "Link(Link { link_type: Known(ParentLink), linked_object: Id(\"kmipkit-interop-parent\") })",
+            "Link(Link { link_type: ParentLink, linked_object: Id(\"kmipkit-interop-parent\") })",
             s -> Kit.makeLink(s, LinkType.PARENT_LINK, "kmipkit-interop-parent"), always));
         all.add(fixed("Name",
-            "Name(Name { value: \"kmipkit-interop-named\", name_type: Known(UninterpretedTextString) })",
+            "Name(Name { value: \"kmipkit-interop-named\", name_type: UninterpretedTextString })",
             Kit.makeName("kmipkit-interop-named"), always));
-        all.add(fixed("NIST Key Type", "NistKeyType(Known(SymmetricDataEncryptionKey))",
+        all.add(fixed("NIST Key Type", "NistKeyType(SymmetricDataEncryptionKey)",
             Item.enumeration(Tag.NIST_KEY_TYPE, NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY), atCreation));
         all.add(fixed("Object Group", "ObjectGroup(\"kmipkit-interop-group\")",
             Item.text(Tag.OBJECT_GROUP, "kmipkit-interop-group"), always));
@@ -320,7 +319,7 @@ public final class Attributes {
             Item.dateTime(Tag.PROCESS_START_DATE, LATER + 3_600), always));
         all.add(fixed("Protect Stop Date", "ProtectStopDate(4102452000)",
             Item.dateTime(Tag.PROTECT_STOP_DATE, LATER + 7_200), always));
-        all.add(fixed("Protection Level", "ProtectionLevel(Known(High))",
+        all.add(fixed("Protection Level", "ProtectionLevel(High)",
             Item.enumeration(Tag.PROTECTION_LEVEL, ProtectionLevel.HIGH), always));
         all.add(fixed("Protection Period", "ProtectionPeriod(86400)",
             Item.interval(Tag.PROTECTION_PERIOD, 86_400), always));
@@ -332,11 +331,11 @@ public final class Attributes {
             atCreation));
         all.add(fixed("Rotate Interval", "RotateInterval(86400)", Item.interval(Tag.ROTATE_INTERVAL, 86_400), always));
         all.add(new ClientAttribute("Rotate Name",
-            "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: Known(UninterpretedTextString) })",
+            "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: UninterpretedTextString })",
             Attributes::rotateName, always));
         all.add(fixed("Rotate Offset", "RotateOffset(3600)", Item.interval(Tag.ROTATE_OFFSET, 3_600), always));
         all.add(fixed("Sensitive", "Sensitive(true)", Item.bool(Tag.SENSITIVE, true), always));
-        all.add(fixed("Usage Limits", "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+        all.add(fixed("Usage Limits", "UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
             usageLimits(1000), atCreation));
         all.add(fixed("Vendor Attribute",
             "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: \"interop\", "
@@ -417,6 +416,9 @@ public final class Attributes {
 
     // ---- Attributes the server sets
 
+    /** An object made, and the public key it must link to; null if it is not made with one. */
+    private record Made(String id, String publicKey) {}
+
     /** The object on which an attribute the server sets is read. */
     private enum Fixture {
         /** A key just created. */
@@ -455,8 +457,28 @@ public final class Attributes {
             this.sent = sent;
         }
 
-        /** Makes the object on the server: its identifier. */
-        String make(Session s) throws Fail {
+        /** Makes the object on the server. */
+        Made make(Session s) throws Fail {
+            switch (this) {
+                case EC_PRIVATE_KEY: {
+                    Kit.Pair pair = Kit.createKeyPair(s, CryptographicAlgorithm.EC, 256, RecommendedCurve.P_256,
+                        CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY);
+                    return new Made(pair.privateId(), pair.publicId());
+                }
+                case KEY_CERTIFICATE: {
+                    // KMIP links the certificate to the public key it
+                    // certifies (2.1, 6.1.7): only if the server holds that
+                    // key. A PKCS#10 request has its key in it, which is no
+                    // object of the server.
+                    Operations.Certified made = Operations.selfSigned(s, CERTIFICATE_NAME);
+                    return new Made(made.certificate(), made.publicId());
+                }
+                default:
+                    return new Made(makeAlone(s), null);
+            }
+        }
+
+        private String makeAlone(Session s) throws Fail {
             switch (this) {
                 case NEW_KEY:
                     return Kit.createAes(s, 256, Kit.CIPHER_USAGE);
@@ -473,16 +495,8 @@ public final class Attributes {
                     s.go("Destroy", new DestroyRequest().uniqueIdentifier(id));
                     return id;
                 }
-                case REPLACEMENT_KEY: {
-                    String old = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-                    String replacement = Kit.text(
-                        s.go("Re-key", new ReKeyRequest().uniqueIdentifier(old)).uniqueIdentifier());
-                    s.track(replacement);
-                    return replacement;
-                }
-                case EC_PRIVATE_KEY:
-                    return Kit.createKeyPair(s, CryptographicAlgorithm.EC, 256, RecommendedCurve.P_256,
-                        CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY).privateId();
+                case REPLACEMENT_KEY:
+                    return Kit.reKey(s, Kit.activeAes(s, 256, Kit.CIPHER_USAGE));
                 case CERTIFICATE: {
                     byte[] der = Local.certificate(Local.rsa(), CERTIFICATE_NAME);
                     Item certificate = Item.structure(Tag.CERTIFICATE,
@@ -492,12 +506,6 @@ public final class Attributes {
                 }
                 case ISSUED_CERTIFICATE:
                     return Operations.issued(s, CERTIFICATE_NAME);
-                case KEY_CERTIFICATE:
-                    // KMIP links the certificate to the public key it
-                    // certifies (2.1, 6.1.7): only if the server holds that
-                    // key. A PKCS#10 request has its key in it, which is no
-                    // object of the server.
-                    return Operations.selfSigned(s, CERTIFICATE_NAME).certificate();
                 case OPAQUE_OBJECT: {
                     Item opaque = Item.structure(Tag.OPAQUE_OBJECT,
                         Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
@@ -641,8 +649,7 @@ public final class Attributes {
             Attributes::isFalse));
         all.add(new ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, null));
         all.add(new ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, null));
-        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY,
-            a -> Kit.childEnumeration(a, Tag.LINK_TYPE) == LinkType.PUBLIC_KEY_LINK));
+        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY, null));
         all.add(new ServerAttribute("Never Extractable", Tag.NEVER_EXTRACTABLE, Fixture.NEW_KEY, Attributes::isFalse));
         all.add(new ServerAttribute("Object Type", Tag.OBJECT_TYPE, Fixture.NEW_KEY,
             a -> isEnumeration(a, ObjectType.SYMMETRIC_KEY)));
@@ -680,7 +687,13 @@ public final class Attributes {
     }
 
     private static void setByTheServer(Session s, ServerAttribute wanted) throws Fail {
-        String id = wanted.fixture().make(s);
+        // Before making an object a server may refuse to make.
+        if (!Kmip.tagInVersion(wanted.tag(), s.version())) {
+            throw new Fail(Outcome.notInVersion(
+                Kmip.tagName(wanted.tag()) + " does not exist in KMIP " + s.version()));
+        }
+        Made made = wanted.fixture().make(s);
+        String id = made.id();
         List<Item> found = readAttribute(s, id, Kit.makeReference(wanted.tag()));
         Item attribute = Kit.itemsGet(found, wanted.tag());
         if (attribute == null) {
@@ -693,6 +706,10 @@ public final class Attributes {
             throw Fail.wrong("Get Attributes does not return the attribute");
         }
         s.note("the server's value: " + Kit.itemLine(attribute));
+        if (wanted.tag() == Tag.LINK && made.publicKey() != null) {
+            Session.ensure(Kit.itemsContain(found, Kit.makeLink(s, LinkType.PUBLIC_KEY_LINK, made.publicKey())),
+                () -> "no Public Key Link to the public key: " + Kit.itemsLine(found));
+        }
         if (wanted.tag() == Tag.UNIQUE_IDENTIFIER) {
             Session.ensure(id.equals(attribute.textValue()), () -> "the attribute is " + Kit.itemLine(attribute));
         }
@@ -777,8 +794,9 @@ public final class Attributes {
         Session.ensure(identifier.length > 0, "the Short Unique Identifier is empty");
     }
 
-    /** Get must not return the key value in the clear. */
+    /** Get must not return the key value in the clear, where it returns that of an ordinary key. */
     private static void refusedInTheClear(Session s, String id) throws Fail {
+        Kit.getBytes(s, Kit.createAes(s, 256, Kit.CIPHER_USAGE));
         GetResponse got;
         try {
             got = s.go("Get", new GetRequest().uniqueIdentifier(id));
@@ -859,12 +877,16 @@ public final class Attributes {
             Attributes::shortIdentifierByHand);
 
         s.check(AREA, "Sensitive", "a sensitive key is not returned in the clear",
-            "Create (AES-256, Sensitive true); Get", x -> protectedKey(x, Tag.SENSITIVE, true, 0));
+            "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of the first, "
+                + "which must fail",
+            x -> protectedKey(x, Tag.SENSITIVE, true, 0));
         s.check(AREA, "Always Sensitive", "true for a key created sensitive",
             "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
             x -> protectedKey(x, Tag.SENSITIVE, true, Tag.ALWAYS_SENSITIVE));
         s.check(AREA, "Extractable", "a key that is not extractable is not returned",
-            "Create (AES-256, Extractable false); Get", x -> protectedKey(x, Tag.EXTRACTABLE, false, 0));
+            "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of the "
+                + "first, which must fail",
+            x -> protectedKey(x, Tag.EXTRACTABLE, false, 0));
         s.check(AREA, "Never Extractable", "true for a key created not extractable",
             "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
             x -> protectedKey(x, Tag.EXTRACTABLE, false, Tag.NEVER_EXTRACTABLE));

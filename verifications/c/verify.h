@@ -399,6 +399,8 @@ typedef struct failure {
 /* What it means for the check that made the call, at `step`. Free it with
  * drop_aside(), or give it to set_failure(). */
 outcome classify(const char *step, const failure *f);
+/* A response the check reads itself, and cannot: `what` is why. */
+outcome unreadable(const char *step, const char *what);
 /* Whether `status` is a failure of the transport: the message could not be
  * exchanged. */
 bool is_transport_failure(kmip_status status);
@@ -556,6 +558,9 @@ void connection_identify(void *client, server_identity *server);
 /* Revokes an object, whatever the server says to that, and destroys it.
  * Returns what came of Destroy. */
 kmip_status connection_destroy(void *client, const char *id);
+/* Whether the server still has an object it did not destroy: it answers for
+ * it with a State other than the destroyed ones. */
+bool connection_exists(void *client, const char *id);
 /* Destroys an object or, if that fails, obliterates it. Returns whether
  * either did it. */
 bool connection_obliterate(void *client, const char *id);

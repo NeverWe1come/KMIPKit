@@ -20,7 +20,6 @@ import io.github.kmipkit.MacRequest;
 import io.github.kmipkit.MacResponse;
 import io.github.kmipkit.QueryRequest;
 import io.github.kmipkit.SignatureVerifyRequest;
-import io.github.kmipkit.SignatureVerifyResponse;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CertificateRequestType;
 import io.github.kmipkit.spec.CertificateType;
@@ -158,17 +157,22 @@ public final class Objects {
         Tag.PRIME_EXPONENT_P, Tag.PRIME_EXPONENT_Q, Tag.CRT_COEFFICIENT};
 
     /**
-     * The private key a key block holds, whatever its format (PKCS#8,
-     * PKCS#1, SEC 1, Transparent RSA or EC).
+     * The private key a key block holds, read as its format says (PKCS#8,
+     * PKCS#1, SEC 1, Transparent RSA or EC), whose numbers must fit together.
      */
     public static PrivateKey privateOf(Session s, Item block) throws Fail {
+        PrivateKey key = readPrivate(block);
+        Session.ensure(Local.works(key), "the private key does not belong to its public key");
+        return key;
+    }
+
+    private static PrivateKey readPrivate(Item block) throws Fail {
         int format = formatOf(block);
         Item material = Kit.keyMaterial(block);
         if (material != null && material.type() == ItemType.BYTE_STRING) {
-            // PKCS#8, PKCS#1 or ECPrivateKey: the reader tells which. The
-            // message is the one of the C verifier, so that reports match.
+            // The message is the one of the C verifier, so that reports match.
             try {
-                return Local.privateKeyFromDer(material.bytesValue());
+                return Local.privateKeyFromDer(material.bytesValue(), format);
             } catch (Fail f) {
                 throw Fail.wrong("OpenSSL cannot read the " + formatName(format) + " private key: " + f.getMessage());
             }
@@ -199,9 +203,10 @@ public final class Objects {
         int format = formatOf(block);
         Item material = Kit.keyMaterial(block);
         if (material != null && material.type() == ItemType.BYTE_STRING) {
-            // SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey.
+            // A PKCS#1 RSAPublicKey, or a SubjectPublicKeyInfo.
             try {
-                return Local.publicKeyFromDer(material.bytesValue());
+                return format == KeyFormatType.PKCS_1 ? Local.rsaPublicFromPkcs1(material.bytesValue())
+                    : Local.publicKeyFromDer(material.bytesValue());
             } catch (Fail f) {
                 throw Fail.wrong("OpenSSL cannot read the " + formatName(format) + " public key: " + f.getMessage());
             }
@@ -425,6 +430,8 @@ public final class Objects {
         expectObject(again, Tag.PGP_KEY);
         int copied = childInteger(again, Tag.PGP_KEY_VERSION);
         Session.ensure(copied == version, () -> "the registered copy has PGP Key Version " + copied);
+        Session.ensure(java.util.Objects.equals(Kit.keyMaterial(again.child(Tag.KEY_BLOCK)),
+            Kit.keyMaterial(key.child(Tag.KEY_BLOCK))), "the registered copy has other key material");
     }
 
     private static void pgpRegisterMadeHere(Session s) throws Fail {
@@ -585,11 +592,15 @@ public final class Objects {
         }
         Session.ensure(opened != null && Arrays.equals(opened, plaintext),
             "OpenSSL cannot open the ciphertext with the same additional data");
+        DecryptRequest request = new DecryptRequest().uniqueIdentifier(id).data(ciphertext)
+            .cryptographicParameters(Kit.mode(CryptographicAlgorithm.AES, BlockCipherMode.GCM, 0))
+            .ivCounterNonce(iv).authenticatedEncryptionTag(tag);
+        byte[] same = s.go("Decrypt with the same additional data",
+            request.authenticatedEncryptionAdditionalData(aad)).data();
+        Session.ensure(Arrays.equals(same, plaintext), "Decrypt returned other data");
         try {
-            s.go("Decrypt with other additional data", new DecryptRequest().uniqueIdentifier(id).data(ciphertext)
-                .cryptographicParameters(Kit.mode(CryptographicAlgorithm.AES, BlockCipherMode.GCM, 0))
-                .ivCounterNonce(iv).authenticatedEncryptionTag(tag)
-                .authenticatedEncryptionAdditionalData(Kit.text("another header")));
+            s.go("Decrypt with other additional data",
+                request.authenticatedEncryptionAdditionalData(Kit.text("another header")));
         } catch (Fail f) {
             if (!f.wasRefused()) {
                 throw f;
@@ -606,10 +617,10 @@ public final class Objects {
             new HashRequest().cryptographicParameters(parameters).data(Kit.text("a")).initIndicator(true));
         byte[] correlation = first.correlationValue();
         Session.ensure(correlation != null, "no Correlation Value after Init Indicator");
-        s.go("Hash (middle)",
-            new HashRequest().cryptographicParameters(parameters).data(Kit.text("b")).correlationValue(correlation));
+        byte[] middle = s.go("Hash (middle)", new HashRequest().cryptographicParameters(parameters)
+            .data(Kit.text("b")).correlationValue(correlation)).correlationValue();
         HashResponse last = s.go("Hash (Final)", new HashRequest().cryptographicParameters(parameters)
-            .data(Kit.text("c")).correlationValue(correlation).finalIndicator(true));
+            .data(Kit.text("c")).correlationValue(middle != null ? middle : correlation).finalIndicator(true));
         byte[] expected = Local.hashed(HashingAlgorithm.SHA_256, Kit.text("abc"));
         Session.ensure(Arrays.equals(last.data(), expected), "the digest of the parts is not SHA-256 of the whole");
     }
@@ -622,10 +633,11 @@ public final class Objects {
             .cryptographicParameters(parameters).initIndicator(true));
         byte[] correlation = first.correlationValue();
         Session.ensure(correlation != null, "no Correlation Value after Init Indicator");
-        s.go("MAC (middle)", new MacRequest().uniqueIdentifier(id).data(Kit.text("two "))
-            .cryptographicParameters(parameters).correlationValue(correlation));
+        byte[] middle = s.go("MAC (middle)", new MacRequest().uniqueIdentifier(id).data(Kit.text("two "))
+            .cryptographicParameters(parameters).correlationValue(correlation)).correlationValue();
         MacResponse last = s.go("MAC (Final)", new MacRequest().uniqueIdentifier(id).data(Kit.text("three"))
-            .cryptographicParameters(parameters).correlationValue(correlation).finalIndicator(true));
+            .cryptographicParameters(parameters).correlationValue(middle != null ? middle : correlation)
+            .finalIndicator(true));
         byte[] expected = Local.hmac(HashingAlgorithm.SHA_256, material, Kit.text("one two three"));
         Session.ensure(Arrays.equals(last.macData(), expected), "the MAC of the parts is not the MAC of the whole");
     }
@@ -684,8 +696,8 @@ public final class Objects {
             Objects::nonceFromClient);
 
         s.check(area, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
-            "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with other Additional"
-                + " Data (must fail)",
+            "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with the same"
+                + " Additional Data, then with other (must fail)",
             Objects::additionalData);
 
         s.check(area, "Correlation Value", "Hash in three parts",
@@ -724,7 +736,8 @@ public final class Objects {
         Item structure = Item.structure(Tag.KEY_MATERIAL, Item.bytes(Tag.KEY, material));
         String id = registerTransparent(s, Tag.SYMMETRIC_KEY, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY, structure,
             CryptographicAlgorithm.AES, 256, Kit.CIPHER_USAGE);
-        Item block = Kit.getBlock(s, id, 0);
+        Item block = Kit.getBlock(s, id, KeyFormatType.RAW);
+        expectFormat(block, KeyFormatType.RAW);
         Session.ensure(Arrays.equals(Kit.blockBytes(block), material), "Get returned other key material");
         Item transparent = Kit.getBlock(s, id, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY);
         expectFormat(transparent, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY);
@@ -815,9 +828,10 @@ public final class Objects {
     /**
      * A key of four numbers registered in its transparent structure (DSA and
      * DH): {@code numbers} are the tags and values sent. Get must answer in
-     * the same format; if {@code compare}, with the same numbers.
+     * the same format, with the same numbers; the Q of a DH key is optional,
+     * and not compared.
      */
-    private static void transparentNumbers(Session s, int tag, int format, int algorithm, int usage, boolean compare,
+    private static void transparentNumbers(Session s, int tag, int format, int algorithm, int usage,
             int[] tags, BigInteger[] values) throws Fail {
         List<Item> numbers = new ArrayList<>();
         for (int i = 0; i < tags.length; i++) {
@@ -827,23 +841,24 @@ public final class Objects {
         String id = registerTransparent(s, tag, format, expected, algorithm, 2048, usage);
         Item got = Kit.getBlock(s, id, 0);
         expectFormat(got, format);
-        if (!compare) {
-            return;
-        }
+        boolean dh = algorithm == CryptographicAlgorithm.DH;
         Item material = Kit.keyMaterial(got);
         boolean same = material != null && material.type() == ItemType.STRUCTURE;
         for (int i = 0; same && i < tags.length; i++) {
+            if (dh && tags[i] == Tag.Q) {
+                continue;
+            }
             BigInteger found = numberOf(material, tags[i]);
             same = found != null && found.equals(values[i]);
         }
-        Session.ensure(same, "Get returned another DSA key");
+        Session.ensure(same, "Get returned another " + (dh ? "DH" : "DSA") + " key");
     }
 
     private static void dsaPrivate(Session s) throws Fail {
         DSAPrivateKey key = (DSAPrivateKey) Local.dsa().getPrivate();
         DSAParams p = key.getParams();
         transparentNumbers(s, Tag.PRIVATE_KEY, KeyFormatType.TRANSPARENT_DSA_PRIVATE_KEY, CryptographicAlgorithm.DSA,
-            SIGN, true, new int[] {Tag.P, Tag.Q, Tag.G, Tag.X},
+            SIGN, new int[] {Tag.P, Tag.Q, Tag.G, Tag.X},
             new BigInteger[] {p.getP(), p.getQ(), p.getG(), key.getX()});
     }
 
@@ -851,7 +866,7 @@ public final class Objects {
         DSAPublicKey key = (DSAPublicKey) Local.dsa().getPublic();
         DSAParams p = key.getParams();
         transparentNumbers(s, Tag.PUBLIC_KEY, KeyFormatType.TRANSPARENT_DSA_PUBLIC_KEY, CryptographicAlgorithm.DSA,
-            VERIFY, true, new int[] {Tag.P, Tag.Q, Tag.G, Tag.Y},
+            VERIFY, new int[] {Tag.P, Tag.Q, Tag.G, Tag.Y},
             new BigInteger[] {p.getP(), p.getQ(), p.getG(), key.getY()});
     }
 
@@ -863,14 +878,14 @@ public final class Objects {
 
     private static void dhPrivateKey(Session s) throws Fail {
         transparentNumbers(s, Tag.PRIVATE_KEY, KeyFormatType.TRANSPARENT_DH_PRIVATE_KEY, CryptographicAlgorithm.DH,
-            CryptographicUsageMask.KEY_AGREEMENT, false, new int[] {Tag.P, Tag.Q, Tag.G, Tag.X},
+            CryptographicUsageMask.KEY_AGREEMENT, new int[] {Tag.P, Tag.Q, Tag.G, Tag.X},
             new BigInteger[] {DH_P, DH_Q, DH_G, dhPrivate()});
     }
 
     private static void dhPublicKey(Session s) throws Fail {
         BigInteger y = DH_G.modPow(dhPrivate(), DH_P);
         transparentNumbers(s, Tag.PUBLIC_KEY, KeyFormatType.TRANSPARENT_DH_PUBLIC_KEY, CryptographicAlgorithm.DH,
-            CryptographicUsageMask.KEY_AGREEMENT, false, new int[] {Tag.P, Tag.Q, Tag.G, Tag.Y},
+            CryptographicUsageMask.KEY_AGREEMENT, new int[] {Tag.P, Tag.Q, Tag.G, Tag.Y},
             new BigInteger[] {DH_P, DH_Q, DH_G, y});
     }
 
@@ -878,7 +893,8 @@ public final class Objects {
         final Area area = Area.TRANSPARENT_KEY;
 
         s.check(area, "Symmetric Key", "Register in this structure, Get in it and in Raw",
-            "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type Transparent Symmetric Key)",
+            "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key Format Type"
+                + " Transparent Symmetric Key)",
             Objects::transparentSymmetric);
         s.also(Area.KEY_FORMAT, "Symmetric Key: Transparent Symmetric Key");
 
@@ -923,8 +939,7 @@ public final class Objects {
             "Register (Public Key, Transparent DSA Public Key, 2048 bits); Get", Objects::dsaPublic);
         s.also(Area.KEY_FORMAT, "DSA Public Key: Transparent DSA Public Key");
 
-        // Of a DH key the format Get answers in is all that is looked at; J,
-        // which is optional, is not sent.
+        // J, which is optional, is not sent.
         s.check(area, "DH Private Key", "Register in this structure and Get",
             "Register (Private Key, Transparent DH Private Key, RFC 5114 2048-bit group); Get", Objects::dhPrivateKey);
         s.check(area, "DH Public Key", "Register in this structure and Get",
@@ -1076,8 +1091,8 @@ public final class Objects {
             String id = Kit.register(s, object, Kit.keyAttributes(algorithm, bits, c.isPrivate() ? SIGN : VERIFY));
             // KMIP defines PKCS#8 as a format of private keys.
             boolean inDefault = !c.isPrivate() && c.ec() && c.format() != KeyFormatType.PKCS_8;
-            getIsKey(s, id, inDefault ? KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY : KeyFormatType.PKCS_8, 0,
-                c.isPrivate(), c.key());
+            int returned = inDefault ? KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY : KeyFormatType.PKCS_8;
+            getIsKey(s, id, returned, returned, c.isPrivate(), c.key());
         };
     }
 
@@ -1157,6 +1172,7 @@ public final class Objects {
             }
             Session.ensure(point != null && point.length == length && (point[0] == firstA || point[0] == firstB),
                 wrong);
+            sameKey(publicOf(s, block), Local.ec(CURVE).getPublic());
         };
     }
 
@@ -1214,12 +1230,12 @@ public final class Objects {
 
     /**
      * Import: a PKCS#12 archive with the EC key of the run, as a Private Key
-     * with a PKCS#12 Password Link to {@code linked}.
+     * with the PKCS#12 Password Link {@code link}.
      */
-    private static Imported importPkcs12(Session s, byte[] archive, String linked) throws Fail {
+    private static Imported importPkcs12(Session s, byte[] archive, Item link) throws Fail {
         Item object = Kit.makeKey(Tag.PRIVATE_KEY,
             Kit.makeKeyBlock(KeyFormatType.PKCS_12, archive, CryptographicAlgorithm.EC, 256));
-        Attributes attributes = new Attributes().addItem(Kit.makeLink(s, LinkType.PKCS_12_PASSWORD_LINK, linked));
+        Attributes attributes = new Attributes().addItem(link);
         String asked = s.name();
         ImportResponse answer = s.go("Import", new ImportRequest().uniqueIdentifier(asked)
             .objectType(ObjectType.PRIVATE_KEY).attributes(attributes).object(object));
@@ -1239,35 +1255,42 @@ public final class Objects {
     private static void pkcs12Import(Session s) throws Fail {
         byte[] archive = Local.pkcs12(Local.ec(CURVE), PKCS12_PASSWORD);
         String secret = Operations.registerPassword(s, Kit.text(PKCS12_PASSWORD));
-        Imported ids = importPkcs12(s, archive, secret);
+        Imported ids = importPkcs12(s, archive,
+            Kit.makeLinkAttribute(s, LinkType.PKCS_12_PASSWORD_LINK, secret));
         // Cosmian KMS also makes a public key, which no Link of the private
         // key names: "<identifier>_pk".
         if (s.serverIs("cosmian")) {
             s.track(ids.asked() + "_pk");
         }
         getIsKey(s, ids.imported(), KeyFormatType.PKCS_8, 0, true, Local.ec(CURVE).getPrivate());
-        List<Item> links = Kit.attributes(s, ids.imported(), Tag.LINK);
+        int special = Kit.linkTag(s, LinkType.PKCS_12_CERTIFICATE_LINK);
+        int plain = Kit.linkTag(s, LinkType.CERTIFICATE_LINK);
+        // In 2.x both are in Link.
+        List<Item> links = special == plain ? Kit.attributes(s, ids.imported(), plain)
+            : Kit.attributes(s, ids.imported(), special, plain);
         s.note("links of the private key: " + Kit.itemsLine(links));
-        boolean toCertificate = false;
-        for (Item link : links) {
-            String linked = linkedObject(link);
-            if (linked == null) {
+        String certificate = null;
+        for (Item item : links) {
+            Item.Link link = item.asLink().orElse(null);
+            if (link == null || link.linkedObject().equals(secret)) {
                 continue;
             }
-            if (!linked.equals(secret)) {
-                s.track(linked);
-            }
-            int type = Kit.childEnumeration(link, Tag.LINK_TYPE);
-            if (type == LinkType.PKCS_12_CERTIFICATE_LINK || type == LinkType.CERTIFICATE_LINK) {
-                toCertificate = true;
+            s.track(link.linkedObject());
+            if (link.linkType() == LinkType.PKCS_12_CERTIFICATE_LINK || link.linkType() == LinkType.CERTIFICATE_LINK) {
+                certificate = link.linkedObject();
             }
         }
-        Session.ensure(toCertificate, () -> "the private key has no link to its certificate: " + Kit.itemsLine(links));
+        Session.ensure(certificate != null,
+            () -> "the private key has no link to its certificate: " + Kit.itemsLine(links));
+        Session.ensure(Arrays.equals(Operations.getCertificate(s, certificate).der(),
+            Local.pkcs12Certificate(archive, PKCS12_PASSWORD)),
+            "the certificate it links to is not the one of the archive");
     }
 
     private static void pkcs12ImportCosmian(Session s) throws Fail {
         byte[] archive = Local.pkcs12(Local.ec(CURVE), PKCS12_PASSWORD);
-        Imported ids = importPkcs12(s, archive, PKCS12_PASSWORD);
+        Imported ids = importPkcs12(s, archive,
+            Kit.makeLink(s, LinkType.PKCS_12_PASSWORD_LINK, PKCS12_PASSWORD));
         s.track(ids.asked() + "_pk");
         for (Item link : Kit.attributes(s, ids.imported(), Tag.LINK)) {
             String linked = linkedObject(link);
@@ -1291,15 +1314,14 @@ public final class Objects {
         }
         byte[] data = Kit.text("verified with a certificate");
         byte[] signature = Local.sign(key.getPrivate(), HashingAlgorithm.SHA_256, Local.RsaScheme.PKCS1, data);
-        SignatureVerifyResponse verified = s.go("Signature Verify", new SignatureVerifyRequest().uniqueIdentifier(id)
-            .data(data).signatureData(signature)
+        SignatureVerifyRequest request = new SignatureVerifyRequest().uniqueIdentifier(id).signatureData(signature)
             .cryptographicParameters(Kit.padded(CryptographicAlgorithm.RSA, PaddingMethod.PKCS1_V1_5,
-                HashingAlgorithm.SHA_256)));
-        int validity = verified.validityIndicator();
-        // As the Rust verifier prints an optional enumeration.
-        String found = validity == 0 ? "None"
-            : "Some(Known(" + Kit.enumName(Tag.VALIDITY_INDICATOR, validity) + "))";
-        Session.ensure(validity == ValidityIndicator.VALID, () -> "a valid signature gives " + found);
+                HashingAlgorithm.SHA_256));
+        int validity = s.go("Signature Verify", request.data(data)).validityIndicator();
+        Session.ensure(validity == ValidityIndicator.VALID,
+            () -> "a valid signature gives " + Operations.maybeEnum(Tag.VALIDITY_INDICATOR, validity));
+        String what = "Signature Verify of altered data";
+        Operations.expectInvalid(s, what, () -> s.go(what, request.data(Kit.text("something else"))).validityIndicator());
     }
 
     private static void otherFormats(Session s) {
@@ -1307,7 +1329,8 @@ public final class Objects {
 
         s.check(area, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
             "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link"
-                + " to the secret); Get; Get Attributes (Link)",
+                + " to the secret); Get; Get Attributes (Link); Get of the certificate it links to, which must be the"
+                + " one of the archive",
             Objects::pkcs12Import);
         // The way Cosmian KMS documents: only against it (--vendor cosmian).
         if (s.serverIs("cosmian")) {
@@ -1322,7 +1345,7 @@ public final class Objects {
         s.check(area, "Certificate: X.509", "Signature Verify with a registered certificate",
             "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 "
                 + "v1.5, SHA-256) with the"
-                + " certificate's identifier",
+                + " certificate's identifier (valid, then altered data)",
             Objects::verifyWithCertificate);
     }
 }

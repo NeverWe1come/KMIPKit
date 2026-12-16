@@ -544,10 +544,22 @@ func localPKCS12(key pkey, password string) ([]byte, bool) {
 	return take(&out, C.lc_pkcs12(key, c, &out))
 }
 
+// localPKCS12Certificate is the certificate of the key in a PKCS#12 archive,
+// kept by the session; nil if it cannot be read.
+func (s *session) localPKCS12Certificate(archive []byte, password string) x509 {
+	c, free := cstring(password)
+	defer free()
+	return s.keepX509(C.lc_pkcs12_certificate(cptr(archive), clen(archive), c))
+}
+
 // localX509FromDER is a certificate read from DER, kept by the session; nil
 // if it is not one.
 func (s *session) localX509FromDER(der []byte) x509 {
-	certificate := C.lc_x509_from_der(cptr(der), clen(der))
+	return s.keepX509(C.lc_x509_from_der(cptr(der), clen(der)))
+}
+
+// keepX509 frees a certificate when the check ends.
+func (s *session) keepX509(certificate x509) x509 {
 	if certificate != nil {
 		s.keep(func() { C.X509_free(certificate) })
 	}
@@ -563,6 +575,22 @@ func localSubject(certificate x509) string {
 	}
 	defer C.free(unsafe.Pointer(text))
 	return C.GoString(text)
+}
+
+// localSubjectHas reports whether the subject has field ("CN") once, with
+// this value.
+func localSubjectHas(certificate x509, field, value string) bool {
+	cField, freeField := cstring(field)
+	defer freeField()
+	cValue, freeValue := cstring(value)
+	defer freeValue()
+	return C.lc_subject_has(certificate, cField, cValue) == 1
+}
+
+// localX509ToDER is a certificate, in DER.
+func localX509ToDER(certificate x509) ([]byte, bool) {
+	var out C.lc_bytes
+	return take(&out, C.lc_x509_to_der(certificate, &out))
 }
 
 // localIssuer is the issuer of a certificate, written the same way.

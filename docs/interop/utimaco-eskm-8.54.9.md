@@ -972,6 +972,37 @@ are not passes:
   the replaced key has no *Rotate Latest*, but neither has its replacement
   (E24).
 
+**Second note of 2026-12-16.** More checks are stricter since that day, and
+this run was not repeated. The results above are those
+of the run. The passes of these checks do not prove all the row says, and do
+not count until it is:
+
+- *Login* and *Credential*, the ticket: it was used in a *Query*, which a
+  server may answer to anybody. *Logout*: the ticket was refused afterwards,
+  but was not seen to work before.
+- *Re-key* of an Active key: the old key was read only afterwards, so one that
+  *Re-key* changed was not noticed. With an *Offset*: the *Activation Date* was
+  not compared. *Re-key Key Pair*: that the public key is another was not
+  compared.
+- *Re-certify*: the identifier is another; that the certificate is too was not
+  compared.
+- *Validate*, both checks: no certificate that is not valid was sent.
+- *Locate* by several attributes: of the wrong values, only another length was
+  tried, not another type or algorithm.
+- *Modify Attribute* of one instance: the object had only one.
+- *Delete Attribute* by reference: the attribute was not read before.
+- The batches, table 2: *ID Placeholder* did not read the state of the key,
+  *Stop* did not look for the key that must not be made, and *Continue* did
+  not read the first of the two that must.
+- *Asynchronous Indicator*, *Process* and *Query Asynchronous Requests*: the
+  answer of *Poll* was not read as that of the *Create*.
+- *Symmetric Key* in its transparent structure: the server chose the format of
+  the first *Get*.
+- *Create Split Key*: that the parts are different objects was not compared.
+- *Hash* and *MAC* in three parts: the last part went with the *Correlation
+  Value* of the first answer, not of the second.
+- Private keys, table 7: only the public part was compared.
+
 ### What was left on the server
 
 Every run ended with its objects destroyed. KMIP has no operation that erases

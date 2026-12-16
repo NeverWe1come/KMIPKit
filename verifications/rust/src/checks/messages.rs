@@ -4,7 +4,7 @@
 
 use kmipkit::protocol::Identifier;
 use kmipkit::spec::{
-    AsynchronousIndicator, BatchErrorContinuationOption, QueryFunction, ResultStatus,
+    AsynchronousIndicator, BatchErrorContinuationOption, QueryFunction, ResultStatus, State,
 };
 use kmipkit::{Error, Version, codec};
 
@@ -54,11 +54,14 @@ fn batches(s: &mut Session) {
             ensure(results.len() == 3, || {
                 format!("{} answers for 3 requests", results.len())
             })?;
-            let first = results.get(&first).map_err(|e| s_fail("Create (1st)", e))?;
-            let second = results.get(&second).map_err(|e| s_fail("Create (2nd)", e))?;
+            let first = results.get(&first);
+            let second = results.get(&second);
+            for created in [&first, &second].into_iter().flatten() {
+                s.track(&created.unique_identifier);
+            }
+            let first = first.map_err(|e| s_fail("Create (1st)", e))?;
+            let second = second.map_err(|e| s_fail("Create (2nd)", e))?;
             let query = results.get(&query).map_err(|e| s_fail("Query", e))?;
-            s.track(&first.unique_identifier);
-            s.track(&second.unique_identifier);
             ensure(!query.operations.is_empty(), || "Query returned no operations".into())?;
             let key = kit::get_bytes(s, &first.unique_identifier)?;
             ensure(key.len() == 32, || format!("the first key has {} bytes", key.len()))?;
@@ -78,7 +81,7 @@ fn batches(s: &mut Session) {
             AREA,
             "Batch: ID Placeholder",
             variant,
-            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes (State)",
             |s| {
                 // 2.x reads a request without it as the ID Placeholder; in
                 // 3.0 the placeholder is always written.
@@ -128,7 +131,8 @@ fn batches(s: &mut Session) {
                 })?;
                 ensure(key.object.key_bytes().map(<[u8]>::len) == Some(32), || {
                     format!("Get returned {}", kit::describe(&key.object))
-                })
+                })?;
+                kit::expect_state(s, &id, State::Active)
             },
         );
     }
@@ -141,13 +145,13 @@ fn batches(s: &mut Session) {
             AREA,
             "Batch Error Continuation Option: Stop (and the default)",
             variant,
-            "One message with Create, Get of an object that does not exist, and Create",
+            "One message with Create, Get of an object that does not exist, and Create; then Get Attributes of the first key and Locate (the Name of the second, which must find nothing)",
             |s| {
                 let (first_name, second_name) = (s.name(), s.name());
                 let client = s.client()?;
                 let first = client.create_aes_key(256).name(first_name).into_request();
                 let missing = client.get("kmipkit-interop-no-such-object").into_request();
-                let last = client.create_aes_key(256).name(second_name).into_request();
+                let last = client.create_aes_key(256).name(&second_name).into_request();
                 let mut batch = client.batch();
                 if let Some(option) = option {
                     batch = batch.on_error(option);
@@ -170,7 +174,15 @@ fn batches(s: &mut Session) {
                     "the request after the failure: {}",
                     describe(&after)
                 ));
-                ensure(after.is_err(), || {
+                ensure(
+                    matches!(after, Err(Error::NotPerformed | Error::Server { .. })),
+                    || "the server did not stop at the request that failed".into(),
+                )?;
+                let found = s.go("Locate", |c| c.locate().name(&second_name))?;
+                for id in &found.unique_identifiers {
+                    s.track(id);
+                }
+                ensure(found.unique_identifiers.is_empty(), || {
                     "the server performed the request after the one that failed".into()
                 })?;
                 ensure(exists(s, &first.unique_identifier), || {
@@ -184,7 +196,7 @@ fn batches(s: &mut Session) {
         AREA,
         "Batch Error Continuation Option: Continue",
         "a failure in the middle",
-        "One message (Continue) with Create, Get of an object that does not exist, and Create",
+        "One message (Continue) with Create, Get of an object that does not exist, and Create; then Get Attributes of both keys",
         |s| {
             let (first_name, second_name) = (s.name(), s.name());
             let client = s.client()?;
@@ -207,11 +219,17 @@ fn batches(s: &mut Session) {
             ensure(matches!(failed, Err(Error::Server { .. })), || {
                 format!("Get of an object that does not exist: {failed:?}")
             })?;
-            first.map_err(|e| s_fail("Create (1st)", e))?;
+            let first = first.map_err(|e| s_fail("Create (1st)", e))?;
             let last = last.map_err(|e| s_fail("Create (after the failure)", e))?;
-            ensure(exists(s, &last.unique_identifier), || {
-                "the object created after the failure does not exist".into()
-            })
+            ensure(first.unique_identifier != last.unique_identifier, || {
+                "both Create answer with the same Unique Identifier".into()
+            })?;
+            for created in [&first, &last] {
+                ensure(exists(s, &created.unique_identifier), || {
+                    format!("{} was created and does not exist", created.unique_identifier)
+                })?;
+            }
+            Ok(())
         },
     );
 
@@ -269,7 +287,7 @@ fn asynchronous(s: &mut Session) {
             AREA,
             row,
             "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation Pending",
+            "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, Poll, whose answer must be that of the Create, and Locate (the Name)",
             |s| {
                 let name = s.name();
                 let answer = s

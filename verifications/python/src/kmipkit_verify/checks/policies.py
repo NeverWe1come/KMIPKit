@@ -271,6 +271,8 @@ def _whether_it_can(s: Session, guard: Guard) -> None:
             _make(s, guard, recipe.recipe, s.new_name())
             made = True
         except _Stop:
+            if not s.was_refused():
+                raise
             s.forgive()
             made = False
         _ensure(

@@ -27,8 +27,10 @@ bool query(session *s, const char *step, const uint32_t *functions, size_t count
 /* Locate the objects that have these attributes. */
 bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximum_items,
             const int32_t *offset_items, kmip_locate_response *found);
-/* Re-key, with an Offset or without (NULL). */
-bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id);
+/* Re-key, with an Offset and attributes or without (NULL): the new key, which
+ * must be another object. */
+bool re_key(session *s, const char *old, const uint32_t *offset,
+            const kmip_attributes *attributes, const char **new_id);
 /* Set Constraints; NULL clears them. */
 bool set_constraints(session *s, const char *step, const kmip_item *constraints);
 /* Set Constraints with none, so that the server does not keep those of a
@@ -45,6 +47,10 @@ kmip_item *length_defaults(session *s);
 bool register_password(session *s, kmip_bytes password, const char **id);
 /* Fails unless `from` has a Link of `link_type` to `to`. */
 bool expect_link(session *s, const char *from, uint32_t link_type, const char *to);
+/* Settles a verification that must not say Valid: the server may answer
+ * Invalid or refuse. `answered` is whether the request succeeded, and
+ * `indicator` the Validity Indicator of its response (0: none). */
+bool expect_invalid(session *s, const char *what, bool answered, uint32_t indicator);
 /* Certify a new RSA public key, self-signed. The subject is given as the
  * attributes KMIP defines, or, against Cosmian KMS (--vendor cosmian), the
  * way it reads it. Gives the certificate, the private and the public key. */
@@ -55,11 +61,19 @@ bool self_signed(session *s, const char *common_name, const char **certificate,
  * certify a public key from attributes, a PKCS#10 request made here, which
  * the server signs with an authority of its own. */
 bool issued(session *s, const char *common_name, const char **certificate);
+/* A certificate of the server, parsed and as it came; kept by the session. */
+typedef struct stored_certificate {
+    X509 *parsed;
+    kmip_bytes der;
+} stored_certificate;
+/* Get of a certificate. */
+bool get_certificate(session *s, const char *id, stored_certificate *certificate);
 
 /* ---- checks_objects.c ------------------------------------------------------- */
 
-/* The OpenSSL private key a key block holds, whatever its format; kept by
- * the session. NULL, with the failure recorded, if it cannot be read. */
+/* The OpenSSL private key a key block holds, read as its format says, whose
+ * numbers must fit together; kept by the session. NULL, with the failure
+ * recorded, if it cannot be read. */
 EVP_PKEY *private_of(session *s, const kmip_item *block);
 /* The same for a public key. */
 EVP_PKEY *public_of(session *s, const kmip_item *block);
@@ -73,8 +87,16 @@ bool register_ec(session *s, int curve, const char **private_id, const char **pu
 
 /* ---- checks_versions.c ------------------------------------------------------ */
 
+/* What the private and the public key of an encapsulation are for. KMIP has
+ * no usage of its own for it; these are those of agreeing on a key. */
+#define KEM_PRIVATE_USAGE \
+    (KMIP_CRYPTOGRAPHIC_USAGE_MASK_UNWRAP_KEY | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT)
+#define KEM_PUBLIC_USAGE \
+    (KMIP_CRYPTOGRAPHIC_USAGE_MASK_WRAP_KEY | KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT)
+
 /* Waits for a pending Create with Poll and tracks its key, found by its
- * name, whatever Poll says. `pending` receives how many times Poll said it
+ * name, whatever Poll says. The last answer must be that of the Create
+ * (KMIP 2.1 section 6.1.38), with the same key. `pending` receives how many times Poll said it
  * was still pending. */
 bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pending);
 

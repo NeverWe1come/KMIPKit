@@ -757,6 +757,20 @@ int lc_pkcs12(EVP_PKEY *key, const char *password, lc_bytes *out)
     return done;
 }
 
+X509 *lc_pkcs12_certificate(const uint8_t *der, size_t len, const char *password)
+{
+    const unsigned char *cursor = der;
+    PKCS12 *archive = d2i_PKCS12(NULL, &cursor, (long)len);
+    EVP_PKEY *key = NULL;
+    X509 *certificate = NULL;
+    if (archive != NULL) {
+        PKCS12_parse(archive, password, &key, &certificate, NULL);
+    }
+    EVP_PKEY_free(key);
+    PKCS12_free(archive);
+    return certificate;
+}
+
 X509 *lc_x509_from_der(const uint8_t *der, size_t len)
 {
     const unsigned char *cursor = der;
@@ -773,6 +787,34 @@ char *lc_subject(X509 *certificate)
 char *lc_issuer(X509 *certificate)
 {
     return print_name(X509_get_issuer_name(certificate));
+}
+
+int lc_subject_has(X509 *certificate, const char *field, const char *value)
+{
+    X509_NAME *name = X509_get_subject_name(certificate);
+    int nid = OBJ_txt2nid(field);
+    int at = X509_NAME_get_index_by_NID(name, nid, -1);
+    if (at < 0 || X509_NAME_get_index_by_NID(name, nid, at) >= 0) {
+        return 0;
+    }
+    unsigned char *found = NULL;
+    int length = ASN1_STRING_to_UTF8(&found, X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, at)));
+    int same = length >= 0 && (size_t)length == strlen(value) &&
+               memcmp(found, value, (size_t)length) == 0;
+    OPENSSL_free(found);
+    return same;
+}
+
+int lc_x509_to_der(X509 *certificate, lc_bytes *out)
+{
+    unsigned char *der = NULL;
+    int length = i2d_X509(certificate, &der);
+    if (length <= 0) {
+        return 0;
+    }
+    int done = copy_out(out, der, (size_t)length);
+    OPENSSL_free(der);
+    return done;
 }
 
 int lc_same_public_key(X509 *certificate, EVP_PKEY *key)

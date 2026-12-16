@@ -185,6 +185,34 @@ kmip_status connection_destroy(void *client, const char *id)
     return status;
 }
 
+bool connection_exists(void *client, const char *id)
+{
+    kmip_item *wanted = kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE);
+    const kmip_item *references[] = {wanted};
+    kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.attribute_references.items = references;
+    request.attribute_references.count = 1;
+    kmip_get_attributes_response answer = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+    kmip_status status = kmip_get_attributes(client, &request, &answer, NULL);
+    kmip_item_free(wanted);
+    if (status != KMIP_STATUS_OK) {
+        return false;
+    }
+    bool destroyed = false;
+    for (size_t i = 0; i < kmip_attributes_count(answer.attributes); i++) {
+        const kmip_item *attribute = kmip_attributes_at(answer.attributes, i);
+        uint32_t state = 0;
+        if (kmip_item_tag(attribute) == KMIP_TAG_STATE &&
+            kmip_item_get_enumeration(attribute, &state)) {
+            destroyed = destroyed || state == KMIP_STATE_DESTROYED ||
+                        state == KMIP_STATE_DESTROYED_COMPROMISED;
+        }
+    }
+    kmip_response_free(&answer);
+    return !destroyed;
+}
+
 bool connection_obliterate(void *client, const char *id)
 {
     kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;

@@ -4,6 +4,8 @@ import io.github.kmipkit.Call;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.DestroyRequest;
 import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.GetAttributesRequest;
+import io.github.kmipkit.GetAttributesResponse;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
@@ -13,6 +15,7 @@ import io.github.kmipkit.Request;
 import io.github.kmipkit.Response;
 import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.spec.RevocationReasonCode;
+import io.github.kmipkit.spec.State;
 import io.github.kmipkit.spec.Tag;
 import java.util.ArrayList;
 import java.util.List;
@@ -293,10 +296,15 @@ public final class Session {
             try {
                 client.destroy(new DestroyRequest().uniqueIdentifier(id));
             } catch (KmipException e) {
-                if (e.kind() != ErrorKind.SERVER) {
-                    // A refusal means destroyed already, with its key pair or
-                    // by the check; anything else, that the object may still
-                    // be there, and the ones before it too.
+                if (e.kind() == ErrorKind.SERVER) {
+                    // Destroyed already, with its key pair or by the check, or
+                    // refused and still there.
+                    if (exists(id)) {
+                        leftBehind.add(id);
+                    }
+                } else {
+                    // The object may still be there, and the ones before it
+                    // too.
                     leftBehind.addAll(objects.subList(0, i + 1));
                     leftBehind.addAll(accounts);
                     dropClient();
@@ -309,6 +317,22 @@ public final class Session {
             if (!removeAccount(accounts.get(i))) {
                 leftBehind.add(accounts.get(i));
             }
+        }
+    }
+
+    /**
+     * Whether the server still has an object it did not destroy: it answers for
+     * it with a State other than the destroyed ones.
+     */
+    private boolean exists(String id) {
+        try {
+            GetAttributesResponse answer = client.getAttributes(new GetAttributesRequest().uniqueIdentifier(id)
+                .attributeReferences(List.of(Kit.makeReference(Tag.STATE))));
+            Item state = answer.attributes() != null ? Kit.itemsGet(answer.attributes().items(), Tag.STATE) : null;
+            Integer value = state != null ? state.enumerationValue() : null;
+            return value == null || value != State.DESTROYED && value != State.DESTROYED_COMPROMISED;
+        } catch (KmipException e) {
+            return false;
         }
     }
 

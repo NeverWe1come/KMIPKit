@@ -19,9 +19,11 @@ use kmipkit::ttlv::Value;
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::nid::Nid;
+use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{HasPublic, PKey, Private, Public};
 use openssl::rsa::Rsa;
 
+use super::operations::{expect_invalid, get_certificate, link_attribute};
 use crate::harness::{Area, Checked, Fail, Outcome, Reach, Session, ensure};
 use crate::kit::{self, cipher_usage, mac_usage};
 use crate::local;
@@ -67,12 +69,48 @@ fn nid(curve: Enumerated<RecommendedCurve>) -> Checked<Nid> {
     }
 }
 
-/// The private key in a key block, whatever its format.
+/// The private key in a key block, read as its format says, whose numbers
+/// must fit together.
 pub fn private_of(block: &KeyBlock) -> Checked<PKey<Private>> {
+    let key = read_private(block)?;
+    ensure(local::ok(works(&key))?, || {
+        "the private key does not belong to its public key".into()
+    })?;
+    Ok(key)
+}
+
+/// Whether the private part of an RSA or EC key is the one of its public
+/// part, which is all that comparing public keys looks at.
+fn works(key: &PKey<Private>) -> Result<bool, openssl::error::ErrorStack> {
+    if let Ok(ec) = key.ec_key() {
+        return Ok(ec.check_key().is_ok());
+    }
+    let rsa = key.rsa()?;
+    if rsa.p().is_some() {
+        return rsa.check_key();
+    }
+    let (hash, scheme) = (
+        Some(HashingAlgorithm::Sha256),
+        Some(local::RsaScheme::Pkcs1),
+    );
+    let data = b"signed with the key returned";
+    let signature = local::sign(key, hash, scheme, data)?;
+    let public = PKey::public_key_from_der(&key.public_key_to_der()?)?;
+    local::verify(&public, hash, scheme, data, &signature)
+}
+
+fn read_private(block: &KeyBlock) -> Checked<PKey<Private>> {
     let format = block.key_format_type;
     match block.key_material() {
-        Some(KeyMaterial::Bytes(der)) => PKey::private_key_from_der(der)
-            .map_err(|e| Fail::wrong(format!("OpenSSL cannot read the {format} private key: {e}"))),
+        Some(KeyMaterial::Bytes(der)) => match format.known() {
+            Some(KeyFormatType::Pkcs1) => Rsa::private_key_from_der(der).and_then(PKey::from_rsa),
+            Some(KeyFormatType::Pkcs8) => PKey::private_key_from_pkcs8(der),
+            Some(KeyFormatType::ECPrivateKey) => {
+                EcKey::private_key_from_der(der).and_then(PKey::from_ec_key)
+            }
+            _ => PKey::private_key_from_der(der),
+        }
+        .map_err(|e| Fail::wrong(format!("OpenSSL cannot read the {format} private key: {e}"))),
         Some(KeyMaterial::TransparentRsaPrivateKey {
             modulus,
             private_exponent: Some(d),
@@ -128,13 +166,17 @@ pub fn private_of(block: &KeyBlock) -> Checked<PKey<Private>> {
     }
 }
 
-/// The public key in a key block, whatever its format.
+/// The public key in a key block, read as its format says.
 pub fn public_of(block: &KeyBlock) -> Checked<PKey<Public>> {
     let format = block.key_format_type;
     match block.key_material() {
-        Some(KeyMaterial::Bytes(der)) => PKey::public_key_from_der(der)
-            .or_else(|_| Rsa::public_key_from_der_pkcs1(der).and_then(PKey::from_rsa))
-            .map_err(|e| Fail::wrong(format!("OpenSSL cannot read the {format} public key: {e}"))),
+        Some(KeyMaterial::Bytes(der)) => if format == KeyFormatType::Pkcs1 {
+            Rsa::public_key_from_der_pkcs1(der).and_then(PKey::from_rsa)
+        } else {
+            // A SubjectPublicKeyInfo.
+            PKey::public_key_from_der(der)
+        }
+        .map_err(|e| Fail::wrong(format!("OpenSSL cannot read the {format} public key: {e}"))),
         Some(KeyMaterial::TransparentRsaPublicKey {
             modulus,
             public_exponent,
@@ -593,7 +635,11 @@ fn object_types(s: &mut Session) {
                     "the registered copy has PGP Key Version {}",
                     again.pgp_key_version
                 )
-            })
+            })?;
+            ensure(
+                again.key_block.key_material() == key.key_block.key_material(),
+                || "the registered copy has other key material".into(),
+            )
         },
     );
     s.check(
@@ -759,7 +805,7 @@ fn base_objects(s: &mut Session) {
         AREA,
         "Authenticated Encryption Additional Data",
         "AES-GCM with additional data",
-        "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with other Additional Data (must fail)",
+        "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with the same Additional Data, then with other (must fail)",
         |s| {
             let material = kit::bytes(26, 32);
             let id = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
@@ -780,13 +826,20 @@ fn base_objects(s: &mut Session) {
             ensure(opened.as_deref().ok() == Some(&plaintext[..]), || {
                 "OpenSSL cannot open the ciphertext with the same additional data".into()
             })?;
-            match s.go("Decrypt with other additional data", |c| {
-                c.decrypt(&id, ciphertext.to_vec())
-                    .parameters(parameters())
-                    .iv(iv.clone())
-                    .tag(tag.clone())
-                    .additional_data(b"another header".to_vec())
-            }) {
+            let decrypt = |s: &mut Session, step: &str, aad: &[u8]| {
+                s.go(step, |c| {
+                    c.decrypt(&id, ciphertext.to_vec())
+                        .parameters(parameters())
+                        .iv(iv.clone())
+                        .tag(tag.clone())
+                        .additional_data(aad.to_vec())
+                })
+            };
+            let same = decrypt(s, "Decrypt with the same additional data", &aad)?;
+            ensure(same.data == Some(plaintext.into()), || {
+                "Decrypt returned other data".into()
+            })?;
+            match decrypt(s, "Decrypt with other additional data", b"another header") {
                 Err(Fail(Outcome::Refused { reason, .. })) => {
                     s.note(format!("Decrypt with other additional data: {reason}"));
                     Ok(())
@@ -811,12 +864,13 @@ fn base_objects(s: &mut Session) {
             let correlation = first
                 .correlation_value
                 .ok_or_else(|| Fail::wrong("no Correlation Value after Init Indicator"))?;
-            s.go("Hash (middle)", |c| {
+            let middle = s.go("Hash (middle)", |c| {
                 c.hash(parameters(), &b"b"[..]).next_part(correlation.clone())
             })?;
+            let correlation = middle.correlation_value.unwrap_or(correlation);
             let last = s.go("Hash (Final)", |c| {
                 c.hash(parameters(), &b"c"[..])
-                    .next_part(correlation.clone())
+                    .next_part(correlation)
                     .last_part()
             })?;
             let expected = local::hashed(HashingAlgorithm::Sha256, b"abc").expect("SHA-256");
@@ -843,15 +897,16 @@ fn base_objects(s: &mut Session) {
             let correlation = first
                 .correlation_value
                 .ok_or_else(|| Fail::wrong("no Correlation Value after Init Indicator"))?;
-            s.go("MAC (middle)", |c| {
+            let middle = s.go("MAC (middle)", |c| {
                 c.mac(&id, &b"two "[..])
                     .parameters(parameters())
                     .next_part(correlation.clone())
             })?;
+            let correlation = middle.correlation_value.unwrap_or(correlation);
             let last = s.go("MAC (Final)", |c| {
                 c.mac(&id, &b"three"[..])
                     .parameters(parameters())
-                    .next_part(correlation.clone())
+                    .next_part(correlation)
                     .last_part()
             })?;
             let expected = local::hmac(HashingAlgorithm::Sha256, &material, b"one two three");
@@ -952,7 +1007,7 @@ fn transparent_keys(s: &mut Session) {
         AREA,
         "Symmetric Key",
         "Register in this structure, Get in it and in Raw",
-        "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type Transparent Symmetric Key)",
+        "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key Format Type Transparent Symmetric Key)",
         |s| {
             let material = kit::bytes(40, 32);
             let block = kit::transparent_block(
@@ -967,7 +1022,9 @@ fn transparent_keys(s: &mut Session) {
                 ManagedObject::SymmetricKey(block),
                 kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage()),
             )?;
-            ensure(kit::block_bytes(&kit::get_block(s, &id, None)?)? == material, || {
+            let raw = kit::get_block(s, &id, Some(KeyFormatType::Raw))?;
+            expect_format(&raw, KeyFormatType::Raw)?;
+            ensure(kit::block_bytes(&raw)? == material, || {
                 "Get returned other key material".into()
             })?;
             let transparent = kit::get_block(s, &id, Some(KeyFormatType::TransparentSymmetricKey))?;
@@ -1154,7 +1211,7 @@ fn transparent_keys(s: &mut Session) {
             )?;
             let got = kit::get_block(s, &id, None)?;
             expect_format(&got, KeyFormatType::TransparentDsaPrivateKey)?;
-            ensure(same_dsa(got.key_material(), &material), || {
+            ensure(same_numbers(got.key_material(), &material), || {
                 "Get returned another DSA key".into()
             })
         },
@@ -1188,7 +1245,7 @@ fn transparent_keys(s: &mut Session) {
             )?;
             let got = kit::get_block(s, &id, None)?;
             expect_format(&got, KeyFormatType::TransparentDsaPublicKey)?;
-            ensure(same_dsa(got.key_material(), &material), || {
+            ensure(same_numbers(got.key_material(), &material), || {
                 "Get returned another DSA key".into()
             })
         },
@@ -1219,7 +1276,7 @@ fn transparent_keys(s: &mut Session) {
             let id = kit::register(
                 s,
                 ManagedObject::PrivateKey(kit::transparent_block(
-                    material,
+                    material.clone(),
                     CryptographicAlgorithm::Dh,
                     2048,
                 )),
@@ -1230,7 +1287,10 @@ fn transparent_keys(s: &mut Session) {
                 ),
             )?;
             let got = kit::get_block(s, &id, None)?;
-            expect_format(&got, KeyFormatType::TransparentDhPrivateKey)
+            expect_format(&got, KeyFormatType::TransparentDhPrivateKey)?;
+            ensure(same_numbers(got.key_material(), &material), || {
+                "Get returned another DH key".into()
+            })
         },
     );
     s.check(
@@ -1250,7 +1310,7 @@ fn transparent_keys(s: &mut Session) {
             let id = kit::register(
                 s,
                 ManagedObject::PublicKey(kit::transparent_block(
-                    material,
+                    material.clone(),
                     CryptographicAlgorithm::Dh,
                     2048,
                 )),
@@ -1261,14 +1321,17 @@ fn transparent_keys(s: &mut Session) {
                 ),
             )?;
             let got = kit::get_block(s, &id, None)?;
-            expect_format(&got, KeyFormatType::TransparentDhPublicKey)
+            expect_format(&got, KeyFormatType::TransparentDhPublicKey)?;
+            ensure(same_numbers(got.key_material(), &material), || {
+                "Get returned another DH key".into()
+            })
         },
     );
 }
 
-/// Whether two DSA structures hold the same numbers, whatever their leading
-/// zeros.
-fn same_dsa(found: Option<&KeyMaterial>, expected: &KeyMaterial) -> bool {
+/// Whether two DSA or DH structures hold the same numbers, whatever their
+/// leading zeros. The *Q* of a DH key is optional, and not compared.
+fn same_numbers(found: Option<&KeyMaterial>, expected: &KeyMaterial) -> bool {
     let all = |material: &KeyMaterial| -> Option<Vec<BigNum>> {
         match material {
             KeyMaterial::TransparentDsaPrivateKey { p, q, g, x } => {
@@ -1276,6 +1339,12 @@ fn same_dsa(found: Option<&KeyMaterial>, expected: &KeyMaterial) -> bool {
             }
             KeyMaterial::TransparentDsaPublicKey { p, q, g, y } => {
                 Some(vec![big(p), big(q), big(g), big(y)])
+            }
+            KeyMaterial::TransparentDhPrivateKey { p, g, x, .. } => {
+                Some(vec![big(p), big(g), big(x)])
+            }
+            KeyMaterial::TransparentDhPublicKey { p, g, y, .. } => {
+                Some(vec![big(p), big(g), big(y)])
             }
             _ => None,
         }
@@ -1456,6 +1525,7 @@ fn register_in_format<T: HasPublic>(
             KeyFormatType::Pkcs8
         };
     let block = kit::get_block(s, &id, Some(returned))?;
+    expect_format(&block, returned)?;
     if private {
         same_key(&private_of(&block)?, expected)
     } else {
@@ -1789,7 +1859,8 @@ fn ec_formats(s: &mut Session) {
             ensure(
                 matches!(block.key_material(), Some(KeyMaterial::TransparentEcPublicKey { q_string, .. }) if q_string.first() == Some(&4) && q_string.len() == 65),
                 || "the point is not an uncompressed P-256 point".into(),
-            )
+            )?;
+            same_key(&public_of(block)?, key)
         },
     );
     s.check(
@@ -1808,7 +1879,8 @@ fn ec_formats(s: &mut Session) {
             ensure(
                 matches!(block.key_material(), Some(KeyMaterial::TransparentEcPublicKey { q_string, .. }) if matches!(q_string.first(), Some(2 | 3)) && q_string.len() == 33),
                 || "the point is not a compressed P-256 point".into(),
-            )
+            )?;
+            same_key(&public_of(block)?, key)
         },
     );
 }
@@ -1820,7 +1892,7 @@ fn other_formats(s: &mut Session) {
         AREA,
         "Private Key: PKCS#12",
         "Import an archive with a key and its certificate",
-        "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+        "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the certificate it links to, which must be the one of the archive",
         |s| {
             let key = local::ec(Nid::X9_62_PRIME256V1);
             let password = "kmipkit-interop-password";
@@ -1833,12 +1905,10 @@ fn other_formats(s: &mut Session) {
                 256,
             ));
             let new_id = s.name();
-            let imported = s.go("Import", |c| {
-                c.import(new_id.as_str(), object).attribute(Attribute::Link(Link {
-                    link_type: LinkType::Pkcs12PasswordLink.into(),
-                    linked_object: secret.clone(),
-                }))
-            })?;
+            let version = s.version();
+            let (_, link) = link_attribute(version, LinkType::Pkcs12PasswordLink, &secret);
+            let imported =
+                s.go("Import", |c| c.import(new_id.as_str(), object).attribute(link))?;
             s.track(&imported.unique_identifier);
             // Cosmian KMS also makes a public key, which no Link of the
             // private key names: "<identifier>_pk".
@@ -1847,21 +1917,36 @@ fn other_formats(s: &mut Session) {
             }
             let block = kit::get_block(s, &imported.unique_identifier, Some(KeyFormatType::Pkcs8))?;
             same_key(&private_of(&block)?, key)?;
-            let links = kit::attributes(s, &imported.unique_identifier, &[Tag::Link])?;
+            let kinds = [LinkType::Pkcs12CertificateLink, LinkType::CertificateLink];
+            // In 2.x both are in Link.
+            let mut tags: Vec<Tag> =
+                kinds.iter().filter_map(|kind| Link::tag(*kind, version)).collect();
+            tags.dedup();
+            let links = kit::attributes(s, &imported.unique_identifier, &tags)?;
             s.note(format!("links of the private key: {links:?}"));
-            for link in &links {
-                if let Attribute::Link(link) = link
-                    && link.linked_object != secret
-                {
-                    s.track(&link.linked_object);
+            let mut certificate = None;
+            for link in links.iter().filter_map(Attribute::as_link) {
+                let linked = Identifier::from(link.linked_object.to_string());
+                if linked == secret {
+                    continue;
+                }
+                s.track(&linked);
+                if kinds.iter().any(|kind| link.link_type == *kind) {
+                    certificate = Some(linked);
                 }
             }
-            ensure(
-                links.iter().any(|a| {
-                    matches!(a, Attribute::Link(link) if link.link_type == LinkType::Pkcs12CertificateLink || link.link_type == LinkType::CertificateLink)
-                }),
-                || format!("the private key has no link to its certificate: {links:?}"),
-            )
+            let certificate = certificate.ok_or_else(|| {
+                Fail::wrong(format!("the private key has no link to its certificate: {links:?}"))
+            })?;
+            let expected = local::ok(
+                Pkcs12::from_der(&archive).and_then(|archive| archive.parse2(password)),
+            )?
+            .cert
+            .expect("the archive has a certificate");
+            let found = get_certificate(s, &certificate)?;
+            ensure(local::ok(found.to_der())? == local::ok(expected.to_der())?, || {
+                "the certificate it links to is not the one of the archive".into()
+            })
         },
     );
     // The way Cosmian KMS documents: only against it (`--vendor cosmian`).
@@ -1908,7 +1993,7 @@ fn other_formats(s: &mut Session) {
         AREA,
         "Certificate: X.509",
         "Signature Verify with a registered certificate",
-        "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier",
+        "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier (valid, then altered data)",
         |s| {
             let key = local::rsa();
             let der = local::ok(local::certificate(key, "kmipkit-interop-verify"))?;
@@ -1928,17 +2013,66 @@ fn other_formats(s: &mut Session) {
                 Some(local::RsaScheme::Pkcs1),
                 data,
             ))?;
-            let parameters = kit::padded(
-                CryptographicAlgorithm::Rsa,
-                Some(kmipkit::spec::PaddingMethod::Pkcs1V1_5),
-                Some(HashingAlgorithm::Sha256),
-            );
-            let verified = s.go("Signature Verify", |c| {
-                c.signature_verify(&id, &data[..], signature).parameters(parameters)
+            let verify = |s: &mut Session, step: &str, data: &[u8]| {
+                let parameters = kit::padded(
+                    CryptographicAlgorithm::Rsa,
+                    Some(kmipkit::spec::PaddingMethod::Pkcs1V1_5),
+                    Some(HashingAlgorithm::Sha256),
+                );
+                Ok(s.go(step, |c| {
+                    c.signature_verify(&id, data, signature.clone()).parameters(parameters)
+                })?
+                .validity_indicator)
+            };
+            let indicator = verify(s, "Signature Verify", data)?;
+            ensure(indicator == Some(ValidityIndicator::Valid.into()), || {
+                format!("a valid signature gives {indicator:?}")
             })?;
-            ensure(verified.validity_indicator == Some(ValidityIndicator::Valid.into()), || {
-                format!("a valid signature gives {:?}", verified.validity_indicator)
-            })
+            let what = "Signature Verify of altered data";
+            expect_invalid(s, what, |s| verify(s, what, b"something else"))
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The private part is looked at too, with the CRT values and without.
+    #[test]
+    fn a_private_key_of_another_public_key_is_not_accepted() {
+        let rsa = numbers(local::rsa());
+        let mut wrong = rsa.d().to_owned().unwrap();
+        wrong.sub_word(2).unwrap();
+        let block = |d: &openssl::bn::BigNumRef, p: Option<&openssl::bn::BigNumRef>| {
+            let number = |n: Option<&openssl::bn::BigNumRef>| p.and(n).map(|n| signed(n).into());
+            let material = KeyMaterial::TransparentRsaPrivateKey {
+                modulus: signed(rsa.n()),
+                private_exponent: Some(signed(d).into()),
+                public_exponent: Some(signed(rsa.e())),
+                p: number(rsa.p()),
+                q: number(rsa.q()),
+                prime_exponent_p: number(rsa.dmp1()),
+                prime_exponent_q: number(rsa.dmq1()),
+                crt_coefficient: number(rsa.iqmp()),
+            };
+            kit::transparent_block(material, CryptographicAlgorithm::Rsa, 2048)
+        };
+        for primes in [rsa.p(), None] {
+            assert!(private_of(&block(rsa.d(), primes)).is_ok());
+            assert!(private_of(&block(&wrong, primes)).is_err());
+        }
+        let ec = local::ec(Nid::X9_62_PRIME256V1);
+        let sec1 = ec.ec_key().unwrap().private_key_to_der().unwrap();
+        let read = |format| {
+            private_of(&kit::key_block(
+                format,
+                &sec1,
+                CryptographicAlgorithm::Ec,
+                256,
+            ))
+        };
+        assert!(read(KeyFormatType::ECPrivateKey).is_ok());
+        assert!(read(KeyFormatType::Pkcs8).is_err());
+    }
 }

@@ -120,22 +120,20 @@ static bool curve_nid(session *s, uint32_t curve, int *nid)
 
 /* ---- Keys out of key blocks ------------------------------------------------------ */
 
-EVP_PKEY *private_of(session *s, const kmip_item *block)
+/* The private key in a key block, read as its format says. */
+static EVP_PKEY *read_private(session *s, const kmip_item *block)
 {
     uint32_t format = format_of(block);
     const kmip_item *material = kit_key_material(block);
     if (kmip_item_type(material) == KMIP_ITEM_TYPE_BYTE_STRING) {
-        /* PKCS#8, PKCS#1 or ECPrivateKey: OpenSSL tells which. */
-        kmip_bytes der = kmip_item_get_bytes(material);
-        const unsigned char *cursor = der.data;
-        EVP_PKEY *key = d2i_AutoPrivateKey(NULL, &cursor, (long)der.len);
+        EVP_PKEY *key = local_private_key_from_der(s, format, kmip_item_get_bytes(material));
         if (key == NULL) {
             fail_wrong(s, "OpenSSL cannot read the %s private key: %s", format_name(s, format),
                        local_reason(s));
             return NULL;
         }
         ERR_clear_error();
-        return local_keep_key(s, key);
+        return key;
     }
     if (kmip_item_type(material) == KMIP_ITEM_TYPE_STRUCTURE &&
         format == KMIP_KEY_FORMAT_TYPE_TRANSPARENT_RSA_PRIVATE_KEY &&
@@ -170,18 +168,28 @@ EVP_PKEY *private_of(session *s, const kmip_item *block)
     return NULL;
 }
 
+EVP_PKEY *private_of(session *s, const kmip_item *block)
+{
+    EVP_PKEY *key = read_private(s, block);
+    bool works = false;
+    if (key == NULL || !local_ok(s, local_private_key_works(s, key, &works)) ||
+        !ensure(s, works, "the private key does not belong to its public key")) {
+        return NULL;
+    }
+    return key;
+}
+
 EVP_PKEY *public_of(session *s, const kmip_item *block)
 {
     uint32_t format = format_of(block);
     const kmip_item *material = kit_key_material(block);
     if (kmip_item_type(material) == KMIP_ITEM_TYPE_BYTE_STRING) {
-        /* SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey. */
         kmip_bytes der = kmip_item_get_bytes(material);
-        EVP_PKEY *key = local_public_key_from_der(s, der);
-        if (key == NULL) {
-            const unsigned char *cursor = der.data;
-            key = local_keep_key(s, d2i_PublicKey(EVP_PKEY_RSA, NULL, &cursor, (long)der.len));
-        }
+        const unsigned char *cursor = der.data;
+        EVP_PKEY *key =
+            format == KMIP_KEY_FORMAT_TYPE_PKCS_1
+                ? local_keep_key(s, d2i_PublicKey(EVP_PKEY_RSA, NULL, &cursor, (long)der.len))
+                : local_public_key_from_der(s, der); /* a SubjectPublicKeyInfo */
         if (key == NULL) {
             fail_wrong(s, "OpenSSL cannot read the %s public key: %s", format_name(s, format),
                        local_reason(s));
@@ -599,8 +607,14 @@ static bool pgp_create_get_register(session *s, const void *argument)
         return false;
     }
     int32_t copied = child_integer(again, KMIP_TAG_PGP_KEY_VERSION);
+    const kmip_item *material = kit_key_material(kit_key_block(key));
+    const kmip_item *copied_material = kit_key_material(kit_key_block(again));
     return ensure(s, copied == version, "the registered copy has PGP Key Version %d",
-                  (int)copied);
+                  (int)copied) &&
+           ensure(s,
+                  material == NULL ? copied_material == NULL
+                                   : item_equal(copied_material, material),
+                  "the registered copy has other key material");
 }
 
 static bool pgp_register_made_here(session *s, const void *argument)
@@ -871,6 +885,12 @@ static bool additional_data(session *s, const void *argument)
         kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
     again.iv_counter_nonce = iv;
     again.authenticated_encryption_tag = tag;
+    again.authenticated_encryption_additional_data = aad;
+    kmip_decrypt_response same = KMIP_DECRYPT_RESPONSE_INIT;
+    if (!GO(s, "Decrypt with the same additional data", kmip_decrypt, &again, &same) ||
+        !ensure(s, bytes_equal(same.data, plaintext), "Decrypt returned other data")) {
+        return false;
+    }
     again.authenticated_encryption_additional_data = text_bytes("another header");
     kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
     if (GO(s, "Decrypt with other additional data", kmip_decrypt, &again, &decrypted)) {
@@ -910,6 +930,9 @@ static bool hash_in_parts(session *s, const void *argument)
     kmip_hash_response middle = KMIP_HASH_RESPONSE_INIT;
     if (!GO(s, "Hash (middle)", kmip_hash, &middle_request, &middle)) {
         return false;
+    }
+    if (middle.correlation_value.data != NULL) {
+        correlation = middle.correlation_value;
     }
     kmip_hash_request last_request = KMIP_HASH_REQUEST_INIT;
     last_request.cryptographic_parameters = parameters;
@@ -961,6 +984,9 @@ static bool mac_in_parts(session *s, const void *argument)
     kmip_mac_response middle = KMIP_MAC_RESPONSE_INIT;
     if (!GO(s, "MAC (middle)", kmip_mac, &middle_request, &middle)) {
         return false;
+    }
+    if (middle.correlation_value.data != NULL) {
+        correlation = middle.correlation_value;
     }
     kmip_mac_request last_request = KMIP_MAC_REQUEST_INIT;
     last_request.unique_identifier.text = id;
@@ -1096,7 +1122,7 @@ static void base_objects(session *s)
 
     check(s, AREA, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
           "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt "
-          "with other Additional Data (must fail)",
+          "with the same Additional Data, then with other (must fail)",
           additional_data, NULL);
 
     check(s, AREA, "Correlation Value", "Hash in three parts",
@@ -1181,7 +1207,9 @@ static bool transparent_symmetric(session *s, const void *argument)
     }
     const kmip_item *block = NULL;
     kmip_bytes bytes;
-    if (!kit_get_block(s, id, 0, &block) || !kit_block_bytes(s, block, &bytes) ||
+    if (!kit_get_block(s, id, KMIP_KEY_FORMAT_TYPE_RAW, &block) ||
+        !expect_format(s, block, KMIP_KEY_FORMAT_TYPE_RAW) ||
+        !kit_block_bytes(s, block, &bytes) ||
         !ensure(s, bytes_equal(bytes, material), "Get returned other key material")) {
         return false;
     }
@@ -1327,13 +1355,12 @@ typedef struct numbers_case {
     uint32_t format;
     uint32_t algorithm;
     uint32_t usage;
-    bool compare; /* whether the numbers Get returns are compared */
     number_field fields[5];
     size_t field_count;
 } numbers_case;
 
 /* Whether two structures hold the same numbers in these fields, whatever
- * their leading zeros. */
+ * their leading zeros. The optional one, the Q of a DH key, is not compared. */
 static bool same_numbers(const kmip_item *found, const kmip_item *expected,
                          const number_field *fields, size_t count)
 {
@@ -1342,10 +1369,12 @@ static bool same_numbers(const kmip_item *found, const kmip_item *expected,
     }
     bool same = true;
     for (size_t i = 0; i < count; i++) {
+        if (fields[i].optional) {
+            continue;
+        }
         BIGNUM *a = number_of(found, fields[i].tag);
         BIGNUM *b = number_of(expected, fields[i].tag);
-        /* A field neither has (the optional ones) is the same in both. */
-        if ((a == NULL) != (b == NULL) || (a != NULL && BN_cmp(a, b) != 0)) {
+        if (a == NULL || b == NULL || BN_cmp(a, b) != 0) {
             same = false;
         }
         BN_clear_free(a);
@@ -1375,11 +1404,8 @@ static bool transparent_numbers(session *s, const void *argument)
         !kit_get_block(s, id, 0, &got) || !expect_format(s, got, c->format)) {
         return false;
     }
-    if (!c->compare) {
-        return true;
-    }
     return ensure(s, same_numbers(kit_key_material(got), expected, c->fields, c->field_count),
-                  "Get returned another DSA key");
+                  "Get returned another %s key", c->dh ? "DH" : "DSA");
 }
 
 static void transparent_keys(session *s)
@@ -1387,8 +1413,8 @@ static void transparent_keys(session *s)
     const area AREA = AREA_TRANSPARENT_KEY;
 
     check(s, AREA, "Symmetric Key", "Register in this structure, Get in it and in Raw",
-          "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type "
-          "Transparent Symmetric Key)",
+          "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get "
+          "(Key Format Type Transparent Symmetric Key)",
           transparent_symmetric, NULL);
     also(s, AREA_KEY_FORMAT, "Symmetric Key: Transparent Symmetric Key");
 
@@ -1439,7 +1465,6 @@ static void transparent_keys(session *s)
         KMIP_KEY_FORMAT_TYPE_TRANSPARENT_DSA_PRIVATE_KEY,
         KMIP_CRYPTOGRAPHIC_ALGORITHM_DSA,
         SIGN,
-        true,
         {{KMIP_TAG_P, OSSL_PKEY_PARAM_FFC_P, false},
          {KMIP_TAG_Q, OSSL_PKEY_PARAM_FFC_Q, false},
          {KMIP_TAG_G, OSSL_PKEY_PARAM_FFC_G, false},
@@ -1458,7 +1483,6 @@ static void transparent_keys(session *s)
         KMIP_KEY_FORMAT_TYPE_TRANSPARENT_DSA_PUBLIC_KEY,
         KMIP_CRYPTOGRAPHIC_ALGORITHM_DSA,
         VERIFY,
-        true,
         {{KMIP_TAG_P, OSSL_PKEY_PARAM_FFC_P, false},
          {KMIP_TAG_Q, OSSL_PKEY_PARAM_FFC_Q, false},
          {KMIP_TAG_G, OSSL_PKEY_PARAM_FFC_G, false},
@@ -1471,15 +1495,13 @@ static void transparent_keys(session *s)
           transparent_numbers, &dsa_public);
     also(s, AREA_KEY_FORMAT, "DSA Public Key: Transparent DSA Public Key");
 
-    /* Of a DH key the format Get answers in is all that is looked at; J,
-     * which is optional, is not sent. */
+    /* J, which is optional, is not sent. */
     static const numbers_case dh_private = {
         true,
         KMIP_TAG_PRIVATE_KEY,
         KMIP_KEY_FORMAT_TYPE_TRANSPARENT_DH_PRIVATE_KEY,
         KMIP_CRYPTOGRAPHIC_ALGORITHM_DH,
         KMIP_CRYPTOGRAPHIC_USAGE_MASK_KEY_AGREEMENT,
-        false,
         {{KMIP_TAG_P, OSSL_PKEY_PARAM_FFC_P, false},
          {KMIP_TAG_Q, OSSL_PKEY_PARAM_FFC_Q, true},
          {KMIP_TAG_G, OSSL_PKEY_PARAM_FFC_G, false},
@@ -1496,7 +1518,6 @@ static void transparent_keys(session *s)
         KMIP_KEY_FORMAT_TYPE_TRANSPARENT_DH_PUBLIC_KEY,
         KMIP_CRYPTOGRAPHIC_ALGORITHM_DH,
         KMIP_CRYPTOGRAPHIC_USAGE_MASK_KEY_AGREEMENT,
-        false,
         {{KMIP_TAG_P, OSSL_PKEY_PARAM_FFC_P, false},
          {KMIP_TAG_Q, OSSL_PKEY_PARAM_FFC_Q, true},
          {KMIP_TAG_G, OSSL_PKEY_PARAM_FFC_G, false},
@@ -1747,7 +1768,7 @@ static bool register_in_format(session *s, const void *argument)
     if (!c->key.private && c->key.ec && c->key.format != KMIP_KEY_FORMAT_TYPE_PKCS_8) {
         returned = KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY;
     }
-    return get_is_key(s, id, returned, 0, c->key.private, key);
+    return get_is_key(s, id, returned, returned, c->key.private, key);
 }
 
 /* Runs the checks "Get and Export asking for the format" of a table: what
@@ -1864,7 +1885,8 @@ static bool compressed_point(session *s, const void *argument)
     return ensure(s,
                   point.data != NULL && point.len == c->point_length &&
                       (point.data[0] == c->first_bytes[0] || point.data[0] == c->first_bytes[1]),
-                  "%s", c->wrong);
+                  "%s", c->wrong) &&
+           same_key(s, public_of(s, block), local_ec(CURVE));
 }
 
 static void ec_formats(session *s)
@@ -1943,17 +1965,16 @@ static void ec_formats(session *s)
 static const char *const PKCS12_PASSWORD = "kmipkit-interop-password";
 
 /* Import: a PKCS#12 archive with the EC key of the run, as a Private Key
- * with a PKCS#12 Password Link to `linked`. Gives the identifier asked for and
- * the one the server answered. */
-static bool import_pkcs12(session *s, kmip_bytes archive, const char *linked,
-                          const char **asked, const char **imported)
+ * with `link`, its PKCS#12 Password Link, which the request becomes the owner
+ * of. Gives the identifier asked for and the one the server answered. */
+static bool import_pkcs12(session *s, kmip_bytes archive, kmip_item *link, const char **asked,
+                          const char **imported)
 {
     const kmip_item *object = keep_item(
         s, make_key(KMIP_TAG_PRIVATE_KEY, make_key_block(KMIP_KEY_FORMAT_TYPE_PKCS_12, archive,
                                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_EC, 256)));
     kmip_attributes *attributes = keep_attributes(s);
-    kmip_attributes_add_item(attributes,
-                             make_link(s, KMIP_LINK_TYPE_PKCS_12_PASSWORD_LINK, linked));
+    kmip_attributes_add_item(attributes, link);
     *asked = new_name(s);
     kmip_import_request request = KMIP_IMPORT_REQUEST_INIT;
     request.unique_identifier.text = *asked;
@@ -1969,14 +1990,12 @@ static bool import_pkcs12(session *s, kmip_bytes archive, const char *linked,
     return true;
 }
 
-/* The object a Link attribute points to, kept by the session; NULL if the
- * item is not a Link. */
+/* The object a link attribute points to, kept by the session; NULL if the
+ * item is not a link. */
 static const char *linked_object(session *s, const kmip_item *link)
 {
-    if (kmip_item_tag(link) != KMIP_TAG_LINK) {
-        return NULL;
-    }
-    return child_text(s, link, KMIP_TAG_LINKED_OBJECT_IDENTIFIER);
+    char *linked = kmip_item_copy_linked_object(link);
+    return linked != NULL ? keep_string(s, linked) : NULL;
 }
 
 static bool pkcs12_import(session *s, const void *argument)
@@ -1989,7 +2008,9 @@ static bool pkcs12_import(session *s, const void *argument)
         return false;
     }
     const char *new_id = NULL, *imported = NULL;
-    if (!import_pkcs12(s, archive, secret, &new_id, &imported)) {
+    if (!import_pkcs12(s, archive,
+                       make_link_attribute(s, KMIP_LINK_TYPE_PKCS_12_PASSWORD_LINK, secret),
+                       &new_id, &imported)) {
         return false;
     }
     /* Cosmian KMS also makes a public key, which no Link of the private key
@@ -2000,29 +2021,35 @@ static bool pkcs12_import(session *s, const void *argument)
     if (!get_is_key(s, imported, KMIP_KEY_FORMAT_TYPE_PKCS_8, 0, true, local_ec(CURVE))) {
         return false;
     }
-    static const uint32_t link_tag[] = {KMIP_TAG_LINK};
+    /* In 2.x both are in Link. */
+    const uint32_t tags[] = {link_tag(s, KMIP_LINK_TYPE_PKCS_12_CERTIFICATE_LINK),
+                             link_tag(s, KMIP_LINK_TYPE_CERTIFICATE_LINK)};
     item_array links;
-    if (!kit_attributes(s, imported, link_tag, 1, &links)) {
+    if (!kit_attributes(s, imported, tags, tags[0] == tags[1] ? 1 : 2, &links)) {
         return false;
     }
     note(s, "links of the private key: %s", items_line(s, links));
-    bool to_certificate = false;
+    const char *certificate = NULL;
     for (size_t i = 0; i < links.count; i++) {
         const char *linked = linked_object(s, links.items[i]);
-        if (linked == NULL) {
+        if (linked == NULL || strcmp(linked, secret) == 0) {
             continue;
         }
-        if (strcmp(linked, secret) != 0) {
-            track(s, linked);
-        }
-        uint32_t type = child_enumeration(links.items[i], KMIP_TAG_LINK_TYPE);
+        track(s, linked);
+        uint32_t type = kmip_item_link_type(links.items[i]);
         if (type == KMIP_LINK_TYPE_PKCS_12_CERTIFICATE_LINK ||
             type == KMIP_LINK_TYPE_CERTIFICATE_LINK) {
-            to_certificate = true;
+            certificate = linked;
         }
     }
-    return ensure(s, to_certificate, "the private key has no link to its certificate: %s",
-                  items_line(s, links));
+    kmip_bytes expected;
+    stored_certificate found;
+    return ensure(s, certificate != NULL, "the private key has no link to its certificate: %s",
+                  items_line(s, links)) &&
+           local_ok(s, local_pkcs12_certificate(s, archive, PKCS12_PASSWORD, &expected)) &&
+           get_certificate(s, certificate, &found) &&
+           ensure(s, bytes_equal(found.der, expected),
+                  "the certificate it links to is not the one of the archive");
 }
 
 static bool pkcs12_import_cosmian(session *s, const void *argument)
@@ -2033,7 +2060,9 @@ static bool pkcs12_import_cosmian(session *s, const void *argument)
         return false;
     }
     const char *new_id = NULL, *imported = NULL;
-    if (!import_pkcs12(s, archive, PKCS12_PASSWORD, &new_id, &imported)) {
+    if (!import_pkcs12(s, archive,
+                       make_link(s, KMIP_LINK_TYPE_PKCS_12_PASSWORD_LINK, PKCS12_PASSWORD),
+                       &new_id, &imported)) {
         return false;
     }
     track(s, keep_format(s, "%s_pk", new_id));
@@ -2090,10 +2119,17 @@ static bool verify_with_certificate(session *s, const void *argument)
     /* As the Rust verifier prints an optional enumeration. */
     const char *found = validity == 0
                             ? "None"
-                            : keep_format(s, "Some(Known(%s))",
+                            : keep_format(s, "Some(%s)",
                                           enum_name(s, KMIP_TAG_VALIDITY_INDICATOR, validity));
-    return ensure(s, validity == KMIP_VALIDITY_INDICATOR_VALID, "a valid signature gives %s",
-                  found);
+    if (!ensure(s, validity == KMIP_VALIDITY_INDICATOR_VALID, "a valid signature gives %s",
+                found)) {
+        return false;
+    }
+    static const char WHAT[] = "Signature Verify of altered data";
+    request.data = data_of(text_bytes("something else"));
+    kmip_signature_verify_response altered = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
+    bool answered = GO(s, WHAT, kmip_signature_verify, &request, &altered);
+    return expect_invalid(s, WHAT, answered, altered.validity_indicator);
 }
 
 static void other_formats(session *s)
@@ -2102,7 +2138,8 @@ static void other_formats(session *s)
 
     check(s, AREA, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
           "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link "
-          "PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+          "PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the "
+          "certificate it links to, which must be the one of the archive",
           pkcs12_import, NULL);
     /* The way Cosmian KMS documents: only against it (`--vendor cosmian`). */
     if (server_is(s, "cosmian")) {
@@ -2118,7 +2155,7 @@ static void other_formats(session *s)
     check(s, AREA, "Certificate: X.509", "Signature Verify with a registered certificate",
           "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "
           "Signature Verify (PKCS#1 v1.5, SHA-256) "
-          "with the certificate's identifier",
+          "with the certificate's identifier (valid, then altered data)",
           verify_with_certificate, NULL);
 }
 
