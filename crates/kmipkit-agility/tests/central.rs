@@ -387,6 +387,10 @@ fn a_file_removed_while_assigned_takes_nothing_away() {
         problems.iter().any(|problem| problem.contains("orders")),
         "{problems:?}"
     );
+    // The same with one whose file cannot be published.
+    write(&folder, "orders", &policy("orders", "ECD", "AES"));
+    everyone(&folder, &["orders"]);
+    server.refresh();
     assert!(store.refresh().is_empty());
     assert_eq!(guard.policies().len(), 2);
     let given = server
@@ -413,9 +417,16 @@ fn a_server_without_valid_assignments_does_not_start() {
     assert!(
         error
             .to_string()
-            .contains("names policies no file says: billing"),
+            .contains("names policies no valid file says: billing"),
         "{error}"
     );
+    // Nor with a file that is there and wrong: it is said.
+    write(&folder, "billing", &policy("billing", "ECD", "AES"));
+    let error = builder(&certificates, &folder).start().unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("no valid file says: billing"), "{text}");
+    assert!(text.contains("\"ECD\" is not a value"), "{text}");
+    std::fs::remove_file(folder.join("billing.yaml")).unwrap();
     // Nor one whose port is taken. None of them published anything.
     everyone(&folder, &["payments"]);
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -900,4 +911,45 @@ fn a_critical_extension_of_a_client_rejects_the_whole_message() {
     }
     // Not critical: as if it were not there.
     assert!(ask(false).iter().all(|answer| answer.is_success()));
+}
+
+/// `a` fills in what `b` requires of the key of `c`.
+#[test]
+fn a_policy_the_others_need_is_kept_until_they_go_too() {
+    let certificates = Certificates::new();
+    let folder = folder("needed");
+    let rule = |name: &str, rule: &str| {
+        let text = format!(
+            "format: 1\nname: {name}\nrules:\n  - rule: r\n    operations: [Create]\n    field: Object Group\n    {rule}\n"
+        );
+        write(&folder, name, &text);
+    };
+    rule("a", "fill: payments");
+    rule("b", "require: true");
+    write(
+        &folder,
+        "c",
+        "format: 1\nname: c\nrecipes:\n  dek:\n    object_type: Symmetric Key\n    attributes: {Cryptographic Algorithm: AES}\n",
+    );
+    let server = server(&certificates, &folder);
+    let store = store(&certificates, &server).build();
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    let refresh = || -> Vec<(String, ChangeKind)> {
+        let changes = store.refresh().into_iter();
+        changes.map(|change| (change.policy, change.kind)).collect()
+    };
+    let in_force = || -> Vec<String> {
+        let policies = guard.policies();
+        policies.iter().map(|it| it.name().to_string()).collect()
+    };
+    everyone(&folder, &["b", "c"]);
+    server.refresh();
+    assert_eq!(refresh(), [("a".to_string(), ChangeKind::Kept)]);
+    assert_eq!(refresh(), [], "reported once");
+    assert_eq!(in_force(), ["a", "b", "c"]);
+    everyone(&folder, &["c"]);
+    server.refresh();
+    let withdrawn = ["a", "b"].map(|name| (name.to_string(), ChangeKind::Withdrawn));
+    assert_eq!(refresh(), withdrawn);
+    assert_eq!(in_force(), ["c"]);
 }

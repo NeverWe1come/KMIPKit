@@ -123,6 +123,16 @@ fn deprecate_and_restore_write_a_new_version() {
     let text = std::fs::read_to_string(folder.join("pay.yaml")).unwrap();
     assert!(text.contains("serial: 1\ndeprecated: true\n"), "{text}");
 
+    // A line of a text that starts as a key does is not one: YAML takes it
+    // there in a policy written between braces.
+    let text = "{format: 1, name: payments,\ndeprecated: true,\nrules: [{rule: r, field: Name, deny: a, reason: \"not a,\ndeprecated: since 2024,\nat all\"}],\nserial: 1\n}\n";
+    write(&folder, "pay", text);
+    kmipkit_agility::Policy::from_yaml(text).unwrap();
+    let error = restore(&folder, "payments", None).unwrap_err();
+    assert!(error.contains("by hand"), "{error}");
+    let after = std::fs::read_to_string(folder.join("pay.yaml")).unwrap();
+    assert_eq!(after, text);
+
     // A signed file is signed again, and needs the key.
     let (signing, trusted) = keys();
     write(
@@ -468,6 +478,12 @@ fn the_program_validates_and_says_so_with_its_exit_code() {
         Some(2),
         "no status.json yet"
     );
+    // Over the limit, although the part read ends in half a character.
+    let big = folder.join("big.txt");
+    std::fs::write(&big, format!("#{}", "\u{e9}".repeat(1024 * 1024))).unwrap();
+    let output = run(&["check", big.to_str().unwrap(), "--cn", "*"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("at most 262144"), "{said}");
     // A word it does not take is not passed over.
     for command in ["validate", "status"] {
         let output = run(&[command, "elsewhere"]);

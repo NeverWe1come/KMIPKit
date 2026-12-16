@@ -330,10 +330,18 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
             let state = state()?;
             // Read and checked here first: a mistake in it is told at once.
             // More than any policy has is not read.
-            let mut policy = String::new();
+            let most = 1024 * 1024;
+            let mut policy = Vec::new();
             std::fs::File::open(file)
-                .and_then(|file| file.take(1024 * 1024).read_to_string(&mut policy))
+                .and_then(|file| file.take(most).read_to_end(&mut policy))
                 .map_err(|error| format!("{file}: {error}"))?;
+            let whole = (policy.len() as u64) < most;
+            let policy = match String::from_utf8(policy) {
+                Err(error) if whole => return Err(format!("{file}: {error}")),
+                // Too long, which is told below: a character may be cut.
+                Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+                Ok(policy) => policy,
+            };
             kmipkit_agility::Policy::from_yaml(&policy).map_err(|why| format!("{file}: {why}"))?;
             match kmipkit_agility::check_with_server(state, &policy, cn, wait) {
                 Ok(answers) => {

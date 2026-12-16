@@ -439,7 +439,8 @@ pub enum ChangeKind {
     Withdrawn,
     /// The source no longer gives the policy, and it stays in force: with
     /// signatures ([`StoreBuilder::signed_by`]), only a signed deprecation
-    /// takes a policy away. Reported once.
+    /// takes a policy away; or the others do not go together without it (it
+    /// fills in what one of them requires). Reported once.
     Kept,
 }
 
@@ -752,6 +753,46 @@ impl Shared {
             .map_err(PolicyError::Invalid)
     }
 
+    /// Takes the policies `gone` out of the set, all at once or, if the rest
+    /// do not go together without them, those that can be. Gives those taken
+    /// out, and why another was not.
+    fn withdraw(&self, set: &mut Set, gone: &[String]) -> (Vec<String>, String) {
+        let mut out: Vec<String> = Vec::new();
+        let mut why = String::new();
+        let alone = gone.iter().map(std::slice::from_ref);
+        let tries: Vec<&[String]> = std::iter::once(gone).chain(alone).collect();
+        loop {
+            let before = out.len();
+            for names in &tries {
+                if names.iter().any(|name| out.contains(name)) {
+                    continue;
+                }
+                let rest: Vec<&Policy> = set
+                    .members
+                    .iter()
+                    .filter(|member| !names.contains(&member.name) && !member.policy.deprecated())
+                    .map(|member| member.policy.as_ref())
+                    .collect();
+                match combine(&rest, self.floor.as_ref()) {
+                    Ok(_) => {
+                        set.members.retain(|member| !names.contains(&member.name));
+                        out.extend(names.iter().cloned());
+                    }
+                    Err(problem) => why = problem.to_string(),
+                }
+            }
+            // One taken out may have been what needed another.
+            if out.len() == before || out.len() == gone.len() {
+                break;
+            }
+        }
+        if !out.is_empty() {
+            set.reported.retain(|name, _| !out.contains(name));
+            self.recombine(set);
+        }
+        (out, why)
+    }
+
     /// Keeps `serial` as the highest taken of `name`, if the store remembers
     /// serials. The file is written once the first read is whole: if it
     /// fails, nothing of it was taken.
@@ -1055,8 +1096,17 @@ impl Shared {
             .map(|member| member.name.clone())
             .filter(|name| !given.contains(name))
             .collect();
+        let folder = matches!(self.source.0, Kind::Folder(_));
+        let (withdrawn, needed) = if listing.unread.is_empty()
+            && !folder
+            && self.trusted.is_empty()
+            && !gone.is_empty()
+        {
+            self.withdraw(set, &gone)
+        } else {
+            Default::default()
+        };
         for name in gone {
-            let folder = matches!(self.source.0, Kind::Folder(_));
             // A file not read may hold it: nothing is taken away then.
             let (kind, why) = if !listing.unread.is_empty() {
                 (
@@ -1086,16 +1136,20 @@ impl Shared {
                     ChangeKind::Kept,
                     "no longer given; it stays in force: with signatures, only a signed deprecation takes a policy away".to_string(),
                 )
-            } else {
-                set.members.retain(|member| member.name != name);
-                set.reported.remove(&name);
-                self.recombine(set);
+            } else if withdrawn.contains(&name) {
                 changes.push(Change {
                     policy: name,
                     kind: ChangeKind::Withdrawn,
                     message: "no longer given; no longer applied".into(),
                 });
                 continue;
+            } else {
+                (
+                    ChangeKind::Kept,
+                    format!(
+                        "no longer given; it stays in force: the others do not go together without it: {needed}"
+                    ),
+                )
             };
             if folder {
                 lost.push(format!("{name}: {why}"));
@@ -1195,8 +1249,9 @@ impl Shared {
             None if !self.trusted.is_empty() => Some(format!(
                 "the policy {name:?} is kept: with signatures, only a signed deprecation takes a policy away"
             )),
-            // Still given: nothing to keep.
-            None => None,
+            None => Some(format!(
+                "the policy {name:?} is kept: the others do not go together without it"
+            )),
         }
     }
 
