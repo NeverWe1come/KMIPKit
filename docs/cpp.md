@@ -133,7 +133,7 @@ cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
 Then run the compiled example with the printed TLS port:
 
 ```bash
-export KMIP_HOST=127.0.0.1 KMIP_PORT=<tls-port>
+export KMIP_HOST=localhost KMIP_PORT=<tls-port>
 export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem
 export KMIP_KEY=/tmp/kmipkit-certs/client.key
