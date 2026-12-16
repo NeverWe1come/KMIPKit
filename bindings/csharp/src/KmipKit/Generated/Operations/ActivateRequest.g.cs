@@ -73,7 +73,7 @@ public sealed class ActivateRequest : Request<ActivateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ActivateResponse.NativeStruct);
 
-    internal override ActivateResponse ReadResponse(nint pointer) => ActivateResponse.Read(pointer);
+    internal override Func<nint, ActivateResponse> ReadResponse => ActivateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ActivateRequest", "UniqueIdentifier", UniqueIdentifier);

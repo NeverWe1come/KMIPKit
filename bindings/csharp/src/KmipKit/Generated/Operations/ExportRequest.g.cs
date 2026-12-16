@@ -153,7 +153,7 @@ public sealed class ExportRequest : Request<ExportResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ExportResponse.NativeStruct);
 
-    internal override ExportResponse ReadResponse(nint pointer) => ExportResponse.Read(pointer);
+    internal override Func<nint, ExportResponse> ReadResponse => ExportResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ExportRequest", "UniqueIdentifier", UniqueIdentifier, "KeyFormatType", KeyFormatType, "KeyWrapType", KeyWrapType, "KeyCompressionType", KeyCompressionType, "KeyWrappingSpecification", KeyWrappingSpecification);

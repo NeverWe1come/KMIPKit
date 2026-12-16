@@ -38,7 +38,7 @@ public sealed class LocateResponse : Response, IEquatable<LocateResponse>
 
     /// <summary>
     /// *Unique Identifier* of each object found.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Id>? UniqueIdentifiers { get; }
 
@@ -79,18 +79,18 @@ public sealed class LocateResponse : Response, IEquatable<LocateResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="LocatedItems"/> replaced.</summary>
-    public LocateResponse WithLocatedItems(int? value) => new(value, UniqueIdentifiers, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public LocateResponse WithLocatedItems(int? value) => new(value, UniqueIdentifiers, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifiers"/> replaced.</summary>
-    public LocateResponse WithUniqueIdentifiers(IReadOnlyList<Id>? value) => new(LocatedItems, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public LocateResponse WithUniqueIdentifiers(IReadOnlyList<Id>? value) => new(LocatedItems, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(LocateResponse? other) => other is not null
         && Show.Same(LocatedItems, other.LocatedItems)
         && Show.Same(UniqueIdentifiers, other.UniqueIdentifiers)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -98,7 +98,7 @@ public sealed class LocateResponse : Response, IEquatable<LocateResponse>
     public override bool Equals(object? obj) => obj is LocateResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(LocatedItems, UniqueIdentifiers, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(LocatedItems, UniqueIdentifiers, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("LocateResponse", "LocatedItems", LocatedItems, "UniqueIdentifiers", UniqueIdentifiers);

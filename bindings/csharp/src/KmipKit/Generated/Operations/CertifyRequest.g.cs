@@ -153,7 +153,7 @@ public sealed class CertifyRequest : Request<CertifyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CertifyResponse.NativeStruct);
 
-    internal override CertifyResponse ReadResponse(nint pointer) => CertifyResponse.Read(pointer);
+    internal override Func<nint, CertifyResponse> ReadResponse => CertifyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CertifyRequest", "UniqueIdentifier", UniqueIdentifier, "CertificateRequestType", CertificateRequestType, "CertificateRequestValue", CertificateRequestValue, "Attributes", Attributes, "ProtectionStorageMasks", ProtectionStorageMasks);

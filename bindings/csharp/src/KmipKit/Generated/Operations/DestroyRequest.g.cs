@@ -73,7 +73,7 @@ public sealed class DestroyRequest : Request<DestroyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DestroyResponse.NativeStruct);
 
-    internal override DestroyResponse ReadResponse(nint pointer) => DestroyResponse.Read(pointer);
+    internal override Func<nint, DestroyResponse> ReadResponse => DestroyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DestroyRequest", "UniqueIdentifier", UniqueIdentifier);

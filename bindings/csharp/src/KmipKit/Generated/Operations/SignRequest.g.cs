@@ -207,7 +207,7 @@ public sealed class SignRequest : Request<SignResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(SignResponse.NativeStruct);
 
-    internal override SignResponse ReadResponse(nint pointer) => SignResponse.Read(pointer);
+    internal override Func<nint, SignResponse> ReadResponse => SignResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SignRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "DigestedData", DigestedData, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator);

@@ -76,18 +76,18 @@ public sealed class EncapsulateResponse : Response, IEquatable<EncapsulateRespon
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public EncapsulateResponse WithUniqueIdentifier(Id? value) => new(value, Data, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public EncapsulateResponse WithUniqueIdentifier(Id? value) => new(value, Data, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>
-    public EncapsulateResponse WithData(byte[]? value) => new(UniqueIdentifier, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public EncapsulateResponse WithData(byte[]? value) => new(UniqueIdentifier, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(EncapsulateResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(Data, other.Data)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -95,7 +95,7 @@ public sealed class EncapsulateResponse : Response, IEquatable<EncapsulateRespon
     public override bool Equals(object? obj) => obj is EncapsulateResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Data, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, Data, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("EncapsulateResponse", "UniqueIdentifier", UniqueIdentifier, "Data", Data);

@@ -77,18 +77,18 @@ public sealed class CancelResponse : Response, IEquatable<CancelResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="AsynchronousCorrelationValue"/> replaced.</summary>
-    public CancelResponse WithAsynchronousCorrelationValue(byte[]? value) => new(value, CancellationResult, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CancelResponse WithAsynchronousCorrelationValue(byte[]? value) => new(value, CancellationResult, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CancellationResult"/> replaced.</summary>
-    public CancelResponse WithCancellationResult(uint value) => new(AsynchronousCorrelationValue, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CancelResponse WithCancellationResult(uint value) => new(AsynchronousCorrelationValue, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(CancelResponse? other) => other is not null
         && Show.Same(AsynchronousCorrelationValue, other.AsynchronousCorrelationValue)
         && CancellationResult == other.CancellationResult
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -96,7 +96,7 @@ public sealed class CancelResponse : Response, IEquatable<CancelResponse>
     public override bool Equals(object? obj) => obj is CancelResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(AsynchronousCorrelationValue, CancellationResult, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(AsynchronousCorrelationValue, CancellationResult, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CancelResponse", "AsynchronousCorrelationValue", AsynchronousCorrelationValue, "CancellationResult", CancellationResult);

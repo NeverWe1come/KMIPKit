@@ -2,10 +2,10 @@
 // retire it and destroy it.
 //
 // A key on a KMIP server has a state. It is created Pre-Active (nobody can
-// use it yet), becomes Active, and must be revoked (Deactivated or
-// Compromised) before it can be destroyed: KMIP has the server enforce the
-// order, which not every server does every time. Revoking first works with
-// all of them.
+// use it yet), becomes Active, and must be Deactivated or Compromised before
+// it can be destroyed: KMIP has the server enforce the order, which not every
+// server does every time. Revoke does it, and in KMIP 3.0, where Revoke
+// always says Compromised, Deactivate: client.Retire sends the right one.
 //
 //	go run ./examples/key_lifecycle
 package main

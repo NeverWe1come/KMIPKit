@@ -62,7 +62,7 @@ public sealed class SetConstraintsRequest : Request<SetConstraintsResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(SetConstraintsResponse.NativeStruct);
 
-    internal override SetConstraintsResponse ReadResponse(nint pointer) => SetConstraintsResponse.Read(pointer);
+    internal override Func<nint, SetConstraintsResponse> ReadResponse => SetConstraintsResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SetConstraintsRequest", "Constraints", Constraints);

@@ -91,22 +91,22 @@ public sealed class MacResponse : Response, IEquatable<MacResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public MacResponse WithUniqueIdentifier(Id? value) => new(value, MacData, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacResponse WithUniqueIdentifier(Id? value) => new(value, MacData, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="MacData"/> replaced.</summary>
-    public MacResponse WithMacData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacResponse WithMacData(byte[]? value) => new(UniqueIdentifier, value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public MacResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, MacData, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, MacData, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(MacResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(MacData, other.MacData)
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -114,7 +114,7 @@ public sealed class MacResponse : Response, IEquatable<MacResponse>
     public override bool Equals(object? obj) => obj is MacResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, MacData, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, MacData, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("MacResponse", "UniqueIdentifier", UniqueIdentifier, "MacData", MacData, "CorrelationValue", CorrelationValue);

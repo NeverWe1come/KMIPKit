@@ -164,6 +164,7 @@ second is HTTPS) until its standard input is closed. In another terminal, with
 that first port:
 
 ```bash
+export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIP_PORT=38797
 export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key

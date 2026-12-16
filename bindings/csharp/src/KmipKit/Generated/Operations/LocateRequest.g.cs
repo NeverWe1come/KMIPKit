@@ -163,7 +163,7 @@ public sealed class LocateRequest : Request<LocateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(LocateResponse.NativeStruct);
 
-    internal override LocateResponse ReadResponse(nint pointer) => LocateResponse.Read(pointer);
+    internal override Func<nint, LocateResponse> ReadResponse => LocateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("LocateRequest", "MaximumItems", MaximumItems, "OffsetItems", OffsetItems, "StorageStatusMask", StorageStatusMask, "ObjectGroupMember", ObjectGroupMember, "ObjectClassMask", ObjectClassMask, "Attributes", Attributes);

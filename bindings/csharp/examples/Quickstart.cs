@@ -2,6 +2,7 @@
 
 using System;
 using System.Globalization;
+using System.Security.Cryptography;
 using KmipKit;
 using KmipKit.Spec;
 
@@ -41,6 +42,7 @@ internal static class Quickstart
             GetResponse got = client.Get(id).Send();
             byte[] keyBytes = client.KeyBytes(got.Object!);
             Console.WriteLine($"read key ({keyBytes.Length * 8} bits)");
+            CryptographicOperations.ZeroMemory(keyBytes);
 
             client.Destroy(id).Send();
             Console.WriteLine($"destroyed {id}");

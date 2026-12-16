@@ -60,7 +60,7 @@ public sealed class CreateUserRequest : Request<CreateUserResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CreateUserResponse.NativeStruct);
 
-    internal override CreateUserResponse ReadResponse(nint pointer) => CreateUserResponse.Read(pointer);
+    internal override Func<nint, CreateUserResponse> ReadResponse => CreateUserResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateUserRequest", "Attributes", Attributes);

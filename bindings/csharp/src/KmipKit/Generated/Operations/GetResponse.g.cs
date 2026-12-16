@@ -88,22 +88,22 @@ public sealed class GetResponse : Response, IEquatable<GetResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="ObjectType"/> replaced.</summary>
-    public GetResponse WithObjectType(uint value) => new(value, UniqueIdentifier, Object, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public GetResponse WithObjectType(uint value) => new(value, UniqueIdentifier, Object, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public GetResponse WithUniqueIdentifier(Id? value) => new(ObjectType, value, Object, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public GetResponse WithUniqueIdentifier(Id? value) => new(ObjectType, value, Object, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Object"/> replaced.</summary>
-    public GetResponse WithObject(Item? value) => new(ObjectType, UniqueIdentifier, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public GetResponse WithObject(Item? value) => new(ObjectType, UniqueIdentifier, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(GetResponse? other) => other is not null
         && ObjectType == other.ObjectType
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && Show.Same(Object, other.Object)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -111,7 +111,7 @@ public sealed class GetResponse : Response, IEquatable<GetResponse>
     public override bool Equals(object? obj) => obj is GetResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(ObjectType, UniqueIdentifier, Object, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(ObjectType, UniqueIdentifier, Object, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetResponse", "ObjectType", ObjectType, "UniqueIdentifier", UniqueIdentifier, "Object", Object);

@@ -88,22 +88,22 @@ public sealed class ObtainLeaseResponse : Response, IEquatable<ObtainLeaseRespon
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public ObtainLeaseResponse WithUniqueIdentifier(Id? value) => new(value, LeaseTime, LastChangeDate, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public ObtainLeaseResponse WithUniqueIdentifier(Id? value) => new(value, LeaseTime, LastChangeDate, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="LeaseTime"/> replaced.</summary>
-    public ObtainLeaseResponse WithLeaseTime(uint value) => new(UniqueIdentifier, value, LastChangeDate, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public ObtainLeaseResponse WithLeaseTime(uint value) => new(UniqueIdentifier, value, LastChangeDate, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="LastChangeDate"/> replaced.</summary>
-    public ObtainLeaseResponse WithLastChangeDate(long value) => new(UniqueIdentifier, LeaseTime, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public ObtainLeaseResponse WithLastChangeDate(long value) => new(UniqueIdentifier, LeaseTime, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(ObtainLeaseResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && LeaseTime == other.LeaseTime
         && LastChangeDate == other.LastChangeDate
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -111,7 +111,7 @@ public sealed class ObtainLeaseResponse : Response, IEquatable<ObtainLeaseRespon
     public override bool Equals(object? obj) => obj is ObtainLeaseResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, LeaseTime, LastChangeDate, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, LeaseTime, LastChangeDate, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ObtainLeaseResponse", "UniqueIdentifier", UniqueIdentifier, "LeaseTime", LeaseTime, "LastChangeDate", LastChangeDate);

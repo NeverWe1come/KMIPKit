@@ -117,7 +117,7 @@ public sealed class DeleteAttributeRequest : Request<DeleteAttributeResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DeleteAttributeResponse.NativeStruct);
 
-    internal override DeleteAttributeResponse ReadResponse(nint pointer) => DeleteAttributeResponse.Read(pointer);
+    internal override Func<nint, DeleteAttributeResponse> ReadResponse => DeleteAttributeResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DeleteAttributeRequest", "UniqueIdentifier", UniqueIdentifier, "CurrentAttribute", CurrentAttribute, "AttributeReference", AttributeReference);

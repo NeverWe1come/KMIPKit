@@ -153,7 +153,7 @@ public sealed class GetRequest : Request<GetResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(GetResponse.NativeStruct);
 
-    internal override GetResponse ReadResponse(nint pointer) => GetResponse.Read(pointer);
+    internal override Func<nint, GetResponse> ReadResponse => GetResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetRequest", "UniqueIdentifier", UniqueIdentifier, "KeyFormatType", KeyFormatType, "KeyWrapType", KeyWrapType, "KeyCompressionType", KeyCompressionType, "KeyWrappingSpecification", KeyWrappingSpecification);

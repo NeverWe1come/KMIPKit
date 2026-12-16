@@ -73,7 +73,7 @@ public sealed class ArchiveRequest : Request<ArchiveResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ArchiveResponse.NativeStruct);
 
-    internal override ArchiveResponse ReadResponse(nint pointer) => ArchiveResponse.Read(pointer);
+    internal override Func<nint, ArchiveResponse> ReadResponse => ArchiveResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ArchiveRequest", "UniqueIdentifier", UniqueIdentifier);

@@ -395,4 +395,31 @@ public sealed class ServeAndDiagnosticsTest
             Assert.All(unread.Text(), c => Assert.Equal('\0', c));
         }
     }
+
+    /// <summary>
+    /// A sink that sets another while other threads turn the logs off: whichever the library took last, its lines come.
+    /// </summary>
+    [Fact]
+    public async Task LogsThatAreOnHaveASink()
+    {
+        ClientOptions options = TestServer.Get().Options();
+        for (int round = 0; round < 20; round++)
+        {
+            int told = 0;
+            LogSink last = (_, _, _) => Interlocked.Increment(ref told);
+            LogSink first = (_, _, _) => Kmip.EnableLogging(LogLevel.Trace, last);
+            Kmip.EnableLogging(LogLevel.Trace, first);
+            await Task.WhenAll(
+                Task.Run(() => Client.Connect(options).Dispose()),
+                Task.Run(Kmip.DisableLogging)).WaitAsync(TimeSpan.FromSeconds(30));
+            if (Kmip.LoggingLevel != LogLevel.Off)
+            {
+                int before = Volatile.Read(ref told);
+                Client.Connect(options).Dispose();
+                Assert.True(Volatile.Read(ref told) > before, "the logs are on and nobody is told");
+            }
+            Kmip.DisableLogging();
+            Assert.False(Upcalls.IsRegistered(first));
+        }
+    }
 }

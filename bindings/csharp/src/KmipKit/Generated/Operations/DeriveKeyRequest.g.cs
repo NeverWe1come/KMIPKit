@@ -44,13 +44,13 @@ public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
 
     /// <summary>
     /// *Unique Identifier* of each object to derive from; at least one.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Id>? UniqueIdentifiers { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of each object to derive from; at least one.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public DeriveKeyRequest WithUniqueIdentifiers(IReadOnlyList<Id>? value)
     {
@@ -136,7 +136,7 @@ public sealed class DeriveKeyRequest : Request<DeriveKeyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DeriveKeyResponse.NativeStruct);
 
-    internal override DeriveKeyResponse ReadResponse(nint pointer) => DeriveKeyResponse.Read(pointer);
+    internal override Func<nint, DeriveKeyResponse> ReadResponse => DeriveKeyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DeriveKeyRequest", "ObjectType", ObjectType, "UniqueIdentifiers", UniqueIdentifiers, "DerivationMethod", DerivationMethod, "DerivationParameters", DerivationParameters, "Attributes", Attributes);

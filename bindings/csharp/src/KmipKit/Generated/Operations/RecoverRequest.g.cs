@@ -73,7 +73,7 @@ public sealed class RecoverRequest : Request<RecoverResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(RecoverResponse.NativeStruct);
 
-    internal override RecoverResponse ReadResponse(nint pointer) => RecoverResponse.Read(pointer);
+    internal override Func<nint, RecoverResponse> ReadResponse => RecoverResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RecoverRequest", "UniqueIdentifier", UniqueIdentifier);

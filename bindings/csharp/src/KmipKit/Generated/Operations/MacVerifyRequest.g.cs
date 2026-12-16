@@ -207,7 +207,7 @@ public sealed class MacVerifyRequest : Request<MacVerifyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(MacVerifyResponse.NativeStruct);
 
-    internal override MacVerifyResponse ReadResponse(nint pointer) => MacVerifyResponse.Read(pointer);
+    internal override Func<nint, MacVerifyResponse> ReadResponse => MacVerifyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("MacVerifyRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "MacData", MacData, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator);

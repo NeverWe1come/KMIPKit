@@ -67,14 +67,14 @@ public sealed class SetEndpointRoleResponse : Response, IEquatable<SetEndpointRo
     }
 
     /// <summary>Returns a copy of this response with <see cref="EndpointRole"/> replaced.</summary>
-    public SetEndpointRoleResponse WithEndpointRole(uint value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SetEndpointRoleResponse WithEndpointRole(uint value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(SetEndpointRoleResponse? other) => other is not null
         && EndpointRole == other.EndpointRole
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -82,7 +82,7 @@ public sealed class SetEndpointRoleResponse : Response, IEquatable<SetEndpointRo
     public override bool Equals(object? obj) => obj is SetEndpointRoleResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(EndpointRole, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(EndpointRole, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SetEndpointRoleResponse", "EndpointRole", EndpointRole);

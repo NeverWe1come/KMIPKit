@@ -56,7 +56,7 @@ public sealed class GetAttributesRequest : Request<GetAttributesResponse>
     /// *Attribute Reference*: the attributes wanted; all of them if
     /// empty.
     /// Items with tag <c>AttributeReference</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? AttributeReferences { get; set; }
 
@@ -64,7 +64,7 @@ public sealed class GetAttributesRequest : Request<GetAttributesResponse>
     /// *Attribute Reference*: the attributes wanted; all of them if
     /// empty.
     /// Items with tag <c>AttributeReference</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public GetAttributesRequest WithAttributeReferences(IReadOnlyList<Item>? value)
     {
@@ -96,7 +96,7 @@ public sealed class GetAttributesRequest : Request<GetAttributesResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(GetAttributesResponse.NativeStruct);
 
-    internal override GetAttributesResponse ReadResponse(nint pointer) => GetAttributesResponse.Read(pointer);
+    internal override Func<nint, GetAttributesResponse> ReadResponse => GetAttributesResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("GetAttributesRequest", "UniqueIdentifier", UniqueIdentifier, "AttributeReferences", AttributeReferences);

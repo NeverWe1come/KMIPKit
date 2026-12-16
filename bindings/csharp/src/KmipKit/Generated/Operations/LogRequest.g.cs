@@ -58,7 +58,7 @@ public sealed class LogRequest : Request<LogResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(LogResponse.NativeStruct);
 
-    internal override LogResponse ReadResponse(nint pointer) => LogResponse.Read(pointer);
+    internal override Func<nint, LogResponse> ReadResponse => LogResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("LogRequest", "LogMessage", LogMessage);

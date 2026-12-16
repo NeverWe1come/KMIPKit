@@ -77,18 +77,18 @@ public sealed class CreateResponse : Response, IEquatable<CreateResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="ObjectType"/> replaced.</summary>
-    public CreateResponse WithObjectType(uint value) => new(value, UniqueIdentifier, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CreateResponse WithObjectType(uint value) => new(value, UniqueIdentifier, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public CreateResponse WithUniqueIdentifier(Id? value) => new(ObjectType, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CreateResponse WithUniqueIdentifier(Id? value) => new(ObjectType, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(CreateResponse? other) => other is not null
         && ObjectType == other.ObjectType
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -96,7 +96,7 @@ public sealed class CreateResponse : Response, IEquatable<CreateResponse>
     public override bool Equals(object? obj) => obj is CreateResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(ObjectType, UniqueIdentifier, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(ObjectType, UniqueIdentifier, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateResponse", "ObjectType", ObjectType, "UniqueIdentifier", UniqueIdentifier);

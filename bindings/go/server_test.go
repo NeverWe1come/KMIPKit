@@ -86,22 +86,34 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// noCargo is the one reason to skip the tests that need the server: any
+// other is a failure.
+const noCargo = "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+
 // needServer starts the server the first time it is needed, or skips the
-// test if it cannot be.
+// test if there is nothing to build it with.
 func needServer(t *testing.T) *testServer {
 	t.Helper()
 	serverOnce.Do(func() { server, serverWhy = startServer() })
-	if server == nil {
+	if serverWhy == noCargo {
 		t.Skip("no fake server: " + serverWhy)
+	}
+	if server == nil {
+		t.Fatal("no fake server: " + serverWhy)
 	}
 	return server
 }
 
-func startServer() (*testServer, string) {
+func startServer() (started *testServer, why string) {
 	dir, err := os.MkdirTemp("", "kmipkit-go-test")
 	if err != nil {
 		return nil, err.Error()
 	}
+	defer func() {
+		if started == nil {
+			os.RemoveAll(dir)
+		}
+	}()
 	program := os.Getenv("KMIPKIT_TEST_SERVER")
 	if program == "" {
 		built, why := buildServer()
@@ -192,7 +204,7 @@ func startServer() (*testServer, string) {
 func buildServer() (string, string) {
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
-		return "", "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+		return "", noCargo
 	}
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

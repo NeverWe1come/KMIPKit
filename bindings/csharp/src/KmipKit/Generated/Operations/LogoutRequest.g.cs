@@ -60,7 +60,7 @@ public sealed class LogoutRequest : Request<LogoutResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(LogoutResponse.NativeStruct);
 
-    internal override LogoutResponse ReadResponse(nint pointer) => LogoutResponse.Read(pointer);
+    internal override Func<nint, LogoutResponse> ReadResponse => LogoutResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("LogoutRequest", "Ticket", Ticket);

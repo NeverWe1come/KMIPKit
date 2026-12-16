@@ -83,7 +83,7 @@ public sealed class ReProvisionRequest : Request<ReProvisionResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ReProvisionResponse.NativeStruct);
 
-    internal override ReProvisionResponse ReadResponse(nint pointer) => ReProvisionResponse.Read(pointer);
+    internal override Func<nint, ReProvisionResponse> ReadResponse => ReProvisionResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ReProvisionRequest", "CertificateRequest", CertificateRequest, "Certificate", Certificate);

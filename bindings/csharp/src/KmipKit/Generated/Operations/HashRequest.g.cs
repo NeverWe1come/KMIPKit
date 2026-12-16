@@ -152,7 +152,7 @@ public sealed class HashRequest : Request<HashResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(HashResponse.NativeStruct);
 
-    internal override HashResponse ReadResponse(nint pointer) => HashResponse.Read(pointer);
+    internal override Func<nint, HashResponse> ReadResponse => HashResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("HashRequest", "CryptographicParameters", CryptographicParameters, "Data", Data, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator);

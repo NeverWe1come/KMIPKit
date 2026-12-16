@@ -109,7 +109,7 @@ public sealed class DeactivateRequest : Request<DeactivateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DeactivateResponse.NativeStruct);
 
-    internal override DeactivateResponse ReadResponse(nint pointer) => DeactivateResponse.Read(pointer);
+    internal override Func<nint, DeactivateResponse> ReadResponse => DeactivateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DeactivateRequest", "UniqueIdentifier", UniqueIdentifier, "DeactivationReason", DeactivationReason, "DeactivationDate", DeactivationDate);

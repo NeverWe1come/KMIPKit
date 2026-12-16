@@ -76,18 +76,18 @@ public sealed class CreateKeyPairResponse : Response, IEquatable<CreateKeyPairRe
     }
 
     /// <summary>Returns a copy of this response with <see cref="PrivateKeyUniqueIdentifier"/> replaced.</summary>
-    public CreateKeyPairResponse WithPrivateKeyUniqueIdentifier(Id? value) => new(value, PublicKeyUniqueIdentifier, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CreateKeyPairResponse WithPrivateKeyUniqueIdentifier(Id? value) => new(value, PublicKeyUniqueIdentifier, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="PublicKeyUniqueIdentifier"/> replaced.</summary>
-    public CreateKeyPairResponse WithPublicKeyUniqueIdentifier(Id? value) => new(PrivateKeyUniqueIdentifier, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CreateKeyPairResponse WithPublicKeyUniqueIdentifier(Id? value) => new(PrivateKeyUniqueIdentifier, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(CreateKeyPairResponse? other) => other is not null
         && Show.Same(PrivateKeyUniqueIdentifier, other.PrivateKeyUniqueIdentifier)
         && Show.Same(PublicKeyUniqueIdentifier, other.PublicKeyUniqueIdentifier)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -95,7 +95,7 @@ public sealed class CreateKeyPairResponse : Response, IEquatable<CreateKeyPairRe
     public override bool Equals(object? obj) => obj is CreateKeyPairResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(PrivateKeyUniqueIdentifier, PublicKeyUniqueIdentifier, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(PrivateKeyUniqueIdentifier, PublicKeyUniqueIdentifier, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateKeyPairResponse", "PrivateKeyUniqueIdentifier", PrivateKeyUniqueIdentifier, "PublicKeyUniqueIdentifier", PublicKeyUniqueIdentifier);

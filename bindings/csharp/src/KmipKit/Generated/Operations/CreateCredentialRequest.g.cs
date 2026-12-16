@@ -100,7 +100,7 @@ public sealed class CreateCredentialRequest : Request<CreateCredentialResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CreateCredentialResponse.NativeStruct);
 
-    internal override CreateCredentialResponse ReadResponse(nint pointer) => CreateCredentialResponse.Read(pointer);
+    internal override Func<nint, CreateCredentialResponse> ReadResponse => CreateCredentialResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateCredentialRequest", "CredentialType", CredentialType, "Attributes", Attributes, "Credential", Credential);

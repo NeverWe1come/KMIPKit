@@ -180,7 +180,9 @@ func (on *connected) encrypt(id string) agility.Encrypted {
 	on.t.Helper()
 	request := kmipkit.NewEncryptRequest(kmipkit.TextID(id), order)
 	request.AuthenticatedEncryptionAdditionalData = []byte("shelf 7")
-	kept := must(agility.EncryptedOf(must(on.client.Encrypt(on.ctx, request))))
+	answer := must(on.client.Encrypt(on.ctx, request))
+	kept := must(agility.EncryptedOf(answer))
+	answer.Wipe() // What is kept is a copy.
 	kept.AuthenticatedEncryptionAdditionalData = request.AuthenticatedEncryptionAdditionalData
 	return kept
 }

@@ -458,3 +458,133 @@ func TestTheRequestATransportIsHandedIsErased(t *testing.T) {
 		}
 	}
 }
+
+// otherOp is a request that says it is of another operation.
+type otherOp struct{ kmipkit.GetRequest }
+
+func (*otherOp) Op() kmipkit.Operation { return kmipkit.OperationCreate }
+
+// A request cannot be given as a response, nor a response as a request: the
+// library would read one C structure as the other.
+func TestARequestIsNoResponse(t *testing.T) {
+	for operation := kmipkit.Operation(1); operation < 0x100; operation++ {
+		request, response := kmipkit.NewRequest(operation), kmipkit.NewResponse(operation)
+		if request == nil {
+			continue
+		}
+		if _, ok := request.(kmipkit.Response); ok {
+			t.Errorf("%T is a Response", request)
+		}
+		if _, ok := response.(kmipkit.Request); ok {
+			t.Errorf("%T is a Request", response)
+		}
+	}
+	client, err := kmipkit.ClientOver(failingTransport{}, kmipkit.Version21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	err = client.Send(ctx, &otherOp{}, &kmipkit.CreateResponse{})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("of another operation: ", err))
+}
+
+// copied is a copy of the struct at value, which go vet would report if the
+// type were named.
+func copied[T any](value *T) *T {
+	other := *value
+	return &other
+}
+
+// What a copy of a struct holds outside Go is the original's, freed once.
+func TestACopyIsTheOriginal(t *testing.T) {
+	transport := &loopBack{handler: &kmipkit.Handler{}}
+	client, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate := copied(client)
+	_, err = duplicate.Query(ctx, serverQuery)
+	expect(t, err == nil, fmt.Sprint("a copy works: ", err))
+	client.Close()
+	err = duplicate.Send(ctx, serverQuery, nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("a copy of a closed client: ", err))
+	duplicate.Close()
+	expect(t, transport.closed == 1, "closed once")
+
+	s := needServer(t)
+	listener, err := kmipkit.Listen(&kmipkit.ListenerOptions{Address: "127.0.0.1:0", InsecureAcceptAnyone: true,
+		CertificateFile: s.file("server.pem"), KeyFile: s.file("server.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := copied(listener)
+	listener.Close()
+	_, err = other.Accept()
+	expect(t, errors.Is(err, kmipkit.StatusListenerClosed) && other.Port() == 0, fmt.Sprint("a copy of a closed listener: ", err))
+	other.Close()
+}
+
+// usesItsClient is a transport whose first exchange fails if told, and
+// whose Close uses the client and closes it.
+type usesItsClient struct {
+	loopBack
+	fails  bool
+	client *kmipkit.Client
+}
+
+func (u *usesItsClient) Exchange(request []byte) ([]byte, error) {
+	if u.fails {
+		return nil, errors.New("the wire broke")
+	}
+	return u.loopBack.Exchange(request)
+}
+
+func (u *usesItsClient) Close() error {
+	u.client.TLSDetails()
+	u.client.Close()
+	return u.loopBack.Close()
+}
+
+func TestTheCloseOfATransportMayUseItsClient(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		transport := &usesItsClient{loopBack: loopBack{handler: &kmipkit.Handler{}}, fails: fails}
+		client, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport.client = client
+		done := make(chan struct{})
+		go func() {
+			if fails {
+				_ = client.Send(ctx, serverQuery, nil)
+			}
+			client.Close()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatal("it waits for itself")
+		}
+		expect(t, transport.closed == 1, fmt.Sprint("closed: ", transport.closed))
+	}
+}
+
+// Only the hint of an event is in the names of Go: an identifier of the
+// server that looks like a name of the library stays as it is.
+func TestATraceLeavesWhatTheServerSaidAlone(t *testing.T) {
+	client, err := kmipkit.ClientOver(&loopBack{handler: &kmipkit.Handler{}}, kmipkit.Version21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	seen := 0
+	expect(t, client.SetTrace(func(event kmipkit.Event) {
+		if event.Kind == kmipkit.EventRequest {
+			seen++
+			expect(t, strings.Contains(event.Text, "`kmip_locate`") && strings.Contains(event.Text, event.Message), event.Text)
+		}
+	}) == nil, "set trace")
+	_ = client.Send(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("`kmip_locate`")}, nil)
+	expect(t, seen == 1, "traced")
+}

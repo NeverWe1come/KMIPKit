@@ -69,11 +69,18 @@ closed`...), except `Accept` on a closed listener, which fails with
 
 **A value that is never closed** is closed when the garbage collector
 finds it unreachable (`runtime.AddCleanup`, the reason Go 1.24 is the
-oldest supported). That is a safety net, not a plan: the collector may run
+oldest supported), **unless a function it calls uses it**: a trace, a request
+hook or a transport that captures its own `Client`, `Pool` or `AsyncPool`
+keeps it reachable for ever, with its connections and its thread, so such an
+object must be closed. That is a safety net, not a plan: the collector may run
 much later, or not before the program ends, and until then the connection
 stays open on the server, and a client of a pool is a connection the pool
 cannot lend. The tests check that the net works, and that what the C side
 holds for handlers does not grow during a long `Serve`.
+
+**A copy of one of these structs** (`other := *client`, which `go vet`
+reports) is the same object: closing either closes both, once. Pass
+pointers.
 
 Nothing else needs closing: requests, responses, items, attributes and
 batches are Go memory.
@@ -91,8 +98,10 @@ The library calls Go back in four places, on the goroutine (or, for an
 | `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client or pool it is the hook of, for the same reason. |
 | The request hook of an `AsyncPool` | refuses the request, in the same way. | use the pool: `ValidateRequest` and `PreviewRequest` ask the hook too, and a change of the pool from there would wait for itself. `Close` returns an error. |
 | `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of, or wait for a request of the `AsyncPool` it is the transport of. |
+| `Close` of the transport of a `Client` | is recovered and dropped. | (It may use the client and close it: it is called once the call that ended the transport no longer holds it.) |
 | `Close` of the transport of an `AsyncPool` | is recovered and dropped. | wait for long, or close the pool (`Close` returns an error). |
-| A `Handler`'s `OnPut`, `OnNotify`, `OnQuery`, `OnMessage` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |
+| A `Handler`'s `OnMessage` | goes to the `slog` log, with its stack: the requests of the message are then handled as always. | use the `Connection` or `Client` that is serving. |
+| A `Handler`'s `OnPut`, `OnNotify`, `OnQuery` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |
 
 While one of them runs, the call that called it waits, and with it the
 client's turn; a function that takes long makes every goroutine that uses
@@ -156,6 +165,7 @@ at all.
 | The library's own memory | Erased (overwritten with zeros) when freed, as [secrets.md](../secrets.md#what-is-erased-and-when) lists. |
 | C memory the binding uses to pass a request or read a response | Lives for one call. Every byte of it is overwritten with zeros when the call ends, then freed. |
 | A `[]byte` the program gave (`DataBytes(b)`, `Bytes(tag, b)`, `Options.KeyPEM`) | The program's: the binding copies it into C and keeps nothing. |
+| A response nobody asked for (`Send` with a nil response, `Batch.Add` with one) | Not copied into Go; of a batch, `results.Raw` still has the message. |
 | A `Secret` in a response (`Data`, `ObjectKeyBytes(...)`, `RawTTLV`...) | A fresh slice on the Go heap. `Wipe` on the response erases every secret it holds, its raw message included; `Wipe` on the slice erases that one. |
 | An `*Item` (the object of a *Get*, a credential built by hand) | Its `Bytes` are a plain slice: `item.Wipe()` overwrites them, and those of every item inside. |
 | A `string` (`SecretText`, a password in an item, an identifier) | Cannot be erased in Go. |

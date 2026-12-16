@@ -46,14 +46,14 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
     /// <summary>
     /// *Operation*, once for each one supported.
     /// Values of <c>KmipKit.Spec.Operation</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? Operations { get; }
 
     /// <summary>
     /// *Object Type*, once for each one supported.
     /// Values of <c>KmipKit.Spec.ObjectType</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? ObjectTypes { get; }
 
@@ -72,42 +72,42 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
 
     /// <summary>
     /// *Application Namespace*, once for each one supported.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<string>? ApplicationNamespaces { get; }
 
     /// <summary>
     /// *Extension Information*, once for each extension.
     /// Items with tag <c>ExtensionInformation</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? ExtensionInformation { get; }
 
     /// <summary>
     /// *Attestation Type*, once for each one supported.
     /// Values of <c>KmipKit.Spec.AttestationType</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? AttestationTypes { get; }
 
     /// <summary>
     /// *RNG Parameters*, once for each random number generator.
     /// Items with tag <c>RngParameters</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? RngParameters { get; }
 
     /// <summary>
     /// *Profile Information*, once for each profile.
     /// Items with tag <c>ProfileInformation</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? ProfileInformation { get; }
 
     /// <summary>
     /// *Validation Information*, once for each validation.
     /// Items with tag <c>ValidationInformation</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? ValidationInformation { get; }
 
@@ -115,14 +115,14 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
     /// *Capability Information*. KMIP 2.x allows several; KMIP 3.0 only
     /// one from a server.
     /// Items with tag <c>CapabilityInformation</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? CapabilityInformation { get; }
 
     /// <summary>
     /// *Client Registration Method*, once for each one supported.
     /// Values of <c>KmipKit.Spec.ClientRegistrationMethod</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? ClientRegistrationMethods { get; }
 
@@ -235,49 +235,49 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="Operations"/> replaced.</summary>
-    public QueryResponse WithOperations(IReadOnlyList<uint>? value) => new(value, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithOperations(IReadOnlyList<uint>? value) => new(value, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ObjectTypes"/> replaced.</summary>
-    public QueryResponse WithObjectTypes(IReadOnlyList<uint>? value) => new(Operations, value, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithObjectTypes(IReadOnlyList<uint>? value) => new(Operations, value, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="VendorIdentification"/> replaced.</summary>
-    public QueryResponse WithVendorIdentification(string? value) => new(Operations, ObjectTypes, value, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithVendorIdentification(string? value) => new(Operations, ObjectTypes, value, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ServerInformation"/> replaced.</summary>
-    public QueryResponse WithServerInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, value, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithServerInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, value, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ApplicationNamespaces"/> replaced.</summary>
-    public QueryResponse WithApplicationNamespaces(IReadOnlyList<string>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, value, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithApplicationNamespaces(IReadOnlyList<string>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, value, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ExtensionInformation"/> replaced.</summary>
-    public QueryResponse WithExtensionInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, value, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithExtensionInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, value, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="AttestationTypes"/> replaced.</summary>
-    public QueryResponse WithAttestationTypes(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, value, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithAttestationTypes(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, value, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="RngParameters"/> replaced.</summary>
-    public QueryResponse WithRngParameters(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, value, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithRngParameters(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, value, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ProfileInformation"/> replaced.</summary>
-    public QueryResponse WithProfileInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, value, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithProfileInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, value, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ValidationInformation"/> replaced.</summary>
-    public QueryResponse WithValidationInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, value, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithValidationInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, value, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CapabilityInformation"/> replaced.</summary>
-    public QueryResponse WithCapabilityInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, value, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithCapabilityInformation(IReadOnlyList<Item>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, value, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ClientRegistrationMethods"/> replaced.</summary>
-    public QueryResponse WithClientRegistrationMethods(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, value, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithClientRegistrationMethods(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, value, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="DefaultsInformation"/> replaced.</summary>
-    public QueryResponse WithDefaultsInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, value, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithDefaultsInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, value, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ProtectionStorageMasks"/> replaced.</summary>
-    public QueryResponse WithProtectionStorageMasks(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, value, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithProtectionStorageMasks(IReadOnlyList<uint>? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, value, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CredentialInformation"/> replaced.</summary>
-    public QueryResponse WithCredentialInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public QueryResponse WithCredentialInformation(Item? value) => new(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(QueryResponse? other) => other is not null
@@ -296,9 +296,9 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
         && Show.Same(DefaultsInformation, other.DefaultsInformation)
         && Show.Same(ProtectionStorageMasks, other.ProtectionStorageMasks)
         && Show.Same(CredentialInformation, other.CredentialInformation)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -306,7 +306,7 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
     public override bool Equals(object? obj) => obj is QueryResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Operations, ObjectTypes, VendorIdentification, ServerInformation, ApplicationNamespaces, ExtensionInformation, AttestationTypes, RngParameters, ProfileInformation, ValidationInformation, CapabilityInformation, ClientRegistrationMethods, DefaultsInformation, ProtectionStorageMasks, CredentialInformation, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("QueryResponse", "Operations", Operations, "ObjectTypes", ObjectTypes, "VendorIdentification", VendorIdentification, "ServerInformation", ServerInformation, "ApplicationNamespaces", ApplicationNamespaces, "ExtensionInformation", ExtensionInformation, "AttestationTypes", AttestationTypes, "RngParameters", RngParameters, "ProfileInformation", ProfileInformation, "ValidationInformation", ValidationInformation, "CapabilityInformation", CapabilityInformation, "ClientRegistrationMethods", ClientRegistrationMethods, "DefaultsInformation", DefaultsInformation, "ProtectionStorageMasks", ProtectionStorageMasks, "CredentialInformation", CredentialInformation);

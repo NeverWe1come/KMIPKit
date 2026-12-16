@@ -91,22 +91,22 @@ public sealed class MacVerifyResponse : Response, IEquatable<MacVerifyResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public MacVerifyResponse WithUniqueIdentifier(Id? value) => new(value, ValidityIndicator, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacVerifyResponse WithUniqueIdentifier(Id? value) => new(value, ValidityIndicator, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ValidityIndicator"/> replaced.</summary>
-    public MacVerifyResponse WithValidityIndicator(uint value) => new(UniqueIdentifier, value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacVerifyResponse WithValidityIndicator(uint value) => new(UniqueIdentifier, value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public MacVerifyResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public MacVerifyResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(MacVerifyResponse? other) => other is not null
         && Show.Same(UniqueIdentifier, other.UniqueIdentifier)
         && ValidityIndicator == other.ValidityIndicator
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -114,7 +114,7 @@ public sealed class MacVerifyResponse : Response, IEquatable<MacVerifyResponse>
     public override bool Equals(object? obj) => obj is MacVerifyResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, ValidityIndicator, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, ValidityIndicator, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("MacVerifyResponse", "UniqueIdentifier", UniqueIdentifier, "ValidityIndicator", ValidityIndicator, "CorrelationValue", CorrelationValue);

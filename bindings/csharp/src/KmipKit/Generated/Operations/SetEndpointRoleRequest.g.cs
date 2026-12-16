@@ -60,7 +60,7 @@ public sealed class SetEndpointRoleRequest : Request<SetEndpointRoleResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(SetEndpointRoleResponse.NativeStruct);
 
-    internal override SetEndpointRoleResponse ReadResponse(nint pointer) => SetEndpointRoleResponse.Read(pointer);
+    internal override Func<nint, SetEndpointRoleResponse> ReadResponse => SetEndpointRoleResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SetEndpointRoleRequest", "EndpointRole", EndpointRole);

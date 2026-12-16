@@ -119,7 +119,7 @@ public sealed class RegisterRequest : Request<RegisterResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(RegisterResponse.NativeStruct);
 
-    internal override RegisterResponse ReadResponse(nint pointer) => RegisterResponse.Read(pointer);
+    internal override Func<nint, RegisterResponse> ReadResponse => RegisterResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RegisterRequest", "ObjectType", ObjectType, "Attributes", Attributes, "Object", Object, "ProtectionStorageMasks", ProtectionStorageMasks);

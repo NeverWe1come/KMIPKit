@@ -41,7 +41,8 @@ internal static unsafe partial class AgilityNative
             }
             tried.Add(candidate);
         }
-        if (NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system))
+        if (!Library.IsNamed(null, EnvironmentVariable)
+            && NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system))
         {
             return system;
         }

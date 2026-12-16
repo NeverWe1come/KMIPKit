@@ -13,42 +13,33 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
 {
     private readonly HandleLock _lock;
     private readonly Pool? _pool;
-    private nint _traceUser;
-    private nint _hookUser;
+    private Registration _trace;
+    private Registration _hook;
+    /// <summary>The transport of the program, which the library closes; null for TLS.</summary>
+    private readonly Registration? _transport;
 
-    private Client(nint handle, nint traceUser, nint hookUser, Pool? pool)
+    private Client(nint handle, Registration trace, Registration hook, Pool? pool = null, Registration? transport = null)
     {
-        _traceUser = traceUser;
-        _hookUser = hookUser;
+        _trace = trace;
+        _hook = hook;
         _pool = pool;
-        _lock = new HandleLock(
-            handle,
-            freed =>
-            {
-                Free(freed);
-            },
-            "client",
-            oneAtATime: true);
+        _transport = transport;
+        _lock = new HandleLock(handle, Free, "client", oneAtATime: true);
     }
 
-    ~Client()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Free(h);
-        }
-    }
+    ~Client() => _lock.FreeFromFinalizer(this);
 
     private void Free(nint handle)
     {
         Native.kmip_client_free(handle);
-        Upcalls.Unregister(Interlocked.Exchange(ref _traceUser, 0));
-        Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, 0));
-        _pool?.ReleaseChild();
+        _trace.Release();
+        _hook.Release();
+        _transport?.Release();
+        _pool?.ReleaseChild(this);
     }
 
-    internal static Client Lent(nint handle, Pool pool) => new(handle, 0, 0, pool);
+    internal static Client Lent(nint handle, Pool pool) =>
+        new(handle, new Registration(null), new Registration(null), pool);
 
     /// <summary>
     /// Connects to a KMIP server: performs the TLS handshake and, unless a single version is configured,
@@ -58,23 +49,21 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         Library.EnsureLoaded();
-        nint traceUser = 0;
-        nint hookUser = 0;
+        var trace = new Registration(options.Trace);
+        var hook = new Registration(options.RequestHook);
         try
         {
-            traceUser = Upcalls.Register(options.Trace);
-            hookUser = Upcalls.Register(options.RequestHook);
             using var arena = new MarshalArena();
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_connect(options.Write(arena, traceUser, hookUser), outPtr, errPtr);
+            uint status = Native.kmip_connect(options.Write(arena, trace.User, hook.User), outPtr, errPtr);
             KmipException.Check(status, errPtr);
-            return new Client(*(nint*)outPtr, traceUser, hookUser, null);
+            return new Client(*(nint*)outPtr, trace, hook);
         }
         catch
         {
-            Upcalls.Unregister(traceUser);
-            Upcalls.Unregister(hookUser);
+            trace.Release();
+            hook.Release();
             throw;
         }
     }
@@ -86,13 +75,13 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         ArgumentNullException.ThrowIfNull(transport);
         Library.EnsureLoaded();
-        nint user = Upcalls.Register(transport);
+        var given = new Registration(transport);
         try
         {
             using var arena = new MarshalArena();
             var cTransport = (KmipTransport*)arena.Alloc((nuint)sizeof(KmipTransport));
             cTransport->Size = (nuint)sizeof(KmipTransport);
-            cTransport->User = user;
+            cTransport->User = given.User;
             cTransport->Exchange = Upcalls.TransportExchangePtr;
             cTransport->Close = Upcalls.TransportClosePtr;
 
@@ -104,11 +93,11 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
                 outPtr,
                 errPtr);
             KmipException.Check(status, errPtr);
-            return new Client(*(nint*)outPtr, 0, 0, null);
+            return new Client(*(nint*)outPtr, new Registration(null), new Registration(null), transport: given);
         }
         catch
         {
-            Upcalls.Unregister(user);
+            given.Release();
             throw;
         }
     }
@@ -343,22 +332,22 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         _lock.Use(h =>
         {
-            nint user = Upcalls.Register(trace);
+            var given = new Registration(trace);
             try
             {
                 using var arena = new MarshalArena();
                 nint errPtr = arena.AllocPointer();
                 KmipException.Check(
-                    Native.kmip_client_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr),
+                    Native.kmip_client_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, given.User, errPtr),
                     errPtr);
             }
             catch
             {
-                Upcalls.Unregister(user);
+                given.Release();
                 throw;
             }
-            nint old = Interlocked.Exchange(ref _traceUser, user);
-            Upcalls.Unregister(old);
+            _trace.Release();
+            _trace = given;
         });
     }
 
@@ -371,21 +360,22 @@ public sealed partial class Client : IOperations, IShortcuts, IDisposable
     {
         _lock.Use(h =>
         {
-            nint user = Upcalls.Register(hook);
+            var given = new Registration(hook);
             try
             {
                 using var arena = new MarshalArena();
                 nint errPtr = arena.AllocPointer();
                 KmipException.Check(
-                    Native.kmip_client_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr),
+                    Native.kmip_client_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, given.User, errPtr),
                     errPtr);
             }
             catch
             {
-                Upcalls.Unregister(user);
+                given.Release();
                 throw;
             }
-            Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, user));
+            _hook.Release();
+            _hook = given;
         });
     }
 

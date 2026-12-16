@@ -134,7 +134,7 @@ public sealed class ReKeyRequest : Request<ReKeyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ReKeyResponse.NativeStruct);
 
-    internal override ReKeyResponse ReadResponse(nint pointer) => ReKeyResponse.Read(pointer);
+    internal override Func<nint, ReKeyResponse> ReadResponse => ReKeyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ReKeyRequest", "UniqueIdentifier", UniqueIdentifier, "Offset", Offset, "Attributes", Attributes, "ProtectionStorageMasks", ProtectionStorageMasks);

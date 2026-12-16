@@ -121,7 +121,7 @@ public sealed class Pkcs11Request : Request<Pkcs11Response>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(Pkcs11Response.NativeStruct);
 
-    internal override Pkcs11Response ReadResponse(nint pointer) => Pkcs11Response.Read(pointer);
+    internal override Func<nint, Pkcs11Response> ReadResponse => Pkcs11Response.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("Pkcs11Request", "Interface", Interface, "Function", Function, "CorrelationValue", CorrelationValue, "InputParameters", InputParameters);

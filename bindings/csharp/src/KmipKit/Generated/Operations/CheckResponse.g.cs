@@ -103,16 +103,16 @@ public sealed class CheckResponse : Response, IEquatable<CheckResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public CheckResponse WithUniqueIdentifier(Id? value) => new(value, UsageLimitsCount, CryptographicUsageMask, LeaseTime, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CheckResponse WithUniqueIdentifier(Id? value) => new(value, UsageLimitsCount, CryptographicUsageMask, LeaseTime, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="UsageLimitsCount"/> replaced.</summary>
-    public CheckResponse WithUsageLimitsCount(long? value) => new(UniqueIdentifier, value, CryptographicUsageMask, LeaseTime, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CheckResponse WithUsageLimitsCount(long? value) => new(UniqueIdentifier, value, CryptographicUsageMask, LeaseTime, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CryptographicUsageMask"/> replaced.</summary>
-    public CheckResponse WithCryptographicUsageMask(uint? value) => new(UniqueIdentifier, UsageLimitsCount, value, LeaseTime, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CheckResponse WithCryptographicUsageMask(uint? value) => new(UniqueIdentifier, UsageLimitsCount, value, LeaseTime, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="LeaseTime"/> replaced.</summary>
-    public CheckResponse WithLeaseTime(uint? value) => new(UniqueIdentifier, UsageLimitsCount, CryptographicUsageMask, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CheckResponse WithLeaseTime(uint? value) => new(UniqueIdentifier, UsageLimitsCount, CryptographicUsageMask, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(CheckResponse? other) => other is not null
@@ -120,9 +120,9 @@ public sealed class CheckResponse : Response, IEquatable<CheckResponse>
         && Show.Same(UsageLimitsCount, other.UsageLimitsCount)
         && Show.Same(CryptographicUsageMask, other.CryptographicUsageMask)
         && Show.Same(LeaseTime, other.LeaseTime)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -130,7 +130,7 @@ public sealed class CheckResponse : Response, IEquatable<CheckResponse>
     public override bool Equals(object? obj) => obj is CheckResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, UsageLimitsCount, CryptographicUsageMask, LeaseTime, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, UsageLimitsCount, CryptographicUsageMask, LeaseTime, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CheckResponse", "UniqueIdentifier", UniqueIdentifier, "UsageLimitsCount", UsageLimitsCount, "CryptographicUsageMask", CryptographicUsageMask, "LeaseTime", LeaseTime);

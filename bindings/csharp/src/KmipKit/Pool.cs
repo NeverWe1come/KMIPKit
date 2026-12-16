@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Threading;
 
 namespace KmipKit;
 
@@ -13,39 +12,29 @@ namespace KmipKit;
 public sealed class Pool : IDisposable
 {
     private readonly HandleLock _lock;
-    private nint _traceUser;
-    private nint _hookUser;
+    private readonly Registration _trace;
+    private readonly Registration _hook;
 
-    /// <summary>The clients lent: weakly, so that a lost one is collected, and until it really is.</summary>
+    /// <summary>
+    /// The clients lent, until each is given back, not only being closed: one may still be in a callback. Weakly, so
+    /// that a lost one is collected, and until it really is.
+    /// </summary>
     private readonly List<WeakReference<Client>> _lent = new();
 
-    private Pool(nint handle, nint traceUser, nint hookUser)
+    private Pool(nint handle, Registration trace, Registration hook)
     {
-        _traceUser = traceUser;
-        _hookUser = hookUser;
-        _lock = new HandleLock(
-            handle,
-            freed =>
-            {
-                Free(freed);
-            },
-            "pool");
+        _trace = trace;
+        _hook = hook;
+        _lock = new HandleLock(handle, Free, "pool");
     }
 
-    ~Pool()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Free(h);
-        }
-    }
+    ~Pool() => _lock.FreeFromFinalizer(this);
 
     private void Free(nint handle)
     {
         Native.kmip_pool_free(handle);
-        Upcalls.Unregister(Interlocked.Exchange(ref _traceUser, 0));
-        Upcalls.Unregister(Interlocked.Exchange(ref _hookUser, 0));
+        _trace.Release();
+        _hook.Release();
     }
 
     /// <summary>Opens a pool of at most <paramref name="size"/> connections.</summary>
@@ -57,28 +46,33 @@ public sealed class Pool : IDisposable
             throw new ArgumentOutOfRangeException(nameof(size), "pool size cannot be negative");
         }
         Library.EnsureLoaded();
-        nint traceUser = 0;
-        nint hookUser = 0;
+        var trace = new Registration(options.Trace);
+        var hook = new Registration(options.RequestHook);
         try
         {
-            traceUser = Upcalls.Register(options.Trace);
-            hookUser = Upcalls.Register(options.RequestHook);
             using var arena = new MarshalArena();
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_pool_new(options.Write(arena, traceUser, hookUser), (nuint)size, outPtr, errPtr);
+            uint status = Native.kmip_pool_new(options.Write(arena, trace.User, hook.User), (nuint)size, outPtr, errPtr);
             KmipException.Check(status, errPtr);
-            return new Pool(*(nint*)outPtr, traceUser, hookUser);
+            return new Pool(*(nint*)outPtr, trace, hook);
         }
         catch
         {
-            Upcalls.Unregister(traceUser);
-            Upcalls.Unregister(hookUser);
+            trace.Release();
+            hook.Release();
             throw;
         }
     }
 
-    internal void ReleaseChild() => _lock.Release();
+    internal void ReleaseChild(Client client)
+    {
+        lock (_lent)
+        {
+            _lent.RemoveAll(one => !one.TryGetTarget(out var lent) || lent == client);
+        }
+        _lock.Release();
+    }
 
     private Client Lend(nint handle)
     {
@@ -86,7 +80,6 @@ public sealed class Pool : IDisposable
         var client = Client.Lent(handle, this);
         lock (_lent)
         {
-            _lent.RemoveAll(one => !one.TryGetTarget(out var lent) || lent.IsClosed);
             _lent.Add(new WeakReference<Client>(client, trackResurrection: true));
         }
         if (IsClosed)

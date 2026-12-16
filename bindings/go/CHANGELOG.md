@@ -42,6 +42,27 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- A response could be given as a request, and a request as the response to
+  fill: the library read one structure of C as another, and the program
+  could crash. It no longer compiles (below), and a type of the program that
+  embeds a request and has an `Op` of its own is refused.
+- Changing `Pending.Response` while a request of an `AsyncPool` was in
+  flight made the answer be read as another structure, and the program could
+  crash. The answer is written in the response given to `Go`.
+- A copy of a `Client`, an `AsyncPool`, a `Listener` or a `Connection`
+  (which `go vet` reports) used, or freed again, what the original had freed.
+  It is now the same object as the original.
+- `Send` without a response, and a request of a batch without one, copied
+  the answer, a key perhaps, into Go memory that nobody could wipe.
+- The `Close` of a `Transport` that used its client, or closed it, waited for
+  ever.
+- Printing a `Pending` while its answer arrived was a race.
+- A handler of the logs that set them while another goroutine did could leave
+  the level of one with the logger of the other.
+- A trace put names of Go in what the server said (`Event.Text`,
+  `Event.Error`): only the hint is translated.
+- `Pool.Acquire` could fail as if the pool were closed when the garbage
+  collector ran at the last use of the pool.
 - `AsyncPool.Close` called by a handler of the library's logs waited for itself
   for ever if the line was on the pool's thread: it is an error in a handler,
   as in the pool's own functions.
@@ -62,6 +83,9 @@ its shared library: the notes of each release say which release of
 
 ### Changed
 
+- A type of a request is no longer a `Response`, nor one of a response a
+  `Request`: a program that gave one for the other (which never worked) stops
+  compiling.
 - **Breaking:** the module is `github.com/garaguv/KMIPKit/bindings/go`: the
   GitHub account `NeverWe1come` is now `garaguv`. Change the path in the
   imports and in `go.mod`. The versions up to 0.4.0 keep the old path.

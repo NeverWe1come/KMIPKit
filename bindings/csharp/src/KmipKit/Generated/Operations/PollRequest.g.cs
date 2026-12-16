@@ -58,7 +58,7 @@ public sealed class PollRequest : Request<PollResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(PollResponse.NativeStruct);
 
-    internal override PollResponse ReadResponse(nint pointer) => PollResponse.Read(pointer);
+    internal override Func<nint, PollResponse> ReadResponse => PollResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("PollRequest", "AsynchronousCorrelationValue", AsynchronousCorrelationValue);

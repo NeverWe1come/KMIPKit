@@ -58,7 +58,7 @@ public sealed class CancelRequest : Request<CancelResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CancelResponse.NativeStruct);
 
-    internal override CancelResponse ReadResponse(nint pointer) => CancelResponse.Read(pointer);
+    internal override Func<nint, CancelResponse> ReadResponse => CancelResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CancelRequest", "AsynchronousCorrelationValue", AsynchronousCorrelationValue);

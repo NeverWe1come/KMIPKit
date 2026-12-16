@@ -37,6 +37,7 @@ import (
 // makes one over a transport of the caller's.
 type AsyncPool struct {
 	operations
+	self *AsyncPool
 	// mu guards held. Nothing is waited for with it: Close frees the pool
 	// outside it, so that a function it calls that uses the pool
 	// meanwhile fails instead of blocking what Close waits for.
@@ -65,6 +66,7 @@ func (h *asyncHeld) free() {
 func newAsyncPool(pool *C.kmip_async_pool, handles optionHandles) *AsyncPool {
 	held := &asyncHeld{pool, asyncFunctions{newAsyncFunction(handles.trace), newAsyncFunction(handles.hook)}}
 	p := &AsyncPool{held: held, version: Version(C.kmip_async_pool_version(pool))}
+	p.self = p
 	p.operations.send = p.SendWith
 	p.cleanup = runtime.AddCleanup(p, (*asyncHeld).free, held)
 	return p
@@ -92,13 +94,15 @@ func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 	return newAsyncPool(pool, handles), nil
 }
 
-// Close waits until every request given has been answered and its Pending
-// delivered, closes the connections and stops the thread of the pool.
+// Close waits until every request given has been answered, or has failed,
+// and its Pending delivered (Options.Timeout bounds each read and write, not
+// that wait), closes the connections and stops the thread of the pool.
 // A call that starts meanwhile fails. Closing twice does nothing. It fails,
 // and closes nothing, if a function the pool calls (its trace, its request
 // hook, the Close of its transport) calls it, or a handler of the logs in the
 // middle of a line: it could wait for itself.
 func (p *AsyncPool) Close() error {
+	p = original(p.self, p)
 	// A line of the logs does not say whose thread it is on.
 	if C.kmipkit_go_on_a_pool_thread() != 0 || C.kmipkit_go_in_a_line() != 0 {
 		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a request hook, a transport), nor by a handler of the logs")
@@ -140,6 +144,7 @@ func (p *AsyncPool) Idle() int {
 }
 
 func (p *AsyncPool) count(f func(*C.kmip_async_pool) C.size_t) int {
+	p = original(p.self, p)
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if p.held == nil {
@@ -150,6 +155,7 @@ func (p *AsyncPool) count(f func(*C.kmip_async_pool) C.size_t) int {
 
 // with runs f with the C pool, which Close does not free meanwhile.
 func (p *AsyncPool) with(f func(pool *C.kmip_async_pool) error) error {
+	p = original(p.self, p)
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if p.held == nil {
@@ -161,7 +167,7 @@ func (p *AsyncPool) with(f func(pool *C.kmip_async_pool) error) error {
 // handle is what the completion of pending is given, inside with. From here
 // until then the request may call the functions the pool has now.
 func (p *AsyncPool) handle(pending *Pending) cgo.Handle {
-	pending.functions = p.held.functions
+	pending.functions = original(p.self, p).held.functions
 	return cgo.NewHandle(pending)
 }
 
@@ -183,6 +189,10 @@ type Pending struct {
 
 	batch *sentBatch
 	raw   bool
+	// into is the response the answer is written in, of the operation that
+	// was sent: not Response, which the program can change meanwhile. Nil if
+	// only the success matters.
+	into Response
 	// retire is a Pending of AsyncPool.Retire, which has no Request.
 	retire bool
 	// detected is where AsyncPool.DetectProfile, which has no Request,
@@ -214,11 +224,15 @@ func (p *Pending) String() string {
 	case p.detected != nil:
 		what = "DetectProfile"
 	}
-	if p.Results != nil {
-		what += ", " + p.Results.String()
+	// The answer may be arriving.
+	p.mu.Lock()
+	results, err := p.Results, p.Err
+	p.mu.Unlock()
+	if results != nil {
+		what += ", " + results.String()
 	}
-	if p.Err != nil {
-		return fmt.Sprintf("Pending{%s, failed: %v}", what, p.Err)
+	if err != nil {
+		return fmt.Sprintf("Pending{%s, failed: %v}", what, err)
 	}
 	return fmt.Sprintf("Pending{%s}", what)
 }
@@ -285,9 +299,14 @@ func (p *AsyncPool) Go(request Request, response Response, options *CallOptions,
 		return nil, err
 	}
 	if response == nil {
-		response = NewResponse(request.Op())
+		response = NewResponse(request.requestOf())
 	}
-	pending := &Pending{Request: request, Response: response, Done: pendingChannel(done)}
+	return p.start(&Pending{Request: request, Response: response, Done: pendingChannel(done), into: response}, options)
+}
+
+// start sends the request of pending without waiting.
+func (p *AsyncPool) start(pending *Pending, options *CallOptions) (*Pending, error) {
+	request := pending.Request
 	err := p.with(func(pool *C.kmip_async_pool) error {
 		a := newArena()
 		defer a.free()
@@ -298,7 +317,7 @@ func (p *AsyncPool) Go(request Request, response Response, options *CallOptions,
 		}
 		handle := p.handle(pending)
 		var failure *C.kmip_error
-		status := C.kmipkit_go_async_send(pool, C.uint32_t(request.Op()), r, call,
+		status := C.kmipkit_go_async_send(pool, C.uint32_t(request.requestOf()), r, call,
 			C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {
 			// The completion function is never called then.
@@ -344,7 +363,7 @@ func (p *AsyncPool) SendWith(ctx context.Context, request Request, response Resp
 	if err := check(ctx, request, response); err != nil {
 		return err
 	}
-	pending, err := p.Go(request, response, options, nil)
+	pending, err := p.start(&Pending{Request: request, Done: pendingChannel(nil), into: response}, options)
 	if err != nil {
 		return err
 	}
@@ -374,7 +393,7 @@ func (p *AsyncPool) GoRaw(request Request, options *CallOptions, done chan *Pend
 		}
 		handle := p.handle(pending)
 		var failure *C.kmip_error
-		status := C.kmipkit_go_async_send_raw(pool, C.uint32_t(request.Op()), r, call,
+		status := C.kmipkit_go_async_send_raw(pool, C.uint32_t(request.requestOf()), r, call,
 			C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {
 			// The completion function is never called then.
@@ -474,7 +493,7 @@ func (p *AsyncPool) ValidateRequest(request Request, options *CallOptions) error
 			return a.err
 		}
 		var failure *C.kmip_error
-		if status := C.kmip_async_request_validate(pool, C.uint32_t(request.Op()), r, call, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmip_async_request_validate(pool, C.uint32_t(request.requestOf()), r, call, &failure); status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
 		return nil
@@ -498,7 +517,7 @@ func (p *AsyncPool) PreviewRequest(request Request, options *CallOptions) (strin
 		}
 		var out *C.char
 		var failure *C.kmip_error
-		if status := C.kmip_async_request_preview(pool, C.uint32_t(request.Op()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmip_async_request_preview(pool, C.uint32_t(request.requestOf()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
 		text = takeText(out)
@@ -525,8 +544,8 @@ func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointe
 		} else if pending.detected != nil {
 			// The detection of kmip_async_detect_profile, lent: copied.
 			*pending.detected = readDetected((*C.kmip_detected)(response))
-		} else if pending.Response != nil {
-			pending.Response.fromC(response)
+		} else if pending.into != nil {
+			pending.into.fromC(response)
 		}
 	})
 }

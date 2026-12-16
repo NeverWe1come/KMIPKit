@@ -115,7 +115,7 @@ public sealed class ModifyAttributeRequest : Request<ModifyAttributeResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ModifyAttributeResponse.NativeStruct);
 
-    internal override ModifyAttributeResponse ReadResponse(nint pointer) => ModifyAttributeResponse.Read(pointer);
+    internal override Func<nint, ModifyAttributeResponse> ReadResponse => ModifyAttributeResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ModifyAttributeRequest", "UniqueIdentifier", UniqueIdentifier, "CurrentAttribute", CurrentAttribute, "NewAttribute", NewAttribute);

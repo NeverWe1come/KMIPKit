@@ -210,13 +210,13 @@ internal static unsafe class NativeRead
             {
                 return null;
             }
-            return OperationData.Of(Bytes(new KmipBytes { Data = raw.Data, Len = raw.Len })!);
+            return OperationData.Owning(Bytes(new KmipBytes { Data = raw.Data, Len = raw.Len })!);
         }
         return (DataKind)raw.Kind switch
         {
             DataKind.Bytes => raw.Data == 0
                 ? null
-                : OperationData.Of(Bytes(new KmipBytes { Data = raw.Data, Len = raw.Len })!),
+                : OperationData.Owning(Bytes(new KmipBytes { Data = raw.Data, Len = raw.Len })!),
             DataKind.OutputOf => OperationData.OutputOf(unchecked((uint)raw.Number)),
             DataKind.Index => OperationData.Index(raw.Number),
             _ => null,

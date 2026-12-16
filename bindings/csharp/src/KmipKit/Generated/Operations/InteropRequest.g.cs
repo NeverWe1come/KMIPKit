@@ -77,7 +77,7 @@ public sealed class InteropRequest : Request<InteropResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(InteropResponse.NativeStruct);
 
-    internal override InteropResponse ReadResponse(nint pointer) => InteropResponse.Read(pointer);
+    internal override Func<nint, InteropResponse> ReadResponse => InteropResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("InteropRequest", "InteropFunction", InteropFunction, "InteropIdentifier", InteropIdentifier);

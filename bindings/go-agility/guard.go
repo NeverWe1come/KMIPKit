@@ -305,6 +305,8 @@ func verdictOf(verdict uint32, reason func() string, message func() []byte) kmip
 		if err != nil {
 			return kmipkit.Refuse("kmipkit-agility: " + err.Error())
 		}
+		// shortcut: the core encodes filled after this and nobody wipes it, so
+		// it stays until it is collected; wipe it when a Verdict can say so.
 		return kmipkit.Fill(filled)
 	default:
 		if why := reason(); why != "" {
@@ -315,8 +317,14 @@ func verdictOf(verdict uint32, reason func() string, message func() []byte) kmip
 }
 
 // Hook is the request hook of this guard, for Options.RequestHook of the
-// client or Client.SetRequestHook.
-func (g *Guard) Hook() kmipkit.RequestHook { return g.Decide }
+// client or Client.SetRequestHook. It wipes the message it is given, which
+// may carry a key; Decide does not.
+func (g *Guard) Hook() kmipkit.RequestHook {
+	return func(message *kmipkit.Item) kmipkit.Verdict {
+		defer message.Wipe()
+		return g.Decide(message)
+	}
+}
 
 // KeyRequest is the request CreateKey sends: the key the recipe says, named
 // name, in the KMIP version version, with the mark of the policies; to send
@@ -424,10 +432,10 @@ func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, n
 	return Created{UniqueIdentifier: private, PublicKey: public}, nil
 }
 
-// made is the text of the identifier of a key made; a placeholder or an
-// index, which only a request has, is an error.
+// made is the text of the identifier of a key made; one that is not a text
+// (a reference, a name, what only a request has), or is empty, is an error.
 func made(id kmipkit.ID) (string, error) {
-	if id.Kind == kmipkit.IDPlaceholder || id.Kind == kmipkit.IDIndex {
+	if id.Kind != kmipkit.IDText || id.Text == "" {
 		return "", &Error{Kind: StatusInternal, Message: fmt.Sprintf(
 			"kmipkit-agility: the server named the key it made with %v, which is no identifier", id)}
 	}

@@ -52,7 +52,7 @@ it is honoured as far as the library can be stopped:
 | Call | Context done before the call | Context done during the call |
 |---|---|---|
 | `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` (a read or write) or `Options.ExchangeTimeout` (the whole exchange) passes |
-| `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed**, neither while waiting for a free connection (`Options.PoolWait` bounds that) nor while the request is out |
+| `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed** while waiting for a free connection (`Options.PoolWait` bounds that), but looked at again once there is one: `ctx.Err()`, and nothing sent. **Not noticed** while the request is out |
 | `Pool.Acquire` | returns `ctx.Err()` | **not noticed** while waiting: `Options.PoolWait` |
 | `AsyncPool`: every operation, `Send`, `SendBatch`, `SendRaw`, `Retire`, `DetectProfile` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
 | `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout`; `Options.ConnectRetry` tries again a first connection that fails |
@@ -315,8 +315,11 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
   client ([diagnostics](diagnostics.md#checking-and-previewing-a-request)),
   against that version: they need no connection of the pool, so they do
   not wait while every connection is in use.
-- **`Close`** waits for the requests in flight to be answered (each within
-  `Options.Timeout`), then closes the connections and stops the thread.
+- **`Close`** waits for the requests in flight to be answered or to fail:
+  longer than `Options.Timeout`, which bounds each read and write, since a
+  request may wait for a connection, take up to its `ExchangeTimeout`, and be
+  [sent again](settings.md#which-timeout-applies-where). Then it closes the
+  connections and stops the thread.
   A request given after `Close` fails with
   `the asynchronous pool is closed`.
 

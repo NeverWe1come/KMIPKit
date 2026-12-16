@@ -68,14 +68,14 @@ public sealed class NotifyRequest : Request<NotifyResponse>
     /// <summary>
     /// *Attribute Reference*, once for each attribute that was deleted.
     /// Items with tag <c>AttributeReference</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? DeletedAttributes { get; set; }
 
     /// <summary>
     /// *Attribute Reference*, once for each attribute that was deleted.
     /// Items with tag <c>AttributeReference</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public NotifyRequest WithDeletedAttributes(IReadOnlyList<Item>? value)
     {
@@ -109,7 +109,7 @@ public sealed class NotifyRequest : Request<NotifyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(NotifyResponse.NativeStruct);
 
-    internal override NotifyResponse ReadResponse(nint pointer) => NotifyResponse.Read(pointer);
+    internal override Func<nint, NotifyResponse> ReadResponse => NotifyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("NotifyRequest", "UniqueIdentifier", UniqueIdentifier, "Attributes", Attributes, "DeletedAttributes", DeletedAttributes);

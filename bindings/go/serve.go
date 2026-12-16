@@ -258,6 +258,7 @@ type ListenerOptions struct {
 //		connection.Close()
 //	}
 type Listener struct {
+	self     *Listener
 	mu       sync.RWMutex
 	listener *C.kmip_listener
 	cleanup  runtime.Cleanup
@@ -301,6 +302,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 		return nil, newError(status, failure)
 	}
 	l := &Listener{listener: listener}
+	l.self = l
 	l.cleanup = runtime.AddCleanup(l, func(listener *C.kmip_listener) { C.kmip_listener_free(listener) }, listener)
 	return l, nil
 }
@@ -308,6 +310,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 // Port is the port it listens at (useful when the address asked for port
 // 0); 0 if it cannot be known.
 func (l *Listener) Port() uint16 {
+	l = original(l.self, l)
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.listener == nil {
@@ -323,6 +326,7 @@ func (l *Listener) Port() uint16 {
 // this waits, it fails with an error of kind StatusListenerClosed: the end
 // of accepting.
 func (l *Listener) Accept() (*Connection, error) {
+	l = original(l.self, l)
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.listener == nil {
@@ -334,6 +338,7 @@ func (l *Listener) Accept() (*Connection, error) {
 		return nil, newError(status, failure)
 	}
 	c := &Connection{connection: connection}
+	c.self = c
 	c.cleanup = runtime.AddCleanup(c, func(connection *C.kmip_connection) { C.kmip_connection_free(connection) }, connection)
 	return c, nil
 }
@@ -344,6 +349,7 @@ func (l *Listener) Accept() (*Connection, error) {
 // released. Every Accept after it fails the same way. The connections
 // already accepted are not touched. Closing twice does nothing.
 func (l *Listener) Close() error {
+	l = original(l.self, l)
 	// Interrupts the accepts in progress, which hold the read lock...
 	l.mu.RLock()
 	if l.listener != nil {
@@ -375,12 +381,14 @@ func errListenerClosed() *Error {
 
 // Connection is a server that connected. Its methods take turns.
 type Connection struct {
+	self       *Connection
 	mu         sync.Mutex
 	connection *C.kmip_connection
 	cleanup    runtime.Cleanup
 }
 
 func (c *Connection) with(f func(connection *C.kmip_connection) error) error {
+	c = original(c.self, c)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.connection == nil {
@@ -419,8 +427,8 @@ func (c *Connection) PeerCertificate() []byte {
 // gives the roles back, or until the server says nothing for
 // ListenerOptions.Timeout (30 s by default; negative: for ever), which
 // ends it with an error. Close waits for it to return: the library has no
-// way to interrupt it, so the Timeout is how long a Serve can make a
-// Close wait.
+// way to interrupt it, so a server that says nothing makes a Close wait for
+// the Timeout, and one that goes on sending, for as long as it does.
 func (c *Connection) Serve(h *Handler) (ServeEnd, error) {
 	var how C.uint32_t
 	err := c.with(func(connection *C.kmip_connection) error {
@@ -438,6 +446,7 @@ func (c *Connection) Serve(h *Handler) (ServeEnd, error) {
 // Close closes the connection. Closing twice does nothing. It waits for a
 // Serve in progress to return (see Serve).
 func (c *Connection) Close() error {
+	c = original(c.self, c)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.connection != nil {

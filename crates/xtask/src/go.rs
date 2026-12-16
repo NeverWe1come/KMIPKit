@@ -862,7 +862,8 @@ fn go_structure(
     let _ = writeln!(
         out,
         "// Op is the operation the {kind} is of.\n\
-         func (*{name}) Op() Operation {{ return {constant} }}\n"
+         func (*{name}) Op() Operation {{ return {constant} }}\n\n\
+         func (*{name}) {kind}Of() Operation {{\n\treturn {constant}\n}}\n"
     );
     // A field that may be absent is a pointer to a value (`*string`), which
     // prints as an address: its getter gives the value, or the zero value
@@ -935,14 +936,16 @@ fn go_structure(
     }
     out.push_str("}\n\n");
 
-    let _ = writeln!(
-        out,
-        "func (*{name}) newC(a *arena) unsafe.Pointer {{\n\
-         \tc := (*{c_type})(a.alloc(C.sizeof_kmip_{snake}_{kind}))\n\
-         \tc.size = C.sizeof_kmip_{snake}_{kind}\n\
-         \treturn unsafe.Pointer(c)\n}}\n",
-        snake = operation.snake
-    );
+    if response {
+        let _ = writeln!(
+            out,
+            "func (*{name}) newC(a *arena) unsafe.Pointer {{\n\
+             \tc := (*{c_type})(a.alloc(C.sizeof_kmip_{snake}_{kind}))\n\
+             \tc.size = C.sizeof_kmip_{snake}_{kind}\n\
+             \treturn unsafe.Pointer(c)\n}}\n",
+            snake = operation.snake
+        );
+    }
 
     let _ = writeln!(
         out,

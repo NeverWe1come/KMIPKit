@@ -63,7 +63,14 @@ func inGo(text string) string {
 			return strings.Join(names, " or ") + " set to `" + goNameOf(value) + "`"
 		}
 	})
-	named := namedStructures.FindAllStringSubmatch(text, -1)
+	// Each structure once, and only those known: a text can repeat a name,
+	// or make them up, as often as it likes.
+	named := make(map[string]bool)
+	for _, found := range namedStructures.FindAllStringSubmatch(text, -1) {
+		if _, ok := goNames[found[1]]; ok {
+			named[found[1]] = true
+		}
+	}
 	return cIdentifier.ReplaceAllStringFunc(text, func(name string) string {
 		quoted, isQuoted := strings.CutPrefix(name, "`")
 		goName := goNameOf(quoted)
@@ -86,10 +93,10 @@ var namedStructures = regexp.MustCompile("`(kmip_[a-z_]+)`")
 
 // fieldOfNamed is the Go name of field in the one structure of named that
 // has it, or "".
-func fieldOfNamed(field string, named [][]string) string {
+func fieldOfNamed(field string, named map[string]bool) string {
 	found := ""
-	for _, structure := range named {
-		goName, ok := goNames[structure[1]+"."+field]
+	for structure := range named {
+		goName, ok := goNames[structure+"."+field]
 		if !ok || goName == found {
 			continue
 		}

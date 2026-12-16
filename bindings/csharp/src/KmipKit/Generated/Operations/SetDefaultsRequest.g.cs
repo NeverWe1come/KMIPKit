@@ -64,7 +64,7 @@ public sealed class SetDefaultsRequest : Request<SetDefaultsResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(SetDefaultsResponse.NativeStruct);
 
-    internal override SetDefaultsResponse ReadResponse(nint pointer) => SetDefaultsResponse.Read(pointer);
+    internal override Func<nint, SetDefaultsResponse> ReadResponse => SetDefaultsResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SetDefaultsRequest", "DefaultsInformation", DefaultsInformation);

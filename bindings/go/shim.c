@@ -79,16 +79,15 @@ int kmipkit_go_in_a_line(void)
     return giving_lines > 0;
 }
 
-void kmipkit_go_log_set(uint32_t level)
+void kmipkit_go_log_set(uint32_t level, uintptr_t handle)
 {
-    kmip_log_set(level, level == KMIP_LOG_OFF ? NULL : kmipkit_go_log, NULL);
+    kmip_log_set(level, level == KMIP_LOG_OFF ? NULL : kmipkit_go_log, (void *)handle);
 }
 
 void kmipkit_go_log(void *context, uint32_t level, const char *target, const char *text)
 {
-    (void)context;
     giving_lines++;
-    goLog(level, (char *)target, (char *)text);
+    goLog((uintptr_t)context, level, (char *)target, (char *)text);
     giving_lines--;
 }
 
