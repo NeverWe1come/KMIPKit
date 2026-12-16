@@ -49,7 +49,7 @@ repository.
 | `kmip_agility_hook`, with the guard as its `user` | The request hook to give to `kmip_client_set_request_hook`, or in `kmip_options` (`request_hook`, `request_hook_user`) for a pool: every request of the client goes through the policy. A message the guard cannot read is refused, not sent. |
 | `kmip_agility_guard_set_policy`, `_set_mode`, `_mode`, `_policy_count`, `_policy` | Another policy, another mode, for the requests from now on; the policies in force. |
 | `kmip_agility_guard_policies(guard, &stored, &error)` | The policies in force taken at once, in a list that does not change (`kmip_agility_stored_count`, `_policy`, freed with `kmip_agility_stored_free`; no fingerprint). With a store, or another thread that sets the policy, they may change between `_policy_count` and `_policy`. |
-| `kmip_agility_guard_on_finding(guard, listener, user, &error)` | Calls `listener` with each `kmip_agility_finding`: the policy, the rule, `KMIP_AGILITY_FINDING_REFUSED`, `_WARNED`, `_FILLED`, `_UNAVAILABLE` or `_NOT_MARKED` (the program wrote the attribute the mark goes in: sent unmarked), the operation (`KMIP_OPERATION_*`), a message, and whether it was applied; 0 is a kind of a later library. On the thread that sends the request, maybe several at once; it must be quick and safe to call from several threads. Once `on_finding` with null, or `kmip_agility_guard_free`, returns, it is called no more: `user` may be freed. The listener may use its guard (a request of its own is decided, and told, on the same thread), but not change its own listener (`KMIP_STATUS_INVALID_ARGUMENT`) nor free its guard. |
+| `kmip_agility_guard_on_finding(guard, listener, user, &error)` | Calls `listener` with each `kmip_agility_finding`: the policy, the rule, `KMIP_AGILITY_FINDING_REFUSED`, `_WARNED`, `_FILLED`, `_UNAVAILABLE` or `_NOT_MARKED` (the program wrote the attribute the mark goes in: sent unmarked), the operation (`KMIP_OPERATION_*`), a message, and whether it was applied; 0 is a kind of a later library. On the thread that sends the request, maybe several at once; it must be quick and safe to call from several threads. Once `on_finding` with null, or `kmip_agility_guard_free`, returns, it is called no more: `user` may be freed. The listener may use its guard (a request of its own is decided, and told, on the same thread), but not change its own listener (`KMIP_STATUS_INVALID_ARGUMENT`) nor free its guard. Two listeners, of guards or stores, must not each change or free the other's: they would wait for each other for ever. |
 | `kmip_agility_guard_set_tag(guard, tag, &error)`, `_tag` | Where the guard writes which policies each object was made under: `KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION` (the default), `_VENDOR_ATTRIBUTE`, `_DESCRIPTION` or `_OFF` ([the mark](../agility.md#which-policies-each-object-was-made-under)). |
 | `kmip_agility_create_key(client, guard, recipe, name, &created, &agility_error, &error)` | Makes the key the recipe says, named `name` (a pair: the private key `name`, the public key `name` + `KMIP_AGILITY_PUBLIC_SUFFIX`), and gives its identifiers in a `kmip_agility_created`, freed with `kmip_agility_created_free`. On failure `agility_error` is set if the guard refused before anything was sent (no such recipe, or its policy deprecated: `KMIP_STATUS_REFUSED`), `error` if sending failed. |
 | `kmip_agility_guard_key_request(guard, recipe, name, version, &request, &error)` | The request `kmip_agility_create_key` sends, with the mark: each list of attributes in TTLV, for a batch or a pool. Freed with `kmip_agility_key_request_free`. |
@@ -292,7 +292,7 @@ if (status == KMIP_STATUS_OK) {
     printf("every page was read: %s\n",
            strstr(inventory, "\"complete\":true") != NULL ? "yes" : "no");
     printf("both keys are in the inventory: %s\n",
-           strstr(inventory, key) != NULL && strstr(inventory, in_use) != NULL ? "yes" : "no");
+           listed(inventory, key) && listed(inventory, in_use) ? "yes" : "no");
 }
 kmip_agility_string_free(inventory);
 ```
@@ -403,14 +403,14 @@ What the old key encrypted, `kept`, under the new one:
  * program accepts that it comes and goes back. */
 kmip_agility_step moved = KMIP_AGILITY_STEP_INIT;
 if (status == KMIP_STATUS_OK) {
-    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm, 0, &moved,
-                                    refused, error);
+    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm_random, 0,
+                                    &moved, refused, error);
 }
 if (status == KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED) {
     printf("the server needs the plaintext to come to the program\n");
     kmip_agility_error_free(*refused);
     *refused = NULL;
-    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm,
+    status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm_random,
                                     KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT, &moved, refused,
                                     error);
 }
@@ -497,12 +497,12 @@ puts each new version in force in the guards it gives
 | `kmip_agility_source_folder(path, &source, &error)` | Every policy in a folder: each `*.yaml` and `*.yml` file, the one that says its `name:`. |
 | `kmip_agility_source_kmip(&connection, names, count, &source, &error)` | The policies `names` of a KMIP server, each the *Opaque Object* whose *Name* it is. With no names, the first guard fails with `KMIP_AGILITY_STATUS_UNAVAILABLE` and nothing is read. |
 | `kmip_agility_source_central(&connection, &source, &error)` | A [central server](../agility/central-server.md): every policy it gives this program, and each new version it sends. |
-| `kmip_agility_connection` | How the store connects: `host`, `port`, `ca_file`, `certificate_file` and `key_file` (both required: the store shows a client certificate, mutual TLS), `version`, a profile (`profile_product`, `profile_version`), `timeout_ms`. The store opens a connection of its own: the program's clients belong to the core's library. Starts as `KMIP_AGILITY_CONNECTION_INIT`. |
+| `kmip_agility_connection` | How the store connects: `host`, `port`, `ca_file`, `certificate_file` and `key_file` (both required: the store shows a client certificate, mutual TLS), `version`, a profile (`profile_product`, `profile_version`), `timeout_ms` (how long a whole request may take, and each wait to connect; 0: 30 seconds). The store opens a connection of its own: the program's clients belong to the core's library. Starts as `KMIP_AGILITY_CONNECTION_INIT`. |
 | `kmip_agility_profile_load_file(path, &error)`, `kmip_agility_profile_load_text(text, &error)` | Loads a [server profile](../profiles/format.md) into this library, for `profile_product`. Each library has its own: a profile loaded with the core's `kmip_profile_load_file` is not seen here, so a program that needs one in both loads it in both. |
 | `kmip_agility_store_new(source, &options, &store, &error)` | A store that takes `source`. `kmip_agility_store_options` (from `KMIP_AGILITY_STORE_OPTIONS_INIT`; null is the defaults): `every_ms` (a thread that refreshes; 0, none), `floor`, `signed_by` and `signed_by_count`, `reconnect_shortest_ms` and `reconnect_longest_ms`, `remember_serials`, `when_unavailable` (`KMIP_AGILITY_UNAVAILABLE_KEEP_LAST` or `_REFUSE`). |
 | `kmip_agility_store_guard(store, mode, &guard, &error)` | A guard of every policy of the store, kept up to date. The first reads every policy, and fails with `KMIP_AGILITY_STATUS_UNAVAILABLE` if one cannot be had, `KMIP_AGILITY_STATUS_INVALID_POLICY` if one cannot be put in force. |
 | `kmip_agility_store_refresh(store, &changes, &error)` | Reads the source again; `kmip_agility_changes_count` and `kmip_agility_changes_at` say what changed. |
-| `kmip_agility_store_on_change(store, listener, user, &error)` | Calls `listener` with each `kmip_agility_change`: the policy, `KMIP_AGILITY_CHANGE_APPLIED`, `_INVALID`, `_UNAVAILABLE`, `_AVAILABLE`, `_DEPRECATED`, `_WITHDRAWN` or `_KEPT`, and a message. On the thread that read the policy (the store's, the program's, or the connection to a central server), maybe two at once. Once `on_change` with null, or `kmip_agility_store_free`, returns, it is called no more: `user` may be freed. A listener may use its store (a refresh tells its changes on the same thread), but not change its own listener (`KMIP_STATUS_INVALID_ARGUMENT`) nor free its store. |
+| `kmip_agility_store_on_change(store, listener, user, &error)` | Calls `listener` with each `kmip_agility_change`: the policy, `KMIP_AGILITY_CHANGE_APPLIED`, `_INVALID`, `_UNAVAILABLE`, `_AVAILABLE`, `_DEPRECATED`, `_WITHDRAWN` or `_KEPT`, and a message. On the thread that read the policy (the store's, the program's, or the connection to a central server), maybe two at once. Once `on_change` with null, or `kmip_agility_store_free`, returns, it is called no more: `user` may be freed. A listener may use its store (a refresh tells its changes on the same thread), but not change its own listener (`KMIP_STATUS_INVALID_ARGUMENT`) nor free its store, nor may two listeners each do it to the other's. |
 | `kmip_agility_store_policies(store, &stored, &error)` | Every policy it holds, with its fingerprint (`kmip_agility_stored_count`, `_policy`, `_fingerprint`). A policy is lent for as long as the list; `kmip_agility_policy_clone` keeps a copy. |
 | `kmip_agility_store_free(store)` | Stops its thread; its guards keep the policies they have. |
 
@@ -647,18 +647,15 @@ A new version, pushed:
 char *next = read_text(path);
 next = replace(next, "serial: 1", "serial: 2");
 next = replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-FILE *file = fopen(path, "wb");
-if (next == NULL || file == NULL) {
-    fprintf(stderr, "error: %s cannot be written\n", path);
-    free(next);
-    if (file != NULL) {
-        fclose(file);
-    }
+/* Opened, which empties it, only with the new text at hand. */
+FILE *file = next != NULL ? fopen(path, "wb") : NULL;
+bool written = file != NULL && fputs(next, file) >= 0;
+written = file != NULL && fclose(file) == 0 && written;
+free(next);
+if (!written) {
+    fprintf(stderr, "error: %s cannot be read or written\n", path);
     return KMIP_STATUS_INTERNAL;
 }
-fputs(next, file);
-fclose(file);
-free(next);
 kmip_agility_strings *pushed = NULL;
 kmip_agility_error *problem = NULL;
 if (kmip_agility_central_refresh(central, &pushed, &problem) == KMIP_STATUS_OK) {

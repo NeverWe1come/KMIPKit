@@ -100,9 +100,13 @@ static kmip_status data(kmip_client *client, const kmip_agility_guard *guard, co
     fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
     fields.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
     kmip_item *gcm = kmip_item_cryptographic_parameters(&fields);
+    /* To encrypt, the server makes the IV, and returns it. */
+    const bool yes = true;
+    fields.random_iv = &yes;
+    kmip_item *gcm_random = kmip_item_cryptographic_parameters(&fields);
     kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
     encrypt.unique_identifier.text = old;
-    encrypt.cryptographic_parameters = gcm;
+    encrypt.cryptographic_parameters = gcm_random;
     encrypt.data.data = (const uint8_t *)LETTER;
     encrypt.data.len = strlen(LETTER);
     encrypt.authenticated_encryption_additional_data = bytes_of("shelf 7");
@@ -154,14 +158,14 @@ static kmip_status data(kmip_client *client, const kmip_agility_guard *guard, co
      * program accepts that it comes and goes back. */
     kmip_agility_step moved = KMIP_AGILITY_STEP_INIT;
     if (status == KMIP_STATUS_OK) {
-        status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm, 0, &moved,
-                                        refused, error);
+        status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm_random, 0,
+                                        &moved, refused, error);
     }
     if (status == KMIP_AGILITY_STATUS_PLAINTEXT_NEEDED) {
         printf("the server needs the plaintext to come to the program\n");
         kmip_agility_error_free(*refused);
         *refused = NULL;
-        status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm,
+        status = kmip_agility_reencrypt(client, guard, "archive-dek", name, &kept, gcm_random,
                                         KMIP_AGILITY_OPTION_THROUGH_THE_CLIENT, &moved, refused,
                                         error);
     }
@@ -175,6 +179,7 @@ static kmip_status data(kmip_client *client, const kmip_agility_guard *guard, co
     kmip_buffer_free(&parameters);
     kmip_response_free(&answer);
     kmip_item_free(gcm);
+    kmip_item_free(gcm_random);
     return status;
 }
 
@@ -217,14 +222,19 @@ static kmip_status signatures(kmip_client *client, const kmip_agility_guard *gua
     /* One that is not right is enough to refuse both, by default. */
     kmip_agility_signature altered = *dual.signatures[0];
     uint8_t *wrong = (uint8_t *)malloc(altered.signature.len);
-    if (status == KMIP_STATUS_OK && wrong != NULL) {
+    if (status == KMIP_STATUS_OK && wrong == NULL) {
+        status = KMIP_STATUS_INTERNAL;
+    } else if (status == KMIP_STATUS_OK) {
         memcpy(wrong, altered.signature.data, altered.signature.len);
         wrong[0] ^= 1;
         altered.signature.data = wrong;
         status = kmip_agility_verify_dual(client, guard, contract, &altered, dual.signatures[1], 0,
                                           &checked, refused, error);
         kmip_agility_step_free(&checked);
-        if (status == KMIP_AGILITY_STATUS_NOT_VERIFIED) {
+        if (status == KMIP_STATUS_OK) {
+            fprintf(stderr, "an altered signature was taken for a good one\n");
+            status = KMIP_STATUS_INTERNAL;
+        } else if (status == KMIP_AGILITY_STATUS_NOT_VERIFIED) {
             printf("with one altered, refused: %s, %s\n",
                    check(kmip_agility_error_check(*refused, 0)),
                    check(kmip_agility_error_check(*refused, 1)));
