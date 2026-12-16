@@ -191,9 +191,7 @@ impl Encoding {
             Encoding::Xml => read_document(stream, limits, XmlEnd::default()),
         }
     }
-}
 
-impl Encoding {
     /// Like [`Encoding::read_from`], for a stream the other end may have
     /// closed instead of sending a message: `None` then, also if white
     /// space came first (the line break after the previous document).
@@ -221,9 +219,7 @@ impl Encoding {
         }
         self.read_from(&mut first.chain(stream), limits).map(Some)
     }
-}
 
-impl Encoding {
     /// What finds the end of a document in this encoding on a stream that
     /// says nothing else about it; `None` for TTLV, which carries its
     /// length.
@@ -234,9 +230,7 @@ impl Encoding {
             Encoding::Xml => Some(Box::new(XmlEnd::default())),
         }
     }
-}
 
-impl Encoding {
     /// Whether `message` is a whole one, by what it says itself of where it
     /// ends, with nothing but white space after a document: for what was
     /// read until a connection that may have been cut.

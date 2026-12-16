@@ -895,8 +895,7 @@ pub unsafe extern "C" fn kmip_object_key_bytes(
     use kmipkit::protocol::objects::ManagedObject;
     guard(error, || {
         let version = crate::client::version(version)?;
-        let object = ManagedObject::decode(required(object)?, version)
-            .map_err(|error| Failure::argument(error.to_string()))?;
+        let object = ManagedObject::decode(required(object)?, version).map_err(codec_failure)?;
         let bytes = object.key_bytes().ok_or_else(|| no_key_bytes(&object))?;
         if out.is_null() {
             return Err(Failure::argument("out is required"));

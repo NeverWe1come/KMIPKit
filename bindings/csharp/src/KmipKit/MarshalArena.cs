@@ -28,6 +28,10 @@ internal sealed unsafe class MarshalArena : IDisposable
         return (nint)ptr;
     }
 
+    /// <summary>Room for <paramref name="count"/> values, whose size in bytes may be more than an int.</summary>
+    internal T* AllocArray<T>(int count) where T : unmanaged =>
+        (T*)Alloc(checked((nuint)count * (nuint)sizeof(T)));
+
     internal nint AllocPointer() => Alloc((nuint)sizeof(nint));
 
     internal nint WriteText(string? text, string field)
@@ -87,7 +91,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return new KmipBytesList { Items = Alloc(1), Count = 0 };
         }
-        var arr = (KmipBytes*)Alloc(checked((nuint)list.Count * (nuint)sizeof(KmipBytes)));
+        var arr = AllocArray<KmipBytes>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             arr[i] = WriteBytes(list[i] ?? Array.Empty<byte>());
@@ -105,7 +109,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return new KmipTextList { Items = Alloc(1), Count = 0 };
         }
-        var arr = (nint*)Alloc(checked((nuint)list.Count * (nuint)sizeof(nint)));
+        var arr = AllocArray<nint>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             arr[i] = WriteText(list[i] ?? string.Empty, field);
@@ -123,7 +127,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return new KmipU32List { Items = Alloc(1), Count = 0 };
         }
-        var arr = (uint*)Alloc(checked((nuint)list.Count * (nuint)sizeof(uint)));
+        var arr = AllocArray<uint>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             arr[i] = list[i];
@@ -155,7 +159,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return new KmipIdList { Items = Alloc(1), Count = 0 };
         }
-        var arr = (KmipId*)Alloc(checked((nuint)list.Count * (nuint)sizeof(KmipId)));
+        var arr = AllocArray<KmipId>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             var entry = list[i] ?? throw KmipException.OfBinding(ErrorKind.InvalidArgument, $"{field}: null id in list");
@@ -201,7 +205,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return new KmipItemList { Items = Alloc(1), Count = 0 };
         }
-        var arr = (nint*)Alloc(checked((nuint)list.Count * (nuint)sizeof(nint)));
+        var arr = AllocArray<nint>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             var entry = list[i] ?? throw KmipException.OfBinding(ErrorKind.InvalidArgument, "null item in list");
@@ -284,7 +288,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        var arr = (KmipVendor*)Alloc(checked((nuint)list.Count * (nuint)sizeof(KmipVendor)));
+        var arr = AllocArray<KmipVendor>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             arr[i] = WriteVendor(list[i], field);

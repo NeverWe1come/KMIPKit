@@ -340,10 +340,9 @@ impl State {
         let text = crate::folder::read_text(&self.clients_path, MAX_BYTES)
             .map_err(|error| format!("{path}: {error}"))?;
         let clients = Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))?;
-        let mut unknown = clients.names();
+        let mut unknown: Vec<&str> = clients.names().into_iter().collect();
         unknown.retain(|name| !known.iter().any(|known| known == name));
         if !unknown.is_empty() {
-            let unknown: Vec<&str> = unknown.into_iter().collect();
             return Err(format!(
                 "{path} names policies no valid file says: {}",
                 unknown.join(", ")

@@ -27,8 +27,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -62,9 +60,6 @@ public final class Guard extends Owned {
     /** What is added to a name while {@link #migrate} makes the new key. */
     public static final String MIGRATING_SUFFIX = "-migrating";
 
-    /** The listeners of the guards, by the number given to the library as {@code user}. */
-    private static final Map<Long, Consumer<Finding>> LISTENERS = new ConcurrentHashMap<>();
-    private static final AtomicLong NEXT = new AtomicLong(1);
     private static final MemorySegment UPCALL;
 
     static {
@@ -78,30 +73,23 @@ public final class Guard extends Owned {
         }
     }
 
-    /** The number of this guard's listener, or 0. */
-    private final AtomicLong listener;
-    /** Set on a thread while it is in the listener. */
-    private final ThreadLocal<Boolean> inside = new ThreadLocal<>();
+    private final Listening<Finding> listening;
     /** The store it follows, kept alive while it is. */
     @SuppressWarnings("unused")
     private final Store store;
 
     Guard(MemorySegment pointer) {
-        this(pointer, new AtomicLong(), null);
+        this(pointer, new Listening<>(), null);
     }
 
     Guard(MemorySegment pointer, Store store) {
-        this(pointer, new AtomicLong(), store);
+        this(pointer, new Listening<>(), store);
     }
 
     // Collected without close(), it forgets its listener too.
-    private Guard(MemorySegment pointer, AtomicLong listener, Store store) {
-        super(pointer, Native.GUARD_FREE, () -> {
-            synchronized (listener) {
-                LISTENERS.remove(listener.getAndSet(0));
-            }
-        });
-        this.listener = listener;
+    private Guard(MemorySegment pointer, Listening<Finding> listening, Store store) {
+        super(pointer, Native.GUARD_FREE, listening::forget);
+        this.listening = listening;
         this.store = store;
     }
 
@@ -213,35 +201,13 @@ public final class Guard extends Owned {
      * @param listener the listener, or null
      */
     public void onFinding(Consumer<Finding> listener) {
-        // The library refuses it too, but the lock below may be of a thread
-        // that waits there for this listener to end.
-        Own.refuseInside(inside);
-        long number = listener == null ? 0 : NEXT.getAndIncrement();
-        // Held to the end: closed meanwhile, it forgets the listener after this.
-        holding(() -> {
-            // One change at a time: the number the library has is the one kept.
-            synchronized (this.listener) {
-                if (listener != null) {
-                    LISTENERS.put(number, Own.marking(inside, listener));
-                }
-                try (Arena arena = Arena.ofConfined()) {
-                    MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-                    Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
-                        pointer(), function, MemorySegment.ofAddress(number), error), this);
-                } catch (RuntimeException | Error failed) {
-                    LISTENERS.remove(number);
-                    throw failed;
-                }
-                LISTENERS.remove(this.listener.getAndSet(number));
-            }
-            return null;
-        });
+        listening.set(this, Native.GUARD_ON_FINDING, UPCALL, listener);
     }
 
     /** The upcall: a finding for the listener {@code user}. */
     private static void found(MemorySegment user, MemorySegment pointer) {
         try {
-            Consumer<Finding> listener = LISTENERS.get(user.address());
+            Consumer<Finding> listener = Listening.of(user);
             if (listener == null) {
                 return;
             }
@@ -699,7 +665,7 @@ public final class Guard extends Owned {
      */
     @Override
     public void close() {
-        Own.refuseClose(inside, "guard");
+        listening.refuseClose("guard");
         super.close();
     }
 }

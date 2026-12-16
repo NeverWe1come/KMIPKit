@@ -299,12 +299,7 @@ internal static unsafe class Steps
                 fields.Remove(Tag.Data);
                 return OperationData.OutputOf(of);
             }
-            byte[]? bytes = Bytes(Tag.Data);
-            if (bytes is null)
-            {
-                return null;
-            }
-            return bytes;
+            return Bytes(Tag.Data);
         }
         Request? request = step.Operation switch
         {

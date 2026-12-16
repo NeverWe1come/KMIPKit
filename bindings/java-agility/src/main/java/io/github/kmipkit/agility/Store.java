@@ -13,17 +13,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
  * Policies read from a {@link Source}, kept up to date, and put in force in
  * the guards it gives ({@link #guard}). It reads nothing until the first
- * guard does. Its methods may be called from any thread, but
- * {@link #close()} must not run while another call on it does.
+ * guard does. Its methods may be called from any thread.
  *
  * <pre>{@code
  * try (Store store = Store.builder(Source.folder(Path.of("policies")))
@@ -43,8 +39,6 @@ public final class Store extends Owned {
         REFUSE
     }
 
-    private static final Map<Long, Consumer<Change>> LISTENERS = new ConcurrentHashMap<>();
-    private static final AtomicLong NEXT = new AtomicLong(1);
     private static final MemorySegment UPCALL;
 
     static {
@@ -58,22 +52,16 @@ public final class Store extends Owned {
         }
     }
 
-    private final AtomicLong listener;
-    /** Set on a thread while it is in the listener. */
-    private final ThreadLocal<Boolean> inside = new ThreadLocal<>();
+    private final Listening<Change> listening;
 
     private Store(MemorySegment pointer) {
-        this(pointer, new AtomicLong());
+        this(pointer, new Listening<>());
     }
 
     // Collected without close(), it forgets its listener too.
-    private Store(MemorySegment pointer, AtomicLong listener) {
-        super(pointer, Native.STORE_FREE, () -> {
-            synchronized (listener) {
-                LISTENERS.remove(listener.getAndSet(0));
-            }
-        });
-        this.listener = listener;
+    private Store(MemorySegment pointer, Listening<Change> listening) {
+        super(pointer, Native.STORE_FREE, listening::forget);
+        this.listening = listening;
     }
 
     /**
@@ -329,34 +317,12 @@ public final class Store extends Owned {
      * @param listener the listener, or null
      */
     public void onChange(Consumer<Change> listener) {
-        // The library refuses it too, but the lock below may be of a thread
-        // that waits there for this listener to end.
-        Own.refuseInside(inside);
-        long number = listener == null ? 0 : NEXT.getAndIncrement();
-        // Held to the end: closed meanwhile, it forgets the listener after this.
-        holding(() -> {
-            // One change at a time: the number the library has is the one kept.
-            synchronized (this.listener) {
-                if (listener != null) {
-                    LISTENERS.put(number, Own.marking(inside, listener));
-                }
-                try (Arena arena = Arena.ofConfined()) {
-                    MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-                    Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
-                        pointer(), function, MemorySegment.ofAddress(number), error), this);
-                } catch (RuntimeException | Error failed) {
-                    LISTENERS.remove(number);
-                    throw failed;
-                }
-                LISTENERS.remove(this.listener.getAndSet(number));
-            }
-            return null;
-        });
+        listening.set(this, Native.STORE_ON_CHANGE, UPCALL, listener);
     }
 
     private static void told(MemorySegment user, MemorySegment pointer) {
         try {
-            Consumer<Change> listener = LISTENERS.get(user.address());
+            Consumer<Change> listener = Listening.of(user);
             if (listener != null) {
                 listener.accept(change(pointer));
             }
@@ -374,7 +340,7 @@ public final class Store extends Owned {
      */
     @Override
     public void close() {
-        Own.refuseClose(inside, "store");
+        listening.refuseClose("store");
         super.close();
     }
 }
