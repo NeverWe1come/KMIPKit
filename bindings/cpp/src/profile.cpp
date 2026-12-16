@@ -116,6 +116,7 @@ void Arena::write(const QueryResponse& answer, kmip_query_response& c) {
     c.defaults_information = optional_item(answer.defaults_information);
     c.protection_storage_masks = optional_u32_list(answer.protection_storage_masks);
     c.credential_information = optional_item(answer.credential_information);
+    c.extensions = items(answer.info.extensions);
 }
 
 } // namespace detail

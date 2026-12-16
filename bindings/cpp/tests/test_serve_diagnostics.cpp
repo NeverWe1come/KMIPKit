@@ -315,10 +315,13 @@ int main() {
                 KMIP_CHECK(told == std::vector{Version::V2_1});
                 KMIP_CHECK(!answer.operations.empty());
                 answer.vendor_identification = "mine";
+                answer.info.extensions = {Item::text(static_cast<Tag>(0x540001), "ours")};
             };
             auto client = Client::over(std::make_unique<LoopBack>(handler));
             auto answer = client.query(query_operations());
             KMIP_CHECK(answer.vendor_identification == std::optional<std::string>("mine"));
+            KMIP_CHECK_EQ(answer.info.extensions.size(), 1u);
+            KMIP_CHECK(answer.info.extensions[0].as_text() == "ours");
             KMIP_CHECK(!answer.operations.empty());
 
             // A field of KMIP 3.0.

@@ -35,6 +35,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   again, without end.
 - A `Refusal` with no reason (0) is *General Failure*: the server was told that
   the operation had succeeded.
+- The extensions (`info.extensions`) of the answer a `Handler` gives to a
+  *Query* are sent: they were left out.
 - A moved-from `ProbeStop` is refused: the probe ran with nothing to stop it.
 - An `AsyncPool` destroyed when no thread can be made no longer ends the
   program.
