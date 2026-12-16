@@ -319,7 +319,7 @@ impl Drop for kmip_agility_store {
         // The connection to a central server may still tell a change after
         // the store is gone: no listener is left to call by then, and one in
         // progress on another thread has returned.
-        let _ = self.listener.set(None, ptr::null_mut());
+        self.listener.clear();
     }
 }
 

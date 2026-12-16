@@ -612,7 +612,7 @@ impl Drop for kmip_agility_guard {
         // Waits for a call in progress on another thread: the caller may free
         // its `user` once this returns. From inside its own listener (which
         // the header forbids) nothing can be waited for.
-        let _ = self.listener.set(None, ptr::null_mut());
+        self.listener.clear();
     }
 }
 
@@ -621,9 +621,8 @@ impl Drop for kmip_agility_guard {
 /// no call of the old one is left on any thread. A listener that sends a
 /// request of its own through its guard, or refreshes its store, is called
 /// again on the same thread without the lock taken twice (which could wait
-/// forever behind a change waiting); one that changes its own slot is
-/// refused, since the change would wait for itself. Two that change each
-/// other's at once wait for ever: the header forbids it.
+/// forever behind a change waiting). No listener may change a slot: its own
+/// would wait for itself, and two that change each other's for each other.
 pub(crate) struct Slot<F>(Arc<RwLock<Option<(F, User)>>>);
 
 impl<F> Default for Slot<F> {
@@ -676,15 +675,24 @@ impl<F: Copy> Slot<Option<F>> {
     }
 
     /// Puts `listener` (null: none) with `user`, once no call is in progress.
+    /// Refused on a thread that is in any listener.
     pub(crate) fn set(&self, listener: Option<F>, user: *mut c_void) -> Result<(), Failure> {
-        if self.calling().is_some() {
+        if CALLING.with_borrow(|calling| !calling.is_empty()) {
             return Err(Failure::argument(
-                "a listener cannot change its own listener, nor free what holds it",
+                "a listener cannot change a listener, its own or another",
             ));
         }
         *self.0.write().unwrap_or_else(PoisonError::into_inner) =
             listener.map(|listener| (Some(listener), User(user)));
         Ok(())
+    }
+
+    /// Takes the listener away once no call is in progress, for a free: it
+    /// cannot fail, so from inside another listener it waits all the same.
+    pub(crate) fn clear(&self) {
+        if self.calling().is_none() {
+            *self.0.write().unwrap_or_else(PoisonError::into_inner) = None;
+        }
     }
 
     /// Calls `call` with the listener and its pointer, if there is one.
@@ -1493,6 +1501,24 @@ mod tests {
             kmip_agility_decision_free(&mut decision);
             kmip_agility_guard_free(guard);
         }
+    }
+
+    /// Two listeners that change each other's would wait for ever: a change
+    /// is refused inside any listener. A free is not: it takes it away.
+    #[test]
+    fn a_listener_cannot_change_another() {
+        let (one, other) = (Slot::<Option<u8>>::default(), Slot::default());
+        assert!(one.set(Some(1), ptr::null_mut()).is_ok());
+        assert!(other.set(Some(2), ptr::null_mut()).is_ok());
+        let mut told = Vec::new();
+        one.with(|_, _| {
+            assert!(other.set(None, ptr::null_mut()).is_err());
+            other.with(|listener, _| told.push(listener));
+            other.clear();
+            other.with(|listener, _| told.push(listener));
+        });
+        assert_eq!(told, [2]);
+        assert!(other.set(Some(3), ptr::null_mut()).is_ok());
     }
 
     /// The policies of a guard at once, in a list of their own.
