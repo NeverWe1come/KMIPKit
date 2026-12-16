@@ -148,7 +148,7 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 what the examples above write.
 
 - **What a trace never shows**: every Byte String and Big Integer (keys,
-  plaintext, ciphertext, IVs, signatures) and the passwords of credentials
+  plaintext, ciphertext, IVs, signatures) and the secrets of credentials
   are shown by their size only. Tags, enumeration values, numbers, dates,
   names and identifiers are shown; if those are sensitive for the program,
   filter the events.

@@ -215,7 +215,7 @@ impl HttpsTransport {
         super::lines::answered(&response);
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
-        let message = response.message();
+        let message = response.message(self.encoding);
         if keep_alive && message.is_ok() {
             self.stream = Some(stream);
         } else {
@@ -246,6 +246,8 @@ pub(super) struct Response {
     pub(super) body: Zeroizing<Vec<u8>>,
     /// Whether the server keeps the connection open for another request.
     pub(super) keep_alive: bool,
+    /// As [`Rest::cut`].
+    pub(super) cut: bool,
 }
 
 impl Response {
@@ -285,6 +287,7 @@ impl Response {
             reason,
             body: rest.body,
             keep_alive: rest.keep_alive,
+            cut: rest.cut,
         })
     }
 
@@ -296,16 +299,24 @@ impl Response {
             reason,
             body: Zeroizing::default(),
             keep_alive: false,
+            cut: false,
         }
     }
 
-    /// The KMIP message of the response, or why it has none.
-    pub(super) fn message(self) -> Result<Zeroizing<Vec<u8>>, Error> {
+    /// The KMIP message of the response, in `encoding`, or why it has none.
+    ///
+    /// A body that ended with a connection closed without the TLS notice
+    /// may have been cut by anybody: it is taken only if the message itself
+    /// says that it is whole, and is a lost connection otherwise.
+    pub(super) fn message(self, encoding: Encoding) -> Result<Zeroizing<Vec<u8>>, Error> {
         if self.status != 200 {
             return Err(Error::Http(format!(
                 "the server answered {} {}",
                 self.status, self.reason
             )));
+        }
+        if self.cut && !encoding.is_whole(&self.body) {
+            return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
         }
         Ok(self.body)
     }
@@ -537,6 +548,9 @@ pub(super) struct Rest {
     pub(super) body: Zeroizing<Vec<u8>>,
     /// Whether the sender keeps the connection open for another message.
     pub(super) keep_alive: bool,
+    /// Whether the body ended because the connection did, without the TLS
+    /// notice: nothing says that it is whole.
+    pub(super) cut: bool,
 }
 
 impl Rest {
@@ -560,6 +574,7 @@ impl Rest {
         // A body that grows leaves no copy behind, and one whose length is
         // known is reserved once.
         let mut body = Zeroizing::new(Vec::new());
+        let mut cut = false;
         match head.body(to_the_end, limits)? {
             Body::Chunked => loop {
                 let size = chunk_size(&read_line(reader)?, body.len(), limits)?;
@@ -589,6 +604,10 @@ impl Rest {
                         Ok(0) => break,
                         Ok(read) => read,
                         Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) if super::tls::closed_without_notice(&error) => {
+                            cut = true;
+                            break;
+                        }
                         Err(error) => return Err(error.into()),
                     };
                     if read > limits.max_message_size - body.len() {
@@ -603,6 +622,7 @@ impl Rest {
             content_type: head.content_type,
             body,
             keep_alive: head.keep_alive,
+            cut,
         })
     }
 }
@@ -668,6 +688,40 @@ mod tests {
         }
     }
 
+    /// A body the connection was closed under, without the TLS notice, is a
+    /// message only if it is whole by what it says itself.
+    #[test]
+    fn a_body_that_may_have_been_cut_is_taken_only_if_it_is_whole() {
+        let tree = crate::ttlv::Ttlv::structure(crate::spec::Tag::ResponseMessage, Vec::new());
+        let ttlv = crate::ttlv::encode(&crate::ttlv::Ttlv::structure(
+            crate::spec::Tag::ResponseMessage,
+            vec![tree.clone()],
+        ))
+        .unwrap();
+        let json = br#"{"tag":"ResponseMessage","value":[{"tag":"}","value":[]}]}"#;
+        let xml = b"<ResponseMessage><ResponseHeader/></ResponseMessage>";
+        for (encoding, whole) in [
+            (Encoding::Ttlv, &ttlv[..]),
+            (Encoding::Json, &json[..]),
+            (Encoding::Xml, &xml[..]),
+        ] {
+            let message = |body: &[u8]| {
+                let mut response = Response::without_body(200, String::new());
+                response.body = Zeroizing::new(body.to_vec());
+                response.cut = true;
+                response.message(encoding)
+            };
+            assert!(message(whole).is_ok(), "{encoding:?}");
+            for end in 0..whole.len() {
+                let Err(Error::Io(error)) = message(&whole[..end]) else {
+                    panic!("{encoding:?}: {end} bytes are not the message");
+                };
+                assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+            }
+            assert!(message(&[whole, b"{"].concat()).is_err(), "{encoding:?}");
+        }
+    }
+
     /// Without a length they would be read until the server closes.
     #[test]
     fn a_status_without_a_body_ends_with_its_headers() {
@@ -680,7 +734,10 @@ mod tests {
             let mut stream = head.as_bytes().chain(Silent);
             let response = Response::read(&mut stream, &Limits::default()).unwrap();
             assert!(!response.keep_alive);
-            assert!(matches!(response.message(), Err(Error::Http(_))));
+            assert!(matches!(
+                response.message(Encoding::Ttlv),
+                Err(Error::Http(_))
+            ));
         }
     }
 
@@ -723,7 +780,7 @@ mod tests {
         // 101 ends HTTP on the connection: it is the answer, and not a
         // message.
         let switching = read("HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
-        assert!(switching.message().is_err());
+        assert!(switching.message(Encoding::Ttlv).is_err());
         let endless = "HTTP/1.1 100 Continue\r\n\r\n".repeat(MAX_INTERIM + 1);
         assert!(matches!(read(&endless), Err(Error::Http(reason)) if reason.contains("interim")));
     }

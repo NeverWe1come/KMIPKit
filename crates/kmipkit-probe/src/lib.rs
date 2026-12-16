@@ -798,9 +798,15 @@ fn measure(
                     unreadable.evidence.push(first);
                     let line = match again {
                         None => format!(
-                            "{} {}: read (#{first}: {})",
+                            "{} {}: {} (#{first}: {})",
                             channel.label(),
                             version,
+                            // Not asked again if the run was interrupted.
+                            if matches!(answer, Answer::Unreadable(_) | Answer::NotSent(_)) {
+                                "not read"
+                            } else {
+                                "read"
+                            },
                             answer.describe()
                         ),
                         Some((second, again)) => {
@@ -909,6 +915,9 @@ fn ask_identity(
             Setting::TextReading(TextReading::Lenient),
         );
         for version in reached.versions(*channel) {
+            if session.interrupted() {
+                return identity;
+            }
             let (_, answer) = session.send(
                 *channel,
                 version,
@@ -931,7 +940,7 @@ fn ask_identity(
                     server_version: said(information.and_then(|i| i.server_version.as_ref())),
                 });
             }
-            if output::unidentified(options, &identity).is_empty() || session.interrupted() {
+            if output::unidentified(options, &identity).is_empty() {
                 return identity;
             }
         }
@@ -1059,7 +1068,8 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             )
         })
     };
-    if let Some(why) = refused {
+    let vendor = options.vendor.as_deref().map(vendor_table).transpose();
+    if let Some(why) = refused.or(vendor.clone().err()) {
         let problem = format!("{why}, so nothing was asked of this one");
         return Cleanup {
             run: ledger.run.clone(),
@@ -1070,7 +1080,14 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             problems: vec![problem],
         };
     }
-    let mut session = Session::new(link(options), options.credential.clone(), None, None, None);
+    let credential = options.credential.clone();
+    let mut session = Session::new(
+        link(options),
+        credential,
+        vendor.unwrap_or(None),
+        None,
+        None,
+    );
     let (place, tried) = reach(options, ledger, &mut session);
     let asked: Vec<String> = ledger
         .names

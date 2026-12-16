@@ -465,7 +465,8 @@ pub(crate) fn credential(
     credential: *const kmip_item,
     version: Version,
 ) -> Result<Credential, Failure> {
-    Ok(Credential::decode(item::required(credential)?, version)?)
+    Credential::decode(item::required(credential)?, version)
+        .map_err(|error| Failure::argument(error.to_string()))
 }
 
 /// The product a `kmip_vendor` of the caller names.

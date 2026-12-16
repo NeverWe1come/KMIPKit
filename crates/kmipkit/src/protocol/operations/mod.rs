@@ -180,7 +180,7 @@ use super::Error;
 use super::fields::{Reader, Result};
 use super::objects::ManagedObject;
 use crate::Version;
-use crate::spec::{self, Tag};
+use crate::spec;
 use crate::ttlv::Ttlv;
 
 /// The payload of a request or of a response.
@@ -234,7 +234,7 @@ fn take_object(payload: &mut Reader<'_>) -> Result<ManagedObject> {
     let object = payload
         .optional_where(ManagedObject::is_object_tag)
         .ok_or(Error::Invalid {
-            tag: Tag::ResponsePayload.into(),
+            tag: payload.parent(),
             reason: "has no managed object".into(),
         })?;
     ManagedObject::decode(object, version)

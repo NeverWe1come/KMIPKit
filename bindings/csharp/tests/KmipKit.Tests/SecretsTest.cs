@@ -87,6 +87,9 @@ public sealed class SecretsTest
         Hidden(SecretItem());
         Hidden(Item.Text(Tag.Password, Mark));
         Hidden(Item.Text(Tag.OneTimePassword, Mark));
+        // Of a credential the library does not know: its value, or an item of a vendor in it.
+        Hidden(Item.Text(Tag.CredentialValue, Mark));
+        Hidden(Item.Structure(Tag.CredentialValue, Item.Text(0x540001, Mark)));
         Hidden(new Attributes().AddText(Tag.Password, Mark).AddItem(SecretItem()).AddBytes(Tag.KeyMaterial, Bytes));
         Hidden(new Call().WithExtension(SecretItem()));
         Hidden(OperationData.Of(Bytes));

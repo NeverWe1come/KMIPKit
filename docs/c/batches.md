@@ -130,7 +130,8 @@ it, with *Continue*, and prints the two outcomes shown at the top.
   `kmip_batch_set_call(batch, &call, &error)` gives it the settings of a
   `kmip_call` (`mask_names`, `unreadable_attributes`, `identifier_check`...) and its
   `asynchronous`, before those of the connection and its profile; the
-  call's `extensions` and `values_as_given` must be empty
+  call's `extensions` and `values_as_given` must be empty: send a request
+  that needs them on its own, with `kmip_send_with`
   ([options](options.md#one-request-kmip_call)).
 - **How many.** `kmip_batch_results_count` says how many requests the
   batch had.

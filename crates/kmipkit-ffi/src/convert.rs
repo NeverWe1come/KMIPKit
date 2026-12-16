@@ -304,17 +304,31 @@ pub(crate) mod get {
     }
 }
 
-/// From Rust to C: what is written lives in the owner.
 /// The item of something the other side sent, which the library read and
 /// C is given as an item again: written as it was received
-/// (`kmipkit::protocol::as_received`), so that C sees what Rust sees.
+/// (`kmipkit::protocol::as_received`), so that C sees what Rust sees. The
+/// other side may have answered in another version than `version`, the
+/// connection's, with what only that one defines: it is written in that one
+/// then. What cannot be written is what the other side sent, not a request.
 pub(crate) fn as_received(
     version: Version,
     encode: impl Fn(Version) -> Result<Ttlv, kmipkit::protocol::Error>,
 ) -> Result<Ttlv, Failure> {
-    Ok(kmipkit::protocol::as_received(|| encode(version))?)
+    use kmipkit::protocol::Error::NotInVersion;
+    let write = |version| kmipkit::protocol::as_received(|| encode(version));
+    write(version)
+        .or_else(|error| match error {
+            NotInVersion { .. } => Version::ALL
+                .into_iter()
+                .rev()
+                .find_map(|version| write(version).ok())
+                .ok_or(error),
+            error => Err(error),
+        })
+        .map_err(|error| Failure::Library(kmipkit::Error::InvalidResponse(error)))
 }
 
+/// From Rust to C: what is written lives in the owner.
 pub(crate) mod put {
     use std::ptr;
 

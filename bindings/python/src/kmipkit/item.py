@@ -567,8 +567,9 @@ class Item:
     def describe(self) -> str:
         """The item as text for a person: names instead of numbers, one item
         per line (a line break in a text is written `\\n`). What may be a
-        secret is replaced by its size: every Byte String and Big Integer,
-        and the Password and One Time Password of a credential."""
+        secret is hidden: every Byte String and Big Integer, what a
+        credential holds but for who it is for, and the texts and numbers
+        that stand where a secret goes."""
         return _take_string(_lib().kmip_item_describe(self._handle)) or ""
 
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> builtins.bytes:
@@ -636,11 +637,6 @@ class Item:
             return f"<Item {name} {self.type.name}>"
 
 
-# The texts that are secrets, which `describe` hides and so `repr` too: the
-# same list as the library's (SECRET_TEXT of crates/kmipkit/src/codec/describe.rs).
-_SECRET_TEXT = (Tag.PASSWORD, Tag.ONE_TIME_PASSWORD)
-
-
 def _shown(item: Item) -> str:
     """One item as `Name=value` (the `repr` of an `Item`, and of each item
     of `Attributes`): a text in quotes, a mask by the names of its bits,
@@ -654,10 +650,10 @@ def _shown(item: Item) -> str:
             text = fields[0].get_text()
             if text is not None:
                 return f"Name={text!r}"
-        return _field(item, fields)
-    head, value = _line(item)
+        return _field(item, iter(item.describe().splitlines()))
+    head, value = _line(item.describe().removesuffix("\n"))
     text = item.get_text()
-    if text is not None and item.tag not in _SECRET_TEXT:
+    if text is not None and value != "(hidden)":
         return f"{head}={text!r}"
     bits = item.get_integer()
     if bits is not None:
@@ -667,23 +663,21 @@ def _shown(item: Item) -> str:
     return f"{head}={value}"
 
 
-def _field(item: Item, fields: list[Item] | None = None) -> str:
-    """An item inside a structure as `describe` writes it, `Name=value`
-    (a text as it is, with a line break as `\\n`), or a structure as
-    `Name={...}`."""
+def _field(item: Item, lines: Iterator[str]) -> str:
+    """An item as `describe` writes it, `Name=value` (a text as it is, with
+    a line break as `\\n`), or a structure as `Name={...}`. `lines` are those
+    of `describe` from this item on, one for each: what is secret inside a
+    structure depends on the structure, so each is not described alone."""
+    head, value = _line(next(lines))
     if item.type != ItemType.STRUCTURE:
-        head, value = _line(item)
         return f"{head}={value}"
-    # The name alone: what `describe` writes of a structure with nothing in it.
-    head = Item.structure(item.tag).describe().strip()
-    inside = item if fields is None else fields
-    return f"{head}={{{', '.join(_field(field) for field in inside)}}}"
+    return f"{head}={{{', '.join(_field(field, lines) for field in item)}}}"
 
 
-def _line(item: Item) -> tuple[str, str]:
-    """The name and the value `describe` writes for an item that is not a
-    structure: one line, with every line break of a text escaped."""
-    head, _, value = item.describe().removesuffix("\n").partition(": ")
+def _line(line: str) -> tuple[str, str]:
+    """The name and the value in a line of `describe`, which has every line
+    break of a text escaped; a structure has no value."""
+    head, _, value = line.strip(" ").partition(": ")
     return head, value
 
 

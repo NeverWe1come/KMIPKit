@@ -210,9 +210,10 @@ server's own tools.
 
 ### What KMIP cannot erase
 
-*Destroy* is the strongest operation KMIP has. It destroys the key
-material; KMIP has no operation that removes the trace of the object. So
-two things may stay, and the probe cannot avoid them:
+The probe uses *Destroy*, the strongest operation of KMIP 2.0 and 2.1. It
+destroys the key material; those versions have no operation that removes the
+trace of the object. KMIP 3.0 has one, *Obliterate*, which a server may have
+or not, and the probe does not use it. So two things may stay:
 
 - **A record of each destroyed object**, where the server keeps them: its
   name, its dates and other attributes, in the state *Destroyed*. The
@@ -498,7 +499,7 @@ command says so and does nothing.
 | `--out DIR` | Where the files go, never over one that is there. Default: the current directory. |
 | `--cleanup`, `--run ID` | [Finish a run that was cut](#if-a-run-is-cut). Without `--cleanup`, `--run` sets the identifier of this run. Not with `--replay` or `--transcript`. |
 | `--transcript FILE` | Also write every exchange in a new file, [without credentials or key material](#what-a-transcript-has), to play the run back. |
-| `--replay FILE`, `--date YYYY-MM-DD` | Play a transcript back instead of talking to a server: the same `--run`, `--date`, `--vendor`... as the run it records. |
+| `--replay FILE`, `--date YYYY-MM-DD` | Play a transcript back instead of talking to a server: the same `--run`, `--date`, `--vendor`... as the run it records. Not with `--transcript`. |
 
 ### What a transcript has
 

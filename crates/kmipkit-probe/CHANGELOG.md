@@ -16,6 +16,15 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   `1.0.100000`), and `--timeout 0`, are refused before measuring.
 - Two runs that end at once in one directory do not mix their files.
 - The library erases its copies of the passwords of the command line.
+- **Security**: a transcript has no *Ticket Value*, *OTP Seed*, hashed
+  password, *Derivation Data*, *Random* or *Seed* that came as a text.
+- `--cleanup` uses the tables of `--vendor`.
+- A run told to stop asks for nothing more while it identifies the server or
+  measures the items of the vendor, and does not say that they failed.
+- `--replay` with `--transcript` is refused. The transcript was not written.
+- An object that *Locate* gives twice is one.
+- The profile of the library to compare with is found by `--product` and
+  `--product-version` too.
 
 ## [0.2.0] - 2026-12-12
 

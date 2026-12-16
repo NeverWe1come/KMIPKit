@@ -18,6 +18,7 @@ use super::{CallOptions, Negotiation, Settings, UnreadableAttributes};
 use crate::Version;
 use crate::codec::Naming;
 use crate::logging::{self, Calls};
+use crate::profiles::Profile;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestMessage, ResponseMessage};
 use crate::protocol::operations::{Operation, RawMessages};
@@ -94,7 +95,7 @@ impl Client {
             transport,
             &Version::ALL,
             Negotiation::default(),
-            None,
+            (Settings::new(), None),
             Limits::default(),
             Calls::new(),
         )
@@ -107,16 +108,17 @@ impl Client {
         transport: impl AsyncTransport + 'static,
         allowed: &[Version],
         negotiation: Negotiation,
-        keep_unread_answer: Option<usize>,
+        (settings, profile): (Settings, Option<Profile>),
         limits: Limits,
         calls: Calls,
     ) -> Result<Client, Error> {
         let mut client = Client::over_with(transport, Version::LATEST, calls);
         client.core.limits = limits;
         // What the builder says of an answer that cannot be read holds for
-        // the first one too.
-        let mut options = CallOptions::new();
-        options.settings.keep_unread_answer = keep_unread_answer;
+        // the first one too, and a refusal says how the request was written.
+        client.core.settings = settings;
+        client.core.profile = profile;
+        let options = CallOptions::new();
         let mut refusal = None;
         for version in core::newest_first(allowed) {
             client.core.version = version;
@@ -563,10 +565,10 @@ impl ClientBuilder {
             Some(version) => Client::over_with(transport, version, calls),
             None => {
                 let negotiation = self.connection_negotiation();
-                let keep = self.connection_settings().keep_unread_answer;
+                let written = (self.connection_settings(), self.profile);
                 let allowed = self.allowed_versions();
                 let limits = self.tls_settings().response_limits();
-                Client::negotiate_among(transport, &allowed, negotiation, keep, limits, calls)
+                Client::negotiate_among(transport, &allowed, negotiation, written, limits, calls)
                     .await
                     .inspect_err(|error| self.log_not_connected(ids, error))?
             }

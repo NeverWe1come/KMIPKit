@@ -964,8 +964,9 @@ final class Native {
     /**
      * The item as text for a person: names instead of numbers, one item per
      * line (a line break in a text is written {@code \n}, a backslash {@code \\}), the
-     * bytes of a Byte String or a Big Integer and a password hidden. For the
-     * caller to free with {@code kmip_string_free}.
+     * bytes of a Byte String or a Big Integer hidden, and so is a password or
+     * what else a credential holds. For the caller to free with
+     * {@code kmip_string_free}.
      */
     static MemorySegment kmip_item_describe(MemorySegment item) {
         try {

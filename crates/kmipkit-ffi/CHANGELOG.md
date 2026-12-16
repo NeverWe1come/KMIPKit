@@ -93,6 +93,22 @@ says so, and the heading of the release gives the new number.
 - `kmip_log_set` with a level that is none does not start the logs of the
   environment.
 - `kmip_connection_peer_certificate` leaves a buffer too small as it was.
+- **Security**: `kmip_item_describe`, traces, previews and logs hide what is
+  inside a *Credential Value* and the texts and numbers that stand where a
+  secret goes.
+- An answer that cannot be given to C fails with
+  `KMIP_STATUS_INVALID_RESPONSE` in an asynchronous call too. It was
+  `_INVALID_REQUEST`, as if nothing had been sent.
+- What the server sends in a version other than the connection's is given
+  as it was received, if any version of KMIP defines it.
+- A zero byte inside a text of a server is given as U+FFFD. The text was cut
+  there, and a cut identifier could be that of another object.
+- An empty `kmip_buffer` has a null `data`, as the header says.
+- `kmip_object_key_bytes`, `kmip_client_add_credential`,
+  `kmip_client_remove_credential` and `kmip_profile_identify` return
+  `KMIP_STATUS_INVALID_ARGUMENT` for an item that is not what they ask for.
+- The error of a batch with `extensions` or `values_as_given` says how to
+  send such a request.
 
 ## [0.4.0] - 2026-12-12
 

@@ -624,10 +624,13 @@ fn settings(md: &mut String, findings: &[Finding]) {
 /// The comparison with the profile the library has for the server, if it
 /// has one.
 fn compare(md: &mut String, run: &Run<'_>) {
-    let Some(version) = run.identity.server_version.as_deref() else {
+    // What the options say comes first, as in the profile.
+    let version = run.options.product_version.as_deref();
+    let Some(version) = version.or(run.identity.server_version.as_deref()) else {
         return;
     };
-    let name = run.identity.server_name.as_deref().unwrap_or_default();
+    let product = run.options.product.as_deref();
+    let name = product.or(run.identity.name()).unwrap_or_default();
     let Some(table) = profiles::tables()
         .into_iter()
         .find(|table| table.product.eq_ignore_ascii_case(name))
@@ -797,7 +800,8 @@ fn objects_section(
         md.push('\n');
     }
     md.push_str(
-        "**What KMIP cannot erase.** *Destroy* is the strongest operation KMIP has: it \
+        "**What the probe cannot erase.** *Destroy* is the strongest operation of KMIP 2.x, \
+         and the one the probe uses (KMIP 3.0 adds *Obliterate*, which a server may have): it \
          destroys the object's key material, and KMIP allows a server to keep a record of the \
          object afterwards, in the state *Destroyed*, with its attributes (its name, its \
          dates); a server that does says so above. Every server may also keep its own logs of \

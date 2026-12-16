@@ -68,3 +68,9 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 - A client's whole TLS handshake is bounded by its `Timeout`, not only each
   read and write of it. `Client.Serve` is refused at once on a client that
   opens a connection per request or uses HTTPS.
+
+### Fixed
+
+- **Security**: `Item.ToString()` hides what the library hides: everything inside a
+  *Credential Value* but who it is for, and the texts and numbers that stand
+  where a secret goes.

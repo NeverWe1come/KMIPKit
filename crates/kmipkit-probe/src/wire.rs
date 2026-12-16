@@ -496,7 +496,7 @@ const OMITTED: &str = "it could not be read, so it may have a key: it is not kep
 
 /// The items that hold a secret, or whose parts may: nothing inside one is
 /// kept.
-const SECRET: [Tag; 9] = [
+const SECRET: [Tag; 21] = [
     Tag::Authentication,
     Tag::Credential,
     Tag::CredentialValue,
@@ -506,6 +506,18 @@ const SECRET: [Tag; 9] = [
     Tag::OpaqueDataValue,
     Tag::Data,
     Tag::OneTimePassword,
+    Tag::Ticket,
+    Tag::TicketValue,
+    Tag::ServerHashedPassword,
+    Tag::HashedPassword,
+    Tag::SaltedPassword,
+    Tag::OtpSeed,
+    Tag::HashedUsernamePassword,
+    Tag::HashedPasswordUsername,
+    Tag::DerivationData,
+    Tag::InputKeyMaterial,
+    Tag::Random,
+    Tag::Seed,
 ];
 
 /// The items whose bytes are public and that the probe reads: a certificate,
@@ -773,6 +785,9 @@ mod tests {
             Ttlv::new(Tag::OpaqueDataValue, bytes()),
             Ttlv::new(Tag::Data, bytes()),
             Ttlv::new(Tag::Password, text()),
+            Ttlv::new(Tag::TicketValue, text()),
+            Ttlv::new(Tag::ServerHashedPassword, text()),
+            Ttlv::new(Tag::OtpSeed, text()),
             Ttlv::structure(Tag::CredentialValue, vec![Ttlv::new(Tag::Username, text())]),
             // Bytes nobody said anything of.
             Ttlv::new(Tag::IvCounterNonce, bytes()),
@@ -846,6 +861,8 @@ mod tests {
         let said = without_quotes("", &error.to_string());
         assert!(!said.contains(key), "{said}");
         assert!(said.starts_with("KeyMaterial"), "{said}");
+        let ticket = "ResponseHeader/TicketValue: invalid \"s3cr3t\"";
+        assert!(!without_quotes("", ticket).contains("s3cr3t"));
         let other = "UniqueIdentifier: invalid \"7\"";
         assert_eq!(without_quotes("", other), other);
     }

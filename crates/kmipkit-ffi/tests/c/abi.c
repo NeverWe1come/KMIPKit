@@ -430,6 +430,21 @@ static void test_key_lifecycle(void)
     kmip_error_free(no_key);
     kmip_item_free(certificate);
 
+    /* What is not what a function asks for is an argument that is wrong, not a
+     * request. */
+    kmip_item *other = kmip_item_name("x");
+    REFUSED(kmip_object_key_bytes(other, KMIP_VERSION_2_1, &key, &error));
+    REFUSED(kmip_client_add_credential(client, other, &error));
+    REFUSED(kmip_client_remove_credential(client, other, NULL, &error));
+    kmip_query_response odd = KMIP_QUERY_RESPONSE_INIT;
+    odd.server_information = other;
+    kmip_detected *detected = NULL;
+    kmip_error *why = NULL;
+    CHECK(kmip_profile_identify(&odd, &detected, &why) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(why != NULL && strstr(kmip_error_message(why), "server_information: ") != NULL);
+    kmip_error_free(why);
+    kmip_item_free(other);
+
     /* A request the caller got wrong never leaves: nothing was sent. */
     kmip_get_request empty = KMIP_GET_REQUEST_INIT;
     empty.unique_identifier.kind = 77;
@@ -3480,12 +3495,14 @@ static void test_structures_from_named_fields(void)
     kmip_item_free(version);
 }
 
-/* The preview of `request` of `operation` on `client`; the caller frees it. */
+/* The preview of `request` of `operation` on `client`; the caller frees it
+ * (kmip_string_free). */
 static char *preview(kmip_client *client, uint32_t operation, const void *request)
 {
     char *text = NULL;
     OK(kmip_request_preview(client, operation, request, NULL, &text, &error));
-    return text != NULL ? text : strdup("");
+    CHECK(text != NULL);
+    return text;
 }
 
 /* The shortcuts of Rust that fill more than their arguments (docs/shortcuts.md):
@@ -3527,8 +3544,8 @@ static void test_shortcuts(void)
     char *shortcut_text = preview(client, KMIP_OPERATION_CREATE, &create);
     char *hand_text = preview(client, KMIP_OPERATION_CREATE, &written);
     CHECK(strcmp(shortcut_text, hand_text) == 0);
-    free(shortcut_text);
-    free(hand_text);
+    kmip_string_free(shortcut_text);
+    kmip_string_free(hand_text);
 
     /* Sent as any request. */
     kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
@@ -3588,8 +3605,8 @@ static void test_shortcuts(void)
     shortcut_text = preview(client, KMIP_OPERATION_CREATE_KEY_PAIR, &pair);
     hand_text = preview(client, KMIP_OPERATION_CREATE_KEY_PAIR, &pair_by_hand);
     CHECK(strcmp(shortcut_text, hand_text) == 0);
-    free(shortcut_text);
-    free(hand_text);
+    kmip_string_free(shortcut_text);
+    kmip_string_free(hand_text);
     kmip_attributes_free(common);
     kmip_attributes_free(common_by_hand);
     kmip_attributes_free(for_private);
@@ -3614,8 +3631,8 @@ static void test_shortcuts(void)
     shortcut_text = preview(client, KMIP_OPERATION_REGISTER, &registering);
     hand_text = preview(client, KMIP_OPERATION_REGISTER, &register_by_hand);
     CHECK(strcmp(shortcut_text, hand_text) == 0);
-    free(shortcut_text);
-    free(hand_text);
+    kmip_string_free(shortcut_text);
+    kmip_string_free(hand_text);
     /* Null attributes leave those the request had. */
     OK(kmip_register_request_set_object(&registering, NULL, key, &error));
     CHECK(registering.attributes == named);

@@ -498,6 +498,12 @@ def test_a_text_on_several_lines_is_a_text() -> None:
     )
     attributes = Attributes().add_name("line1\nline2")
     assert repr(attributes) == "<Attributes Name='line1\\nline2'>"
+    # Nor is what a credential the library does not know holds.
+    assert repr(Item.text(Tag.CREDENTIAL_VALUE, "hunter2")) == "<Item CredentialValue=(hidden)>"
+    unknown = Item.structure(
+        Tag.CREDENTIAL_VALUE, Item.text(Tag.USERNAME, "ana"), Item.text(0x540001, "hunter2")
+    )
+    assert repr(unknown) == "<Item CredentialValue={Username=ana, 0x540001=(hidden)}>"
     # A password is hidden however many lines it has.
     assert repr(Item.text(Tag.PASSWORD, "hunter\n2")) == "<Item Password=(hidden)>"
 

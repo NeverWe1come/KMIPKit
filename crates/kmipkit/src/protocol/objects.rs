@@ -819,6 +819,12 @@ impl KeyMaterial {
         }
         let mut material = Writer::new(Tag::KeyMaterial, version)?;
         match self {
+            KeyMaterial::Bytes(_) if !may_be_bytes(format) => {
+                return Err(Error::Invalid {
+                    tag: Tag::KeyMaterial.into(),
+                    reason: format!("bytes in a key block of format {format}, a structure"),
+                });
+            }
             KeyMaterial::Bytes(value) => {
                 return fields::item(Tag::KeyMaterial, bytes(value), version);
             }
@@ -899,7 +905,7 @@ impl KeyMaterial {
     }
 
     fn decode(item: &Ttlv, format: Enumerated<KeyFormatType>, version: Version) -> Result<Self> {
-        if matches!(item.value, Value::ByteString(_)) {
+        if matches!(item.value, Value::ByteString(_)) && may_be_bytes(format) {
             return fields::bytes(item).map(KeyMaterial::Bytes);
         }
         let mut material = Reader::new(item, Tag::KeyMaterial, version)?;
@@ -995,6 +1001,27 @@ impl KeyMaterial {
         material.finish()?;
         Ok(decoded)
     }
+}
+
+/// Whether the key material of `format` may be a Byte String: that of the
+/// *Transparent* formats and of *Seed Private Key* is a structure, and that
+/// of a vendor's either.
+fn may_be_bytes(format: Enumerated<KeyFormatType>) -> bool {
+    !matches!(
+        format.known(),
+        Some(
+            KeyFormatType::TransparentSymmetricKey
+                | KeyFormatType::TransparentDsaPrivateKey
+                | KeyFormatType::TransparentDsaPublicKey
+                | KeyFormatType::TransparentRsaPrivateKey
+                | KeyFormatType::TransparentRsaPublicKey
+                | KeyFormatType::TransparentDhPrivateKey
+                | KeyFormatType::TransparentDhPublicKey
+                | KeyFormatType::TransparentEcPrivateKey
+                | KeyFormatType::TransparentEcPublicKey
+                | KeyFormatType::SeedPrivateKey
+        )
+    )
 }
 
 impl fmt::Debug for KeyMaterial {

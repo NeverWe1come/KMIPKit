@@ -739,6 +739,8 @@ static inline kmip_status kmip_agility_create_key(
             }
         }
         kmip_response_free(&response);
+    } else if (status == KMIP_STATUS_OK && made.kind != KMIP_AGILITY_KEY_PAIR) {
+        status = KMIP_STATUS_INTERNAL; /* Of a library later than this header. */
     } else if (status == KMIP_STATUS_OK) {
         kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
         request.common_attributes = lists[0];
@@ -2063,7 +2065,7 @@ kmip_status kmip_agility_store_check_with(
 #define KMIP_AGILITY_CHANGE_DEPRECATED 5u
 /** The source no longer gives it, and it is no longer applied. */
 #define KMIP_AGILITY_CHANGE_WITHDRAWN 6u
-/** The source no longer gives it, and with signatures it stays in force. */
+/** The source no longer gives it, and it stays in force: with signatures, or because another policy needs it. */
 #define KMIP_AGILITY_CHANGE_KEPT 7u
 
 /** What happened to a policy of a store. */

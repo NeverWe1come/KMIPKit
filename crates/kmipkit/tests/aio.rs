@@ -512,6 +512,17 @@ async fn https_connections_the_server_closes_and_chunked_responses() {
     let connections: Vec<_> = seen.lock().unwrap().iter().map(|(c, _)| *c).collect();
     assert_eq!(connections, [0, 1, 2, 3, 4]);
 
+    // Without a length nor the TLS notice: the message says where it ends.
+    let (port, _) = serve_https(&certificates, Reply::Abrupt);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .https()
+        .connect_async()
+        .await
+        .unwrap();
+    use_a_key(&mut client).await;
+
     let (port, seen) = serve_https(&certificates, Reply::Chunked);
     let transport = AsyncHttpsTransport::connect("localhost", port, &certificates.config())
         .await

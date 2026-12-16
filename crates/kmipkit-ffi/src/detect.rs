@@ -8,14 +8,15 @@ use std::ptr;
 
 use kmipkit::Version;
 use kmipkit::profiles::{self, Detected};
+use kmipkit::protocol::Item as _;
 use kmipkit::protocol::operations::{QueryResponse, ServerInformation};
 use kmipkit::spec::Tag;
 
 use crate::client::{kmip_client, kmip_profile, profile_of};
 use crate::convert::{Context, get};
 use crate::generated::query::kmip_query_response;
-use crate::memory;
 use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_status};
+use crate::{item, memory};
 
 /// What a server says it is, and the profiles there are for it
 /// (`kmip_profile_detect`, `kmip_profile_identify`). Freed with
@@ -119,13 +120,12 @@ pub unsafe extern "C" fn kmip_profile_identify(
         let mut information = None;
         let mut failure = None;
         for version in Version::ALL.into_iter().rev() {
-            match get::optional_structure::<ServerInformation>(
-                &answer.server_information,
-                Tag::ServerInformation,
-                Context { version },
-            ) {
+            let Some(item) = item::borrowed(answer.server_information) else {
+                break;
+            };
+            match ServerInformation::decode(item, Tag::ServerInformation, version) {
                 Ok(read) => {
-                    information = read;
+                    information = Some(read);
                     failure = None;
                     break;
                 }
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn kmip_profile_identify(
             }
         }
         if let Some(failure) = failure {
-            return Err(failure.at("server_information"));
+            return Err(Failure::argument(format!("server_information: {failure}")));
         }
         let rust = QueryResponse {
             vendor_identification,

@@ -161,6 +161,9 @@ class SecretsTest {
         hidden(secretItem());
         hidden(Item.text(Tag.ONE_TIME_PASSWORD, MARK));
         hidden(Item.text(Tag.PASSWORD, MARK));
+        // Of a credential the library does not know: its value, or an item of a vendor in it.
+        hidden(Item.text(Tag.CREDENTIAL_VALUE, MARK));
+        hidden(Item.structure(Tag.CREDENTIAL_VALUE, Item.text(0x540001, MARK)));
         hidden(new Attributes().addItem(secretItem()).addBytes(Tag.KEY_MATERIAL, BYTES));
         hidden(new Call().extension(secretItem()));
         hidden(OperationData.of(BYTES));

@@ -276,6 +276,19 @@ fn an_object_whose_create_was_not_answered() {
     assert_eq!(probe.objects.len(), 1, "{}", probe.report);
 }
 
+/// *Locate* gives an object twice: it is one object, destroyed once.
+#[test]
+fn an_object_that_locate_gives_twice() {
+    let (server, options, _certificates) = started(&[Deviation::ReadableAttributes]);
+    server.state().locates_twice = true;
+    server.lose(Operation::Create, Fault::Drop);
+    let probe = kmipkit_probe::run(&options);
+    assert!(server.lost());
+    assert!(server.state().live().is_empty(), "{}", probe.report);
+    assert_eq!(probe.lost, [], "{}", probe.report);
+    assert_eq!(probe.objects.len(), 1, "{}", probe.report);
+}
+
 /// The server does not answer the check after Destroy: what is not known
 /// to be gone is said to be left, and the run fails.
 #[test]
@@ -1207,6 +1220,49 @@ fn a_run_stopped_while_it_certifies() {
     assert!(text.ends_with("clean\n"), "{text}");
 }
 
+/// The run is told to stop before the items of the vendor are measured, or
+/// while the pair is activated: nothing more is asked, nor said to be.
+#[test]
+fn a_run_stopped_before_it_certifies() {
+    for (at, names) in [("Get Attributes (the probe's own key", 1), ("Activate", 3)] {
+        let (_server, mut options, _certificates) = started(Deviation::COSMIAN);
+        let stop = Arc::new(AtomicBool::new(false));
+        options.stop = Some(Arc::clone(&stop));
+        options.vendor = Some("cosmian".into());
+        let directory = Directory::new(&format!("before-{names}"));
+        let ledger = directory.0.join("a.ledger");
+        options.ledger = Some(ledger.clone());
+        options.progress = Some(Progress::new(move |_, what| {
+            if what.starts_with(at) {
+                stop.store(true, Ordering::SeqCst);
+            }
+        }));
+        let probe = kmipkit_probe::run(&options);
+        let interrupted = Outcome::NotProbed("the run was interrupted".into());
+        assert_eq!(outcome(&probe, "extension_names"), &interrupted, "{at}");
+        let text = fs::read_to_string(&ledger).unwrap();
+        assert_eq!(text.matches("\nname ").count(), names, "{at}: {text}");
+        // The one it was about to send.
+        let unsent = probe.report.matches("| standard | not sent:").count();
+        assert_eq!(unsent, 1, "{at}: {}", probe.report);
+    }
+}
+
+/// A cleanup reads the names of the vendor it is told, as a run does.
+#[test]
+fn a_cleanup_takes_the_vendor() {
+    let (server, mut options, _certificates) = started(&[]);
+    options.vendor = Some("acme".into());
+    let done = kmipkit_probe::cleanup_run(&options).unwrap();
+    assert_eq!(done.exit, Exit::Failed);
+    assert!(
+        done.problems[0].contains("vendor acme"),
+        "{:?}",
+        done.problems
+    );
+    assert!(server.operations().is_empty());
+}
+
 /// The transcript of a run is its owner's alone, and is not written over
 /// another file.
 #[test]
@@ -1356,6 +1412,17 @@ fn a_server_that_does_not_say_what_it_is() {
         }
         assert!(!server.operations().contains(&Operation::Create));
     }
+
+    // Said by hand, or as the Product Name, it has the library's profile.
+    let (server, mut options, _certificates) = said("cosmian", "", "");
+    {
+        let information = &mut server.state().server_information;
+        information.get_or_insert_default().product_name = Some("Cosmian KMS".into());
+    }
+    options.product_version = Some("5.30.0".into());
+    let probe = kmipkit_probe::run(&options);
+    let compared = "The library has a profile for this server (Cosmian KMS 5.30.0";
+    assert!(probe.report.contains(compared), "{}", probe.report);
 
     let (_server, mut options, _certificates) = said("Acme", "", "");
     options.product = Some("Acme KMS".into());

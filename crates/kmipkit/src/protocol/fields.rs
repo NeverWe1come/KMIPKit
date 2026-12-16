@@ -106,6 +106,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The tag of this structure.
+    pub(crate) fn parent(&self) -> TagId {
+        self.parent
+    }
+
     /// The version this structure is read in.
     pub(crate) fn version(&self) -> Version {
         self.version
