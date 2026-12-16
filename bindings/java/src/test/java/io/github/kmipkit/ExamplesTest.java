@@ -136,20 +136,29 @@ class ExamplesTest {
         return output.replaceAll("fake-\\d+", "fake-N").replaceAll("127\\.0\\.0\\.1:\\d+", "127.0.0.1:PORT");
     }
 
+    /** What {@code program} prints: to a file, for a pipe read to its end would have no time limit. */
+    private static String output(String name, ProcessBuilder program) throws IOException, InterruptedException {
+        Path file = Files.createTempFile("kmipkit-example", ".out");
+        try {
+            Process process = program.redirectOutput(file.toFile()).start();
+            boolean ended = process.waitFor(60, TimeUnit.SECONDS);
+            process.destroyForcibly().waitFor();
+            String output = Files.readString(file).replace(System.lineSeparator(), "\n");
+            assertTrue(ended, () -> name + " did not end:\n" + output);
+            assertEquals(0, process.exitValue(), () -> name + " failed:\n" + output);
+            return output;
+        } finally {
+            Files.delete(file);
+        }
+    }
+
     private static void runsAsShown(String example, String page) throws IOException, InterruptedException {
         runsAsShown(example, page, server(TestServer.get()));
     }
 
     private static void runsAsShown(String example, String page, Map<String, String> variables)
             throws IOException, InterruptedException {
-        Process process = java(example, variables).start();
-        String output;
-        try (BufferedReader out = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            output = String.join("\n", out.lines().toList()) + "\n";
-        }
-        assertTrue(process.waitFor(60, TimeUnit.SECONDS), example + " did not end");
-        assertEquals(0, process.exitValue(), example + " failed:\n" + output);
+        String output = output(example, java(example, variables));
         Docs.Block shown = Docs.marked(page, "output", example);
         assertEquals(steady(shown.text()), steady(output), () -> shown.where() + " is not what " + example + " prints");
     }
@@ -192,10 +201,7 @@ class ExamplesTest {
         Map<String, String> variables = new java.util.HashMap<>(server(test));
         variables.put("KMIP_PORT", ports[1]);
         variables.put("KMIP_HTTPS_PORT", ports[2]);
-        Process process = java("ProbeExample", variables).directory(directory.toFile()).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "it ends");
-        assertEquals(0, process.exitValue(), output);
+        String output = output("ProbeExample", java("ProbeExample", variables).directory(directory.toFile()));
         for (String line : List.of("Cosmian KMS 5.30.0", "  mask_names: number", "and destroyed it")) {
             assertTrue(output.contains(line), () -> line + " is not in:\n" + output);
         }
@@ -203,6 +209,12 @@ class ExamplesTest {
         assertTrue(Files.exists(directory.resolve("report.md")));
         assertTrue(Files.notExists(directory.resolve("kmipkit-probe.ledger")), "the ledger is gone");
         assertTrue(test.ask("state " + ports[1]).startsWith("state untouched 0 1 "));
+
+        // That of an earlier run says what it left: a run that only reads does not delete it.
+        Files.writeString(directory.resolve("kmipkit-probe.ledger"), "of another run");
+        variables.put("KMIP_PROBE_READ_ONLY", "1");
+        output("ProbeExample", java("ProbeExample", variables).directory(directory.toFile()));
+        assertEquals("of another run", Files.readString(directory.resolve("kmipkit-probe.ledger")));
     }
 
     /** The listener example in a Java of its own; this test plays the server that pushes to it. */

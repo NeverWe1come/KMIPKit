@@ -57,6 +57,11 @@ final class Common {
      * the same step by step.
      */
     static ClientOptions options() {
+        return standardOptions().profile(profile());
+    }
+
+    /** {@link #options()} without a profile, whatever KMIP_PROFILE says: standard KMIP. */
+    static ClientOptions standardOptions() {
         String host = variable("KMIP_HOST");
         ClientOptions options = new ClientOptions().host(host != null ? host : "localhost");
         String ca = variable("KMIP_CA");
@@ -75,12 +80,7 @@ final class Common {
         if (variable("KMIP_TRACE") != null) {
             options.trace(Common::trace);
         }
-        return options.profile(profile());
-    }
-
-    /** {@link #options()} without a profile, whatever KMIP_PROFILE says: standard KMIP. */
-    static ClientOptions standardOptions() {
-        return options().profile(null);
+        return options;
     }
 
     /**

@@ -691,9 +691,10 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     /**
      * Sets the function asked about every request message from now on
      * ({@link ClientOptions#requestHook}), by {@link #validateRequest} and
-     * {@link #previewRequest} too. It runs on the library's thread, which
-     * every answer needs: it must not block, and must not close the pool. No
-     * request is sent unjudged because of the change: one already on a
+     * {@link #previewRequest} too. For those two it runs on the thread that
+     * calls them, perhaps at the same time as for a request; for the rest, on
+     * the library's thread, which every answer needs: it must not block, and
+     * must not close the pool. No request is sent unjudged because of the change: one already on a
      * connection is judged by the old function, which is let go once the
      * requests sent before are answered.
      *

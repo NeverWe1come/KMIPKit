@@ -97,6 +97,8 @@ native library alone is a release of the C library, not of the jar.
 - A text with half of a surrogate pair is refused (`INVALID_ARGUMENT`): it was
   sent with another character in its place, which could name another object.
 - The bytes a text of an `Item` is read from, a password perhaps, are erased.
+- `KmipException.from` never ended for two exceptions that are the cause of each
+  other.
 
 ## [0.4.0] - 2026-12-12
 

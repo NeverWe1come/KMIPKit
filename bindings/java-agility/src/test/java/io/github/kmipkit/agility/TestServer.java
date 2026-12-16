@@ -10,6 +10,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * The fake server of the Rust tests (crates/kmipkit-test-server), started
@@ -43,7 +46,7 @@ final class TestServer {
         if (started == null && unavailable == null) {
             try {
                 started = start();
-            } catch (IOException | InterruptedException | RuntimeException failure) {
+            } catch (IOException | InterruptedException failure) {
                 unavailable = failure.getMessage();
             }
         }
@@ -79,7 +82,16 @@ final class TestServer {
         if (ready == null || !ready.startsWith("ready ")) {
             throw new IOException("the test server did not start: " + ready);
         }
-        Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            process.destroy();
+            try (Stream<Path> files = Files.walk(directory)) {
+                process.waitFor(5, TimeUnit.SECONDS);
+                // The keys of the server and of the client.
+                files.sorted(Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+            } catch (IOException | InterruptedException ignored) {
+                // Left behind: nothing a test can do about it.
+            }
+        }));
         int pairs = Integer.parseInt(out.readLine().substring("identity ".length()));
         int forgets = Integer.parseInt(out.readLine().substring("forgets-output ".length()));
         return new TestServer(Integer.parseInt(ready.split(" ")[1]), pairs, forgets, directory);

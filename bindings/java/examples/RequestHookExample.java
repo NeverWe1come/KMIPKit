@@ -15,10 +15,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One rule for every key the program makes, in one place: a function that
- * sees each request before it leaves ({@code ClientOptions.requestHook}).
- * This one refuses to make a key of any algorithm but AES, and puts every new
- * key in a group when the program did not name one.
+ * One rule for every key the program has the server create, in one place: a
+ * function that sees each request before it leaves
+ * ({@code ClientOptions.requestHook}). This one refuses a <em>Create</em> of
+ * any algorithm but AES, or of none, and every <em>Create Key Pair</em>, and
+ * puts every new key in a group when the program did not name one.
  */
 public final class RequestHookExample {
     /** The group the rule puts new keys in. */
@@ -53,12 +54,18 @@ public final class RequestHookExample {
         List<Item> filled = new ArrayList<>();
         for (Item item : message.children()) {
             Item operation = item.child(Tag.OPERATION);
+            if (operation != null && operation.enumerationValue() == Operation.CREATE_KEY_PAIR) {
+                return Verdict.refuse("key pairs are not allowed, only AES keys");
+            }
             if (operation == null || operation.enumerationValue() != Operation.CREATE) {
                 filled.add(item);
                 continue;
             }
             Item algorithm = item.find(Tag.CRYPTOGRAPHIC_ALGORITHM);
-            if (algorithm != null && algorithm.enumerationValue() != CryptographicAlgorithm.AES) {
+            if (algorithm == null) {
+                return Verdict.refuse("the request does not say the algorithm: only AES is allowed");
+            }
+            if (algorithm.enumerationValue() != CryptographicAlgorithm.AES) {
                 // Refused, not changed: the program asked for this algorithm.
                 String named = Common.nameOf(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.enumerationValue());
                 return Verdict.refuse(named + " keys are not allowed, only AES");

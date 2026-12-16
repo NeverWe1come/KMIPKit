@@ -189,6 +189,14 @@ class AsyncPoolTest {
         assertFalse(KmipException.from(new CompletionException(new IllegalStateException("closed"))).isPresent());
         assertFalse(KmipException.from(new CompletionException((Throwable) null)).isPresent());
         assertFalse(KmipException.from(null).isPresent());
+        class Wrapping extends CompletionException {
+            private static final long serialVersionUID = 1L;
+        }
+        Wrapping first = new Wrapping();
+        Wrapping second = new Wrapping();
+        first.initCause(second);
+        second.initCause(first);
+        assertFalse(KmipException.from(first).isPresent());
     }
 
     @Test
