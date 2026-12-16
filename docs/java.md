@@ -428,6 +428,7 @@ of it is needed to start.
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](java/batches.md#keeping-an-output-on-the-server-ephemeral) | [`ReencryptExample.java`](../bindings/java/examples/ReencryptExample.java) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](java/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`Connect.java`](../bindings/java/examples/Connect.java) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](java/request-hook.md) | [`RequestHookExample.java`](../bindings/java/examples/RequestHookExample.java) |
+| Change algorithms without changing the program: a policy file says how each key is made and what is refused; rotate and migrate keys; follow the policies of a folder, a KMS or a central server (a package of its own) | [Crypto-agility in Java](java/agility.md), [the format of a policy](agility/policy-format.md) | [`PolicyExample.java`](../bindings/java-agility/examples/PolicyExample.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 
 ## Reference

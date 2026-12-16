@@ -62,6 +62,10 @@ cd your-module
 go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0
 ```
 
+That is the path of the versions up to 0.4.0, in the imports too. The programs
+of this guide import `github.com/garaguv/KMIPKit/bindings/go`, the path from
+the next release on ([why](go/install.md#the-package-with-go-get)).
+
 The archives are for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows (x86-64); the library can also be built from source with cargo
 ([installing](go/install.md#installing)). `go get` works with Go 1.24 and
@@ -416,6 +420,7 @@ of it is needed to start.
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](go/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt`](../bindings/go/examples/reencrypt/main.go) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](go/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect`](../bindings/go/examples/connect/main.go) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](go/request-hook.md) | [`request_hook`](../bindings/go/examples/request_hook/main.go) |
+| Change algorithms without changing the program: a policy file says how each key is made and what is refused; rotate and migrate keys; follow the policies of a folder, a KMS or a central server (a package of its own) | [Crypto-agility in Go](go/agility.md), [the format of a policy](agility/policy-format.md) | [`policy`](../bindings/go-agility/examples/policy/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
 
 ## Reference

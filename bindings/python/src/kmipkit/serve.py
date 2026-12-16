@@ -29,7 +29,7 @@ import logging
 import os
 import weakref
 from collections.abc import Callable
-from ctypes import byref, c_uint32, c_void_p, pointer, sizeof
+from ctypes import addressof, byref, c_uint32, c_void_p, memset, pointer, sizeof
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -200,7 +200,12 @@ class _Functions:
                 raise TypeError(f"on_query returns a QueryResponse, not {type(answer).__name__}")
             keep = _convert.Keep()
             keep.alive.append(given)
-            _convert.response_to_c(answer, response.contents, keep)
+            # Nothing of what the library proposed stays: what the answer leaves out is not sent.
+            c = response.contents
+            size, owner = c.size, c.owner
+            memset(addressof(c), 0, min(size, sizeof(c)))
+            c.size, c.owner = size, owner
+            _convert.response_to_c(answer, c, keep)
             # The previous answer has been read: this one takes its place.
             self.answer.wipe()
             self.answer = keep

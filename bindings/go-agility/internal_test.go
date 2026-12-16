@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"runtime"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
@@ -164,4 +167,44 @@ func TestARequestThisPackageDoesNotKnow(t *testing.T) {
 	if _, err := (asked{operation: kmipkit.OperationEncrypt}).request(known[:1]); err != nil {
 		t.Errorf("a request it knows: %v", err)
 	}
+}
+
+// What a call uses is freed once the call ends, and no call starts once it is
+// being closed.
+func TestCloseWaitsForTheCallsInProgress(t *testing.T) {
+	var holder struct{ owned[*int] }
+	var freed atomic.Bool
+	own(&holder, &holder.owned, new(int), func(*int) { freed.Store(true) })
+	for range 2 { // As a listener that uses its own store.
+		if _, err := holder.get(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed := make(chan bool)
+	go func() {
+		holder.close()
+		close(closed)
+	}()
+	for {
+		if _, err := holder.get(); err != nil {
+			break // It is being closed.
+		}
+		holder.done()
+		runtime.Gosched()
+	}
+	holder.done()
+	select {
+	case <-closed:
+		t.Fatal("closed under a call")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if freed.Load() {
+		t.Fatal("freed under a call")
+	}
+	holder.done()
+	<-closed
+	if !freed.Load() {
+		t.Fatal("not freed")
+	}
+	holder.close()
 }

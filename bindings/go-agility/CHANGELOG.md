@@ -56,6 +56,13 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- Of several requests a newer library asks to send in one message, one whose
+  answer this package cannot read is refused before anything is sent.
+- `Close` waits for the calls in progress on the same value, on any
+  goroutine: it freed what they were using. From inside its own listener, a
+  guard or a store is not closed (`StatusInvalidArgument`).
+- `Guard.Reencrypt` wipes the answers of a batch too, for a server that
+  gives the plaintext it was asked to keep.
 - A guard that refuses because its policies cannot be had went on sending
   once another version was put in force in its store. It refuses until the
   store can read them all again.

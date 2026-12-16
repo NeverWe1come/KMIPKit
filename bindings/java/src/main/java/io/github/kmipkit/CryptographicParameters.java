@@ -166,7 +166,7 @@ public final class CryptographicParameters {
     }
 
     /**
-     * <em>IV Length</em>, in bytes.
+     * <em>IV Length</em>, in bits (96 for GCM).
      *
      * @param value the length; null leaves it out
      * @return these parameters

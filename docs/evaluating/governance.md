@@ -175,8 +175,9 @@ this project does not meet it today.
 
 ## Which servers it is known to work with
 
-One: Cosmian KMS 5.30.0, verified in KMIP 2.0 and 2.1 over TTLV and JSON,
-with every difference found written down and reported to its vendor
+Three: Cosmian KMS 5.30.0 (KMIP 2.0 and 2.1, TTLV and JSON), Utimaco ESKM
+8.54.9 (KMIP 2.0, 2.1 and 3.0, TTLV) and the PQCToday KMIP server 0.17.0, a
+laboratory server (KMIP 3.0, TTLV), with every difference found written down
 ([interop](../interop/README.md)). Against any other server the library
 does what the standard says, and that server has not been tried. The
 program that did the verification is in the repository so that you can run

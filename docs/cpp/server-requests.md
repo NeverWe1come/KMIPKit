@@ -54,6 +54,9 @@ line at `LogLevel::Error`, with the target `kmipkit`, that says `a handler
 failed; the request is refused` and the exception's `what()`. `on_message` has
 nothing to refuse: what it throws is only logged.
 
+Serving uses the functions the `Handler` has when it starts: a change of them is
+for the next time.
+
 A batch of the server stops at the first request that fails, as KMIP says,
 unless it asks to continue (*Batch Error Continuation Option*); one that asks
 to undo is refused whole (*Feature Not Supported*), because what a handler
@@ -97,9 +100,9 @@ write; zero is refused.
 ## Answering on the client's connection
 
 When a KMIP server expects to initiate operations on an already-open client
-connection, send *Set Endpoint Role* (`Server`) and call `client.serve(handler)`
-to dispatch incoming server requests until the server returns the role or closes
-the connection.
+connection, call `client.serve(handler)`: it sends *Set Endpoint Role*
+(`Server`) itself, so do not send it before, and answers the server's requests
+until the server returns the role or closes the connection.
 
 ## Stopping
 

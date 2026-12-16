@@ -53,10 +53,10 @@ inline constexpr char kCallback = 0;
 void log_failure(const char* message, const char* what) noexcept;
 
 /// The `kmip_trace_function` of every trace: `user` is the `TraceCallback`.
-void trace_trampoline(void* user, const kmip_event* ev);
+extern "C" void kmipkit_cpp_trace(void* user, const kmip_event* ev);
 
 /// The `kmip_request_hook` of every request hook: `user` is the `RequestHook`.
-void request_hook_trampoline(
+extern "C" void kmipkit_cpp_request_hook(
     void* user, const std::uint8_t* message, std::size_t len, kmip_verdict* verdict);
 
 [[noreturn]] inline void throw_closed(const char* what) {

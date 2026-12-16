@@ -49,6 +49,10 @@ void operator delete(void* pointer, std::size_t) noexcept { operator delete(poin
 namespace {
 
 /// Answers what is not a message, with the secret in it.
+struct Silent : CustomTransport {
+    std::vector<std::uint8_t> exchange(std::span<const std::uint8_t>) override { return {}; }
+};
+
 struct Nonsense : CustomTransport {
     std::vector<std::uint8_t> exchange(std::span<const std::uint8_t>) override {
         return {kSecret.begin(), kSecret.end()};
@@ -259,7 +263,7 @@ int main() {
             CryptographicParameters cp{};
             cp.block_cipher_mode = spec::BlockCipherMode::GCM;
             cp.tag_length = 16;
-            cp.iv_length = 12;
+            cp.iv_length = 96;
             auto cp_item = cp.to_item();
             KMIP_CHECK_EQ(cp_item.tag(), Tag::CryptographicParameters);
             KMIP_CHECK(cp_item.child(Tag::BlockCipherMode) != nullptr);
@@ -294,6 +298,20 @@ int main() {
                         Version::V2_1);
                 },
                 ErrorKind::InvalidArgument);
+        }},
+        {"no_bytes_are_bytes_of_length_zero", [&] {
+            const auto block = Structures::key_block(spec::KeyFormatType::Raw, {});
+            KMIP_CHECK(block.find(Tag::KeyMaterial)->as_bytes()->empty());
+            const auto certificate = Structures::certificate(spec::CertificateType::X509, {});
+            KMIP_CHECK(certificate.child(Tag::CertificateValue)->as_bytes()->empty());
+            // Refused for what they are, not as an argument that was not given.
+            const std::span<const std::uint8_t> none;
+            const auto decoded =
+                error_of<Error>([&] { (void)Item::decode(Encoding::Ttlv, none); });
+            KMIP_CHECK(decoded.message().find("null") == std::string::npos);
+            KMIP_CHECK(!respond(Handler{}, none).response.empty());
+            auto client = Client::over(std::make_unique<Silent>());
+            (void)error_of<Error>([&] { (void)client.query({}); }, ErrorKind::InvalidResponse);
         }},
         {"settings_or_else_merges_only_unset_fields", [&] {
             Settings a{};

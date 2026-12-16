@@ -6,7 +6,6 @@ import "C"
 
 import (
 	"fmt"
-	"runtime"
 	"unsafe"
 )
 
@@ -154,20 +153,27 @@ func (k *TrustedKey) Close() error {
 	return nil
 }
 
-// trusted is the pointers of keys, kept alive until release.
+// trusted is the pointers of keys, not freed until release.
 func trusted(keys []*TrustedKey) ([]*C.kmip_agility_trusted_key, func(), error) {
 	held := make([]*C.kmip_agility_trusted_key, 0, len(keys))
+	release := func() {
+		for _, key := range keys[:len(held)] {
+			key.done()
+		}
+	}
 	for _, key := range keys {
 		if key == nil {
+			release()
 			return nil, nil, argument("a key is nil")
 		}
 		pointer, err := key.get()
 		if err != nil {
+			release()
 			return nil, nil, err
 		}
 		held = append(held, pointer)
 	}
-	return held, func() { runtime.KeepAlive(keys) }, nil
+	return held, release, nil
 }
 
 // SigningKey is a private key that signs policies, of any algorithm.
@@ -199,7 +205,7 @@ func (k *SigningKey) Sign(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer runtime.KeepAlive(k)
+	defer k.done()
 	var texts cstrings
 	defer texts.free()
 	c := texts.text(text)

@@ -1569,10 +1569,6 @@ class Pool:
     def _lend(self, handle: int) -> Client:
         """A client of a connection the pool lent; inside the call that got it."""
         life = self._life
-        if life.closed:
-            # Closed while this call waited: what it got goes back at once.
-            _lib().kmip_client_free(handle)
-            raise ValueError("the pool was closed")
         life.hold()
 
         def give_back(handle: int) -> None:
@@ -1586,6 +1582,12 @@ class Pool:
         client = Client._lent(handle, give_back, self)
         with self._lent_lock:
             self._lent.add(client)
+            closed = life.closed
+        if closed:
+            # Closed while this call waited. Looked at once `close` can see the
+            # client: it would wait for ever for one it did not.
+            client.close()
+            raise ValueError("the pool was closed")
         return client
 
     def get(self) -> Client:

@@ -12,8 +12,8 @@ every change. To report a vulnerability, see
 | Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
 | Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
 | What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
-| Is that fuzzed? | Yes: ten fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
-| `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in one crate, the C ABI, which is `unsafe` by nature. |
+| Is that fuzzed? | Yes, all that `kmipkit` reads: ten fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
+| `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in two crates, the C ABIs of the library and of crypto-agility, which are `unsafe` by nature. |
 | Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
 | Secrets in logs | The library's own logs are off by default, and never carry a key, a password or the data of a cryptographic operation: a test runs a key's whole life at the most detailed level and looks for each secret, in every language. What it gives a program to log (traces, previews, `Debug` output, error messages) hides keys, passwords and every byte string. The logs do carry host names and the identifiers and names of objects ([diagnostics](../diagnostics.md#the-librarys-logs)). |
 | TLS defaults | TLS 1.2 or later; the server's certificate and name are verified. Turning verification off is a method with `insecure` in its name. |
@@ -110,6 +110,11 @@ up to 16 KiB; an input that makes one fail is kept with the run.
 `cargo xtask check` fails if an operation is added without adding it to
 `payloads`.
 
+The files of crypto-agility (`kmipkit-agility`, a package apart) are not
+fuzzed: policies, which can also arrive from a KMS or a central server, and
+the central server's `clients.yaml`. Their YAML is read as events by
+`saphyr-parser`, as a profile's is, and their messages by the parsers above.
+
 What that is not: the project is not in OSS-Fuzz, there is no continuous
 fuzzing beyond those minutes, and no coverage figure is published. The
 fuzzers exercise the Rust library; the C ABI's own conversions are tested
@@ -119,12 +124,14 @@ by the C program below, not fuzzed.
 
 **The Rust library has no `unsafe` code**, and cannot gain any by
 accident: `unsafe_code = "forbid"` in the workspace's `Cargo.toml` makes it
-a compile error in `kmipkit`, in the probe, in the tools and in the
-verification program.
+a compile error in `kmipkit`, in the probe, in `kmipkit-agility`, in the
+tools and in the verification program.
 Its memory safety is the compiler's, plus that of its dependencies.
 
-**One crate allows it: `crates/kmipkit-ffi`, the C ABI.** A C interface is
-pointers, so it cannot be otherwise. What bounds the risk there:
+**Two crates allow it: `crates/kmipkit-ffi`, the C ABI, and
+`crates/kmipkit-agility-ffi`, that of crypto-agility, made in the same
+way.** A C interface is pointers, so it cannot be otherwise. What bounds the
+risk, with the figures of the first:
 
 - It adds no behaviour. Each of its functions converts what C gives into
   the Rust types, calls the library and converts the answer back
@@ -183,7 +190,7 @@ ones that matter here:
 | `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
 | `fuzz.yml` | The ten fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
 | `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
-| `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
+| `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change, and weekly. On a pull request from a fork, which has no permission to publish findings, they are in the log and one of low severity or more fails the job. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
 | `java.yml`, `csharp.yml`, `cpp.yml`, `python.yml`, `go.yml` | Each binding's tests on the three systems; Go also under the race detector. | Every change, and weekly. |
 

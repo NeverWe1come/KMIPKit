@@ -295,10 +295,6 @@ func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32
 	if client == nil {
 		return result{}, argument("the client is nil")
 	}
-	pointer, err := g.get()
-	if err != nil {
-		return result{}, err
-	}
 	var texts cstrings
 	defer texts.free()
 	task := lent[C.kmip_agility_task](&texts, C.sizeof_kmip_agility_task)
@@ -310,10 +306,16 @@ func (g *Guard) steps(ctx context.Context, client *kmipkit.Client, kind C.uint32
 	if texts.err != nil {
 		return result{}, texts.err
 	}
+	pointer, err := g.get()
+	if err != nil {
+		return result{}, err
+	}
 	var steps *C.kmip_agility_steps
 	err = call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_start(pointer, task, C.uint32_t(client.Version()), &steps, e)
 	})
+	// Not until the task ends: a function of the client may close the guard.
+	g.done()
 	// Until the task ends: the hook may be one that only asks it, and its
 	// listener is told every finding.
 	defer runtime.KeepAlive(g)
@@ -372,7 +374,15 @@ func exchange(ctx context.Context, client *kmipkit.Client, steps *C.kmip_agility
 	for part := step; part != nil; part = part.next {
 		request, wipe, err := requestOf(part)
 		defer wipe()
-		response := kmipkit.NewResponse(kmipkit.Operation(part.operation))
+		operation := kmipkit.Operation(part.operation)
+		if err == nil && operation != kmipkit.OperationDecrypt && operation != kmipkit.OperationEncrypt {
+			err = unknown(operation) // payloadOf would lose its answer.
+		}
+		response := kmipkit.NewResponse(operation)
+		// It may have the plaintext, of a server that does not keep it to itself.
+		if answer, ok := response.(interface{ Wipe() }); ok {
+			defer answer.Wipe()
+		}
 		if err == nil {
 			receipts, responses = append(receipts, batch.Add(request, response)), append(responses, response)
 			if part.ephemeral {
@@ -597,8 +607,12 @@ func (a asked) request(held []*kmipkit.Item) (kmipkit.Request, error) {
 		}
 	}
 	if request == nil || len(fields) != 0 {
-		return nil, &Error{Kind: StatusInternal, Message: fmt.Sprintf(
-			"kmipkit-agility: a request this package does not know (%d)", uint32(a.operation))}
+		return nil, unknown(a.operation)
 	}
 	return request, nil
+}
+
+func unknown(operation kmipkit.Operation) error {
+	return &Error{Kind: StatusInternal, Message: fmt.Sprintf(
+		"kmipkit-agility: a request this package does not know (%d)", uint32(operation))}
 }

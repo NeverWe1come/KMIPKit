@@ -19,12 +19,12 @@ DestroyResponse from_c(const kmip_destroy_response& c);
 
 namespace {
 
-void transport_exchange_trampoline(
+extern "C" void transport_exchange_trampoline(
     void* user, const std::uint8_t* data, std::size_t len, kmip_reply* reply) {
     auto* transport = static_cast<CustomTransport*>(user);
     try {
         auto response = transport->exchange(std::span<const std::uint8_t>(data, len));
-        kmip_reply_set(reply, response.data(), response.size());
+        kmip_reply_set(reply, detail::address(response), response.size());
         secure_erase(response);
     } catch (const std::exception& ex) {
         kmip_reply_fail(reply, ex.what());
@@ -33,7 +33,7 @@ void transport_exchange_trampoline(
     }
 }
 
-void transport_close_trampoline(void* user) {
+extern "C" void transport_close_trampoline(void* user) {
     static_cast<CustomTransport*>(user)->close();
 }
 
@@ -184,7 +184,7 @@ void Client::set_trace(TraceCallback callback) {
     use->trace = std::move(callback);
     kmip_error* err = nullptr;
     const kmip_status st = kmip_client_set_trace(
-        c, use->trace ? &detail::trace_trampoline : nullptr, &use->trace, &err);
+        c, use->trace ? &detail::kmipkit_cpp_trace : nullptr, &use->trace, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -196,7 +196,7 @@ void Client::set_request_hook(RequestHook hook) {
     use->hook = std::move(hook);
     kmip_error* err = nullptr;
     const kmip_status st = kmip_client_set_request_hook(
-        c, use->hook ? &detail::request_hook_trampoline : nullptr, &use->hook, &err);
+        c, use->hook ? &detail::kmipkit_cpp_request_hook : nullptr, &use->hook, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
@@ -264,15 +264,11 @@ DetectedProfile Client::detect_profile() {
     kmip_detected* detected = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_profile_detect(c, &detected, &err);
+    const detail::Owned<kmip_detected, kmip_detected_free> owned(detected);
     if (st != KMIP_STATUS_OK) {
-        if (detected != nullptr) {
-            kmip_detected_free(detected);
-        }
         detail::throw_error(st, err);
     }
-    DetectedProfile out = detail::detected_from_c(detected);
-    kmip_detected_free(detected);
-    return out;
+    return detail::detected_from_c(detected);
 }
 
 Batch Client::batch() {
@@ -333,15 +329,11 @@ Item Client::send_raw_c(std::uint32_t op, const void* c_request, const CallOptio
     kmip_error* err = nullptr;
     const kmip_status st =
         kmip_send_raw(c, op, c_request, arena.call_options(call), &raw_item, &err);
+    const detail::ItemPtr owned(raw_item);
     if (st != KMIP_STATUS_OK) {
-        if (raw_item != nullptr) {
-            kmip_item_free(raw_item);
-        }
         detail::throw_error(st, err);
     }
-    Item out = detail::get_item(raw_item);
-    kmip_item_free(raw_item);
-    return out;
+    return detail::get_item(raw_item);
 }
 
 void Client::validate_request_c(
@@ -366,17 +358,11 @@ std::string Client::preview_request_c(
     kmip_error* err = nullptr;
     const kmip_status st =
         kmip_request_preview(c, op, c_request, arena.call_options(call), &text, &err);
+    const detail::Owned<char, kmip_string_free> owned(text);
     if (st != KMIP_STATUS_OK) {
-        if (text != nullptr) {
-            kmip_string_free(text);
-        }
         detail::throw_error(st, err);
     }
-    std::string out = text != nullptr ? std::string(text) : std::string{};
-    if (text != nullptr) {
-        kmip_string_free(text);
-    }
-    return out;
+    return detail::get_text(text);
 }
 
 } // namespace kmipkit

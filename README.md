@@ -177,7 +177,8 @@ whole documentation, with a sidebar and search, is also a website:
 | `crates/kmipkit` | The Rust library. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
 | `crates/kmipkit-probe` | The [probe](docs/probe.md), which measures what a server needs and writes its profile: a crate and a program, and part of the C library. |
-| `bindings/` | The Java, C#, C++, Python and Go bindings, on the C ABI. |
+| `crates/kmipkit-agility`, `crates/kmipkit-agility-ffi` | [Crypto-agility](docs/agility.md): policies kept outside the program, a package of its own, and its C ABI. |
+| `bindings/` | The Java, C#, C++, Python and Go bindings, on the C ABI, and those of crypto-agility. |
 | `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification: the one source of every protocol number, in every language. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP. |

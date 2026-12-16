@@ -124,18 +124,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           missing=0
           for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
             author="$(git show -s --format='%an <%ae>' "$commit")"
             email="$(git show -s --format='%ae' "$commit")"
             # Dependabot cannot sign off; its commits only bump versions,
-            # and the owner reviews them before merging.
-            if [ "$email" = "49699333+dependabot[bot]@users.noreply.github.com" ]; then
+            # and the owner reviews them before merging. Its branches are of
+            # this repository: in a fork anyone can write its address.
+            if [ "$HEAD_REPO" = "$REPOSITORY" ] && [ "$email" = "49699333+dependabot[bot]@users.noreply.github.com" ]; then
               echo "$(git show -s --format='%h %s' "$commit"): Dependabot, no sign-off needed"
               continue
             fi
-            if git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -Fqi "<$email>"; then
+            if git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -Fqi -- "<$email>"; then
               echo "$(git show -s --format='%h %s' "$commit"): signed off by its author"
             else
               echo "::error::$(git show -s --format='%h %s' "$commit"): no 'Signed-off-by: $author'"

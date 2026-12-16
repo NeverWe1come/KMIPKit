@@ -66,7 +66,7 @@ From a clone of the repository, with Rust, OpenSSL 3 and its headers, and the
 .NET 8 SDK:
 
 ```bash
-cargo build -p kmipkit-ffi -p kmipkit-test-server --all-features
+cargo build -p kmipkit-ffi -p kmipkit-test-server
 dotnet test bindings/csharp/KmipKit.sln
 ```
 

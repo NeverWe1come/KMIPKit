@@ -411,10 +411,23 @@ int main() {
             auto pool = Pool::open(server.tls_options(), 1);
             auto lent = pool.get();
             // Waits for the connection this thread has, which closing gives back.
-            std::thread waits([&] { (void)error_of([&] { (void)pool.get(); }); });
+            std::atomic<int> refused{0};
+            std::vector<std::thread> wait;
+            for (int index = 0; index < 3; ++index) {
+                wait.emplace_back([&] {
+                    try {
+                        (void)pool.get();
+                    } catch (const LibraryError&) {
+                        ++refused;
+                    }
+                });
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             pool.close();
-            waits.join();
+            for (auto& thread : wait) {
+                thread.join();
+            }
+            KMIP_CHECK_EQ(refused.load(), 3);
             KMIP_CHECK(!lent.is_open());
             (void)error_of([&] { (void)lent.version(); });
             (void)error_of([&] { (void)pool.get(); });

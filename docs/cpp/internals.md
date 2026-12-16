@@ -36,9 +36,10 @@ grows.
 
 ## Testing
 
-- **CTest integration suite** (`bindings/cpp/tests/`): 10 tests: 9 executables
+- **CTest integration suite** (`bindings/cpp/tests/`): 11 tests: 10 executables
   (`test_client`, `test_async_pool`, `test_async_changes`, `test_shortcuts`, `test_profiles_probe`,
-  `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, and `test_windows_macros`, which
+  `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, `test_hints` (every hint of
+  `crates/kmipkit-ffi/tests/hints.txt`, with no name of C left), and `test_windows_macros`, which
   only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
   -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`, and `guide`, which
   compiles every block of C++ of the guide (`docs/cpp.md`, `docs/cpp/`) and of the binding's

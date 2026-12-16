@@ -10,14 +10,15 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | `0.4.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.4.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`: [install](install.md#installing)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.4.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Version | `0.4.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.4.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, the path up to 0.4.0: [install](install.md#the-package-with-go-get)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.4.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
 | Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
 | Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next: a commit that is not tagged promises nothing. |
 | The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
 A program that uses a release has its version in `go.mod`
-(`github.com/garaguv/KMIPKit/bindings/go v0.4.0`), and runs with a
+(`github.com/NeverWe1come/KMIPKit/bindings/go v0.4.0`; after 0.4.0 the path
+starts with `github.com/garaguv`), and runs with a
 `kmipkit_c` of its ABI: the C release its notes name (`c-v0.4.0` for
 0.4.0), or a newer one of that ABI. A program that uses a commit that is
 not released has a pseudo-version in `go.mod` instead, and needs the
@@ -75,7 +76,7 @@ between versions ([what can change](../probe.md#what-can-change)).
 | What may be added | What a program does about it |
 |---|---|
 | A value of an enumeration of KMIP, or a vendor's | Nothing: an enumeration is a `uint32` type, so a value the package has no constant for is sent and received as it is, and prints as its number. |
-| A kind of error | `Status` is a number. A kind of a newer native library keeps its number and prints as `STATUS 14`. A `switch` over `failure.Kind` with a `default` handles it. |
+| A kind of error | `Status` is a number. A kind of a newer native library keeps its number and prints as `STATUS 99`. A `switch` over `failure.Kind` with a `default` handles it. |
 | The text of an error | `Message`, `Hint`, `Detail()` and the lines of the logs are for people, and change between versions: decide by `Kind`, `Origin()` and `ResultReason`. |
 | An event of the trace | An `EventKind` of its own number, with its `Text`. |
 | A setting | A new field of `Options`, whose zero value is the library's default: code that does not set it is unchanged. |

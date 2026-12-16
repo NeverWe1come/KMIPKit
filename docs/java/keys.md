@@ -36,7 +36,7 @@ sends the one that is due in the version of the connection.
 Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
 after every Re-key: *Permission Denied*, `DENIED`. It is the server's
 policy, not the client's identity, and the error's hint says both;
-`client.export(id)` gives the key
+`client.export(new ExportRequest().uniqueIdentifier(id))` gives the key
 ([D17](../interop/cosmian-kms-5.30.0.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```java

@@ -118,6 +118,7 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   was written.
 - A request without its managed object is said to miss it in the *Request
   Payload*, not in the response.
+- *IV Length* is said to be in bits, as KMIP says (96 for GCM), not in bytes.
 
 ## [0.4.0] - 2026-12-12
 

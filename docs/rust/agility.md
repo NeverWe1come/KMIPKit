@@ -1702,6 +1702,16 @@ fn wait(changes: &Receiver<Change>) -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+What it prints:
+
+```text
+the central server listens on port 40059
+made 72eb4179-d41d-4844-9739-beecfcc9fc6c as the recipe says
+the server pushed a new version of "payments", now in force
+refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+the server: O=KMIPKit verification, CN=kmipkit answered Applied for payments-f885bf66466669c9
+```
+
 Which policies each program is given is the server's `clients.yaml`
 ([its format](../agility/clients-format.md)), by the Common Name of each
 program's certificate. The program below starts a server whose
@@ -1827,11 +1837,11 @@ fn expect(changes: &Receiver<Change>, kind: ChangeKind) -> Result<(), Box<dyn st
 What it prints:
 
 ```text
-the central server listens on port 40059
-made 72eb4179-d41d-4844-9739-beecfcc9fc6c as the recipe says
-the server pushed a new version of "payments", now in force
-refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
-the server: O=KMIPKit verification, CN=kmipkit answered Applied for payments-f885bf66466669c9
+given: ["payments"]
+the store: "orders" Applied: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: ["orders", "payments"]
+the store: "orders" Withdrawn: no longer given; no longer applied
+given: ["payments"]
 ```
 
 The store's connection to the server is not waited for when the store is

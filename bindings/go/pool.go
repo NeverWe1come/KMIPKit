@@ -126,6 +126,14 @@ func (p *Pool) take(wait bool) (*Client, error) {
 	}
 	c := newClient(&clientHeld{client: client, pool: h})
 	c.borrowed = true
+	h.mu.Lock()
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		// Closed while this waited: what it got is for the next that waits.
+		c.Close()
+		return nil, errClosed("pool")
+	}
 	return c, nil
 }
 
@@ -199,7 +207,8 @@ func (p *Pool) PreviewRequest(request Request, options *CallOptions) (string, er
 }
 
 // Close closes the pool. The C pool goes once every client it lent has been
-// given back. Closing twice does nothing.
+// given back, and an Acquire that waits for one of them fails then. Closing
+// twice does nothing.
 func (p *Pool) Close() error {
 	p.cleanup.Stop()
 	p.held.close()

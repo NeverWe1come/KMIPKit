@@ -5,7 +5,6 @@ package agility
 import "C"
 
 import (
-	"runtime"
 	"time"
 	"unsafe"
 )
@@ -118,7 +117,7 @@ func (s *CentralServer) Address() string {
 	if err != nil {
 		return ""
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	return C.GoString(C.kmip_agility_central_address(pointer))
 }
 
@@ -128,7 +127,7 @@ func (s *CentralServer) Port() uint16 {
 	if err != nil {
 		return 0
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	return uint16(C.kmip_agility_central_port(pointer))
 }
 
@@ -139,7 +138,7 @@ func (s *CentralServer) Refresh() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var out *C.kmip_agility_strings
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_central_refresh(pointer, &out, e)
@@ -156,7 +155,7 @@ func (s *CentralServer) Status() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var out *C.char
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_central_status(pointer, &out, e)
@@ -221,7 +220,7 @@ func mark(folder, name string, signing *SigningKey, restore bool) (string, error
 		if key, err = signing.get(); err != nil {
 			return "", err
 		}
-		defer runtime.KeepAlive(signing)
+		defer signing.done()
 	}
 	var texts cstrings
 	defer texts.free()

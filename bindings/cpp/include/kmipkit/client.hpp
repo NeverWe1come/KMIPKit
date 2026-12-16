@@ -119,7 +119,8 @@ public:
     /// Starts a new `Batch` bound to this client.
     [[nodiscard]] Batch batch();
 
-    /// Enters server-request mode on this client connection (after `SetEndpointRole`).
+    /// Exchanges the roles with the server (it sends *Set Endpoint Role* itself) and answers the
+    /// server's requests on this connection.
     ServeEnd serve(const Handler& handler);
 
     /// Retires an object (revokes if active, then destroys) in one helper call.

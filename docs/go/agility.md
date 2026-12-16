@@ -64,11 +64,11 @@ replace github.com/garaguv/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
-the value is no longer reachable, its listener too. `Close` must not run
-while another call on the same value does, and a `Guard` must not be
-closed while a client may still send through it; a closed guard refuses
-every request. A guard of a store keeps the store alive, so that it keeps
-following it.
+the value is no longer reachable, its listener too. `Close` may be called
+from any goroutine, and waits for the calls in progress on the same value;
+from inside its own listener it is an `*Error` of `StatusInvalidArgument`,
+and closes nothing. A closed guard refuses every request. A guard of a
+store keeps the store alive, so that it keeps following it.
 
 What C cannot be given is an `*Error` of `StatusInvalidArgument`, before
 anything is called: a text with a zero byte (C would cut it short there),
@@ -475,8 +475,8 @@ once: it must be quick, must not block, and must be safe to call from
 several goroutines. A panic of it is ignored. `OnFinding(nil)` stops it:
 once that returns, or once the guard is closed, it is called no more. It
 may use its guard (a request of its own is decided, and its findings
-told, on the same goroutine), but not change its own listener (an
-`*Error` of `StatusInvalidArgument`) nor close its guard.
+told, on the same goroutine), but not change its own listener nor close
+its guard (an `*Error` of `StatusInvalidArgument`).
 
 ## Policies kept outside the program: the store
 
@@ -546,8 +546,8 @@ The listener of `OnChange` is called on the goroutine that read the
 policy: the store's, the program's (`Refresh`, the first `Guard`), or the
 connection to a central server, maybe two at once. It may use its store
 (a refresh tells its changes on the same goroutine), but not change its
-own listener (an `*Error` of `StatusInvalidArgument`) nor close the
-store. Closing the store stops its goroutine; its guards keep the policies
+own listener nor close the store (an `*Error` of
+`StatusInvalidArgument`). Closing the store stops its goroutine; its guards keep the policies
 they have.
 
 ## A central server

@@ -568,6 +568,53 @@ func TestPool(t *testing.T) {
 	two.Close()
 }
 
+func TestAnAcquireThatWaitsWhileThePoolIsClosedFails(t *testing.T) {
+	options := needServer(t).options()
+	options.PoolWait = 10 * time.Second
+	pool, err := kmipkit.NewPool(options, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := make(chan error)
+	for range 3 {
+		go func() {
+			client, err := pool.Acquire(ctx)
+			if client != nil {
+				client.Close()
+			}
+			failures <- err
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	pool.Close()
+	held.Close()
+	for range 3 {
+		err := <-failures
+		expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "waiting when it closed")
+	}
+}
+
+func TestAHandlerChangedWhileItServesGoesOnAsItWas(t *testing.T) {
+	asked := 0
+	handler := &kmipkit.Handler{}
+	handler.OnQuery = func(*kmipkit.QueryRequest, kmipkit.Version, *kmipkit.QueryResponse) *kmipkit.Refusal {
+		asked++
+		return nil
+	}
+	handler.OnMessage = func(kmipkit.Version) { handler.OnQuery = nil }
+	client, err := kmipkit.ClientOver(&loopBack{handler: handler}, kmipkit.Version21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_, err = client.Query(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations}})
+	expect(t, err == nil && asked == 1, "the functions it had")
+}
+
 func TestConnectionErrors(t *testing.T) {
 	_, err := kmipkit.Connect(&kmipkit.Options{})
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "no host")

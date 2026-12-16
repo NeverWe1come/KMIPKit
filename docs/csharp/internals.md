@@ -96,7 +96,7 @@ followed by `cargo xtask csharp` ([codegen.md](../codegen.md)).
 Build the native library and `kmipkit-test-server`, then run `dotnet test`:
 
 ```bash
-cargo build -p kmipkit-ffi -p kmipkit-test-server --all-features
+cargo build -p kmipkit-ffi -p kmipkit-test-server
 dotnet test bindings/csharp/KmipKit.sln
 ```
 

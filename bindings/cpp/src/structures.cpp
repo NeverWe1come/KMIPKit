@@ -38,10 +38,10 @@ Item CryptographicParameters::to_item() const {
     if (kem_algorithm) c.kem_algorithm = spec::to_raw(*kem_algorithm);
     c.deterministic = arena.optional_bool(deterministic);
     c.context_string = arena.bytes(context_string);
-    c.input_key_material = arena.bytes(input_key_material);
+    c.input_key_material = arena.secret(input_key_material);
     c.internal = arena.optional_bool(internal);
     c.external_mu = arena.optional_bool(external_mu);
-    c.random = arena.bytes(random);
+    c.random = arena.secret(random);
 
     return detail::owned_item(
         kmip_item_cryptographic_parameters(&c),
@@ -68,7 +68,7 @@ Item key_block(
     return detail::owned_item(
         kmip_item_key_block(
             spec::to_raw(format),
-            material.data(),
+            detail::address(material),
             material.size(),
             algorithm ? spec::to_raw(*algorithm) : 0u,
             length.value_or(0)),
@@ -95,7 +95,7 @@ Item private_key(Item key_block_item) {
 
 Item certificate(spec::CertificateType type, std::span<const std::uint8_t> value) {
     return detail::owned_item(
-        kmip_item_certificate(spec::to_raw(type), value.data(), value.size()),
+        kmip_item_certificate(spec::to_raw(type), detail::address(value), value.size()),
         "the Certificate");
 }
 
@@ -151,7 +151,10 @@ Item unique_identifier(std::string_view value, Version version) {
     detail::Arena arena;
     return detail::owned_item(
         kmip_item_unique_identifier(
-        spec::to_raw(Tag::UniqueIdentifier), arena.c_str(value), static_cast<std::uint32_t>(version)), "the Unique Identifier");
+            spec::to_raw(Tag::UniqueIdentifier),
+            arena.c_str(value),
+            static_cast<std::uint32_t>(version)),
+        "the Unique Identifier");
 }
 
 Item username_password_credential(std::string_view username, std::string_view password) {
@@ -189,17 +192,14 @@ Item key_wrapping_specification(
 
 Secret key_bytes(const Item& object, Version version) {
     const detail::ItemPtr native = detail::to_c_item(object);
-    kmip_buffer buffer = {};
-    buffer.size = sizeof(buffer);
+    detail::Buffer buffer;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_object_key_bytes(
-        native.get(), static_cast<std::uint32_t>(version), &buffer, &err);
+        native.get(), static_cast<std::uint32_t>(version), &buffer.value, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
-    Secret out(std::span<const std::uint8_t>(buffer.data, buffer.len));
-    kmip_buffer_free(&buffer); // Erases it.
-    return out;
+    return Secret(std::span<const std::uint8_t>(buffer.value.data, buffer.value.len));
 }
 
 std::optional<spec::ObjectType> object_type_of(const Item& object) {
@@ -226,9 +226,7 @@ std::optional<std::string> linked_object_of(const Item& link_item) {
     if (id == nullptr) {
         return std::nullopt;
     }
-    std::string out(id);
-    kmip_string_free(id);
-    return out;
+    return detail::take_text(id);
 }
 
 } // namespace Structures

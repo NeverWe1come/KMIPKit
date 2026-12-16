@@ -436,8 +436,8 @@ Given to `kmip_listener_bind`
 
 ## The structures of functions
 
-Three structures hold functions of the program instead of settings. Each
-starts with its `size`, as every other structure does: a transport and a
+Three structures hold functions of the program instead of settings, and a
+fourth, `kmip_event`, is what a trace function is given. Each starts with its `size`, as every other structure does: a transport and a
 handler start from `KMIP_TRANSPORT_INIT` (`KMIP_ASYNC_TRANSPORT_INIT`) and `KMIP_HANDLER_INIT`, and the
 functions are set after; the library makes and lends `kmip_event`, with
 its `size` set.

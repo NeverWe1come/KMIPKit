@@ -83,6 +83,7 @@ guide says how its language spells it.
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |
+| [agility.md](agility.md) | Crypto-agility: policies outside the program that say how keys are made and what is refused, in every language. |
 | [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server; where it is in each language. |
 | [adding-a-server.md](adding-a-server.md) | From a server nobody has tried to its profile, its report and its analysis, step by step, and what usually goes wrong. |
 | [interop.md](interop.md) | Servers that are not strict: the options that adapt the library, and the servers tested. |
@@ -138,7 +139,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [branching.md](branching.md) | Which branch to work on and what to name it (`feature/`, `fix/`, `doc/`, `chore/`); where each may be merged; stabilising a release, fixing a released version; what checks the names and what GitHub enforces. |
 | [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) | How everyone who takes part behaves, and how to report what does not. |
 | [architecture.md](architecture.md) | You want to know where something lives and how a request flows. |
-| [versioning.md](versioning.md) | You touch anything that differs between KMIP 2.0, 2.1 and 3.0 (almost everything). |
+| [versioning.md](versioning.md) | You touch anything that differs between KMIP 2.0, 2.1 and 3.0 (almost everything): how one code base handles the three. |
 | [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the specification's tables change. |
 | [adding-an-operation.md](adding-an-operation.md) | You implement or change a KMIP operation. |
 | [vendors.md](vendors.md) | You add what a vendor's product adds to KMIP. |
@@ -150,7 +151,6 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [interop.md](interop.md) | You test against a real server, or write code for one. |
 | [releases.md](releases.md) | You make a release, or change a version or the C ABI. |
 | [decisions/](decisions/README.md) | You wonder *why* something is done a certain way. |
-| [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
 
 ## The documents that define KMIP
 

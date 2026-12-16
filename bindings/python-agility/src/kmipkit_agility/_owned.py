@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 import threading
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from ctypes import Array, addressof, c_uint8, c_void_p, memset, sizeof, string_at
 from enum import IntEnum
 from typing import Any
@@ -29,7 +30,58 @@ class Inside(threading.local):
 
     def refuse(self) -> None:
         if self.depth:
-            raise AgilityError(INVALID_ARGUMENT, "kmipkit-agility: a listener cannot change itself")
+            raise AgilityError(
+                INVALID_ARGUMENT,
+                "kmipkit-agility: a listener cannot change itself, nor close what holds it",
+            )
+
+
+class _Held:
+    """A pointer of the library and how many calls use it. It refers to
+    nothing of its object, so that the finalizer can hold it."""
+
+    def __init__(self, pointer: int | None, free: str) -> None:
+        self._pointer = pointer
+        self._free = free
+        self._calls = 0
+        self._changed = threading.Condition(threading.Lock())
+
+    @contextmanager
+    def use(self, what: str) -> Iterator[int]:
+        with self._changed:
+            if self._pointer is None:
+                raise ValueError(f"the {what} is closed")
+            pointer = self._pointer
+            self._calls += 1
+        try:
+            yield pointer
+        finally:
+            with self._changed:
+                self._calls -= 1
+                self._changed.notify_all()
+
+    def take(self) -> int | None:
+        """The pointer, now the caller's, once no call uses it; None if it
+        was taken. From here on, a call that starts finds it closed."""
+        with self._changed:
+            pointer, self._pointer = self._pointer, None
+            try:
+                self._changed.wait_for(lambda: pointer is None or not self._calls)
+            except BaseException:  # Ctrl+C: it is still open.
+                self._pointer = pointer
+                raise
+        return pointer
+
+    def free(self) -> None:
+        pointer = self.take()
+        if pointer:
+            getattr(lib(), self._free)(pointer)
+
+    def finalize(self) -> None:
+        """Frees it, unless a thread is in a call, as a daemon one may be at
+        the exit of the interpreter: then it is left to the end of the process."""
+        if not self._calls:
+            self.free()
 
 
 class Owned:
@@ -37,25 +89,25 @@ class Owned:
     or once it is no longer reachable."""
 
     def __init__(self, handle: int | None, free: str) -> None:
-        self._pointer: int | None = handle
-        self._finalizer = weakref.finalize(self, _free, free, handle)
+        self._held = _Held(handle, free)
+        self._finalizer = weakref.finalize(self, self._held.finalize)
 
-    @property
-    def _handle(self) -> int:
-        if self._pointer is None or not self._finalizer.alive:
-            raise ValueError(f"the {type(self).__name__} is closed")
-        return self._pointer
+    def _use(self) -> AbstractContextManager[int]:
+        """The pointer, for the calls made inside the `with`: `close()` waits
+        for its end. No function of the program but a listener is called in it."""
+        return self._held.use(type(self).__name__)
 
     def _give_away(self) -> int:
         """The pointer, which the caller now owns: closing this no longer frees it."""
-        handle = self._handle
-        self._finalizer.detach()
-        self._pointer = None
+        handle = self._held.take()
+        if handle is None:
+            raise ValueError(f"the {type(self).__name__} is closed")
         return handle
 
     def close(self) -> None:
-        """Frees it. Closing it again does nothing."""
-        self._finalizer()
+        """Frees it, once the calls in progress on it end. Closing it again
+        does nothing."""
+        self._held.free()
 
     def __enter__(self) -> Any:
         return self
@@ -96,11 +148,6 @@ def known(kind: type[IntEnum], number: int) -> Any:
         return kind(number)
     except ValueError:
         return int(number)
-
-
-def _free(name: str, handle: int | None) -> None:
-    if handle:
-        getattr(lib(), name)(handle)
 
 
 def owned_text(pointer: c_void_p) -> str:

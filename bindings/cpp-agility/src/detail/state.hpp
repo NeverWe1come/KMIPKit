@@ -75,6 +75,25 @@ public:
         forget(std::exchange(number_, number));
     }
 
+    /// From now on, no listener put so far is called. For inside the listener, where `set` is
+    /// refused; another thread may still be in it.
+    void silence() noexcept {
+        All& every = all();
+        for (;;) {
+            // Destroyed without the lock: it may hold a guard.
+            std::shared_ptr<const Entry> entry;
+            const std::lock_guard lock(every.mutex);
+            const auto found = std::find_if(
+                every.entries.begin(), every.entries.end(),
+                [this](const auto& each) { return each.second->slot == this; });
+            if (found == every.entries.end()) {
+                return;
+            }
+            entry = std::move(found->second);
+            every.entries.erase(found);
+        }
+    }
+
     /// Calls the listener `number` with what `event` makes. Nothing may cross into the library.
     template <typename Make>
     static void tell(void* number, Make&& event) noexcept {
@@ -153,8 +172,8 @@ private:
 };
 
 struct StoreState {
-    explicit StoreState(kmip_agility_store* store)
-        : handle(std::shared_ptr<kmip_agility_store>(store, kmip_agility_store_free), "store") {}
+    explicit StoreState(Owned<kmip_agility_store, kmip_agility_store_free> store)
+        : handle(std::move(store), "store") {}
     ~StoreState() noexcept { close(); }
 
     void listen(const std::shared_ptr<kmip_agility_store>& store, Slot<Change>::Listener listener);
@@ -165,11 +184,12 @@ struct StoreState {
 };
 
 struct GuardState {
-    /// Takes `guard`; `store` is the one it follows, or null, kept as long as it is.
-    GuardState(kmip_agility_guard* guard, std::shared_ptr<StoreState> store)
+    /// `store` is the one it follows, or null, kept as long as it is.
+    GuardState(
+        Owned<kmip_agility_guard, kmip_agility_guard_free> guard, std::shared_ptr<StoreState> store)
         : handle(
               std::shared_ptr<kmip_agility_guard>(
-                  guard,
+                  guard.release(),
                   [store = std::move(store)](kmip_agility_guard* held) {
                       kmip_agility_guard_free(held);
                   }),

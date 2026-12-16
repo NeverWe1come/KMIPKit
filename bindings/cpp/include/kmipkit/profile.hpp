@@ -47,29 +47,23 @@ public:
     /// Returns all built-in and loaded server compatibility profiles.
     [[nodiscard]] static std::vector<Profile> all();
 
-    /// Looks up a profile by product name and optional version; throws if not found.
-    [[nodiscard]] static Profile find(
-        std::string_view product, std::optional<std::string_view> version = std::nullopt);
+    /// Looks up a profile by product name and version; throws if not found.
+    [[nodiscard]] static Profile find(std::string_view product, std::string_view version);
 
-    /// Checks whether a profile exists for `product` and optional `version`; throws if not.
-    static void check(
-        std::string_view product, std::optional<std::string_view> version = std::nullopt);
+    /// Checks whether a profile exists for `product` at `version`; throws if not.
+    static void check(std::string_view product, std::string_view version);
 
-    /// Loads a profile for `version` (optional) from a YAML profile file.
-    [[nodiscard]] static Profile from_file(
-        std::string_view path, std::optional<std::string_view> version = std::nullopt);
+    /// The profile at `version` of a YAML profile file, which is loaded as `load` does.
+    [[nodiscard]] static Profile from_file(std::string_view path, std::string_view version);
 
-    /// Parses a profile for `version` (optional) from YAML text.
-    [[nodiscard]] static Profile from_string(
-        std::string_view yaml, std::optional<std::string_view> version = std::nullopt);
+    /// The profile at `version` of a YAML profile text, which is loaded as `load_text` does.
+    [[nodiscard]] static Profile from_string(std::string_view yaml, std::string_view version);
 
     /// Registers a YAML profile file into the process-wide profile registry.
-    static Profile load(
-        std::string_view path, std::optional<std::string_view> version = std::nullopt);
+    static void load(std::string_view path);
 
     /// Registers a YAML profile string into the process-wide profile registry.
-    static Profile load_text(
-        std::string_view yaml, std::optional<std::string_view> version = std::nullopt);
+    static void load_text(std::string_view yaml);
 
     /// Validates YAML profile text without registering it; throws on error.
     static void validate(std::string_view yaml);

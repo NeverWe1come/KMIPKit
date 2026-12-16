@@ -34,7 +34,7 @@ from kmipkit.operations import (
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import c_text, known, made
+from ._owned import Owned, c_text, known, made
 from .errors import INTERNAL, SENDING, AgilityError, SignatureCheck, check, checks_of
 from .migration import Encrypted, KeySignature, encrypted_of, signature_of
 
@@ -217,7 +217,7 @@ class Done:
 
 
 def run(
-    guard: int,
+    guard: Owned,
     client: Client,
     kind: int,
     *,
@@ -298,12 +298,14 @@ def _stops_held() -> Iterator[list[BaseException]]:
                 signal.signal(held_number, handler)
 
 
-def _run(guard: int, client: Client, task: _ffi.Task, stops: list[BaseException]) -> Done | None:
+def _run(guard: Owned, client: Client, task: _ffi.Task, stops: list[BaseException]) -> Done | None:
     """The task, a request at a time. Every failure of one is told to the
     library, which knows whether a new key was made: only then does it not
     end the task. Nothing is sent once there is something in `stops`."""
     version = int(client.version)
-    steps = c_void_p(made(lib().kmip_agility_guard_start, guard, byref(task), version))
+    # Not until the task ends: a function of the client may close the guard.
+    with guard._use() as handle:
+        steps = c_void_p(made(lib().kmip_agility_guard_start, handle, byref(task), version))
     failure: BaseException | None = None
     try:
         while True:
@@ -351,6 +353,8 @@ def _exchange(client: Client, steps: c_void_p, step: _ffi.Step) -> BaseException
         receipts = []
         part = pointer(step)
         while part:
+            if part.contents.operation not in (Operation.DECRYPT, Operation.ENCRYPT):
+                raise _unknown(part.contents.operation)  # `_payload` would lose its answer.
             receipts.append(batch.add(_request(part.contents)))
             if part.contents.ephemeral:
                 batch.ephemeral(receipts[-1])
@@ -470,10 +474,14 @@ def _request(step: _ffi.Step) -> Request[Any]:
             **{name: taken(Tag[name.upper()]) for name in names},
         )
     if request is None or fields:
-        raise AgilityError(
-            INTERNAL, f"kmipkit-agility: a request this package does not know ({operation})"
-        )
+        raise _unknown(operation)
     return request
+
+
+def _unknown(operation: int) -> AgilityError:
+    return AgilityError(
+        INTERNAL, f"kmipkit-agility: a request this package does not know ({operation})"
+    )
 
 
 #: The requests that have data, and what else each may have.

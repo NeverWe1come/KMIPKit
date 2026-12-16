@@ -41,8 +41,8 @@ zeroize = "1"
 # (src/logs.rs).
 log = "0.4"
 
-# The workspace forbids `unsafe`; a C ABI is made of it. This crate is the
-# only one that allows it (docs/decisions/0019-the-c-abi.md).
+# The workspace forbids `unsafe`; a C ABI is made of it. Only this crate and
+# kmipkit-agility-ffi allow it (docs/decisions/0019-the-c-abi.md).
 [lints.rust]
 missing_docs = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }

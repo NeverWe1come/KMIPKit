@@ -44,7 +44,7 @@ cargo add kmipkit
 ```
 
 That writes `kmipkit = "0.4.0"` under `[dependencies]`, which takes any
-later 0.3.x as well. For the asynchronous client,
+later 0.4.x as well. For the asynchronous client,
 `cargo add kmipkit --features tokio`. The build needs Rust 1.94 or later,
 OpenSSL 3.0 or later with its headers, and a C compiler; on Debian and
 Ubuntu:

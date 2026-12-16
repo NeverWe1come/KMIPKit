@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"runtime"
 	"time"
 	"unsafe"
 
@@ -216,11 +215,6 @@ func (p *Policy) Check(ctx context.Context, client *kmipkit.Client) (*KMSReport,
 	if client == nil {
 		return nil, argument("the client is nil")
 	}
-	pointer, err := p.get()
-	if err != nil {
-		return nil, err
-	}
-	defer runtime.KeepAlive(p)
 	answer, err := client.SendRaw(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{
 		kmipkit.QueryFunctionQueryOperations, kmipkit.QueryFunctionQueryObjects,
 		kmipkit.QueryFunctionQueryServerInformation,
@@ -232,6 +226,11 @@ func (p *Policy) Check(ctx context.Context, client *kmipkit.Client) (*KMSReport,
 	if err != nil {
 		return nil, err
 	}
+	pointer, err := p.get()
+	if err != nil {
+		return nil, err
+	}
+	defer p.done()
 	return checked[*KMSReport](func(out **C.char, e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_policy_report(pointer, C.uint32_t(client.Version()),
 			(*C.uint8_t)(unsafe.SliceData(payload)), C.size_t(len(payload)), out, e)
@@ -248,7 +247,7 @@ func (s *Store) CheckWith(name string, connection Connection) error {
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var texts cstrings
 	defer texts.free()
 	cName := texts.text(name)
@@ -273,7 +272,7 @@ func (s *CentralServer) Check(policy, cn string, atMost time.Duration) ([]CheckA
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var texts cstrings
 	defer texts.free()
 	cPolicy, cName := texts.text(policy), texts.text(cn)

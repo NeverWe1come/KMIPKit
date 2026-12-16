@@ -92,7 +92,7 @@ System.NotSupportedException: the KMIPKit library was built without its asynchro
 
 `AsyncPool` requires `kmipkit_c` built with feature `async`, and `Probe`
 requires feature `probe`. All official C release archives include both; when
-building from source, run `cargo build -p kmipkit-ffi --release --all-features`.
+building from source, run `cargo build -p kmipkit-ffi --release`.
 Check availability at run time via `Kmip.HasAsync` and `Kmip.HasProbe`.
 
 ## The server's certificate is not trusted

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from ctypes import byref, c_void_p
 
 from kmipkit import Client
@@ -58,20 +59,22 @@ class SigningKey(Owned):
     def sign(self, text: str) -> str:
         """`text` with its signature as its last line."""
         out = c_void_p()
-        check(
-            lambda error: lib().kmip_agility_signing_key_sign(
-                self._handle, _c(text), byref(out), error
+        with self._use() as handle:
+            check(
+                lambda error: lib().kmip_agility_signing_key_sign(
+                    handle, _c(text), byref(out), error
+                )
             )
-        )
         return owned_text(out)
 
 
-def keys_array(keys: Sequence[Owned]) -> object:
-    """A C array of the pointers of `keys`, or None for none."""
-    if not keys:
-        return None
-    array = (c_void_p * len(keys))(*[key._handle for key in keys])
-    return array
+@contextmanager
+def keys_array(keys: Sequence[Owned]) -> Iterator[object]:
+    """A C array of the pointers of `keys`, or None for none, for the calls
+    made inside the `with`."""
+    with ExitStack() as held:
+        pointers = [held.enter_context(key._use()) for key in keys]
+        yield (c_void_p * len(keys))(*pointers) if keys else None
 
 
 class Policy(Owned):
@@ -109,9 +112,8 @@ class Policy(Owned):
     def from_signed_yaml(cls, text: str, keys: Sequence[TrustedKey]) -> Policy:
         """Reads and checks the policy in `text`, which must be signed by one
         of `keys`."""
-        return cls(
-            made(lib().kmip_agility_policy_from_signed_yaml, _c(text), keys_array(keys), len(keys))
-        )
+        with keys_array(keys) as array:
+            return cls(made(lib().kmip_agility_policy_from_signed_yaml, _c(text), array, len(keys)))
 
     def check(self, client: Client) -> KmsReport:
         """Whether the server of `client` can make the key of each recipe,
@@ -121,15 +123,16 @@ class Policy(Owned):
         hook, as any other request. If it fails, raises the client's own
         exception, and `AgilityError` if its answer cannot be read."""
         payload = client.send_raw(QueryRequest(query_functions=_CHECK_ASKS)).encode()
-        return report_of(
-            asked(
-                lib().kmip_agility_policy_report,
-                self._handle,
-                client.version,
-                payload,
-                len(payload),
+        with self._use() as handle:
+            return report_of(
+                asked(
+                    lib().kmip_agility_policy_report,
+                    handle,
+                    client.version,
+                    payload,
+                    len(payload),
+                )
             )
-        )
 
     @classmethod
     def _copy(cls, lent: int) -> Policy:

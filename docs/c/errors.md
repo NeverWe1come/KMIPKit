@@ -31,7 +31,7 @@ Three rules:
 
 ## Every status
 
-The numbers 1 to 13 are the kinds of error of the library, the same in
+The numbers 1 to 14 are the kinds of error of the library, the same in
 every language ([error kinds](../diagnostics.md#error-kinds)
 says what to do about each). 100 and 101 are the header's own.
 

@@ -32,19 +32,16 @@ std::cout << "Certificate ID: " << res.unique_identifier.text << '\n';
 
 ## Advanced example
 
-Certify a public key with explicit attributes and a Cosmian certificate extension using `CertifyRequest`:
+Certify a public key with explicit attributes and the subject as Cosmian KMS reads it (an attribute of its own) using `CertifyRequest`:
 
 ```cpp
 kmipkit::CertifyRequest req{};
 req.unique_identifier = kmipkit::Id::of(public_key);
 req.certificate_request_type = kmipkit::spec::CertificateRequestType::PKCS10;
 req.certificate_request_value = csr_der;
-req.attributes = kmipkit::Attributes{}.name("service-tls-cert");
-
-kmipkit::CallOptions call{};
-call.extensions.push_back(
+req.attributes = kmipkit::Attributes{}.name("service-tls-cert").add_item(
     kmipkit::vendors::cosmian::CertificateAttributes{.subject_cn = "api.example.com"}.to_item());
-auto res = client.send(req, call);
+auto res = client.send(req);
 ```
 
 <!-- generated: reference -->

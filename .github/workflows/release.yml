@@ -203,7 +203,7 @@ jobs:
               ;;
           esac
           cargo xtask release versions > versions.txt
-          build=() release=() versions=() older=()
+          build=() release=() versions=() older=() changed=()
           # Whether version $1 is above version $2.
           higher() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
           {
@@ -238,12 +238,16 @@ jobs:
                 # another workflow (workflow_run), as releases from main
                 # are: their crates are published by this run, started by
                 # hand, from what is tagged, if nothing of the crate
-                # changed since.
+                # changed since. Each on its own: one may be released
+                # while the other stays at an older tag.
+                own=crates/kmipkit
+                if [ "$package" = probe ]; then own=crates/kmipkit-probe; fi
                 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
                   what="not tagged yet: nothing to publish to crates.io"
-                elif ! git diff --quiet "$tag" HEAD -- crates/kmipkit crates/kmipkit-probe Cargo.lock; then
-                  echo "::error::$package: the crates changed since $tag: publish them from the tag's commit"
-                  exit 1
+                elif ! git diff --quiet "$tag" HEAD -- "$own" Cargo.toml Cargo.lock; then
+                  changed+=("$package")
+                  echo "::warning::$package: the crate changed since $tag: not published from this commit"
+                  what="changed since its tag: not published from this commit"
                 else
                   build+=("$package")
                   if [ "$PUBLISH" = true ]; then release+=("$package"); what="tagged: to crates.io"; else what="built (dry run)"; fi
@@ -288,6 +292,10 @@ jobs:
             fi
             echo "| $package | $version | \`$tag\` | ${last:-none} | $what |" >> "$GITHUB_STEP_SUMMARY"
           done < versions.txt
+          if [ "${#changed[@]}" -gt 0 ] && [ "${#build[@]}" -eq 0 ]; then
+            echo "::error::${changed[*]}: changed since the tag, and nothing else to publish: publish from the tag's commit"
+            exit 1
+          fi
           # The wheels carry the C library, and the jobs that build it build
           # the probe's program too, on the same platforms.
           if printf '%s\n' "${build[@]}" | grep -qxE 'python|probe' && ! printf '%s\n' "${build[@]}" | grep -qx c; then
@@ -302,11 +310,16 @@ jobs:
             echo "older=$(json "${older[@]}")"
           } >> "$GITHUB_OUTPUT"
       # A C library whose binary interface breaks the last release's must
-      # have another KMIP_ABI_VERSION (decision 0021).
+      # have another KMIP_ABI_VERSION (decision 0021). The last one not above
+      # its version: a hotfix of an older line follows that line.
       - name: The ABI number follows the last C release
         if: contains(fromJSON(steps.plan.outputs.build), 'c')
         run: |
-          last="$(git tag --list 'c-v*' | sort -V | tail -n 1)"
+          version="$(awk '$1 == "c" { print $2 }' versions.txt)"
+          last=""
+          for tag in $(git tag --list 'c-v*' | sort -V); do
+            if printf '%s\n' "$tag" "c-v$version" | sort -V -C; then last="$tag"; fi
+          done
           if [ -z "$last" ]; then
             echo "No C release yet: nothing to compare the ABI with."
             exit 0
@@ -881,13 +894,24 @@ jobs:
       # (docs/python/install.md, "Wheels"). The build backend, hatchling,
       # and what it needs are the versions of requirements-build.txt, each
       # checked against its SHA-256 there: pyproject.toml only says the
-      # oldest hatchling that works, for whoever builds the sdist.
+      # oldest hatchling that works, for whoever builds the sdist. `wheel`,
+      # which writes the tag, auditwheel, below, and what they need are held
+      # to the SHA-256 of their wheels on PyPI: here and not in a file, which
+      # a hotfix branch cut from an older tag would not have.
       - name: The sdist and the wheels
         env:
           CONSTRAINTS: bindings/python/requirements-build.txt
         run: |
           set -euo pipefail
           mkdir -p out
+          uv venv "$RUNNER_TEMP/tools"
+          cat > "$RUNNER_TEMP/tools.txt" <<'EOF'
+          auditwheel==6.8.2 --hash=sha256:05fd2dd4b743217cd5f66066adc95b03a079424b1f0a878ad1e40fe2cdea4704
+          packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+          pyelftools==0.33 --hash=sha256:f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036
+          wheel==0.48.0 --hash=sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab
+          EOF
+          uv pip install --python "$RUNNER_TEMP/tools" --require-hashes --only-binary :all: -r "$RUNNER_TEMP/tools.txt"
           uv build --sdist --out-dir out --build-constraints "$CONSTRAINTS" --require-hashes bindings/python
           for directory in wheel-libs/wheel-lib-*; do
             platform_tag="$(cat "$directory/platform-tag")"
@@ -895,7 +919,7 @@ jobs:
             mkdir -p bindings/python/src/kmipkit/_lib
             find "$directory" -type f ! -name platform-tag -exec cp {} bindings/python/src/kmipkit/_lib/ \;
             uv build --wheel --out-dir "$RUNNER_TEMP/any" --build-constraints "$CONSTRAINTS" --require-hashes bindings/python
-            uvx --from wheel==0.48.0 wheel tags --platform-tag "$platform_tag" --remove \
+            "$RUNNER_TEMP/tools/bin/wheel" tags --platform-tag "$platform_tag" --remove \
               "$RUNNER_TEMP/any/kmipkit-$VERSION-py3-none-any.whl"
             mv "$RUNNER_TEMP/any/kmipkit-$VERSION-py3-none-$platform_tag.whl" out/
           done
@@ -916,7 +940,7 @@ jobs:
           set -euo pipefail
           manylinux='^manylinux_([0-9]+)_([0-9]+)_(.+)$'
           for wheel in out/*manylinux*.whl; do
-            report="$(uvx --from auditwheel==6.8.2 auditwheel show "$wheel")"
+            report="$("$RUNNER_TEMP/tools/bin/auditwheel" show "$wheel")"
             printf '%s\n' "$report"
             name="$(basename "$wheel" .whl)"
             tag="${name##*-}"
@@ -1429,4 +1453,8 @@ jobs:
             echo "## NuGet"
             echo
             echo "Published [KmipKit $VERSION](https://www.nuget.org/packages/KmipKit/$VERSION)."
+            echo
+            echo "| File | SHA-256, as uploaded |"
+            echo "|---|---|"
+            echo "| \`KmipKit.$VERSION.nupkg\` | \`$(sha256sum "dist/KmipKit.$VERSION.nupkg" | cut -d ' ' -f 1)\` |"
           } >> "$GITHUB_STEP_SUMMARY"

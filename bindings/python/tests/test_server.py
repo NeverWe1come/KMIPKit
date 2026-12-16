@@ -785,3 +785,20 @@ def test_trace_events_name_what_python_has(servers: Servers) -> None:
         assert "kmip_" not in said and "ClientBuilder" not in said, said
     assert any(event.hint and "`Options." in event.hint for event in failures)
     assert failed.value.hint is not None and "ClientBuilder" not in failed.value.hint
+
+
+@pytest.mark.parametrize("nothing", [None, ()])
+def test_what_an_answer_to_query_leaves_out_is_not_sent(nothing: tuple[int, ...] | None) -> None:
+    class Short(Handler):
+        def on_query(
+            self, request: QueryRequest, version: int, response: QueryResponse
+        ) -> QueryResponse | None:
+            assert response.operations
+            return dataclasses.replace(
+                response, operations=nothing, vendor_identification="test_server.py"
+            )
+
+    with Client.over(LoopBack(Short()), Version.V2_1) as client:
+        answer = client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])
+    assert not answer.operations
+    assert answer.vendor_identification == "test_server.py"

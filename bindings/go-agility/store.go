@@ -5,7 +5,6 @@ package agility
 import "C"
 
 import (
-	"runtime"
 	"runtime/cgo"
 	"time"
 	"unsafe"
@@ -240,8 +239,7 @@ type Stored struct {
 // Store is the policies of a source, read by the first Guard and again on
 // Refresh, every Every, or as a central server pushes them, each checked
 // whole before it is put in force; its guards follow it, and keep it alive.
-// Its methods may be called from any goroutine, but Close must not run
-// while another call on it does.
+// Its methods may be called from any goroutine.
 type Store struct {
 	owned[*C.kmip_agility_store]
 	listener *slot
@@ -269,7 +267,7 @@ func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 		if floor, err = options.Floor.get(); err != nil {
 			return nil, err
 		}
-		defer runtime.KeepAlive(options.Floor)
+		defer options.Floor.done()
 	}
 	var texts cstrings
 	defer texts.free()
@@ -312,7 +310,7 @@ func (s *Store) Guard(mode Mode) (*Guard, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var out *C.kmip_agility_guard
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_store_guard(pointer, C.uint32_t(mode), &out, e)
@@ -329,7 +327,7 @@ func (s *Store) Policies() ([]Stored, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var out *C.kmip_agility_stored
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_store_policies(pointer, &out, e)
@@ -353,7 +351,7 @@ func (s *Store) Refresh() ([]Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var out *C.kmip_agility_changes
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_store_refresh(pointer, &out, e)
@@ -373,14 +371,14 @@ func (s *Store) Refresh() ([]Change, error) {
 // first Guard, or the connection to a central server); nil stops it, and
 // once that returns it is called no more. A panic of it is ignored. It may
 // use its store (a refresh tells its changes on the same goroutine), but
-// not change its own listener (an *Error of StatusInvalidArgument) nor
-// close the store.
+// not change its own listener nor close the store: that is an *Error of
+// StatusInvalidArgument.
 func (s *Store) OnChange(listener func(Change)) error {
 	pointer, err := s.get()
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(s)
+	defer s.done()
 	var handle cgo.Handle
 	if listener != nil {
 		handle = cgo.NewHandle(listener)
@@ -392,9 +390,8 @@ func (s *Store) OnChange(listener func(Change)) error {
 	})
 }
 
-// Close stops it and frees it; its listener is called no more. Its guards
-// keep the policies they have.
-func (s *Store) Close() error {
-	s.close()
-	return nil
-}
+// Close stops it and frees it, once the calls in progress on it end; its
+// listener is called no more. Its guards keep the policies they have. From
+// inside its listener it is an *Error of StatusInvalidArgument, and the
+// store stays open.
+func (s *Store) Close() error { return s.closeListened(s.OnChange(nil)) }

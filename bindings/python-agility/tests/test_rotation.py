@@ -489,3 +489,25 @@ def test_a_request_this_package_does_not_know() -> None:
     step.operation = Operation.LOCATE
     (step.fields, step.fields_len) = (step.items, step.items_len)
     assert _request(step).maximum_items is None  # type: ignore[attr-defined]
+
+
+def test_several_requests_whose_answers_cannot_all_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ctypes import addressof, c_void_p, create_string_buffer, pointer
+
+    from kmipkit_agility import _ffi, rotation
+
+    items = Item.structure(Tag.ATTRIBUTES).encode()
+    buffer = create_string_buffer(items, len(items))
+    where = {"items": addressof(buffer), "items_len": len(items)}
+    where |= {"fields": addressof(buffer), "fields_len": len(items)}
+    last = _ffi.Step(operation=Operation.LOCATE, **where)
+    step = _ffi.Step(operation=Operation.LOCATE, next=pointer(last), **where)
+    told: list[object] = []
+    monkeypatch.setattr(rotation, "_tell", lambda steps, payload, why: told.append(why))
+    # Without a client: nothing is sent.
+    failure = rotation._exchange(None, c_void_p(), step)  # type: ignore[arg-type]
+    assert isinstance(failure, AgilityError)
+    assert failure.status == agility.INTERNAL
+    assert told == [failure]

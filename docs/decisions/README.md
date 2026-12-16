@@ -174,7 +174,7 @@ Not changes of a decision, but things an old record could not know:
   kind also has an origin, the library or the server, and every message
   starts with it; and the library now has logs, off by default.
 - [0016](0016-verification-is-its-own-project.md) describes one
-  verification program. There are five, one per language
+  verification program. There are seven, one per language
   ([`verifications/`](../../verifications/README.md)).
 
 ## Adding a record

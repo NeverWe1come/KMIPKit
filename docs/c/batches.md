@@ -340,7 +340,9 @@ For a whole batch the indicator is said on the batch, with
 the settings of the message (`mask_names`...), from a `kmip_call`
 ([options](options.md#one-request-kmip_call)).
 
-No server that answers *Operation Pending* was at hand. The tests of the
-Rust library play such a server for the Rust client. From C this section
-is compiled and not run: no test of the repository answers *Operation
-Pending* to a C program.
+Of the [servers tested](../interop/README.md), the PQCToday KMIP server 0.17.0
+answers *Operation Pending*; the [verification program in
+C](../../verifications/c/README.md) asks for it. The tests of the Rust library
+play such a server for the Rust client. The code of this section is compiled
+and not run: no test of the repository answers *Operation Pending* to a C
+program.
