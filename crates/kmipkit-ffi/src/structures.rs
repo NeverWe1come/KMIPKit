@@ -345,10 +345,10 @@ pub unsafe extern "C" fn kmip_item_cryptographic_parameters(
                 kem_algorithm: optional(c.kem_algorithm),
                 deterministic: given(c.deterministic),
                 context_string: read(c.context_string),
-                input_key_material: read(c.input_key_material),
+                input_key_material: read(c.input_key_material).map(Into::into),
                 internal: given(c.internal),
                 external_mu: given(c.external_mu),
-                random: read(c.random),
+                random: read(c.random).map(Into::into),
             }
         };
         typed

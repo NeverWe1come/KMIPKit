@@ -8,6 +8,11 @@ supports. The program says what to do with *Put* and *Notify* in a
 requests arrive over a connection the server opens to a `Listener` of the
 program, or over the client's own connection after the two exchange roles.
 
+A batch of the server stops at the first request that fails, as KMIP says,
+unless it asks to continue (*Batch Error Continuation Option*); one that asks
+to undo is refused whole (*Feature Not Supported*), because what a handler
+did cannot be undone.
+
 A server may put a *Message Extension*, what a vendor adds to KMIP, in a
 request. The library ignores them, unless one is marked critical: then the
 whole message is refused with *Unknown Message Extension*, as KMIP asks,

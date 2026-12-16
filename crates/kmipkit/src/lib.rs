@@ -43,7 +43,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! kmipkit = "0.3"
+//! kmipkit = "0.4"
 //! ```
 //!
 //! # How every call is shaped
@@ -106,6 +106,7 @@
 //! | Feature | Default | Adds |
 //! |---|---|---|
 //! | `tokio` | off | The asynchronous client, `kmipkit::aio`, on the tokio runtime, and the crates `tokio` and `tokio-openssl`. |
+//! | `profile-files` | off | Server profiles read from a file or a text while the program runs (`profiles::load_file`, `profiles::load_str`), and the crate `saphyr-parser`. |
 //!
 //! Building needs Rust 1.94 or later and OpenSSL with its headers.
 //!

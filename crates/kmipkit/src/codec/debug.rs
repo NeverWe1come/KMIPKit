@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use super::describe::is_secret_text;
 use super::{Naming, Syntax, datetime, enumeration_text, hex_bytes, mask_text, tag_label};
 use crate::ttlv::{TagId, Ttlv, Value};
 
@@ -43,6 +44,46 @@ impl fmt::Debug for Ttlv {
 impl fmt::Debug for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         value(None, self, f)
+    }
+}
+
+/// The `{:?}` form of the raw trees a typed value holds (the fields a vendor
+/// added to a response, the payload of a *Poll*): that of [`Ttlv`], with what
+/// [`describe`](super::describe) hides hidden, since a typed value may be
+/// logged.
+pub(crate) struct Hidden<'a>(pub(crate) &'a [Ttlv]);
+
+impl fmt::Debug for Hidden<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(HiddenItem))
+            .finish()
+    }
+}
+
+struct HiddenItem<'a>(&'a Ttlv);
+
+impl fmt::Debug for HiddenItem<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let item = self.0;
+        match &item.value {
+            Value::Structure(children) => {
+                write!(f, "{}: ", tag_label(item.tag))?;
+                f.debug_set()
+                    .entries(children.iter().map(HiddenItem))
+                    .finish()
+            }
+            Value::ByteString(bytes) | Value::BigInteger(bytes) => {
+                write!(
+                    f,
+                    "{}: ({} bytes, hidden)",
+                    tag_label(item.tag),
+                    bytes.len()
+                )
+            }
+            _ if is_secret_text(item.tag) => write!(f, "{}: (hidden)", tag_label(item.tag)),
+            _ => item.fmt(f),
+        }
     }
 }
 

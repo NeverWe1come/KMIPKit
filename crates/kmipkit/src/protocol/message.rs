@@ -45,12 +45,12 @@
 use super::credential::{Credential, Nonce};
 use super::fields::{self, Reader, Result, Writer};
 use super::{Enumerated, Error};
-use crate::Version;
 use crate::spec::{
     self, AsynchronousIndicator, AttestationType, BatchErrorContinuationOption, Enumeration,
     Operation, ResultReason, ResultStatus, Tag,
 };
 use crate::ttlv::{Ttlv, Value};
+use crate::{Secret, Version};
 
 /// A request: what a client sends to a server (or, for server-to-client
 /// operations, a server to a client).
@@ -138,7 +138,7 @@ pub struct ResponseHeader {
     pub nonce: Option<Nonce>,
     /// *Server Hashed Password*: present if the request used a hashed
     /// password credential; the client must verify it.
-    pub server_hashed_password: Option<Vec<u8>>,
+    pub server_hashed_password: Option<Secret<Vec<u8>>>,
     /// *Attestation Type*: the attestation types the server accepts.
     pub attestation_types: Vec<Enumerated<AttestationType>>,
     /// *Client Correlation Value*.
@@ -508,10 +508,11 @@ impl ResponseHeader {
         if let Some(nonce) = &self.nonce {
             header.put_item(nonce.encode(version)?);
         }
-        put_optional_bytes(
-            &mut header,
+        header.put_optional(
             Tag::ServerHashedPassword,
-            &self.server_hashed_password,
+            self.server_hashed_password
+                .as_ref()
+                .map(|hash| Value::ByteString(hash.to_vec())),
         )?;
         for attestation_type in &self.attestation_types {
             header.put_enumeration(Tag::AttestationType, *attestation_type)?;

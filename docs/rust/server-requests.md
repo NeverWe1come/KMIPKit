@@ -14,6 +14,11 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*. The module is `kmipkit::s2c`.
 
+A batch of the server stops at the first request that fails, as KMIP says,
+unless it asks to continue (*Batch Error Continuation Option*); one that asks
+to undo is refused whole (*Feature Not Supported*), because what a handler
+did cannot be undone.
+
 A server may put a *Message Extension*, what a vendor adds to KMIP, in a
 request. The library understands none: it ignores them, unless one is
 marked critical; then the whole message is refused with *Unknown Message
@@ -245,6 +250,9 @@ match client.serve(&mut handler)? {
 It needs a persistent connection (the default), and waiting for each
 request is subject to the client's timeout: build the client with
 `.timeout(None)` to wait for as long as it takes.
+With `Connection::PerRequest`, or over HTTPS, `serve` fails before anything
+is sent. A connection that closes or fails while it serves is not used
+again: the next request opens another.
 
 ## Customising the Query answer
 

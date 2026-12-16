@@ -250,9 +250,19 @@ impl Core {
     /// The first half of an exchange: a message checked, encoded and told
     /// to the trace. With [`Core::incoming`], the one place where messages
     /// are encoded and decoded.
-    pub(crate) fn outgoing(&self, message: &RequestMessage) -> Result<Outgoing, Error> {
+    ///
+    /// What the request hook adds is added to `message`: the answer is
+    /// about the request that was sent.
+    pub(crate) fn outgoing(&self, message: &mut RequestMessage) -> Result<Outgoing, Error> {
         let (ids, _scope) = self.scope();
-        let message = &*self.hooked(message)?;
+        let filled = match self.hooked(message)? {
+            std::borrow::Cow::Owned(filled) => Some(filled),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        if let Some(filled) = filled {
+            *message = filled;
+        }
+        let message = &*message;
         let tree = self.checked(message)?;
         let bytes = Zeroizing::new(ttlv::encode(&tree)?);
         log_line_of!(

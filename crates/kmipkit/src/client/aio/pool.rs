@@ -243,18 +243,21 @@ impl Pool {
         };
         client.core.configure(&mut builder);
         client.core.text_changed = text_changed;
-        log_line_of!(
-            debug,
-            logging::POOL,
-            Ids::conn(client.core.calls.conn()),
-            "pool={} lends this connection",
-            self.shared.id
-        );
-        Ok(PooledClient {
+        // Made first: if the logger panics, dropping it gives the
+        // connection back.
+        let lent = PooledClient {
             client: Some(client),
             shared: Arc::clone(&self.shared),
             _permit: permit,
-        })
+        };
+        log_line_of!(
+            debug,
+            logging::POOL,
+            Ids::conn(lent.core.calls.conn()),
+            "pool={} lends this connection",
+            self.shared.id
+        );
+        Ok(lent)
     }
 
     /// The most connections the pool opens.

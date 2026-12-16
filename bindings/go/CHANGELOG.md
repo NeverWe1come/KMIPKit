@@ -53,6 +53,12 @@ its shared library: the notes of each release say which release of
 - **Breaking:** the module is `github.com/garaguv/KMIPKit/bindings/go`: the
   GitHub account `NeverWe1come` is now `garaguv`. Change the path in the
   imports and in `go.mod`. The versions up to 0.4.0 keep the old path.
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's whole TLS handshake is bounded by its `Timeout`, not only each
+  read and write of it. `Client.Serve` is refused at once on a client that
+  opens a connection per request or uses HTTPS.
 
 ## [0.4.0] - 2026-12-12
 

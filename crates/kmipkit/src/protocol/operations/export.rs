@@ -5,6 +5,8 @@
 //! and 3.0). In 2.x the request may omit the *Unique Identifier* (the ID
 //! Placeholder is used); in 3.0 it is required.
 
+use std::fmt;
+
 use super::{KeyWrappingSpecification, Payload, Raw, RawMessages, Response};
 use crate::Version;
 use crate::protocol::attributes::Attribute;
@@ -37,7 +39,7 @@ payload! {
 operation!(ExportRequest, Export, ExportResponse);
 
 /// The response payload of *Export*.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ExportResponse {
     /// *Object Type* of the object.
     pub object_type: Enumerated<ObjectType>,
@@ -59,6 +61,18 @@ pub struct ExportResponse {
     /// The attributes the server sent that could not be read, as they
     /// arrived, if the client was told to keep them instead of failing.
     pub unread_attributes: Vec<Ttlv>,
+}
+
+impl fmt::Debug for ExportResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("ExportResponse");
+        shown.field("object_type", &self.object_type);
+        shown.field("unique_identifier", &self.unique_identifier);
+        shown.field("attributes", &self.attributes);
+        shown.field("object", &self.object);
+        payload! { @debug_extensions ResponsePayload self shown }
+        shown.finish()
+    }
 }
 
 // Written by hand: the object is a field whose tag depends on its type.

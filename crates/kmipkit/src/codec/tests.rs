@@ -116,6 +116,11 @@ mod values {
         );
 
         assert_eq!(value_text(tag, &Value::Integer(0), Syntax::Xml, &NONE), "0");
+        // No name at all is not a mask without bits.
+        for empty in ["", "  ", "||"] {
+            let read = value_from_text(tag, ItemType::Integer, empty, Syntax::Json, &NONE);
+            assert!(read.is_err(), "{empty:?}");
+        }
     }
 
     #[test]

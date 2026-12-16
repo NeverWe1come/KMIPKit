@@ -14,8 +14,23 @@ use std::thread;
 use certificates::Certificates;
 use kmipkit::client::{ClientBuilder, Connection, Event, Retry};
 use kmipkit::protocol::credential::Credential;
-use kmipkit::{Client, Error, Version};
+use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
+use kmipkit::s2c::{Handler, Refusal};
+use kmipkit::{Client, Error, ErrorKind, Version};
 use servers::{Server, serve};
+
+/// A handler of requests that never come.
+struct Nobody;
+
+impl Handler for Nobody {
+    fn on_put(&mut self, _: PutRequest) -> Result<(), Refusal> {
+        unreachable!()
+    }
+
+    fn on_notify(&mut self, _: NotifyRequest) -> Result<(), Refusal> {
+        unreachable!()
+    }
+}
 
 fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
     Client::builder("localhost")
@@ -184,6 +199,11 @@ fn a_connection_can_be_opened_and_closed_for_each_request() {
         .connect()
         .unwrap();
     // Connecting checked that the server is there, and kept nothing open.
+
+    // There is no connection to receive requests on: the server is not asked.
+    let refused = client.serve(&mut Nobody).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Configuration, "{refused:?}");
+    assert!(events.lock().unwrap().is_empty());
 
     let created = client.create_aes_key(256).send().unwrap();
     client.get(&created.unique_identifier).send().unwrap();

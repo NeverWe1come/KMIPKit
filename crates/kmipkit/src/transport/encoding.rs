@@ -54,27 +54,28 @@ impl Encoding {
     /// message does.
     ///
     /// `names` says how the items of vendors are written in JSON and XML.
-    pub(super) fn write(
-        self,
-        message: &[u8],
-        limits: &Limits,
-        names: &Naming,
-    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+    /// The limits of the connection are about what is received, not this.
+    pub(super) fn write(self, message: &[u8], names: &Naming) -> Result<Zeroizing<Vec<u8>>, Error> {
         let name = self.name();
         let text = |encode: fn(&ttlv::Ttlv, &Naming) -> Result<String, codec::Error>| {
-            let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
+            let unwritable = |error: &dyn std::fmt::Display| {
+                Error::Encoding(super::with_detail(
+                    format!("{name} cannot hold it as it is"),
+                    error,
+                ))
+            };
+            let limits = Limits {
+                max_message_size: usize::MAX,
+                ..Limits::default()
+            };
+            let tree = ttlv::decode_with(message, &limits).map_err(|e| unwritable(&e))?;
             crate::logging::log_line!(
                 trace,
                 crate::logging::TRANSPORT,
                 "writing {} bytes of TTLV in {name}",
                 message.len()
             );
-            let text = encode(&tree, names).map_err(|e| {
-                Error::Encoding(super::with_detail(
-                    format!("{name} cannot hold it as it is"),
-                    e,
-                ))
-            })?;
+            let text = encode(&tree, names).map_err(|e| unwritable(&e))?;
             Ok(Zeroizing::new(text.into_bytes()))
         };
         match self {
@@ -261,32 +262,31 @@ pub(super) fn document_ends(
     if read.is_empty() {
         return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
     }
-    for (index, byte) in read.iter().enumerate() {
-        if end.ends_with(*byte) {
-            // Nothing follows a response but, at most, a line break.
-            super::append_erasing(document, &read[..=index]);
-            // White space before the document is not part of it: the line
-            // break a peer may send after the previous one, when it arrives
-            // on its own. It counted against the limit all the same. The
-            // bytes move within the buffer, which is erased whole.
-            let blank = document
-                .iter()
-                .take_while(|byte| byte.is_ascii_whitespace())
-                .count();
-            document.drain(..blank);
-            return Ok(true);
-        }
-    }
-    super::append_erasing(document, read);
+    // Nothing follows a response but, at most, a line break.
+    let last = read.iter().position(|byte| end.ends_with(*byte));
+    let read = last.map_or(read, |last| &read[..=last]);
     // Where a message ends on the stream is the framing's to say, as the
     // length of a TTLV message is.
-    if document.len() > limits.max_message_size {
+    if document.len().saturating_add(read.len()) > limits.max_message_size {
         return Err(Error::Framing(ttlv::DecodeError {
             offset: limits.max_message_size,
             kind: ttlv::DecodeErrorKind::TooLarge,
         }));
     }
-    Ok(false)
+    super::append_erasing(document, read);
+    if last.is_none() {
+        return Ok(false);
+    }
+    // White space before the document is not part of it: the line break a
+    // peer may send after the previous one, when it arrives on its own. It
+    // counted against the limit all the same. The bytes move within the
+    // buffer, which is erased whole.
+    let blank = document
+        .iter()
+        .take_while(|byte| byte.is_ascii_whitespace())
+        .count();
+    document.drain(..blank);
+    Ok(true)
 }
 
 /// The end of a JSON document: the bracket that closes the first one opened,
@@ -618,6 +618,12 @@ mod tests {
                 ..
             }))
         ));
+        // Also when the document ends in what was just read, and whatever of
+        // it is white space.
+        for over in ["{\"a\":[1,2,3,4,5]}", "                {}"] {
+            let read = Encoding::Json.read_from(&mut over.as_bytes(), &small);
+            assert!(matches!(read, Err(Error::Framing(_))), "{over:?}");
+        }
     }
 
     /// What arrived whole and is not KMIP in its encoding is said apart
@@ -656,8 +662,10 @@ mod tests {
             ttlv::Value::TextString("\u{1}".into()),
         );
         let message = ttlv::encode(&control).unwrap();
-        let unwritten = Encoding::Xml.write(&message, &limits, &Naming::default());
+        let unwritten = Encoding::Xml.write(&message, &Naming::default());
         assert!(matches!(unwritten, Err(Error::Encoding(_))));
+        let not_ttlv = Encoding::Json.write(b"not TTLV", &Naming::default());
+        assert!(matches!(not_ttlv, Err(Error::Encoding(_))));
     }
 
     /// A JSON or XML message is read as deep as the limits allow, beyond

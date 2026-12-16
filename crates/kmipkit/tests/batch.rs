@@ -4,7 +4,10 @@
 
 mod fake;
 
+use std::sync::{Arc, Mutex};
+
 use fake::Shared;
+use kmipkit::client::Event;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
@@ -177,6 +180,17 @@ fn answers_without_identifiers_go_by_position_and_strays_are_refused() {
     let mut batch = client.batch();
     batch.add(&create).unwrap();
     assert!(matches!(batch.send(), Err(Error::UnexpectedResponse(_))));
+
+    // The trace is told, as of any call that fails.
+    let failures = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&failures);
+    client.set_trace(move |event| {
+        *count.lock().unwrap() += u32::from(matches!(event, Event::Failed { .. }));
+    });
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    batch.send().unwrap_err();
+    assert_eq!(*failures.lock().unwrap(), 1);
 }
 
 #[test]

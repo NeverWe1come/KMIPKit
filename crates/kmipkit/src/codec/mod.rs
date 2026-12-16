@@ -38,6 +38,7 @@ mod describe;
 pub mod json;
 pub mod xml;
 
+pub(crate) use debug::Hidden;
 pub(crate) use describe::{OneLine, on_one_line};
 pub use describe::{describe, describe_naming};
 
@@ -479,11 +480,14 @@ fn value_from_text(
                 Value::Integer(v)
             } else if let Some(TagValues::Mask(mask)) = names {
                 let mut bits = 0u32;
-                for token in text
+                let mut tokens = text
                     .split(syntax.mask_separator())
                     .map(str::trim)
                     .filter(|t| !t.is_empty())
-                {
+                    .peekable();
+                // No bit is the number 0, not a text without names.
+                tokens.peek().ok_or_else(invalid)?;
+                for token in tokens {
                     bits |= match hex(token, 8) {
                         Some(v) => v as u32,
                         None => named(&mask, token)

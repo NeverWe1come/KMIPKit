@@ -480,6 +480,17 @@ macro_rules! payload {
         $decoded.extensions = $payload.extensions();
     };
     (@take_extensions RequestPayload $decoded:ident $payload:ident) => {};
+    // The fields every response has, in its `{:?}` form: of the raw trees,
+    // nothing that may be a secret.
+    (@debug_extensions ResponsePayload $this:tt $shown:ident) => {
+        $shown
+            .field("raw_ttlv", &$this.raw_ttlv)
+            .field("raw_json", &$this.raw_json)
+            .field("raw_xml", &$this.raw_xml)
+            .field("extensions", &$crate::codec::Hidden(&$this.extensions))
+            .field("unread_attributes", &$crate::codec::Hidden(&$this.unread_attributes));
+    };
+    (@debug_extensions RequestPayload $this:tt $shown:ident) => {};
     (
         $(#[$meta:meta])*
         pub struct $name:ident in RequestPayload { $($fields:tt)* }
@@ -494,10 +505,20 @@ macro_rules! payload {
         }
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq, Eq)]
+        #[derive(Clone, PartialEq, Eq)]
         pub struct $name {
             $( $(#[$field_meta])* pub $field: $value, )*
             $($extra_field)*
+        }
+
+        impl ::std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                #[allow(unused_mut)]
+                let mut shown = f.debug_struct(stringify!($name));
+                $( shown.field(stringify!($field), &self.$field); )*
+                payload! { @debug_extensions $payload self shown }
+                shown.finish()
+            }
         }
 
         impl $crate::protocol::operations::Payload for $name {

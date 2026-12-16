@@ -276,6 +276,16 @@ fn the_largest_response_is_set_on_the_builder() {
         matches!(refused, Error::Transport(transport::Error::Framing(_))),
         "{refused:?}"
     );
+    // They hold from the first answer, the one that agrees on the version.
+    let mut shallow = Limits::default();
+    shallow.max_depth = 2;
+    let refused = Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .limits(shallow)
+        .connect()
+        .unwrap_err();
+    assert!(matches!(refused, Error::Decode { .. }), "{refused:?}");
     // And by default it is read.
     let mut client = builder(&certificates, &server).connect().unwrap();
     client.create_aes_key(256).send().unwrap();

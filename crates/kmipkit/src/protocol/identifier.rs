@@ -64,7 +64,9 @@ impl Identifier {
             (Identifier::Name(_), Version::V2_0 | Version::V2_1) => {
                 return Err(only_3_0("a Name Reference"));
             }
-            (Identifier::Placeholder(placeholder), _) => Value::Enumeration(placeholder.value()),
+            (Identifier::Placeholder(placeholder), _) => {
+                return fields::enumeration_item(tag, *placeholder, version);
+            }
             (Identifier::Index(index), _) => Value::Integer(*index),
         };
         fields::item(tag, value, version)

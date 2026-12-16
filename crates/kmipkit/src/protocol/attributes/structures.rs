@@ -3,10 +3,10 @@
 //! Each type cites its section of *Object Attributes* (KMIP 2.0, 2.1 and 3.0);
 //! unless a version is named, the three versions define the same structure.
 
-use crate::Version;
 use crate::protocol::fields::{self, Item, Reader, Result, Writer};
 use crate::protocol::operations::AttributeReference;
 use crate::protocol::{Enumerated, Error, Identifier};
+use crate::{Secret, Version};
 
 use super::Attribute;
 use crate::spec::{
@@ -37,8 +37,8 @@ fn bytes(bytes: &[u8]) -> Value {
     Value::ByteString(bytes.to_vec())
 }
 
-fn optional_bytes(bytes: &Option<Vec<u8>>) -> Option<Value> {
-    bytes.clone().map(Value::ByteString)
+fn optional_bytes(bytes: Option<&Vec<u8>>) -> Option<Value> {
+    bytes.cloned().map(Value::ByteString)
 }
 
 /// *Name*: a name people use for an object.
@@ -325,13 +325,13 @@ pub struct CryptographicParameters {
     /// *Context String*. KMIP 3.0.
     pub context_string: Option<Vec<u8>>,
     /// *Input Key Material*. KMIP 3.0.
-    pub input_key_material: Option<Vec<u8>>,
+    pub input_key_material: Option<Secret<Vec<u8>>>,
     /// *Internal*. KMIP 3.0.
     pub internal: Option<bool>,
     /// *External Mu*, for ML-DSA. KMIP 3.0.
     pub external_mu: Option<bool>,
     /// *Random*. KMIP 3.0.
-    pub random: Option<Vec<u8>>,
+    pub random: Option<Secret<Vec<u8>>>,
 }
 
 impl CryptographicParameters {
@@ -506,7 +506,10 @@ impl CryptographicParameters {
     }
 
     /// Sets *Input Key Material*. KMIP 3.0.
-    pub fn input_key_material(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+    pub fn input_key_material(
+        mut self,
+        value: impl Into<Secret<Vec<u8>>>,
+    ) -> CryptographicParameters {
         self.input_key_material = Some(value.into());
         self
     }
@@ -524,7 +527,7 @@ impl CryptographicParameters {
     }
 
     /// Sets *Random*. KMIP 3.0.
-    pub fn random(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+    pub fn random(mut self, value: impl Into<Secret<Vec<u8>>>) -> CryptographicParameters {
         self.random = Some(value.into());
         self
     }
@@ -565,18 +568,21 @@ impl Item for CryptographicParameters {
             Tag::MaskGeneratorHashingAlgorithm,
             self.mask_generator_hashing_algorithm,
         )?;
-        parameters.put_optional(Tag::PSource, optional_bytes(&self.p_source))?;
+        parameters.put_optional(Tag::PSource, optional_bytes(self.p_source.as_ref()))?;
         parameters.put_optional(Tag::TrailerField, self.trailer_field.map(Value::Integer))?;
         parameters.put_optional_enumeration(Tag::KemAlgorithm, self.kem_algorithm)?;
         parameters.put_optional(Tag::Deterministic, self.deterministic.map(Value::Boolean))?;
-        parameters.put_optional(Tag::ContextString, optional_bytes(&self.context_string))?;
+        parameters.put_optional(
+            Tag::ContextString,
+            optional_bytes(self.context_string.as_ref()),
+        )?;
         parameters.put_optional(
             Tag::InputKeyMaterial,
-            optional_bytes(&self.input_key_material),
+            optional_bytes(self.input_key_material.as_deref()),
         )?;
         parameters.put_optional(Tag::Internal, self.internal.map(Value::Boolean))?;
         parameters.put_optional(Tag::ExternalMu, self.external_mu.map(Value::Boolean))?;
-        parameters.put_optional(Tag::Random, optional_bytes(&self.random))?;
+        parameters.put_optional(Tag::Random, optional_bytes(self.random.as_deref()))?;
         Ok(parameters.finish())
     }
 
@@ -642,7 +648,7 @@ impl Item for Digest {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         let mut digest = Writer::new(tag, version)?;
         digest.put_enumeration(Tag::HashingAlgorithm, self.hashing_algorithm)?;
-        digest.put_optional(Tag::DigestValue, optional_bytes(&self.digest_value))?;
+        digest.put_optional(Tag::DigestValue, optional_bytes(self.digest_value.as_ref()))?;
         digest.put_optional_enumeration(Tag::KeyFormatType, self.key_format_type)?;
         Ok(digest.finish())
     }

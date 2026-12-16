@@ -65,6 +65,42 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 - A listener's TLS handshake is bounded as a whole, by the `timeout` unless
   `handshake_timeout` says otherwise: before, only each read and write
   was, and a peer that sent a byte now and then held the connection.
+- **Breaking:** `CryptographicParameters::input_key_material` and `random`,
+  and `ResponseHeader::server_hashed_password`, are `Secret<Vec<u8>>`: erased
+  when dropped and not shown by `{:?}`. The methods that set the first two
+  still take a `Vec<u8>` or an array.
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- The `{:?}` of a response shows the bytes of its `extensions` and
+  `unread_attributes`, and of the `fields` of a `PollResponse`, as their
+  sizes: before, a polled key was printed whole.
+- The client's TLS handshake is bounded as a whole by the `timeout`, as the
+  asynchronous client's was.
+
+### Fixed
+
+- `Client::serve` is refused before asking the server to change roles on a
+  client that opens a connection per request or uses HTTPS; a connection that
+  closes or fails while it serves is not used for the next request; and the
+  settings and vendors given since connecting apply to what it receives
+  (`Responder::set_naming`).
+- A request over JSON or XML larger than `limits` is sent: they are about the
+  responses.
+- HTTP: a `Transfer-Encoding` other than `chunked`, a length with a sign and a
+  request that is not HTTP/1.0 or 1.1 are refused; `Connection: close` is seen
+  in a list; a `204` or `304` fails at once instead of at the timeout.
+- A JSON or XML message over the `limits` is refused also when its end comes
+  in the same read, or what exceeds is white space before it.
+- The `limits` of the builder hold for the answer that agrees on the version.
+- A *Unique Identifier* enumeration of KMIP 3.0 is refused in 2.x.
+- `IdentifierCheck` compares with the request the hook filled.
+- `keep_unread_answer` of 0 keeps nothing of an empty answer either.
+- A pool does not lose a connection if the logger panics while lending it.
+- A batch whose answer does not match its requests is logged and traced as a
+  failure.
+- XML: the name of a vendor's tag of seven letters that starts with `x` is
+  read. A mask written as an empty text is an error, not 0.
 
 ## [0.4.0] - 2026-12-12
 
