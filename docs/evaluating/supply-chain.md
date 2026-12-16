@@ -254,7 +254,7 @@ The workflows themselves follow rules too: every action is named by its
 commit, not by a tag that can move; jobs have the least permissions they
 need; cargo always runs with `--locked`
 ([security](security.md#what-ci-checks)). No workflow that checks a change
-uses a secret. The release workflow uses six, all in its registry jobs,
+uses a secret. The release workflow uses five, all in its registry jobs,
 each kept in a GitHub environment that gives it only to a job of that
 environment, after the maintainer approves the job, and only on `main`,
 `release/*` and `hotfix/*`. That protection is a setting of each
@@ -267,13 +267,14 @@ environment, not of a file
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
 | `nuget` (not made yet: before the first release of C#) | `NUGET_API_KEY` |
 
-PyPI needs none: its job uses trusted publishing.
+PyPI needs none: its job uses trusted publishing. The crates.io job would
+use a `CARGO_REGISTRY_TOKEN` if its environment had one; it has none.
 
 What builds a release is pinned too: the Rust toolchain by its version
 (`RUST_TOOLCHAIN` in `release.yml`, not "stable"); uv by its version;
 cargo-cyclonedx, which writes the SBOMs, by its version and `--locked`;
-`wheel` and `auditwheel`, which tag and check the Linux wheels, by
-version; the AlmaLinux 9 image the Linux libraries are built in, by its
+`wheel` and `auditwheel`, which tag the wheels and check the Linux ones, and
+what they need, by version and SHA-256 (in `release.yml`, raised by hand); the AlmaLinux 9 image the Linux libraries are built in, by its
 digest; hatchling and what it needs by version and SHA-256
 (`requirements-build.txt`, checked with `--require-hashes`); and, in the
 Linux container, rustup's installer, `rustup-init`, by version and

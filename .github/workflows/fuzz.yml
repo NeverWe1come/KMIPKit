@@ -62,6 +62,11 @@ jobs:
           restore-keys: fuzz-corpus-
       - name: Write the seeds, from the OASIS vectors
         run: cargo test --locked -p kmipkit --test fuzz_seeds -- --ignored
+      # cargo-fuzz has no --locked: this fails if fuzz/Cargo.lock is not up
+      # to date, so that what follows builds what it says.
+      - name: The dependencies are those of Cargo.lock
+        working-directory: fuzz
+        run: cargo "+$NIGHTLY" fetch --locked
       - name: Build the fuzzers
         working-directory: fuzz
         run: cargo "+$NIGHTLY" fuzz build
