@@ -10,7 +10,7 @@
 | Pass | 1225, all with the library as it is by default |
 | Do not pass | 620, of which 111 are not in that version of KMIP. Most are algorithms and operations the server does not offer and refuses cleanly; the rest are the discrepancies below. |
 | Of what the vendor documents | 184 of 206 pass with every check (KMIP 2.0 and 2.1). The other 22, in 11 rows, each have a reason. |
-| Defects of the library found | None by the runs. Reading KMIP 3.0 for it found one, fixed in commit `2d7803f`: `retire` sent *Revoke* in 3.0, which always marks the object Compromised. |
+| Defects of the library found | One by the runs, on 2026-12-16, with the C++ program: in KMIP 3.0 a link to another object was sent as an Identifier, not as a Reference. Fixed the same day. Reading KMIP 3.0 for it found one, fixed in commit `2d7803f`: `retire` sent *Revoke* in 3.0, which always marks the object Compromised. |
 
 Below the tables: [the differences](#the-differences), each with whose it is,
 what does not pass of what the vendor documents and why, what changed from
@@ -20,7 +20,8 @@ is transcribed in [its claims](../../verifications/claims/utimaco-eskm-8.54.9.cl
 What this says about the library:
 
 - It is the first real server that speaks KMIP 3.0 to the library. The runs
-  needed no change of the library.
+  of 2026-12-12 needed no change of the library, and that of 2026-12-16 one
+  (the links of 3.0).
 - The server needs one setting, `UnreadableAttributes::Keep`, and only in
   2.0 and 2.1. [Its profile](#its-profile) is built into the
   library.
@@ -677,14 +678,15 @@ approved, Curve25519 and Curve448, post-quantum algorithms, HKDF and the NIST
   objects, attributes and others, in each of KMIP 2.0 and 2.1. Each of the
   other 22, in 11 rows, has its reason.
 - **This is the first real server that speaks KMIP 3.0 to the library.** The
-  library needed no change. The verifications did
+  library needed no change on 2026-12-12. The verifications did
   ([below](#what-the-runs-found-in-the-verifications)).
 - **One setting is needed, and only in 2.x:** `UnreadableAttributes::Keep`
   (E2). `kmipkit-probe` measured it on both versions, and it is the built-in
   profile `utimaco_eskm`; the report of the verification does not show it,
   because the verification reads a full *Get Attributes* with that setting
   already on.
-- **No defect of the library that contradicts the standard was found.** The
+- **One defect of the library was found and fixed:** in 3.0 a link went as an
+  Identifier, not as a Reference (3.0, 4.35). The
   six "library error" of the report are the library refusing the answer of
   E1. The six "transport error" are the server refusing TLS 1.3, in two
   rows, which it does not document.

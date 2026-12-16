@@ -4,6 +4,7 @@
 //! unless a version is named, the three versions define the same structure.
 
 use crate::protocol::fields::{self, Item, Reader, Result, Writer};
+use crate::protocol::layout::Encoding;
 use crate::protocol::operations::AttributeReference;
 use crate::protocol::{Enumerated, Error, Identifier};
 use crate::{Secret, Version};
@@ -851,7 +852,14 @@ impl Attribute {
         LINKS_OF_3_0
             .iter()
             .find(|(_, of)| *of == tag)
-            .map(|(link_type, _)| Link::new(*link_type, id.clone()))
+            .map(|(link_type, _)| {
+                // As in a Link of 2.x, so that it names the object in a request.
+                let id = match id {
+                    Identifier::Reference(id) => Identifier::Id(id.clone()),
+                    other => other.clone(),
+                };
+                Link::new(*link_type, id)
+            })
     }
 }
 
@@ -1174,6 +1182,26 @@ impl Item for VendorAttribute {
         };
         attribute.finish()?;
         Ok(decoded)
+    }
+}
+
+/// An attribute of KMIP 3.0 that points to another object (*Public Key
+/// Link*...): a Reference or a Name Reference, never an Identifier, which
+/// names the object of a request (KMIP 3.0 §4.35).
+pub(crate) struct Pointer;
+
+impl Encoding for Pointer {
+    type Value = Identifier;
+
+    fn encode(value: &Identifier, tag: Tag, version: Version) -> Result<Ttlv> {
+        match value {
+            Identifier::Id(id) => Identifier::Reference(id.clone()).encode(tag, version),
+            other => other.encode(tag, version),
+        }
+    }
+
+    fn decode(item: &Ttlv, _tag: Tag, version: Version) -> Result<Identifier> {
+        Identifier::decode(item, version)
     }
 }
 

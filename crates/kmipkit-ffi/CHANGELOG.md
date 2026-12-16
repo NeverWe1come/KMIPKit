@@ -71,6 +71,10 @@ says so, and the heading of the release gives the new number.
 
 ### Fixed
 
+- In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
+  Link*, *Group Link*...) is sent as a Reference, as the specification says, and
+  no longer as an Identifier, which a server may refuse (`kmip_item_link` and the links of
+  3.0).
 - The header compiles after `<windows.h>`, whose macro `interface` broke the
   two structures of *PKCS#11*.
 - `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size, as
