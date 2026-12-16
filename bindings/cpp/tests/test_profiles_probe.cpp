@@ -1,5 +1,7 @@
 #include "test_harness.hpp"
 
+#include <fstream>
+#include <iterator>
 #include <regex>
 
 using namespace kmipkit;
@@ -175,6 +177,17 @@ int main() {
                 threw = true;
             }
             KMIP_CHECK(threw);
+
+            const std::string path = "crates/kmipkit/tests/profile-files/example-kms.yaml";
+            KMIP_CHECK_EQ(Profile::from_file(path, "1.2.0").product(), std::string("Example KMS"));
+            std::ifstream file(path);
+            const std::string yaml{std::istreambuf_iterator<char>(file), {}};
+            KMIP_CHECK_EQ(
+                Profile::from_string(yaml, "1.2.0").product(), std::string("Example KMS"));
+            Profile::load(path);
+            Profile::load_text(yaml);
+            Profile::check("Example KMS", "1.2.0");
+            KMIP_CHECK_EQ(ProbeOptions{}.connection.port, 0);
 
             auto opts = server.tls_options(server.echo_port);
             opts.versions = {Version::V2_1};

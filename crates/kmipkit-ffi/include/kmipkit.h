@@ -1327,7 +1327,7 @@ typedef struct kmip_cryptographic_parameters {
      */
     const bool *random_iv;
     /**
-     * *IV Length*, in bytes.
+     * *IV Length*, in bits (96 for GCM).
      */
     const int32_t *iv_length;
     /**

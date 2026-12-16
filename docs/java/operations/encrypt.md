@@ -32,7 +32,7 @@ Item gcm = new CryptographicParameters()
     .blockCipherMode(BlockCipherMode.GCM)
     .cryptographicAlgorithm(CryptographicAlgorithm.AES)
     .randomIv(true)
-    .ivLength(12)
+    .ivLength(96)
     .tagLength(16)
     .item();
 EncryptResponse encrypted = client.encrypt(key, data).parameters(gcm).send();
@@ -53,7 +53,7 @@ static Sealed encryptFile(Client client, String key, Path from, Path to) throws 
     Item gcm = new CryptographicParameters()
         .blockCipherMode(BlockCipherMode.GCM)
         .cryptographicAlgorithm(CryptographicAlgorithm.AES)
-        .randomIv(true).ivLength(12).tagLength(16)
+        .randomIv(true).ivLength(96).tagLength(16)
         .item();
     byte[] correlation = null;
     byte[] iv = null;

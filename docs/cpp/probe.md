@@ -16,7 +16,6 @@ using namespace kmipkit;
 
 ProbeOptions opts{};
 opts.connection.host = "kms.example.com";
-opts.connection.port = 0; // Probe uses tls_port and https_port below
 opts.connection.ca_file = "/etc/kms/ca.pem";
 opts.connection.certificate_file = "/etc/kms/client.pem";
 opts.connection.key_file = "/etc/kms/client.key";
@@ -29,10 +28,12 @@ std::cout << report.profile_yaml << '\n';
 std::cout << report.report_markdown << '\n';
 
 // Load the measured profile directly
-auto profile = Profile::from_string(report.profile_yaml);
+auto profile = Profile::from_string(report.profile_yaml, opts.product_version.value());
 ```
 
-`opts.connection` has no `trace`: `Probe::run` refuses one.
+The ports are `opts.tls_port` and `opts.https_port`. `opts.connection.port`
+stays 0, as `ProbeOptions` leaves it: set it back to 0 if you assign the whole
+`opts.connection`. It has no `trace` either: `Probe::run` refuses one.
 
 To interrupt a long probe cleanly from another thread, pass a
 `kmipkit::ProbeStop` via `opts.stop` and call `stop.stop()`.

@@ -83,7 +83,7 @@ type CryptographicParameters struct {
 	CryptographicAlgorithm    CryptographicAlgorithm
 	// RandomIV is whether the server generates the IV.
 	RandomIV *bool
-	// IVLength is the length of the IV, in bytes.
+	// IVLength is the length of the IV, in bits.
 	IVLength *int32
 	// TagLength is the length of the tag of authenticated encryption, in
 	// bytes.
@@ -117,7 +117,7 @@ type CryptographicParameters struct {
 	// ExternalMu, for ML-DSA, from KMIP 3.0.
 	ExternalMu *bool
 	// Random, from KMIP 3.0.
-	Random []byte
+	Random Secret
 }
 
 // Item is the Cryptographic Parameters as a request or a list of attributes
@@ -338,7 +338,11 @@ func LinkTag(linkType LinkType, version Version) Tag {
 func LinkAttribute(linkType LinkType, linkedObject string, version Version) (*Item, error) {
 	a := newArena()
 	defer a.free()
-	item := ownedByC(C.kmip_item_link(C.uint32_t(linkType), a.text(linkedObject), C.uint32_t(version)))
+	cLinked := a.text(linkedObject)
+	if a.err != nil {
+		return nil, a.err
+	}
+	item := ownedByC(C.kmip_item_link(C.uint32_t(linkType), cLinked, C.uint32_t(version)))
 	if item == nil {
 		return nil, argumentError("no attribute is a link of type %v in KMIP %v", linkType, version)
 	}

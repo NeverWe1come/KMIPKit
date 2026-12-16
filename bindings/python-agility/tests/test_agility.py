@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import gc
+import os
 import queue
 import subprocess
 import threading
@@ -36,7 +37,9 @@ from kmipkit_agility import (
     Store,
     TrustedKey,
     Unavailable,
+    _ffi,
 )
+from kmipkit_agility.store import _CALLED
 
 from .conftest import Server
 
@@ -613,15 +616,16 @@ def test_a_listener_uses_its_own_guard_or_store_but_does_not_change_itself(
 
         def found(finding: agility.Finding) -> None:
             said.append([held.name for held in guard.policies()])
-            try:
-                guard.on_finding(None)
-            except AgilityError as error:
-                said.append(error.status)
+            for change in (lambda: guard.on_finding(None), guard.close):
+                try:
+                    change()
+                except AgilityError as error:
+                    said.append(error.status)
 
         guard.on_finding(found)
         client.send(aes(128))
         client.send(aes(128))
-    assert said == [["payments"], agility.INVALID_ARGUMENT] * 2
+    assert said == [["payments"], agility.INVALID_ARGUMENT, agility.INVALID_ARGUMENT] * 2
 
     said.clear()
     write(tmp_path, version(1, "DES"))
@@ -629,13 +633,66 @@ def test_a_listener_uses_its_own_guard_or_store_but_does_not_change_itself(
 
         def changed(change: agility.Change) -> None:
             said.append(store.refresh())
-            try:
-                store.on_change(None)
-            except AgilityError as error:
-                said.append(error.status)
+            for change_it in (lambda: store.on_change(None), store.close):
+                try:
+                    change_it()
+                except AgilityError as error:
+                    said.append(error.status)
 
         store.on_change(changed)
         store.guard().close()
-        # Without this, the listener would keep the store (and it, the listener).
-        store.on_change(None)
-    assert said == [[], agility.INVALID_ARGUMENT]
+    assert said == [[], agility.INVALID_ARGUMENT, agility.INVALID_ARGUMENT]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not replace a link to a folder")
+def test_a_store_let_go_by_its_own_listener_calls_nothing_freed(tmp_path: Path) -> None:
+    def put(serial: int) -> None:
+        """Every policy at once: one refresh finds several changes."""
+        folder = tmp_path / str(serial)
+        folder.mkdir()
+        for name in "abc":
+            text = version(serial, "DES").replace("name: payments", f"name: {name}")
+            (folder / f"{name}.yaml").write_text(text)
+        (tmp_path / "next").symlink_to(folder)
+        (tmp_path / "next").replace(tmp_path / "now")
+
+    told: list[str] = []
+    others: list[object] = []
+    wrong: list[object] = []
+
+    def changed(change: agility.Change) -> None:
+        told.append(change.policy)
+        held.clear()
+        # These would take the memory of the function of the store, if it were free.
+        others.extend(_ffi.ChangeListener(lambda *given: wrong.append(given)) for _ in range(20))
+
+    put(1)
+    held = [Store(Source.folder(tmp_path / "now"), every=timedelta(milliseconds=20))]
+    held[0].guard().close()
+    before = len(_CALLED)
+    held[0].on_change(changed)
+    put(2)
+    deadline = time.monotonic() + 10
+    while len(_CALLED) == before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.1)  # The changes left of that refresh.
+    assert (len(told), wrong) == (1, [])
+
+
+def test_closing_waits_for_the_calls_in_progress() -> None:
+    policy = Policy.from_yaml(POLICY)
+    with policy._use(), policy._use():  # As a listener that uses its own store.
+        closing = threading.Thread(target=policy.close, daemon=True)
+        closing.start()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                with policy._use():
+                    time.sleep(0.001)
+            except ValueError:
+                break
+        closing.join(0.05)
+        assert closing.is_alive(), "freed under a call"
+    closing.join(10)
+    assert not closing.is_alive()
+    policy.close()

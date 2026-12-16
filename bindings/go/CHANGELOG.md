@@ -42,6 +42,15 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- A `Handler` changed while it serves goes on with the functions it had.
+- A `Pool.Acquire` that waits while the pool is closed fails once it gets its
+  turn, instead of giving a client of a closed pool.
+- The documentation of `CryptographicParameters.IVLength` says bits, as KMIP
+  does, not bytes.
+- `LinkAttribute` refuses an identifier with a zero byte: it made a link to
+  nothing.
+- **Breaking:** `CryptographicParameters.Random` is a `Secret`, as
+  `InputKeyMaterial`: it was printed. A `[]byte` is still assigned as it is.
 - Using an `AsyncPool` from its trace while another goroutine was in `Close`
   blocked both for ever. Now the use fails, as the pool is closed. `Close`
   called from the trace returns an error instead of waiting for itself.

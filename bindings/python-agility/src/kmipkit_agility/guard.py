@@ -131,8 +131,7 @@ def _text(value: bytes | None) -> str:
 class Guard(Owned):
     """Policies applied to every request of the clients it is the request
     hook of (`hook`), and keys made by recipe (`create_key`). Its methods may
-    be called from any thread, but `close()` must not run while another
-    call on it does, nor while a client may still send through it.
+    be called from any thread; closed, it refuses every request.
 
         with Policy.from_file("payments.yaml") as policy, Guard(policy) as guard:
             with Client.connect(options, request_hook=guard.hook) as client:
@@ -141,7 +140,8 @@ class Guard(Owned):
 
     def __init__(self, policy: Policy, mode: Mode = Mode.ENFORCE) -> None:
         """A guard with `policy` (copied: close yours when you like) in `mode`."""
-        self._init(made(lib().kmip_agility_guard_new, policy._handle, int(mode)))
+        with policy._use() as held:
+            self._init(made(lib().kmip_agility_guard_new, held, int(mode)))
 
     def _init(self, handle: int, store: object = None) -> None:
         super().__init__(handle, "kmip_agility_guard_free")
@@ -159,34 +159,38 @@ class Guard(Owned):
 
     def set_policy(self, policy: Policy) -> None:
         """Puts `policy` (copied) in force, alone, for the requests from now on."""
-        check(
-            lambda error: lib().kmip_agility_guard_set_policy(self._handle, policy._handle, error)
-        )
+        with self._use() as handle, policy._use() as held:
+            check(lambda error: lib().kmip_agility_guard_set_policy(handle, held, error))
 
     @property
     def mode(self) -> Mode | int:
         """The mode; setting it changes it for the requests from now on. A
         number for one of a later library."""
-        return known(Mode, lib().kmip_agility_guard_mode(self._handle))  # type: ignore[no-any-return]
+        with self._use() as handle:
+            return known(Mode, lib().kmip_agility_guard_mode(handle))  # type: ignore[no-any-return]
 
     @mode.setter
     def mode(self, mode: Mode) -> None:
-        check(lambda error: lib().kmip_agility_guard_set_mode(self._handle, int(mode), error))
+        with self._use() as handle:
+            check(lambda error: lib().kmip_agility_guard_set_mode(handle, int(mode), error))
 
     @property
     def tag(self) -> PolicyTag | int:
         """Where the guard writes the mark of the policies; a number for a
         place of a later library."""
-        return known(PolicyTag, lib().kmip_agility_guard_tag(self._handle))  # type: ignore[no-any-return]
+        with self._use() as handle:
+            return known(PolicyTag, lib().kmip_agility_guard_tag(handle))  # type: ignore[no-any-return]
 
     @tag.setter
     def tag(self, tag: PolicyTag) -> None:
-        check(lambda error: lib().kmip_agility_guard_set_tag(self._handle, int(tag), error))
+        with self._use() as handle:
+            check(lambda error: lib().kmip_agility_guard_set_tag(handle, int(tag), error))
 
     def policies(self) -> list[Policy]:
         """The policies in force, by name: copies, for the caller to close."""
         # Taken at once: a store may change them between two calls.
-        stored = c_void_p(made(lib().kmip_agility_guard_policies, self._handle))
+        with self._use() as handle:
+            stored = c_void_p(made(lib().kmip_agility_guard_policies, handle))
         try:
             return [
                 Policy._copy(lib().kmip_agility_stored_policy(stored, index))
@@ -201,8 +205,8 @@ class Guard(Owned):
         once that returns it is called no more. It must be quick and must not
         block; what it raises is ignored. It may use its guard (a request of
         its own is decided, and its findings told, on the same thread), but
-        not change its own listener (`AgilityError` with `INVALID_ARGUMENT`)
-        nor close it."""
+        not change its own listener nor close it (`AgilityError` with
+        `INVALID_ARGUMENT`)."""
         self._inside.refuse()
         if listener is None:
             function = _ffi.FindingListener()
@@ -228,12 +232,8 @@ class Guard(Owned):
                     pass
 
             function = _ffi.FindingListener(tell)
-        with self._lock:
-            check(
-                lambda error: lib().kmip_agility_guard_on_finding(
-                    self._handle, function, None, error
-                )
-            )
+        with self._use() as handle, self._lock:
+            check(lambda error: lib().kmip_agility_guard_on_finding(handle, function, None, error))
             # The old one is called no more: it may go.
             self._listener = function
 
@@ -241,11 +241,12 @@ class Guard(Owned):
         """What the policies say of `message`: the request hook's answer."""
         data = message.encode()
         decision = _ffi.Decision(size=sizeof(_ffi.Decision))
-        check(
-            lambda error: lib().kmip_agility_guard_decide(
-                self._handle, data, len(data), byref(decision), error
+        with self._use() as handle:
+            check(
+                lambda error: lib().kmip_agility_guard_decide(
+                    handle, data, len(data), byref(decision), error
+                )
             )
-        )
         try:
             return _verdict(
                 decision.verdict,
@@ -270,16 +271,17 @@ class Guard(Owned):
         policies; to send another way (in a batch, through a pool).
         `AgilityError` with `REFUSED` if no policy in force has the recipe."""
         made_request = _ffi.KeyRequest(size=sizeof(_ffi.KeyRequest))
-        check(
-            lambda error: lib().kmip_agility_guard_key_request(
-                self._handle,
-                c_text(recipe),
-                c_text(name),
-                int(version),
-                byref(made_request),
-                error,
+        with self._use() as handle:
+            check(
+                lambda error: lib().kmip_agility_guard_key_request(
+                    handle,
+                    c_text(recipe),
+                    c_text(name),
+                    int(version),
+                    byref(made_request),
+                    error,
+                )
             )
-        )
         try:
             attributes = _attributes(made_request.attributes, made_request.attributes_len)
             if _is_key(made_request.kind):
@@ -316,7 +318,7 @@ class Guard(Owned):
         one key, and `NOT_KNOWN` if the server did not look at the name. It
         asks the server each time, so it follows a rotation. `client` sends
         each request, and its hook sees it, as in the methods that follow."""
-        return run(self._handle, client, KEY, name=name).key or ""
+        return run(self, client, KEY, name=name).key or ""
 
     def rotate(self, client: Client, recipe: str, name: str, offset: int | None = None) -> Rotated:
         """Gives the key named `name`, made as the recipe `recipe` says, new
@@ -337,7 +339,7 @@ class Guard(Owned):
         the timeouts of the client, and nothing is sent after it. If the
         server had made the new key, its attribute `rotated` has what this
         would return."""
-        done = run(self._handle, client, ROTATE, recipe=recipe, name=name, offset=offset)
+        done = run(self, client, ROTATE, recipe=recipe, name=name, offset=offset)
         return rotated_of(done.answer)
 
     def rotate_if_due(
@@ -346,7 +348,7 @@ class Guard(Owned):
         """`rotate` if the key is older than the `rotate_every` of its
         recipe; None if it is not, or the recipe has none. Nothing calls it
         by itself: call it from one program, or one scheduled task."""
-        done = run(self._handle, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset)
+        done = run(self, client, ROTATE_IF_DUE, recipe=recipe, name=name, offset=offset)
         return None if done.answer is None else rotated_of(done.answer)
 
     def migrate(self, client: Client, recipe: str, name: str) -> Rotated | None:
@@ -368,7 +370,7 @@ class Guard(Owned):
         it and says so. What a signal raises is as in `rotate`: its attribute
         `rotated` has the new key, if it was made, and no key may have the
         name until this is called again."""
-        done = run(self._handle, client, MIGRATE, recipe=recipe, name=name)
+        done = run(self, client, MIGRATE, recipe=recipe, name=name)
         return None if done.answer is None else rotated_of(done.answer)
 
     def reencrypt(
@@ -398,7 +400,7 @@ class Guard(Owned):
         `WRONG_DATA` if what the server encrypted is not the same data."""
         keep: list[Any] = []
         return run(
-            self._handle,
+            self,
             client,
             REENCRYPT,
             recipe=recipe,
@@ -460,7 +462,7 @@ class Guard(Owned):
         held, length = c_bytes(data)
         try:
             lent = _ffi.Bytes(addressof(held), length)
-            return run(self._handle, client, kind, data=lent, **fields)
+            return run(self, client, kind, data=lent, **fields)
         finally:
             wipe(held)
 
@@ -469,10 +471,13 @@ class Guard(Owned):
         under, whether the rules would allow it today and whether it is due
         to rotate. It only reads: `page_size` keys in each *Locate*, then a
         request for each key. It fails only if the keys cannot be listed."""
-        return inventory_of(run(self._handle, client, INVENTORY, page_size=page_size).answer)
+        return inventory_of(run(self, client, INVENTORY, page_size=page_size).answer)
 
     def close(self) -> None:
-        """Frees it; its listener is called no more."""
+        """Frees it, once the calls in progress on it end; its listener is
+        called no more. From inside its listener, `AgilityError` with
+        `INVALID_ARGUMENT`."""
+        self._inside.refuse()
         super().close()
         self._listener = None
 

@@ -131,8 +131,7 @@ AsyncReply::AsyncReply(std::shared_ptr<detail::AsyncReplyState> state) noexcept
 
 void AsyncReply::set(std::span<const std::uint8_t> response) const noexcept {
     if (state_) {
-        kmip_async_reply_set(
-            state_->take(), response.empty() ? nullptr : response.data(), response.size());
+        kmip_async_reply_set(state_->take(), detail::address(response), response.size());
     }
 }
 
@@ -144,7 +143,7 @@ void AsyncReply::fail(std::string_view why) const {
 
 namespace {
 
-void async_exchange_trampoline(
+extern "C" void async_exchange_trampoline(
     void* user, const std::uint8_t* data, std::size_t len, kmip_async_reply* c_reply) {
     const detail::Inside inside(&detail::kCallback);
     std::shared_ptr<detail::AsyncReplyState> reply;
@@ -163,12 +162,14 @@ void async_exchange_trampoline(
     }
 }
 
-void async_close_trampoline(void* user) {
+extern "C" void async_close_trampoline(void* user) {
     const detail::Inside inside(&detail::kCallback);
     static_cast<AsyncTransport*>(user)->close();
 }
 
 /// Frees the state. Not on the library's thread, for which freeing waits: on another.
+// shortcut: a program that ends at once may end before that thread frees it; wait for it at exit if a
+// pool destroyed by its own callback must always say goodbye to the server.
 void let_go(detail::AsyncPoolState* state) {
     if (detail::Inside::of(&detail::kCallback)) {
         std::thread([state] { delete state; }).detach();
@@ -184,7 +185,7 @@ struct Completion {
     detail::PoolFunctions functions{};
 };
 
-void completion_trampoline(
+extern "C" void completion_trampoline(
     void* user, kmip_status status, const void* response, const kmip_error* err) {
     // Letting go of a trace or a hook may destroy anything of the program, this pool included.
     const detail::Inside inside(&detail::kCallback);
@@ -197,7 +198,7 @@ void completion_trampoline(
     }
 }
 
-void batch_completion_trampoline(
+extern "C" void batch_completion_trampoline(
     void* user, kmip_status status, const kmip_batch_results* results, const kmip_error* err) {
     completion_trampoline(user, status, results, err);
 }
@@ -432,7 +433,7 @@ void AsyncPool::set_trace(TraceCallback callback) {
         state_,
         &detail::PoolFunctions::trace,
         std::move(callback),
-        &detail::trace_trampoline,
+        &detail::kmipkit_cpp_trace,
         &kmip_async_pool_set_trace);
 }
 
@@ -441,7 +442,7 @@ void AsyncPool::set_request_hook(RequestHook hook) {
         state_,
         &detail::PoolFunctions::hook,
         std::move(hook),
-        &detail::request_hook_trampoline,
+        &detail::kmipkit_cpp_request_hook,
         &kmip_async_pool_set_request_hook);
 }
 
@@ -533,17 +534,11 @@ std::string AsyncPool::preview_request_c(
     kmip_error* err = nullptr;
     const kmip_status st = kmip_async_request_preview(
         pool.handle(), op, c_request, arena.call_options(call), &text, &err);
+    const detail::Owned<char, kmip_string_free> owned(text);
     if (st != KMIP_STATUS_OK) {
-        if (text != nullptr) {
-            kmip_string_free(text);
-        }
         detail::throw_error(st, err);
     }
-    std::string out = text != nullptr ? std::string(text) : std::string{};
-    if (text != nullptr) {
-        kmip_string_free(text);
-    }
-    return out;
+    return detail::get_text(text);
 }
 
 std::future<DetectedProfile> AsyncPool::detect_profile(std::stop_token stop) const {

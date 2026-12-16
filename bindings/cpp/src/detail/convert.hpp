@@ -219,10 +219,38 @@ ResponseInfo get_response_info(
     kmip_item_list extensions,
     kmip_item_list unread_attributes);
 
-struct FreeItem {
-    void operator()(kmip_item* item) const noexcept { kmip_item_free(item); }
+template <auto Free>
+struct Freer {
+    template <typename T>
+    void operator()(T* pointer) const noexcept {
+        Free(pointer);
+    }
 };
-using ItemPtr = std::unique_ptr<kmip_item, FreeItem>;
+
+/// What the library gives to be freed with `Free`.
+template <typename T, auto Free>
+using Owned = std::unique_ptr<T, Freer<Free>>;
+using ItemPtr = Owned<kmip_item, kmip_item_free>;
+
+/// Bytes the library gives, which it erases when they are freed.
+struct Buffer {
+    Buffer() noexcept { value.size = sizeof(value); }
+    Buffer(const Buffer&) = delete;
+    Buffer& operator=(const Buffer&) = delete;
+    ~Buffer() noexcept { kmip_buffer_free(&value); }
+
+    [[nodiscard]] std::vector<std::uint8_t> copy() const {
+        return get_bytes(kmip_bytes{value.data, value.len});
+    }
+
+    kmip_buffer value{};
+};
+
+/// A text of the library's, then freed; "" for null.
+inline std::string take_text(char* text) {
+    const Owned<char, kmip_string_free> owned(text);
+    return get_text(text);
+}
 
 /// `item` for the library, never null. Throws `InvalidArgumentError` if it, or one inside it,
 /// cannot be made.

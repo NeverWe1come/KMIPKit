@@ -109,6 +109,7 @@ says so, and the heading of the release gives the new number.
   `KMIP_STATUS_INVALID_ARGUMENT` for an item that is not what they ask for.
 - The error of a batch with `extensions` or `values_as_given` says how to
   send such a request.
+- *IV Length* is said to be in bits, as KMIP says (96 for GCM), not in bytes: the header.
 
 ## [0.4.0] - 2026-12-12
 

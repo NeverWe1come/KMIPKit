@@ -209,6 +209,11 @@ func TestNothingPrintsSecrets(t *testing.T) {
 		values[name] = value
 	}
 	values["ResponseInfo"] = kmipkit.ResponseInfo{RawTTLV: kmipkit.Secret(marker), RawJSON: kmipkit.Secret(marker)}
+	parameters := kmipkit.CryptographicParameters{}
+	fill(reflect.ValueOf(&parameters).Elem(), 0)
+	// Both are secrets in the Rust library (docs/secrets.md).
+	expect(t, string(parameters.InputKeyMaterial) == marker && string(parameters.Random) == marker, "the parameters hold the secrets")
+	values["CryptographicParameters"] = parameters
 	values["a batch"] = func() *kmipkit.Batch {
 		b := kmipkit.NewBatch()
 		b.Add(&kmipkit.RegisterRequest{Object: item}, get)

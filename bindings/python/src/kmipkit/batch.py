@@ -199,10 +199,10 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
         check(c.kmip_batch_set_call(handle, byref(call), byref(error)), error)
     for index, request in enumerate(batch.requests):
         keep = _convert.Keep()
-        c_request = _convert.request_to_c(request, keep)
         receipt = c_size_t()
         error = c_void_p()
         try:
+            c_request = _convert.request_to_c(request, keep)
             status = c.kmip_batch_add(
                 handle, request.OPERATION, byref(c_request), byref(receipt), byref(error)
             )

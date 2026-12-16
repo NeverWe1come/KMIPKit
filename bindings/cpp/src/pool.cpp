@@ -18,8 +18,9 @@ namespace {
 /// The client of a connection C lent, which gives it back when it is freed.
 std::shared_ptr<detail::ClientState> lend(
     const std::shared_ptr<detail::PoolState>& pool, kmip_client* raw) {
+    detail::Owned<kmip_client, kmip_client_free> owned(raw);
     auto client = std::make_shared<detail::ClientState>();
-    client->handle = raw;
+    client->handle = owned.release();
     client->pool = pool;
     const std::lock_guard<std::mutex> lock(pool->lent_mutex);
     if (pool->closing) {

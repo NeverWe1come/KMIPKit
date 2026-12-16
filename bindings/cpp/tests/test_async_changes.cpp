@@ -447,6 +447,14 @@ int main() {
             }
             (void)error_of([] { (void)AsyncPool::over(nullptr); });
         }},
+        {"an_empty_answer_is_an_answer", [&] {
+            const auto seen = std::make_shared<Seen>();
+            auto pool = AsyncPool::over(std::make_unique<Carried>(
+                seen, [](auto, AsyncReply reply) { reply.set({}); }));
+            (void)error_of<Error>(
+                [&] { (void)pool.query(query_operations()).get(); }, ErrorKind::InvalidResponse);
+            KMIP_CHECK_EQ(seen->closed.load(), 0);
+        }},
         {"a_failed_exchange_closes_the_transport", [&] {
             const std::vector<std::pair<std::string, Answer>> broken = {
                 {"the wire broke",
@@ -459,7 +467,6 @@ int main() {
                      }).detach();
                  }},
                 {"never answered", [](auto, auto) {}},
-                {"", [](auto, AsyncReply reply) { reply.set({}); }},
             };
             for (const auto& one : broken) {
                 // Not a structured binding: some compilers cannot capture one.

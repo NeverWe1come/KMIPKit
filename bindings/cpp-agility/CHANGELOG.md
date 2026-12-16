@@ -32,6 +32,13 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- Of several requests a newer library asks to send in one message, one whose
+  answer this package cannot read is refused before anything is sent.
+- A guard or a store closed, or destroyed, by its own listener no longer calls
+  it: the findings left of the same request, and the changes of a store its
+  guards keep, still did. A `Store` assigned to itself stays open.
+- `Guard::reencrypt` wipes the last copy of the plaintext too, with
+  `through_the_client`.
 - A guard that refuses because its policies cannot be had went on sending
   once another version was put in force in its store. It refuses until the
   store can read them all again.

@@ -55,6 +55,14 @@ of the package (docs/releases.md).
 
 ### Fixed
 
+- A `Pool.get` that got its connection just as the pool was closed could return
+  a client, for which `Pool.close` then waited.
+- The documentation of `CryptographicParameters.iv_length` says bits, as KMIP
+  does, not bytes.
+- An `on_query` of a `Handler` that leaves out or empties a field the library
+  proposed no longer sends what the library had there.
+- A batch with a request that cannot be written wipes the copies made of its
+  secrets.
 - `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
   server sends keeps the limit of its connection.
 - `str()` of an `Id` is its text (`INDEX:2` of a form without one), not

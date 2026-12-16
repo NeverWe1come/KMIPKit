@@ -88,10 +88,7 @@ std::string value_name(Tag tag, std::uint32_t value) {
 }
 
 std::string mask_describe(Tag tag, std::uint32_t bits) {
-    char* names = kmip_mask_describe(spec::to_raw(tag), bits);
-    std::string out = detail::get_text(names);
-    kmip_string_free(names);
-    return out;
+    return detail::take_text(kmip_mask_describe(spec::to_raw(tag), bits));
 }
 
 std::optional<Tag> link_tag(spec::LinkType type, Version version) {

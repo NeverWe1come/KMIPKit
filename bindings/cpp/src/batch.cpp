@@ -145,15 +145,11 @@ BatchResults Batch::send() {
     kmip_batch_results* results = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_batch_send(batch, &results, &err);
+    const detail::Owned<kmip_batch_results, kmip_batch_results_free> owned(results);
     if (st != KMIP_STATUS_OK) {
-        if (results != nullptr) {
-            kmip_batch_results_free(results);
-        }
         detail::throw_error(st, err);
     }
-    BatchResults materialized = materialize_c(results, sent.extractors_);
-    kmip_batch_results_free(results);
-    return materialized;
+    return materialize_c(results, sent.extractors_);
 }
 
 } // namespace kmipkit

@@ -12,7 +12,7 @@ namespace kmipkit {
 
 namespace {
 
-void probe_progress_trampoline(void* user, std::uint64_t step, const char* text) {
+extern "C" void probe_progress_trampoline(void* user, std::uint64_t step, const char* text) {
     if (user == nullptr) {
         return;
     }
@@ -205,15 +205,11 @@ ProbeReport Probe::run(const ProbeOptions& options) {
     kmip_probe_result* result = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_probe_run(&c_opts, &result, &err);
+    const detail::Owned<kmip_probe_result, kmip_probe_result_free> owned(result);
     if (st != KMIP_STATUS_OK) {
-        if (result != nullptr) {
-            kmip_probe_result_free(result);
-        }
         detail::throw_error(st, err);
     }
-    ProbeReport report = report_from_c(result);
-    kmip_probe_result_free(result);
-    return report;
+    return report_from_c(result);
 #endif
 }
 
@@ -234,15 +230,11 @@ ProbeReport Probe::cleanup(const ProbeOptions& options) {
     kmip_probe_result* result = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_probe_cleanup(&c_opts, &result, &err);
+    const detail::Owned<kmip_probe_result, kmip_probe_result_free> owned(result);
     if (st != KMIP_STATUS_OK) {
-        if (result != nullptr) {
-            kmip_probe_result_free(result);
-        }
         detail::throw_error(st, err);
     }
-    ProbeReport report = report_from_c(result);
-    kmip_probe_result_free(result);
-    return report;
+    return report_from_c(result);
 #endif
 }
 

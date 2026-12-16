@@ -17,8 +17,8 @@ int main() {
     CryptographicParameters gcm{};
     gcm.block_cipher_mode = spec::BlockCipherMode::GCM;
     gcm.random_iv = true;
-    gcm.iv_length = 96;
-    gcm.tag_length = 128;
+    gcm.iv_length = 96;   // bits
+    gcm.tag_length = 16;  // bytes
 
     const std::vector<std::uint8_t> plain = {'s', 'e', 'c', 'r', 'e', 't'};
     const std::vector<std::uint8_t> aad = {'h', 'd', 'r'};

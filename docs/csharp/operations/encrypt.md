@@ -32,7 +32,7 @@ Item gcm = new CryptographicParameters()
     .WithBlockCipherMode(BlockCipherMode.Gcm)
     .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
     .WithRandomIv(true)
-    .WithIvLength(12)
+    .WithIvLength(96)
     .WithTagLength(16)
     .ToItem();
 EncryptResponse encrypted = client.Encrypt(key, data).WithParameters(gcm).Send();
@@ -54,7 +54,7 @@ static Sealed EncryptFile(Client client, string key, string from, string to)
     Item gcm = new CryptographicParameters()
         .WithBlockCipherMode(BlockCipherMode.Gcm)
         .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
-        .WithRandomIv(true).WithIvLength(12).WithTagLength(16)
+        .WithRandomIv(true).WithIvLength(96).WithTagLength(16)
         .ToItem();
     byte[]? correlation = null;
     byte[]? iv = null;

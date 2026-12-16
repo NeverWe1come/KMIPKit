@@ -330,6 +330,22 @@ int main() {
             auto newer = Client::over(std::make_unique<LoopBack>(kmip3), Version::V3_0);
             KMIP_CHECK(newer.query(query_operations()).credential_information == credentials);
         }},
+        {"a_handler_changed_while_it_serves_goes_on_as_it_was", [&] {
+            struct Shares : CustomTransport {
+                explicit Shares(const Handler& given) : handler(given) {}
+                std::vector<std::uint8_t> exchange(std::span<const std::uint8_t> request) override {
+                    return respond(handler, request).response;
+                }
+                const Handler& handler;
+            };
+            Handler handler{};
+            int asked = 0;
+            handler.on_query = [&](const QueryRequest&, Version, QueryResponse&) { ++asked; };
+            handler.on_message = [&](Version) { handler.on_query = nullptr; };
+            auto client = Client::over(std::make_unique<Shares>(handler), Version::V2_1);
+            KMIP_CHECK(!client.query(query_operations()).operations.empty());
+            KMIP_CHECK_EQ(asked, 1);
+        }},
         {"a_logger_may_be_changed_from_anywhere", [&] {
             // From the callback itself, and while another thread waits for that callback.
             std::atomic<int> lines{0};
@@ -363,6 +379,42 @@ int main() {
             // Without a function they go to the standard error, as in C.
             set_logger(LogLevel::Error);
             KMIP_CHECK_EQ(log_level(), LogLevel::Error);
+        }},
+        {"a_logger_that_is_refused_changes_nothing", [&] {
+            int lines = 0;
+            const ScopedLogger logger(LogLevel::Trace, [&](const LogRecord&) { ++lines; });
+            (void)error_of<Error>(
+                [] { set_logger(static_cast<LogLevel>(99), [](const LogRecord&) {}); });
+            (void)Client::over(std::make_unique<LoopBack>()).query(query_operations());
+            KMIP_CHECK(lines > 0);
+        }},
+        {"the_last_logger_is_the_one_the_library_calls", [&] {
+            // A change from inside a callback does not wait for one from outside.
+            for (int round = 0; round < 200; ++round) {
+                std::atomic<bool> inside{false};
+                std::atomic<int> first{0};
+                std::atomic<int> second{0};
+                set_logger(LogLevel::Trace, [&](const LogRecord&) {
+                    if (!inside.exchange(true)) {
+                        set_logger(LogLevel::Debug, [&](const LogRecord&) { ++first; });
+                    }
+                });
+                std::thread logs([&] {
+                    (void)Client::over(std::make_unique<LoopBack>()).query(query_operations());
+                });
+                while (!inside) {
+                    std::this_thread::yield();
+                }
+                set_logger(LogLevel::Trace, [&](const LogRecord&) { ++second; });
+                logs.join();
+                first = second = 0;
+                (void)Client::over(std::make_unique<LoopBack>()).query(query_operations());
+                // Level and callback are of the same change.
+                const bool traces = log_level() == LogLevel::Trace;
+                const bool right = traces ? second > 0 && first == 0 : second == 0;
+                set_logger(LogLevel::Off);
+                KMIP_CHECK(right);
+            }
         }},
         {"set_logger_waits_for_the_line_of_a_handler", [&] {
             Handler failing{};

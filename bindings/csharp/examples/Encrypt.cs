@@ -23,7 +23,7 @@ internal static class Encrypt
             var gcm = new CryptographicParameters()
                 .WithBlockCipherMode(BlockCipherMode.Gcm)
                 .WithTagLength(16)
-                .WithIvLength(12)
+                .WithIvLength(96)
                 .WithRandomIv(true);
 
             byte[] plaintext = System.Text.Encoding.UTF8.GetBytes("confidential message");

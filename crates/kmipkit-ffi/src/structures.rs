@@ -267,7 +267,7 @@ pub struct kmip_cryptographic_parameters {
     pub cryptographic_algorithm: u32,
     /// *Random IV*: whether the server generates the IV.
     pub random_iv: *const bool,
-    /// *IV Length*, in bytes.
+    /// *IV Length*, in bits (96 for GCM).
     pub iv_length: *const i32,
     /// *Tag Length*, in bytes, for authenticated encryption.
     pub tag_length: *const i32,

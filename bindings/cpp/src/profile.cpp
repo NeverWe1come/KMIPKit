@@ -133,62 +133,75 @@ std::vector<Profile> Profile::all() {
     return out;
 }
 
-Profile Profile::find(std::string_view product, std::optional<std::string_view> version) {
+Profile Profile::find(std::string_view product, std::string_view version) {
     check_abi();
     detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st =
-        kmip_profile_find(arena.c_str(product), version ? arena.c_str(*version) : nullptr, &out, &err);
+        kmip_profile_find(arena.c_str(product), arena.c_str(version), &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
     return detail::profile_from_c(out);
 }
 
-void Profile::check(std::string_view product, std::optional<std::string_view> version) {
+void Profile::check(std::string_view product, std::string_view version) {
     check_abi();
     detail::Arena arena;
     kmip_error* err = nullptr;
-    const kmip_status st =
-        kmip_profile_check(arena.c_str(product), version ? arena.c_str(*version) : nullptr, &err);
+    const kmip_status st = kmip_profile_check(arena.c_str(product), arena.c_str(version), &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
 }
 
-Profile Profile::from_file(std::string_view path, std::optional<std::string_view> version) {
-    return load(path, version);
-}
-
-Profile Profile::from_string(std::string_view yaml, std::optional<std::string_view> version) {
-    return load_text(yaml, version);
-}
-
-Profile Profile::load(std::string_view path, std::optional<std::string_view> version) {
+Profile Profile::from_file(std::string_view path, std::string_view version) {
     check_abi();
     detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
-    const kmip_status st =
-        kmip_profile_load_file(arena.c_str(path), version ? arena.c_str(*version) : nullptr, &out, &err);
+    const kmip_status st = kmip_profile_load_file(
+        arena.c_str(path), arena.c_str(version), &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
     return detail::profile_from_c(out);
 }
 
-Profile Profile::load_text(std::string_view yaml, std::optional<std::string_view> version) {
+Profile Profile::from_string(std::string_view yaml, std::string_view version) {
     check_abi();
     detail::Arena arena;
     const kmip_profile* out = nullptr;
     kmip_error* err = nullptr;
-    const kmip_status st =
-        kmip_profile_load_text(arena.c_str(yaml), version ? arena.c_str(*version) : nullptr, &out, &err);
+    const kmip_status st = kmip_profile_load_text(
+        arena.c_str(yaml), arena.c_str(version), &out, &err);
     if (st != KMIP_STATUS_OK) {
         detail::throw_error(st, err);
     }
     return detail::profile_from_c(out);
+}
+
+void Profile::load(std::string_view path) {
+    check_abi();
+    detail::Arena arena;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_profile_load_file(
+        arena.c_str(path), nullptr, nullptr, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
+}
+
+void Profile::load_text(std::string_view yaml) {
+    check_abi();
+    detail::Arena arena;
+    kmip_error* err = nullptr;
+    const kmip_status st = kmip_profile_load_text(
+        arena.c_str(yaml), nullptr, nullptr, &err);
+    if (st != KMIP_STATUS_OK) {
+        detail::throw_error(st, err);
+    }
 }
 
 void Profile::validate(std::string_view yaml) {
@@ -211,15 +224,11 @@ DetectedProfile Profile::identify(const QueryResponse& answer) {
     kmip_detected* detected = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_profile_identify(&c_res, &detected, &err);
+    const detail::Owned<kmip_detected, kmip_detected_free> owned(detected);
     if (st != KMIP_STATUS_OK) {
-        if (detected != nullptr) {
-            kmip_detected_free(detected);
-        }
         detail::throw_error(st, err);
     }
-    DetectedProfile out = detail::detected_from_c(detected);
-    kmip_detected_free(detected);
-    return out;
+    return detail::detected_from_c(detected);
 }
 
 } // namespace kmipkit

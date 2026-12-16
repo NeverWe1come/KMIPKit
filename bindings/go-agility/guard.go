@@ -7,7 +7,6 @@ import "C"
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"runtime/cgo"
 	"unsafe"
 
@@ -106,10 +105,8 @@ type KeyRequest struct {
 
 // Guard is policies applied to every request of the clients it is the
 // request hook of (Hook), and keys made by recipe (CreateKey). Its methods
-// may be called from any goroutine, but Close must not run while another
-// call on it does, nor while a client may still send through it; closed, it
-// refuses every request. A guard of a store keeps the store alive, so that
-// it keeps following it.
+// may be called from any goroutine; closed, it refuses every request. A
+// guard of a store keeps the store alive, so that it keeps following it.
 type Guard struct {
 	owned[*C.kmip_agility_guard]
 	listener *slot
@@ -135,7 +132,7 @@ func NewGuard(policy *Policy, mode Mode) (*Guard, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(policy)
+	defer policy.done()
 	var out *C.kmip_agility_guard
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_new(held, C.uint32_t(mode), &out, e)
@@ -154,12 +151,12 @@ func (g *Guard) SetPolicy(policy *Policy) error {
 	if err != nil {
 		return err
 	}
+	defer g.done()
 	held, err := policy.get()
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(g)
-	defer runtime.KeepAlive(policy)
+	defer policy.done()
 	return call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_set_policy(pointer, held, e)
 	})
@@ -171,7 +168,7 @@ func (g *Guard) SetMode(mode Mode) error {
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	return call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_set_mode(pointer, C.uint32_t(mode), e)
 	})
@@ -183,7 +180,7 @@ func (g *Guard) Mode() Mode {
 	if err != nil {
 		return ModeOff
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	return Mode(C.kmip_agility_guard_mode(pointer))
 }
 
@@ -193,7 +190,7 @@ func (g *Guard) SetTag(tag PolicyTag) error {
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	return call(func(e **C.kmip_agility_error) C.kmip_status {
 		return C.kmip_agility_guard_set_tag(pointer, C.uint32_t(tag), e)
 	})
@@ -205,7 +202,7 @@ func (g *Guard) Tag() PolicyTag {
 	if err != nil {
 		return TagOff
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	return PolicyTag(C.kmip_agility_guard_tag(pointer))
 }
 
@@ -215,7 +212,7 @@ func (g *Guard) Policies() ([]*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	// Taken at once: a store may change them between two calls.
 	var out *C.kmip_agility_stored
 	if err := call(func(e **C.kmip_agility_error) C.kmip_status {
@@ -236,13 +233,13 @@ func (g *Guard) Policies() ([]*Policy, error) {
 // returns it is called no more. It must be quick and must not block; a
 // panic of it is ignored. It may use its guard (a request of its own is
 // decided, and its findings told, on the same goroutine), but not change
-// its own listener: that is an *Error of StatusInvalidArgument.
+// its own listener nor close it: that is an *Error of StatusInvalidArgument.
 func (g *Guard) OnFinding(listener func(Finding)) error {
 	pointer, err := g.get()
 	if err != nil {
 		return err
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	var handle cgo.Handle
 	if listener != nil {
 		handle = cgo.NewHandle(listener)
@@ -265,7 +262,7 @@ func (g *Guard) Decide(message *kmipkit.Item) kmipkit.Verdict {
 	if err != nil {
 		return kmipkit.Refuse("kmipkit-agility: the guard is closed")
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	data, err := kmipkit.Encode(message, kmipkit.EncodingTTLV)
 	if err != nil {
 		return kmipkit.Refuse("kmipkit-agility: the request cannot be read: " + err.Error())
@@ -330,7 +327,7 @@ func (g *Guard) KeyRequest(recipe, name string, version kmipkit.Version) (KeyReq
 	if err != nil {
 		return KeyRequest{}, err
 	}
-	defer runtime.KeepAlive(g)
+	defer g.done()
 	var texts cstrings
 	defer texts.free()
 	cRecipe, cName := texts.of(recipe), texts.of(name)
@@ -420,8 +417,7 @@ func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, n
 	}, nil
 }
 
-// Close frees it; its listener is called no more.
-func (g *Guard) Close() error {
-	g.close()
-	return nil
-}
+// Close frees it, once the calls in progress on it end; its listener is
+// called no more. From inside its listener it is an *Error of
+// StatusInvalidArgument, and the guard stays open.
+func (g *Guard) Close() error { return g.closeListened(g.OnFinding(nil)) }

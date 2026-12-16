@@ -296,7 +296,7 @@ pub struct CryptographicParameters {
     pub cryptographic_algorithm: Option<Enumerated<CryptographicAlgorithm>>,
     /// *Random IV*: whether the server generates the IV.
     pub random_iv: Option<bool>,
-    /// *IV Length*, in bytes.
+    /// *IV Length*, in bits (96 for GCM).
     pub iv_length: Option<i32>,
     /// *Tag Length*, in bytes, for authenticated encryption.
     pub tag_length: Option<i32>,
@@ -412,7 +412,7 @@ impl CryptographicParameters {
         self
     }
 
-    /// Sets *IV Length*, in bytes.
+    /// Sets *IV Length*, in bits (96 for GCM).
     pub fn iv_length(mut self, value: i32) -> CryptographicParameters {
         self.iv_length = Some(value);
         self

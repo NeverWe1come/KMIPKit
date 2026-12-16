@@ -174,11 +174,11 @@ kmip_options Arena::build_options(
     c.retry = retry(opts.retry);
     c.connect_retry = retry(opts.connect_retry);
     if (trace) {
-        c.trace = &trace_trampoline;
+        c.trace = &kmipkit_cpp_trace;
         c.trace_user = const_cast<TraceCallback*>(&trace);
     }
     if (hook) {
-        c.request_hook = &request_hook_trampoline;
+        c.request_hook = &kmipkit_cpp_request_hook;
         c.request_hook_user = const_cast<RequestHook*>(&hook);
     }
     c.profile_product = optional_text(opts.profile_product);

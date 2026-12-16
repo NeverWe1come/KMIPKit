@@ -272,6 +272,8 @@ func TestLinkAttribute(t *testing.T) {
 		linkType, id, ok := link.Link()
 		expect(t, ok && linkType == kmipkit.LinkTypeReplacementObjectLink && id == "new-key", fmt.Sprint("read back in ", version))
 	}
+	_, err := kmipkit.LinkAttribute(kmipkit.LinkTypeReplacementObjectLink, "key\x001", kmipkit.Version21)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("an identifier with a zero byte: ", err))
 	_, _, ok := kmipkit.Text(kmipkit.TagName, "x").Link()
 	expect(t, !ok, "not a link")
 }

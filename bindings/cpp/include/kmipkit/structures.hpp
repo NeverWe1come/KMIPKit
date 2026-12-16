@@ -9,6 +9,7 @@
 
 #include "kmipkit/generated/constants.hpp"
 #include "kmipkit/item.hpp"
+#include "kmipkit/secret.hpp"
 
 namespace kmipkit {
 
@@ -21,7 +22,9 @@ struct CryptographicParameters {
     std::optional<spec::DigitalSignatureAlgorithm> digital_signature_algorithm{};
     std::optional<spec::CryptographicAlgorithm> cryptographic_algorithm{};
     std::optional<bool> random_iv{};
+    /// In bits, as KMIP says.
     std::optional<std::int32_t> iv_length{};
+    /// In bytes, as KMIP says.
     std::optional<std::int32_t> tag_length{};
     std::optional<std::int32_t> fixed_field_length{};
     std::optional<std::int32_t> invocation_field_length{};
@@ -35,10 +38,10 @@ struct CryptographicParameters {
     std::optional<spec::KEMAlgorithm> kem_algorithm{};
     std::optional<bool> deterministic{};
     std::vector<std::uint8_t> context_string{};
-    std::vector<std::uint8_t> input_key_material{};
+    Secret input_key_material{};
     std::optional<bool> internal{};
     std::optional<bool> external_mu{};
-    std::vector<std::uint8_t> random{};
+    Secret random{};
 
     [[nodiscard]] Item to_item() const;
 };
