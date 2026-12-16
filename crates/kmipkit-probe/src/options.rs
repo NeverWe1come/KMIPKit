@@ -402,6 +402,12 @@ pub fn parse(
         }
         return Ok(Command::Cleanup(cli));
     }
+    if cli.replay.is_some() && cli.transcript.is_some() {
+        return Err(
+            "--replay plays a transcript back and records none: it cannot be with --transcript"
+                .into(),
+        );
+    }
     Ok(Command::Probe(cli))
 }
 
@@ -564,6 +570,7 @@ mod tests {
         for with in ["--replay t.jsonl", "--transcript t.jsonl"] {
             assert!(wrong(&format!("--host kms --cleanup {with}")).contains("--replay"));
         }
+        assert!(wrong("--host kms --replay a --transcript b").contains("--transcript"));
         assert!(wrong("--host kms --tls-port 0").contains("from 1 to 65535"));
         assert!(wrong("--host kms --https-port 65536").contains("from 1 to 65535"));
         assert!(wrong("--host kms --versions ,").contains("no version"));

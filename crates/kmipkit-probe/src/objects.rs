@@ -442,11 +442,14 @@ fn find(session: &mut Session, place: Place, work: &ToClean<'_>) -> Found {
                 continue;
             }
         };
-        // A server may list the record of an object already destroyed.
-        let others: Vec<&String> = given
-            .iter()
-            .filter(|id| !work.objects.iter().any(|made| made.id == **id))
-            .collect();
+        // A server may list the record of an object already destroyed, or an
+        // object twice.
+        let mut others: Vec<&String> = Vec::new();
+        for id in &given {
+            if !work.objects.iter().any(|made| made.id == *id) && !others.contains(&id) {
+                others.push(id);
+            }
+        }
         // Of those asked: proved to be the probe's, known to be another's
         // (it has another name), and the rest, which may be either.
         let (mut ours, mut of_others) = (0, 0);

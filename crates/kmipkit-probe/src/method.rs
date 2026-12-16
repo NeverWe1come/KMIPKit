@@ -510,7 +510,7 @@ impl<'a> Measure<'a> {
             Ok(_) => Answer::Done,
             Err(error) => crate::session::answer_of(error),
         };
-        if !matches!(answer, Answer::Unreadable(_)) {
+        if !matches!(answer, Answer::Unreadable(_)) || self.session.interrupted() {
             return (first, answer, None, Vec::new());
         }
         let keeping = failing.with(

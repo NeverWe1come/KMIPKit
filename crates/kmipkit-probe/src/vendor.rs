@@ -64,9 +64,14 @@ pub(crate) fn probe(
             Vec::new(),
         );
     }
+    let interrupted = || Outcome::NotProbed("the run was interrupted".into());
     let mut lines = Vec::new();
     let mut evidence = Vec::new();
+    if session.interrupted() {
+        return (interrupted(), evidence, lines);
+    }
     let public = match key_pair(session, place, ledger) {
+        _ if session.interrupted() => return (interrupted(), evidence, lines),
         Ok(public) => public,
         Err(why) => {
             return (
@@ -87,7 +92,7 @@ pub(crate) fn probe(
             place.version
         ));
         evidence.extend(numbers);
-        if !ok {
+        if !ok && !session.interrupted() {
             let why = format!("a certificate made in TTLV did not have the subject either: {what}");
             return (Outcome::NotProbed(why), evidence, lines);
         }
@@ -100,11 +105,7 @@ pub(crate) fn probe(
         let mut works = [false; 2];
         for (value, works) in Knob::ExtensionNames.values().into_iter().zip(&mut works) {
             if session.interrupted() {
-                return (
-                    Outcome::NotProbed("the run was interrupted".into()),
-                    evidence,
-                    lines,
-                );
+                return (interrupted(), evidence, lines);
             }
             let at = Place {
                 channel: *channel,
@@ -128,7 +129,7 @@ pub(crate) fn probe(
     evidence.sort_unstable();
     evidence.dedup();
     let outcome = if session.interrupted() {
-        Outcome::NotProbed("the run was interrupted".into())
+        interrupted()
     } else {
         decide(&found, !place.channel.is_text())
     };
@@ -245,6 +246,9 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
     });
     claimed.into_iter().collect::<Result<(), String>>()?;
     for id in [&private, &public] {
+        if session.interrupted() {
+            return Err("the run was interrupted".into());
+        }
         let request = ActivateRequest {
             unique_identifier: Some(id.clone().into()),
         };
@@ -319,6 +323,9 @@ fn certify(
     };
     if let Err(why) = claim(session, place, ledger, made, "Certify") {
         return (false, why, vec![number]);
+    }
+    if session.interrupted() {
+        return (false, "the run was interrupted".into(), vec![number]);
     }
     // A certificate is public: reading it is not reading key material.
     let request = GetRequest {
