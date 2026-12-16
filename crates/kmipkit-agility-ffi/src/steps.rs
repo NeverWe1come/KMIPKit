@@ -137,7 +137,7 @@ pub struct kmip_agility_step {
     pub size: usize,
     /// The operation to send (`KMIP_OPERATION_*`); 0 at the end.
     pub operation: u32,
-    /// *Maximum Items*, of a *Locate*.
+    /// *Maximum Items*, of a *Locate*; 0 if absent.
     pub maximum_items: i32,
     /// *Offset Items*, of a *Locate*; 0 if absent.
     pub offset_items: i32,
@@ -189,12 +189,19 @@ pub struct kmip_agility_owner {
 }
 
 impl kmip_agility_owner {
-    fn text(&mut self, value: String) -> *const c_char {
-        self.texts.push(text(value));
+    /// The pointer is taken once the text is in its place: to move a
+    /// `CString` invalidates those taken before.
+    fn text(&mut self, value: CString) -> *const c_char {
+        self.texts.push(value);
         self.texts[self.texts.len() - 1].as_ptr()
     }
 
     fn bytes(&mut self, value: Vec<u8>) -> kmip_bytes {
+        if value.is_empty() {
+            // Rust's own pointer is an address nothing lives at, which a
+            // language that looks at every pointer (Go) does not accept.
+            return kmip_bytes { data: &0, len: 0 };
+        }
         let (data, len) = (value.as_ptr(), value.len());
         self.bytes.push(value);
         kmip_bytes { data, len }
@@ -769,7 +776,9 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                     }
                     if requests.peek().is_some() {
                         let empty = kmip_agility_step::empty(step.size);
-                        let after = std::mem::replace(step, empty);
+                        let mut after = std::mem::replace(step, empty);
+                        // This one is the library's, whatever the caller's has.
+                        after.size = size_of::<kmip_agility_step>();
                         step.next = Box::into_raw(Box::new(after));
                     }
                 }
@@ -780,7 +789,8 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                     let parameters = encrypted.cryptographic_parameters;
                     owner.encrypted = Some(kmip_agility_encrypted {
                         size: size_of::<kmip_agility_encrypted>(),
-                        unique_identifier: owner.text(encrypted.unique_identifier.to_string()),
+                        unique_identifier: owner
+                            .text(text(encrypted.unique_identifier.to_string())),
                         data: owner.bytes(encrypted.data),
                         iv_counter_nonce: owner.some(encrypted.iv_counter_nonce),
                         authenticated_encryption_tag: owner
@@ -794,7 +804,7 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                     let parameters = signature.cryptographic_parameters;
                     let signature = kmip_agility_signature {
                         size: size_of::<kmip_agility_signature>(),
-                        public_key: owner.text(signature.public_key.to_string()),
+                        public_key: owner.text(text(signature.public_key.to_string())),
                         signature: owner.bytes(signature.signature),
                         cryptographic_parameters: owner.parameters(parameters, steps.version)?,
                     };
@@ -804,8 +814,7 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                     (done.checks.into_iter().flatten().map(check)).enumerate()
                 {
                     step.checks[index] = kind;
-                    step.check_whys[index] = why.as_ptr();
-                    owner.texts.push(why);
+                    step.check_whys[index] = owner.text(why);
                 }
                 // Nothing fails from here on: what is written is the caller's.
                 step.json = owned(done.json);
@@ -886,6 +895,24 @@ pub unsafe extern "C" fn kmip_agility_steps_free(steps: *mut kmip_agility_steps)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Under Miri (`cargo +nightly miri test -p kmipkit-agility-ffi --lib
+    /// end_points`), also that no text moved after its pointer was taken.
+    #[test]
+    fn what_the_end_points_to_is_there() {
+        let mut owner = kmip_agility_owner::default();
+        let whys = ["one", "two", "three", "four", "five"].map(|why| (why, owner.text(text(why))));
+        let empty = owner.some(Some(Vec::new()));
+        let owner = Box::new(owner);
+        for (why, pointer) in whys {
+            // SAFETY: the owner is alive.
+            let read = unsafe { std::ffi::CStr::from_ptr(pointer) };
+            assert_eq!(read.to_str(), Ok(why));
+        }
+        // Present, at an address that something lives at.
+        assert!(empty.len == 0 && empty.data as usize > 4096);
+        drop(owner);
+    }
 
     /// The statuses and the bits are those of the header, all different.
     #[test]

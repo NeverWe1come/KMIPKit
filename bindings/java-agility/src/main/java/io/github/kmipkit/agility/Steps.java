@@ -426,9 +426,10 @@ final class Steps {
         items(step, "fields").forEach(field -> fields.put(field.tag(), field));
         Request<?> request = switch (operation) {
             case Operation.LOCATE -> {
+                int most = step.get(JAVA_INT, Native.offset(Native.STEP, "maximum_items"));
                 int past = step.get(JAVA_INT, Native.offset(Native.STEP, "offset_items"));
                 yield new LocateRequest()
-                    .maximumItems(step.get(JAVA_INT, Native.offset(Native.STEP, "maximum_items")))
+                    .maximumItems(most == 0 ? null : most)
                     .offsetItems(past == 0 ? null : past)
                     .attributes(Guard.attributes(items));
             }
@@ -455,24 +456,24 @@ final class Steps {
                 .publicKeyAttributes(attributes(fields.remove(Tag.PUBLIC_KEY_ATTRIBUTES)));
             case Operation.ENCRYPT -> new EncryptRequest().uniqueIdentifier(key)
                 .cryptographicParameters(fields.remove(Tag.CRYPTOGRAPHIC_PARAMETERS))
-                .data(data(fields.remove(Tag.DATA)))
-                .ivCounterNonce(bytes(fields.remove(Tag.IV_COUNTER_NONCE)))
+                .data(data(fields))
+                .ivCounterNonce(bytes(fields, Tag.IV_COUNTER_NONCE))
                 .authenticatedEncryptionAdditionalData(
-                    bytes(fields.remove(Tag.AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA)));
+                    bytes(fields, Tag.AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA));
             case Operation.DECRYPT -> new DecryptRequest().uniqueIdentifier(key)
                 .cryptographicParameters(fields.remove(Tag.CRYPTOGRAPHIC_PARAMETERS))
-                .data(data(fields.remove(Tag.DATA)))
-                .ivCounterNonce(bytes(fields.remove(Tag.IV_COUNTER_NONCE)))
+                .data(data(fields))
+                .ivCounterNonce(bytes(fields, Tag.IV_COUNTER_NONCE))
                 .authenticatedEncryptionAdditionalData(
-                    bytes(fields.remove(Tag.AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA)))
-                .authenticatedEncryptionTag(bytes(fields.remove(Tag.AUTHENTICATED_ENCRYPTION_TAG)));
+                    bytes(fields, Tag.AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA))
+                .authenticatedEncryptionTag(bytes(fields, Tag.AUTHENTICATED_ENCRYPTION_TAG));
             case Operation.SIGN -> new SignRequest().uniqueIdentifier(key)
                 .cryptographicParameters(fields.remove(Tag.CRYPTOGRAPHIC_PARAMETERS))
-                .data(data(fields.remove(Tag.DATA)));
+                .data(data(fields));
             case Operation.SIGNATURE_VERIFY -> new SignatureVerifyRequest().uniqueIdentifier(key)
                 .cryptographicParameters(fields.remove(Tag.CRYPTOGRAPHIC_PARAMETERS))
-                .data(data(fields.remove(Tag.DATA)))
-                .signatureData(bytes(fields.remove(Tag.SIGNATURE_DATA)));
+                .data(data(fields))
+                .signatureData(bytes(fields, Tag.SIGNATURE_DATA));
             default -> null;
         };
         if (request == null || !fields.isEmpty()) {
@@ -486,16 +487,25 @@ final class Steps {
         return list == null ? null : Guard.attributes(list.children());
     }
 
-    private static byte[] bytes(Item field) {
-        return field == null ? null : field.bytesValue();
+    /** The bytes of a field, taken; one of another type is left, and so is not known. */
+    private static byte[] bytes(Map<Integer, Item> fields, int tag) {
+        Item field = fields.get(tag);
+        byte[] value = field == null ? null : field.bytesValue();
+        if (value != null) {
+            fields.remove(tag);
+        }
+        return value;
     }
 
     /** The data of a request: bytes, or what an earlier one of the message gives. */
-    private static OperationData data(Item field) {
-        if (field == null) {
-            return null;
+    private static OperationData data(Map<Integer, Item> fields) {
+        Item field = fields.get(Tag.DATA);
+        Integer of = field == null ? null : field.enumerationValue();
+        if (of != null) {
+            fields.remove(Tag.DATA);
+            return OperationData.outputOf(of);
         }
-        Integer of = field.enumerationValue();
-        return of == null ? OperationData.of(field.bytesValue()) : OperationData.outputOf(of);
+        byte[] value = bytes(fields, Tag.DATA);
+        return value == null ? null : OperationData.of(value);
     }
 }

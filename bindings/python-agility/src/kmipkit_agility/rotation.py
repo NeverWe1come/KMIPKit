@@ -415,8 +415,11 @@ def _request(step: _ffi.Step) -> Request[Any]:
     fields = {field.tag: field for field in Item.decode(string_at(step.fields, step.fields_len))}
 
     def taken(tag: Tag) -> bytes | None:
-        field = fields.pop(tag, None)
-        return None if field is None else field.get_bytes()
+        # One of another type is left, and so is not known.
+        data = fields[tag].get_bytes() if tag in fields else None
+        if data is not None:
+            del fields[tag]
+        return data
 
     def listed(tag: Tag) -> Attributes | None:
         field = fields.pop(tag, None)
@@ -425,7 +428,7 @@ def _request(step: _ffi.Step) -> Request[Any]:
     request: Request[Any] | None = None
     if operation == Operation.LOCATE:
         request = LocateRequest(
-            maximum_items=step.maximum_items,
+            maximum_items=step.maximum_items or None,
             offset_items=step.offset_items or None,
             attributes=Attributes(*items),
         )
@@ -456,12 +459,14 @@ def _request(step: _ffi.Step) -> Request[Any]:
         )
     elif operation in _WITH_DATA and Tag.DATA in fields:
         of = fields[Tag.DATA].get_enumeration()
-        data = taken(Tag.DATA)
+        if of is not None:
+            del fields[Tag.DATA]
+        data = taken(Tag.DATA) if of is None else DataSource.output_of(of)
         kind_of, names = _WITH_DATA[operation]
         request = kind_of(
             unique_identifier=key,
             cryptographic_parameters=fields.pop(Tag.CRYPTOGRAPHIC_PARAMETERS, None),
-            data=data if of is None else DataSource.output_of(of),
+            data=data,
             **{name: taken(Tag[name.upper()]) for name in names},
         )
     if request is None or fields:

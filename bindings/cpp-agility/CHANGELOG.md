@@ -46,3 +46,6 @@ A change to the package adds a line under **Unreleased** in the same commit.
   a line. A signed text is not looked at if it is over the limit of size.
 - The central server publishes nothing if it cannot start, and refuses whole a
   batch that asks to be undone (*Feature Not Supported*).
+- A request of a later library whose fields have a type this package does not
+  know is an error: it was sent without them. One without *Maximum Items* is
+  sent without it, not with 0.

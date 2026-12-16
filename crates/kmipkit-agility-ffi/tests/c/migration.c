@@ -536,6 +536,9 @@ static void together(void)
     CHECK(kmip_agility_guard_start(guard, &task, kmip_client_version(client), &steps, NULL)
           == KMIP_STATUS_OK);
     kmip_agility_step step = KMIP_AGILITY_STEP_INIT;
+    /* A program of a later header, whose step is larger: it keeps its size,
+     * and those the library makes have their own. */
+    step.size += 8;
     CHECK(kmip_agility_steps_next(steps, &step, NULL) == KMIP_STATUS_OK);
     while (step.operation != 0 && step.next == NULL) {
         kmip_error *why = NULL;
@@ -546,6 +549,7 @@ static void together(void)
     CHECK(step.operation == KMIP_OPERATION_DECRYPT && step.ephemeral);
     CHECK(step.next != NULL && step.next->operation == KMIP_OPERATION_ENCRYPT);
     CHECK(!step.next->ephemeral && step.next->next == NULL);
+    CHECK(step.size == sizeof step + 8 && step.next->size == sizeof step);
     CHECK(strcmp(step.next->unique_identifier, key.unique_identifier) == 0);
     kmip_agility_step_free(&step);
     CHECK(step.next == NULL);
@@ -576,8 +580,31 @@ static void together(void)
         step.operation = operations[index];
         CHECK(kmip_agility_send_(&way, &step, NULL, fields, NULL) == KMIP_STATUS_INTERNAL);
     }
-    CHECK(requests == sent && way.payload == NULL);
     kmip_item_free(fields);
+    /* Nor one it knows, of a type it does not. */
+    static const uint32_t tags[] = {KMIP_TAG_DATA, KMIP_TAG_IV_COUNTER_NONCE,
+                                    KMIP_TAG_AUTHENTICATED_ENCRYPTION_TAG};
+    step.operation = KMIP_OPERATION_DECRYPT;
+    for (size_t index = 0; index < sizeof tags / sizeof tags[0]; index++) {
+        fields = kmip_item_structure(KMIP_TAG_REQUEST_PAYLOAD);
+        kmip_item_add(fields, kmip_item_integer(tags[index], 1));
+        CHECK(kmip_agility_send_(&way, &step, NULL, fields, NULL) == KMIP_STATUS_INTERNAL);
+        kmip_item_free(fields);
+    }
+    CHECK(requests == sent && way.payload == NULL);
+
+    /* Without a policy or a place for the report: an error, and no Query. */
+    kmip_agility_error *missing = NULL;
+    kmip_error *error = NULL;
+    char *json = NULL;
+    kmip_status status = kmip_agility_policy_check(client, NULL, &json, &missing, &error);
+    refused(status, KMIP_STATUS_INVALID_ARGUMENT, missing, error);
+    missing = NULL;
+    kmip_agility_policy *any = policy(false);
+    status = kmip_agility_policy_check(client, any, NULL, &missing, &error);
+    refused(status, KMIP_STATUS_INVALID_ARGUMENT, missing, error);
+    kmip_agility_policy_free(any);
+    CHECK(requests == sent && json == NULL);
     kmip_agility_created_free(&key);
 }
 

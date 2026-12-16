@@ -353,6 +353,17 @@ void a_request_this_package_does_not_know() {
           Operation::Sign, Operation::SignatureVerify}) {
         refused(spec::to_raw(operation));
     }
+    // One it knows, of a type it does not.
+    for (const Tag tag : {Tag::Data, Tag::IVCounterNonce}) {
+        fields = Item::structure(Tag::RequestPayload, {Item::integer(tag, 1)}).encode(Encoding::Ttlv);
+        refused(spec::to_raw(Operation::Encrypt));
+    }
+    // No Maximum Items is not a limit of 0.
+    fields = items;
+    step.operation = spec::to_raw(Operation::Locate);
+    step.fields = fields.data();
+    step.fields_len = fields.size();
+    KMIP_CHECK(!std::get<LocateRequest>(detail::request_of(step)).maximum_items);
 }
 
 } // namespace

@@ -473,3 +473,19 @@ def test_a_request_this_package_does_not_know() -> None:
         with pytest.raises(AgilityError) as unknown:
             _request(step)
         assert unknown.value.status == agility.INTERNAL
+    # One it knows, of a type it does not.
+    step.operation = Operation.ENCRYPT
+    for tag in (Tag.DATA, Tag.IV_COUNTER_NONCE):
+        wrong = [Item.integer(tag, 1)]
+        if tag != Tag.DATA:
+            wrong.append(Item.bytes(Tag.DATA, b"data"))
+        fields = Item.structure(Tag.REQUEST_PAYLOAD, *wrong).encode()
+        held = create_string_buffer(fields, len(fields))
+        (step.fields, step.fields_len) = (addressof(held), len(fields))
+        with pytest.raises(AgilityError) as unknown:
+            _request(step)
+        assert unknown.value.status == agility.INTERNAL
+    # No Maximum Items is not a limit of 0.
+    step.operation = Operation.LOCATE
+    (step.fields, step.fields_len) = (step.items, step.items_len)
+    assert _request(step).maximum_items is None  # type: ignore[attr-defined]

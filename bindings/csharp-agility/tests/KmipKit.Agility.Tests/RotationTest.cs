@@ -333,5 +333,21 @@ public sealed class RotationTest
         {
             Refused(operation, more);
         }
+        // One it knows, of a type it does not.
+        foreach (uint tag in new[] { Tag.Data, Tag.IvCounterNonce })
+        {
+            Refused(Operation.Encrypt, arena.WriteBytes(
+                Item.Structure(Tag.RequestPayload, Item.Integer(tag, 1)).Encode(Encoding.Ttlv)));
+        }
+        // No Maximum Items is not a limit of 0.
+        var locate = (LocateRequest)Steps.Request(new KmipAgilityStep
+        {
+            Operation = Operation.Locate,
+            Items = items.Data,
+            ItemsLen = items.Len,
+            Fields = items.Data,
+            FieldsLen = items.Len,
+        });
+        Assert.Null(locate.MaximumItems);
     }
 }

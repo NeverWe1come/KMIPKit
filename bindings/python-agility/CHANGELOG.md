@@ -78,3 +78,6 @@ A change to the package adds a line under **Unreleased** in the same commit.
   tried again when the set changes. It stayed out until a restart, or a
   newer version, even once the other policy had changed, and so a recipe
   could not move to a policy read before the one that had it.
+- A request of a later library whose fields have a type this package does not
+  know is an error: it was sent without them. One without *Maximum Items* is
+  sent without it, not with 0.

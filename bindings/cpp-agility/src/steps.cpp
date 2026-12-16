@@ -180,7 +180,7 @@ Done done_of(const kmip_agility_step& step) {
     return done;
 }
 
-/// The fields of a request, each taken once.
+/// The fields of a request, each taken once; one of a type not known is left.
 class Fields {
 public:
     explicit Fields(std::vector<Item> items) {
@@ -203,23 +203,25 @@ public:
     }
 
     std::optional<std::vector<std::uint8_t>> bytes(Tag tag) {
-        const auto field = take(tag);
-        const auto value = field ? field->as_bytes() : std::nullopt;
-        return value
-            ? std::optional<std::vector<std::uint8_t>>(std::in_place, value->begin(), value->end())
-            : std::nullopt;
+        const auto at = fields_.find(tag);
+        const auto value = at != fields_.end() ? at->second.as_bytes() : std::nullopt;
+        if (!value) {
+            return std::nullopt;
+        }
+        std::vector<std::uint8_t> copy(value->begin(), value->end());
+        fields_.erase(at);
+        return copy;
     }
 
     /// The data of a request: bytes, or what an earlier one of the message gives.
     std::optional<OperationData> data() {
-        const auto field = take(Tag::Data);
-        if (!field) {
-            return std::nullopt;
-        }
-        if (const auto of = field->as_enumeration()) {
+        const auto at = fields_.find(Tag::Data);
+        if (const auto of = at != fields_.end() ? at->second.as_enumeration() : std::nullopt) {
+            fields_.erase(at);
             return OperationData::output_of(static_cast<spec::Data>(*of));
         }
-        return OperationData::of(field->as_bytes().value_or(std::span<const std::uint8_t>{}));
+        const auto given = bytes(Tag::Data);
+        return given ? std::optional(OperationData::of(*given)) : std::nullopt;
     }
 
 private:
@@ -261,7 +263,9 @@ AnyRequest request_of(const kmip_agility_step& step) {
         switch (static_cast<spec::Operation>(step.operation)) {
         case spec::Operation::Locate: {
             LocateRequest locate{};
-            locate.maximum_items = step.maximum_items;
+            if (step.maximum_items != 0) {
+                locate.maximum_items = step.maximum_items;
+            }
             if (step.offset_items != 0) {
                 locate.offset_items = step.offset_items;
             }

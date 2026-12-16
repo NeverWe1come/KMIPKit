@@ -420,6 +420,17 @@ class RotationTest {
                 step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), operation);
                 fails(AgilityException.INTERNAL, () -> Steps.request(step));
             }
+            // One it knows, of a type it does not.
+            step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), Operation.ENCRYPT);
+            for (int tag : List.of(Tag.DATA, Tag.IV_COUNTER_NONCE)) {
+                set(arena, step, "fields", Item.structure(Tag.REQUEST_PAYLOAD, Item.integer(tag, 1))
+                    .encode(io.github.kmipkit.Encoding.TTLV));
+                fails(AgilityException.INTERNAL, () -> Steps.request(step));
+            }
+            // No Maximum Items is not a limit of 0.
+            step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), Operation.LOCATE);
+            set(arena, step, "fields", items);
+            assertNull(((io.github.kmipkit.LocateRequest) Steps.request(step)).maximumItems());
         }
     }
 }

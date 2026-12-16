@@ -152,6 +152,15 @@ func TestARequestThisPackageDoesNotKnow(t *testing.T) {
 	} {
 		refused(operation, append(known, kmipkit.Text(kmipkit.TagComment, "new")))
 	}
+	// One it knows, of a type it does not.
+	for _, tag := range []kmipkit.Tag{kmipkit.TagData, kmipkit.TagIVCounterNonce} {
+		refused(kmipkit.OperationEncrypt, []*kmipkit.Item{kmipkit.Integer(tag, 1)})
+	}
+	// No Maximum Items is not a limit of 0.
+	locate, err := (asked{operation: kmipkit.OperationLocate}).request(nil)
+	if err != nil || locate.(*kmipkit.LocateRequest).MaximumItems != nil {
+		t.Errorf("a Locate without Maximum Items: %v, %v", locate, err)
+	}
 	if _, err := (asked{operation: kmipkit.OperationEncrypt}).request(known[:1]); err != nil {
 		t.Errorf("a request it knows: %v", err)
 	}
