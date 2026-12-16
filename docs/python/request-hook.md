@@ -28,7 +28,9 @@ request too, with what went wrong as its reason: `None` as well, so a hook
 that forgets its `return` sends nothing. A request the rule could not judge
 is not sent. An order to stop raised in the hook (`KeyboardInterrupt`, with
 Ctrl+C, or `SystemExit`) refuses it too, and the call raises it instead of
-`Refused`.
+`Refused`. Not with an `AsyncPool`, whose hook runs on the pool's thread,
+where Ctrl+C never arrives: one the hook raises itself is `Refused` like
+any other exception.
 
 ## Refusing
 
@@ -128,16 +130,19 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 ## A whole program
 
-A rule for every key the program makes: only AES, and every new key in a
-group. It runs against any server, and against the
+A rule for every key the program has the server create: only AES, no key
+pairs, and every new key in a group. One the program makes itself and
+registers (*Register*), or that the server derives from another, is not
+looked at. It runs against any server, and against the
 [test server](../../bindings/python/examples/README.md):
 
 <!-- python-example: bindings/python/examples/request_hook.py -->
 ```python
-"""One rule for every key the program makes, in one place: a function that
-sees each request before it leaves (`Options.request_hook`). This one
-refuses to make a key of any algorithm but AES, and puts every new key in a
-group when the program did not name one.
+"""One rule for every key the program has the server create, in one place: a
+function that sees each request before it leaves (`Options.request_hook`).
+This one refuses a *Create* of any algorithm but AES, or of none, and every
+*Create Key Pair*, and puts every new key in a group when the program did not
+name one.
 
     python request_hook.py
 """
@@ -173,12 +178,17 @@ def policy(message: Item) -> Verdict:
     nothing, only what is returned counts."""
     filled = Item.structure(message.tag)
     for item in message:
-        operation = item.child(Tag.OPERATION)
-        if operation is None or operation.get_enumeration() != Operation.CREATE:
+        child = item.child(Tag.OPERATION)
+        operation = None if child is None else child.get_enumeration()
+        if operation == Operation.CREATE_KEY_PAIR:
+            return Refuse("key pairs are not allowed, only AES keys")
+        if operation != Operation.CREATE:
             filled.add(item)
             continue
         algorithm = item.find(Tag.CRYPTOGRAPHIC_ALGORITHM)
-        if algorithm is not None and algorithm.get_enumeration() != CryptographicAlgorithm.AES:
+        if algorithm is None:
+            return Refuse("the request does not say the algorithm: only AES is allowed")
+        if algorithm.get_enumeration() != CryptographicAlgorithm.AES:
             # Refused, not changed: the program asked for this algorithm.
             named = name_of(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.get_enumeration() or 0)
             return Refuse(f"{named} keys are not allowed, only AES")
@@ -206,7 +216,6 @@ def example(client: Client) -> None:
             print("the rule let a Triple DES key through", file=sys.stderr)
             retire(client, str(refused.unique_identifier))
         except Refused as error:
-            assert error.nothing_was_sent
             print(f"refused: {error.message}")
 
         # 3. Without the rule, requests go as the program wrote them.

@@ -39,8 +39,10 @@ def show(result: ProbeResult) -> None:
         if seen.verdict == ProbeVerdict.DEVIATES:
             print(f"  departs from KMIP: {seen.subject} (KMIP {seen.version}): {seen.text}")
     for made in result.objects:
-        usable = ": IT MAY STILL BE USABLE" if made.remains == ProbeRemains.LEFT else ""
-        print(f"  made {made.name} and destroyed it{usable}")
+        if made.remains == ProbeRemains.LEFT:
+            print(f"  made {made.name}: IT MAY STILL BE USABLE: {made.remains_text}")
+        else:
+            print(f"  made {made.name} and destroyed it")
     for problem in result.problems:
         print(f"problem: {problem}", file=sys.stderr)
 
@@ -75,7 +77,9 @@ def main() -> int:
         print("wrote profile.yaml")
     Path("report.md").write_text(result.report, encoding="utf-8")
     print("wrote report.md")
-    if result.exit != ProbeExit.FAILED:
+    # A run that only reads writes no ledger: one that is there is of an
+    # earlier run, and says what that one left on the server.
+    if result.exit != ProbeExit.FAILED and not asked.read_only:
         LEDGER.unlink(missing_ok=True)
     return int(result.exit)
 
