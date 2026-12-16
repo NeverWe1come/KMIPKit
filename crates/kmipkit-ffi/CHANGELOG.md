@@ -101,6 +101,8 @@ says so, and the heading of the release gives the new number.
   `_INVALID_REQUEST`, as if nothing had been sent.
 - What the server sends in a version other than the connection's is given
   as it was received, if any version of KMIP defines it.
+- A zero byte inside a text of a server is given as U+FFFD. The text was cut
+  there, and a cut identifier could be that of another object.
 - An empty `kmip_buffer` has a null `data`, as the header says.
 - `kmip_object_key_bytes`, `kmip_client_add_credential`,
   `kmip_client_remove_credential` and `kmip_profile_identify` return

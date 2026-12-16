@@ -128,7 +128,8 @@ binding is where the values live.
   `kmip_attributes_add_item` and `kmip_attributes_add_raw`, which take
   ownership even when they fail: the binding must not free them again.
 - **Text** is UTF-8 with a zero byte at its end, both ways, except what
-  `kmip_item_get_text` gives, which is a `kmip_bytes` without one.
+  `kmip_item_get_text` gives, which is a `kmip_bytes` without one. A zero byte
+  inside a text of a server is given as U+FFFD.
 - **Secrets.** The library overwrites with zeros what it allocated for keys,
   data and passwords when it is freed. The native buffers a binding fills
   for a request, and the copies it makes into its own strings and byte

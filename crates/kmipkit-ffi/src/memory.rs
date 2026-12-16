@@ -198,11 +198,10 @@ pub(crate) fn owned_text(text: &str) -> *mut c_char {
     c_string(text).into_raw()
 }
 
-/// `text` as C text. C text ends at the first zero byte, so one inside is
-/// where it ends.
+/// `text` as C text. A zero byte, which C cannot hold, is U+FFFD: cut there,
+/// the identifier a server gave would name another object.
 pub(crate) fn c_string(text: &str) -> CString {
-    let end = text.find('\0').unwrap_or(text.len());
-    CString::new(&text[..end]).expect("no zero byte is left")
+    CString::new(text.replace('\0', &char::REPLACEMENT_CHARACTER.to_string())).expect("no zero byte is left")
 }
 
 /// C text that lives as long as the program, for names the library knows.
@@ -326,11 +325,17 @@ impl kmip_owner {
         pointer
     }
 
-    /// Keeps a copy of `text` as C text.
+    /// Keeps a copy of `text` as C text, as [`c_string`] makes it.
     pub(crate) fn text(&mut self, text: &str) -> *const c_char {
-        let end = text.find('\0').unwrap_or(text.len());
-        let mut bytes = Zeroizing::new(Vec::with_capacity(end + 1));
-        bytes.extend_from_slice(&text.as_bytes()[..end]);
+        // The exact room: to grow would leave a copy of a secret behind.
+        let zeros = text.bytes().filter(|byte| *byte == 0).count();
+        let mut bytes = Zeroizing::new(Vec::with_capacity(text.len() + 2 * zeros + 1));
+        for (at, part) in text.split('\0').enumerate() {
+            if at > 0 {
+                bytes.extend_from_slice(char::REPLACEMENT_CHARACTER.to_string().as_bytes());
+            }
+            bytes.extend_from_slice(part.as_bytes());
+        }
         bytes.push(0);
         let pointer = bytes.as_ptr();
         self.kept.push(Box::new(bytes));
@@ -522,6 +527,16 @@ mod tests {
         // SAFETY: as above.
         assert_eq!(unsafe { CStr::from_ptr(text) }, c"text");
         drop(owner);
+    }
+
+    #[test]
+    fn a_zero_byte_does_not_end_a_text() {
+        let mut owner = kmip_owner::default();
+        for (given, read) in [("a\0\0b\0", c"a\u{fffd}\u{fffd}b\u{fffd}"), ("", c"")] {
+            // SAFETY: the owner is alive.
+            assert_eq!(unsafe { CStr::from_ptr(owner.text(given)) }, read);
+            assert_eq!(&*c_string(given), read);
+        }
     }
 
     #[test]
