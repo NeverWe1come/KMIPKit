@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Decapsulate</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DecapsulateResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DecapsulateResponse}.
  */
 @SuppressWarnings("unused")
 public final class DecapsulateRequest extends Request<DecapsulateResponse> {
@@ -37,12 +37,11 @@ public final class DecapsulateRequest extends Request<DecapsulateResponse> {
     private byte[] data;
     private Attributes attributes;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public DecapsulateRequest() {}
 
     /**
      * <em>Unique Identifier</em> of the private key.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -52,7 +51,6 @@ public final class DecapsulateRequest extends Request<DecapsulateResponse> {
 
     /**
      * <em>Unique Identifier</em> of the private key.
-     * Null if absent.
      *
      * @param value the value
      * @return this request
@@ -64,7 +62,6 @@ public final class DecapsulateRequest extends Request<DecapsulateResponse> {
 
     /**
      * <em>Unique Identifier</em> of the private key.
-     * Null if absent.
      *
      * The same, from the text of the identifier.
      *
@@ -103,7 +100,6 @@ public final class DecapsulateRequest extends Request<DecapsulateResponse> {
 
     /**
      * <em>Data</em>: the encapsulated secret received from the peer.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -113,7 +109,6 @@ public final class DecapsulateRequest extends Request<DecapsulateResponse> {
 
     /**
      * <em>Data</em>: the encapsulated secret received from the peer.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

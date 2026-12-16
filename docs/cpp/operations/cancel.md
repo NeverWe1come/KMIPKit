@@ -50,7 +50,7 @@ if (res.cancellation_result == kmipkit::spec::CancellationResult::Canceled) {
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `std::vector<std::uint8_t>` | *Asynchronous Correlation Value* of the request to cancel. |
+| `asynchronous_correlation_value` | `std::vector<std::uint8_t>` | **Required.** *Asynchronous Correlation Value* of the request to cancel. |
 
 ## The response
 

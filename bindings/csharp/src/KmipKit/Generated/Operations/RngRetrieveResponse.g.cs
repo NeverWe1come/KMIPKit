@@ -30,7 +30,6 @@ public sealed class RngRetrieveResponse : Response, IEquatable<RngRetrieveRespon
 
     /// <summary>
     /// *Data*: the random bytes.
-    /// Null if absent.
     /// </summary>
     public byte[]? Data { get; }
 
@@ -63,6 +62,7 @@ public sealed class RngRetrieveResponse : Response, IEquatable<RngRetrieveRespon
     {
         var ptr = (NativeStruct*)pointer;
         ptr->Data = arena.WriteBytes(Data);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>

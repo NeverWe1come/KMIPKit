@@ -95,6 +95,7 @@ public record CheckResponse(
         marshal.optionalLong(structure, USAGE_LIMITS_COUNT, usageLimitsCount);
         marshal.optionalInteger(structure, CRYPTOGRAPHIC_USAGE_MASK, cryptographicUsageMask);
         marshal.optionalInteger(structure, LEASE_TIME, leaseTime);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

@@ -52,6 +52,7 @@ public sealed class InteropResponse : Response, IEquatable<InteropResponse>
     internal unsafe void Write(MarshalArena arena, nint pointer)
     {
         var ptr = (NativeStruct*)pointer;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <inheritdoc />

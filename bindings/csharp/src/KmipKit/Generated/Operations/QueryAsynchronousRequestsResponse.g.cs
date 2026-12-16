@@ -64,6 +64,7 @@ public sealed class QueryAsynchronousRequestsResponse : Response, IEquatable<Que
     {
         var ptr = (NativeStruct*)pointer;
         ptr->AsynchronousRequests = arena.WriteItems(AsynchronousRequests);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="AsynchronousRequests"/> replaced.</summary>

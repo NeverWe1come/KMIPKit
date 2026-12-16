@@ -45,14 +45,14 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
 
     /// <summary>
     /// *Operation*, once for each one supported.
-    /// Values of <c>KmipKit.Spec.Operation</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.Operation</c>.
     /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? Operations { get; }
 
     /// <summary>
     /// *Object Type*, once for each one supported.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? ObjectTypes { get; }
@@ -85,7 +85,7 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
 
     /// <summary>
     /// *Attestation Type*, once for each one supported.
-    /// Values of <c>KmipKit.Spec.AttestationType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.AttestationType</c>.
     /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? AttestationTypes { get; }
@@ -121,7 +121,7 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
 
     /// <summary>
     /// *Client Registration Method*, once for each one supported.
-    /// Values of <c>KmipKit.Spec.ClientRegistrationMethod</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ClientRegistrationMethod</c>.
     /// Null if absent.
     /// </summary>
     public IReadOnlyList<uint>? ClientRegistrationMethods { get; }
@@ -231,6 +231,7 @@ public sealed class QueryResponse : Response, IEquatable<QueryResponse>
         ptr->DefaultsInformation = arena.WriteItem(DefaultsInformation);
         ptr->ProtectionStorageMasks = arena.WriteUIntList(ProtectionStorageMasks);
         ptr->CredentialInformation = arena.WriteItem(CredentialInformation);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Operations"/> replaced.</summary>

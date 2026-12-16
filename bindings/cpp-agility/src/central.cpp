@@ -37,6 +37,10 @@ std::string mark(
     const std::optional<SigningKey>& signing) {
     const std::string in = c_text(folder);
     const std::string policy = c_text(name);
+    if (signing && Access::get(*signing) == nullptr) {
+        // For the library, no signature.
+        fail(Status::InvalidArgument, "the signing key was moved from");
+    }
     char* written = nullptr;
     call_c([&](auto error) {
         return command(

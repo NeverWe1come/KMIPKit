@@ -4,6 +4,7 @@
 // the core do (KMIP_HOST, KMIP_PORT, KMIP_CA, KMIP_CERT, KMIP_KEY), a unique name, and how to
 // leave nothing behind.
 
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -15,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #ifdef _WIN32
 #include <process.h>
@@ -44,7 +46,16 @@ inline std::string required(const char* name) {
 
 inline std::uint16_t port(std::uint16_t otherwise) {
     const auto value = variable("KMIP_PORT");
-    return value ? static_cast<std::uint16_t>(std::stoi(*value)) : otherwise;
+    if (!value) {
+        return otherwise;
+    }
+    std::uint16_t number = 0;
+    const char* end = value->data() + value->size();
+    if (const auto read = std::from_chars(value->data(), end, number);
+        read.ec != std::errc{} || read.ptr != end || number == 0) {
+        throw std::runtime_error("KMIP_PORT is not a port");
+    }
+    return number;
 }
 
 /// How to connect to the server the environment names.
@@ -103,7 +114,7 @@ inline void retire(kmipkit::Client& client, const std::string& identifier) {
             kmipkit::Structures::revocation_reason(
                 kmipkit::spec::RevocationReasonCode::CessationOfOperation));
     } catch (const kmipkit::Error& error) {
-        std::cerr << "could not destroy " << identifier << ": " << error.what() << '\n';
+        std::cerr << "could not destroy " << escaped(identifier) << ": " << escaped(error.what()) << '\n';
     }
 }
 
@@ -143,7 +154,7 @@ int run(Example&& example) {
     try {
         return example();
     } catch (const std::exception& error) {
-        std::cerr << "error: " << error.what() << '\n';
+        std::cerr << "error: " << escaped(error.what()) << '\n';
         return 1;
     }
 }

@@ -31,7 +31,6 @@ public sealed class GetAttributesResponse : Response, IEquatable<GetAttributesRe
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -75,6 +74,7 @@ public sealed class GetAttributesResponse : Response, IEquatable<GetAttributesRe
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "GetAttributesResponse.UniqueIdentifier");
         ptr->Attributes = arena.WriteAttributes(Attributes);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

@@ -223,6 +223,22 @@ int main() {
             KMIP_CHECK(!report.report_markdown.empty());
             KMIP_CHECK(!report.run_id.empty());
 
+            // A progress that lets go of itself is called to the end all the same.
+            auto steps = std::make_shared<int>(0);
+            opts.progress = [&opts, steps](std::uint64_t, std::string_view) {
+                opts.progress = nullptr;
+                ++*steps;
+            };
+            (void)Probe::run(opts);
+            KMIP_CHECK(*steps > 1);
+            // What was to stop it and cannot is an error, not a run that nothing stops.
+            ProbeStop stop;
+            const ProbeStop elsewhere = std::move(stop);
+            opts.stop = &stop;
+            (void)error_of([&] { (void)Probe::run(opts); });
+            (void)error_of([&] { (void)Probe::command({"--help"}, &stop); });
+            opts.stop = nullptr;
+
             // A probe has no trace and no request hook: the library says so, instead of nothing being called.
             opts.connection.trace = [](const TraceEvent&) {};
             (void)error_of<Error>([&] { (void)Probe::run(opts); }, ErrorKind::InvalidArgument);

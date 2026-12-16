@@ -75,6 +75,7 @@ public sealed class HashResponse : Response, IEquatable<HashResponse>
         var ptr = (NativeStruct*)pointer;
         ptr->Data = arena.WriteBytes(Data);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>

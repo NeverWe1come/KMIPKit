@@ -353,7 +353,11 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
         Some(format!(
             "{} with tag Tag{}{}.",
             if many { "Items" } else { "An item" },
-            tag.unwrap_or("?"),
+            // As its constant is written: `RngParameters`, TagRNGParameters.
+            tag.map_or("?", |tag| names
+                .tags
+                .get(&tag.to_ascii_lowercase())
+                .map_or(tag, String::as_str)),
             if optional { "; nil if absent" } else { "" }
         ))
     };

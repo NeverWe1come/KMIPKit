@@ -146,6 +146,20 @@ void signatures() {
     fails(Status::Signature, [] { (void)TrustedKey::from_pem("not a key"); });
 }
 
+/// For the library, none is no floor and no signature: what was moved from is not none.
+void what_was_moved_from_is_not_left_out() {
+    const Folder folder;
+    put(folder.string(), kPolicy);
+    StoreOptions options{.floor = Policy::from_yaml(version(9, "DES"))};
+    const Policy taken = std::move(*options.floor);
+    fails(Status::InvalidArgument, [&] { Store store(Source::folder(folder.string()), options); });
+    std::optional<SigningKey> key = SigningKey::from_pem(kPrivate);
+    const SigningKey elsewhere = std::move(*key);
+    fails(Status::InvalidArgument, [&] { deprecate(folder.string(), "payments", key); });
+    fails(Status::InvalidArgument, [&] { restore(folder.string(), "payments", key); });
+    fails(Status::InvalidArgument, [&] { (void)key->sign(kPolicy); });
+}
+
 void the_guard() {
     Told<Finding> told;
     Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
@@ -416,6 +430,11 @@ void what_cannot_cross_is_refused() {
 /// A server that names the key it made with no identifier.
 void a_key_without_an_identifier_is_an_error() {
     class Answering : public CustomTransport {
+    public:
+        explicit Answering(Item named) : id(std::move(named)) {}
+
+    private:
+        Item id;
         std::vector<std::uint8_t> exchange(std::span<const std::uint8_t>) override {
             const auto answer = Item::structure(
                 Tag::ResponseMessage,
@@ -434,17 +453,28 @@ void a_key_without_an_identifier_is_an_error() {
                       Item::structure(
                           Tag::ResponsePayload,
                           {Item::enumeration(Tag::ObjectType, spec::ObjectType::SymmetricKey),
-                           Item::enumeration(
-                               Tag::UniqueIdentifier,
-                               spec::UniqueIdentifier::IDPlaceholder)})})});
+                           id})})});
             const auto bytes = answer.encode(Encoding::Ttlv);
             return {bytes.begin(), bytes.end()};
         }
     };
     const Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
-    auto client = Client::over(std::make_unique<Answering>());
-    (void)fails(
-        Status::Internal, [&] { (void)guard.create_key(client, "payments-dek", "cpp-unnamed"); });
+    for (const Item& id :
+         {Item::enumeration(Tag::UniqueIdentifier, spec::UniqueIdentifier::IDPlaceholder),
+          Item::text(Tag::UniqueIdentifier, "")}) {
+        auto client = Client::over(std::make_unique<Answering>(id));
+        (void)fails(Status::Internal, [&] {
+            (void)guard.create_key(client, "payments-dek", "cpp-unnamed");
+        });
+    }
+    EncryptResponse answer{};
+    answer.data.emplace();
+    for (const Id& id : {Id{}, Id::by_name("k"), Id::reference("k"), Id::at_index(1)}) {
+        answer.unique_identifier = id;
+        fails(Status::InvalidArgument, [&] { (void)Encrypted::of(answer); });
+    }
+    answer.unique_identifier = Id::of("k");
+    KMIP_CHECK_EQ(Encrypted::of(answer).unique_identifier, "k");
 }
 
 void what_a_newer_library_says_is_not_lost() {
@@ -692,6 +722,84 @@ void closed_while_in_use() {
     }
 }
 
+/// A listener that closes what another thread's listener is of, and the other way round: neither
+/// waits for the other.
+void listeners_that_close_each_other() {
+    const Item message = short_key();
+    Guard one(Policy::from_yaml(kPolicy), Mode::Warn);
+    Guard other(Policy::from_yaml(kPolicy), Mode::Warn);
+    const Folder folder;
+    put(folder.string(), kPolicy);
+    Store first(Source::folder(folder.string()));
+    Store second(Source::folder(folder.string()));
+    std::barrier both(2);
+    one.on_finding([&](const Finding&) { both.arrive_and_wait(); other.close(); });
+    other.on_finding([&](const Finding&) { both.arrive_and_wait(); one.close(); });
+    first.on_change([&](const Change&) { both.arrive_and_wait(); second.close(); });
+    second.on_change([&](const Change&) { both.arrive_and_wait(); first.close(); });
+    std::thread thread([&] {
+        (void)one.decide(message);
+        (void)first.guard(Mode::Enforce);
+    });
+    (void)other.decide(message);
+    (void)second.guard(Mode::Enforce);
+    thread.join();
+    fails(Status::InvalidArgument, [&] { (void)one.decide(message); });
+    fails(Status::InvalidArgument, [&] { first.refresh(); });
+}
+
+/// Whoever closes waits for the listener, also when another closes already; after that, none can
+/// be put.
+void every_close_waits_for_the_listener() {
+    const Item message = short_key();
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+    std::atomic<bool> in{false};
+    std::atomic<bool> out{false};
+    guard.on_finding([&](const Finding&) {
+        in = true;
+        std::this_thread::sleep_for(100ms);
+        out = true;
+    });
+    std::thread deciding([&] { (void)guard.decide(message); });
+    while (!in) {
+        std::this_thread::yield();
+    }
+    std::thread closing([&] { guard.close(); });
+    std::this_thread::sleep_for(20ms);
+    guard.close();
+    KMIP_CHECK(out);
+    closing.join();
+    deciding.join();
+    const auto closed = fails(Status::InvalidArgument, [&] { guard.on_finding({}); });
+    KMIP_CHECK(contains(closed.what(), "the guard is closed"));
+}
+
+void an_old_listener_that_goes_may_close_its_guard() {
+    Guard guard(Policy::from_yaml(kPolicy), Mode::Warn);
+    guard.on_finding(
+        [kept = std::shared_ptr<void>(nullptr, [&](void*) { guard.close(); })](const Finding&) {});
+    guard.on_finding([](const Finding&) {});
+    fails(Status::InvalidArgument, [&] { (void)guard.mode(); });
+}
+
+/// The first change is told before the first guard is given.
+void a_store_moved_by_its_first_change_gives_its_guard() {
+    const Folder folder;
+    put(folder.string(), version(1, "DES"));
+    std::optional<Store> store(
+        std::in_place, Source::folder(folder.string()), StoreOptions{.every = 20ms});
+    store->on_change([&](const Change&) { store.reset(); });
+    const Guard guard = store->guard(Mode::Enforce);
+    KMIP_CHECK(!store.has_value());
+    // It is of the store all the same.
+    put(folder.string(), version(2, "DES"));
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (serial(guard) != 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+    }
+    KMIP_CHECK_EQ(serial(guard), 2u);
+}
+
 void a_profile_is_loaded_into_the_agility_library() {
     const std::string path = "crates/kmipkit/tests/profile-files/example-kms.yaml";
     Connection example = connection(0);
@@ -711,6 +819,7 @@ int main() {
         "agility",
         {{"policies", policies},
          {"signatures", signatures},
+         {"what_was_moved_from_is_not_left_out", what_was_moved_from_is_not_left_out},
          {"the_guard", the_guard},
          {"the_store", the_store},
          {"the_central_server", the_central_server},
@@ -732,6 +841,12 @@ int main() {
          {"a_listener_that_changes_itself_while_another_thread_does",
           a_listener_that_changes_itself_while_another_thread_does},
          {"closed_while_in_use", closed_while_in_use},
+         {"listeners_that_close_each_other", listeners_that_close_each_other},
+         {"every_close_waits_for_the_listener", every_close_waits_for_the_listener},
+         {"an_old_listener_that_goes_may_close_its_guard",
+          an_old_listener_that_goes_may_close_its_guard},
+         {"a_store_moved_by_its_first_change_gives_its_guard",
+          a_store_moved_by_its_first_change_gives_its_guard},
          {"a_profile_is_loaded_into_the_agility_library",
           a_profile_is_loaded_into_the_agility_library}});
 }

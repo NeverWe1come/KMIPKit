@@ -16,8 +16,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param asynchronousCorrelationValue <em>Asynchronous Correlation Value</em> of the request. Null if absent.
- * @param cancellationResult <em>Cancellation Result</em>: whether it was cancelled. Values of {@link io.github.kmipkit.spec.CancellationResult}; 0 if absent.
+ * @param asynchronousCorrelationValue <em>Asynchronous Correlation Value</em> of the request.
+ * @param cancellationResult <em>Cancellation Result</em>: whether it was cancelled. Values of {@link io.github.kmipkit.spec.CancellationResult}.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -83,6 +83,7 @@ public record CancelResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.bytes(structure, ASYNCHRONOUS_CORRELATION_VALUE, asynchronousCorrelationValue);
         marshal.integer(structure, CANCELLATION_RESULT, cancellationResult);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

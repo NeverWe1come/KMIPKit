@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Create Credential</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link CreateCredentialResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link CreateCredentialResponse}.
  */
 @SuppressWarnings("unused")
 public final class CreateCredentialRequest extends Request<CreateCredentialResponse> {
@@ -34,12 +34,12 @@ public final class CreateCredentialRequest extends Request<CreateCredentialRespo
     private Attributes attributes;
     private Item credential;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public CreateCredentialRequest() {}
 
     /**
      * <em>Credential Type</em> of the credential.
-     * Values of {@link io.github.kmipkit.spec.CredentialType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.CredentialType}.
      *
      * @return the value, as set
      */
@@ -49,7 +49,7 @@ public final class CreateCredentialRequest extends Request<CreateCredentialRespo
 
     /**
      * <em>Credential Type</em> of the credential.
-     * Values of {@link io.github.kmipkit.spec.CredentialType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.CredentialType}.
      *
      * @param value the value
      * @return this request
@@ -85,7 +85,6 @@ public final class CreateCredentialRequest extends Request<CreateCredentialRespo
      * The credential: a <em>Password Credential</em>, <em>Device Credential</em>, <em>Hashed</em>
      * Password Credential*, <em>OTP Credential</em> or <em>Certificate</em>.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -97,7 +96,6 @@ public final class CreateCredentialRequest extends Request<CreateCredentialRespo
      * The credential: a <em>Password Credential</em>, <em>Device Credential</em>, <em>Hashed</em>
      * Password Credential*, <em>OTP Credential</em> or <em>Certificate</em>.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @param value the value
      * @return this request

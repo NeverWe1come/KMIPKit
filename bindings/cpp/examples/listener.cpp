@@ -18,10 +18,10 @@ int main() {
 
     Handler handler{};
     handler.on_notify = [](const NotifyRequest& req) {
-        std::cout << "Received Notify for " << req.unique_identifier.text << '\n';
+        std::cout << "Received Notify for " << examples::escaped(req.unique_identifier.text) << '\n';
     };
     handler.on_put = [](const PutRequest& req) {
-        std::cout << "Received Put for " << req.unique_identifier.text << '\n';
+        std::cout << "Received Put for " << examples::escaped(req.unique_identifier.text) << '\n';
     };
     handler.on_query = [](const QueryRequest&, Version, QueryResponse& answer) {
         // The library has answered with what it supports: this only adds who it is.

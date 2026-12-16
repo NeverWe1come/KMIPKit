@@ -87,6 +87,7 @@ public sealed class SignResponse : Response, IEquatable<SignResponse>
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "SignResponse.UniqueIdentifier");
         ptr->SignatureData = arena.WriteBytes(SignatureData);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

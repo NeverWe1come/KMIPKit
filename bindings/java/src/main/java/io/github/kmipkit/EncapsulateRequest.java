@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Encapsulate</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link EncapsulateResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link EncapsulateResponse}.
  */
 @SuppressWarnings("unused")
 public final class EncapsulateRequest extends Request<EncapsulateResponse> {
@@ -34,12 +34,11 @@ public final class EncapsulateRequest extends Request<EncapsulateResponse> {
     private Item cryptographicParameters;
     private Attributes attributes;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public EncapsulateRequest() {}
 
     /**
      * <em>Unique Identifier</em> of the public key to encapsulate for.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -49,7 +48,6 @@ public final class EncapsulateRequest extends Request<EncapsulateResponse> {
 
     /**
      * <em>Unique Identifier</em> of the public key to encapsulate for.
-     * Null if absent.
      *
      * @param value the value
      * @return this request
@@ -61,7 +59,6 @@ public final class EncapsulateRequest extends Request<EncapsulateResponse> {
 
     /**
      * <em>Unique Identifier</em> of the public key to encapsulate for.
-     * Null if absent.
      *
      * The same, from the text of the identifier.
      *

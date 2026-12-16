@@ -1,7 +1,7 @@
 #include "common.hpp"
 
+#include <future>
 #include <iostream>
-#include <thread>
 #include <vector>
 
 int main() {
@@ -9,17 +9,17 @@ int main() {
     auto pool = Pool::open(examples::options_from_env(), 4);
     std::cout << "Opened synchronous pool of size " << pool.size() << '\n';
 
-    std::vector<std::thread> workers;
+    std::vector<std::future<void>> workers;
     for (int i = 0; i < 4; ++i) {
-        workers.emplace_back([&pool, i] {
+        workers.push_back(std::async(std::launch::async, [&pool, i] {
             auto client = pool.get();
             auto dv = client.discover_versions({});
             std::cout << "Worker " << i << " saw " << dv.protocol_versions.size()
                       << " versions\n";
-        });
+        }));
     }
-    for (auto& t : workers) {
-        t.join();
+    for (auto& worker : workers) {
+        worker.get(); // Throws what the worker threw.
     }
     return 0;
 }

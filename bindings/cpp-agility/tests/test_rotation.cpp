@@ -4,7 +4,9 @@
 #include <atomic>
 #include <chrono>
 #include <new>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "agility_harness.hpp"
 #include "detail/access.hpp"
@@ -210,6 +212,32 @@ void what_the_program_closes_or_throws_under_way() {
         closes.join();
         KMIP_CHECK(!rotated.created.unique_identifier.empty());
         KMIP_CHECK(!on.client.is_open());
+    }
+    {
+        // Moved, and another in its place: the rotation goes on with the client it began with.
+        Orders on;
+        std::optional<Client> moved;
+        const Rotated rotated = during(on, "cpp-moved", [&] {
+            if (!moved) {
+                moved = std::move(on.client);
+                on.client = Client::connect(options(server().port, {}));
+            }
+        });
+        KMIP_CHECK(moved.has_value());
+        KMIP_CHECK(rotated.problems.empty());
+    }
+    {
+        // Destroyed, the rest of the requests fail, and the new key is told.
+        Orders on;
+        bool gone = false;
+        const Rotated rotated = during(on, "cpp-gone", [&] {
+            if (!std::exchange(gone, true)) {
+                on.client = Client::connect(options(server().port, {}));
+            }
+        });
+        KMIP_CHECK(!rotated.created.unique_identifier.empty());
+        KMIP_CHECK(contains(rotated.problems.at(0).message, "Client is closed"));
+        KMIP_CHECK(on.client.is_open());
     }
     Orders on;
     on.client.close();

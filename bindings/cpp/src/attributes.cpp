@@ -78,8 +78,8 @@ Attributes& Attributes::state(spec::State value) {
     return add_enumeration(Tag::State, spec::to_raw(value));
 }
 
-Attributes& Attributes::unique_identifier(std::string_view id) {
-    return add_text(Tag::UniqueIdentifier, id);
+Attributes& Attributes::unique_identifier(std::string_view id, Version version) {
+    return add_item(Structures::unique_identifier(id, version));
 }
 
 Attributes& Attributes::cryptographic_domain_parameters(
@@ -146,22 +146,26 @@ Attributes& Attributes::add_interval(Tag tag, std::uint32_t seconds) {
 }
 
 Attributes& Attributes::add_item(Item item) {
-    items_.push_back(std::move(item));
-    raw_flags_.push_back(false);
-    return *this;
+    return put(std::move(item), false);
 }
 
 Attributes& Attributes::add_raw(Item raw_attribute) {
-    items_.push_back(std::move(raw_attribute));
-    raw_flags_.push_back(true);
-    return *this;
+    return put(std::move(raw_attribute), true);
 }
 
 Attributes& Attributes::append(Attributes other) {
     for (std::size_t i = 0; i < other.size(); ++i) {
-        items_.push_back(std::move(other.items_[i]));
-        raw_flags_.push_back(other.raw_flags_[i]);
+        put(std::move(other.items_[i]), other.is_raw(i));
     }
+    return *this;
+}
+
+Attributes& Attributes::put(Item item, bool raw) {
+    // The flag first, after those of the items there are: the item is there only with its own,
+    // whatever there is no memory for.
+    raw_flags_.resize(items_.size());
+    raw_flags_.push_back(raw);
+    items_.push_back(std::move(item));
     return *this;
 }
 
@@ -280,7 +284,9 @@ std::optional<Attributes> get_optional_attributes(const kmip_attributes* attrs) 
 }
 
 const kmip_attributes* Arena::attributes(const Attributes& value) {
-    kmip_attributes* c = owned_attributes_.emplace_back(kmip_attributes_new()).get();
+    std::unique_ptr<kmip_attributes, FreeAttributes> made(kmip_attributes_new());
+    kmip_attributes* c = made.get();
+    owned_attributes_.push_back(std::move(made));
     for (std::size_t i = 0; i < value.size(); ++i) {
         // Both take the item they are given, whatever happens.
         kmip_item* it = to_c_item(value.at(i)).release();

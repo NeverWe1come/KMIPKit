@@ -78,6 +78,7 @@ public record QueryAsynchronousRequestsResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.items(structure, ASYNCHRONOUS_REQUESTS, asynchronousRequests);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

@@ -77,6 +77,7 @@ public record ReProvisionResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ReProvisionResponse.uniqueIdentifier");
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

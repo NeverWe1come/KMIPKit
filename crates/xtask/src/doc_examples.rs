@@ -232,8 +232,18 @@ fn embed_programs(root: &Path, sources: &[PathBuf], check: bool) -> Result<usize
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let text = text.replace("\r\n", "\n");
         let (current, programs) = with_programs(&text, &|program| {
-            let file = root.join(program);
-            fs::read_to_string(&file)
+            // A slip in a path must not copy another file into the page.
+            let example = program.ends_with(".rs")
+                && program.contains("/examples/")
+                && !program.starts_with('/')
+                && !program.split('/').any(|part| part == "..");
+            if !example {
+                return Err(format!(
+                    "{}: {program} is not a .rs file of an examples/ directory",
+                    path.display()
+                ));
+            }
+            fs::read_to_string(root.join(program))
                 .map(|code| code.replace("\r\n", "\n"))
                 .map_err(|e| format!("{}: {program}: {e}", path.display()))
         })?;

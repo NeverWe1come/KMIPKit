@@ -166,10 +166,14 @@ Generation fails, instead of guessing, if a row:
 
 - has no `since`, or one that is not `major.minor.patch`; has `until` before
   `since`; has a `since_is` that is not `introduced` or `verified`;
-- has a tag outside the extension range, or a value below `80000000`;
-- names an enumeration no tag of KMIP holds;
+- has a tag outside the extension range, or a value outside `80000000` to
+  `8FFFFFFF`;
+- names something that is not an enumeration of KMIP, or one no tag holds;
 - has a `wire_name` that KMIP uses for a tag or for a value of the same
-  enumeration, or that is not a plain identifier;
+  enumeration (one that differs only in underscores is the same for a
+  reader), that is not a plain identifier, or that XML reads as something
+  else (`TTLV`, `x540001`);
+- has a field with a line break;
 - repeats a number, an identifier or a name of the same vendor.
 
 ### Adding a vendor

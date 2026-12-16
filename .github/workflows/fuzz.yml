@@ -73,8 +73,11 @@ jobs:
       - name: Fuzz
         working-directory: fuzz
         run: |
+          # Apart from the loop, which would do nothing, and pass, without it.
+          targets="$(cargo "+$NIGHTLY" fuzz list)"
+          [ -n "$targets" ] || { echo "::error::cargo fuzz list names no fuzzer"; exit 1; }
           failed=0
-          for target in $(cargo "+$NIGHTLY" fuzz list); do
+          for target in $targets; do
             echo "::group::$target"
             cargo "+$NIGHTLY" fuzz run "$target" -- \
               -max_total_time="$SECONDS_EACH" -max_len="$MAX_LEN" -timeout=10 -print_final_stats=1 \

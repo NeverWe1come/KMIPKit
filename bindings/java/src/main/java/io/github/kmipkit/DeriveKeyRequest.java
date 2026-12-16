@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Derive Key</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DeriveKeyResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DeriveKeyResponse}.
  */
 @SuppressWarnings("unused")
 public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
@@ -40,12 +40,12 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
     private Item derivationParameters;
     private Attributes attributes;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public DeriveKeyRequest() {}
 
     /**
      * <em>Object Type</em> to create: a symmetric key or secret data.
-     * Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.ObjectType}.
      *
      * @return the value, as set
      */
@@ -55,7 +55,7 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
 
     /**
      * <em>Object Type</em> to create: a symmetric key or secret data.
-     * Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.ObjectType}.
      *
      * @param value the value
      * @return this request
@@ -89,7 +89,7 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
 
     /**
      * <em>Derivation Method</em>.
-     * Values of {@link io.github.kmipkit.spec.DerivationMethod}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.DerivationMethod}.
      *
      * @return the value, as set
      */
@@ -99,7 +99,7 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
 
     /**
      * <em>Derivation Method</em>.
-     * Values of {@link io.github.kmipkit.spec.DerivationMethod}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.DerivationMethod}.
      *
      * @param value the value
      * @return this request
@@ -112,7 +112,6 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
     /**
      * <em>Derivation Parameters</em>.
      * An item with tag {@code DerivationParameters}.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -123,7 +122,6 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
     /**
      * <em>Derivation Parameters</em>.
      * An item with tag {@code DerivationParameters}.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

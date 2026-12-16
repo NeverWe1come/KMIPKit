@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Set Attribute</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link SetAttributeResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link SetAttributeResponse}.
  */
 @SuppressWarnings("unused")
 public final class SetAttributeRequest extends Request<SetAttributeResponse> {
@@ -31,7 +31,7 @@ public final class SetAttributeRequest extends Request<SetAttributeResponse> {
     private Id uniqueIdentifier;
     private Item newAttribute;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public SetAttributeRequest() {}
 
     /**
@@ -75,7 +75,6 @@ public final class SetAttributeRequest extends Request<SetAttributeResponse> {
     /**
      * <em>New Attribute</em>: the attribute and its new value.
      * The item of one attribute.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -86,7 +85,6 @@ public final class SetAttributeRequest extends Request<SetAttributeResponse> {
     /**
      * <em>New Attribute</em>: the attribute and its new value.
      * The item of one attribute.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

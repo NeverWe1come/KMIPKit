@@ -63,6 +63,7 @@ public sealed class ProcessResponse : Response, IEquatable<ProcessResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->AsynchronousCorrelationValue = arena.WriteBytes(AsynchronousCorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="AsynchronousCorrelationValue"/> replaced.</summary>

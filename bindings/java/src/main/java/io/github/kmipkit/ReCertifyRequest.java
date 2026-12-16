@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Re-certify</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link ReCertifyResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link ReCertifyResponse}.
  */
 @SuppressWarnings("unused")
 public final class ReCertifyRequest extends Request<ReCertifyResponse> {
@@ -46,7 +46,7 @@ public final class ReCertifyRequest extends Request<ReCertifyResponse> {
     private Attributes attributes;
     private List<Integer> protectionStorageMasks;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public ReCertifyRequest() {}
 
     /**

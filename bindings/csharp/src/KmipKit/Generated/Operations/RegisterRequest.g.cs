@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Register*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a RegisterResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a RegisterResponse.
 /// </summary>
 public sealed class RegisterRequest : Request<RegisterResponse>
 {
@@ -27,13 +27,13 @@ public sealed class RegisterRequest : Request<RegisterResponse>
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public RegisterRequest WithObjectType(uint value)
     {
@@ -60,14 +60,12 @@ public sealed class RegisterRequest : Request<RegisterResponse>
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Object { get; set; }
 
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public RegisterRequest WithObject(Item? value)
     {

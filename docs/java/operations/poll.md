@@ -103,7 +103,7 @@ static Optional<List<Item>> ask(Client client, byte[] correlation) {
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronousCorrelationValue` | `byte[]` | *Asynchronous Correlation Value* of the request polled. |
+| `asynchronousCorrelationValue` | `byte[]` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

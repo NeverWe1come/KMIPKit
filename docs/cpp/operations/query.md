@@ -79,7 +79,7 @@ if (!detected.profiles.empty()) {
 | `capability_information` | `std::vector<Item>` | *Capability Information*. KMIP 2.x allows several; KMIP 3.0 only one from a server. Items with tag `CapabilityInformation`. |
 | `client_registration_methods` | `std::vector<spec::ClientRegistrationMethod>` | *Client Registration Method*, once for each one supported. Values of `ClientRegistrationMethod`. |
 | `defaults_information` | `std::optional<Item>` | *Defaults Information*. An item with tag `DefaultsInformation`. |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks* the server supports. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks* the server supports. |
 | `credential_information` | `std::optional<Item>` | *Credential Information*. KMIP 3.0. An item with tag `CredentialInformation`. |
 
 ## What can go wrong

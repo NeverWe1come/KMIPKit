@@ -108,6 +108,7 @@ public sealed class Pkcs11Response : Response, IEquatable<Pkcs11Response>
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
         ptr->OutputParameters = arena.WriteBytes(OutputParameters);
         ptr->ReturnCode = ReturnCode;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Interface"/> replaced.</summary>

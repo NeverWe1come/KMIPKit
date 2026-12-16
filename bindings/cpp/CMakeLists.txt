@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(kmipkit-cpp VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
@@ -99,17 +99,13 @@ target_include_directories(kmipkit_cpp
 target_link_libraries(kmipkit_cpp
     PUBLIC
         Threads::Threads
-    PRIVATE
-        ${KMIPKIT_C_LIBRARY}
+        # Where the C library is belongs to this build; once installed, the package config finds it.
+        "$<BUILD_INTERFACE:${KMIPKIT_C_LIBRARY}>"
+        "$<INSTALL_INTERFACE:kmipkit::c>"
 )
-
-# Propagate runtime library path and link dependency to consumers of the static archive
-get_filename_component(_kmipkit_c_dir "${KMIPKIT_C_LIBRARY}" DIRECTORY)
-target_link_libraries(kmipkit_cpp INTERFACE "${KMIPKIT_C_LIBRARY}")
-if(UNIX AND NOT APPLE)
-    target_link_options(kmipkit_cpp INTERFACE "-Wl,-rpath,${_kmipkit_c_dir}")
-elseif(APPLE)
-    target_link_options(kmipkit_cpp INTERFACE "-Wl,-rpath,${_kmipkit_c_dir}")
+if(UNIX)
+    get_filename_component(_kmipkit_c_dir "${KMIPKIT_C_LIBRARY}" DIRECTORY)
+    target_link_options(kmipkit_cpp INTERFACE "$<BUILD_INTERFACE:-Wl,-rpath,${_kmipkit_c_dir}>")
 endif()
 
 if(MSVC)
@@ -156,6 +152,8 @@ install(FILES
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-cpp"
 )
 
+file(RELATIVE_PATH _pc_to_prefix
+    "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
 configure_file(
     cmake/kmipkit-cpp.pc.in
     "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cpp.pc"

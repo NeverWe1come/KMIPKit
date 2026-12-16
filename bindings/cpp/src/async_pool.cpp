@@ -79,7 +79,7 @@ std::size_t AsyncPool::idle() const noexcept { return 0; }
 std::size_t AsyncPool::in_flight() const noexcept { return 0; }
 void AsyncPool::submit_c(
     std::uint32_t,
-    const void*,
+    const ToC&,
     const CallOptions&,
     std::stop_token,
     std::function<void(const void*)>,
@@ -87,7 +87,7 @@ void AsyncPool::submit_c(
     throw_no_async();
 }
 std::future<Item> AsyncPool::send_raw_c(
-    std::uint32_t, const void*, const CallOptions&, std::stop_token) const {
+    std::uint32_t, const ToC&, const CallOptions&, std::stop_token) const {
     throw_no_async();
 }
 void AsyncPool::validate_request_c(std::uint32_t, const void*, const CallOptions&) const {
@@ -183,11 +183,16 @@ extern "C" void async_close_trampoline(void* user) {
 /// Frees the state. Not on the library's thread, for which freeing waits: on another.
 // shortcut: a program that ends at once may end before that thread frees it; wait for it at exit if a
 // pool destroyed by its own callback must always say goodbye to the server.
-void let_go(detail::AsyncPoolState* state) {
-    if (detail::Inside::of(&detail::kCallback)) {
-        std::thread([state] { delete state; }).detach();
-    } else {
+// shortcut: without a thread to free it on, it is not freed; matters if a program destroys pools in
+// callbacks while it has no threads left.
+void let_go(detail::AsyncPoolState* state) noexcept {
+    if (!detail::Inside::of(&detail::kCallback)) {
         delete state;
+        return;
+    }
+    try {
+        std::thread([state] { delete state; }).detach();
+    } catch (...) {
     }
 }
 
@@ -230,8 +235,7 @@ void launch(
         std::make_unique<Completion>(Completion{std::move(on_ok), std::move(on_err), {}});
     try {
         if (stop.stop_requested()) {
-            std::rethrow_exception(detail::binding_error(
-                ErrorKind::Timeout, "the request was cancelled before it was sent"));
+            std::rethrow_exception(detail::cancelled_error());
         }
         const detail::Share pool(state);
         if (pool.handle() == nullptr) {
@@ -491,7 +495,7 @@ std::size_t AsyncPool::in_flight() const noexcept {
 
 void AsyncPool::submit_c(
     std::uint32_t op,
-    const void* c_request,
+    const ToC& request,
     const CallOptions& call,
     std::stop_token stop,
     std::function<void(const void*)> on_ok,
@@ -504,13 +508,19 @@ void AsyncPool::submit_c(
         std::move(on_err),
         [&](const kmip_async_pool* pool, void* user, kmip_error** err) {
             return kmip_async_send_with(
-                pool, op, c_request, arena.call_options(call), &completion_trampoline, user, err);
+                pool,
+                op,
+                request(arena),
+                arena.call_options(call),
+                &completion_trampoline,
+                user,
+                err);
         });
 }
 
 std::future<Item> AsyncPool::send_raw_c(
     std::uint32_t op,
-    const void* c_request,
+    const ToC& request,
     const CallOptions& call,
     std::stop_token stop) const {
     detail::Arena arena;
@@ -520,7 +530,13 @@ std::future<Item> AsyncPool::send_raw_c(
         [](const void* raw) { return detail::get_item(static_cast<const kmip_item*>(raw)); },
         [&](const kmip_async_pool* pool, void* user, kmip_error** err) {
             return kmip_async_send_raw(
-                pool, op, c_request, arena.call_options(call), &completion_trampoline, user, err);
+                pool,
+                op,
+                request(arena),
+                arena.call_options(call),
+                &completion_trampoline,
+                user,
+                err);
         });
 }
 
@@ -602,7 +618,8 @@ std::future<DestroyResponse> AsyncPool::retire(
 }
 
 Batch AsyncPool::batch() const {
-    const detail::Share pool(state_);
+    const auto state = state_;
+    const detail::Share pool(state);
     if (pool.handle() == nullptr) {
         detail::throw_closed("AsyncPool");
     }
@@ -610,7 +627,7 @@ Batch AsyncPool::batch() const {
     if (b == nullptr) {
         throw LibraryError(ErrorKind::Internal, "failed to create async Batch");
     }
-    return Batch(b, nullptr, state_);
+    return Batch(b, nullptr, state);
 }
 
 std::future<BatchResults> Batch::send_async(std::stop_token stop) {

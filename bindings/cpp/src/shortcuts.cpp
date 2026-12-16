@@ -1,3 +1,4 @@
+#include "detail/convert.hpp"
 #include "kmipkit/async_pool.hpp"
 #include "kmipkit/client.hpp"
 #include "kmipkit/errors.hpp"
@@ -44,25 +45,34 @@ RegisterRequest start_register(Item object) {
 }
 
 template <typename CallType, typename Req>
-CallType make_sync_call(Client& client, Req req) {
+CallType make_sync_call(Client& owner, Req req) {
+    const detail::Bound<Client> client(owner);
     return CallType(
         std::move(req),
-        [&client](const Req& r, const CallOptions& c, std::stop_token) {
-            return client.send(r, c);
+        [client](const Req& r, const CallOptions& c, const std::stop_token& stop) {
+            if (stop.stop_requested()) {
+                std::rethrow_exception(detail::cancelled_error());
+            }
+            return client.lock()->send(r, c);
         },
-        [&client](const Req& r, const CallOptions& c) { client.validate_request(r, c); },
-        [&client](const Req& r, const CallOptions& c) { return client.preview_request(r, c); });
+        [client](const Req& r, const CallOptions& c) { client.lock()->validate_request(r, c); },
+        [client](const Req& r, const CallOptions& c) {
+            return client.lock()->preview_request(r, c);
+        });
 }
 
 template <typename CallType, typename Req>
-CallType make_async_call(AsyncPool& pool, Req req) {
+CallType make_async_call(AsyncPool& owner, Req req) {
+    const detail::Bound<AsyncPool> pool(owner);
     return CallType(
         std::move(req),
-        [&pool](const Req& r, const CallOptions& c, std::stop_token stop) {
-            return pool.send(r, c, std::move(stop));
+        [pool](const Req& r, const CallOptions& c, std::stop_token stop) {
+            return pool.lock()->send(r, c, std::move(stop));
         },
-        [&pool](const Req& r, const CallOptions& c) { pool.validate_request(r, c); },
-        [&pool](const Req& r, const CallOptions& c) { return pool.preview_request(r, c); });
+        [pool](const Req& r, const CallOptions& c) { pool.lock()->validate_request(r, c); },
+        [pool](const Req& r, const CallOptions& c) {
+            return pool.lock()->preview_request(r, c);
+        });
 }
 
 } // namespace

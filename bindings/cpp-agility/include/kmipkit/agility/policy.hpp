@@ -28,6 +28,7 @@ public:
 
 private:
     friend struct detail::Access;
+    TrustedKey() = default;
     std::shared_ptr<kmip_agility_trusted_key> key_;
 };
 
@@ -43,6 +44,7 @@ public:
 
 private:
     friend struct detail::Access;
+    SigningKey() = default;
     std::shared_ptr<kmip_agility_signing_key> key_;
 };
 

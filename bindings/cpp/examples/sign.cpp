@@ -24,7 +24,7 @@ int main() {
     const std::vector<std::uint8_t> message = {'m', 's', 'g'};
     auto signed_res = client.sign(priv_id, message).cryptographic_parameters(sig_params).send();
 
-    auto verified = client.signature_verify(pub_id, message, *signed_res.signature_data)
+    auto verified = client.signature_verify(pub_id, message, signed_res.signature_data.value())
         .cryptographic_parameters(sig_params)
         .send();
     std::cout << "Validity: "
@@ -34,5 +34,6 @@ int main() {
 
     client.retire(priv_id);
     client.retire(pub_id);
-    return 0;
+    // Only Valid is a good signature: Invalid, Unknown and none are not.
+    return verified.validity_indicator == spec::ValidityIndicator::Valid ? 0 : 1;
 }

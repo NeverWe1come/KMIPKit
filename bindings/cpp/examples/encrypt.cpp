@@ -28,7 +28,7 @@ int main() {
         .authenticated_encryption_additional_data(aad)
         .send();
 
-    auto dec_call = client.decrypt(key_id, enc.data->span())
+    auto dec_call = client.decrypt(key_id, enc.data.value().span())
         .cryptographic_parameters(gcm)
         .authenticated_encryption_additional_data(aad);
     if (enc.iv_counter_nonce) dec_call.iv(*enc.iv_counter_nonce);
@@ -36,8 +36,9 @@ int main() {
         dec_call.authenticated_encryption_tag(*enc.authenticated_encryption_tag);
     }
     auto dec = dec_call.send();
-    std::cout << "Round-tripped " << dec.data->size() << " bytes\n";
+    const bool same = dec.data.value().constant_time_equals(plain);
+    std::cout << (same ? "Decrypted what was encrypted\n" : "Decrypted something else\n");
 
     client.retire(key_id);
-    return 0;
+    return same ? 0 : 1;
 }

@@ -99,6 +99,9 @@ native library alone is a release of the C library, not of the jar.
 - The bytes a text of an `Item` is read from, a password perhaps, are erased.
 - `KmipException.from` never ended for two exceptions that are the cause of each
   other.
+- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they
+  were left out.
+- The Javadoc says *absent* only of the fields that may be.
 
 ## [0.4.0] - 2026-12-12
 
