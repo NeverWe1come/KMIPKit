@@ -63,7 +63,7 @@ auto res = client.create(req);
 |---|---|---|
 | `object_type` | `spec::ObjectType` | **Required.** *Object Type*: what to create. Values of `ObjectType`. |
 | `attributes` | `Attributes` | *Attributes* of the new object (algorithm, length, usage, name...). |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the object in storage, any of which the server may use. |
 
 ## The response
 

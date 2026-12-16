@@ -60,14 +60,22 @@ void Pool::close() {
         }
         state->closing = true;
     }
+    // A second one waits for the first, unless it is of a logger the first calls: refused above.
+    const std::lock_guard<std::mutex> freeing(state->freeing);
+    const detail::Inside inside(state.get());
     // First the clients, so that a get() that waits for one of them ends.
     for (const auto& client : lent) {
         detail::close_client(client);
     }
+    // Freed without the lock: it writes to the logger, and what it lets go of may be anything of
+    // the program.
+    TraceCallback trace;
+    RequestHook hook;
+    detail::Owned<kmip_pool, kmip_pool_free> pool;
     const std::unique_lock<std::shared_mutex> lock(state->mutex);
-    kmip_pool_free(std::exchange(state->handle, nullptr));
-    state->trace = nullptr;
-    state->hook = nullptr;
+    pool.reset(std::exchange(state->handle, nullptr));
+    trace.swap(state->trace);
+    hook.swap(state->hook);
 }
 
 Pool Pool::open(const ClientOptions& options, std::size_t size) {
@@ -91,7 +99,9 @@ Pool Pool::open(const ClientOptions& options, std::size_t size) {
 }
 
 Client Pool::get() const {
-    const detail::Share pool(state_);
+    // A logger called meanwhile may destroy or move this object.
+    const auto state = state_;
+    const detail::Share pool(state);
     if (pool.handle() == nullptr) {
         detail::throw_closed("Pool");
     }
@@ -104,11 +114,13 @@ Client Pool::get() const {
         }
         detail::throw_error(st, err);
     }
-    return Client(lend(state_, client));
+    return Client(lend(state, client));
 }
 
 std::optional<Client> Pool::try_get() const {
-    const detail::Share pool(state_);
+    // A logger called meanwhile may destroy or move this object.
+    const auto state = state_;
+    const detail::Share pool(state);
     if (pool.handle() == nullptr) {
         detail::throw_closed("Pool");
     }
@@ -124,7 +136,7 @@ std::optional<Client> Pool::try_get() const {
     if (client == nullptr) {
         return std::nullopt;
     }
-    return Client(lend(state_, client));
+    return Client(lend(state, client));
 }
 
 std::size_t Pool::size() const noexcept {

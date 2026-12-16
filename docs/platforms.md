@@ -34,7 +34,7 @@ Homebrew's. On Windows the build is told where OpenSSL is with
 | C | C11; the header is also checked as C++11 and C++17 | `make` or CMake for the examples | [c-abi.md](c-abi.md) |
 | Java | 22 or later | Maven to build. No JNI: the Foreign Function & Memory API. | [java.md](java.md) |
 | C# (.NET) | .NET 8 (LTS) or later | .NET 8 SDK to build. Source-generated `[LibraryImport]` P/Invoke; NativeAOT compatible. | [csharp.md](csharp.md) |
-| C++ | C++20 | CMake 3.20+ (`find_package(kmipkit-cpp)` or `pkg-config`). Zero third-party runtime dependencies. | [cpp.md](cpp.md) |
+| C++ | C++20 | CMake 3.21+ (`find_package(kmipkit-cpp)` or `pkg-config`). Zero third-party runtime dependencies. | [cpp.md](cpp.md) |
 | Python | 3.10 or later | Nothing: `ctypes`. | [python.md](python.md) |
 | Go | 1.24 or later | cgo, so a C compiler; on Windows, a MinGW-w64 GCC. | [go.md](go.md) |
 

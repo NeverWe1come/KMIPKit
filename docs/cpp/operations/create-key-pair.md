@@ -62,9 +62,9 @@ auto pair = client.create_key_pair(req);
 | `common_attributes` | `std::optional<Attributes>` | *Common Attributes*: for both keys. |
 | `private_key_attributes` | `std::optional<Attributes>` | *Private Key Attributes*. |
 | `public_key_attributes` | `std::optional<Attributes>` | *Public Key Attributes*. |
-| `common_protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Common Protection Storage Masks*: acceptable storage protections for both keys. |
-| `private_protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Private Protection Storage Masks*. |
-| `public_protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Public Protection Storage Masks*. |
+| `common_protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Common Protection Storage Masks*: acceptable storage protections for both keys. |
+| `private_protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Private Protection Storage Masks*. |
+| `public_protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Public Protection Storage Masks*. |
 | `seed` | `std::optional<Secret>` | *Seed* to generate the keys from, for algorithms that allow it. KMIP 3.0. |
 
 ## The response

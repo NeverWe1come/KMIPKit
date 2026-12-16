@@ -12,7 +12,7 @@ Every failure in `kmipkit::cpp` throws `kmipkit::Error` (which derives from
 | `NotPerformedError` | A batch item was not performed because an earlier item failed. |
 | `ConfigurationError` | Invalid client, TLS, or profile configuration before connecting. |
 | `ConnectionError` | TCP connection failed or dropped unexpectedly. |
-| `TimeoutError` | Connect or exchange timed out, or the `std::stop_token` of an `AsyncPool` call was stopped before sending. |
+| `TimeoutError` | Connect or exchange timed out, or the `std::stop_token` of the call was stopped before sending (then `nothing_was_sent()` is true). |
 | `TlsError` | TLS handshake or certificate verification failed. |
 | `HttpError` | HTTPS transport returned an HTTP-level error. |
 | `InvalidRequestError` | Request failed validation or is unsupported in the negotiated KMIP version (`is_not_in_version()`). |

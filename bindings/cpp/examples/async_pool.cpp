@@ -22,7 +22,7 @@ int main() {
     std::vector<std::future<DestroyResponse>> cleanups;
     for (auto& f : pending) {
         auto created = f.get();
-        std::cout << "Created asynchronously: " << created.unique_identifier.text << '\n';
+        std::cout << "Created asynchronously: " << examples::escaped(created.unique_identifier.text) << '\n';
         cleanups.push_back(pool.retire(created.unique_identifier.text));
     }
     for (auto& f : cleanups) {

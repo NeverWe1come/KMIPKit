@@ -97,7 +97,10 @@ void the_central_server() {
     KMIP_CHECK(lines.size() > 5);
     KMIP_CHECK(lines[0].starts_with("the central server listens on 127.0.0.1:"));
     KMIP_CHECK(between(lines[1], "made ", " as the recipe says"));
-    KMIP_CHECK_EQ(lines[2], "the server pushed 1 new version(s)");
+    // None if its own thread, which reads the folder every second, was first.
+    KMIP_CHECK(
+        lines[2] == "the server pushed 1 new version(s)" ||
+        lines[2] == "the server pushed 0 new version(s)");
     KMIP_CHECK(between(lines[3], "refused, as the new version says: ", "ChaCha20"));
     KMIP_CHECK_EQ(lines[4], "what the server knows:");
     KMIP_CHECK(std::any_of(lines.begin() + 5, lines.end(), [](const auto& line) {

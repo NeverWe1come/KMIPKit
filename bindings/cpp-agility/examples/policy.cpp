@@ -12,7 +12,8 @@ static int example(Client& client, const agility::Guard& guard) {
     // 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to encrypt and decrypt. The
     //    program names no algorithm.
     const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
-    std::cout << "made " << key.unique_identifier << " as the recipe payments-dek says\n";
+    std::cout << "made " << examples::escaped(key.unique_identifier)
+              << " as the recipe payments-dek says\n";
     int outcome = 1;
     try {
         // 2. A DES key: the rule "no-des" refuses it, and nothing is sent.

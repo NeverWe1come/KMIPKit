@@ -6,7 +6,7 @@ Part of the [C++ guide](../cpp.md). `kmipkit::cpp` is a C++20 static library
 ## Prerequisites
 
 - **C++20 compiler**: GCC 11+, Clang 15+, Apple Clang 15+, or MSVC 19.30+ (Visual Studio 2022).
-- **CMake 3.20** or later.
+- **CMake 3.21** or later.
 - **`kmipkit_c` (ABI 1)** headers (`kmipkit.h`, `kmipkit_constants.h`, `kmipkit_operations.h`) and shared or static library (`libkmipkit_c.so`, `libkmipkit_c.dylib`, or `kmipkit_c.dll.lib` + `kmipkit_c.dll`).
 
 No other C++ libraries are required at compile time or runtime.
@@ -61,7 +61,7 @@ cmake --install bindings/cpp/build --prefix /usr/local
 ### CMake (`find_package`)
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(my_kms_app LANGUAGES CXX)
 
 find_package(kmipkit-cpp CONFIG REQUIRED)
@@ -71,6 +71,9 @@ target_link_libraries(my_kms_app PRIVATE kmipkit::cpp)
 ```
 
 If installed to a custom prefix, pass `-DCMAKE_PREFIX_PATH=/path/to/prefix`.
+The package looks for `kmipkit_c` in its own prefix and in those; elsewhere,
+pass `-DKMIPKIT_C_LIBRARY=/path/to/libkmipkit_c.so`. The installed package may
+be moved.
 
 ### CMake (`add_subdirectory` / `FetchContent`)
 
@@ -78,6 +81,10 @@ Set `KMIPKIT_C_INCLUDE_DIR` and `KMIPKIT_C_LIBRARY` before calling
 `add_subdirectory(bindings/cpp)`, then link `kmipkit::cpp`.
 
 ### `pkg-config`
+
+`kmipkit-cpp.pc` requires the C library's `kmipkit.pc`, which neither `cargo
+build` nor the install above writes: it comes in the C release archive, or with
+`make install` in `crates/kmipkit-ffi` ([building](../c/building.md)).
 
 ```bash
 export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig

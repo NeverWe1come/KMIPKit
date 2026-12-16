@@ -3,5 +3,18 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
+# The C library, where it is here: next to this package, or where KMIPKIT_C_LIBRARY says.
+if(NOT TARGET kmipkit::c)
+    find_library(KMIPKIT_C_LIBRARY NAMES kmipkit_c kmipkit_c.dll HINTS "${PACKAGE_PREFIX_DIR}/lib")
+    if(NOT KMIPKIT_C_LIBRARY)
+        set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+        set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+            "the library kmipkit_c was not found; set -DKMIPKIT_C_LIBRARY=...")
+        return()
+    endif()
+    add_library(kmipkit::c UNKNOWN IMPORTED)
+    set_target_properties(kmipkit::c PROPERTIES IMPORTED_LOCATION "${KMIPKIT_C_LIBRARY}")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/kmipkit-cppTargets.cmake")
 check_required_components(kmipkit-cpp)

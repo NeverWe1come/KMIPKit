@@ -32,6 +32,23 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- A moved-from policy floor or signing key is refused: it was taken as none, so
+  the store had no floor and a policy was written without a signature.
+- A rotation, a migration, `Policy::check` and `Store::guard` end well if one of
+  the functions they call destroys or moves the client, the policy or the store:
+  they used freed memory.
+- Listeners. None can be put once the guard or the store is closed; every
+  `close()` waits for the calls in progress, also the second; two that close
+  each other's guard do not wait for each other for ever, nor does a replaced
+  one that closes its guard when destroyed.
+- An identifier of a key that is not a text (a *Name*, a *Reference*) is
+  refused, as a missing one is: it was used as if the server had given it.
+- The encoded parameters of a request, which may hold a key, are wiped.
+- The installed CMake package and `kmipkit-agility-cpp.pc` hold no path of the
+  machine that built them. CMake 3.21 is needed, not 3.20.
+- Examples: `store` removes only a folder it made, `policy_migrate` leaves no
+  half of a pair, `policy_check` waits for seconds, not minutes, and text of
+  another program is escaped.
 - `Guard::create_key` throws `AgilityError` (`Internal`) if the server answers with a
   placeholder or an index instead of an identifier: it returned
   an empty one.

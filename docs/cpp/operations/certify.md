@@ -54,7 +54,7 @@ auto res = client.send(req);
 | `certificate_request_type` | `std::optional<spec::CertificateRequestType>` | *Certificate Request Type*, if the request carries a certificate request. Values of `CertificateRequestType`; 0 if absent. |
 | `certificate_request_value` | `std::optional<std::vector<std::uint8_t>>` | *Certificate Request Value*: the certificate request. |
 | `attributes` | `std::optional<Attributes>` | *Attributes* for the new certificate. |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
 
 ## The response
 

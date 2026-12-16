@@ -2,6 +2,7 @@
 // folder.
 
 #include <chrono>
+#include <optional>
 #include <thread>
 
 #include "agility_harness.hpp"
@@ -49,6 +50,22 @@ void whether_a_kms_can_make_the_keys() {
     const auto policy = Policy::from_yaml(kAsked);
     auto client = Client::connect(options(server().port, {}));
     check(policy.check(client));
+    {
+        // What the request calls may let go of both.
+        std::optional<Policy> asked = policy;
+        std::optional<Client> asking;
+        std::optional<Client> elsewhere;
+        asking = Client::connect(options(server().port, [&](const Item&) {
+            if (asking) {
+                asked.reset();
+                elsewhere = std::move(asking);
+                asking.reset();
+            }
+            return Verdict::send();
+        }));
+        check(asked->check(*asking));
+        KMIP_CHECK(!asked && !asking);
+    }
     // The request passes the hook of the client, and its error is the client's.
     client.set_request_hook([](const Item&) { return Verdict::refuse("not now"); });
     (void)kmipkit::test::error_of<RefusedError>(
