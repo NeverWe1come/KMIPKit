@@ -12,7 +12,7 @@ what it finds before anything is fixed.
 ## Arguments
 
 The packages being released, as their tag prefixes: `rust`, `c`, `java`,
-`python`, `bindings/go`, `probe` (docs/releases.md). None given: every
+`csharp`, `cpp`, `python`, `bindings/go`, `probe` (docs/releases.md). None given: every
 package with lines under *Unreleased* in its `CHANGELOG.md`.
 
 ## Steps
@@ -20,15 +20,17 @@ package with lines under *Unreleased* in its `CHANGELOG.md`.
 1. **The range.** For each package, its previous tag:
    `git tag --list '<prefix>-v*' --sort=-v:refname | head -1` (for Go,
    `bindings/go/v*`). The review covers `<tag>..HEAD`. Several packages:
-   the oldest of their tags, so the whole change is seen once.
+   the oldest of their tags, so the whole change is seen once. A package
+   with no tag yet (C# and C++ until their first release) is reviewed whole:
+   `git diff "$(git hash-object -t tree /dev/null)" HEAD -- bindings/<package>`.
 
 2. **The model is still there.** `agy models` must
    list `gemini-4-neon-xhigh`. If it does not, stop and ask which model to
    use: do not pick another one silently.
 
 3. **The prompt**, written to `~/.cache/kmipkit-plans/review-prompt.md`:
-   - what KMIPKit is (a KMIP client in Rust with a C ABI and Java, Python
-     and Go bindings) and that KMIP 2.0, 2.1 and 3.0 are what it speaks;
+   - what KMIPKit is (a KMIP client in Rust with a C ABI and Java, C#,
+     C++, Python and Go bindings) and that KMIP 2.0, 2.1 and 3.0 are what it speaks;
    - the range, and `git diff --stat <range>` so it knows the size;
    - what to look for: correctness bugs, memory and thread safety at the C
      ABI and in the bindings, secrets that could leak (keys, passwords in

@@ -39,11 +39,14 @@ codes are the same everywhere, so take it from the language you have:
 |---|---|---|---|
 | Python | `python -m pip install kmipkit` | `kmipkit-probe` | Nothing else: the wheel has the library inside. |
 | Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library. |
+| C# | [the package](csharp/install.md#building-from-source), not released yet | A program of yours that calls [`Probe.Command(args)`](csharp/probe.md#the-command) | `KMIPKIT_LIBRARY`, the path of the library. |
+| C++ | [the binding](cpp/install.md#from-a-repository-clone), not released yet | A program of yours that calls [`kmipkit::Probe::command(args)`](cpp/probe.md#running-the-cli-entry-point) | The C library. |
 | Go | `go install github.com/NeverWe1come/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
 | C | [the C library](c/building.md), and the example [`kmipkit_probe.c`](c/probe.md#the-command), compiled | `./kmipkit_probe` | The C library. |
 | Rust | `cargo install --locked kmipkit-probe` ([crates.io](https://crates.io/crates/kmipkit-probe)) | `kmipkit-probe` | Rust, and OpenSSL with its headers ([platforms](platforms.md)). |
 
-It is in every release from 0.3.0 on of Python, Java, Go and C. From a clone,
+It is in every release from 0.3.0 on of Python, Java, Go and C; C# and C++
+have no release yet. From a clone,
 `cargo run -p kmipkit-probe --` takes the place of `kmipkit-probe`.
 
 `kmipkit-probe` is also a [package of its own](releases.md#each-package-has-its-own-version),
@@ -258,7 +261,7 @@ that, and the caller learns that the run was stopped.**
 | While the probe connects, or waits for an answer | That is waited for, at most `--timeout`. Nothing else is measured. |
 | From the function that is told each request | That request is not sent, and the function is not called again. |
 | Again, while the cleanup runs | The cleanup goes on: no second Ctrl-C cuts it. |
-| When the program ends | It ends after the cleanup, if the language lets a program wait: [Java](java/probe.md#stopping-it) and [Python](python/probe.md#stopping-it) do it alone; in Go, C and Rust the program waits for the call before it ends. |
+| When the program ends | It ends after the cleanup, if the language lets a program wait: [Java](java/probe.md#stopping-it), [C#](csharp/probe.md#stopping-it) and [Python](python/probe.md#stopping-it) do it alone; in Go, C, C++ and Rust the program waits for the call before it ends. |
 
 The run ends with code 1 and the report, without a profile, and the settings
 it did not reach are *not probed*. The cleanup is short: some requests for
@@ -519,6 +522,8 @@ the profile and the report as values:
 | [Rust](#from-rust) | `kmipkit_probe::run` | `kmipkit_probe::cleanup_run` | The flag `Options::stop` |
 | [C](c/probe.md) | `kmip_probe_run` | `kmip_probe_cleanup` | `kmip_probe_stop_now`, from any thread or a signal handler |
 | [Java](java/probe.md) | `Probe.run` | `Probe.cleanup` | `Thread.interrupt()`, or the end of the JVM |
+| [C#](csharp/probe.md) | `Probe.Run` | `Probe.Cleanup` | A `CancellationToken`, Ctrl-C, or the end of the process |
+| [C++](cpp/probe.md) | `kmipkit::Probe::run` | `kmipkit::Probe::cleanup` | `ProbeStop::stop()`, from any thread |
 | [Python](python/probe.md) | `kmipkit.probe.run` | `kmipkit.probe.cleanup` | Ctrl-C (`KeyboardInterrupt`), or a `ProbeStop` |
 | [Go](go/probe.md) | `kmipkit.Probe` | `kmipkit.ProbeCleanup` | The end of the context |
 

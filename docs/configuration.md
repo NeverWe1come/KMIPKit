@@ -58,8 +58,8 @@ How to use each is in each language's connecting page:
 
 One call can have its own `exchange_timeout`, instead of the connection's:
 `Call::timeout` and `Batch::timeout` in Rust, `exchange_timeout_ms` of
-`kmip_call` in C, `Call.exchangeTimeout` in Java, `Call.exchange_timeout_ms`
-in Python and `CallOptions.ExchangeTimeout` in Go. For a health check that
+`kmip_call` in C, `Call.exchangeTimeout` in Java, `Call.WithExchangeTimeout`
+in C#, `CallOptions::exchange_timeout` in C++, `Call.exchange_timeout_ms` in Python and `CallOptions.ExchangeTimeout` in Go. For a health check that
 must end in two seconds on a client whose other calls may take minutes, or
 for one slow operation. A transport of the program's own cannot limit one
 exchange: a call that asks for it fails before it is sent.
@@ -167,8 +167,8 @@ gives it, and it is erased from memory with the error
 ([secrets.md](secrets.md#what-is-erased-and-when)). A call turns it on for
 itself (`client.get(id).keep_unread_answer(4096)`), or off over the
 connection (`.keep_unread_answer(0)`). In C, Python and Go 0 leaves it
-unset and a negative number keeps nothing; in Java `null` leaves it unset
-and 0 keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
+unset and a negative number keeps nothing; in Java and C# `null`, and in
+C++ an empty `std::optional`, leaves it unset and 0 keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
 
 ### The library's logs
 
@@ -236,7 +236,8 @@ ABI, as new as the binding's or newer, will do.
 | Java: system property `kmipkit.library.checkAbi=false` | `true` | Whether a library of another ABI is refused when it is loaded ([Java troubleshooting](java/troubleshooting.md#the-library-has-another-abi)). | Testing a library built apart on purpose, knowing that its structures may not be the jar's. |
 | Python: `load_library(path, check_abi=False)` | `True` | The same, for Python ([Python install](python/install.md)). | The same. |
 
-Go has no such setting: it is compiled against the header, and a program
+C# and C++ have no such setting: a library of another ABI is always refused
+([what each does](releases.md#the-abi-of-the-c-library)). Neither has Go: it is compiled against the header, and a program
 started with a library of another ABI stops at once
 ([Go troubleshooting](go/troubleshooting.md#the-library-has-another-abi));
 the remedy is to build it against the library's headers.

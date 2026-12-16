@@ -1,12 +1,154 @@
 #include "test_harness.hpp"
 
+#include <regex>
+
 using namespace kmipkit;
 using namespace kmipkit::test;
+
+namespace {
+
+const std::filesystem::path kScenarios = "crates/kmipkit-probe/tests/scenarios";
+
+std::string joined(const std::vector<std::string>& parts, const char* separator) {
+    std::string out;
+    for (const auto& part : parts) {
+        out += (&part == parts.data() ? "" : separator) + part;
+    }
+    return out;
+}
+
+std::string joined(const std::vector<std::uint32_t>& numbers) {
+    std::vector<std::string> parts;
+    for (std::uint32_t number : numbers) {
+        parts.push_back(std::to_string(number));
+    }
+    return joined(parts, ",");
+}
+
+template <typename Enum>
+std::string number(Enum value) {
+    return std::to_string(static_cast<std::uint32_t>(value));
+}
+
+/// A result as the README of the scenarios writes it.
+std::string canonical(const ProbeReport& result, const std::string& state) {
+    std::string out;
+    const auto line = [&out](const std::vector<std::string>& parts) {
+        out += joined(parts, "\t") + "\n";
+    };
+    line({"exit", number(result.exit)});
+    line({"stopped", result.stopped ? "yes" : "no"});
+    line({"run", result.run_id});
+    for (const auto& problem : result.problems) {
+        line({"problem", problem});
+    }
+    line({"identity", result.vendor_identification, result.server_name, result.product_name,
+          result.server_version});
+    for (const auto& found : result.findings) {
+        line({"finding", found.setting, number(found.outcome), found.value, found.why, found.text,
+              joined(found.evidence), joined(found.details, " / ")});
+    }
+    for (const auto& seen : result.observations) {
+        line({"observation", seen.subject, number(seen.transport),
+              std::string(version_name(seen.version)), number(seen.verdict),
+              joined(seen.evidence), seen.text});
+    }
+    for (const auto& made : result.objects) {
+        line({"object", made.unique_identifier, made.name, made.kind, number(made.remains),
+              made.remains_text, made.destroyed});
+    }
+    for (const auto& lost : result.lost) {
+        line({"lost", joined(lost.names, ","), lost.why});
+    }
+    line({"server", state});
+    if (!result.profile_yaml.empty()) {
+        out += "profile\n" + result.profile_yaml;
+    }
+    static const std::regex version("kmipkit-probe [0-9]+\\.[0-9]+\\.[0-9]+");
+    return std::regex_replace(out, version, "kmipkit-probe X.Y.Z");
+}
+
+/// The probe finds what every language finds, and leaves the server as it was.
+void scenario(TestServer& server, const std::filesystem::path& file) {
+    const auto bytes = read_file_bytes(file);
+    std::string text(bytes.begin(), bytes.end());
+    std::erase(text, '\r');
+    const auto cut = text.find("\nexpect\n");
+    KMIP_CHECK(cut != std::string::npos);
+    std::istringstream lines(text.substr(0, cut));
+
+    ProbeOptions opts{};
+    opts.connection = server.tls_options();
+    opts.connection.port = 0;
+    opts.run_id = "ab12cd34";
+    opts.date = "2026-12-10";
+    const ProbeStop stop;
+    opts.stop = &stop;
+    bool cleanup = false;
+    for (std::string line; std::getline(lines, line);) {
+        const auto space = line.find(' ');
+        const std::string word = line.substr(0, space);
+        const std::string rest = space == std::string::npos ? "" : line.substr(space + 1);
+        if (word == "server") {
+            std::istringstream ports(server.ask_server("probe " + rest));
+            std::string answer;
+            KMIP_CHECK(ports >> answer >> opts.tls_port >> opts.https_port);
+            KMIP_CHECK_EQ(answer, std::string("probe"));
+        } else if (word == "vendor") {
+            opts.vendor = rest;
+        } else if (word == "product") {
+            opts.product = rest;
+        } else if (word == "product-version") {
+            opts.product_version = rest;
+        } else if (word == "product-vendor") {
+            opts.product_vendor = rest;
+        } else if (word == "read-only") {
+            opts.read_only = true;
+        } else if (word == "transports") {
+            std::istringstream numbers(rest);
+            for (std::string one; std::getline(numbers, one, ',');) {
+                opts.transports.push_back(static_cast<ProbeTransport>(std::stoi(one)));
+            }
+        } else if (word == "stop") {
+            opts.progress = [&stop, rest](std::uint64_t, std::string_view what) {
+                if (what.starts_with(rest)) {
+                    stop.stop();
+                }
+            };
+        } else if (word == "cleanup") {
+            cleanup = true;
+        } else {
+            throw AssertionFailed("not a line of a scenario: " + line);
+        }
+    }
+    const auto result = cleanup ? Probe::cleanup(opts) : Probe::run(opts);
+    const std::string state = server.ask_server("state " + std::to_string(opts.tls_port));
+    const std::string expected = text.substr(cut + std::string("\nexpect\n").size());
+    const std::string found = canonical(result, state.substr(std::string("state ").size()));
+    if (found != expected) {
+        throw AssertionFailed(file.string() + ": expected\n" + expected + "found\n" + found);
+    }
+    KMIP_CHECK(result.report_markdown.starts_with("# "));
+    KMIP_CHECK(result.transcript.empty());
+    KMIP_CHECK(result.replay_mismatch.empty());
+}
+
+} // namespace
 
 int main() {
     auto server = TestServer::start();
 
     return run_suite("ProfilesAndProbe", {
+        {"scenarios_of_every_language", [&] {
+            int run = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(kScenarios)) {
+                if (entry.path().extension() == ".txt") {
+                    scenario(server, entry.path());
+                    ++run;
+                }
+            }
+            KMIP_CHECK(run >= 6);
+        }},
         {"built_in_profiles_and_detection", [&] {
             auto all = Profile::all();
             KMIP_CHECK(!all.empty());

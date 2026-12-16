@@ -59,7 +59,7 @@ These are fixed already, and a test or a generator holds each:
 Everything else, in a MINOR release while the version is 0.x: the names of methods and types,
 what a builder takes, the fields of a response, the variants of an error.
 The shape (a builder, a method per operation, `send`, a response type per
-operation, one `Error` with a kind) is what the examples and the other four
+operation, one `Error` with a kind) is what the examples and the other six
 languages are built on; that is a reason to expect it to stay, not a
 promise.
 

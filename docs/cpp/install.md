@@ -13,6 +13,9 @@ No other C++ libraries are required at compile time or runtime.
 
 ## From a release archive
 
+The C++ binding has no release yet: until the first,
+[use a clone](#from-a-repository-clone). Once there is one:
+
 Download the C library archive for your platform from the `c-vX.Y.Z` GitHub
 release and the C++ source archive `kmipkit-cpp-X.Y.Z.tar.gz` from `cpp-vX.Y.Z`:
 

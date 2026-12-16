@@ -150,9 +150,11 @@ pointers, so it cannot be otherwise. What bounds the risk there:
   on Linux a leak is a failure ([testing.md](../testing.md#the-c-abi)).
 
 **The bindings** reach that ABI with what each language has for it: the
-Foreign Function & Memory API in Java, `ctypes` in Python, cgo in Go. None
-has native glue code of its own to audit, except about a hundred lines of
-C in the Go binding (`bindings/go/shim.c`). Values are copied out of
+Foreign Function & Memory API in Java, `[LibraryImport]` P/Invoke in C#,
+the header itself in C++, `ctypes` in Python, cgo in Go. Java, C# and Python
+have no native glue code of their own to audit; Go has the C of
+`bindings/go/shim.c`, and the whole C++ binding is native code, compiled into
+the program (`bindings/cpp/src` and its headers). Values are copied out of
 native memory, which lives inside one call; only connections are handles
 ([decision 0020](../decisions/0020-the-bindings.md)). A mistake in a
 binding's hand-written runtime can still crash the process, as with any
@@ -169,7 +171,7 @@ key from a certificate.
 
 ## What CI checks
 
-Ten workflows in [`.github/workflows/`](../../.github/workflows) check
+Twelve workflows in [`.github/workflows/`](../../.github/workflows) check
 changes (one of them, `docs.yml`, also publishes the website); two more
 make releases and comment on pull requests between branches the branch
 model does not allow. "Every change" below is every
@@ -183,7 +185,7 @@ ones that matter here:
 | `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
-| `java.yml`, `python.yml`, `go.yml` | Each binding's tests on the three systems; Go also under the race detector. | Every change, and weekly. |
+| `java.yml`, `csharp.yml`, `cpp.yml`, `python.yml`, `go.yml` | Each binding's tests on the three systems; Go also under the race detector. | Every change, and weekly. |
 
 The rules the workflows themselves keep
 ([testing.md](../testing.md#continuous-integration)):
@@ -227,7 +229,8 @@ The rules the workflows themselves keep
 also analyses the repository, outside the workflows: its automatic
 analysis reads `main` and every pull request, with no workflow and no
 token in the repository. It covers the Rust, Python and Go code and the
-workflows, not the Java or the C. Its quality gate is on the code that is
+workflows, not the Java or the C; what it does with the C# and the C++ has
+not been checked. Its quality gate is on the code that is
 new since the previous version.
 
 A finding is fixed, unless it is not a fault. Then it is kept from being
@@ -255,7 +258,8 @@ reported, and the reason is written down:
 
 What is not checked: CodeQL analyses Rust and the workflows, and
 SonarCloud analyses Rust, Python, Go and the workflows. Neither analyses
-the Java or the C in the repository. The maintainer commits to `main`
+the Java or the C in the repository; CodeQL does not analyse the C# or the
+C++ either, and whether SonarCloud does has not been checked. The maintainer commits to `main`
 directly (contributions come as pull requests), so for his changes the
 checks run after a commit lands, not before, and no second person reviews
 them ([governance](governance.md#how-changes-are-made)). The `release/`

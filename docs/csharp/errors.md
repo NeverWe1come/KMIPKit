@@ -147,7 +147,7 @@ static Id CreateOnce(Client client, CreateRequest request, string name)
         {
             // Connection dropped mid-flight: check whether the key was created.
             var found = client.Locate().WithName(name).Send().UniqueIdentifiers;
-            if (found.Count > 0)
+            if (found is { Count: > 0 })
             {
                 return found[0];
             }
@@ -226,7 +226,7 @@ humans and may change wording between releases: print them, do not parse them.
 ## What is not an exception
 
 - Failed signature or MAC verification (`ValidityIndicator == ValidityIndicator.Invalid`).
-- *Locate* matching zero objects (`UniqueIdentifiers.Count == 0`).
+- *Locate* matching zero objects (`UniqueIdentifiers` is `null` or empty).
 - Individual failing items in a batch (`Batch.Send()` succeeds; `BatchResults.Get(receipt)` throws).
 - Exceptions thrown inside a trace callback (caught and ignored so requests proceed).
 

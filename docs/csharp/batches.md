@@ -204,7 +204,7 @@ static IReadOnlyList<Item> CreateLater(Client client, CreateRequest request)
         try
         {
             return client.Poll(new PollRequest()
-                .WithAsynchronousCorrelationValue(correlation)).Fields;
+                .WithAsynchronousCorrelationValue(correlation)).Fields ?? [];
         }
         catch (KmipServerException still) when (still.Kind == ErrorKind.Pending)
         {

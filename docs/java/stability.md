@@ -68,7 +68,7 @@ what a setter takes, the components of a response record, the kinds of
 error. The shape (a request class with fluent setters per operation, a
 method per operation, a response record, one `KmipException` (of the server or of the library) with a kind;
 the shortcuts, named as the Rust client's calls, that build those requests)
-is what the examples and the other four languages are built on; that is a
+is what the examples and the other six languages are built on; that is a
 reason to expect it to stay, not a promise.
 
 The generated classes follow the C header. A field added to an operation

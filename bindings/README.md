@@ -49,14 +49,14 @@ All five are built the same way
 ## Installing
 
 Each has its own version, changelog and tag (`java-vX.Y.Z`,
-`csharp-vX.Y.Z`, `cpp-vX.Y.Z`, `python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI; the first
-release of each was 0.1.0, the latest of Java, Python and Go is 0.4.0 ([registries](../docs/releases.md#registries)):
+`csharp-vX.Y.Z`, `cpp-vX.Y.Z`, `python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI. The
+latest release of Java, Python and Go is 0.4.0; C# and C++ have none yet ([registries](../docs/releases.md#registries)):
 
 | Binding | Published as | The native library |
 |---|---|---|
 | Java | `io.github.kmipkit:kmipkit:0.4.0` on Maven Central | Not in the jar: an archive of the C release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), or built from source |
 | C# | `KmipKit` on NuGet (not released yet) | Not in the `.nupkg`: an archive of the C release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), or built from source |
-| C++ | `kmipkit-cpp-<version>.tar.gz` (GitHub release; CMake + `pkg-config`) | An archive of the C release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), or built from source |
+| C++ | `kmipkit-cpp-<version>.tar.gz` on a GitHub release, for CMake and `pkg-config` (not released yet) | An archive of the C release [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), or built from source |
 | Python | `kmipkit` 0.4.0 on PyPI | Inside the wheel on Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64); elsewhere pip takes the sdist, and the library is built from source |
 | Go | `github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` | An archive of the C release, or built from source, found with pkg-config |
 
