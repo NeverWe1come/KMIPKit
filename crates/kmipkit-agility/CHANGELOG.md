@@ -197,6 +197,15 @@ Found in review before the first release:
   it is written (`"007"`).
 - A *Rotate Name* in a recipe or a `fill` works in KMIP 2.1 too.
 - A recipe named `""` is refused.
+- The rules look at what the *Cryptographic Parameters* of a re-encryption or
+  a signature leave out and the key's own say. An *EC* key signs with ECDSA for
+  a rule on the *Digital Signature Algorithm*, and *Padding Method* *None* is
+  no padding.
+- `Guard::reencrypt` fails if a ChaCha20 key gives no IV, or a
+  ChaCha20Poly1305 one no tag, and encrypts again what the key in use encrypted
+  with other parameters than its own, if none are asked for.
+- `Guard::inventory` asks secret data for no curve, and leaves out a rule whose
+  `when` is about an attribute the key does not have.
 - `deprecate` and `restore` refuse a file whose rules or recipes they would
   change (a text of several lines, one of which starts as a key does), and the
   command `check` says that a file is too long rather than not text.

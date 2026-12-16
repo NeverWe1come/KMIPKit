@@ -82,7 +82,7 @@ with two keys. Measured on Cosmian KMS 5.30.0:
     it, since the first trial may have been answered by another server. Then
     the server is asked to open the new data. An error too: additional data,
     or a mode that authenticates, without a tag; a tag that does not depend
-    on the additional data; GCM, CCM or CTR without the IV that was used; and
+    on the additional data; GCM, CCM, CTR or ChaCha20 without the IV that was used; and
     new data shorter than the old allows.
 11. **The program keeps its data.** The library does not walk a database: the
     inventory says which keys are old, and the program re-encrypts what it
