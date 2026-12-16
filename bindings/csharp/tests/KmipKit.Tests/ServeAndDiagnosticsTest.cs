@@ -236,6 +236,21 @@ public sealed class ServeAndDiagnosticsTest
         Assert.NotEmpty(lines);
     }
 
+    /// <summary>The lines of a request come on the thread of the pool, which closing it waits for.</summary>
+    [Fact]
+    public async Task ASinkDoesNotCloseAnAsyncPool()
+    {
+        var pool = AsyncPool.Open(TestServer.Get().Options(), 1);
+        var said = new ConcurrentQueue<Exception?>();
+        Kmip.EnableLogging(LogLevel.Trace, (_, _, _) => said.Enqueue(Record.Exception(pool.Dispose)));
+        // If it ran out of time, turning the logs off would wait for that line: the test fails before.
+        await pool.QueryAsync(new QueryRequest()).WaitAsync(TimeSpan.FromSeconds(20));
+        Kmip.DisableLogging();
+        Assert.NotEmpty(said);
+        Assert.All(said, refused => Assert.IsType<InvalidOperationException>(refused));
+        pool.Dispose();
+    }
+
     /// <summary>A key's whole life and a refused Get, in an encoding: what the logs may not have of it.</summary>
     private static byte[] Lifecycle(Encoding encoding, string password, byte[] plaintext, string missing)
     {

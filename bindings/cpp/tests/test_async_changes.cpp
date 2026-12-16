@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <future>
 #include <memory>
@@ -333,6 +335,30 @@ int main() {
                 pool.set_request_hook(hook);
             }
             KMIP_CHECK_EQ(refused.load(), 6);
+            pool.close();
+        }},
+        {"a_logger_does_not_close_a_pool", [&] {
+            auto pool = AsyncPool::over(std::make_unique<Carried>(std::make_shared<Seen>()));
+            std::atomic<int> refused{0};
+            std::atomic<int> closed{0};
+            set_logger(LogLevel::Trace, [&](const LogRecord&) {
+                try {
+                    pool.close();
+                    closed.fetch_add(1);
+                } catch (const LibraryError&) {
+                    refused.fetch_add(1);
+                }
+            });
+            auto query = pool.query(query_operations());
+            if (query.wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+                // Not a failed check: what this destroys would wait for that line.
+                std::fputs("a logger that closes the pool waits for itself\n", stderr);
+                std::abort();
+            }
+            (void)query.get();
+            set_logger(LogLevel::Off);
+            KMIP_CHECK(refused.load() > 0);
+            KMIP_CHECK_EQ(closed.load(), 0);
             pool.close();
         }},
         {"the_hook_of_a_pool_over_a_transport", [&] {

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar
 from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
+from ._logs import in_a_line
 from ._values import buffer, number, wipe
 from .client import (
     Refuse,
@@ -96,6 +97,12 @@ _on_pool_thread = threading.local()
 
 def _on_a_pool_thread() -> bool:
     return bool(getattr(_on_pool_thread, "active", False))
+
+
+def _may_wait_for_itself() -> bool:
+    """Whether freeing a pool here could wait for this very thread. A handler
+    of the logs does not know whether its line is on a pool's thread."""
+    return _on_a_pool_thread() or in_a_line()
 
 
 def _deliver(user: int | None, read: Any) -> None:
@@ -211,7 +218,7 @@ def _finalize(life: Life, held: list[Any]) -> None:
             pass
         else:
             return
-    if not _on_a_pool_thread():
+    if not _may_wait_for_itself():
         _free_holding(handle, held)
 
 
@@ -540,9 +547,10 @@ class AsyncPool(_Changeable, AsyncOperations):
         connections and stops the thread. It blocks while it waits: in a
         coroutine, `aclose` waits on another thread instead. Calls that start
         meanwhile raise `ValueError`. Not on the pool's own thread (in a
-        function that runs while an answer is delivered), nor on the event
-        loop that runs its transport (`over`): `RuntimeError`."""
-        if _on_a_pool_thread():
+        function that runs while an answer is delivered), nor in a handler of
+        the logs, which may be on it, nor on the event loop that runs its
+        transport (`over`): `RuntimeError`."""
+        if _may_wait_for_itself():
             raise RuntimeError(
                 "the pool cannot be closed on its own thread: it would wait for itself"
             )

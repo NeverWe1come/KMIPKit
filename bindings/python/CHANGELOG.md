@@ -55,6 +55,9 @@ of the package (docs/releases.md).
 
 ### Fixed
 
+- `AsyncPool.close` called by a handler of the library's logs waited for itself
+  for ever if the line was on the pool's thread: it raises `RuntimeError` in a
+  handler, as in the pool's own functions.
 - A `Pool.get` that got its connection just as the pool was closed could return
   a client, for which `Pool.close` then waited.
 - The documentation of `CryptographicParameters.iv_length` says bits, as KMIP

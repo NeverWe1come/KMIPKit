@@ -3,8 +3,11 @@
 package kmipkit_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -365,6 +368,44 @@ func TestTheRequestAnAsyncTransportIsHandedIsErased(t *testing.T) {
 		return !strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "answerExchange")
 	})
 	expect(t, len(transport.handed) > 0 && strings.Trim(string(transport.handed), "\x00") == "", "erased")
+}
+
+// closes is a handler that closes a pool while it is given a line.
+type closes struct {
+	lineHandler
+	pool           *kmipkit.AsyncPool
+	refused, taken atomic.Int64
+}
+
+func (h *closes) Handle(context.Context, slog.Record) error {
+	if h.pool.Close() != nil {
+		h.refused.Add(1)
+	} else {
+		h.taken.Add(1)
+	}
+	return nil
+}
+
+// The lines of a request come on the thread of the pool, which Close waits for.
+func TestAHandlerOfTheLogsDoesNotCloseAnAsyncPool(t *testing.T) {
+	pool := overAsync(t, growingLoopBack{growingHandler()}, kmipkit.Version21)
+	handler := &closes{lineHandler: lineHandler{level: kmipkit.LevelTrace}, pool: pool}
+	kmipkit.EnableLogging(kmipkit.LevelTrace, slog.New(handler))
+	done := make(chan error, 1)
+	go func() {
+		_, err := pool.Query(ctx, serverQuery)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		kmipkit.DisableLogging()
+		expect(t, err == nil && handler.refused.Load() > 0 && handler.taken.Load() == 0,
+			fmt.Sprint("closed: ", err, handler.refused.Load(), handler.taken.Load()))
+	case <-time.After(20 * time.Second):
+		// Not t.Fatal: its cleanup closes the pool, which would wait for that line.
+		fmt.Fprintln(os.Stderr, "FAIL: a handler that closes the pool waits for itself")
+		os.Exit(1)
+	}
 }
 
 // Setting the trace of a pool and making pools over transports give C

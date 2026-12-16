@@ -62,7 +62,7 @@ _level_before: int | None = None
 def _line(context: Any, level: int, target: bytes, text: bytes) -> None:
     """Called by the library, from any thread, for each line."""
     del context
-    before = getattr(_in_a_line, "active", False)
+    before = in_a_line()
     _in_a_line.active = True
     try:
         logger = _logger(target.decode("utf-8", "replace"))
@@ -73,6 +73,11 @@ def _line(context: Any, level: int, target: bytes, text: bytes) -> None:
         return
     finally:
         _in_a_line.active = before
+
+
+def in_a_line() -> bool:
+    """Whether this thread is giving a line to its logger."""
+    return bool(getattr(_in_a_line, "active", False))
 
 
 def _logger(target: str) -> logging.Logger:
@@ -194,7 +199,7 @@ def logging_level() -> int | None:
 
 def _setting() -> contextlib.AbstractContextManager[Any]:
     """One at a time, but for a handler in the middle of a line."""
-    return contextlib.nullcontext() if getattr(_in_a_line, "active", False) else _lock
+    return contextlib.nullcontext() if in_a_line() else _lock
 
 
 def _set(level: LogLevel, function: Any) -> None:

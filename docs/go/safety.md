@@ -60,7 +60,8 @@ start-up check or a log line.
 Each is closed with `defer x.Close()` where it is made. `Close` returns an
 `error` to satisfy `io.Closer`; it is `nil`, unless an
 `AsyncPool` is closed from inside one of [its own
-functions](#functions-the-library-calls). Closing twice does
+functions](#functions-the-library-calls) or from a handler of the
+[library's logs](diagnostics.md#the-librarys-logs). Closing twice does
 nothing; using an object after `Close` fails with `StatusInvalidArgument`
 (`the client is closed`, `the pool is closed`, `the asynchronous pool is
 closed`...), except `Accept` on a closed listener, which fails with
